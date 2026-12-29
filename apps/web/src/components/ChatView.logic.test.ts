@@ -582,7 +582,7 @@ describe("waitForRevertedMessage", () => {
       threadId: threadRef.threadId,
       turnCount: 1,
       restoreFiles: false,
-      stopPrograms: false,
+      programsAnswer: undefined,
       checkpoint: undefined,
       draftTarget: threadRef,
       composerHasPendingAttachments: false,

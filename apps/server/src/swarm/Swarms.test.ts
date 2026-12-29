@@ -1,3 +1,4 @@
+import type { AgentProgram } from "@t3tools/contracts/agentPrograms";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
@@ -93,6 +94,15 @@ import * as PairKeys from "../pairing/PairKeys.ts";
 import * as Swarms from "./Swarms.ts";
 
 type McpInvocationScope = McpInvocationContext.McpInvocationScope;
+
+const WATCH: AgentProgram = {
+  pid: 7,
+  startedAt: "1",
+  name: "python3 watch.py",
+  command: "python3 watch.py",
+  chat: "Shop",
+  since: "2026-01-01T00:00:00.000Z",
+};
 
 const environmentId = EnvironmentId.make("environment:swarm-test");
 const lead = ThreadId.make("thread:lead");
@@ -363,7 +373,7 @@ const makeMachine = Effect.fnUntraced(function* (
     ),
   );
   /** Of agents, still running in the checkout. */
-  const programs: Array<string> = [];
+  const programs: Array<AgentProgram> = [];
   /** A server on this machine; the next one finds what the last one left. */
   const runtimeLayer = () =>
     Swarms.layer.pipe(
@@ -381,10 +391,9 @@ const makeMachine = Effect.fnUntraced(function* (
       Layer.provide(
         Layer.succeed(FolderPrograms, {
           running: () => Effect.succeed(programs),
-          end: () => Effect.void,
-          prepare: (_folders, { stop }) =>
+          prepare: (_folders, { answer } = {}) =>
             Effect.suspend(() => {
-              if (stop) programs.length = 0;
+              if (answer) programs.length = 0;
               return programs.length === 0
                 ? Effect.void
                 : Effect.fail(new FolderProgramsRunningError({ programs: [...programs] }));
@@ -2037,7 +2046,7 @@ it.live("the window sees groups created by an agent and can stop them", () =>
       ];
       const client = yield* RpcTest.makeClient(Ws.SwarmWsRpcGroup).pipe(
         Effect.provide(
-          Ws.layerSwarmWsRpc(environmentId, AuthSessionId.make("test-window"), scopes).pipe(
+          Ws.layerSwarmWsRpc(environmentId, AuthSessionId.make("test-window"), scopes, false).pipe(
             Layer.provide(collisionLayer),
             Layer.merge(RpcAuthorization.layer(scopes)),
             Layer.merge(
@@ -2540,16 +2549,19 @@ it.live.each(raceAlternativesForKeepAndUndo)(
             expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
 
             if (alternative === "program-running") {
-              machine.programs.push("python3 watch.py");
+              machine.programs.push(WATCH);
               expect(yield* service.raceAction(scope, confirmed)).toEqual({
-                programs: ["python3 watch.py"],
+                programs: [WATCH],
               });
               expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
               const { action } = confirmed;
               expect(
                 yield* service.raceAction(scope, {
                   ...input,
-                  action: { ...action, stopPrograms: true },
+                  action: {
+                    ...action,
+                    programsAnswer: { stop: [{ pid: WATCH.pid, startedAt: WATCH.startedAt }] },
+                  },
                 }),
               ).toBe("done");
               expect(machine.programs).toEqual([]);
@@ -2649,10 +2661,10 @@ it.live.each(raceAlternativesForKeepAndUndo)(
             }
 
             expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
-            machine.programs.push("python3 watch.py");
+            machine.programs.push(WATCH);
             const undoRace = { ...input, action: { type: "undo" } } as const;
             expect(yield* service.raceAction(scope, undoRace)).toEqual({
-              programs: ["python3 watch.py"],
+              programs: [WATCH],
             });
             expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
             machine.programs.length = 0;

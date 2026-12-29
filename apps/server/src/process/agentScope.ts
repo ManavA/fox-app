@@ -586,6 +586,8 @@ export const make = Effect.gen(function* () {
     diagnosed: boolean;
   }
   const scopeByThread = new Map<string, TrackedScope>();
+  /** Kept after a session ends: what it left running is still its own. */
+  const launchedFor = new Map<string, string>();
   const findByUnit = (unit: string) =>
     [...scopeByThread].find(([, tracked]) => tracked.unit === unit);
 
@@ -886,8 +888,8 @@ export const make = Effect.gen(function* () {
     } satisfies AgentControlGroups;
   });
 
-  // `terminal`, `terminal-host` and `preview-browser` scopes are the person's.
-  const AGENT_UNIT = /^t3code-(?!terminal-|preview-browser-).+-[0-9a-f]{8}\.scope$/;
+  // `terminal`, `terminal-host` and `preview-browser` scopes are the person's, `mcp` is Fox's own.
+  const AGENT_UNIT = /^t3code-(?!terminal-|preview-browser-|mcp-)(.+)-[0-9a-f]{8}\.scope$/;
   const isMissing = (error: PlatformError.PlatformError) => error.reason._tag === "NotFound";
   const readProcesses: (
     folder: string,
@@ -933,13 +935,19 @@ export const make = Effect.gen(function* () {
         Effect.catchIf(isMissing, () => Effect.succeed([])),
         Effect.flatMap((names) =>
           Effect.forEach(
-            names.filter((name) => AGENT_UNIT.test(name)),
-            (name) => readProcesses(path.join(slice, name)),
+            names.flatMap((unit) => {
+              const agent = AGENT_UNIT.exec(unit)?.[1];
+              return agent === undefined ? [] : [{ unit, agent }];
+            }),
+            ({ unit, agent }) =>
+              readProcesses(path.join(slice, unit)).pipe(
+                Effect.map((pids) => ({ agent, threadId: launchedFor.get(unit), pids })),
+              ),
           ),
         ),
       ),
     );
-    return found.flat(2);
+    return found.flat();
   }).pipe(
     // A group that ends during the read fails in more ways than one.
     Effect.retry({ times: 2 }),
@@ -973,6 +981,7 @@ export const make = Effect.gen(function* () {
       yield* scope.applyMemoryLimits;
       const unit = unitName(name, "scope");
       if (survivesRestart !== true) launchedUnits.add(unit);
+      if (threadId !== undefined && shared !== true) launchedFor.set(unit, threadId);
       // An agent outlives a tool's OOM kill. Terminals and preview browsers have no agent to spare.
       const continuing = scope.supportsOomPolicy && (shared === true || threadId !== undefined);
       // A continuing shared scope cannot attribute a tool's OOM to one thread.

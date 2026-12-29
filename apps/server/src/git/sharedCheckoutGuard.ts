@@ -1,3 +1,4 @@
+import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { GitCommandError } from "@t3tools/contracts/git";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
@@ -201,17 +202,17 @@ export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutI
 
 /**
  * Before Fox moves the files of a checkout: no agent works there, and none left a program behind
- * that could swap a folder while Git writes. `stopPrograms` ends such programs first.
+ * that could swap a folder while Git writes, except those `programsAnswer` lets Fox end first.
  */
 export const prepareCheckout = Effect.fn("sharedCheckoutGuard.prepareCheckout")(function* (
   operation: string,
   cwd: string,
-  options: { readonly stopPrograms?: boolean | undefined } = {},
+  options: { readonly programsAnswer?: AgentProgramsAnswer | undefined } = {},
 ) {
   const { prepare } = yield* FolderPrograms;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const root = yield* gitWorkflow.repositoryRoot(cwd).pipe(Effect.orElseSucceed(() => null));
-  yield* prepare([root ?? cwd], { stop: options.stopPrograms === true }).pipe(
+  yield* prepare([root ?? cwd], { answer: options.programsAnswer }).pipe(
     Effect.mapError((error) => programsRunningError(operation, cwd, error)),
   );
 });

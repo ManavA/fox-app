@@ -24,6 +24,7 @@ import {
   AuthEnvironmentScope,
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   AuthStandardClientScopes,
@@ -477,6 +478,7 @@ it.effect("projects clash previews consistently across Swarm responses", () =>
       WS_METHODS.swarmStart,
       WS_METHODS.swarmStop,
       WS_METHODS.swarmSubscribe,
+      WS_METHODS.raceAction,
     ]);
     for (const scopes of [
       [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
@@ -484,7 +486,7 @@ it.effect("projects clash previews consistently across Swarm responses", () =>
     ]) {
       const client = yield* RpcTest.makeClient(rpcs).pipe(
         Effect.provide(
-          Ws.layerSwarmWsRpc(environmentId, AuthSessionId.make("swarm-test"), scopes).pipe(
+          Ws.layerSwarmWsRpc(environmentId, AuthSessionId.make("swarm-test"), scopes, false).pipe(
             Layer.provide(services),
             Layer.merge(RpcAuthorization.layer(scopes)),
           ),
@@ -506,6 +508,46 @@ it.effect("projects clash previews consistently across Swarm responses", () =>
         expected ? [leadThreadId] : undefined,
       );
       assert.deepEqual(groups.value.swarms[0]?.clashes, expected);
+    }
+    const scopes = [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
+    const paired = yield* RpcTest.makeClient(rpcs).pipe(
+      Effect.provide(
+        Ws.layerSwarmWsRpc(environmentId, AuthSessionId.make("paired"), scopes, false).pipe(
+          Layer.provide(services),
+          Layer.merge(RpcAuthorization.layer(scopes)),
+        ),
+      ),
+    );
+    const refused = yield* Effect.flip(
+      paired[WS_METHODS.raceAction]({
+        leadThreadId,
+        swarmId: swarm.swarmId,
+        action: { type: "undo", programsAnswer: { withoutLook: true } },
+      }),
+    );
+    assert.match(refused.message, /Only an app of the person/);
+  }),
+);
+
+it.effect("takes an answer about programs only from the person's app on this computer", () =>
+  Effect.gen(function* () {
+    const session = {
+      sessionId: AuthSessionId.make("app"),
+      subject: "one-time-token",
+      method: "bearer-access-token",
+      scopes: [AuthOrchestrationOperateScope],
+    } as const;
+    const input = { cwd: "/repo", programsAnswer: { stop: [{ pid: 7, startedAt: "1" }] } };
+    yield* Ws.requirePersonsAnswer(session, "pull", input);
+    for (const other of [
+      { ...session, pairedSessionId: AuthSessionId.make("pair") },
+      { ...session, origin: { sessionId: "pair", label: "Laptop" } },
+      { ...session, subject: "cli" },
+      { ...session, deviceType: "bot" as const },
+    ]) {
+      const refused = yield* Effect.flip(Ws.requirePersonsAnswer(other, "pull", input));
+      assert.match(refused.detail, /Only an app of the person/);
+      yield* Ws.requirePersonsAnswer(other, "pull", { cwd: "/repo" });
     }
   }),
 );

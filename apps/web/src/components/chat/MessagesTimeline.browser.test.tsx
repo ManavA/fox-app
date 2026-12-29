@@ -370,7 +370,7 @@ it("opens Edit on the first destination prompt and only offers a conversation re
   await edits.first().click();
   await expect.element(page.getByRole("button", { name: "Revert files too" })).toBeDisabled();
   await page.getByRole("button", { name: "Revert and keep changes" }).click();
-  expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false, false);
+  expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false, undefined);
 });
 
 it("names the submodules a rewind leaves alone and the programs it stops", async () => {
@@ -379,7 +379,14 @@ it("names the submodules a rewind leaves alone and the programs it stops", async
   environmentQuery.data = {
     taskFolder: null,
     submodulesARewindLeaves: ["libs/core"],
-    programsARewindStops: ["python3 watch.py"],
+    programsARewindStops: Array.from({ length: 30 }, (_, index) => ({
+      pid: index,
+      startedAt: "1",
+      name: `watch ${index}`,
+      command: `/usr/bin/watch ${index} --all`,
+      chat: "Shop",
+      since: CREATED_AT,
+    })),
   } as never;
   const checkpoint = {
     id: CheckpointId.make("start"),
@@ -410,9 +417,14 @@ it("names the submodules a rewind leaves alone and the programs it stops", async
   openRevertConfirm(props.routeThreadKey, { turnCount: 1, messageId: MessageId.make("prompt") });
   await expect.element(page.getByText(/does not revert files in these submodules/)).toBeVisible();
   await expect.element(page.getByText(/libs\/core/)).toBeVisible();
-  await expect.element(page.getByText(/still run here: python3 watch\.py\./)).toBeVisible();
+  const last = page.getByText("/usr/bin/watch 29 --all");
+  await last.element().scrollIntoView();
+  await expect.element(last).toBeInViewport();
+  await expect.element(page.getByRole("button", { name: "Revert files too" })).toBeInViewport();
   await page.getByRole("button", { name: "Revert files too" }).click();
-  expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("prompt"), true, true);
+  expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("prompt"), true, {
+    stop: Array.from({ length: 30 }, (_, pid) => ({ pid, startedAt: "1" })),
+  });
 });
 
 describe("MessagesTimeline work rows", () => {

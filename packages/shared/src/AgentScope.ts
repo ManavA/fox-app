@@ -61,10 +61,14 @@ export interface AgentScopeShape {
    */
   readonly controlGroups: Effect.Effect<AgentControlGroups | undefined>;
   /**
-   * The processes in the scopes of this server's agents, without terminals and browsers: none can
-   * leave its scope. "unscoped" where agents run without one; undefined when it cannot be read.
+   * The processes in the scopes of this server's agents, without terminals and browsers. A program
+   * can leave its scope through the user's service manager: `systemd-run --user` does, and so does
+   * Chrome, and those are not in the list. "unscoped" where agents run without a scope; undefined
+   * when it cannot be read.
    */
-  readonly agentProcesses: Effect.Effect<ReadonlyArray<number> | "unscoped" | undefined>;
+  readonly agentProcesses: Effect.Effect<
+    ReadonlyArray<AgentScopeProcesses> | "unscoped" | undefined
+  >;
   /**
    * Forgets the thread's scope. The session manager calls it before it opens
    * a provider session, so a scope only answers for the session that launched
@@ -136,6 +140,13 @@ export interface AgentControlGroups {
     /** What launched it, such as `claude` or `codex`. */
     readonly agent: string;
   }>;
+}
+
+export interface AgentScopeProcesses {
+  readonly agent: string;
+  /** Undefined for a process several threads share. */
+  readonly threadId: string | undefined;
+  readonly pids: ReadonlyArray<number>;
 }
 
 export interface AgentScopeCommand {

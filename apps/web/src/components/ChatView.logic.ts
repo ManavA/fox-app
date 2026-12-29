@@ -1,3 +1,4 @@
+import { AgentProgram } from "@t3tools/contracts/agentPrograms";
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
@@ -1008,7 +1009,7 @@ export function getStartedThreadModelChangeBlockReason(
 /** No files were undone, because these programs of agents could still change the files. */
 export class RewindProgramsRunningError extends Schema.TaggedError<RewindProgramsRunningError>()(
   "RewindProgramsRunningError",
-  { message: Schema.String, programs: Schema.Array(Schema.String) },
+  { message: Schema.String, programs: Schema.Array(AgentProgram) },
 ) {}
 
 export const isRewindProgramsRunning = Schema.is(RewindProgramsRunningError);

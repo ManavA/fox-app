@@ -49,6 +49,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { AgentProgram, AgentProgramsAnswer } from "./agentPrograms.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
@@ -719,8 +720,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
       Schema.Struct({
         requestId: CommandId,
         message: TrimmedNonEmptyString,
-        /** Programs that kept files from being written; the person can stop them and try again. */
-        programs: Schema.optional(Schema.Array(Schema.String)),
+        /** Programs that kept files from being written. Empty when Fox cannot look. */
+        programs: Schema.optional(Schema.Array(AgentProgram)),
       }),
     ),
   ),
@@ -4306,8 +4307,7 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("checkpoint.rollback"),
     restoreFiles: Schema.optional(Schema.Boolean),
-    /** Also stops programs that only may be an agent's: the person saw their names. */
-    stopPrograms: Schema.optional(Schema.Boolean),
+    programsAnswer: Schema.optional(AgentProgramsAnswer),
     commandId: CommandId,
     threadId: ThreadId,
     scopeId: CheckpointScopeId,
@@ -4604,7 +4604,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     requestId: CommandId,
     message: TrimmedNonEmptyString,
-    programs: Schema.optional(Schema.Array(Schema.String)),
+    programs: Schema.optional(Schema.Array(AgentProgram)),
   }),
   /** Delivering the answer to request `requestId` failed on its last attempt. */
   Schema.Struct({

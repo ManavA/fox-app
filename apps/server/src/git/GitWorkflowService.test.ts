@@ -1,3 +1,4 @@
+import type { AgentProgram } from "@t3tools/contracts/agentPrograms";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -66,7 +67,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
         yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-auto-pull-" }),
       );
       const cwd = path.join(root, "work");
-      let programs: ReadonlyArray<string> = ["python3 watch.py"];
+      let programs: ReadonlyArray<AgentProgram> = [
+        {
+          pid: 7,
+          startedAt: "1",
+          name: "python3 watch.py",
+          command: "python3 watch.py",
+          chat: "Shop",
+          since: "2026-01-01T00:00:00.000Z",
+        },
+      ];
       const asked: Array<unknown> = [];
       yield* Effect.gen(function* () {
         const driver = yield* GitVcsDriver.GitVcsDriver;
@@ -89,7 +99,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
 
         assert.equal(yield* workflow.autoPullDefaultBranch(cwd, "main"), "agent-programs");
         assert.isFalse(yield* fileSystem.exists(path.join(cwd, "new.txt")));
-        assert.deepEqual(asked, [[[cwd], { stop: false }]]);
+        assert.deepEqual(asked, [[[cwd]]]);
 
         programs = [];
         yield* workflow.autoPullDefaultBranch(cwd, "main");
@@ -99,7 +109,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
           layerGitWorkflow(
             Layer.succeed(FolderPrograms, {
               running: () => Effect.succeed(programs),
-              end: () => Effect.void,
               prepare: (...input) =>
                 Effect.suspend(() => {
                   asked.push(input);

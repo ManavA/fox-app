@@ -639,32 +639,40 @@ describe("assertCheckoutIdle", () => {
     ),
   );
 
-  it.effect("names the programs of agents for the whole repository, and ends them when told", () =>
+  it.effect("names the programs of agents for the whole repository, and passes the answer on", () =>
     Effect.gen(function* () {
       const asked: Array<unknown> = [];
-      const prepare = (stopPrograms?: boolean) =>
-        prepareCheckout("test", "/repo/src", { stopPrograms }).pipe(
+      const program = {
+        pid: 7,
+        startedAt: "1",
+        name: "python3 watch.py",
+        command: "python3 watch.py",
+        chat: "Shop",
+        since: "2026-01-01T00:00:00.000Z",
+      };
+      const answer = { stop: [{ pid: 7, startedAt: "1" }] };
+      const prepare = (programsAnswer?: typeof answer) =>
+        prepareCheckout("test", "/repo/src", { programsAnswer }).pipe(
           Effect.provide(guardLayer({ repositoryRoot: "/repo", threads: [] })),
           Effect.provideService(FolderPrograms, {
             running: () => Effect.succeed([]),
-            end: () => Effect.void,
             prepare: (folders, options) => {
               asked.push([folders, options]);
-              return options.stop
+              return options?.answer
                 ? Effect.void
-                : Effect.fail(new FolderProgramsRunningError({ programs: ["python3 watch.py"] }));
+                : Effect.fail(new FolderProgramsRunningError({ programs: [program] }));
             },
           }),
         );
       expect(yield* Effect.flip(prepare())).toMatchObject({
         reason: "programs_running",
-        programs: ["python3 watch.py"],
+        programs: [program],
         cwd: "/repo/src",
       });
-      yield* prepare(true);
+      yield* prepare(answer);
       expect(asked).toEqual([
-        [["/repo"], { stop: false }],
-        [["/repo"], { stop: true }],
+        [["/repo"], { answer: undefined }],
+        [["/repo"], { answer }],
       ]);
     }),
   );

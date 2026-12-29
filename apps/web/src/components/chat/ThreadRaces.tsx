@@ -9,6 +9,7 @@ import { orchestrationEnvironment } from "../../state/orchestration";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { programsRunningText, resolveMarkedText } from "@t3tools/client-runtime/errors";
+import { programsAnswerFor } from "@t3tools/client-runtime/state/vcs";
 import { askToStopPrograms } from "../../lib/programsQuestion";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -83,21 +84,18 @@ export function RaceResultCard({
   const [error, setError] = useState<string>();
 
   /** Asks before programs of agents are stopped, and then tries again. */
-  const run = async (action: RaceAction["action"]) => {
+  const run = async (
+    action: RaceAction["action"],
+  ): Promise<{ error: string } | { value: RaceActionResult }> => {
     const result = await runAction(action);
     if ("error" in result || typeof result.value !== "object" || !("programs" in result.value)) {
       return result;
     }
     const { programs } = result.value;
     const kind = action.type === "undo" ? "undo" : "continue";
-    if (
-      !action.stopPrograms &&
-      programs.length > 0 &&
-      (await askToStopPrograms(programs, kind, view))
-    ) {
-      return runAction({ ...action, stopPrograms: true });
-    }
-    return result;
+    return (await askToStopPrograms(programs, kind, view))
+      ? run({ ...action, programsAnswer: programsAnswerFor(programs) })
+      : result;
   };
 
   const onAction = async (action: RaceAction["action"]) => {

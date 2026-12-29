@@ -190,7 +190,7 @@ export const layerFromProjectStore: Layer.Layer<
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
         };
         const noteAccess = (folders: ReadonlyArray<string>) =>
-          access.note(folders, policy.runtimeMode).pipe(
+          access.note(folders, policy.runtimeMode, input.thread.id).pipe(
             Effect.mapError(
               (cause) =>
                 new RuntimePolicyResolveError({

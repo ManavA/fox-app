@@ -1,14 +1,11 @@
-import { programsRunningText, resolveMarkedText } from "@t3tools/client-runtime/errors";
-import { msg } from "gt-i18n";
+import { programsQuestionText } from "@t3tools/client-runtime/errors";
+import type { AgentProgram } from "@t3tools/contracts/agentPrograms";
 
 import { m } from "../i18n/messages.ts";
 import { confirmAlert } from "../ui/uikit.ts";
 
-/** Names the programs of agents that still run and asks whether Fox may stop them. */
-export const askToStopPrograms = (programs: ReadonlyArray<string>) =>
-  confirmAlert({
-    title: m(msg("Stop them first?")),
-    message: resolveMarkedText(programsRunningText(programs), m),
-    confirmTitle: m(msg("Stop and continue")),
-    destructive: true,
-  });
+/** Shows every program of agents that still runs and asks whether Fox may stop them. */
+export const askToStopPrograms = (programs: ReadonlyArray<AgentProgram>) => {
+  const { title, message, confirm } = programsQuestionText(programs, m);
+  return confirmAlert({ title, message, confirmTitle: confirm, destructive: true });
+};

@@ -1,3 +1,4 @@
+import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import type { Swarm, SwarmListResult } from "@t3tools/contracts/swarm";
 import { diagnoseFoxProviders } from "./provider/FoxdbProviderDiagnostics.ts";
 import {
@@ -6,6 +7,7 @@ import {
   type AcpRegistryListProvidersInput,
   type AcpRegistrySetProviderInput,
 } from "@t3tools/contracts/acpRegistry";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { AgentToolsListError } from "@t3tools/contracts/agentTools";
 import type { ApplicationStoredEvent } from "@t3tools/contracts/applicationEvent";
 import {
@@ -2343,14 +2345,33 @@ export const refreshGitStatus = (
     .refreshStatus(cwd)
     .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
-const captureBeforeCheckout = (
+interface ProgramsAnswerInput {
+  readonly programsAnswer?: AgentProgramsAnswer | undefined;
+}
+
+const NOT_THE_PERSON = "Only an app of the person on this computer can stop programs of agents.";
+
+export const requirePersonsAnswer = (
+  session: EnvironmentAuth.AuthenticatedSession,
   operation: string,
-  { cwd, stopPrograms }: { readonly cwd: string; readonly stopPrograms?: boolean | undefined },
+  { cwd, programsAnswer }: { readonly cwd: string } & ProgramsAnswerInput,
+) =>
+  EnvironmentAuth.mayAnswerForPrograms(session, programsAnswer)
+    ? Effect.void
+    : Effect.fail(
+        new GitCommandError({ operation, command: "git checkout", cwd, detail: NOT_THE_PERSON }),
+      );
+
+const captureBeforeCheckout = (
+  session: EnvironmentAuth.AuthenticatedSession,
+  operation: string,
+  input: { readonly cwd: string } & ProgramsAnswerInput,
 ) =>
   Effect.context<Effect.Services<ReturnType<typeof assertCheckoutIdle>>>().pipe(
     Effect.map((services) =>
-      assertCheckoutIdle(operation, cwd).pipe(
-        Effect.andThen(prepareCheckout(operation, cwd, { stopPrograms })),
+      requirePersonsAnswer(session, operation, input).pipe(
+        Effect.andThen(assertCheckoutIdle(operation, input.cwd)),
+        Effect.andThen(prepareCheckout(operation, input.cwd, input)),
         Effect.provide(services),
       ),
     ),
@@ -3449,6 +3470,19 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               : {}),
           }).pipe(
             Effect.andThen(
+              command.type === "checkpoint.rollback" &&
+                !EnvironmentAuth.mayAnswerForPrograms(currentSession, command.programsAnswer)
+                ? Effect.fail(
+                    new OrchestrationV2DispatchCommandError({
+                      commandId: command.commandId,
+                      commandType: command.type,
+                      message: NOT_THE_PERSON,
+                      detail: NOT_THE_PERSON,
+                    }),
+                  )
+                : Effect.void,
+            ),
+            Effect.andThen(
               startup
                 .enqueueCommand(
                   (command.type === "prepared-run.retry"
@@ -3596,6 +3630,7 @@ export const layerSwarmWsRpc = (
   environmentId: EnvironmentId,
   sessionId: AuthSessionId,
   scopes: ReadonlyArray<AuthEnvironmentScope>,
+  mayStopPrograms: boolean,
 ) =>
   SwarmWsRpcGroup.toLayer(
     Effect.gen(function* () {
@@ -3724,7 +3759,12 @@ export const layerSwarmWsRpc = (
 
         [WS_METHODS.raceStart]: (input) =>
           swarms.raceStart(scope, input).pipe(Effect.map(projectSwarm)),
-        [WS_METHODS.raceAction]: (input) => swarms.raceAction(scope, input),
+        [WS_METHODS.raceAction]: (input) =>
+          input.action.programsAnswer !== undefined && !mayStopPrograms
+            ? Effect.fail(
+                new OrchestratorMcpFailure({ code: "capability_denied", message: NOT_THE_PERSON }),
+              )
+            : swarms.raceAction(scope, input),
         [WS_METHODS.swarmStart]: (input) =>
           swarms.start(scope, { ...input, startedByUser: true }).pipe(Effect.map(projectSwarm)),
         [WS_METHODS.swarmSend]: ({ workerId, swarmId, message }) =>
@@ -3759,7 +3799,12 @@ const layerWsRpc = (
     }),
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
     layerAuthAccessWsRpc(currentSession.sessionId),
-    layerSwarmWsRpc(environmentId, currentSession.sessionId, currentSession.scopes),
+    layerSwarmWsRpc(
+      environmentId,
+      currentSession.sessionId,
+      currentSession.scopes,
+      EnvironmentAuth.isPersonsClient(currentSession),
+    ),
     layerOrchestrationReadWsRpc.pipe(
       Layer.provide(
         Layer.effect(
@@ -5423,11 +5468,16 @@ const layerWsRpc = (
             Effect.context<Effect.Services<ReturnType<typeof prepareCheckout>>>().pipe(
               Effect.flatMap((services) =>
                 gitWorkflow.pullCurrentBranch(input.cwd, {
-                  beforeCheckout: prepareCheckout(
+                  beforeCheckout: requirePersonsAnswer(
+                    currentSession,
                     "GitWorkflowService.pullCurrentBranch",
-                    input.cwd,
                     input,
-                  ).pipe(Effect.provide(services)),
+                  ).pipe(
+                    Effect.andThen(
+                      prepareCheckout("GitWorkflowService.pullCurrentBranch", input.cwd, input),
+                    ),
+                    Effect.provide(services),
+                  ),
                 }),
               ),
               Effect.matchCauseEffect({
@@ -5485,7 +5535,11 @@ const layerWsRpc = (
           [WS_METHODS.gitResolvePullRequest]: (input) => gitWorkflow.resolvePullRequest(input),
           [WS_METHODS.gitPreparePullRequestThread]: (input) =>
             (input.mode === "local"
-              ? captureBeforeCheckout("GitWorkflowService.preparePullRequestThread", input).pipe(
+              ? captureBeforeCheckout(
+                  currentSession,
+                  "GitWorkflowService.preparePullRequestThread",
+                  input,
+                ).pipe(
                   Effect.flatMap((beforeCheckout) =>
                     gitWorkflow.preparePullRequestThread(input, { beforeCheckout }),
                   ),
@@ -5544,7 +5598,7 @@ const layerWsRpc = (
               ),
           [WS_METHODS.vcsCreateRef]: (input) =>
             (input.switchRef
-              ? captureBeforeCheckout("GitWorkflowService.createRef", input).pipe(
+              ? captureBeforeCheckout(currentSession, "GitWorkflowService.createRef", input).pipe(
                   Effect.flatMap((beforeCheckout) =>
                     gitWorkflow.createRef(input, { beforeCheckout }),
                   ),
@@ -5558,7 +5612,7 @@ const layerWsRpc = (
               ),
             ),
           [WS_METHODS.vcsSwitchRef]: (input) =>
-            captureBeforeCheckout("GitWorkflowService.switchRef", input).pipe(
+            captureBeforeCheckout(currentSession, "GitWorkflowService.switchRef", input).pipe(
               Effect.flatMap((beforeCheckout) => gitWorkflow.switchRef(input, { beforeCheckout })),
               Effect.tap(() => vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)),
             ),

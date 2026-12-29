@@ -2743,11 +2743,11 @@ const make = Effect.gen(function* () {
           );
         }
       });
-      const { stopPrograms = false } = input.action;
+      const { programsAnswer } = input.action;
       /** The programs that keep the checkout's files from being written, or null when none do. */
       const programsRunning = Effect.gen(function* () {
         const root = yield* raceGit.rootOf(cwd);
-        return yield* folderPrograms.prepare([root], { stop: stopPrograms }).pipe(
+        return yield* folderPrograms.prepare([root], { answer: programsAnswer }).pipe(
           Effect.as(null),
           Effect.catch((error) =>
             error.chats === undefined

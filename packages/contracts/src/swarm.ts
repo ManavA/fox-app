@@ -1,3 +1,4 @@
+import { AgentProgram, AgentProgramsAnswer } from "./agentPrograms.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
@@ -300,12 +301,11 @@ export const RaceAction = Schema.Struct({
       workerId: TrimmedNonEmptyString,
       discard: Schema.Boolean,
       discardWorkerIds: Schema.optionalKey(Schema.Array(Schema.String)),
-      stopPrograms: Schema.optionalKey(Schema.Boolean),
+      programsAnswer: Schema.optionalKey(AgentProgramsAnswer),
     }),
     Schema.Struct({
       type: Schema.Literal("undo"),
-      /** The person agreed to stop the programs an earlier answer named. */
-      stopPrograms: Schema.optionalKey(Schema.Boolean),
+      programsAnswer: Schema.optionalKey(AgentProgramsAnswer),
     }),
   ]),
 });
@@ -314,7 +314,7 @@ export type RaceAction = typeof RaceAction.Type;
 export const RaceActionResult = Schema.Union([
   Schema.Literals(["done", "confirm-discard"]),
   Schema.Struct({ discardWorkerIds: Schema.Array(Schema.String) }),
-  /** Nothing was changed: these programs of agents can still write in the checkout. */
-  Schema.Struct({ programs: Schema.Array(Schema.String) }),
+  /** Nothing was changed: these programs of agents still run. Empty when Fox cannot look. */
+  Schema.Struct({ programs: Schema.Array(AgentProgram) }),
 ]);
 export type RaceActionResult = typeof RaceActionResult.Type;

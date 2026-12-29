@@ -513,7 +513,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             if (!local.isDefaultBranch) return "not-on-default-branch" as const;
             if (local.hasWorkingTreeChanges) return "working-tree-changes" as const;
             // Nobody is there to ask, so the next automatic pull tries again.
-            const free = yield* folderPrograms.prepare([root], { stop: false }).pipe(Effect.result);
+            const free = yield* folderPrograms.prepare([root]).pipe(Effect.result);
             if (free._tag === "Failure") return "agent-programs" as const;
             return yield* git.pullCurrentBranch(cwd);
           }),

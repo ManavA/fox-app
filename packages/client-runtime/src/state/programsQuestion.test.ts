@@ -1,11 +1,22 @@
 import { assert, it } from "@effect/vitest";
+import type { AgentProgram, AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import { GitCommandError } from "@t3tools/contracts/git";
+import { mSource } from "gt-i18n";
 import * as Effect from "effect/Effect";
 
-import { gitCommandErrorDetail } from "../errors/git.ts";
+import { gitCommandErrorDetail, programsQuestionText } from "../errors/git.ts";
 import { askingToStopPrograms, setProgramsQuestion } from "./programsQuestion.ts";
 
-const refusal = (programs: ReadonlyArray<string>) =>
+const watch: AgentProgram = {
+  pid: 7,
+  startedAt: "1",
+  name: "python3 watch.py",
+  command: "/usr/bin/python3 watch.py --all",
+  chat: "Shop",
+  since: "2026-01-01T00:00:00.000Z",
+};
+
+const refusal = (programs: ReadonlyArray<AgentProgram>) =>
   new GitCommandError({
     operation: "pull",
     command: "git checkout",
@@ -15,49 +26,65 @@ const refusal = (programs: ReadonlyArray<string>) =>
     programs,
   });
 
-const pullWith = (programs: ReadonlyArray<string>, answer: boolean) =>
+/** Pulls while each attempt is refused for the next of `lists`; the person gives `answers`. */
+const pullWith = (
+  lists: ReadonlyArray<ReadonlyArray<AgentProgram>>,
+  answers: ReadonlyArray<boolean>,
+) =>
   Effect.gen(function* () {
-    const asked: Array<ReadonlyArray<string>> = [];
+    const asked: Array<ReadonlyArray<AgentProgram>> = [];
     const sent: Array<unknown> = [];
     yield* Effect.acquireRelease(
       Effect.sync(() =>
         setProgramsQuestion((named) => {
           asked.push(named);
-          return Promise.resolve(answer);
+          return Promise.resolve(answers[asked.length - 1] === true);
         }),
       ),
       (dispose) => Effect.sync(dispose),
     );
-    const pull = askingToStopPrograms((input: { cwd: string; stopPrograms?: boolean }) => {
-      sent.push(input);
-      return input.stopPrograms ? Effect.succeed("pulled") : Effect.fail(refusal(programs));
+    const pull = askingToStopPrograms((input: { programsAnswer?: AgentProgramsAnswer }) => {
+      const programs = lists[sent.length];
+      sent.push(input.programsAnswer);
+      return programs === undefined ? Effect.succeed("pulled") : Effect.fail(refusal(programs));
     });
-    const result = yield* pull({ cwd: "/repo" }).pipe(
+    const result = yield* pull({}).pipe(
       Effect.catch((error) => Effect.succeed(gitCommandErrorDetail(error))),
     );
     return { asked, sent, result };
   }).pipe(Effect.scoped);
 
-it.effect("stops the named programs only after the person agreed", () =>
+const stopWatch = { stop: [{ pid: 7, startedAt: "1" }] };
+
+it.effect("sends exactly the programs the person saw, and asks again for new ones", () =>
   Effect.gen(function* () {
-    const agreed = yield* pullWith(["python3 watch.py"], true);
-    assert.deepEqual(agreed.asked, [["python3 watch.py"]]);
-    assert.deepEqual(agreed.sent, [{ cwd: "/repo" }, { cwd: "/repo", stopPrograms: true }]);
+    const other = { ...watch, pid: 8 };
+    const agreed = yield* pullWith([[watch], [other]], [true, true]);
+    assert.deepEqual(agreed.asked, [[watch], [other]]);
+    assert.deepEqual(agreed.sent, [undefined, stopWatch, { stop: [{ pid: 8, startedAt: "1" }] }]);
     assert.equal(agreed.result, "pulled");
 
-    const refused = yield* pullWith(["python3 watch.py"], false);
-    assert.deepEqual(refused.sent, [{ cwd: "/repo" }]);
-    assert.equal(
-      refused.result,
-      "These programs still run and can change this folder: python3 watch.py.",
-    );
+    const refused = yield* pullWith([[watch], [other]], [true, false]);
+    assert.deepEqual(refused.sent, [undefined, stopWatch]);
+    assert.match(String(refused.result), /python3 watch\.py/);
   }),
 );
 
-it.effect("does not offer to stop programs it cannot name", () =>
+it.effect("offers to continue when Fox cannot look", () =>
   Effect.gen(function* () {
-    const { asked, result } = yield* pullWith([], true);
-    assert.deepEqual(asked, []);
-    assert.equal(result, "Fox cannot tell which programs of agents still run in this folder.");
+    const { sent, result } = yield* pullWith([[]], [true]);
+    assert.deepEqual(sent, [undefined, { withoutLook: true }]);
+    assert.equal(result, "pulled");
   }),
 );
+
+it("shows every program with its command and chat in a system dialog", () => {
+  const programs = Array.from({ length: 12 }, (_, pid) => ({
+    ...watch,
+    pid,
+    name: `watch ${pid}`,
+  }));
+  const { message } = programsQuestionText(programs, mSource);
+  for (const { name } of programs)
+    assert.include(message, `${name}\n${watch.command}\nChat “Shop”`);
+});

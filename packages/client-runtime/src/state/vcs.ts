@@ -513,7 +513,7 @@ export function createVcsEnvironmentAtoms<R, E>(
   };
 }
 
-export { setProgramsQuestion } from "./programsQuestion.ts";
+export { programsAnswerFor, setProgramsQuestion } from "./programsQuestion.ts";
 export * from "./gitActions.ts";
 export * from "./vcsAction.ts";
 export * from "./vcsRef.ts";

@@ -620,7 +620,7 @@ export const layerExecutor: Layer.Layer<
                 ...(effect.request.restoreFiles === undefined
                   ? {}
                   : { restoreFiles: effect.request.restoreFiles }),
-                stopPrograms: effect.request.stopPrograms === true,
+                programsAnswer: effect.request.programsAnswer,
                 progress: effect.request.progress,
                 interrupted: effect.request.interrupted,
                 ...(options?.setRewindProgress && { setProgress: options.setRewindProgress }),

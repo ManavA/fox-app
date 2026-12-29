@@ -18691,7 +18691,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           request: {
             type: "provider-thread.rollback",
             ...(command.restoreFiles === undefined ? {} : { restoreFiles: command.restoreFiles }),
-            ...(command.stopPrograms === undefined ? {} : { stopPrograms: command.stopPrograms }),
+            ...(command.programsAnswer === undefined
+              ? {}
+              : { programsAnswer: command.programsAnswer }),
             providerThreadId: providerThread.id,
             checkpointId: targetCheckpoint.id,
             scopeId: targetScope.id,

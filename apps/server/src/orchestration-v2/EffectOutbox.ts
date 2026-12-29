@@ -1,3 +1,4 @@
+import { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -117,7 +118,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("provider-thread.rollback"),
     restoreFiles: Schema.optional(Schema.Boolean),
-    stopPrograms: Schema.optional(Schema.Boolean),
+    programsAnswer: Schema.optional(AgentProgramsAnswer),
     providerThreadId: ProviderThreadId,
     checkpointId: CheckpointId,
     scopeId: CheckpointScopeId,

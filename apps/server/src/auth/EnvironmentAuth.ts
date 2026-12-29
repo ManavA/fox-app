@@ -1,3 +1,4 @@
+import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
@@ -170,6 +171,12 @@ export const isPersonsClient = ({
   origin === undefined &&
   pairedSessionId === undefined &&
   deviceType !== "bot";
+
+/** Only the person here says which programs end; a paired computer or an agent must not. */
+export const mayAnswerForPrograms = (
+  session: AuthenticatedSession,
+  answer: AgentProgramsAnswer | undefined,
+) => answer === undefined || isPersonsClient(session);
 
 /** What a client may do here. One that a paired computer let in lets nobody else in. */
 const scopesInUse = ({ scopes, pairedSessionId }: SessionStore.VerifiedSession) =>

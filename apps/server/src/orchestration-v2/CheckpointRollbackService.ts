@@ -1,3 +1,4 @@
+import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -131,7 +132,9 @@ export function rollbackFailureClientMessage(error: CheckpointRollbackExecutionE
 
 /** What the person can stop to let the rewind write files. */
 export const rollbackFailurePrograms = (error: CheckpointRollbackExecutionError) =>
-  isFolderProgramsRunningError(error.cause) ? error.cause.programs : undefined;
+  isFolderProgramsRunningError(error.cause) && error.cause.chats === undefined
+    ? error.cause.programs
+    : undefined;
 
 /** Clients cut a notice to one line, so what was and was not done comes first. */
 const INTERRUPTED_REWIND_MESSAGES: Record<RewindProgress, string> = {
@@ -151,7 +154,7 @@ export interface CheckpointRollbackServiceV2Shape {
     readonly scopeId: CheckpointScopeId;
     readonly restoreFiles?: boolean;
     /** Also stops programs that only may be an agent's: the person saw their names. */
-    readonly stopPrograms?: boolean;
+    readonly programsAnswer?: AgentProgramsAnswer | undefined;
     /** The rewind command: names the request when repositories are reported as left unrestored. */
     readonly requestId?: CommandId;
     readonly progress?: RewindProgress | undefined;
@@ -297,7 +300,7 @@ export const layer: Layer.Layer<
       readonly checkpointId: CheckpointId;
       readonly scopeId: CheckpointScopeId;
       readonly restoreFiles?: boolean;
-      readonly stopPrograms?: boolean;
+      readonly programsAnswer?: AgentProgramsAnswer | undefined;
       readonly requestId?: CommandId;
       readonly progress?: RewindProgress | undefined;
       readonly setProgress?: (progress: RewindProgress) => Effect.Effect<void, EffectOutboxError>;
@@ -466,11 +469,14 @@ export const layer: Layer.Layer<
         else yield* gitWorkflow.createWorktree({ cwd, refName, path: checkoutPath }, options);
       });
 
-      // A program an agent left behind could swap a folder while files are written in it.
-      const endPrograms =
+      // Another chat, or a program an agent left behind, could swap a folder during the restore.
+      const prepareFolders =
         restoreFiles && worktreePath !== null && progress !== "files-restored"
           ? folderPrograms
-              .end(rewindFolders(worktreePath, taskFolder), { all: input.stopPrograms === true })
+              .prepare(rewindFolders(worktreePath, taskFolder), {
+                answer: input.programsAnswer,
+                threadId: input.threadId,
+              })
               .pipe(
                 Effect.mapError(
                   (cause) =>
@@ -485,7 +491,7 @@ export const layer: Layer.Layer<
               )
           : Effect.void;
       if (restoreFiles && !(yield* isolated)) return yield* sharedWorkspace();
-      yield* endPrograms;
+      yield* prepareFolders;
 
       if (taskFolder !== null && branch != null) {
         yield* ensureProviderCanOpen;
@@ -723,7 +729,7 @@ export const layer: Layer.Layer<
       // A retry in the same process must not restore again what an earlier attempt finished.
       if (restoreFiles && progress !== "files-restored") {
         // Closing the conversation can leave programs behind too.
-        yield* endPrograms;
+        yield* prepareFolders;
         yield* setProgress("files");
         const left = yield* checkpoints.restore({
           targets: restoreTargets,

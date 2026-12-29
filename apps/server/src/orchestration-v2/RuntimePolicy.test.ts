@@ -416,6 +416,7 @@ it.effect("records the access a session gets to its folders before it starts", (
         Layer.provide(
           Layer.succeed(AgentFolderAccess, {
             note: (folders, mode) => Effect.sync(() => void noted.push([folders, mode])),
+            foldersOf: () => Effect.succeed([]),
             alwaysFull: () => Effect.succeed(false),
           }),
         ),

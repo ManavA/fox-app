@@ -19,19 +19,19 @@ it.effect("trusts a folder only while every session there ever had full access",
     yield* runMigrations();
     const access = yield* AgentFolderAccess.AgentFolderAccess;
     assert.isFalse(yield* access.alwaysFull(["/work/tree"]));
-    yield* access.note(["/work/tree"], "full-access");
-    yield* access.note(["/work/tree-2"], "auto-accept-edits");
+    yield* access.note(["/work/tree"], "full-access", "chat");
+    yield* access.note(["/work/tree-2"], "auto-accept-edits", "chat");
     assert.isTrue(yield* access.alwaysFull(["/work/tree"]));
     assert.isFalse(yield* access.alwaysFull(["/work/tree", "/work/tree-2"]));
 
     // One switched to full access later still counts as limited, also after a restart.
-    yield* access.note(["/work/tree"], "approval-required");
-    yield* access.note(["/work/tree"], "full-access");
+    yield* access.note(["/work/tree"], "approval-required", "chat");
+    yield* access.note(["/work/tree"], "full-access", "chat");
     assert.isFalse(yield* access.alwaysFull(["/work/tree"]));
     const restarted = yield* AgentFolderAccess.AgentFolderAccess.pipe(
       Effect.provide(Layer.fresh(AgentFolderAccess.layer)),
     );
-    yield* restarted.note(["/work/tree"], "full-access");
+    yield* restarted.note(["/work/tree"], "full-access", "chat");
     assert.isFalse(yield* restarted.alwaysFull(["/work/tree"]));
   }).pipe(Effect.provide(AgentFolderAccess.layer.pipe(Layer.provideMerge(layerBase)))),
 );
@@ -47,9 +47,13 @@ it.effect("counts sessions above, below and behind a link to the folder", () =>
     }
     yield* fs.symlink(`${root}/real`, `${root}/linked`);
     const trees = [`${root}/above/tree`, `${root}/below/tree`, `${root}/real`];
-    yield* access.note(trees, "full-access");
+    yield* access.note(trees, "full-access", "chat");
     for (const tree of trees) assert.isTrue(yield* access.alwaysFull([tree]));
-    yield* access.note([`${root}/above`, `${root}/below/tree/packages`, `${root}/linked`], "auto");
+    yield* access.note(
+      [`${root}/above`, `${root}/below/tree/packages`, `${root}/linked`],
+      "auto",
+      "chat",
+    );
     for (const tree of trees) assert.isFalse(yield* access.alwaysFull([tree]));
   }).pipe(
     Effect.scoped,
@@ -69,7 +73,7 @@ it.effect("counts folders from before the record as limited", () =>
     `;
     yield* runMigrations();
     const access = yield* AgentFolderAccess.AgentFolderAccess;
-    yield* access.note(["/old/tree", "/new/tree"], "full-access");
+    yield* access.note(["/old/tree", "/new/tree"], "full-access", "chat");
     assert.isFalse(yield* access.alwaysFull(["/old/tree"]));
     assert.isTrue(yield* access.alwaysFull(["/new/tree"]));
   }).pipe(Effect.provide(AgentFolderAccess.layer.pipe(Layer.provideMerge(layerBase)))),

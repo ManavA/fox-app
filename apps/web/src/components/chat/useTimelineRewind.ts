@@ -29,6 +29,8 @@ import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
+import { programsAnswerFor } from "@t3tools/client-runtime/state/vcs";
 import { askToStopPrograms } from "../../lib/programsQuestion";
 import { rewindToMessage } from "./chatViewSend";
 import { makeThreadErrorSetter } from "../ChatView.logic";
@@ -95,7 +97,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     turnCount: number,
     messageId: MessageId,
     restoreFiles?: boolean,
-    stopPrograms = false,
+    programsAnswer?: AgentProgramsAnswer,
   ): Promise<void> => {
     const localApi = readLocalApi();
     if (
@@ -151,7 +153,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       threadId: activeThread.id,
       turnCount,
       restoreFiles,
-      stopPrograms,
+      programsAnswer,
       // Keep the live checkpoint identity when command context refetches a bounded window.
       checkpoint: findRevertCheckpoint(serverProjection, turnCount),
       draftTarget: composerDraftTarget,
@@ -166,12 +168,9 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     });
     if (rewind.error !== null) {
       setThreadError(activeThread.id, rewind.error);
-      if (
-        !stopPrograms &&
-        rewind.programs?.length &&
-        (await askToStopPrograms(rewind.programs, "undo"))
-      ) {
-        await onRevertToTurnCount(turnCount, messageId, restoreFiles, true);
+      const { programs } = rewind;
+      if (programs !== undefined && (await askToStopPrograms(programs, "undo"))) {
+        await onRevertToTurnCount(turnCount, messageId, restoreFiles, programsAnswerFor(programs));
       }
       return;
     }

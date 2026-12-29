@@ -4447,7 +4447,7 @@ export const make = Effect.gen(function* () {
 
   /** Leaves the files as they are while an agent, or a program one left behind, can write there. */
   const refreshCheckedOutBranch = (input: Parameters<typeof gitCore.refreshCheckedOutBranch>[0]) =>
-    folderPrograms.prepare([input.cwd], { stop: false }).pipe(
+    folderPrograms.prepare([input.cwd]).pipe(
       Effect.matchEffect({
         onFailure: () => Effect.succeed({ moved: false, onTarget: false }),
         onSuccess: () => gitCore.refreshCheckedOutBranch(input),

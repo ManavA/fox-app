@@ -1,5 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
+import { AgentProgram, AgentProgramsAnswer } from "./agentPrograms.ts";
 import {
   GitRefName,
   ForwardCompatibleOptional,
@@ -129,12 +131,12 @@ export const VcsStatusSubscriptionInput = Schema.Struct({
 });
 export type VcsStatusSubscriptionInput = typeof VcsStatusSubscriptionInput.Type;
 
-/** Set after the person agreed to stop the programs an earlier `programs_running` error named. */
-const StopPrograms = Schema.optional(Schema.Boolean);
+/** Set after the person answered an earlier `programs_running` error. */
+const ProgramsAnswer = Schema.optional(AgentProgramsAnswer);
 
 export const VcsPullInput = Schema.Struct({
   cwd: NonBlankString,
-  stopPrograms: StopPrograms,
+  programsAnswer: ProgramsAnswer,
 });
 export type VcsPullInput = typeof VcsPullInput.Type;
 
@@ -187,7 +189,7 @@ export const GitPreparePullRequestThreadInput = Schema.Struct({
   cwd: NonBlankString,
   reference: GitPullRequestReference,
   mode: GitPreparePullRequestThreadMode,
-  stopPrograms: StopPrograms,
+  programsAnswer: ProgramsAnswer,
   threadId: Schema.optional(ThreadId),
 });
 export type GitPreparePullRequestThreadInput = typeof GitPreparePullRequestThreadInput.Type;
@@ -203,7 +205,7 @@ export const VcsCreateRefInput = Schema.Struct({
   cwd: NonBlankString,
   refName: GitRefName,
   switchRef: Schema.optional(Schema.Boolean),
-  stopPrograms: StopPrograms,
+  programsAnswer: ProgramsAnswer,
 });
 export type VcsCreateRefInput = typeof VcsCreateRefInput.Type;
 
@@ -215,7 +217,7 @@ export type VcsCreateRefResult = typeof VcsCreateRefResult.Type;
 export const VcsSwitchRefInput = Schema.Struct({
   cwd: NonBlankString,
   refName: GitRefName,
-  stopPrograms: StopPrograms,
+  programsAnswer: ProgramsAnswer,
 });
 export type VcsSwitchRefInput = typeof VcsSwitchRefInput.Type;
 
@@ -429,8 +431,8 @@ export class GitCommandError extends Schema.TaggedError<GitCommandError>()("GitC
   reason: ForwardCompatibleOptional(GitCommandFailureReason),
   /** A temporary network failure: the same command can succeed later with nothing changed. */
   retryable: Schema.optional(Schema.Boolean),
-  /** With `programs_running`: what the person can stop to let Git write files. */
-  programs: Schema.optional(Schema.Array(Schema.String)),
+  /** With `programs_running`: what still runs. Empty when Fox cannot look. */
+  programs: Schema.optional(Schema.Array(AgentProgram)),
   /** With `special_file`: the file to remove. */
   file: Schema.optional(Schema.String),
   detail: Schema.String,

@@ -1,3 +1,5 @@
+import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
+import { programsAnswerFor } from "@t3tools/client-runtime/state/vcs";
 import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
@@ -21,11 +23,13 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
+import { ScrollArea } from "../ui/scroll-area";
 import { WizardPopup } from "../ui/wizard";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { useDeviceState } from "../../state/device";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
+import { AgentProgramList } from "./AgentProgramList";
 import { registerChatOverlay } from "./threadOverlayRetention";
 
 /**
@@ -226,8 +230,8 @@ export function RevertConfirmHost(props: {
     turnCount: number,
     messageId: MessageId,
     restoreFiles: boolean,
-    /** The dialog named programs of agents that a file restore stops. */
-    stopPrograms: boolean,
+    /** For the programs of agents that the dialog showed. */
+    programsAnswer: AgentProgramsAnswer | undefined,
   ) => void;
 }) {
   const pending = useThreadOverlay(revertConfirmAtom, props.threadKey);
@@ -260,7 +264,7 @@ export function RevertConfirmHost(props: {
       pending.turnCount,
       pending.messageId,
       restoreFiles,
-      restoreFiles && programs.length > 0,
+      restoreFiles && programs.length > 0 ? programsAnswerFor(programs) : undefined,
     );
   };
   return (
@@ -301,12 +305,19 @@ export function RevertConfirmHost(props: {
           {fileRestore === null || programs.length === 0 ? null : (
             <AlertDialogDescription>
               <T>
-                These programs of an agent still run here: <Var>{programs.join(", ")}</Var>. Fox
-                stops them before it reverts files.
+                These programs of agents still run and can change files here. If you also revert
+                files, Fox stops them first.
               </T>
             </AlertDialogDescription>
           )}
         </AlertDialogHeader>
+        {fileRestore === null || programs.length === 0 ? null : (
+          <ScrollArea scrollFade>
+            <div className="px-6 pb-4">
+              <AgentProgramList programs={programs} />
+            </div>
+          </ScrollArea>
+        )}
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>

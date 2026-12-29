@@ -77,7 +77,7 @@ interface Options {
 interface State extends TaskFoldersTestState {
   readonly committed: Array<OrchestrationV2DomainEvent>;
   onRollbackThread?: () => Effect.Effect<void>;
-  endPrograms?: FolderProgramsShape["end"];
+  prepareFolders?: FolderProgramsShape["prepare"];
 }
 
 const layerFor = (state: State, options: Options) => {
@@ -196,13 +196,14 @@ const layerFor = (state: State, options: Options) => {
       Layer.provide(
         Layer.succeed(AgentFolderAccess, {
           note: () => Effect.void,
+          foldersOf: () => Effect.succeed([]),
           alwaysFull: () => Effect.succeed(options.alwaysFullAccess === true),
         }),
       ),
       Layer.provide(
         Layer.succeed(FolderPrograms, {
           ...FolderPrograms.defaultValue(),
-          end: (folders, how) => state.endPrograms?.(folders, how) ?? Effect.void,
+          prepare: (...input) => state.prepareFolders?.(...input) ?? Effect.void,
         }),
       ),
       Layer.provide(
@@ -436,7 +437,7 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     requestId?: CommandId,
     options: Pick<
       Parameters<typeof rollbacks.execute>[0],
-      "progress" | "interrupted" | "setProgress" | "restoreFiles" | "stopPrograms"
+      "progress" | "interrupted" | "setProgress" | "restoreFiles" | "programsAnswer"
     > = {},
   ) {
     const checkpointId = yield* ids.allocate
@@ -478,8 +479,8 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     onRollbackThread: (hook: () => Effect.Effect<void>) => {
       state.onRollbackThread = hook;
     },
-    onEndPrograms: (hook: FolderProgramsShape["end"]) => {
-      state.endPrograms = hook;
+    onPrepareFolders: (hook: FolderProgramsShape["prepare"]) => {
+      state.prepareFolders = hook;
     },
     recorded,
     records,
@@ -583,18 +584,19 @@ it.live("a rewind cut off after its restore keeps edits made since, also when it
   ),
 );
 
-it.live("ends the programs of agents in every folder before it writes files", () =>
+it.live("prepares every folder with the person's answer before it writes files", () =>
   withThread({ projectIsRepository: true }, (thread) =>
     Effect.gen(function* () {
       const file = thread.path.join(thread.folders.shop, "a.txt");
       yield* thread.turn(1, thread.write(file, "1"));
       yield* thread.turn(2, thread.write(file, "2"));
       const steps: Array<unknown> = [];
+      const answer = { stop: [{ pid: 7, startedAt: "1" }] };
       thread.onRollbackThread(() => Effect.sync(() => steps.push("conversation")));
-      thread.onEndPrograms((folders, { all }) =>
+      thread.onPrepareFolders((folders, options) =>
         thread
           .read(file)
-          .pipe(Effect.map((text) => steps.push({ folders: folders.length, all, text }))),
+          .pipe(Effect.map((text) => steps.push({ folders: folders.length, ...options, text }))),
       );
 
       yield* thread.rewind(1, undefined, { restoreFiles: false });
@@ -602,10 +604,10 @@ it.live("ends the programs of agents in every folder before it writes files", ()
       yield* thread.turn(3, thread.write(file, "3"));
       steps.length = 0;
 
-      yield* thread.rewind(1, undefined, { stopPrograms: true });
+      yield* thread.rewind(1, undefined, { programsAnswer: answer });
 
-      const stopped = { folders: 3, all: true, text: "3" };
-      assert.deepEqual(steps, [stopped, "conversation", stopped]);
+      const prepared = { folders: 3, answer, threadId, text: "3" };
+      assert.deepEqual(steps, [prepared, "conversation", prepared]);
       assert.equal(yield* thread.read(file), "1");
     }),
   ),
@@ -619,13 +621,21 @@ it.live("changes nothing and names the programs when one keeps running", () =>
       yield* thread.turn(2, thread.write(file, "2"));
       let conversations = 0;
       thread.onRollbackThread(() => Effect.sync(() => conversations++));
-      thread.onEndPrograms(() =>
-        Effect.fail(new FolderProgramsRunningError({ programs: ["npm run dev"] })),
+      const program = {
+        pid: 7,
+        startedAt: "1",
+        name: "npm run dev",
+        command: "npm run dev",
+        chat: "Shop",
+        since: "2026-01-01T00:00:00.000Z",
+      };
+      thread.onPrepareFolders(() =>
+        Effect.fail(new FolderProgramsRunningError({ programs: [program] })),
       );
 
       const error = yield* Effect.flip(thread.rewind(1));
 
-      assert.deepEqual(CheckpointRollbackService.rollbackFailurePrograms(error), ["npm run dev"]);
+      assert.deepEqual(CheckpointRollbackService.rollbackFailurePrograms(error), [program]);
       assert.equal(
         CheckpointRollbackService.rollbackFailureClientMessage(error),
         "No files were undone. These programs still run and can change this folder: npm run dev.",

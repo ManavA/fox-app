@@ -607,13 +607,19 @@ describe("AgentScope service", () => {
           "t3code-terminal-0a1b2c3d.scope": "21\n",
           "t3code-terminal-host-0a1b2c3d.scope": "22\n",
           "t3code-preview-browser-0a1b2c3d.scope": "23\n",
+          "t3code-mcp-0a1b2c3d.scope": "24\n",
         };
         for (const [group, processes] of Object.entries(groups)) {
           const folder = NodePath.join(cgroupRoot, slice, group);
           NodeFS.mkdirSync(folder, { recursive: true });
           NodeFS.writeFileSync(NodePath.join(folder, "cgroup.procs"), processes);
         }
-        expect([...((yield* scope.agentProcesses) ?? [])].sort()).toEqual([11, 12, 13, 14]);
+        const found = yield* scope.agentProcesses;
+        if (!Array.isArray(found)) throw new Error("The scopes were not read.");
+        expect(found.map(({ agent, pids }) => [agent, [...pids].sort()]).sort()).toEqual([
+          ["codex", [11, 12, 13]],
+          ["opencode-service", [14]],
+        ]);
       }),
     ),
   );

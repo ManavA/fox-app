@@ -1,3 +1,4 @@
+import type { AgentProgram, AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -190,8 +191,8 @@ export async function rewindToMessage(input: {
   readonly threadId: ThreadId;
   readonly turnCount: number;
   readonly restoreFiles: boolean;
-  /** The person agreed to stop the programs an earlier try named. */
-  readonly stopPrograms: boolean;
+  /** What the person said about the programs an earlier try named. */
+  readonly programsAnswer: AgentProgramsAnswer | undefined;
   readonly checkpoint: ReturnType<typeof findRevertCheckpoint>;
   readonly draftTarget: ScopedThreadRef | DraftId;
   readonly composerHasPendingAttachments: boolean;
@@ -205,7 +206,7 @@ export async function rewindToMessage(input: {
       threadId: ThreadId;
       turnCount: number;
       restoreFiles: boolean;
-      stopPrograms?: boolean;
+      programsAnswer?: AgentProgramsAnswer;
       checkpointId?: string;
       scopeId?: string;
     };
@@ -214,7 +215,7 @@ export async function rewindToMessage(input: {
   | {
       readonly error: string;
       readonly prompt?: never;
-      readonly programs?: ReadonlyArray<string> | undefined;
+      readonly programs?: ReadonlyArray<AgentProgram> | undefined;
     }
   | { readonly error: null; readonly prompt: string }
 > {
@@ -255,7 +256,7 @@ export async function rewindToMessage(input: {
             threadId: input.threadId,
             turnCount: input.turnCount,
             restoreFiles: input.restoreFiles,
-            ...(input.stopPrograms ? { stopPrograms: true } : {}),
+            ...(input.programsAnswer ? { programsAnswer: input.programsAnswer } : {}),
             ...(input.checkpoint === undefined
               ? {}
               : { checkpointId: input.checkpoint.id, scopeId: input.checkpoint.scopeId }),

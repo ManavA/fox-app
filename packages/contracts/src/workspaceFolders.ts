@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { AgentProgram } from "./agentPrograms.ts";
+
 import {
   GitRefName,
   NonBlankString,
@@ -104,8 +106,8 @@ export const WorkspaceTaskFolderResult = Schema.Struct({
   taskFolder: Schema.NullOr(TaskFolder),
   /** Submodules a rewind with files would leave as they are. */
   submodulesARewindLeaves: Schema.optional(Schema.Array(Schema.String)),
-  /** Programs of agents that a rewind with files would stop first. */
-  programsARewindStops: Schema.optional(Schema.Array(Schema.String)),
+  /** Programs of agents that a rewind with files would have to stop first. */
+  programsARewindStops: Schema.optional(Schema.Array(AgentProgram)),
 });
 export type WorkspaceTaskFolderResult = typeof WorkspaceTaskFolderResult.Type;
 

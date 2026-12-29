@@ -17,7 +17,10 @@ export interface AgentFolderAccessShape {
   readonly note: (
     folders: ReadonlyArray<string>,
     mode: RuntimeMode,
+    threadId: string,
   ) => Effect.Effect<void, SqlError.SqlError>;
+  /** The folders sessions of the chat worked in since Fox started. */
+  readonly foldersOf: (threadId: string) => Effect.Effect<ReadonlyArray<string>>;
   /**
    * Whether every session that could ever write in these folders had full access. A stopped one
    * can leave programs behind, so one limited session makes this false for good.
@@ -28,7 +31,13 @@ export interface AgentFolderAccessShape {
 /** Without a record every folder counts as one a limited agent worked in. */
 export const AgentFolderAccess = Context.Reference<AgentFolderAccessShape>(
   "t3/orchestration-v2/AgentFolderAccess",
-  { defaultValue: () => ({ note: () => Effect.void, alwaysFull: () => Effect.succeed(false) }) },
+  {
+    defaultValue: () => ({
+      note: () => Effect.void,
+      foldersOf: () => Effect.succeed([]),
+      alwaysFull: () => Effect.succeed(false),
+    }),
+  },
 );
 
 const make = Effect.gen(function* () {
@@ -36,16 +45,19 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const noted = new Set<string>();
+  const byThread = new Map<string, Set<string>>();
   const realPath = (folder: string) =>
     fileSystem.realPath(folder).pipe(Effect.orElseSucceed(() => path.resolve(folder)));
 
   const note = Effect.fn("AgentFolderAccess.note")(function* (
     folders: ReadonlyArray<string>,
     mode: RuntimeMode,
+    threadId: string,
   ) {
     const limited = mode === "full-access" ? 0 : 1;
     for (const given of folders) {
       const folder = yield* realPath(given);
+      byThread.set(threadId, (byThread.get(threadId) ?? new Set()).add(folder));
       const key = `${limited}:${folder}`;
       if (noted.has(key)) continue;
       yield* sql`
@@ -80,7 +92,9 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  return { note, alwaysFull } satisfies AgentFolderAccessShape;
+  const foldersOf = (threadId: string) => Effect.sync(() => [...(byThread.get(threadId) ?? [])]);
+
+  return { note, foldersOf, alwaysFull } satisfies AgentFolderAccessShape;
 });
 
 export const layer = Layer.effect(AgentFolderAccess, make);
