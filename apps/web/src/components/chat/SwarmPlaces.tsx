@@ -181,7 +181,7 @@ export function SwarmPlacesSection({
               ) : (
                 <details className="text-2xs text-muted-foreground">
                   <summary>{place.where}</summary>
-                  {place.details}
+                  <p>{place.details}</p>
                 </details>
               )}
               {worker.disconnected === true ? (
