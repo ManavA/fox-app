@@ -844,6 +844,11 @@ function TerminalSessionViewport({
   const openFind = useEffectEvent(showFind);
   const metadataThreadRef = useContext(FileMetadataThreadContext);
   const configAtom = serverEnvironment.configValueAtom(environmentId);
+  const canTakeOverSize = useAtomValue(
+    configAtom,
+    (config) => config?.terminalSizeTakeOver === true,
+  );
+  const [sizedElsewhere, setSizedElsewhere] = useState(false);
   const hostname = useAtomValue(configAtom, (config) => config?.hostname);
   const homeDirectory = useAtomValue(configAtom, (config) => config?.homeDirectory);
   const availableEditors = useAtomValue(configAtom, (config) => config?.availableEditors);
@@ -1176,6 +1181,15 @@ function TerminalSessionViewport({
       terminalRef.current?.resendSize();
     }
   });
+  const takeOverSize = () => {
+    const terminal = terminalRef.current;
+    if (!terminal) return;
+    terminal.focus();
+    void runTerminalResize({
+      environmentId,
+      input: { threadId, terminalId, ...terminal.fittingGrid, takeOver: true },
+    });
+  };
   const outputCursorRef = useRef<TerminalOutputCursor>(INITIAL_TERMINAL_OUTPUT_CURSOR);
   // Null until a surface sees its first session, so one already closed while loading still closes.
   const synchronizedStatusRef = useRef<TerminalSessionState["status"] | null>(null);
@@ -1299,6 +1313,7 @@ function TerminalSessionViewport({
         onReply: (data) =>
           void sendTerminalInput(data, readMessages()(msg("Terminal write failed")), "reply"),
         onResize: (cols, rows) => void resizeTerminal(cols, rows),
+        onSharedSizeChange: setSizedElsewhere,
         onSelectionChange: () => {},
         beforeKey: (event) => handleBeforeKey(event),
         onPasteFiles: pasteTerminalFiles,
@@ -1338,6 +1353,7 @@ function TerminalSessionViewport({
         terminal.dispose();
         return null;
       }
+      setupCleanups.push(() => setSizedElsewhere(false));
       terminal.setVisible(visibleRef.current);
       // Re-read theme changes during WASM loading, before the observer was installed.
       terminal.setTheme(terminalThemeFromApp(mount));
@@ -2094,7 +2110,7 @@ function TerminalSessionViewport({
     });
   return (
     <div
-      className="relative flex h-full w-full flex-col"
+      className="group/viewport relative flex h-full w-full flex-col"
       onDragEnter={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.stopPropagation();
@@ -2211,6 +2227,11 @@ function TerminalSessionViewport({
         >
           {gt`Copy mode`}
         </span>
+      ) : null}
+      {sizedElsewhere && canTakeOverSize && canOperateTerminal && !copyMode && !find.open ? (
+        <div className="absolute end-2 top-1 z-10 opacity-0 group-focus-within/viewport:opacity-100 group-hover/viewport:opacity-100">
+          <Button size="xs" variant="outline" onClick={takeOverSize}>{gt`Use my size`}</Button>
+        </div>
       ) : null}
       {find.open ? (
         <FindBar

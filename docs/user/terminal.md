@@ -111,6 +111,10 @@ Drag a terminal by its name. When the name is hidden, hold **Command+Shift** on 
 
 The palette also offers **Swap with next pane**, **Move pane to new tab**, and **Make panes equal**. Three panes in a row get a third of the row each. You can assign keys to these commands too.
 
+## One terminal on several devices
+
+A terminal has one size, even when several devices show it. The first computer that opened it decides, so a phone does not shrink it. Every other device shows that size, and you scroll to see the rest. The phone apps cannot scroll sideways yet, so long lines wrap there. To fit the terminal to your own window, select **Use my size** in its corner. When the device that decides closes the terminal, another one takes over: a computer before a phone or tablet, and the one that has been open longest first.
+
 ## Names and folders
 
 A terminal's tab shows the title its program sets, or else the program's name. To choose the name yourself, double-click it, or right-click it and pick **Rename**. If the drawer has only one terminal and shows no name, use **Rename** in the command palette under **Terminal**. Your name stays until you close the terminal. Clear it to go back to the automatic one.

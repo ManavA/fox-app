@@ -146,6 +146,7 @@ export interface AuthenticatedSession {
   /** That computer, as the work of this client names it. */
   readonly origin?: OrchestrationV2LinkOrigin;
   readonly expiresAt?: DateTime.DateTime;
+  readonly deviceType?: AuthClientMetadata["deviceType"];
 }
 
 /** What a client may do here. One that a paired computer let in lets nobody else in. */
@@ -975,6 +976,7 @@ export const make = Effect.gen(function* () {
           sessionId: session.sessionId,
           subject: session.subject,
           method: session.method,
+          deviceType: session.client.deviceType,
           scopes: scopesInUse(session),
           ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
           ...(session.pairedSessionId ? { pairedSessionId: session.pairedSessionId } : {}),
@@ -1821,6 +1823,7 @@ export const make = Effect.gen(function* () {
             sessionId: session.sessionId,
             subject: session.subject,
             method: session.method,
+            deviceType: session.client.deviceType,
             scopes: scopesInUse(session),
             ...(session.proofKeyThumbprint
               ? { proofKeyThumbprint: session.proofKeyThumbprint }

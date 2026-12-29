@@ -1,5 +1,8 @@
 import { GhosttyTerminalCore } from "@t3tools/terminal-ghostty/core";
-import { GhosttyTerminalSurface } from "@t3tools/terminal-ghostty/surface";
+import {
+  GhosttyTerminalSurface,
+  type GhosttyTerminalSurfaceOptions,
+} from "@t3tools/terminal-ghostty/surface";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const COLS = 20;
@@ -136,7 +139,7 @@ describe("terminal commands", () => {
   });
 });
 
-async function createSurface() {
+async function createSurface(options: Partial<GhosttyTerminalSurfaceOptions> = {}) {
   const mount = document.createElement("div");
   mount.style.cssText = "position:fixed;left:0;top:0;width:400px;height:120px";
   document.body.append(mount);
@@ -150,6 +153,7 @@ async function createSurface() {
     onSelectionChange: () => {},
     beforeKey: () => true,
     onLinkActivate: () => {},
+    ...options,
   });
   return Object.assign(surface, {
     [Symbol.dispose]: () => {
@@ -160,6 +164,43 @@ async function createSurface() {
 }
 
 describe("terminal surface commands", () => {
+  it("draws another viewer's larger grid whole and pans to the cursor", async () => {
+    await import("~/index.css");
+    const onResize = vi.fn();
+    const onSharedSizeChange = vi.fn();
+    using surface = await createSurface({ onResize, onSharedSizeChange });
+    const mount = surface.canvas.parentElement!;
+    await vi.waitFor(() => expect(onResize).toHaveBeenCalled());
+    const own = surface.fittingGrid;
+    surface.focus();
+    surface.setSharedGrid(own);
+    expect(mount.scrollWidth).toBe(mount.clientWidth);
+
+    surface.setSharedGrid({ cols: own.cols + 40, rows: own.rows + 10 });
+    surface.write("x".repeat(own.cols + 30) + "end");
+    expect(surface.findMatches("xend")).toHaveLength(1);
+    expect(surface.fittingGrid).toEqual(own);
+    expect(mount.scrollWidth).toBeGreaterThan(mount.clientWidth);
+    expect(mount.scrollHeight).toBeGreaterThan(mount.clientHeight);
+    await vi.waitFor(() => expect(mount.scrollLeft).toBeGreaterThan(0));
+
+    surface.canvas.dispatchEvent(new WheelEvent("wheel", { deltaX: -400, cancelable: true }));
+    mount.scrollLeft = 0;
+    const cursorLeft = surface.input.style.left;
+    surface.write("\x1b[3D");
+    await vi.waitFor(() => expect(surface.input.style.left).not.toBe(cursorLeft));
+    expect(mount.scrollLeft).toBe(0);
+    surface.input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA" }));
+    surface.write("\x1b[1D");
+    await vi.waitFor(() => expect(mount.scrollLeft).toBeGreaterThan(0));
+
+    await vi.waitFor(() => expect(onSharedSizeChange.mock.calls).toEqual([[true]]), 2_000);
+
+    surface.setSharedGrid(own);
+    expect(mount.scrollWidth).toBe(mount.clientWidth);
+    expect(onSharedSizeChange).toHaveBeenLastCalledWith(false);
+  });
+
   it("colors the zsh edit buffer after the prompt exactly once", async () => {
     using surface = await createSurface();
     surface.setSharedGrid({ cols: 40, rows: 5 });

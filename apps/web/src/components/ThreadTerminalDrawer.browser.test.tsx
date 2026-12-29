@@ -73,6 +73,7 @@ const fixture = vi.hoisted(() => ({
   surfaceOptions: [] as GhosttyTerminalSurfaceOptions[],
   surfaceMounts: [] as HTMLElement[],
   reportedSize: null as { cols: number; rows: number } | null,
+  readOnly: false,
   resizeCommand: {},
   clearCommand: {},
   interruptedCommand: {},
@@ -118,6 +119,7 @@ const createFakeSurface = (options: GhosttyTerminalSurfaceOptions): object =>
       resetAndWrite: (data: string) => fixture.resets.push(data),
       commandAt: () => ({ row: 4, text: () => "$ ls\none\ntwo", output: () => "one\ntwo" }),
       isAlternateScreen: () => fixture.alternateScreen,
+      fittingGrid: { cols: 90, rows: 24 },
       paste: (text: string) => fixture.pastes.push(text),
       encodePaste: (text: string) => text,
       jumpToCommand: (direction: string) => fixture.jumps.push(direction),
@@ -286,8 +288,8 @@ vi.mock("../state/terminalSessions", async () => {
   };
 });
 vi.mock("../state/session", () => ({
-  useEnvironmentScope: () => true,
-  readEnvironmentScope: () => true,
+  useEnvironmentScope: () => !fixture.readOnly,
+  readEnvironmentScope: () => !fixture.readOnly,
 }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand:
@@ -329,7 +331,11 @@ vi.mock("../state/use-atom-command", () => ({
 // The commands are replaced above; importing their runtime would connect a client.
 vi.mock("../state/server", async () => {
   const Atom = await import("effect/reactivity/Atom");
-  const config = Atom.make(null);
+  const config = Atom.make({
+    terminalSizeTakeOver: true,
+    settings: {},
+    environment: { platform: { os: "linux" } },
+  });
   return {
     serverEnvironment: { configValueAtom: () => config },
     themeServerEnvironmentThemesAtom: Atom.make([]),
@@ -476,6 +482,7 @@ function setup(originalStatus: "starting" | "running" | "exited" = "exited") {
   fixture.surfaceOptions = [];
   fixture.surfaceMounts = [];
   fixture.reportedSize = null;
+  fixture.readOnly = false;
   fixture.runResize = () => Promise.resolve(AsyncResult.success(undefined));
   fixture.runWrite = () => Promise.resolve({ _tag: "Success" });
   fixture.supportsConditionalWrites = true;
@@ -895,6 +902,41 @@ it("keeps writable terminals attached while hidden so terminal replies and chunk
   expect(fixture.resets).toEqual([]);
   expect(fixture.messages).toEqual(["\x1b[6n", "incremental-delta\r\n"]);
 });
+
+it.each([false, true])(
+  "offers this window's size only to someone who can type (read only: %s)",
+  async (readOnly) => {
+    const { other: threadRef } = setup();
+    fixture.readOnly = readOnly;
+    const resizes: unknown[] = [];
+    fixture.runResize = async (args) => {
+      resizes.push(args);
+      return AsyncResult.success(undefined);
+    };
+    await using screen = await render(
+      <Drawer threadRef={threadRef} visible onCloseTerminal={() => {}} />,
+    );
+    await act(async () => fixture.pendingSurfaces.shift()?.());
+    const button = screen.getByRole("button", { name: "Use my size" });
+    await expect.element(button).not.toBeInTheDocument();
+    await act(async () => fixture.surfaceOptions.at(-1)!.onSharedSizeChange!(true));
+    if (readOnly) {
+      await expect.element(button).not.toBeInTheDocument();
+      return;
+    }
+    await button.click();
+    expect(resizes.at(-1)).toEqual({
+      environmentId: threadRef.environmentId,
+      input: {
+        threadId: threadRef.threadId,
+        terminalId: "term-1",
+        cols: 90,
+        rows: 24,
+        takeOver: true,
+      },
+    });
+  },
+);
 
 it("keeps shared grid and avoids duplicate errors while awaiting incremental re-attach", async () => {
   const { other: threadRef } = setup();

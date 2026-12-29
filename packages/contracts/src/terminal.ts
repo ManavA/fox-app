@@ -439,6 +439,8 @@ export const TerminalResizeInput = Schema.Struct({
   ...TerminalSessionInput.fields,
   cols: TerminalColsSchema,
   rows: TerminalRowsSchema,
+  /** This viewer decides the shared size from now on, until it leaves or another takes over. */
+  takeOver: Schema.optionalKey(Schema.Boolean),
 });
 export type TerminalResizeInput = typeof TerminalResizeInput.Encoded;
 

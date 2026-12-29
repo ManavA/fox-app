@@ -312,15 +312,17 @@ export class TerminalManager extends Context.Service<
     readonly getShell: (input: TerminalObserveInput) => Effect.Effect<string, TerminalError>;
 
     /**
-     * Attached viewers share one PTY sized to the smallest of them, so a narrow client
-     * still sees the whole TUI. Streams and resizes with the same `viewerId` (one client
-     * connection) count as one viewer; streams without one are each their own viewer.
+     * Attached viewers share one PTY, and one of them decides its size: whoever took it over
+     * last, or else the one attached longest, computers before handhelds. Streams and resizes
+     * with the same `viewerId` (one client connection) count as one viewer; streams without
+     * one are each their own viewer.
      */
     readonly attachStream: (
       input: TerminalAttachInput,
       listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
       registerCleanup?: (stop: () => void) => void,
       viewerId?: string,
+      handheld?: boolean,
     ) => Effect.Effect<() => void, TerminalError>;
 
     /**
@@ -330,6 +332,7 @@ export class TerminalManager extends Context.Service<
     readonly attachOutputStream: (
       input: TerminalAttachInput,
       viewerId: string,
+      handheld?: boolean,
     ) => Stream.Stream<TerminalAttachStreamEvent, TerminalError>;
 
     readonly observeStream: (
@@ -554,6 +557,8 @@ interface TerminalGrid {
 interface TerminalViewer {
   streams: number;
   grid: TerminalGrid | null;
+  readonly handheld: boolean;
+  tookOver: boolean;
   answersQueries: boolean;
   /** Output streams that overflowed and have not resumed; such a viewer misses queries. */
   behindStreams: number;
@@ -3162,7 +3167,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const terminalViewers = new Map<string, Map<string, TerminalViewer>>();
   let anonymousViewerCount = 0;
 
-  const retainViewer = (sessionKey: string, viewerId: string, grid: TerminalGrid | null) => {
+  const retainViewer = (
+    sessionKey: string,
+    viewerId: string,
+    grid: TerminalGrid | null,
+    handheld: boolean,
+  ) => {
     let viewers = terminalViewers.get(sessionKey);
     if (!viewers) {
       viewers = new Map();
@@ -3174,11 +3184,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       // After a viewer's first size, resizes own it; attach retries resend the original size.
       viewer.grid ??= grid;
     } else {
-      viewers.set(viewerId, { streams: 1, grid, answersQueries: false, behindStreams: 0 });
+      viewers.set(viewerId, {
+        streams: 1,
+        grid,
+        handheld,
+        tookOver: false,
+        answersQueries: false,
+        behindStreams: 0,
+      });
     }
   };
 
-  /** Returns whether the viewer left, which can grow the shared grid. */
+  /** Returns whether the viewer left, which can hand the size to another. */
   const releaseViewer = (sessionKey: string, viewerId: string) => {
     const viewers = terminalViewers.get(sessionKey);
     const viewer = viewers?.get(viewerId);
@@ -3204,19 +3221,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return true;
   };
 
-  // The smallest attached viewer bounds each axis, so every viewer can draw the whole grid.
   const sharedViewerGrid = (sessionKey: string): TerminalGrid | null => {
-    let shared: TerminalGrid | null = null;
-    for (const viewer of terminalViewers.get(sessionKey)?.values() ?? []) {
-      if (!viewer.grid) continue;
-      shared = shared
-        ? {
-            cols: Math.min(shared.cols, viewer.grid.cols),
-            rows: Math.min(shared.rows, viewer.grid.rows),
-          }
-        : viewer.grid;
-    }
-    return shared;
+    const sized = [...(terminalViewers.get(sessionKey)?.values() ?? [])].filter(({ grid }) => grid);
+    const decides =
+      sized.find(({ tookOver }) => tookOver) ?? sized.find(({ handheld }) => !handheld) ?? sized[0];
+    return decides?.grid ?? null;
   };
 
   /** Attached viewers own the size; a caller's own size only applies when none has reported one. */
@@ -6086,9 +6095,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     input: TerminalObserveInput,
     viewer: string,
     grid: TerminalGrid | null,
+    handheld: boolean,
   ) => {
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
-    retainViewer(sessionKey, viewer, grid);
+    retainViewer(sessionKey, viewer, grid, handheld);
     let retained = true;
     return () => {
       if (!retained) return;
@@ -6104,6 +6114,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     listener,
     registerCleanup,
     viewerId,
+    handheld = false,
   ) => {
     const viewer = viewerId ?? `stream:${++anonymousViewerCount}`;
     let detach = () => {};
@@ -6114,6 +6125,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         input.cols !== undefined && input.rows !== undefined
           ? { cols: input.cols, rows: input.rows }
           : null,
+        handheld,
       );
       return openOrAttachForStream(input);
     });
@@ -6179,6 +6191,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const attachOutputStream: TerminalManager["Service"]["attachOutputStream"] = (
     input,
     viewerId,
+    handheld = false,
   ) => {
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
     let behind = false;
@@ -6235,7 +6248,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     };
     return Stream.unwrap(
       Effect.acquireRelease(
-        Effect.sync(() => retainViewerOnce(input, viewerId, null)),
+        Effect.sync(() => retainViewerOnce(input, viewerId, null, handheld)),
         (release) =>
           Effect.sync(() => {
             setBehind(false);
@@ -6246,7 +6259,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         Effect.as(
           terminalOutputStream<TerminalAttachStreamEvent, TerminalError>(
             (listener, registerCleanup) =>
-              attachStream(input, listener, stopsBehind(registerCleanup), viewerId),
+              attachStream(input, listener, stopsBehind(registerCleanup), viewerId, handheld),
             (listener, registerCleanup) =>
               Effect.suspend(() => {
                 setBehind(false);
@@ -6632,6 +6645,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       viewerId === undefined ? undefined : terminalViewers.get(sessionKey)?.get(viewerId);
     if (viewer) {
       viewer.grid = { cols: input.cols, rows: input.rows };
+      if (input.takeOver) {
+        for (const other of terminalViewers.get(sessionKey)!.values()) other.tookOver = false;
+        viewer.tookOver = true;
+      }
       return yield* applySharedGrid(input.threadId, input.terminalId);
     }
     // A caller that is not attached cannot override the viewers that are.
