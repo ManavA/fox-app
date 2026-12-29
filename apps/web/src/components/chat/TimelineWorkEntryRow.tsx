@@ -567,8 +567,15 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     item?.type === "notification"
       ? splitThreadNames(previewText, relatedThreads)
       : { parts: [previewText], unnamed: relatedThreads };
+  // A long name gets shorter in its quotes instead of standing on a line of its own.
+  const oneTask =
+    !expanded &&
+    item?.type === "notification" &&
+    item.source.kind === "delegated_task" &&
+    threadNames.parts.length === 3;
   // Every name in the label is a link, so none may be cut off.
-  const wrapLabel = thoughtPreview !== null || labelUncut || threadNames.parts.length > 1;
+  const wrapLabel =
+    thoughtPreview !== null || labelUncut || (threadNames.parts.length > 1 && !oneTask);
   const selectableLabel = labelUncut || opensFileName || expandedCommand;
   const commandNotice =
     !wrapLabel && item?.type === "notification" && item.summary === previewText
@@ -930,7 +937,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   ? "line-clamp-2 whitespace-normal wrap-anywhere"
                   : wrapLabel
                     ? "whitespace-pre-wrap wrap-anywhere"
-                    : commandNotice
+                    : commandNotice || oneTask
                       ? "flex"
                       : "truncate",
                 selectableLabel && "select-text!",
@@ -986,7 +993,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 />
               ) : (
                 threadNames.parts.map((part) =>
-                  typeof part === "string" ? (
+                  typeof part === "string" && oneTask ? (
+                    <span key={part} className="shrink-0 whitespace-pre">
+                      {part}
+                    </span>
+                  ) : typeof part === "string" ? (
                     item?.type === "notification" ||
                     item?.type === "system_notice" ||
                     item?.type === "error" ? (

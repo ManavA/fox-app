@@ -1329,6 +1329,9 @@ function legacyPullRequestLink(
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 const QUEUED_TURN_STEER_WINDOW_MS = 5 * 60_000;
 
+/** Refusals a remote task remembers for its parent, the newest ones. */
+const DECLINED_KEPT = 5;
+
 function delegatedCompletionWakeDetail(
   taskIds: ReadonlyArray<string>,
   tasks: ReadonlyArray<OrchestrationV2Subagent>,
@@ -13733,7 +13736,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (task?.remoteChild === undefined || task.result !== null) return;
     const {
       needsApprovalAt: _before,
-      needsApprovalFor: _asked,
+      needsApprovalFor: asked,
       unreachable: _wasUnreachable,
       ...child
     } = task.remoteChild;
@@ -13747,6 +13750,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ? {}
               : { needsApprovalFor: command.needsApprovalFor }),
           }),
+      ...(command.declined === undefined
+        ? {}
+        : { declined: [...(child.declined ?? []), asked ?? ""].slice(-DECLINED_KEPT) }),
       ...(command.unreachable ? { unreachable: true as const } : {}),
     };
     const now = yield* DateTime.now;

@@ -4,6 +4,7 @@ import {
   createPairingEnvironmentAtoms,
   offersPairing,
   pairAccessLabels,
+  pairedComputerProblems,
   pairedComputerStatus,
   removedWhileOffText,
 } from "@t3tools/client-runtime/state/pairing";
@@ -75,7 +76,10 @@ function PairedComputers({ environmentId }: { readonly environmentId: Environmen
         <GroupedRow
           key={computer.environmentId}
           title={computer.label}
-          subtitle={`${pairedComputerStatus(computer, m, now)} · ${m(pairAccessLabels[computer.access])}`}
+          subtitle={[
+            `${pairedComputerStatus(computer, m, now)} · ${m(pairAccessLabels[computer.access])}`,
+            ...pairedComputerProblems(computer, m),
+          ].join("\n")}
           accessory={
             <Button
               label={m(msg("Remove"))}

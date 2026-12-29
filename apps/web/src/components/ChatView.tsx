@@ -470,6 +470,7 @@ import {
 } from "./chat/ThreadErrorBanner";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./chat/QueuedRunsControl";
 import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullRequest";
+import { useAskingWorkerPanel } from "../hooks/useAskingWorkerPanel";
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
@@ -2648,10 +2649,21 @@ export default function ChatView(props: ChatViewProps) {
       )
     : linkedThreadPullRequestKey;
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
+  const workerAsksBeside = useAskingWorkerPanel(
+    isServerThread &&
+      !embedded &&
+      !poppedOut &&
+      workspacePanel === null &&
+      !shouldUsePlanSidebarSheet
+      ? activeThreadRef
+      : null,
+    pendingBackgroundTasks,
+  );
   useProactivePanels({
     threadRef: isServerThread && !embedded ? activeThreadRef : null,
     enabled:
       settings.proactivePanelsEnabled &&
+      !workerAsksBeside &&
       workspacePanel === null &&
       !shouldUsePlanSidebarSheet &&
       !embedded,

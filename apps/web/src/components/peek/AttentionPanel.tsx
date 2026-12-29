@@ -276,7 +276,7 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
                             className="block truncate px-2 pb-1 text-xs text-muted-foreground"
                             dir="auto"
                           >
-                            {describeAgentRow(item, m)}{" "}
+                            {attention.computer === undefined ? describeAgentRow(item, m) : null}{" "}
                             {item.source?.pendingRuntimeRequest?.commandDirectory}
                           </span>
                         </div>

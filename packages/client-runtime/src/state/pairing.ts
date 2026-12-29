@@ -9,6 +9,7 @@ import type {
   PairingFailureReason,
   PairingRelay,
 } from "@t3tools/contracts/pairing";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
@@ -18,6 +19,7 @@ import { msg, part, plural, type M } from "gt-i18n";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { offersLinkedEnvironments } from "../linkRequest.ts";
 import { formatRelativeTimeLabel } from "../relativeTime.ts";
+import { peerLinkRoute } from "./peerLinks.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
@@ -140,6 +142,42 @@ export function pairedComputerStatus(computer: PairedComputer, m: M, now: string
   return m(msg`Off. Last seen ${{ time }}`);
 }
 
+const localNetworkBlocked = msg(
+  "macOS seems to block Fox from your local network. Allow Fox in System Settings, Privacy & Security, Local Network.",
+);
+
+/** What keeps this computer from the other one, where Fox can tell. */
+export const pairedComputerProblems = (
+  computer: Pick<PairedComputer, "label" | "oneWay" | "localNetworkBlocked">,
+  m: M,
+): ReadonlyArray<string> => [
+  ...(computer.oneWay === true
+    ? [
+        m(
+          msg`${{ label: computer.label }} reaches this computer, but this computer cannot reach it. No work can go there from here.`,
+        ),
+      ]
+    : []),
+  ...(computer.localNetworkBlocked === true ? [m(localNetworkBlocked)] : []),
+];
+
+/**
+ * The links, with a paired computer on or off as its pair says. The pair is pushed at each change,
+ * while a link was asked once, and its server can be slower to answer than the pair itself.
+ */
+export const linksAsPaired = (
+  links: ReadonlyArray<PeerLinkSummary>,
+  computers: ReadonlyArray<Pick<PairedComputer, "environmentId" | "status">>,
+): ReadonlyArray<PeerLinkSummary> =>
+  links.map((link) => {
+    const pair = computers.find(({ environmentId }) => environmentId === link.environmentId);
+    if (pair === undefined || link.status === "expired" || peerLinkRoute(link) !== "paired") {
+      return link;
+    }
+    if (pair.status === "on") return { ...link, status: "reachable" };
+    return pair.status === "off" ? { ...link, status: "unreachable" } : link;
+  });
+
 /** What the other computer lets this one do there. */
 export const theirAccessTexts = {
   memory: msg("It shares memory with this computer. It takes no workers."),
@@ -198,6 +236,8 @@ export function pairingFailureText(
           "The other computer does not answer. Both must be on the same Wi-Fi or Tailscale. On a Mac, allow Fox under Local Network. Guest Wi-Fi can block this.",
         ),
       );
+    case "local_network":
+      return m(localNetworkBlocked);
     case "declined":
       return m(msg("The other computer said no."));
     case "self":

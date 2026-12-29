@@ -1036,6 +1036,35 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
+  it("keeps a stopped task with a long name on one line, name in its quotes", async () => {
+    setup();
+    const title = "Create the folder for the reports and then write a first short note in it";
+    await using screen = await renderTimeline([
+      work("stopped", {
+        label: `Delegated task "${title}" stopped`,
+        tone: "info",
+        itemType: "notification",
+        projectedItem: v2Item("notification", {
+          id: "stopped",
+          source: { kind: "delegated_task", taskIds: [NodeId.make("task")] },
+          outcome: "cancelled",
+          summary: `Delegated task "${title}" stopped`,
+          threads: [
+            { environmentId: EnvironmentId.make("mini"), threadId: ThreadId.make("there"), title },
+          ],
+        }),
+      }),
+    ]);
+    const name = screen.getByRole("button", { name: `Open chat ${title}` });
+    await expect.element(name).toBeVisible();
+    const label = name.element().parentElement!;
+    expect(label.textContent).toBe(`Delegated task "${title}" stopped`);
+    label.style.width = "20rem";
+    const tops = Array.from(label.children, (part) => Math.round(part.getBoundingClientRect().top));
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(6);
+    expect(label.getBoundingClientRect().height).toBeLessThan(32);
+  });
+
   it("shows one clash when both worker rows are absent from the feed", async () => {
     setup();
     const edit = { path: "greet.ts", before: "return 0;", after: "return 1;" };

@@ -1275,6 +1275,8 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
   needsApprovalAt: Schema.optional(IsoDateTime),
   /** What it wants to do, on one line and cut short. */
   needsApprovalFor: Schema.optional(Schema.String),
+  /** What the person refused it from here, each as `needsApprovalFor`; the result tells the parent. */
+  declined: Schema.optional(Schema.Array(Schema.String)),
   /** The computer there has not answered for a while, so what the thread waits for is not known. */
   unreachable: Schema.optional(Schema.Literal(true)),
 });
@@ -1488,6 +1490,14 @@ export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
       /** The owning provider thread's instance, populated in derived pending work. */
       providerInstanceId: Schema.optional(ProviderInstanceId),
       childThreadId: Schema.optional(ThreadId),
+      /** The thread on another computer that waits for the person's approval. */
+      asksThere: Schema.optional(
+        Schema.Struct({
+          environmentId: EnvironmentId,
+          threadId: ThreadId,
+          label: Schema.String,
+        }),
+      ),
     }),
     Schema.Struct({ ...PendingBackgroundTaskFields, kind: Schema.Literal("command") }),
     Schema.Struct({ ...PendingBackgroundTaskFields, kind: Schema.Literal("monitor") }),
@@ -4560,6 +4570,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     needsApprovalAt: Schema.NullOr(IsoDateTime),
     needsApprovalFor: Schema.optional(Schema.String),
     unreachable: Schema.Boolean,
+    /** The person here just refused what it asked. */
+    declined: Schema.optional(Schema.Literal(true)),
   }),
   /**
    * Completes a delegated task that ran in a linked environment, with what its

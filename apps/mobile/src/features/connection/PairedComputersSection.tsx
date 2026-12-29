@@ -3,6 +3,7 @@ import {
   createPairingEnvironmentAtoms,
   offersPairing,
   pairAccessLabels,
+  pairedComputerProblems,
   pairedComputerStatus,
   removedWhileOffText,
 } from "@t3tools/client-runtime/state/pairing";
@@ -66,6 +67,11 @@ export function PairedComputersSection({
               <Text className="text-xs text-foreground-muted">
                 {pairedComputerStatus(computer, m, now)} · {m(pairAccessLabels[computer.access])}
               </Text>
+              {pairedComputerProblems(computer, m).map((problem) => (
+                <Text key={problem} className="text-xs text-foreground-muted">
+                  {problem}
+                </Text>
+              ))}
             </View>
             <Button
               label={gt`Remove`}

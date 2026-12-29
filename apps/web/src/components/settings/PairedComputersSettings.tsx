@@ -1,6 +1,7 @@
 import {
   pairAccessLabels,
   pairComputerDetails,
+  pairedComputerProblems,
   pairedComputerStatus,
   pairingFailureText,
   removedWhileOffText,
@@ -26,6 +27,8 @@ import { type ReactNode, useId, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { readLocalApi } from "~/localApi";
+import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { pairingEnvironment } from "~/state/pairing";
 import { useLinksFollowPairing } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
@@ -66,6 +69,31 @@ const accessDescriptions = {
   "full-access": msg("Agents on each computer can also act as you on the other one."),
 } satisfies Record<PairAccess, string>;
 
+/** Only the app on the Mac itself can open that page. */
+function useOpenLocalNetworkSettings(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const here = usePrimaryEnvironmentId() === environmentId;
+  if (!here || window.desktopBridge === undefined) return undefined;
+  return () =>
+    void readLocalApi()
+      ?.shell.openSystemSettings("local-network")
+      .catch(() =>
+        toastManager.add({
+          type: "error",
+          title: gt`Could not open System Settings`,
+          description: gt`Open Privacy & Security, Local Network yourself.`,
+        }),
+      );
+}
+
+function LocalNetworkButton({ onOpen }: { readonly onOpen: (() => void) | undefined }) {
+  return onOpen === undefined ? null : (
+    <Button size="xs" variant="outline" onClick={onOpen}>
+      <T>Open System Settings</T>
+    </Button>
+  );
+}
+
 export function PairedComputersSettings({
   environmentId,
   environmentLabel,
@@ -88,6 +116,7 @@ export function PairedComputersSettings({
   const remove = useAtomCommand(pairingEnvironment.remove);
   const cancel = useAtomCommand(pairingEnvironment.cancel);
   const computers = state.data?.computers ?? [];
+  const openLocalNetwork = useOpenLocalNetworkSettings(environmentId);
 
   const removeComputer = async ({ environmentId: computer, label, access }: PairedComputer) => {
     const question = gt`Remove ${{ label }}? Neither computer can use the other one afterwards. Its work here stops.`;
@@ -168,6 +197,7 @@ export function PairedComputersSettings({
               })
             }
             onRemove={() => void removeComputer(computer)}
+            onOpenLocalNetwork={openLocalNetwork}
           />
         ))
       )}
@@ -195,6 +225,7 @@ export function PairedComputerRow({
   onSendsWork,
   onAnswersWork,
   onRemove,
+  onOpenLocalNetwork,
 }: {
   readonly computer: PairedComputer;
   readonly busy: boolean;
@@ -202,6 +233,8 @@ export function PairedComputerRow({
   readonly onSendsWork: (sendsWork: boolean) => void;
   readonly onAnswersWork: (answersWork: boolean) => void;
   readonly onRemove: () => void;
+  /** Left out where the page cannot be opened from. */
+  readonly onOpenLocalNetwork?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -230,6 +263,14 @@ export function PairedComputerRow({
           <p className="text-xs text-muted-foreground">
             {status} · {pairComputerDetails(computer)}
           </p>
+          {pairedComputerProblems(computer, m).map((problem) => (
+            <p key={problem} className="text-xs text-warning-foreground">
+              {problem}
+            </p>
+          ))}
+          {computer.localNetworkBlocked === true ? (
+            <LocalNetworkButton onOpen={onOpenLocalNetwork} />
+          ) : null}
           {pairedAs === label ? null : (
             <p className="text-xs text-warning-foreground">
               {gt`You paired it as ${{ name: pairedAs }}.`}
@@ -244,7 +285,7 @@ export function PairedComputerRow({
           {access === "memory" || answersWork === undefined ? null : (
             <label className="flex w-fit items-center gap-2 text-xs">
               <Switch checked={answersWork} disabled={busy} onCheckedChange={onAnswersWork} />
-              <T>Let this computer answer for its workers</T>
+              {gt`${{ label }} may answer for the workers it starts here`}
             </label>
           )}
         </div>
@@ -286,8 +327,14 @@ function PairingDialog({
   readonly onClose: () => void;
 }) {
   const m = useMessages();
+  const mac = useEnvironment(environmentId)?.serverConfig?.environment.platform.os === "darwin";
+  const openLocalNetwork = useOpenLocalNetworkSettings(environmentId);
+  // The first look makes macOS ask for the local network, so the person reads about it before.
+  const [looking, setLooking] = useState(false);
   const nearby = useEnvironmentQuery(
-    step.step === "idle" ? pairingEnvironment.nearby({ environmentId, input: {} }) : null,
+    looking && step.step === "idle"
+      ? pairingEnvironment.nearby({ environmentId, input: {} })
+      : null,
     m,
   );
   const quiet = { reportFailure: false } as const;
@@ -295,26 +342,27 @@ function PairingDialog({
   const join = useAtomCommand(pairingEnvironment.join, quiet);
   const confirm = useAtomCommand(pairingEnvironment.confirm, quiet);
   const cancel = useAtomCommand(pairingEnvironment.cancel, quiet);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Parameters<typeof pairingFailureText>[0] | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (result: ReturnType<typeof showCode>) => {
     setBusy(true);
-    setProblem(null);
+    setFailure(null);
     const done = await result;
     setBusy(false);
     if (done._tag !== "Failure" || isAtomCommandInterrupted(done)) return;
-    const failure = squashAtomCommandFailure(done);
-    setProblem(
-      pairingFailureText(isPairingError(failure) ? failure : { reason: "unreachable" }, m),
-    );
+    const cause = squashAtomCommandFailure(done);
+    setFailure(isPairingError(cause) ? cause : { reason: "unreachable" });
   };
   const leave = () => void cancel({ environmentId, input: {} });
   return (
     <PairingSteps
       step={step}
       nearby={nearby.data ?? []}
-      problem={problem}
+      problem={failure === null ? null : pairingFailureText(failure, m)}
+      mac={mac}
+      onOpenLocalNetwork={failure?.reason === "local_network" ? openLocalNetwork : undefined}
       busy={busy}
+      onEnterCode={() => setLooking(true)}
       onShowCode={() => void run(showCode({ environmentId, input: {} }))}
       onJoin={(input) => void run(join({ environmentId, input }))}
       onConfirm={(access) => void run(confirm({ environmentId, input: { access } }))}
@@ -331,7 +379,12 @@ interface PairingStepsProps {
   readonly step: PairingStep;
   readonly nearby: ReadonlyArray<NearbyComputer>;
   readonly problem: string | null;
+  /** This computer is a Mac, where macOS asks before Fox may use the local network. */
+  readonly mac?: boolean;
+  /** There when macOS seems to be the problem and its page can be opened from here. */
+  readonly onOpenLocalNetwork?: (() => void) | undefined;
   readonly busy: boolean;
+  readonly onEnterCode?: () => void;
   readonly onShowCode: () => void;
   readonly onJoin: (input: PairingJoinInput) => void;
   readonly onConfirm: (access: PairAccess) => void;
@@ -358,7 +411,10 @@ function PairingStepContent({
   step,
   nearby,
   problem,
+  mac = false,
+  onOpenLocalNetwork,
   busy,
+  onEnterCode,
   onShowCode,
   onJoin,
   onConfirm,
@@ -371,7 +427,13 @@ function PairingStepContent({
   switch (step.step) {
     case "idle":
       return entering ? (
-        <EnterCode nearby={nearby} problem={problem} busy={busy} onJoin={onJoin} />
+        <EnterCode
+          nearby={nearby}
+          problem={problem}
+          help={<LocalNetworkButton onOpen={onOpenLocalNetwork} />}
+          busy={busy}
+          onJoin={onJoin}
+        />
       ) : (
         <StepLayout
           title={gt`Pair a computer`}
@@ -382,10 +444,25 @@ function PairingStepContent({
             <Button variant="outline" disabled={busy} onClick={onShowCode}>
               <T>Show a code</T>
             </Button>
-            <Button variant="outline" disabled={busy} onClick={() => setEntering(true)}>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setEntering(true);
+                onEnterCode?.();
+              }}
+            >
               <T>Enter a code</T>
             </Button>
           </div>
+          {mac ? (
+            <p className="text-xs text-muted-foreground">
+              <T>
+                macOS may then ask whether Fox can find devices on your local network. Choose Allow,
+                or this Mac cannot reach the other computer.
+              </T>
+            </p>
+          ) : null}
         </StepLayout>
       );
     case "code":
@@ -446,12 +523,14 @@ function StepLayout({
   title,
   description,
   problem,
+  help,
   footer,
   children,
 }: {
   readonly title: string;
   readonly description?: string;
   readonly problem: string | null;
+  readonly help?: ReactNode;
   readonly footer?: ReactNode;
   readonly children?: ReactNode;
 }) {
@@ -469,6 +548,7 @@ function StepLayout({
               {problem}
             </p>
           )}
+          {help}
         </div>
       </DialogPanel>
       {footer === undefined ? null : <DialogFooter>{footer}</DialogFooter>}
@@ -479,11 +559,13 @@ function StepLayout({
 function EnterCode({
   nearby,
   problem,
+  help,
   busy,
   onJoin,
 }: {
   readonly nearby: ReadonlyArray<NearbyComputer>;
   readonly problem: string | null;
+  readonly help: ReactNode;
   readonly busy: boolean;
   readonly onJoin: (input: PairingJoinInput) => void;
 }) {
@@ -507,6 +589,7 @@ function EnterCode({
       <StepLayout
         title={gt`Enter the code`}
         problem={problem}
+        help={help}
         footer={
           <Button type="submit" disabled={!ready}>
             {busy ? <T>Connecting…</T> : <T>Next</T>}

@@ -36,6 +36,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { isMacPlatform } from "~/lib/utils";
 import { BackgroundWorkDetailsPanel, BackgroundWorkDetailsTrigger } from "./BackgroundWorkDetails";
+import { OpenWaitingWorker } from "./OpenWaitingWorker";
 import { UserExclamationIcon } from "../UserExclamationIcon";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -369,6 +370,13 @@ function backgroundWorkNowItem(
             className="tabular-nums"
           />
         )}
+        {forUser ? (
+          <OpenWaitingWorker
+            environmentId={input.environmentId}
+            threadId={input.threadId}
+            tasks={input.tasks}
+          />
+        ) : null}
         <BackgroundWorkDetailsTrigger
           environmentId={input.environmentId}
           threadId={input.threadId}

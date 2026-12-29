@@ -1,4 +1,4 @@
-import { type ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, type ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
 import {
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderThread,
@@ -106,6 +106,23 @@ export function backgroundWorkNeedsUserAction(
   return tasks.some((task) => task.needsUserAction === true);
 }
 
+/** The workers on other computers that wait for the person's approval, the longest wait first. */
+export function workersAskingThere(tasks: ReadonlyArray<PendingBackgroundWorkTask>) {
+  return tasks
+    .flatMap((task) =>
+      task.kind === "subagent" && task.asksThere !== undefined
+        ? [
+            {
+              ...task.asksThere,
+              title: task.description ?? null,
+              since: task.needsUserActionAt ?? "",
+            },
+          ]
+        : [],
+    )
+    .sort((left, right) => left.since.localeCompare(right.since));
+}
+
 // Commands and monitors are as often a dev server or its watchdog as a wait, so they hold
 // only when the agent marks them awaited.
 function backgroundWorkKindHoldsCompletion(kind: PendingBackgroundWorkTask["kind"]): boolean {
@@ -170,8 +187,9 @@ type PendingBackgroundWorkTurnItem = {
   readonly childThreadId?: ThreadId | null;
   readonly remoteChild?:
     | {
-        readonly environmentId: string;
-        readonly threadId: string;
+        readonly environmentId: EnvironmentId;
+        readonly threadId: ThreadId;
+        readonly label: string;
         readonly needsApprovalAt?: string | undefined;
       }
     | undefined;
@@ -240,7 +258,15 @@ function pendingTaskFromTurnItem(
         ...(item.childThreadId == null ? {} : { childThreadId: item.childThreadId }),
         ...(item.remoteChild?.needsApprovalAt === undefined
           ? {}
-          : { needsUserAction: true, needsUserActionAt: item.remoteChild.needsApprovalAt }),
+          : {
+              needsUserAction: true,
+              needsUserActionAt: item.remoteChild.needsApprovalAt,
+              asksThere: {
+                environmentId: item.remoteChild.environmentId,
+                threadId: item.remoteChild.threadId,
+                label: item.remoteChild.label,
+              },
+            }),
       };
     case "command_execution":
       return { ...named, kind: item.monitor === true ? "monitor" : "command" };

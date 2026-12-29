@@ -9,6 +9,7 @@ import { linkPairSecrets, linkRoomId } from "@t3tools/shared/foxLink/protocol";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -60,8 +61,10 @@ const twoComputers = Effect.fnUntraced(function* (
   { near = false } = {},
 ) {
   let addresses = ["127.0.0.1"];
-  const a = yield* makeComputer("a", undefined, undefined, () => addresses);
-  const b = yield* makeComputer("b", undefined, undefined, () => addresses);
+  // One that came by lately counts as on, so that time is short here.
+  const timing = { contact: Duration.millis(100) };
+  const a = yield* makeComputer("a", timing, undefined, () => addresses);
+  const b = yield* makeComputer("b", timing, undefined, () => addresses);
   yield* a.serve(Layer.empty);
   yield* b.serve(Layer.empty);
   yield* pairComputers(a, b, { asked: access });
@@ -70,7 +73,12 @@ const twoComputers = Effect.fnUntraced(function* (
   addresses = [];
   yield* a.keys.setAddresses(b.id, ["127.0.0.1:1"]);
   yield* b.keys.setAddresses(a.id, ["127.0.0.1:1"]);
-  for (const each of [a, b]) yield* each.pairs.refresh;
+  for (const each of [a, b]) {
+    yield* eventually(
+      Effect.andThen(each.pairs.refresh, statusAt(each)),
+      (status) => status === "off",
+    );
+  }
   return { a, b };
 });
 

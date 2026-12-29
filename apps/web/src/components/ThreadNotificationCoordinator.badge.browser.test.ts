@@ -135,7 +135,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
   setNotificationBadge: state.badge,
 }));
 
-import { useRightPanelStore } from "../rightPanelStore";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { useThreadPopoutStore, type ThreadPopout } from "../threadPopoutStore";
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
@@ -993,4 +993,33 @@ it("keeps a nested side chat approval and its worker's own input distinct", asyn
     "Test thread asks for permission",
     "Test thread has a question",
   ]);
+});
+
+it("says on which computer a worker needs an approval, and opens its card beside the chat", async () => {
+  await using app = setup();
+  app.start();
+  const asksThere = { environmentId: "mini", threadId: "worker", label: "Mac mini" };
+  state.shells.set("one", {
+    status: "live",
+    snapshot: Option.some({
+      threads: [
+        {
+          ...toV2ThreadShell(thread),
+          pendingBackgroundTasks: [
+            { taskId: "task", kind: "subagent", needsUserAction: true, asksThere },
+          ],
+        },
+      ],
+    }),
+  });
+  await flushAlerts();
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual([
+    "Needs your approval on Mac mini",
+  ]);
+  expect(TestNotification.sent[0]?.options.body).toContain("Test thread");
+  TestNotification.sent[0]!.dispatchEvent(new Event("click"));
+  const ref = { environmentId: EnvironmentId.make("one"), threadId: ThreadId.make("thread") };
+  expect(
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, ref),
+  ).toMatchObject({ kind: "linked-thread", ...asksThere, viaEnvironmentId: "one" });
 });

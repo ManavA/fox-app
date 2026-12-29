@@ -583,7 +583,9 @@ it.live("a computer that was off is asked again when the app opens or the networ
     const timing = { watch: Duration.millis(20), contact: Duration.hours(1) };
     const a = yield* makeComputer("a", timing, undefined, () => addresses);
     const b = yield* makeComputer("b");
-    yield* pairComputers(a, b, { asked: "memory" });
+    // `a` joins, so `b` learns its address only from `a` and has not reached it itself.
+    yield* pairComputers(b, a, { asked: "memory" });
+    yield* a.until(({ computers }) => computers[0]?.status === "on");
     const [row] = yield* eventually(a.keys.list, ([known]) => known!.addresses.length > 0);
     const reachable = (at: ReadonlyArray<string>) => a.keys.setAddresses(row!.environmentId, at);
     const isOff = Effect.gen(function* () {

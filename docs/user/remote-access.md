@@ -122,14 +122,16 @@ Under **Paired computers** you can change this later. Three settings are yours a
 
 - **What it may do here** is the menu beside each computer. The line under its name says what the other computer allows in return.
 - **My work may go there** lets your agents send code and tasks to it. **Memory and workers** turns it on when you pair. The other computer cannot turn it on.
-- **Let this computer answer for its workers** lets the person at the other computer answer what its own workers here ask for. It is on when you pair with workers, and off for computers that you paired before Fox had it. Turning it off, choosing **Memory only** or removing the computer ends it at once.
+- **_Name_ may answer for the workers it starts here**, with the other computer's name, lets the person at that computer answer what its workers here ask for. It is on when you pair with workers, and off for computers that you paired before Fox had it. Turning it off, choosing **Memory only** or removing the computer ends it at once.
 
 **Remove** ends it on both and stops the work that the other computer started here. That includes its turns in your own chats, but the chats stay. Webhook URLs are not shown to a paired computer or its devices, and the schedules that it saved here get a new one. If the other computer is off, it can no longer connect, and still lists this one until you remove it there. Devices that it let in with its own access under **Full access** lose theirs too, also when you lower it. Its agents acted as you, though, so still check **Sharing & access** for devices you do not know. That page lists the paired computer as well, but it signs in again after a revoke there.
 
 - **Connection**: everything between the two is encrypted, and each accepts only the key it saved when you paired. Fox listens on the network for this only while a code is shown or a computer is paired. It uses the first free port from 37730 to 37739; a firewall must let it in.
 - **The code** works once, for five minutes, and ends after five wrong tries from one device or 20 in total.
 - **Names**: any device on the network can announce any name, so compare the address with the one under the code. If a paired computer changes its name, the page also shows the name you paired.
-- **No computer found**: both must be on the same Wi-Fi or on Tailscale. On a Mac, allow Fox under **System Settings → Privacy & Security → Local Network**. Guest and office Wi-Fi often keeps computers apart; Tailscale works there.
+- **macOS asks for the local network** when Fox first looks for a computer or shows a code. Choose **Allow**. Without it the Mac cannot reach the other computer, though the other one may still reach the Mac. To change it later, open **System Settings → Privacy & Security → Local Network**. Fox shows a hint and a button for that page when macOS seems to block it. The background server uses the permission of the Fox app.
+- **It reaches this computer, but this computer cannot reach it**: the other computer is on, but no work can go there from here. Besides macOS, a firewall on the other computer or a guest network can cause this. [Reach your computers from anywhere](#reach-your-computers-from-anywhere) can get around it.
+- **No computer found**: both must be on the same Wi-Fi or on Tailscale. On a Mac, check **Local Network** as above. Guest and office Wi-Fi often keeps computers apart; Tailscale works there.
 - **Groups** use a paired computer by themselves once it allows workers and **My work may go there** is on. It needs a project with the same Git repository. Fox takes the computer with the smallest share of its places in use, then the one with more free memory, then this one.
 - **Choosing the computer yourself**: while a group works, the chat's details show **Run workers on** and, for each worker, where it runs or why it waits. **Settings → Agent defaults → Run workers on** sets the default. Your choice beats what an agent asks for, and applies to workers that have not started. If the computer you chose is off, they wait for it.
 - **Links**: a paired computer with workers also appears under **Linked environments**. Change or remove it under **Paired computers**. A link that you made yourself stays as it is. Forget it if the pair should be used instead.
@@ -164,14 +166,14 @@ Fox syncs when the computers meet, within about a minute after an agent finishes
 
 ### Answer for a worker on another computer
 
-When a worker on a paired computer needs you, the chat that started it says **Needs you**. Choose **Open approval**. The card shows the whole command, its folder and the computer.
+When a worker on a paired computer needs your approval, the chat that started it says **Needs your approval on** and the computer's name. Open that chat from the sidebar, the notification or **Next**: the card is open beside it. If you closed the card, choose **Open approval** in the chat. The card shows the whole command, its folder and the computer.
 
-- **Approvals**: choose **Allow once** or **Deny**. Lasting permissions and other access can only be given on the computer where the worker runs.
-- **Questions**: choose an answer or write your own.
+- **Approvals**: choose **Allow once** or **Deny**. If you deny it, the agent that started the worker is told so with the worker's result. Lasting permissions and other access can only be given on the computer where the worker runs.
+- **Questions** go to the agent that started the worker first. You can also open the worker and choose an answer or write your own.
 - **Who can answer**: only you, in the Fox app, its web page or that page on a phone. Fox gives agents no tool or command for it. It works only for workers that this computer started and that nobody there took over.
 - **What this does not stop**: a program on this computer that can read the pair's token in Fox's state folder (`~/.fox`) can answer as you. So can a program with a Fox token that may manage access, because it can pair an app of its own. If you run agents here that you do not trust, turn the switch off on the other computer.
 - **One answer**: if someone answered there first, or the request changed, Fox says so and sends nothing.
-- **The other computer decides**: its setting **Let this computer answer for its workers** must be on, and its Fox must be new enough. Both computers write the answer to their logs.
+- **The other computer decides**: its setting that this computer **may answer for the workers it starts here** must be on, and its Fox must be new enough. Both computers write the answer to their logs.
 
 ## Link another environment
 

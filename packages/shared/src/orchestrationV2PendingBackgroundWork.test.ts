@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProviderThreadId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
   deriveRunningSubagentCount,
   monitorHoldsWakeCompletion,
+  workersAskingThere,
 } from "./orchestrationV2PendingBackgroundWork.ts";
 
 describe("backgroundWorkHoldsCompletion", () => {
@@ -246,8 +247,9 @@ describe("an approval on another computer", () => {
       title: id,
       childThreadId: null,
       remoteChild: {
-        environmentId: "other",
-        threadId: `thread:${id}`,
+        environmentId: EnvironmentId.make("other"),
+        threadId: ThreadId.make(`thread:${id}`),
+        label: "Mac mini",
         ...(id === "asks" && needsApprovalAt ? { needsApprovalAt } : {}),
       },
     }));
@@ -263,6 +265,25 @@ describe("an approval on another computer", () => {
   it("needs the person while the lead works, and nothing else shows then", () => {
     expect(derive("running")).toEqual([]);
     expect(derive("running", at)).toMatchObject([asks]);
+  });
+
+  it("names the worker and its computer, the longest wait first", () => {
+    const [task] = derive("running", at);
+    const earlier = {
+      ...task!,
+      needsUserActionAt: "2026-06-20T00:00:01.000Z",
+      description: "first",
+    };
+    expect(workersAskingThere([task!, earlier, ...derive("completed").slice(0, 1)])).toEqual([
+      expect.objectContaining({ title: "first", label: "Mac mini" }),
+      {
+        environmentId: "other",
+        threadId: "thread:asks",
+        label: "Mac mini",
+        title: "asks",
+        since: at,
+      },
+    ]);
   });
 
   it("needs the person while the lead waits for its workers", () => {
@@ -614,7 +635,11 @@ describe("deriveRunningSubagentCount", () => {
   });
 
   it("counts follow-ups queued to one linked-environment thread as one subagent", () => {
-    const remoteChild = { environmentId: "linked", threadId: "remote-thread" };
+    const remoteChild = {
+      environmentId: EnvironmentId.make("linked"),
+      threadId: ThreadId.make("remote-thread"),
+      label: "Linked",
+    };
     const followUp = (id: string, status: "running" | "pending") => ({
       id,
       type: "subagent" as const,
