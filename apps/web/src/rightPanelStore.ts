@@ -441,7 +441,9 @@ const attachmentSurface = (attachment: ChatFileAttachment): RightPanelSurface =>
   attachment,
 });
 
-const terminalSurface = (terminalId: string): Extract<RightPanelSurface, { kind: "terminal" }> => ({
+export type TerminalSurface = Extract<RightPanelSurface, { kind: "terminal" }>;
+
+export const terminalSurface = (terminalId: string): TerminalSurface => ({
   id: `terminal:${terminalId}`,
   kind: "terminal",
   resourceId: terminalId,

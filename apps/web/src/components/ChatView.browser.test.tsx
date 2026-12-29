@@ -2846,6 +2846,16 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
   await expect.element(page.getByRole("menuitem", { name: "Split Terminal" })).toBeVisible();
   await expect.element(page.getByRole("menuitem", { name: "New Terminal" })).toBeVisible();
   await userEvent.keyboard("{Escape}");
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Files", exact: true }).click();
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  await expect.element(files).toBeVisible();
+  await expect.element(terminal).toBeVisible();
+  await expect.element(page.getByLabelText("Terminal input", { exact: true })).toBeVisible();
+  await expect.element(page.getByTestId("composer-editor")).not.toBeVisible();
+  await files.getByRole("button", { name: "Close pane" }).click();
+  await expect.element(files).not.toBeInTheDocument();
+  await expect.element(page.getByLabelText("Terminal input", { exact: true })).toHaveFocus();
   await terminal.click();
   await expect.element(page.getByTestId("composer-editor")).not.toBeVisible();
   await act(async () => updateClientSettings({ terminalPrefixKey: "ctrl-b" }));

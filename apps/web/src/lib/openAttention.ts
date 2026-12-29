@@ -20,6 +20,7 @@ import {
   openWorkspaceTerminalTab,
   reopenWorkspaceTab,
   updateWorkspaceTab,
+  workspaceMainTerminalId,
 } from "../workspace/workspaceLayout";
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import { getClientSettings } from "../hooks/useSettings";
@@ -145,7 +146,7 @@ export async function openAttentionTerminal(
         return true;
       }
     }
-    if (readNativeTerminalId(terminalId) !== null) {
+    if (readNativeTerminalId(terminalId) !== null || current?.terminalTabId === terminalId) {
       workspace.initialize([]);
       workspace.updateLayout((layout) => {
         const previous = layout.closedTab?.tab;
@@ -159,7 +160,10 @@ export async function openAttentionTerminal(
               openWorkspaceTab(restored, project, threadRef, draftId ?? undefined),
               project,
               key,
-              (value) => ({ ...value, focusedPane: "beside" }),
+              (value) => ({
+                ...value,
+                focusedPane: workspaceMainTerminalId(value) === undefined ? "beside" : "chat",
+              }),
             )
           : openWorkspaceTerminalTab(
               restored,

@@ -16,6 +16,7 @@ import {
   retargetWorkspaceDraft,
   updateWorkspaceTab,
   setWorkspaceSecondPane,
+  workspaceMainTerminalId,
   workspaceTabFocus,
 } from "./workspaceLayout";
 
@@ -94,6 +95,25 @@ describe("workspace layout", () => {
     expect(workspaceTabFocus(setWorkspaceSecondPane(split, terminal))).toEqual({
       paneId: "chat",
       address: first,
+    });
+  });
+
+  it("keeps the terminal of a terminal tab beside the preview and brings it back", () => {
+    const [tab] = openWorkspaceTerminalTab(EMPTY_WORKSPACE_LAYOUT, project, first, "native-codex")
+      .spaces[0]!.tabs;
+    expect(workspaceMainTerminalId(tab)).toBeUndefined();
+
+    const preview = { kind: "preview", thread: first } as const;
+    const split = setWorkspaceSecondPane(tab!, preview);
+    expect(split).toMatchObject({ zoomed: false, panes: { beside: preview } });
+    expect(workspaceMainTerminalId(split)).toBe("native-codex");
+
+    const closed = setWorkspaceSecondPane(split, preview);
+    expect(workspaceMainTerminalId(closed)).toBeUndefined();
+    expect(closed).toMatchObject({
+      zoomed: true,
+      focusedPane: "beside",
+      panes: { beside: { kind: "terminal", terminalId: "native-codex" } },
     });
   });
 

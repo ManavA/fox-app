@@ -276,6 +276,8 @@ import {
   selectThreadPanelOpen,
   selectThreadRightPanelState,
   withoutConversationSurfaces,
+  type TerminalSurface,
+  terminalSurface,
 } from "../rightPanelStore";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { ThreadPreviewMiniPlayerHost } from "./preview/ThreadPreviewMiniPlayerHost";
@@ -518,7 +520,10 @@ import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { observeResize } from "~/lib/observeResize";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
-import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
+import {
+  PersistentThreadTerminalPanel,
+  RightPanelTerminalReconciler,
+} from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
@@ -4448,10 +4453,34 @@ export default function ChatView(props: ChatViewProps) {
           onRunCommand: runFoxCommandStable,
         }
       : null;
+  const terminalPanelProps = {
+    launchContext: activeTerminalLaunchContext ?? null,
+    keybindings,
+    onAddTerminalContext: addTerminalContextToDraftStable,
+    onSplitTerminal: splitPanelTerminalToFit,
+    onNewTerminal: addTerminalSurfaceStable,
+    onActiveTerminalChange: activatePanelTerminalStable,
+    onCloseTerminal: closePanelTerminalStable,
+    onRenameTerminal: renameTerminal,
+    splitShortcutLabel: splitTerminalShortcutLabel ?? undefined,
+    newShortcutLabel: newTerminalShortcutLabel ?? undefined,
+    closeShortcutLabel: closeTerminalShortcutLabel ?? undefined,
+  };
+  const mainTerminal = workspacePanel?.mainTerminal ?? null;
+  const mainTerminalSurface = mainTerminal
+    ? (renderedRightPanelSurfaces.find(
+        (surface): surface is TerminalSurface =>
+          surface.kind === "terminal" && surface.terminalIds.includes(mainTerminal.id),
+      ) ?? terminalSurface(mainTerminal.id))
+    : null;
   const rightPanelContent = activeThreadRef ? (
     <ThreadRightPanelSurfaceContent
       surface={renderedRightPanelSurface}
-      surfaces={renderedRightPanelSurfaces}
+      surfaces={
+        mainTerminalSurface
+          ? renderedRightPanelSurfaces.filter(({ id }) => id !== mainTerminalSurface.id)
+          : renderedRightPanelSurfaces
+      }
       activeSurfaceId={activeRightPanelSurface?.id ?? null}
       threadRef={activeThreadRef}
       serverThreadRef={routeKind === "server" ? routeThreadRef : null}
@@ -4468,19 +4497,7 @@ export default function ChatView(props: ChatViewProps) {
       sideChatParentPanel={sideChatParentPanel}
       onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
       onOpenInMainView={openSurfaceInMainView}
-      terminal={{
-        launchContext: activeTerminalLaunchContext ?? null,
-        keybindings,
-        onAddTerminalContext: addTerminalContextToDraftStable,
-        onSplitTerminal: splitPanelTerminalToFit,
-        onNewTerminal: addTerminalSurfaceStable,
-        onActiveTerminalChange: activatePanelTerminalStable,
-        onCloseTerminal: closePanelTerminalStable,
-        onRenameTerminal: renameTerminal,
-        splitShortcutLabel: splitTerminalShortcutLabel ?? undefined,
-        newShortcutLabel: newTerminalShortcutLabel ?? undefined,
-        closeShortcutLabel: closeTerminalShortcutLabel ?? undefined,
-      }}
+      terminal={terminalPanelProps}
       pullRequest={{
         capabilityKnown: pullRequestsCapabilityKnown,
         supported: supportsPullRequests,
@@ -5475,6 +5492,19 @@ export default function ChatView(props: ChatViewProps) {
               </div>
             </PortalContainerContext>,
             workspacePanel.mount,
+          )
+        : null}
+
+      {activeThreadRef && mainTerminal?.mount && mainTerminalSurface
+        ? createPortal(
+            <PersistentThreadTerminalPanel
+              {...terminalPanelProps}
+              visible
+              threadRef={activeThreadRef}
+              surface={mainTerminalSurface}
+              surfaces={[mainTerminalSurface]}
+            />,
+            mainTerminal.mount,
           )
         : null}
 

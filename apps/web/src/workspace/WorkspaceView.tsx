@@ -148,6 +148,7 @@ import {
   moveWorkspaceTab,
   openWorkspaceTab,
   setWorkspaceSecondPane,
+  workspaceMainTerminalId,
   updateWorkspaceTab,
   workspacePaneForSurface,
   workspaceTabFocus,
@@ -231,6 +232,7 @@ export function WorkspaceView({
     Schema.Boolean,
   );
   const [paneTitleMount, setPaneTitleMount] = useState<HTMLDivElement | null>(null);
+  const [mainTerminalMount, setMainTerminalMount] = useState<HTMLDivElement | null>(null);
   const [titleMount, setTitleMount] = useState<HTMLDivElement | null>(null);
   const [paneActionsMount, setPaneActionsMount] = useState<HTMLDivElement | null>(null);
   const [detailsButtonMount, setDetailsButtonMount] = useState<HTMLDivElement | null>(null);
@@ -259,7 +261,9 @@ export function WorkspaceView({
   const key = scopedProjectKey(project);
   const space = layout.spaces.find((candidate) => scopedProjectKey(candidate.project) === key);
   const savedTab = space?.tabs.find((candidate) => candidate.id === active);
-  const agentInTab = savedTab?.terminalTabId === AGENT_TERMINAL_ID;
+  const mainTerminalId = workspaceMainTerminalId(savedTab);
+  const agentTab = savedTab?.terminalTabId === AGENT_TERMINAL_ID;
+  const agentInTab = agentTab && mainTerminalId === undefined;
   const tab =
     savedTab && agentInTab
       ? {
@@ -287,7 +291,8 @@ export function WorkspaceView({
   const compact = tab !== undefined && shownPanes.length < paneIds(tab.root).length;
   const besideDocked = shownPanes.includes("beside");
   const zoomed = tab?.zoomed === true && besideDocked;
-  const chatInTitleRow = !phone && !zoomed && shownPanes.includes("chat");
+  const chatInTitleRow =
+    !phone && !zoomed && mainTerminalId === undefined && shownPanes.includes("chat");
   const showPaneFocus = !zoomed && shownPanes.length > 1;
   const sheetPane =
     !background &&
@@ -507,7 +512,9 @@ export function WorkspaceView({
         workspacePanel.current?.querySelectorAll<HTMLElement>("[data-workspace-pane]") ?? [],
       ).find((pane) => pane.dataset.workspacePane === next);
       const content = tab?.panes[next];
-      if (content?.kind === "chat") {
+      if (next === "chat" && mainTerminalId) {
+        focusTerminal(thread, mainTerminalId);
+      } else if (content?.kind === "chat") {
         (pane?.querySelector<HTMLElement>('[data-testid="composer-editor"]') ?? pane)?.focus({
           preventScroll: true,
         });
@@ -599,6 +606,10 @@ export function WorkspaceView({
       const { terminalTabId: _terminal, ...chat } = value;
       return { ...chat, focusedPane: "chat" };
     });
+    if (mainTerminalId) {
+      view?.requestAnimationFrame(() => focusTerminal(thread, mainTerminalId));
+      return;
+    }
     if (kind !== "plan" && kind !== "output") useRightPanelStore.getState().close(thread);
     view?.requestAnimationFrame(() => {
       const chat = chatRegion.current;
@@ -616,13 +627,16 @@ export function WorkspaceView({
     if (returningToFox) return;
     setReturningToFox(true);
     const work = async () => {
-      if (tabPane?.terminalId === AGENT_TERMINAL_ID) {
-        if (await returnToFox(thread)) closeSplit();
-      } else if (draftId !== undefined && tabPane?.terminalId && canAdoptNative) {
-        if (!(await confirmNativeReturn(thread, tabPane.terminalId))) return;
+      const programId = mainTerminalId ?? tabPane?.terminalId;
+      if (programId === AGENT_TERMINAL_ID) {
+        if (!(await returnToFox(thread))) return;
+        if (agentInTab) closeSplit();
+        else changeTab(({ terminalTabId: _terminal, ...chat }) => chat);
+      } else if (draftId !== undefined && programId && canAdoptNative) {
+        if (!(await confirmNativeReturn(thread, programId))) return;
         const adopted = await adoptNative({
           environmentId,
-          input: { threadId, terminalId: tabPane.terminalId, projectId },
+          input: { threadId, terminalId: programId, projectId },
         });
         if (adopted._tag !== "Success") return;
         const next = { environmentId, threadId: adopted.value.threadId };
@@ -635,7 +649,7 @@ export function WorkspaceView({
   };
   const nativeControls = (
     <>
-      {nativeActionInput || (agentInTab && terminalStopped) ? (
+      {nativeActionInput || (agentTab && terminalStopped) ? (
         <Button
           size="xs"
           variant="ghost"
@@ -656,12 +670,12 @@ export function WorkspaceView({
           {conversationMissing ? gt`Start again` : gt`Try again`}
         </Button>
       ) : null}
-      {terminalStopped && (nativeAgent || agentInTab) ? (
+      {terminalStopped && (nativeAgent || agentTab) ? (
         <Button
           size="xs"
           variant="ghost"
           onClick={() => {
-            if (agentInTab) void switchToFox();
+            if (agentTab) void switchToFox();
             else
               void tabLaunch.openChat(
                 terminalSession?.state.summary?.nativeModelSelection ?? tab?.nativeLaunchSelection,
@@ -672,7 +686,7 @@ export function WorkspaceView({
         </Button>
       ) : null}
 
-      {canOperateTerminal && ((agentInTab && !terminalStopped) || canAdoptNative) ? (
+      {canOperateTerminal && ((agentTab && !terminalStopped) || canAdoptNative) ? (
         <Button
           size="xs"
           variant="ghost"
@@ -684,6 +698,16 @@ export function WorkspaceView({
       ) : null}
     </>
   );
+  const stoppedNote =
+    terminalStopped && (nativeAgent || agentTab) ? (
+      <p role="status" className="shrink-0 px-3 py-1 text-xs text-muted-foreground">
+        {terminalFailed
+          ? gt`The program could not start.`
+          : conversationMissing
+            ? gt`Fox could not find this conversation.`
+            : gt`The program exited.`}
+      </p>
+    ) : null;
   const closePane = async () => {
     const terminalId = tabPane?.terminalId;
     if (terminalId === AGENT_TERMINAL_ID) {
@@ -1580,7 +1604,7 @@ export function WorkspaceView({
               </MenuPopup>
             </Menu>
           ) : null}
-          {terminalHeaderHidden ? nativeControls : null}
+          {terminalHeaderHidden || mainTerminalId ? nativeControls : null}
           {!agentInTab && available.length > 0 ? (
             <SplitMenu
               available={
@@ -1639,6 +1663,9 @@ export function WorkspaceView({
                 // Without an id the pane opens a new shell, which must not replace the agent.
                 terminalId:
                   tabPane?.terminalId ?? (nativeAgent === null ? undefined : tab?.terminalTabId),
+                mainTerminal: mainTerminalId
+                  ? { id: mainTerminalId, mount: mainTerminalMount }
+                  : null,
                 rememberTerminal,
                 showAgentTerminal,
                 focus: () => focusPane("beside"),
@@ -1712,7 +1739,7 @@ export function WorkspaceView({
                   data-workspace-pane={pane}
                   tabIndex={-1}
                   role="region"
-                  aria-label={m(msg("Chat"))}
+                  aria-label={mainTerminalId ? terminalPaneLabel : m(msg("Chat"))}
                   data-focused-workspace-pane={(showPaneFocus && paneKey === pane) || undefined}
                   className="workspace-pane flex h-full min-h-0 min-w-0 flex-col"
                   onPointerDownCapture={(event) => {
@@ -1722,7 +1749,14 @@ export function WorkspaceView({
                     if (event.currentTarget.contains(event.target)) focusPane("chat");
                   }}
                 >
-                  {children}
+                  {mainTerminalId ? (
+                    <>
+                      {stoppedNote}
+                      <div ref={setMainTerminalMount} className="relative min-h-0 flex-1" />
+                    </>
+                  ) : null}
+                  {/* The hidden chat still draws the pane and the terminal through portals. */}
+                  <div className={mainTerminalId ? "hidden" : "contents"}>{children}</div>
                 </div>
               ) : tab?.panes[pane]?.kind === "chat" ? (
                 <WorkspacePaneDock open={sheetPane === pane} onClose={() => closeExtraPane(pane)}>
@@ -1802,15 +1836,7 @@ export function WorkspaceView({
                     {detailsPane === pane ? (
                       <div ref={setDetailsMount} className="shrink-0" />
                     ) : null}
-                    {terminalStopped && (nativeAgent || agentInTab) ? (
-                      <p role="status" className="shrink-0 px-3 py-1 text-xs text-muted-foreground">
-                        {terminalFailed
-                          ? gt`The program could not start.`
-                          : conversationMissing
-                            ? gt`Fox could not find this conversation.`
-                            : gt`The program exited.`}
-                      </p>
-                    ) : null}
+                    {mainTerminalId ? null : stoppedNote}
                     {kind === "output" && tabPane?.itemId ? (
                       <div className="min-h-0 flex-1 overflow-auto p-2 font-mono text-xs">
                         <CommandOutputPanel

@@ -236,6 +236,27 @@ function createChatTab(thread: ScopedThreadRef, draftId?: DraftId): WorkspaceTab
   };
 }
 
+/** The terminal of a terminal tab while its second pane shows something else, such as the preview. */
+export function workspaceMainTerminalId(tab: WorkspaceTab | undefined): string | undefined {
+  const beside = tab?.panes[SECOND_PANE]?.kind;
+  // The right panel lists the terminal among its own tabs.
+  return beside === undefined || ["terminal", "chat", "panel"].includes(beside)
+    ? undefined
+    : tab?.terminalTabId;
+}
+
+function showTabTerminal(tab: WorkspaceTab, terminalId: string): WorkspaceTab {
+  return {
+    ...tab,
+    panes: {
+      ...tab.panes,
+      [SECOND_PANE]: { kind: "terminal", thread: tab.thread, terminalId },
+    },
+    focusedPane: SECOND_PANE,
+    zoomed: true,
+  };
+}
+
 export function setWorkspaceSecondPane(tab: WorkspaceTab, nextPane: WorkspacePane): WorkspaceTab {
   const pane =
     nextPane.kind === "terminal" && nextPane.terminalId === undefined && tab.terminalId
@@ -264,8 +285,12 @@ export function setWorkspaceSecondPane(tab: WorkspaceTab, nextPane: WorkspacePan
       ...tab,
       panes: { ...tab.panes, [SECOND_PANE]: pane },
       focusedPane: SECOND_PANE,
+      // The tab's terminal moves to the main pane, so the new pane may not cover it.
+      ...(tab.terminalTabId === undefined ? {} : { zoomed: pane.kind === "terminal" }),
     };
   }
+  const mainTerminalId = workspaceMainTerminalId(tab);
+  if (mainTerminalId !== undefined) return showTabTerminal(tab, mainTerminalId);
   const { [SECOND_PANE]: _, ...panes } = tab.panes;
   return {
     ...tab,

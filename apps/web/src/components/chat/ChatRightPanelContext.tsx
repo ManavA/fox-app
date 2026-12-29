@@ -31,6 +31,8 @@ interface WorkspacePanel {
   readonly visible: boolean;
   readonly reveal: () => boolean;
   readonly terminalId: string | undefined;
+  /** Where a terminal tab keeps its terminal while the pane shows something else. */
+  readonly mainTerminal: { readonly id: string; readonly mount: HTMLElement | null } | null;
   readonly rememberTerminal: (terminalId: string) => void;
   readonly focus: () => void;
   readonly balanceWorkspacePanes: () => boolean;
