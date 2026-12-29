@@ -875,7 +875,7 @@ const make = Effect.gen(function* () {
           : Effect.fail(
               new HandoffGitStepError({
                 step: "grep",
-                detail: "Thread moves do not support Git LFS files inside submodules.",
+                detail: "Chat moves do not support Git LFS files inside submodules.",
               }),
             ),
       ),
@@ -1456,7 +1456,7 @@ const make = Effect.gen(function* () {
       topLevel,
       tip,
       indexPath: path.join(gitDir, `t3-handoff-index-${indexName}`),
-      message: "Uncommitted work when its thread moved",
+      message: "Uncommitted work when its chat moved",
       extra: true,
       env: yield* noHooksEnvFor(topLevel),
     });
@@ -1784,7 +1784,7 @@ const make = Effect.gen(function* () {
               commit: null,
               uncommitted: false,
               lfs: false,
-              left: "It did not fit in the move beside the thread's own work.",
+              left: "It did not fit in the move beside the chat's own work.",
             },
       );
       bundleBytes = yield* bundle(extras);

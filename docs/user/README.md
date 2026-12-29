@@ -16,25 +16,25 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 ### Core concepts
 
 - **Host (Environment) vs. Clients**: A Fox **server** runs on the machine that holds your code and provider CLIs (your laptop, desktop, workstation, or VPS). Your desktop app, browser, and phone are **clients** connected to one or more environments.
-- **Fox is not a harness on its own**: It drives the agent harnesses you already have—Claude Code, Codex, Grok Build, Google Antigravity, OpenCode, Kiro, Pi, Muse Code, fx, or any [ACP](./providers-acp.md) agent. You can switch providers or models mid-thread and even let one agent delegate tasks to another.
-- **Projects**: A project points to a folder on an environment (a single Git repo, a [multi-repo folder](./multi-repo-projects.md), or a plain folder). You can also start scratch threads [without a project](./thread-sidebar.md#start-without-a-project).
-- **Threads & Worktrees**: Each task gets its own **thread**. Run a thread in the project's main checkout, or choose **New worktree** to give it an isolated Git branch and working directory so multiple agents can work in parallel without stepping on each other.
-- **Permission modes**: Control per thread whether an agent asks before acting (**Supervised**), auto-approves file edits (**Auto-accept edits**), uses provider auto-review (**Auto**), or runs without prompts (**Full access**).
+- **Fox is not a harness on its own**: It drives the agent harnesses you already have—Claude Code, Codex, Grok Build, Google Antigravity, OpenCode, Kiro, Pi, Muse Code, fx, or any [ACP](./providers-acp.md) agent. You can switch providers or models mid-chat and even let one agent delegate tasks to another.
+- **Projects**: A project points to a folder on an environment (a single Git repo, a [multi-repo folder](./multi-repo-projects.md), or a plain folder). You can also start scratch chats [without a project](./thread-sidebar.md#start-without-a-project).
+- **Chats & Worktrees**: Each task gets its own **chat**. Run a chat in the project's main checkout, or choose **New worktree** to give it an isolated Git branch and working directory so multiple agents can work in parallel without stepping on each other.
+- **Permission modes**: Control per chat whether an agent asks before acting (**Supervised**), auto-approves file edits (**Auto-accept edits**), uses provider auto-review (**Auto**), or runs without prompts (**Full access**).
 
 ## Prerequisites and expectations
 
-- **Bring your own subscription or API keys**: Fox does not resell tokens. You need at least **one installed, authenticated provider** on the host machine before starting a thread (Codex via ChatGPT and Google Antigravity can install and sign in directly from Fox).
+- **Bring your own subscription or API keys**: Fox does not resell tokens. You need at least **one installed, authenticated provider** on the host machine before starting a chat (Codex via ChatGPT and Google Antigravity can install and sign in directly from Fox).
 - **Code stays on your machine**: Your code and prompts go directly from your host machine to your chosen provider—never through Fox servers.
 - **Your host must stay awake**: Your phone and `app.t3.codes` are remote controls. If the host machine sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
 - **Git is optional but unlocks the best features**: Branching, isolated worktrees, turn diffs, and one-click PRs require a Git repository (and a signed-in host CLI or token for PRs/issues).
 - **Local models for supporting work**: Speech can run on your computer, and OpenAI-compatible local endpoints such as Ollama can write [titles and commit messages](./text-generation.md). The coding agents use the models of their providers.
-- **Device vs. server settings**: Appearance, keybinding preferences, and saved PR views live per device; provider configs, thread rules, worktree cleanup, and scheduled tasks live on each server environment (with per-project overrides).
+- **Device vs. server settings**: Appearance, keybinding preferences, and saved PR views live per device; provider configs, chat rules, worktree cleanup, and scheduled tasks live on each server environment (with per-project overrides).
 
 ## Quickstart
 
 1. **Install Fox** on the machine where your agents will run ([Install Fox](./install.md)).
 2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Providers** (for example, `claude auth login` or `codex login`).
-3. **Open or clone a project** and start a thread ([Working with threads](./thread-sidebar.md)).
+3. **Open or clone a project** and start a chat ([Working with chats](./thread-sidebar.md)).
 4. **Optional — connect your phone or another computer**: Run `fox-app up` on the host or enable **T3 Connect** in **Settings → Sharing & access** ([Remote access](./remote-access.md)).
 
 ---
@@ -47,12 +47,12 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 - [Welcome page](./welcome-page.md) — First-run setup and importing existing Claude, Codex, and Pi sessions.
 - [Import projects and chats](./import-chats.md) — Bring in chats from Codex, Claude Code, ChatGPT, and Claude.
 - [FAQ](./faq.md) — Common questions on pricing, subscriptions, privacy, limits, and troubleshooting.
-- [Threads from older Fox versions](./thread-migration.md) — V1 → V2 database migration and recovery backups.
+- [Chats from older Fox versions](./thread-migration.md) — V1 → V2 database migration and recovery backups.
 
 ### Everyday workflow
 
-- [Working with threads](./thread-sidebar.md) — Starting threads, scratch threads, pinning, settling, snoozing, archiving, and side chats.
-- [Messages and context](./composer.md) — Composer formatting, attachments, queueing/steering, `@` threads/models, `#` PRs, `/goal`, stash, and rewind.
+- [Working with chats](./thread-sidebar.md) — Starting chats, scratch chats, pinning, settling, snoozing, archiving, and side chats.
+- [Messages and context](./composer.md) — Composer formatting, attachments, queueing/steering, `@` chats/models, `#` PRs, `/goal`, stash, and rewind.
 - [Permission modes](./permission-modes.md) — Supervised, Auto-accept edits, Auto, Full access, push-hook prompts, and provider differences.
 - [Diffs and workspace files](./diffs.md) — Turn diffs, branch comparisons, commits view, file editor, and inline review comments.
 - [Source control](./source-control.md) — GitHub, GitLab, Forgejo/Gitea, Bitbucket (Cloud and Data Center), Azure DevOps, GitCafe, Cursor Origin, Linear and Jira issues, PR review guides, stacks, and PR watching.
@@ -73,7 +73,7 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 - [Visual replies and MCP apps](./html-renders.md) — Inline HTML charts/diagrams/mockups and interactive MCP Apps.
 - [SnapShots](./snap-shot.md) — Desktop window capture with accessibility text attached to drafts.
 - [Voice input](./voice-input.md) — On-device, environment, and cloud speech-to-text dictation and transcript cleanup.
-- [Prompt links](./prompt-links.md) — Shareable prefilled draft links and thread links.
+- [Prompt links](./prompt-links.md) — Shareable prefilled draft links and chat links.
 
 ### Projects, automation & customization
 
@@ -92,7 +92,7 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 
 - [Codex](./providers-codex.md) — ChatGPT sign-in, multiple CLI accounts, image generation, async questions, Daybreak.
 - [Claude](./providers-claude.md) — Multi-account `CLAUDE_CONFIG_DIR`, idle compaction, skills, MCP OAuth, Claude in Chrome, OpenRouter, DeepSeek models.
-- [Grok Build](./providers-grok.md) — SDK sign-in, existing threads, MCP/plugins, and permissions.
+- [Grok Build](./providers-grok.md) — SDK sign-in, existing chats, MCP/plugins, and permissions.
 - [Antigravity](./providers-antigravity.md) — Managed runtime, Google/Vertex sign-in methods, skills, and quotas.
 - [OpenCode](./providers-opencode.md) — OpenCode 1.x/2.x, local vs. external servers, compaction, and approvals.
 - [Kiro](./providers-kiro.md) — Kiro CLI V3, custom agents, and permissions.
@@ -108,9 +108,9 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 - [T3 Connect troubleshooting](./t3-connect-troubleshooting.md) — Diagnosing tunnel, port 7844, DNS, clock, and account errors.
 - [Mobile notifications](./mobile-notifications.md) — Push alerts, iOS Live Activities/widgets, and Android Live Updates.
 - [Home Screen widgets](./home-screen-widgets.md) — Phone widgets that agents build from your data, refreshed by scheduled tasks.
-- [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
+- [Guest links](./guest-links.md) — Sharing a live chat with a teammate in their browser (no account needed).
 - [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to Fox over MCP, plus `fox-app thread` host scripting.
-- [Secrets](./secrets.md) — 1Password CLI references and private in-thread agent secret cards.
+- [Secrets](./secrets.md) — 1Password CLI references and private in-chat agent secret cards.
 - [1Password service account](./secrets-1password-service-account.md) — Headless 1Password setup with a service account token.
 - [1Password Connect](./secrets-1password-connect.md) — Headless 1Password setup with a Connect server.
 

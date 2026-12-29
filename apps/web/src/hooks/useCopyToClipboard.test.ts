@@ -113,7 +113,7 @@ describe("resolveActiveReferenceCopyTarget", () => {
       kind: "thread",
       value: "https://app.t3.codes/threads/env-1/thread-1",
       paletteTitle: "Copy chat",
-      successTitle: "Thread copied",
+      successTitle: "Chat copied",
     });
   });
 
@@ -284,7 +284,7 @@ describe("resolveActiveReferenceCopyTarget", () => {
       kind: "thread",
       value: "https://app.t3.codes/threads/env-1/side-1",
       description: "Side investigation",
-      successTitle: "Thread copied",
+      successTitle: "Chat copied",
     });
 
     expect(
@@ -304,7 +304,7 @@ describe("resolveActiveReferenceCopyTarget", () => {
       kind: "thread",
       value: "https://app.t3.codes/threads/env-2/remote-1",
       description: "Remote thread",
-      successTitle: "Thread copied",
+      successTitle: "Chat copied",
     });
   });
 

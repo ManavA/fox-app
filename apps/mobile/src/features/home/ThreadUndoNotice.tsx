@@ -115,30 +115,30 @@ export function ThreadUndoNotice(props: {
           ? gt`${plural(
               { count: noticeCount },
               {
-                one: part`Settled ${{ count: noticeCount }} thread`,
-                other: part`Settled ${{ count: noticeCount }} threads`,
+                one: part`Settled ${{ count: noticeCount }} chat`,
+                other: part`Settled ${{ count: noticeCount }} chats`,
               },
             )}`
           : notice.action === "Snoozed"
             ? gt`${plural(
                 { count: noticeCount },
                 {
-                  one: part`Snoozed ${{ count: noticeCount }} thread`,
-                  other: part`Snoozed ${{ count: noticeCount }} threads`,
+                  one: part`Snoozed ${{ count: noticeCount }} chat`,
+                  other: part`Snoozed ${{ count: noticeCount }} chats`,
                 },
               )}`
             : gt`${plural(
                 { count: noticeCount },
                 {
-                  one: part`Unpinned ${{ count: noticeCount }} thread`,
-                  other: part`Unpinned ${{ count: noticeCount }} threads`,
+                  one: part`Unpinned ${{ count: noticeCount }} chat`,
+                  other: part`Unpinned ${{ count: noticeCount }} chats`,
                 },
               )}`
         : notice.action === "Settled"
-          ? gt`Settled thread`
+          ? gt`Settled chat`
           : notice.action === "Snoozed"
-            ? gt`Snoozed thread`
-            : gt`Unpinned thread`;
+            ? gt`Snoozed chat`
+            : gt`Unpinned chat`;
   return (
     <View
       key={hasSelectionBar ? "selection-bar" : instance.key}

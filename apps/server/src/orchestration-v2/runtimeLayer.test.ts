@@ -1209,7 +1209,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
       );
       assert.deepEqual(
         { afterLastForks: yield* pagesOnDisk, forkOfDeleted },
-        { afterLastForks: [false, false, false], forkOfDeleted: `Thread ${first} was deleted.` },
+        { afterLastForks: [false, false, false], forkOfDeleted: `Chat ${first} was deleted.` },
       );
     }),
   );
@@ -1767,7 +1767,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             })
             .pipe(Effect.flip);
           assert.instanceOf(deleted, Orchestrator.OrchestratorDispatchError);
-          assert.equal(deleted.cause, `Thread ${threadId} is deleted.`);
+          assert.equal(deleted.cause, `Chat ${threadId} is deleted.`);
           assert.equal(yield* orchestrator.getThreadEventSequence(threadId), deletedSequence);
           assert.deepEqual(yield* outbox.listByCommandId(deletedCommandId), []);
         } else {
@@ -4319,7 +4319,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           commandId: CommandId.make(`runtime-layer-voice-title-${name}-create`),
           threadId,
           projectId: ProjectId.make(`runtime-layer-voice-title-${name}-project`),
-          title: "New thread",
+          title: settled ? "New thread" : "New chat",
           modelSelection,
           runtimeMode: "full-access",
           interactionMode: "default",
@@ -6717,7 +6717,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           })
           .pipe(Effect.flip);
         assert(error._tag === "OrchestratorDispatchError");
-        assert.equal(error.cause, "The delegated thread is waiting for usage-limit recovery.");
+        assert.equal(error.cause, "The delegated chat is waiting for usage-limit recovery.");
         assert.isTrue(
           (yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery?.autoResume,
         );

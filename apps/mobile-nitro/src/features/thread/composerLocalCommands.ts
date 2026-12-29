@@ -121,13 +121,13 @@ export function useComposerLocalCommands(
     : shell?.lineage.sideChat === true
       ? m(msg("Side chats cannot start side chats."))
       : shell?.lineage.relationshipToParent === "subagent"
-        ? m(msg("Subagent threads cannot start side chats."))
+        ? m(msg("Subagent chats cannot start side chats."))
         : shell === null || config === null
           ? m(msg("Side chats are not ready yet. Try again in a moment."))
           : config.environment.capabilities.sideChats !== true
             ? m(msg`Update this environment's ${{ product: "T3 Code" }} server to use side chats.`)
             : worktreePending
-              ? m(msg("Available once the thread's worktree is set up."))
+              ? m(msg("Available once the chat's worktree is set up."))
               : null;
   return {
     provider,

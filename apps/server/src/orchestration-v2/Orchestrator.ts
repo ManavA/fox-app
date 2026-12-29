@@ -378,7 +378,7 @@ export class OrchestratorThreadAlreadyExistsError extends Schema.TaggedError<Orc
   { commandId: CommandId, threadId: ThreadId },
 ) {
   override get message(): string {
-    return `Thread ${this.threadId} already exists. Use a new thread id.`;
+    return `Chat ${this.threadId} already exists. Use a new chat id.`;
   }
 }
 
@@ -399,7 +399,7 @@ export class OrchestratorProjectionError extends Schema.TaggedError<Orchestrator
   },
 ) {
   override get message(): string {
-    return `Failed to load orchestration projection for thread ${this.threadId}.`;
+    return `Failed to load orchestration projection for chat ${this.threadId}.`;
   }
 }
 
@@ -434,7 +434,7 @@ export class OrchestratorSubagentThreadReadOnlyError extends Schema.TaggedError<
   { commandId: CommandId, threadId: ThreadId },
 ) {
   override get message(): string {
-    return "This subagent is run by its provider and cannot take messages. Message the parent thread instead.";
+    return "This subagent is run by its provider and cannot take messages. Message the parent chat instead.";
   }
 }
 
@@ -450,8 +450,8 @@ export class OrchestratorThreadMovedError extends Schema.TaggedError<Orchestrato
 ) {
   override get message(): string {
     return this.state === "departed"
-      ? `This thread moved to ${this.label}. Continue it there.`
-      : `This thread is moving to ${this.label}.`;
+      ? `This chat moved to ${this.label}. Continue it there.`
+      : `This chat is moving to ${this.label}.`;
   }
 }
 
@@ -466,7 +466,7 @@ export class OrchestratorThreadAboveModeLimitError extends Schema.TaggedError<Or
   },
 ) {
   override get message(): string {
-    return `Thread ${this.threadId} now runs in ${this.runtimeMode}/${this.interactionMode} mode, above what this caller may change.`;
+    return `Chat ${this.threadId} now runs in ${this.runtimeMode}/${this.interactionMode} mode, above what this caller may change.`;
   }
 }
 
@@ -475,7 +475,7 @@ export class OrchestratorProviderSelectionBusyError extends Schema.TaggedError<O
   { commandId: CommandId, threadId: ThreadId },
 ) {
   override get message(): string {
-    return `Thread ${this.threadId} has an active turn. Wait for it to finish, then retry the provider selection change.`;
+    return `Chat ${this.threadId} has an active turn. Wait for it to finish, then retry the provider selection change.`;
   }
 }
 
@@ -523,7 +523,7 @@ export class OrchestratorRuntimeModeAboveCeilingError extends Schema.TaggedError
 ) {
   override get message(): string {
     const limit = managedRuntimeModeCeilingMessage(this.organization, this.maxRuntimeMode);
-    return this.refused === "turn" ? `${limit} Switch this thread's mode to continue.` : limit;
+    return this.refused === "turn" ? `${limit} Switch this chat's mode to continue.` : limit;
   }
 }
 
@@ -550,7 +550,7 @@ export class OrchestratorCommandIdConflictError extends Schema.TaggedError<Orche
   },
 ) {
   override get message(): string {
-    return `Command ${this.commandId} was already handled for thread ${this.receiptThreadId} and cannot be replayed for ${this.commandThreadId}.`;
+    return `Command ${this.commandId} was already handled for chat ${this.receiptThreadId} and cannot be replayed for ${this.commandThreadId}.`;
   }
 }
 
@@ -1065,7 +1065,7 @@ function pendingThreadTitleGenerationEffect(
   };
 }
 
-// Clients seed a new thread with its first message, and empty threads start as "New thread" or
+// Clients seed a new thread with its first message, and empty threads start as "New chat" or
 // an agent's placeholder. Any other title on a thread without messages was chosen on purpose.
 // A fork or side chat starts with a title its first message replaces, unless it was renamed or an
 // agent named the fork.
@@ -1079,6 +1079,7 @@ function hasTitleSetBeforeFirstMessage(
     thread.forkedFrom === null &&
     thread.lineage.sideChat !== true &&
     title.length > 0 &&
+    title !== "New chat" &&
     title !== "New thread" &&
     !isPlaceholderThreadTitle(title) &&
     title !== titleSeed?.trim()
@@ -1161,7 +1162,7 @@ function metadataUpdateContinuation(
     notification: {
       source: { kind: "system" },
       outcome: "updated",
-      summary: "Resumed thread",
+      summary: "Resumed chat",
       sourceRunId: continuation.resumeRunId,
     },
   };
@@ -4690,7 +4691,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return yield* new OrchestratorCommandRejectedError({
       commandId: command.commandId,
       commandType: command.type,
-      cause: `This thread's worktree could not be created, so it will not run in the project's own checkout. Launch a new thread to try again. ${failure}`,
+      cause: `This chat's worktree could not be created, so it will not run in the project's own checkout. Launch a new chat to try again. ${failure}`,
     });
   });
 
@@ -4907,7 +4908,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Delegated task ${command.taskId} is not an app-owned task of thread ${command.parentThreadId}.`,
+        cause: `Delegated task ${command.taskId} is not an app-owned task of chat ${command.parentThreadId}.`,
       });
     }
     // Resolving a shared answer ends this task's eligibility to take over a
@@ -5528,7 +5529,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is deleted.`,
+        cause: `Chat ${command.threadId} is deleted.`,
       });
     }
     const visitedAt = DateTime.make(command.visitedAt);
@@ -5536,7 +5537,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} visit time ${command.visitedAt} is not a valid timestamp.`,
+        cause: `Chat ${command.threadId} visit time ${command.visitedAt} is not a valid timestamp.`,
       });
     }
     const movesForward =
@@ -5640,7 +5641,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           commandType: command.type,
           cause:
-            "The pull request watch ended, its thread settled or a push replaced its head while it was read.",
+            "The pull request watch ended, its chat settled or a push replaced its head while it was read.",
         });
       }
       for (const { entry } of entries) {
@@ -5724,7 +5725,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const now = yield* DateTime.now;
     const decided =
       thread.deletedAt !== null
-        ? Result.fail(`Thread ${command.threadId} is deleted.`)
+        ? Result.fail(`Chat ${command.threadId} is deleted.`)
         : decideGuestShareCommand({
             thread,
             command,
@@ -5789,7 +5790,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "Wait for the thread to finish rewinding before changing providers.",
+        cause: "Wait for the chat to finish rewinding before changing providers.",
       });
     }
   });
@@ -5893,7 +5894,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is deleted.`,
+        cause: `Chat ${command.threadId} is deleted.`,
       });
     }
     if (
@@ -5916,7 +5917,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is settled or archived and cannot watch pull requests.`,
+        cause: `Chat ${command.threadId} is settled or archived and cannot watch pull requests.`,
       });
     }
     // Child tasks report to their parent, which owns PR monitoring; child watches would cause unrelated wakes.
@@ -5928,7 +5929,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is a subagent; its parent thread watches pull requests.`,
+        cause: `Chat ${command.threadId} is a subagent; its parent chat watches pull requests.`,
       });
     }
     // Agent watches use the latest executed run to catch calls racing Stop; users can still watch.
@@ -5948,7 +5949,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} was stopped.`,
+          cause: `Chat ${command.threadId} was stopped.`,
         });
       }
     }
@@ -5961,14 +5962,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "Thread groups is off on this machine. Turn it on in its Settings → Labs.",
+          cause: "Chat groups is off on this machine. Turn it on in its Settings → Labs.",
         });
       }
       if (command.expectedGroup !== undefined && !sameGroup(command.expectedGroup)) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "The thread group changed. Review its membership and try again.",
+          cause: "The chat group changed. Review its membership and try again.",
         });
       }
       if (
@@ -5991,7 +5992,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} worktree changed before the metadata update could be applied.`,
+        cause: `Chat ${command.threadId} worktree changed before the metadata update could be applied.`,
       });
     }
     if (
@@ -6002,7 +6003,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} branch changed before the metadata update could be applied.`,
+        cause: `Chat ${command.threadId} branch changed before the metadata update could be applied.`,
       });
     }
     if (command.type === "thread.metadata.update" && command.expectedEmpty === true) {
@@ -6016,14 +6017,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} is no longer empty.`,
+          cause: `Chat ${command.threadId} is no longer empty.`,
         });
     }
     if (command.type === "thread.archive" && thread.archivedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is already archived.`,
+        cause: `Chat ${command.threadId} is already archived.`,
       });
     }
     const archive =
@@ -6045,14 +6046,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} has running delegated tasks. Wait for them or cancel them before archiving.`,
+        cause: `Chat ${command.threadId} has running delegated tasks. Wait for them or cancel them before archiving.`,
       });
     }
     if (command.type === "thread.unarchive" && thread.archivedAt === null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is not archived.`,
+        cause: `Chat ${command.threadId} is not archived.`,
       });
     }
     if (
@@ -6071,7 +6072,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is archived.`,
+        cause: `Chat ${command.threadId} is archived.`,
       });
     }
     // Reject reorder after unpin so a raced request cannot restore a cleared pin.
@@ -6079,7 +6080,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is not pinned and cannot be reordered.`,
+        cause: `Chat ${command.threadId} is not pinned and cannot be reordered.`,
       });
     }
     if (
@@ -6089,7 +6090,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is not active and cannot be reordered.`,
+        cause: `Chat ${command.threadId} is not active and cannot be reordered.`,
       });
     }
     if (command.type === "thread.pull-request.sync") {
@@ -6124,7 +6125,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} changed before pull request discovery.`,
+          cause: `Chat ${command.threadId} changed before pull request discovery.`,
         });
       }
     }
@@ -6151,7 +6152,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "The thread received another run before settlement.",
+          cause: "The chat received another run before settlement.",
         });
       }
       const queuedRuns = projection.runs.filter((run) => run.status === "queued");
@@ -6223,7 +6224,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} ${blocker}`,
+          cause: `Chat ${command.threadId} ${blocker}`,
         });
       }
 
@@ -6278,15 +6279,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         thread.projectId !== command.expectedProjectId ||
         thread.worktreePath !== command.expectedWorktreePath
       ) {
-        return yield* reject("The thread's workspace changed. Try again.");
+        return yield* reject("The chat's workspace changed. Try again.");
       }
       if (thread.lineage.sideChat && command.projectId !== thread.projectId) {
         return yield* reject("Side chats cannot change projects.");
       }
       if (thread.archivedAt !== null || thread.lineage.relationshipToParent === "subagent") {
-        return yield* reject(
-          "Only active threads outside a subagent session can change workspace.",
-        );
+        return yield* reject("Only active chats outside a subagent session can change workspace.");
       }
       if (thread.handoff?.state === "pending") {
         return yield* reject("Cancel the current machine move before changing workspace.");
@@ -6300,8 +6299,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (blocker !== null) {
         return yield* reject(
           blocker === "unfinished-work"
-            ? "Finish or stop the thread's current work before moving it."
-            : "This thread is still saving a checkpoint. Try again after it finishes.",
+            ? "Finish or stop the chat's current work before moving it."
+            : "This chat is still saving a checkpoint. Try again after it finishes.",
         );
       }
       const target = yield* projects.get(command.projectId).pipe(mapDispatchError(command));
@@ -6438,7 +6437,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} has an active turn. Stop the current turn to ${activeTurnBlocks}.`,
+          cause: `Chat ${command.threadId} has an active turn. Stop the current turn to ${activeTurnBlocks}.`,
         });
       }
       // The provider context holds only the active and target provider threads; a session kept
@@ -6471,7 +6470,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "Tools can change once the thread's current work finishes.",
+          cause: "Tools can change once the chat's current work finishes.",
         });
       }
     }
@@ -6493,14 +6492,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "The reset time has passed. Retry the thread manually.",
+          cause: "The reset time has passed. Retry the chat manually.",
         });
       }
       if (thread.settledOverride === "settled") {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "The thread is settled. Un-settle it to resume at the reset.",
+          cause: "The chat is settled. Un-settle it to resume at the reset.",
         });
       }
       if (
@@ -6527,7 +6526,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} unsettle anchor ${command.restoreUnsettledAt} is not a valid time.`,
+          cause: `Chat ${command.threadId} unsettle anchor ${command.restoreUnsettledAt} is not a valid time.`,
         });
       }
       restoredUnsettledAt = parsed.value;
@@ -6543,7 +6542,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} snooze wake time ${command.snoozedUntil} is not in the future.`,
+          cause: `Chat ${command.threadId} snooze wake time ${command.snoozedUntil} is not in the future.`,
         });
       }
       const blocker = yield* snoozeBlocker(command, projection);
@@ -6551,7 +6550,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} ${blocker} and cannot be snoozed.`,
+          cause: `Chat ${command.threadId} ${blocker} and cannot be snoozed.`,
         });
       }
       snoozedUntil = parsedSnoozedUntil.value;
@@ -6619,7 +6618,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} has no completed run to mark unread.`,
+          cause: `Chat ${command.threadId} has no completed run to mark unread.`,
         });
       }
       markUnreadVisitedAt = DateTime.subtract(latestResultAt, { milliseconds: 1 });
@@ -7431,7 +7430,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               commandId: command.commandId,
               threadId: command.threadId,
               runId: liveRun.id,
-              reason: "Thread archived.",
+              reason: "Chat archived.",
             },
             interruptEvents,
             interruptEffects,
@@ -7544,7 +7543,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             payload: {
               ...request,
               status: "cancelled",
-              responseCapability: { type: "not_resumable", reason: "The thread was archived." },
+              responseCapability: { type: "not_resumable", reason: "The chat was archived." },
               resolvedAt: now,
             },
           });
@@ -7627,9 +7626,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 detachedAt: now,
                 reason:
                   command.type === "thread.archive"
-                    ? "Thread archived."
+                    ? "Chat archived."
                     : command.type === "thread.settle"
-                      ? "Thread settled."
+                      ? "Chat settled."
                       : workspaceSessionsDetach
                         ? "Workspace changed."
                         : command.type === "thread.runtime-mode.set"
@@ -7648,9 +7647,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 providerSessionId: session.id,
                 detail:
                   command.type === "thread.archive"
-                    ? "Thread archived."
+                    ? "Chat archived."
                     : command.type === "thread.settle"
-                      ? "Thread settled."
+                      ? "Chat settled."
                       : workspaceSessionsDetach
                         ? "Workspace changed."
                         : command.type === "thread.runtime-mode.set"
@@ -7702,7 +7701,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Provider session ${command.providerSessionId} does not belong to thread ${command.threadId}.`,
+          cause: `Provider session ${command.providerSessionId} does not belong to chat ${command.threadId}.`,
         });
       }
       const now = yield* DateTime.now;
@@ -7748,7 +7747,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} ${cause}`,
+        cause: `Chat ${command.threadId} ${cause}`,
       });
     const projection = yield* projectionStore
       .getThreadRecords(
@@ -7918,7 +7917,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.sourceThreadId} was deleted.`,
+        cause: `Chat ${command.sourceThreadId} was deleted.`,
       });
     }
     if (
@@ -7936,7 +7935,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.sourceThreadId} ${workspaceStatus}. Start the side chat once its worktree is set up.`,
+        cause: `Chat ${command.sourceThreadId} ${workspaceStatus}. Start the side chat once its worktree is set up.`,
       });
     }
     if ((yield* findThread(command.targetThreadId)) !== null) {
@@ -8088,21 +8087,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.sourceThreadId} is not a fork of ${command.targetThreadId}.`,
+        cause: `Chat ${command.sourceThreadId} is not a fork of ${command.targetThreadId}.`,
       });
     }
     if (sourceProjection.thread.deletedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.sourceThreadId} was deleted.`,
+        cause: `Chat ${command.sourceThreadId} was deleted.`,
       });
     }
     if (targetProjection.thread.deletedAt !== null || targetProjection.thread.archivedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.targetThreadId} is archived or deleted.`,
+        cause: `Chat ${command.targetThreadId} is archived or deleted.`,
       });
     }
     // Queued runs cannot consume merge-back context. Refuse under the target's
@@ -8112,7 +8111,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause:
-          "Finish or stop the target thread's active work and clear its queue before merging back.",
+          "Finish or stop the target chat's active work and clear its queue before merging back.",
       });
     }
     const otherPendingMergeBack = targetProjection.contextTransfers.some(
@@ -8126,7 +8125,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.targetThreadId} already has pending context from another side chat or fork. Send a message there first.`,
+        cause: `Chat ${command.targetThreadId} already has pending context from another side chat or fork. Send a message there first.`,
       });
     }
 
@@ -8375,8 +8374,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: input.command.type,
         cause:
           targetMessage.text.trim().toLowerCase() === "/compact"
-            ? "Wait for context compaction to finish before steering the thread."
-            : "Wait for sign-out to finish before steering the thread.",
+            ? "Wait for context compaction to finish before steering the chat."
+            : "Wait for sign-out to finish before steering the chat.",
       });
     }
     const rootNodeId = targetRun.rootNodeId;
@@ -9439,7 +9438,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "This thread can no longer be resumed from that run.",
+          cause: "This chat can no longer be resumed from that run.",
         });
       }
       switchingAfterLimit =
@@ -9618,8 +9617,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause:
           projection.thread.deletedAt !== null
-            ? `Thread ${command.threadId} is deleted.`
-            : `Thread ${command.threadId} is archived.`,
+            ? `Chat ${command.threadId} is deleted.`
+            : `Chat ${command.threadId} is archived.`,
       });
     }
 
@@ -10193,7 +10192,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : {
             source: { kind: "system" as const },
             outcome: "updated" as const,
-            summary: "Resumed thread",
+            summary: "Resumed chat",
           };
     const dispatchText = switchingAfterLimit
       ? LIMIT_CONTINUATION_PROMPT
@@ -10217,7 +10216,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Proposed plan ${command.sourcePlanRef.planId} does not exist on thread ${command.sourcePlanRef.threadId}.`,
+        cause: `Proposed plan ${command.sourcePlanRef.planId} does not exist on chat ${command.sourcePlanRef.threadId}.`,
       });
     }
     if (
@@ -10352,7 +10351,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is still preparing its worktree. Send the message once its worktree is set up.`,
+        cause: `Chat ${command.threadId} is still preparing its worktree. Send the message once its worktree is set up.`,
       });
     }
     // A steer whose run already ended still keeps its place in the queue.
@@ -10436,7 +10435,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} has a pending merge-back transfer; queued merge-back consumption is not implemented yet.`,
+          cause: `Chat ${command.threadId} has a pending merge-back transfer; queued merge-back consumption is not implemented yet.`,
         });
       }
       if (notification?.source.kind === "monitor") {
@@ -10844,7 +10843,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} has pending merge-back transfers from multiple forks.`,
+        cause: `Chat ${command.threadId} has pending merge-back transfers from multiple forks.`,
       });
     }
     const pendingMergeBackTransfer = latestContextTransfer(pendingMergeBackTransfers);
@@ -12775,7 +12774,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Delegated child thread ${childThreadId} did not create a run.`,
+          cause: `Delegated child chat ${childThreadId} did not create a run.`,
         });
       }
       const spawnTransferId = yield* mapDispatchError(command)(
@@ -13096,7 +13095,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${thread.id} is deleted.`,
+          cause: `Chat ${thread.id} is deleted.`,
         });
       }
       const { linkOrigin } = thread;
@@ -13148,18 +13147,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause,
         });
-      if (thread.deletedAt !== null) return yield* reject(`Thread ${thread.id} is deleted.`);
+      if (thread.deletedAt !== null) return yield* reject(`Chat ${thread.id} is deleted.`);
       const current = thread.handoff?.state ?? null;
       if (current !== command.expected) {
         return yield* reject(
           current === null
-            ? "This thread is not being moved."
-            : `This thread's move is ${current}, not ${command.expected ?? "absent"}.`,
+            ? "This chat is not being moved."
+            : `This chat's move is ${current}, not ${command.expected ?? "absent"}.`,
         );
       }
       const next = command.handoff?.state ?? null;
       if (next === "departing" && projection.runs.length > 0) {
-        return yield* reject("A thread moves only while no turn runs or waits on it.");
+        return yield* reject("A chat moves only while no turn runs or waits on it.");
       }
       const now = yield* DateTime.now;
       if (command.acceptRequestId !== undefined) {
@@ -13175,7 +13174,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
           );
         if (request?.type !== "handoff_request" || request.handoffStatus !== "pending") {
-          return yield* reject("This request to move the thread was already answered.");
+          return yield* reject("This request to move the chat was already answered.");
         }
         const run =
           request.runId === null
@@ -13488,7 +13487,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Delegated task ${command.taskId} is not a remote task of thread ${command.parentThreadId}.`,
+        cause: `Delegated task ${command.taskId} is not a remote task of chat ${command.parentThreadId}.`,
       });
     }
     if (
@@ -13665,7 +13664,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Delegated task ${command.taskId} is not a pending remote task of thread ${command.parentThreadId}.`,
+        cause: `Delegated task ${command.taskId} is not a pending remote task of chat ${command.parentThreadId}.`,
       });
     }
     const now = yield* DateTime.now;
@@ -13788,7 +13787,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Delegated task ${taskId} is not a finished remote task of thread ${command.parentThreadId}.`,
+          cause: `Delegated task ${taskId} is not a finished remote task of chat ${command.parentThreadId}.`,
         });
       }
       yield* emitRemoteStopOwed(events, command, task, task.remoteChild);
@@ -13848,7 +13847,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Delegated task ${command.taskId} is not an app-owned task of thread ${command.parentThreadId}.`,
+        cause: `Delegated task ${command.taskId} is not an app-owned task of chat ${command.parentThreadId}.`,
       });
     }
     if (task.completionWake === command.completionWake) {
@@ -13978,7 +13977,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Target thread ${command.targetThreadId} belongs to another project.`,
+          cause: `Target chat ${command.targetThreadId} belongs to another project.`,
         });
       }
       if (
@@ -13988,7 +13987,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Target run ${command.targetRunId} does not belong to thread ${command.targetThreadId}.`,
+          cause: `Target run ${command.targetRunId} does not belong to chat ${command.targetThreadId}.`,
         });
       }
 
@@ -14274,7 +14273,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // An answered card stays answered, so a late close cannot reopen or relabel it.
       if (existing !== undefined && existing.handoffStatus !== "pending") {
         if (command.handoffStatus === "declined") {
-          return yield* fail("This request to move the thread was already answered.");
+          return yield* fail("This request to move the chat was already answered.");
         }
         return;
       }
@@ -14315,7 +14314,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : command.handoffStatus === "accepted"
               ? "completed"
               : "cancelled",
-          title: "Move this thread",
+          title: "Move this chat",
           startedAt: existing?.startedAt ?? now,
           completedAt: pending ? null : now,
           updatedAt: now,
@@ -15182,7 +15181,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "Continue the limited thread before resuming its queue.",
+          cause: "Continue the limited chat before resuming its queue.",
         });
       }
     }
@@ -15242,7 +15241,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: `Thread ${command.threadId} is not active.`,
+        cause: `Chat ${command.threadId} is not active.`,
       });
     }
     const queuedRun = projection.runs.find((candidate) => candidate.id === command.queuedRunId);
@@ -15723,8 +15722,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause:
           projection.thread.deletedAt !== null
-            ? `Thread ${command.threadId} is deleted.`
-            : `Thread ${command.threadId} is archived.`,
+            ? `Chat ${command.threadId} is deleted.`
+            : `Chat ${command.threadId} is archived.`,
       });
     }
     const run = projection.runs[0];
@@ -16348,7 +16347,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "Another run is active on this thread.",
+        cause: "Another run is active on this chat.",
       });
     }
     const now = yield* DateTime.now;
@@ -18361,14 +18360,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} is deleted.`,
+          cause: `Chat ${command.threadId} is deleted.`,
         });
       }
       if (projection.thread.archivedAt !== null) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Thread ${command.threadId} is archived.`,
+          cause: `Chat ${command.threadId} is archived.`,
         });
       }
       const providerThread = projection.providerThreads.find(
@@ -18509,7 +18508,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Checkpoint ${command.checkpointId} belongs to a tracked repository; roll back to the thread's own checkpoint instead.`,
+          cause: `Checkpoint ${command.checkpointId} belongs to a tracked repository; roll back to the chat's own checkpoint instead.`,
         });
       }
       if (command.restoreFiles !== false) {
@@ -18699,7 +18698,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Rollback ${command.requestId} is no longer the thread's current rollback.`,
+          cause: `Rollback ${command.requestId} is no longer the chat's current rollback.`,
         });
       }
       const now = yield* DateTime.now;
@@ -20241,7 +20240,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: `Thread ${command.threadId} changed before automatic settlement.`,
+            cause: `Chat ${command.threadId} changed before automatic settlement.`,
           });
         }
         const { runs, runtimeRequests } = yield* loadProjectionForCommand(
@@ -20257,7 +20256,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: "The thread is waiting for a runtime request.",
+            cause: "The chat is waiting for a runtime request.",
           });
         }
         const latest = latestExecutedRun(runs);
@@ -20278,7 +20277,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: "The thread is waiting for a restart continuation.",
+            cause: "The chat is waiting for a restart continuation.",
           });
         }
         if (
@@ -20326,7 +20325,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               return yield* new OrchestratorDispatchError({
                 commandId: command.commandId,
                 commandType: command.type,
-                cause: "The delegated thread is waiting for usage-limit recovery.",
+                cause: "The delegated chat is waiting for usage-limit recovery.",
               });
             }
           }
@@ -20343,7 +20342,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: `Thread ${command.threadId} has a queued run that may still start.`,
+            cause: `Chat ${command.threadId} has a queued run that may still start.`,
           });
         }
         yield* dispatchThreadMutation(
@@ -20436,7 +20435,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               "provider-turn.restart",
               "provider-thread.rollback",
             ],
-            reason: "Thread deleted.",
+            reason: "Chat deleted.",
           },
         };
       }
@@ -20475,7 +20474,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cancelUnsettledEffects = {
             threadIds: [...abandoned.keys()],
             effectTypes: [...new Set([...abandoned.values()].flat())],
-            reason: "Thread archived.",
+            reason: "Chat archived.",
           };
         }
         break;
@@ -20520,7 +20519,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,
-              cause: "Another run took over the thread during the worktree handoff.",
+              cause: "Another run took over the chat during the worktree handoff.",
             });
           }
           const stopped = yield* stopReachedRun(
@@ -20671,7 +20670,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: `Thread ${command.threadId} is not active.`,
+            cause: `Chat ${command.threadId} is not active.`,
           });
         }
         const queued = runs.filter((run) => run.status === "queued");
@@ -20696,7 +20695,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,
-              cause: "A queued user message can only be sent now while the thread is stopped.",
+              cause: "A queued user message can only be sent now while the chat is stopped.",
             });
           }
         }
@@ -21149,7 +21148,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: "Conflicting receipt is not a thread command receipt.",
+            cause: "Conflicting receipt is not a chat command receipt.",
           });
         }
         return yield* replayCommandReceipt(command, receipt.value);
@@ -21679,7 +21678,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: CommandId.make(`server:dropped-steer:${key}`),
         threadId: senderThreadId,
         messageId: MessageId.make(`message:dropped-steer:${key}`),
-        text: `Your steer to thread ${threadId} may not have been delivered: Stop ended its turn before the agent confirmed reading it, though the agent may already have acted on it. Read that thread with t3_thread_read before you send it again with t3_thread_send: "${message.text}"`,
+        text: `Your steer to thread ${threadId} may not have been delivered: Stop ended its turn before the agent confirmed reading it, though the agent may already have acted on it. Read that chat with t3_thread_read before you send it again with t3_thread_send: "${message.text}"`,
         notification: {
           source: { kind: "system" },
           outcome: "unknown",
@@ -22564,7 +22563,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             return yield* new OrchestratorDispatchError({
               commandId: input.commandId,
               commandType: "thread.archive",
-              cause: "The thread still has work to finish before archival.",
+              cause: "The chat still has work to finish before archival.",
             });
           }
           yield* dispatchCascade({

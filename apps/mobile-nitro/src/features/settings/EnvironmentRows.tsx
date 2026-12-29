@@ -106,7 +106,7 @@ export async function removeEnvironment(environmentId: EnvironmentId): Promise<b
     removeIndex = withAccount ? 2 : 1;
     choice = await showAlert(
       mNow(msg("Remove from this device?")),
-      `${mNow(msg`Forget ${{ name }} and its cached threads on this device.`)}\n\n${mNow(RELAY_REMOVAL_ACCOUNT_NOTE[registration])}`,
+      `${mNow(msg`Forget ${{ name }} and its cached chats on this device.`)}\n\n${mNow(RELAY_REMOVAL_ACCOUNT_NOTE[registration])}`,
       [
         { title: mNow(msg("Cancel")), style: "cancel" },
         ...(withAccount ? [{ title: mNow(msg`Open ${{ account: "T3 Account" }}`) }] : []),
@@ -121,7 +121,7 @@ export async function removeEnvironment(environmentId: EnvironmentId): Promise<b
     choice = await showAlert(
       mNow(msg("Remove from this device?")),
       mNow(
-        msg`Forget ${{ name }} and its cached threads on this device. Switch it off instead to keep it saved.`,
+        msg`Forget ${{ name }} and its cached chats on this device. Switch it off instead to keep it saved.`,
       ),
       [
         { title: mNow(msg("Cancel")), style: "cancel" },

@@ -170,7 +170,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
           const disabled = disabledExistingBranches.has(branch.name);
           const subtitle = branch.worktreePath
             ? isThisCheckout(branch)
-              ? gt`Checked out in this thread`
+              ? gt`Checked out in this chat`
               : gt`Checked out in another worktree`
             : branch.isDefault
               ? gt`Default branch`

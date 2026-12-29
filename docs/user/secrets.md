@@ -2,7 +2,7 @@
 
 Keep credentials in 1Password instead of storing raw values in Fox, and let agents request one-off secrets in a private card instead of chat history.
 
-> Note: **Settings → Secrets** is in preview and may not appear in every build. In-thread secret request cards from agents work everywhere.
+> Note: **Settings → Secrets** is in preview and may not appear in every build. In-chat secret request cards from agents work everywhere.
 
 ## Connect 1Password
 
@@ -21,7 +21,7 @@ Credential fields in Settings (provider env vars, source control tokens, usage k
 
 ## When an agent asks for a secret
 
-When an agent calls `request_secret`, Fox displays a private card in the thread (web, desktop, and mobile) instead of asking you to paste into chat.
+When an agent calls `request_secret`, Fox displays a private card in the chat (web, desktop, and mobile) instead of asking you to paste into chat.
 
 - Enter a value (or pick a 1Password reference if configured and permitted) and click **Save securely**, or **Decline**.
 - Values never appear in conversation history. For T3 tools, the secret is passed directly without exposing it to the agent; for shell commands, the card tells you that the value is written to a private temporary file readable by the agent's commands for ~24 hours.
@@ -34,4 +34,4 @@ On web and desktop, paste one key per line, on its own or as `NAME=value`. Recog
 - Choose **Secure key** or **Secure all** to save each key in a private file on the server. The agent can read the files for about 24 hours. Review your message before sending. It includes the names and file references. To switch machines, remove those references from the draft and secure the keys again on the new machine.
 - **Paste as is** puts the full key in your draft after confirmation. **Ctrl+Shift+V** (**Cmd+Shift+V** on macOS) skips detection entirely.
 - If the agent is asking for a secret, pasting a single key fills an empty hidden field on that request. You still choose whether to save it.
-- If a question requires a minimum number of selections, pasted keys stay in your thread draft. Review them after you answer the question.
+- If a question requires a minimum number of selections, pasted keys stay in your chat draft. Review them after you answer the question.

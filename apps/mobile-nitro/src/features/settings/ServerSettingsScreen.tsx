@@ -66,7 +66,7 @@ import { DatabaseStorageNotice } from "./DatabaseStorageNotice.tsx";
 import { SourceControlSections } from "./SourceControlScreens.tsx";
 
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
-  threads: msg({ context: "settings page title" })`Threads`,
+  threads: msg({ context: "settings page title" })`Chats`,
   "source-control": msg("Source control & issues"),
   worktrees: msg("Worktrees"),
   maintenance: msg("Maintenance"),
@@ -107,12 +107,12 @@ const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
   {
     value: "local",
     title: msg("Current checkout"),
-    description: msg("Start new threads in the existing workspace."),
+    description: msg("Start new chats in the existing workspace."),
   },
   {
     value: "worktree",
     title: msg("New worktree"),
-    description: msg("Give each new thread a separate checkout."),
+    description: msg("Give each new chat a separate checkout."),
   },
 ];
 
@@ -729,7 +729,7 @@ export function ServerSettingsScreen() {
                   m(msg("Suggest next prompt")),
                   m(
                     msg(
-                      "Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
+                      "Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open chats may need a restart to pick up a change.",
                     ),
                   ),
                 )}
@@ -773,13 +773,13 @@ export function ServerSettingsScreen() {
             {autoSettleRef !== null ? (
               <GroupedSection title={m(msg("Auto-settle"))}>
                 <ToggleRow
-                  title={m(msg("Auto-settle merged threads"))}
+                  title={m(msg("Auto-settle merged chats"))}
                   value={autoSettleRef.settings.sidebarAutoSettleOnMerge}
                   disabled={disabledFor("sidebarAutoSettleOnMerge")}
                   onChange={(value) => write({ sidebarAutoSettleOnMerge: value })}
                 />
                 <ToggleRow
-                  title={m(msg("Auto-settle inactive threads"))}
+                  title={m(msg("Auto-settle inactive chats"))}
                   value={afterDays !== null}
                   disabled={disabledFor("sidebarAutoSettleAfterDays")}
                   onChange={(value) =>
@@ -1028,7 +1028,7 @@ function MaintenanceSections(props: {
         {props.toggle(
           "continueThreadsAfterServerUpdate",
           m(msg("Continue after restart")),
-          m(msg("Resume interrupted threads after an update or restart.")),
+          m(msg("Resume interrupted chats after an update or restart.")),
         )}
         {props.toggle(
           "keepAwakeWhileAgentsWork",

@@ -2,7 +2,7 @@ import AppIntents
 import Foundation
 
 nonisolated struct ThreadEntity: AppEntity {
-  static let typeDisplayRepresentation: TypeDisplayRepresentation = "Thread"
+  static let typeDisplayRepresentation: TypeDisplayRepresentation = "Chat"
   static let defaultQuery = ThreadEntityQuery()
 
   let id: String
@@ -38,7 +38,7 @@ nonisolated struct ThreadEntityQuery: EntityStringQuery {
   func entities(for identifiers: [ThreadEntity.ID]) async throws -> [ThreadEntity] {
     T3EntityID.resolve(identifiers, known: all()) {
       ThreadEntity(
-        T3IntentCatalog.Thread(environmentId: $0, threadId: $1, title: "Thread", environmentLabel: ""))
+        T3IntentCatalog.Thread(environmentId: $0, threadId: $1, title: "Chat", environmentLabel: ""))
     }
   }
 

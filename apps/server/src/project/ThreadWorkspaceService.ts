@@ -88,10 +88,10 @@ const make = Effect.gen(function* () {
     "ThreadWorkspaceService.promote",
   )(function* (input) {
     const thread = yield* threads.getThreadShell(input.threadId).pipe(
-      Effect.mapError(fail("Could not read the thread.")),
+      Effect.mapError(fail("Could not read the chat.")),
       Effect.filterOrFail(
         (shell) => shell !== null,
-        () => new ThreadWorkspaceError({ reason: "Thread not found." }),
+        () => new ThreadWorkspaceError({ reason: "Chat not found." }),
       ),
     );
     if (thread.lineage.sideChat) {
@@ -99,7 +99,7 @@ const make = Effect.gen(function* () {
     }
     const project = yield* projects
       .getById(thread.projectId)
-      .pipe(Effect.mapError(fail("Could not read the thread's project.")));
+      .pipe(Effect.mapError(fail("Could not read the chat's project.")));
     const folder = thread.worktreePath ?? Option.getOrUndefined(project)?.workspaceRoot;
     const scratchRoot = Option.getOrUndefined(yield* managedFolders.scratchRoot);
     const isScratch = yield* managedFolders.isScratchProject(thread.projectId);
@@ -113,13 +113,13 @@ const make = Effect.gen(function* () {
       !(isScratch || alreadyPromoted)
     ) {
       return yield* new ThreadWorkspaceError({
-        reason: "Only a No project thread with its own folder can become a project.",
+        reason: "Only a No project chat with its own folder can become a project.",
       });
     }
 
     const snapshot = yield* Effect.flatten(
       threads.readShellSnapshot({ worktreePath: folder }),
-    ).pipe(Effect.mapError(fail("Could not read the threads in this folder.")));
+    ).pipe(Effect.mapError(fail("Could not read the chats in this folder.")));
     const moveSet = new Map<ThreadId, OrchestrationV2ThreadShell>();
     if (isScratch) moveSet.set(thread.id, thread);
     for (const candidate of [...snapshot.threads, ...snapshot.archivedThreads]) {
@@ -145,7 +145,7 @@ const make = Effect.gen(function* () {
         const projectId = yield* createProject(thread.title, folder);
         yield* scheduledTasks
           .moveThreadTasks({ threadIds: [...moveSet.keys()], projectId })
-          .pipe(Effect.mapError(fail("Could not move the thread's scheduled tasks.")));
+          .pipe(Effect.mapError(fail("Could not move the chat's scheduled tasks.")));
         for (const candidate of moveSet.values()) {
           const commandId = CommandId.make(`scratch-promotion:${yield* randomId}`);
           yield* threads
@@ -194,9 +194,9 @@ const make = Effect.gen(function* () {
     function* ({ threadId, target }) {
       const thread = yield* threads
         .getThreadShell(threadId)
-        .pipe(Effect.mapError(fail("Could not read the thread.")));
+        .pipe(Effect.mapError(fail("Could not read the chat.")));
       if (thread === null || thread.deletedAt !== null || thread.archivedAt !== null) {
-        return yield* new ThreadWorkspaceError({ reason: "Thread is unavailable." });
+        return yield* new ThreadWorkspaceError({ reason: "Chat is unavailable." });
       }
       if (
         thread.lineage.relationshipToParent === "subagent" ||
@@ -205,7 +205,7 @@ const make = Effect.gen(function* () {
         thread.handoff?.state === "departed"
       ) {
         return yield* new ThreadWorkspaceError({
-          reason: "This thread cannot change workspace.",
+          reason: "This chat cannot change workspace.",
         });
       }
       if (thread.lineage.sideChat && (target.type === "project" || target.type === "scratch")) {
@@ -215,14 +215,14 @@ const make = Effect.gen(function* () {
         .getThreadRecords(threadId, ["runs", "runtimeRequests"], UNFINISHED_WORK_RECORD_FILTER)
         .pipe(
           Effect.flatMap(threads.getWorkspaceMoveBlocker),
-          Effect.mapError(fail("Could not read the thread's activity.")),
+          Effect.mapError(fail("Could not read the chat's activity.")),
         );
       if (blocker !== null) {
         return yield* new ThreadWorkspaceError({
           reason:
             blocker === "unfinished-work"
-              ? "Finish or stop the thread's current work before moving it."
-              : "This thread is still saving a checkpoint. Try again after it finishes.",
+              ? "Finish or stop the chat's current work before moving it."
+              : "This chat is still saving a checkpoint. Try again after it finishes.",
         });
       }
       const projectId =
@@ -253,13 +253,13 @@ const make = Effect.gen(function* () {
           : null;
       if (directoryTarget !== null && !path.isAbsolute(directoryTarget.path)) {
         return yield* new ThreadWorkspaceError({
-          reason: "Enter an absolute path on the thread's machine.",
+          reason: "Enter an absolute path on the chat's machine.",
         });
       }
       if (directoryTarget?.type === "project-directory") {
         if (isScratch || thread.worktreePath !== null) {
           return yield* new ThreadWorkspaceError({
-            reason: "This thread does not use the project directory.",
+            reason: "This chat does not use the project directory.",
           });
         }
         // A capture can still read the project's tracked folders after its thread is archived.
@@ -271,7 +271,7 @@ const make = Effect.gen(function* () {
                 candidate.lineage.relationshipToParent !== "subagent",
             ),
           ),
-          Effect.mapError(fail("Could not read the project's threads.")),
+          Effect.mapError(fail("Could not read the project's chats.")),
         );
         for (const candidate of rooted) {
           if (candidate.id === threadId) continue;
@@ -347,7 +347,7 @@ const make = Effect.gen(function* () {
                 ? Effect.succeed(false)
                 : Effect.fail(
                     new ThreadWorkspaceError({
-                      reason: `Could not check the thread's folder: ${existingPath}`,
+                      reason: `Could not check the chat's folder: ${existingPath}`,
                       cause: error,
                     }),
                   ),
@@ -379,13 +379,13 @@ const make = Effect.gen(function* () {
               expectedProjectId: thread.projectId,
               expectedWorktreePath: thread.worktreePath,
             })
-            .pipe(Effect.mapError(workspaceFailure("Could not change the thread's workspace.")));
+            .pipe(Effect.mapError(workspaceFailure("Could not change the chat's workspace.")));
           yield* scheduledTasks
             .moveThreadTasks({ threadIds: [threadId], projectId })
             .pipe(
               Effect.mapError(
                 fail(
-                  "The thread moved, but its scheduled tasks could not be updated. Retry the move.",
+                  "The chat moved, but its scheduled tasks could not be updated. Retry the move.",
                 ),
               ),
             );

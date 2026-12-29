@@ -202,8 +202,8 @@ function workspaceConnectionStatusLabel(state: WorkspaceState, resolve: M): stri
   if (state.networkStatus === "offline") return resolve(msg("You are offline"));
   if (state.hasReadyEnvironment && state.hasSyncingConnectedEnvironment) {
     return state.hasLoadedShellSnapshot
-      ? resolve(msg("Syncing threads..."))
-      : resolve(msg("Loading threads..."));
+      ? resolve(msg("Syncing chats..."))
+      : resolve(msg("Loading chats..."));
   }
   if (state.connectingEnvironments.length === 1) {
     return resolve(
@@ -231,8 +231,8 @@ function workspaceConnectionStatusLabel(state: WorkspaceState, resolve: M): stri
   if (connectionError !== null) return connectionError;
   if (state.hasPendingShellSnapshot) {
     return state.hasLoadedShellSnapshot
-      ? resolve(msg("Syncing threads..."))
-      : resolve(msg("Loading threads..."));
+      ? resolve(msg("Syncing chats..."))
+      : resolve(msg("Loading chats..."));
   }
   return resolve(msg("Not connected"));
 }
@@ -254,7 +254,7 @@ export function workspaceConnectionStatusPresentation(
     state.networkStatus !== "offline" &&
     (!shown || (state.hasReadyEnvironment && state.hasLoadedShellSnapshot))
   ) {
-    return { label: resolve(msg("Syncing threads...")), showsProgress: false, syncing: true };
+    return { label: resolve(msg("Syncing chats...")), showsProgress: false, syncing: true };
   }
   if (!shown) return null;
   return {
@@ -334,9 +334,9 @@ function deriveEmptyState(
   if (isWorkspaceCatalogPending(catalogState)) {
     return {
       title: catalogState.hasReadyEnvironment
-        ? resolve(msg("Loading threads"))
+        ? resolve(msg("Loading chats"))
         : resolve(msg("Connecting to environment")),
-      detail: resolve(msg("Loading projects and threads from the saved environment.")),
+      detail: resolve(msg("Loading projects and chats from the saved environment.")),
       loading: true,
     };
   }
@@ -350,7 +350,7 @@ function deriveEmptyState(
   }
 
   return {
-    title: resolve(msg("No threads yet")),
+    title: resolve(msg("No chats yet")),
     detail: resolve(
       msg("Create a task to start a new coding runtime in one of your connected projects."),
     ),

@@ -99,7 +99,7 @@ export async function handleDesktopAppActivationRequest(
       return failure(
         request.requestId,
         "thread-open-failed",
-        "Fox could not open a new thread for the project.",
+        "Fox could not open a new chat for the project.",
       );
     }
     return {
@@ -113,7 +113,7 @@ export async function handleDesktopAppActivationRequest(
     return failure(
       request.requestId,
       "thread-open-failed",
-      errorMessage(error, "Fox could not open a new thread for the project."),
+      errorMessage(error, "Fox could not open a new chat for the project."),
     );
   }
 }

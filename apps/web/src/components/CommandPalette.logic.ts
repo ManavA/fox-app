@@ -1,3 +1,4 @@
+import { withFormerChatWords } from "@t3tools/shared/searchRanking";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
@@ -602,12 +603,12 @@ function scorePaletteItem(
     name !== undefined && name !== item.searchTerms[0]
       ? [name, ...item.searchTerms]
       : item.searchTerms;
-  const match = scoreSearchTerms(normalizedQuery, terms, options);
+  const match = scoreSearchTerms(normalizedQuery, withFormerChatWords(terms), options);
   return match && (item.title === terms[0] ? match : { ...match, ranges: [] });
 }
 
 /**
- * Equal match classes put commands before threads, so "new" runs "New thread".
+ * Equal match classes put commands before threads, so "new" runs "New chat".
  * Exact message phrases go after names that hold the phrase and before weaker matches. The leading
  * message match joins the threads, above those matched only by project or environment name.
  */

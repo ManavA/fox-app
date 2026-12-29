@@ -13,11 +13,11 @@ test(
 
     await t3.open("/issues?selectedProjectId=demo&tracker=github&scope=example/demo&key=42");
     await screen.getByText("Publish the release notes", { exact: true }).waitFor();
-    await screen.getByRole("button", "Link to thread", { exact: true }).tap();
-    const dialog = screen.getByRole("dialog", "Link issue to a thread");
+    await screen.getByRole("button", "Link to chat", { exact: true }).tap();
+    const dialog = screen.getByRole("dialog", "Link issue to a chat");
     const thread = dialog.getByText("Café planning", { exact: true });
     await thread.waitFor();
-    await dialog.getByPlaceholder("Search threads or projects...").fill("cafe");
+    await dialog.getByPlaceholder("Search chats or projects...").fill("cafe");
     await app.screenshot("issue-link-thread-search");
     expect(await thread.isVisible(), "Searching for cafe keeps Café planning available").toBe(true);
   },

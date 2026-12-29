@@ -63,7 +63,7 @@ test(
       const row = (thread: { threadId: string }) =>
         browser.locator(`[data-sidebar-row$=":${thread.threadId}"]`);
       await row(remote).tap();
-      await screen.getByRole("button", "Thread actions for Remote work").waitFor();
+      await screen.getByRole("button", "Chat actions for Remote work").waitFor();
       await screen.getByText("first fixture turn complete", { exact: false }).waitFor();
       await server.stop();
 
@@ -76,7 +76,7 @@ test(
       await disconnect.tap();
       await browser.locator("html[data-catalog-committed]").waitFor({ state: "attached" });
       await row(local).tap();
-      const current = screen.getByRole("button", "Thread actions for Local work");
+      const current = screen.getByRole("button", "Chat actions for Local work");
       await current.waitFor();
       await browser.evaluate(() => {
         document.dispatchEvent(new Event("release-catalog"));

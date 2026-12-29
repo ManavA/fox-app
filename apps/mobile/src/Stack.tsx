@@ -225,7 +225,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsEnvironmentNew: msg("Add Environment"),
   SettingsArchive: msg({ context: "noun, settings page of archived threads" })`Archive`,
   SettingsNavigation: msg("Navigation tabs"),
-  SettingsThreadRows: msg("Thread rows"),
+  SettingsThreadRows: msg("Chat rows"),
   SettingsAppearance: msg("Appearance"),
   SettingsProjectGrouping: msg("General"),
   SettingsOrganization: msg("General"),

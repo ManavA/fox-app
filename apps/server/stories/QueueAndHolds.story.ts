@@ -40,7 +40,7 @@ describe("Spec: Queue and Holds", () => {
                 assert.isFalse(p.turnItems.some((item) => item.runId === p.runs[1]?.id));
               }),
               Story.when(Thread.resumeQueue(t1)),
-              Story.rejected("OrchestratorDispatchError", /Continue the limited thread/),
+              Story.rejected("OrchestratorDispatchError", /Continue the limited chat/),
               Story.runs(t1, ["failed", "queued"]),
             ]),
       );
@@ -522,7 +522,7 @@ describe("Spec: Queue and Holds", () => {
         Story.when(Thread.promoteQueued(t1, 1)),
         Story.rejected(
           "OrchestratorDispatchError",
-          reason === "disabled" ? /is disabled for this project/ : /Continue the limited thread/,
+          reason === "disabled" ? /is disabled for this project/ : /Continue the limited chat/,
         ),
         Story.emit(Provider.turnCompleted(t1)),
         Story.turnStarts(t1, "agent-issue"),

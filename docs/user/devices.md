@@ -1,10 +1,10 @@
 # Devices
 
-Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a thread, and let agents inspect and drive them via `device_*` tools and the `agent-device` CLI.
+Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a chat, and let agents inspect and drive them via `device_*` tools and the `agent-device` CLI.
 
 ## Open a device
 
-Open the right panel in a project thread and choose **Device** (first-time setup starts the device hub, checks iOS/Android tools, and asks whether agents may control devices).
+Open the right panel in a project chat and choose **Device** (first-time setup starts the device hub, checks iOS/Android tools, and asks whether agents may control devices).
 
 - Start a stopped device or attach to a running one; open additional devices via **+ → Device**.
 - Click, drag, and type directly on the live screen; use the toolbar for Home, Back, Recents, rotate, power off, **3D view** (and fold/unfold on foldables), **Tools**, or **Float device over chat**.

@@ -536,7 +536,7 @@ function ManagedCodexSetup({
 
   const signOut = async () => {
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt`Sign out of ${{ provider: name }}? This stops running threads that share this sign-in. Thread history is kept.`,
+      gt`Sign out of ${{ provider: name }}? This stops running chats that share this sign-in. Chat history is kept.`,
     );
     if (confirmed && (await run("signOut", () => logoutAuth(target)))) {
       toastManager.add({ type: "success", title: gt`Signed out of ${{ provider: name }}` });

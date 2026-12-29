@@ -740,7 +740,7 @@ export function BackgroundWorkLines(props: {
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       void showAlert(
-        mNow(msg("Could not update thread")),
+        mNow(msg("Could not update chat")),
         errorDisplayMessage(error, mNow) ?? mNow(msg("Try again.")),
       );
     }

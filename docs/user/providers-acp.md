@@ -51,21 +51,21 @@ Open the agent's account section in **Settings → Providers** and click **Sign 
 - **Terminal sign-in**: Runs in an in-app terminal on the server (or uses a response field on mobile).
 - **API keys**: Add required variables in the instance's **Environment variables**.
 
-Credentials stay in the agent's own store; changing a shared login stops running threads for that agent on the server while keeping history.
+Credentials stay in the agent's own store; changing a shared login stops running chats for that agent on the server while keeping history.
 
 ## Models, commands, and native sessions
 
 - **Models & options**: Reported automatically by the agent in the model picker. Add unlisted model IDs under **Custom models**.
 - **Commands & skills**: Agent slash commands appear under **Provider** in `/`; `$`-prefixed commands appear in the `$` skill menu.
-- **Native sessions**: When supported by the agent, select it in **Settings → Providers**, choose a project, and select **List sessions** to import existing sessions into Fox threads. On mobile, open the agent in **Settings → Providers** and tap **Native sessions**.
+- **Native sessions**: When supported by the agent, select it in **Settings → Providers**, choose a project, and select **List sessions** to import existing sessions into Fox chats. On mobile, open the agent in **Settings → Providers** and tap **Native sessions**.
 - **Text generation**: Select an ACP model in **Settings → Agent defaults → Text generation model** to generate titles, commit messages, and PR descriptions.
 
 ## Permissions and terminals
 
-Registry agents enforce their own sandbox and approval rules (switchable via their mode picker in model options). When an agent asks for approval, Fox answers according to the thread's [permission mode](./permission-modes.md):
+Registry agents enforce their own sandbox and approval rules (switchable via their mode picker in model options). When an agent asks for approval, Fox answers according to the chat's [permission mode](./permission-modes.md):
 
 - **Supervised**: Shows approval requests in chat.
-- **Auto-accept edits**: Auto-approves edits inside the thread's folders; asks for everything else.
+- **Auto-accept edits**: Auto-approves edits inside the chat's folders; asks for everything else.
 - **Auto** and **Full access**: Approves automatically, risky actions included. DeepSeek Harness (dsh) still asks in **Auto**.
 
 File reads and searches never wait for approval. Devin runs commands in Fox terminals; other agents run their own terminals and report output/exit status.

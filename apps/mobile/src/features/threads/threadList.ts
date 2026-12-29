@@ -61,8 +61,8 @@ export function threadListShowMoreAccessibilityLabel(
     msg`${plural(
       { count: Math.min(hiddenCount, THREAD_LIST_SETTLED_PAGE_COUNT) },
       {
-        one: gtPart`Show ${{ count: Math.min(hiddenCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more settled thread`,
-        other: gtPart`Show ${{ count: Math.min(hiddenCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more settled threads`,
+        one: gtPart`Show ${{ count: Math.min(hiddenCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more settled chat`,
+        other: gtPart`Show ${{ count: Math.min(hiddenCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more settled chats`,
       },
     )}`,
   );

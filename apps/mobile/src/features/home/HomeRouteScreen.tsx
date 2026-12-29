@@ -212,14 +212,14 @@ export function HomeRouteScreen() {
   return (
     <>
       <WorkspaceListHeader
-        accessibilityLabel={gt`T3 Code, Threads`}
+        accessibilityLabel={gt`T3 Code, Chats`}
         onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
         search={{
           value: searchQuery,
           onChangeText: setSearchQuery,
           onActiveChange: setAndroidSearchActive,
           placeholder: gt({ context: "search field placeholder" })`Search`,
-          accessibilityLabel: gt`Search threads`,
+          accessibilityLabel: gt`Search chats`,
         }}
         filter={{
           customized: selectedEnvironmentId !== null || selectedProjectKey !== null,

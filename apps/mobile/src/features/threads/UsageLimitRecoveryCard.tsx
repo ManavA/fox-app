@@ -99,7 +99,7 @@ export function UsageLimitRecoveryCard({
       }),
     )
       .catch((cause: unknown) => {
-        setError(errorDisplayMessage(cause, m) ?? gt`Could not continue the thread`);
+        setError(errorDisplayMessage(cause, m) ?? gt`Could not continue the chat`);
       })
       .finally(() => setPending(false));
   }

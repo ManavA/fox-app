@@ -170,7 +170,7 @@ export function ThreadGroupHeader(props: {
   const customSnoozeTitle = m(msg({ context: "custom snooze time" })`Custom…`);
   // Resolved when the long-press menu opens, so the presets' times are current there.
   const shownSnoozePresets = useRef<ReturnType<typeof resolveThreadListSnoozePresets>>([]);
-  const newThreadTitle = m(msg("New thread in group"));
+  const newThreadTitle = m(msg("New chat in group"));
   const leadingEntries: ReadonlyArray<MenuEntry> = [
     ...(threadGroupPinnable(heading.section)
       ? [
@@ -198,7 +198,7 @@ export function ThreadGroupHeader(props: {
     },
     {
       id: GROUP_MENU_ACTION_IDS.ungroup,
-      title: m(msg("Ungroup threads")),
+      title: m(msg("Ungroup chats")),
       systemImage: "list.bullet.indent",
       disabled: !props.canEdit,
       destructive: true,
@@ -492,7 +492,7 @@ export function ProjectFolderHeader(props: {
       {props.onNewThread === undefined ? null : (
         <Pressable
           onPress={props.onNewThread}
-          accessibilityTitle={m(msg`New thread in ${{ project: props.scope.title }}`)}
+          accessibilityTitle={m(msg`New chat in ${{ project: props.scope.title }}`)}
           layout={{ width: 32, height: 40, alignItems: "center", justifyContent: "center" }}
         >
           <Icon name="plus" size={14} color={mutedColor} />
@@ -582,7 +582,7 @@ export function ShowMoreRow(props: {
         {props.state === "loading"
           ? m(msg({ context: "older threads are loading" })`Loading`)
           : props.state === "failed"
-            ? m(msg`Could not load older threads. Retry`)
+            ? m(msg`Could not load older chats. Retry`)
             : m(
                 msg`${plural({ count }, { one: part`Show ${{ count }} more`, other: part`Show ${{ count }} more` })}`,
               )}

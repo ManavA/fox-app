@@ -189,7 +189,7 @@ export function GitBranchesScreen() {
                   branch.worktreePath
                     ? elsewhere
                       ? m(msg("Checked out in another worktree"))
-                      : m(msg("Checked out in this thread"))
+                      : m(msg("Checked out in this chat"))
                     : branch.isDefault
                       ? m(msg("Default branch"))
                       : m(msg("Local branch"))

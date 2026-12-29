@@ -99,7 +99,7 @@ export function ThreadHeader(props: {
               if (until) void triage.snoozeThread(thread, until);
               else
                 Dialog.alert(
-                  gt`Could not snooze thread`,
+                  gt`Could not snooze chat`,
                   gt`That snooze time has passed. Choose another time.`,
                 );
             },
@@ -115,7 +115,7 @@ export function ThreadHeader(props: {
     const id = menu.primary;
     const action =
       id === "unsnoozeThread"
-        ? { title: gt`Wake thread`, icon: "clock" }
+        ? { title: gt`Wake chat`, icon: "clock" }
         : id === "unsettleThread"
           ? {
               title: gt({ context: "verb, thread action" })`Un-settle`,

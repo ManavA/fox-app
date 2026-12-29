@@ -202,7 +202,7 @@ export const layer = Layer.effect(
         detail: [
           m(
             msg(
-              "Agents in threads with Full access will see this screen and use its apps without asking for each step. You can stop them at any time.",
+              "Agents in chats with Full access will see this screen and use its apps without asking for each step. You can stop them at any time.",
             ),
           ),
           ...endsWithFox(untilQuit),
@@ -216,7 +216,7 @@ export const layer = Layer.effect(
         detail: [
           m(
             msg(
-              "Every agent, in every thread and project, will do this without asking you, even where the agent's own settings say to ask:",
+              "Every agent, in every chat and project, will do this without asking you, even where the agent's own settings say to ask:",
             ),
           ),
           `\u2022 ${m(msg("Run commands, and read, change and delete any of your files"))}`,

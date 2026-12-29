@@ -339,7 +339,7 @@ function turnFailure(
       failure: makeProviderFailure({
         class: "provider_error",
         message:
-          "Antigravity's saved conversation can no longer be sent to the model. The next message starts a fresh Antigravity session with this thread's context.",
+          "Antigravity's saved conversation can no longer be sent to the model. The next message starts a fresh Antigravity session with this chat's context.",
         code: "INVALID_THINKING_SIGNATURE",
         retryable: true,
       }),
@@ -351,7 +351,7 @@ function turnFailure(
       failure: makeProviderFailure({
         class: "provider_error",
         message:
-          "Antigravity's saved conversation holds more images, audio or video than it can send to the model. The next message starts a fresh Antigravity session with this thread's context.",
+          "Antigravity's saved conversation holds more images, audio or video than it can send to the model. The next message starts a fresh Antigravity session with this chat's context.",
         code: "INLINE_MEDIA_BUDGET_EXCEEDED",
         retryable: true,
       }),
@@ -398,7 +398,7 @@ function turnFailure(
       failure: makeProviderFailure({
         class: "provider_error",
         message:
-          "Antigravity's saved conversation contains empty or corrupted media and can no longer be sent to the model. The next message starts a fresh Antigravity session with this thread's context.",
+          "Antigravity's saved conversation contains empty or corrupted media and can no longer be sent to the model. The next message starts a fresh Antigravity session with this chat's context.",
         code: "INVALID_MEDIA",
         retryable: true,
       }),

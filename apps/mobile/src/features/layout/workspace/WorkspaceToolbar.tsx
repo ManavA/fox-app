@@ -26,7 +26,7 @@ import { useRememberThreadSearch } from "../../home/useThreadSearchHistory";
 import { useOpenPullRequestReference } from "../../pull-requests/useOpenPullRequestReference";
 
 const SEARCH_LABELS = {
-  threads: msg("Search threads"),
+  threads: msg("Search chats"),
   pullRequests: msg("Search pull requests"),
   issues: msg("Search issues"),
   settings: msg("Search settings"),

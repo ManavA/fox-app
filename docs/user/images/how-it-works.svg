@@ -29,7 +29,7 @@
   <text x="256.5" y="41" class="note">Your computer or server</text>
   <rect x="256.5" y="56.5" width="228" height="64" rx="10" class="card"/>
   <text x="270" y="82.5" class="label">Fox server</text>
-  <text x="270" y="102.5" class="note">Threads, history, settings</text>
+  <text x="270" y="102.5" class="note">Chats, history, settings</text>
   <rect x="256.5" y="140.5" width="228" height="64" rx="10" class="card"/>
   <text x="270" y="166.5" class="label">Coding agents</text>
   <text x="270" y="186.5" class="note">Claude Code, Codex, and more</text>

@@ -455,7 +455,7 @@ export function LinkedThreadView(props: {
     <View collapsable={false} className={inInspector ? "flex-1 bg-screen" : "flex-1 bg-sheet"}>
       <ThreadInspectorHeader
         {...presentation}
-        title={projection?.thread.title || target.title || gt`Thread on ${{ label }}`}
+        title={projection?.thread.title || target.title || gt`Chat on ${{ label }}`}
       />
       <ScreenContent>
         <ScrollView
@@ -594,7 +594,7 @@ export function LinkedThreadView(props: {
               ) : null}
               {feed.length === 0 ? (
                 <Text className="text-sm text-foreground-muted">
-                  <T>Nothing in this thread yet.</T>
+                  <T>Nothing in this chat yet.</T>
                 </Text>
               ) : null}
               {feed.map((entry) => (

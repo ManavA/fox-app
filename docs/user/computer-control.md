@@ -7,13 +7,13 @@ Agents can see and use the apps on the computer that runs the Fox desktop app. I
 1. On the computer that agents will use, press **Turn on computer control** in the **Agents and permissions** step of the [Welcome page](./welcome-page.md). On Linux, or later, use **Settings → Computer control → Set up**.
 2. Go through the steps. Fox shows one thing at a time: what it is for, one button, and on macOS a drawing of what to press. Each step turns green by itself once it is allowed, and the next one opens. Only you can answer the system's questions.
 3. At the end, press **Run the test**. Fox opens a small window of its own, reads its title and touches nothing else.
-4. Set the thread to [Full access](./permission-modes.md). Chats that are already open can use it from your next message. Some agents must restart for that. If such an agent still runs something in the background, Fox waits until it is done and says so in the chat.
+4. Set the chat to [Full access](./permission-modes.md). Chats that are already open can use it from your next message. Some agents must restart for that. If such an agent still runs something in the background, Fox waits until it is done and says so in the chat.
 
 You can **Skip** any step; Fox says what will not work without it and lists it again at the end. When computer control is off or a permission is missing, the agent's answer has a button that opens the same steps. On a phone, in a browser or on another computer, Fox tells you to do this on the computer itself.
 
 The page says what agents can do, and its button is your yes. When you turn it on from a phone, a browser or another computer, the desktop app on the computer asks you there first. Changing the settings file does not turn it on. To turn it off, use the switch in **Settings → Computer control**. The steps also offer notifications and, on macOS when you have chosen dictation, the microphone.
 
-Agents then act without asking for each app or step. Other threads do not get these tools.
+Agents then act without asking for each app or step. Other chats do not get these tools.
 
 Computer control needs the open desktop app. On a Mac you can close the Fox window: agents go on, and the window with **Stop** stays. Quitting Fox ends computer control. If an agent is controlling the computer then, Fox asks first.
 
@@ -21,16 +21,16 @@ If the [background service](./background-service.md#keep-agents-working-after-yo
 
 ## While an agent is in control
 
-- A window with the app's name, the thread's title and a **Stop** button stays on the screen. **Ctrl+Shift+Esc** does the same. The chat also says which app Fox is controlling.
+- A window with the app's name, the chat's title and a **Stop** button stays on the screen. **Ctrl+Shift+Esc** does the same. The chat also says which app Fox is controlling.
 - After you stop it, no agent gets control back until you send a new message.
-- One thread controls the computer at a time. It gives control up when its turn ends, or after a minute without use.
+- One chat controls the computer at a time. It gives control up when its turn ends, or after a minute without use.
 - Where an app allows it, agents read and press its controls directly, so your pointer and keyboard stay yours. Some steps need the real pointer. The agent is told when that happens.
 - On macOS, Fox gives way when you move the pointer. A step that needs the real pointer waits until you have let it rest for a second, and the window with **Stop** says that Fox is paused. A click or drag that has already begun is finished first. If you go on for 20 seconds, the step fails and the agent is told that you are using the pointer. Fox puts the pointer back after such a step only if you have not moved it since. On Linux, Fox cannot tell when you move it.
 - Agents can draw: a drag can follow a path of points with the button held down. **Stop** ends it in the middle and releases the button.
 
 ## Agents with their own computer control
 
-- **Codex** on macOS has its own. By default, threads with Full access use Fox's, so Fox's **Stop** button always works. To use Codex's own instead, choose **Codex's own** next to **Codex** in **Settings → Computer control**. Fox's steps in Codex chats end when you choose it. Fox's Stop button does not stop Codex's own: press Stop in the chat. When you switch back, an open Codex chat gets Fox's control with your next message, after its background commands have ended. Your Codex settings do not change.
+- **Codex** on macOS has its own. By default, chats with Full access use Fox's, so Fox's **Stop** button always works. To use Codex's own instead, choose **Codex's own** next to **Codex** in **Settings → Computer control**. Fox's steps in Codex chats end when you choose it. Fox's Stop button does not stop Codex's own: press Stop in the chat. When you switch back, an open Codex chat gets Fox's control with your next message, after its background commands have ended. Your Codex settings do not change.
 - **Claude Code** offers its own only when you run it yourself in a terminal, not to apps such as Fox. In Fox, Claude uses Fox's.
 
 ## macOS

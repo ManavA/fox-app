@@ -58,7 +58,7 @@ export function ThreadProjectPicker(props: {
     }
     toastManager.add({
       type: "success",
-      title: gt`Thread moved`,
+      title: gt`Chat moved`,
       description:
         projectId === null
           ? gt`No project`

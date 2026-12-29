@@ -1,6 +1,6 @@
 # Context in portable handoffs
 
-When you switch providers mid-thread, continue after a portable restart, or fork a thread the provider cannot resume natively, Fox transfers a budgeted selection of conversation history to the new provider session.
+When you switch providers mid-chat, continue after a portable restart, or fork a chat the provider cannot resume natively, Fox transfers a budgeted selection of conversation history to the new provider session.
 
 ## What transfers
 
@@ -10,7 +10,7 @@ When you switch providers mid-thread, continue after a portable restart, or fork
 - Your new prompt is never shortened to make history fit.
 - Codex receives historical messages directly when supported; other providers receive attributed conversation context.
 - Reasoning traces, raw tool-call state, and attachments are not copied.
-- Omitted history is referenced so the agent can retrieve saved messages on demand using Fox's thread-reading tool. Still, repeat any critical constraint in your next message if you want to be sure.
+- Omitted history is referenced so the agent can retrieve saved messages on demand using Fox's chat-reading tool. Still, repeat any critical constraint in your next message if you want to be sure.
 
 ## Context limits and configuration
 

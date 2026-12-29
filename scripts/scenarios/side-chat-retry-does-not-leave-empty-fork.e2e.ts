@@ -109,10 +109,10 @@ test(
     await sidePane.waitFor({ state: "hidden" });
 
     await t3.open(parent);
-    await screen.getByRole("button", "Thread actions for Main work").waitFor();
+    await screen.getByRole("button", "Chat actions for Main work").waitFor();
     const sideChats = browser.locator("[data-thread-side-chats-panel]");
     if (!(await sideChats.isVisible())) {
-      await screen.getByRole("button", "Toggle thread details panel", { exact: true }).tap();
+      await screen.getByRole("button", "Chat details", { exact: true }).tap();
     }
     await sideChats.waitFor();
     await app.screenshot("side-chats-after-retry");

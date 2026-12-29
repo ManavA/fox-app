@@ -39,7 +39,7 @@ test(
     const thread = await t3.thread({ project, title: "Merge", messages: ["merge"] });
 
     await t3.open(thread);
-    const details = screen.getByRole("button", "Thread details", { exact: true });
+    const details = screen.getByRole("button", "Chat details", { exact: true });
     if ((await details.getAttribute("aria-expanded")) !== "true") await details.tap();
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Commit").tap();

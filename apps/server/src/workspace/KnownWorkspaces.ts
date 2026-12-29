@@ -23,7 +23,7 @@ export class UnknownWorkspaceError extends Schema.TaggedError<UnknownWorkspaceEr
   },
 ) {
   override get message(): string {
-    return `'${this.cwd}' is not a registered project, a tracked folder, a managed worktree, or a thread's worktree.`;
+    return `'${this.cwd}' is not a registered project, a tracked folder, a managed worktree, or a chat's worktree.`;
   }
 }
 

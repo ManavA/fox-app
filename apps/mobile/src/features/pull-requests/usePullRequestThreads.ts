@@ -171,7 +171,7 @@ export function usePullRequestThreads(
           { text: draft.text, start: draft.text.length, end: draft.text.length },
         )
       )
-        throw new Error(gt`Remove some context from this thread's draft, then try again.`);
+        throw new Error(gt`Remove some context from this chat's draft, then try again.`);
       const withContext = getComposerDraftSnapshot(draftKey);
       setComposerDraftText(
         draftKey,
@@ -194,7 +194,7 @@ export function usePullRequestThreads(
     if (AsyncResult.isFailure(result)) {
       const cause = squashAtomCommandFailure(result);
       Dialog.alert(
-        gt`Couldn't open a thread`,
+        gt`Couldn't open a chat`,
         cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : gt`Try again.`,
       );
     }

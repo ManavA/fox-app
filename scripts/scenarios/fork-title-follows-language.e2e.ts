@@ -13,7 +13,7 @@ test("A response fork gets its title in the app's language", WEB, async ({ t3, a
   await t3.open(thread);
   await expect(screen.getByText("first fixture turn complete", { exact: false })).toBeVisible();
   await screen.getByRole("button", "Ab dieser Antwort forken").first().tap();
-  const forkActions = screen.getByRole("button", "Thread-Aktionen für Fork von Notizen");
+  const forkActions = screen.getByRole("button", "Chat-Aktionen für Fork von Notizen");
 
   await app.screenshot("german-fork-title");
   await expect(forkActions).toBeVisible();

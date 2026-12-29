@@ -228,7 +228,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
         alert(
           mNow(msg("Could not start without a project")),
           errorDisplayMessage(squashAtomCommandFailure(result), mNow) ??
-            mNow(msg("The folder for threads without a project could not be created.")),
+            mNow(msg("The folder for chats without a project could not be created.")),
         );
       }
       return;

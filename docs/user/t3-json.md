@@ -54,7 +54,7 @@ Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and v
 | Field                        | Values / Description                                                                                                                                                                          |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `iconPath`                   | Workspace-relative path to a project icon (checked before auto-detected icons).                                                                                                               |
-| `defaultThreadEnvMode`       | `"local"` or `"worktree"` — default workspace mode for new threads.                                                                                                                           |
+| `defaultThreadEnvMode`       | `"local"` or `"worktree"` — default workspace mode for new chats.                                                                                                                             |
 | `worktreeSubmodules`         | `"recursive"` (default), `"top-level"`, or `"none"`.                                                                                                                                          |
 | `worktreeSparsePatternsPath` | Repo-relative path to a Git sparse-checkout pattern file (non-cone syntax; Git 2.35+).                                                                                                        |
 | `ignoreRepositories`         | Repo-relative paths to exclude in [multi-repo projects](./multi-repo-projects.md).                                                                                                            |
@@ -63,19 +63,19 @@ Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and v
 
 ## Project actions (`scripts`)
 
-Import `t3.json` scripts or define local actions in **Settings → Projects → Actions** (run them from the thread details panel, command palette, or [keybindings](./keybindings.md) via `script.<id>.run`).
+Import `t3.json` scripts or define local actions in **Settings → Projects → Actions** (run them from the chat details panel, command palette, or [keybindings](./keybindings.md) via `script.<id>.run`).
 
-| Field                 | Description                                                                                                                                                                                   |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                | Display name in the actions menu.                                                                                                                                                             |
-| `command`             | Shell command run in a T3 terminal at the project root.                                                                                                                                       |
-| `icon`                | `"play"` (default), `"test"`, `"lint"`, `"configure"`, `"build"`, or `"debug"`.                                                                                                               |
-| `runOnWorktreeCreate` | Runs automatically when a new worktree is created. Skipped for agent-initiated worktrees below **Full access**.                                                                               |
-| `async`               | For `runOnWorktreeCreate` only: `true` (default) starts the agent immediately; `false` waits for the script to finish first.                                                                  |
-| `stopOnSettle`        | Stops this action's terminal and child processes when its thread settles.                                                                                                                     |
-| `runOnSettle`         | Runs in the thread's worktree whenever the thread settles (skipped in main checkouts). Settle scripts run one at a time across the server. Terminal closes on success, stays open on failure. |
-| `previewUrl`          | Opens this URL in the in-app browser when the script runs (desktop only).                                                                                                                     |
-| `autoOpenPreview`     | Automatically opens the browser panel at `previewUrl` on script start.                                                                                                                        |
+| Field                 | Description                                                                                                                                                                               |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                | Display name in the actions menu.                                                                                                                                                         |
+| `command`             | Shell command run in a T3 terminal at the project root.                                                                                                                                   |
+| `icon`                | `"play"` (default), `"test"`, `"lint"`, `"configure"`, `"build"`, or `"debug"`.                                                                                                           |
+| `runOnWorktreeCreate` | Runs automatically when a new worktree is created. Skipped for agent-initiated worktrees below **Full access**.                                                                           |
+| `async`               | For `runOnWorktreeCreate` only: `true` (default) starts the agent immediately; `false` waits for the script to finish first.                                                              |
+| `stopOnSettle`        | Stops this action's terminal and child processes when its chat settles.                                                                                                                   |
+| `runOnSettle`         | Runs in the chat's worktree whenever the chat settles (skipped in main checkouts). Settle scripts run one at a time across the server. Terminal closes on success, stays open on failure. |
+| `previewUrl`          | Opens this URL in the in-app browser when the script runs (desktop only).                                                                                                                 |
+| `autoOpenPreview`     | Automatically opens the browser panel at `previewUrl` on script start.                                                                                                                    |
 
 A project can have one `runOnWorktreeCreate` action and one `runOnSettle` action. Saving or importing another one in Settings moves the role to it. To run several commands at either point, combine them in one action.
 

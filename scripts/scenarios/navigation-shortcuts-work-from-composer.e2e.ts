@@ -69,22 +69,22 @@ test(
       await composer.tap();
       await composer.press("Control+e");
       await app.screenshot("thread-shortcut-with-composer-focused");
-      await expect(screen.getByRole("button", "Thread actions for Second work")).toBeVisible();
+      await expect(screen.getByRole("button", "Chat actions for Second work")).toBeVisible();
 
       await composer.tap();
       await composer.press("Control+e");
-      await expect(screen.getByRole("button", "Thread actions for Third work")).toBeVisible();
+      await expect(screen.getByRole("button", "Chat actions for Third work")).toBeVisible();
       await composer.tap();
       await composer.press("Control+q");
-      await expect(screen.getByRole("button", "Thread actions for Second work")).toBeVisible();
+      await expect(screen.getByRole("button", "Chat actions for Second work")).toBeVisible();
 
       await composer.tap();
       await composer.press("Control+a");
-      await expect(screen.getByRole("button", "Thread actions for Third work")).toBeVisible();
+      await expect(screen.getByRole("button", "Chat actions for Third work")).toBeVisible();
       await composer.tap();
       await composer.press("Control+d");
       await app.screenshot("history-shortcuts-with-composer-focused");
-      await expect(screen.getByRole("button", "Thread actions for Second work")).toBeVisible();
+      await expect(screen.getByRole("button", "Chat actions for Second work")).toBeVisible();
     } finally {
       await runPromise(restore);
     }

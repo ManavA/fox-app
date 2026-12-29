@@ -100,7 +100,7 @@ export function UsageLimitRecoveryCard({
         }),
       );
     } catch (cause) {
-      setError(errorDisplayMessage(cause, m) ?? m(msg("Could not continue the thread")));
+      setError(errorDisplayMessage(cause, m) ?? m(msg("Could not continue the chat")));
     } finally {
       setPending(false);
     }

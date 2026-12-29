@@ -15,7 +15,7 @@ export function threadContextAttachment(
     `${environmentId}:${transcript.threadId}:${updatedAt}`,
   );
   const sanitized = transcript.title.replace(/[^\p{L}\p{M}\p{N}._ -]/gu, "_");
-  const title = sanitized.slice(0, splitsSurrogatePair(sanitized, 64) ? 63 : 64) || "Thread";
+  const title = sanitized.slice(0, splitsSurrogatePair(sanitized, 64) ? 63 : 64) || "Chat";
   return new File(
     [
       threadTranscriptHeader(environmentId, transcript),

@@ -69,7 +69,7 @@ test(
     });
 
     await t3.open(thread);
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
+    await screen.getByRole("button", "New chat in demo", { exact: true }).tap();
     const picker = browser.locator("[data-chat-provider-model-picker]");
     await picker.tap();
     await screen.getByPlaceholder("Search models...").fill("Multi turn");
@@ -119,7 +119,7 @@ test(
       await sendAttachedImage(name);
     };
 
-    const bothStarted = screen.getByRole("dialog", "Started 2 threads in background", {
+    const bothStarted = screen.getByRole("dialog", "Started 2 chats in background", {
       exact: true,
     });
     await sendImage("first.png", "red");
@@ -145,6 +145,6 @@ test(
     const retainedLaunch = screen
       .getByRole("dialog", "Could not start showcase", { exact: true })
       .filter({ hasText: warning });
-    await expect(retainedLaunch.getByRole("button", "Open thread", { exact: true })).toBeVisible();
+    await expect(retainedLaunch.getByRole("button", "Open chat", { exact: true })).toBeVisible();
   },
 );

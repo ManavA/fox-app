@@ -153,7 +153,7 @@ export function threadLinkContextReferences(
         const known = title(ref);
         return known === undefined ? [] : [threadContextRecord(ref, known)];
       })[0] ??
-      threadContextRecord(candidates[0]!, (label && threadLinkLabelText(label).trim()) || "Thread");
+      threadContextRecord(candidates[0]!, (label && threadLinkLabelText(label).trim()) || "Chat");
     // A URL can precede a copied chip with the same thread ID on another machine.
     // Reserve the copied ID even before its link appears.
     let chipId = found.contextId;

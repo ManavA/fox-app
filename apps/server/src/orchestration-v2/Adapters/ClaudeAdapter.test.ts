@@ -7759,7 +7759,7 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       apiErrorStatus: 400,
       terminalReason: "prompt_too_long" as const,
       expected:
-        "Claude stopped: the prompt exceeds the model's context window. Run /compact or start a new thread.",
+        "Claude stopped: the prompt exceeds the model's context window. Run /compact or start a new chat.",
       expectedClass: "provider_error" as const,
       expectedCode: "api_error_400",
     },

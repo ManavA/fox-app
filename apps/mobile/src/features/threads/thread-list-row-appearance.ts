@@ -38,7 +38,7 @@ export function getThreadListNewBranchMenuTitle(
   _branch: string,
   resolve: MessageResolver = mSource,
 ) {
-  return resolve(msg("New thread on branch"));
+  return resolve(msg("New chat on branch"));
 }
 
 export function getThreadListRowAppearance(

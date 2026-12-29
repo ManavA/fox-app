@@ -202,7 +202,7 @@ export function SettingsTab() {
         name="ThreadRows"
         component={StandardThreadRowsScreen}
         getId={() => "ThreadRows"}
-        options={{ title: m(msg("Thread rows")) }}
+        options={{ title: m(msg("Chat rows")) }}
       />
       <SettingsStack.Screen
         name="NavigationTabs"
@@ -496,7 +496,7 @@ export function SettingsTab() {
         name="Archive"
         component={ArchiveScreen}
         getId={() => "Archive"}
-        options={{ title: m(msg("Archived threads")) }}
+        options={{ title: m(msg("Archived chats")) }}
       />
       <SettingsStack.Screen
         name="OverflowChats"

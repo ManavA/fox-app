@@ -1,3 +1,4 @@
+import { withFormerChatWords } from "@t3tools/shared/searchRanking";
 import { languageSearchTerms } from "@t3tools/client-runtime/locales";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import { mSource, msg, type Msg } from "gt-react-native";
@@ -76,7 +77,7 @@ const SETTINGS_SEARCH_TERMS = {
   SettingsThreadRows: [
     msg("Swipe actions"),
     msg("Full swipe"),
-    msg({ context: "settings search keyword" })`thread list`,
+    msg({ context: "settings search keyword" })`chat list`,
     msg({ context: "settings search keyword" })`customize`,
     msg({ context: "settings search keyword" })`layout`,
     msg({ context: "settings search keyword" })`sidebar`,
@@ -177,12 +178,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`organization`,
     msg({ context: "settings search keyword" })`sidebar`,
     msg({ context: "settings search keyword" })`working section`,
-    msg({ context: "settings search keyword" })`new threads`,
+    msg({ context: "settings search keyword" })`new chats`,
     msg({ context: "settings search keyword" })`last project`,
   ],
   SettingsThreads: [
     msg("Auto-settle"),
-    msg({ context: "settings search keyword" })`new threads`,
+    msg({ context: "settings search keyword" })`new chats`,
     msg({ context: "settings search keyword" })`default workspace`,
     msg({ context: "settings search keyword" })`default permissions`,
     msg({ context: "settings search keyword" })`access`,
@@ -198,15 +199,15 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`snooze`,
     msg({ context: "settings search keyword" })`usage limits`,
     msg({ context: "settings search keyword" })`auto-resume`,
-    msg({ context: "settings search keyword" })`thread behavior`,
+    msg({ context: "settings search keyword" })`chat behavior`,
   ],
   SettingsFollowUp: [
     msg({ context: "settings search keyword" })`follow-ups`,
     msg({ context: "settings search keyword" })`queue`,
     msg({ context: "settings search keyword" })`steer`,
     msg({ context: "settings search keyword" })`while the agent is running`,
-    msg("Opening threads"),
-    msg("Open threads at your last message"),
+    msg("Opening chats"),
+    msg("Open chats at your last message"),
     msg({ context: "settings search keyword" })`attachments`,
     msg({ context: "settings search keyword" })`resize image attachments`,
     msg({ context: "settings search keyword" })`image resizing`,
@@ -230,7 +231,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg("Native sessions"),
     msg("Automatic updates"),
     msg("Status checks"),
-    msg("Compact idle threads"),
+    msg("Compact idle chats"),
     msg({ context: "settings field, the program a provider runs" })`Command`,
     msg("Display name"),
     msg("Config folder"),
@@ -330,12 +331,12 @@ export function filterSettingsSections<
         rankSearchItems(rows, ({ row, section }, options) =>
           scoreSearchTerms(
             normalizedQuery,
-            [
+            withFormerChatWords([
               row.label,
               ...(section ? [section] : []),
               ...(termsById.get(row.id) ?? []).map((term) => resolve(term)),
               ...(row.terms ?? []).map((term) => resolve(term)),
-            ],
+            ]),
             options,
           ),
         ).map(({ item }) => item.row),

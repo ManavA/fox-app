@@ -16,8 +16,8 @@ test(
     await composer.press("Enter");
     await expect(screen.getByText("second fixture turn complete", { exact: false })).toBeVisible();
 
-    await screen.getByRole("combobox", "Search threads").fill("部署 John’s");
-    await expect(screen.getByRole("listbox", "Thread search results")).toContainText(
+    await screen.getByRole("combobox", "Search chats").fill("部署 John’s");
+    await expect(screen.getByRole("listbox", "Chat search results")).toContainText(
       "John’s service",
     );
     await app.screenshot("search");

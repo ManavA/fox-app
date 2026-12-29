@@ -40,7 +40,7 @@ export function useThreadTitleMenu(
     id: menu.primary,
     title:
       menu.primary === "unsnoozeThread"
-        ? m(msg("Wake thread"))
+        ? m(msg("Wake chat"))
         : menu.primary === "unsettleThread"
           ? m(msg({ context: "verb, thread action" })`Un-settle`)
           : m(msg({ context: "verb, thread action" })`Settle`),
@@ -66,7 +66,7 @@ export function useThreadTitleMenu(
       if (!until) {
         if (preset)
           alert(
-            m(msg("Could not snooze thread")),
+            m(msg("Could not snooze chat")),
             m(msg("That snooze time has passed. Choose another time.")),
           );
         return;
@@ -77,7 +77,7 @@ export function useThreadTitleMenu(
       );
       const live = current && threadTitleActions(current, new Date().toISOString());
       if (!current || !live || live.primary === "unsnoozeThread") {
-        alert(m(msg("Could not snooze thread")), m(msg("This action is unavailable.")));
+        alert(m(msg("Could not snooze chat")), m(msg("This action is unavailable.")));
         return;
       }
       await Actions.snoozeThread(current, until);

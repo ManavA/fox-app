@@ -2900,7 +2900,7 @@ describe("orphan worktree reports", () => {
         for (const folder of [nested, replay]) yield* fixture.fs.utimes(folder, 1, 1);
         const { entries } = yield* fixture.service.runNow;
         expect(entries.map(({ path, reason }) => ({ path, reason }))).toEqual([
-          { path: nested, reason: "No thread uses this worktree" },
+          { path: nested, reason: "No chat uses this worktree" },
         ]);
         const [call, ...rest] = fixture.worktreeListCalls();
         expect(rest).toEqual([]);
@@ -2937,7 +2937,7 @@ describe("orphan worktree reports", () => {
             {
               kind: "worktree",
               outcome: "kept",
-              reason: "No thread uses this worktree",
+              reason: "No chat uses this worktree",
               path: orphan,
               projectPath: null,
               threadId: null,
@@ -3304,7 +3304,7 @@ describe("storage cleanup reports and local file policies", () => {
           expect(
             report.entries.map(({ path, outcome, reason }) => ({ path, outcome, reason })),
           ).toEqual([
-            { path: leftover, outcome: "kept", reason: "No thread uses this folder" },
+            { path: leftover, outcome: "kept", reason: "No chat uses this folder" },
             { path: folder, outcome: "kept", reason },
           ]);
           expect(yield* fixture.fs.exists(`${folder}/notes.md`)).toBe(true);

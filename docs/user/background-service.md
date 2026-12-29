@@ -13,7 +13,7 @@ On macOS and Linux, the installed desktop app can hand its work to the backgroun
 
 Fox remembers the answer. Change it in **Settings → General → When you quit Fox**; it applies the next time you quit.
 
-- The first time you choose **Keep working**, commands in open terminals end once, because the service has to start in place of the app's own server. Agents resume by themselves if [Continue threads after restarts](./updating.md#continue-threads-after-restarts) is on. After that, terminals go on too.
+- The first time you choose **Keep working**, commands in open terminals end once, because the service has to start in place of the app's own server. Agents resume by themselves if [Continue chats after restarts](./updating.md#continue-chats-after-restarts) is on. After that, terminals go on too.
 - [Computer control](./computer-control.md) needs the open app. While it is on, Fox uses the service only after you quit: agents go on, but they can no longer control this computer. If one is controlling it when you quit, Fox asks first. When you open Fox again, computer control starts once no agent or terminal is running.
 - Agents use a browser of the service instead of the browser tab in the Fox window.
 - After you install a newer Fox, or change how other devices reach this computer, Fox restarts the service once no agent or terminal is running. **Settings → About** shows what it waits for, with **Update now** to stop that and restart at once.
@@ -80,7 +80,7 @@ fox-app service protect
 
 It previews system changes, asks for confirmation and `sudo`, and optionally protects Tailscale and SSH too. Run `fox-app service restart` for OOM-killer protection to take effect, or `fox-app service protect --undo` to remove it.
 
-When the host is in trouble, the sidebar (or a pill at the bottom of the thread
+When the host is in trouble, the sidebar (or a pill at the bottom of the chat
 list on mobile) says so: **Low on memory** (this can happen before
 memory runs out), **Almost out of disk space** (where Fox keeps its data and
 worktrees), **Machine overloaded** (work waiting for a CPU), or **Disk I/O waits**
@@ -88,13 +88,13 @@ worktrees), **Machine overloaded** (work waiting for a CPU), or **Disk I/O waits
 A machine that is merely busy shows nothing. With several machines in trouble,
 one notice covers them all. On Linux the warning names the agents using the most
 memory or CPU, and you can force stop one there to free the machine for the
-rest. Their threads also show a warning icon in the thread list.
+rest. Their chats also show a warning icon in the chat list.
 
 You can hide the notice until the problem clears, for an hour, or until tomorrow
 (on mobile, swipe the pill away to hide it until the problem clears). Hiding
 lasts only on that device, and a different problem always shows. A notice hidden
 until the problem clears also shows again if the problem comes back later, or if
-no device was connected to that machine for a while. The thread warning icons
+no device was connected to that machine for a while. The chat warning icons
 stay. A machine running an older T3
 Code can't tell when a problem clears, so there only the timed choices are
 offered and a swipe hides the pill for an hour.
@@ -117,9 +117,9 @@ For T3 Connect issues, see [T3 Connect troubleshooting](./t3-connect-troubleshoo
 
 Fox automatically prunes old internal history while keeping conversations. To keep large databases small, turn on **Settings → Labs → Delete old tool calls** on each machine. Once its database passes 1 GiB, Fox then permanently deletes tool calls, their output and reasoning that nobody has needed for a while:
 
-- **Subagents:** after 2 days without activity. The parent thread keeps the prompt and the answer.
-- **Other threads:** after 30 days without activity.
-- **Compacted threads:** 2 days after a compaction, long tool input and output from before it goes. The calls stay with the start and end of a long input, and commands keep the last 2,000 characters of their output.
+- **Subagents:** after 2 days without activity. The parent chat keeps the prompt and the answer.
+- **Other chats:** after 30 days without activity.
+- **Compacted chats:** 2 days after a compaction, long tool input and output from before it goes. The calls stay with the start and end of a long input, and commands keep the last 2,000 characters of their output.
 
 Messages, answers, plans, failed steps, checkpoints, rendered pages, side chats and anything a live fork still shows stay. Turning it off stops the deletion but does not bring anything back. The provider's own session files are separate and are not changed.
 
@@ -136,4 +136,4 @@ fox-app doctor --fix    # Non-interactive recommended repairs
 ```
 
 - Needs free disk space of ~2× active data size (in `TMPDIR`/`/var/tmp` and beside the database). Large databases can take over an hour.
-- `fox-app doctor` optionally offers to remove the legacy pre-0.1.0 `state.sqlite` backup only when all active projects and threads exist in the current database (`--fix` never deletes it automatically).
+- `fox-app doctor` optionally offers to remove the legacy pre-0.1.0 `state.sqlite` backup only when all active projects and chats exist in the current database (`--fix` never deletes it automatically).

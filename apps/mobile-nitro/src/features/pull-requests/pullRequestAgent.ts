@@ -132,7 +132,7 @@ export function usePullRequestAgent(params: PullRequestParams, pr: PullRequestDe
     navigation.push("Thread", {
       environmentId: params.environmentId,
       threadId: thread.id,
-      title: thread.title || mNow(msg("Untitled thread")),
+      title: thread.title || mNow(msg("Untitled chat")),
       subtitle:
         projects.find(
           (project) =>
@@ -145,7 +145,7 @@ export function usePullRequestAgent(params: PullRequestParams, pr: PullRequestDe
     const terminology = sourceControlClients.get(pr.provider).changeRequest;
     if (connected && thread === undefined && !canCheckout) {
       alert(
-        mNow(msg("Couldn't open a thread")),
+        mNow(msg("Couldn't open a chat")),
         mNow(
           msg`Starting work from this ${select({ term: changeRequestTermKind(changeRequestTerm(pr.provider)) }, { mr: "MR", cr: "change request", other: "PR" })} requires source control write access.`,
         ),
@@ -177,8 +177,8 @@ export function usePullRequestAgent(params: PullRequestParams, pr: PullRequestDe
     );
     if (!addPullRequestContext(ref, context)) {
       alert(
-        mNow(msg("Couldn't open a thread")),
-        mNow(msg("Remove some context from this thread's draft, then try again.")),
+        mNow(msg("Couldn't open a chat")),
+        mNow(msg("Remove some context from this chat's draft, then try again.")),
       );
       return;
     }
@@ -212,11 +212,11 @@ export function usePullRequestAgent(params: PullRequestParams, pr: PullRequestDe
       return;
     }
     const options = [
-      ...(canAsk ? [{ id: "new", title: mNow(msg("Start a new thread")) }] : []),
+      ...(canAsk ? [{ id: "new", title: mNow(msg("Start a new chat")) }] : []),
       ...threads
         .filter((thread) => task === "ask" || !thread.archivedAt)
         .map((thread) => {
-          const title = thread.title || mNow(msg("Untitled thread"));
+          const title = thread.title || mNow(msg("Untitled chat"));
           return {
             id: thread.id as string,
             title: thread.archivedAt
@@ -228,7 +228,7 @@ export function usePullRequestAgent(params: PullRequestParams, pr: PullRequestDe
         }),
     ];
     const index = await chooseOption(
-      mNow(msg("Open thread")),
+      mNow(msg("Open chat")),
       options.map((option) => ({ title: option.title, selected: false })),
     );
     const picked = options[index];

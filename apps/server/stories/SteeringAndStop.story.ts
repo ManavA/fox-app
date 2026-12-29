@@ -993,7 +993,7 @@ describe("Regressions: Steering & Stop Safety", () => {
             notification: {
               source: { kind: "system" },
               outcome: "updated",
-              summary: "Resumed thread",
+              summary: "Resumed chat",
             },
           }),
         ),

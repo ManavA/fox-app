@@ -174,7 +174,7 @@ export function LinkedThreadScreen(props?: { readonly inspector?: LinkedThreadIn
       {inspector === undefined ? null : (
         <NavigationBar
           title={{
-            text: params.title ?? m(msg`Thread on ${{ label: params.label }}`),
+            text: params.title ?? m(msg`Chat on ${{ label: params.label }}`),
             subtitle: params.label,
           }}
           actions={{
@@ -238,7 +238,7 @@ export function LinkedThreadScreen(props?: { readonly inspector?: LinkedThreadIn
             ) : null}
             {feed.length === 0 ? (
               <Text key="empty" fontSize={14} color={theme.muted}>
-                {m(msg("Nothing in this thread yet."))}
+                {m(msg("Nothing in this chat yet."))}
               </Text>
             ) : null}
             {feed.map((entry) => (

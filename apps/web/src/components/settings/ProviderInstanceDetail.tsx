@@ -771,7 +771,7 @@ export function ProviderInstanceDetail({
               <SaveMark status={nameSave.status} />
             </>
           }
-          description={gt`Shown in the model picker and in threads.`}
+          description={gt`Shown in the model picker and in chats.`}
           control={
             <div
               {...inertWhenReadOnly}

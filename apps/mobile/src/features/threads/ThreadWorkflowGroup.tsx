@@ -305,7 +305,7 @@ function WorkflowMemberRow(props: {
         ...(error === null ? [] : [error]),
       ].join(", ")}
       accessibilityHint={
-        shell !== null ? gt`Opens this agent's thread` : gt`Its thread is not available yet`
+        shell !== null ? gt`Opens this agent's chat` : gt`Its chat is not available yet`
       }
     />
   );

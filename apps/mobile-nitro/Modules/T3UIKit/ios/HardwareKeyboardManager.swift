@@ -51,7 +51,7 @@ public final class T3HardwareKeyboardManager {
     }
 
     add("commandPalette", "k", .command, "Command Palette")
-    add("newTask", "n", .command, "New Thread")
+    add("newTask", "n", .command, "New Chat")
     add("focusSearch", "f", .command, "Find")
     add("paletteNext", UIKeyCommand.inputDownArrow, [], "Next Result")
     add("palettePrevious", UIKeyCommand.inputUpArrow, [], "Previous Result")
@@ -61,12 +61,12 @@ public final class T3HardwareKeyboardManager {
     add("files", "f", [.command, .shift], "Open Files")
     add("terminal", "t", [.command, .shift], "Open Terminal")
     add("review", "r", [.command, .shift], "Open Review")
-    add("copyThreadReference", "c", [.command, .shift], "Copy PR Link or Thread")
+    add("copyThreadReference", "c", [.command, .shift], "Copy PR Link or Chat")
     add("toggleSidebar", "\\", .command, "Toggle Sidebar")
     add("toggleInspector", "i", [.command, .alternate], "Toggle Inspector")
     add("cycleHost", "h", [.command, .shift], "Next Machine")
     for index in 1...9 {
-      add("thread.jump.\(index)", String(index), .command, "Go to Thread \(index)")
+      add("thread.jump.\(index)", String(index), .command, "Go to Chat \(index)")
     }
 
     cachedCommands = commands

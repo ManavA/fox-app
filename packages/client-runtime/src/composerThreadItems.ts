@@ -123,8 +123,8 @@ export function matchComposerThreadItems(
         description: isOwnSideChat(shell)
           ? resolve(msg("Side chat"))
           : machine === undefined
-            ? resolve(msg({ context: "noun, search result type" })`Thread`)
-            : resolve(msg`Thread on ${{ machine }}`),
+            ? resolve(msg({ context: "noun, search result type" })`Chat`)
+            : resolve(msg`Chat on ${{ machine }}`),
         matchedByTypo: score(shell, { typos: false }) === null,
       };
     });

@@ -213,7 +213,7 @@ const otherEnvironmentId = EnvironmentId.make("other");
 function makeThread(input: Partial<EnvironmentThreadShell> = {}): EnvironmentThreadShell {
   return makeThreadShellFixture({
     id: ThreadId.make("thread"),
-    title: "Thread",
+    title: "Chat",
     environmentId: primaryEnvironmentId,
     projectId: ProjectId.make("project"),
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "model" },
@@ -403,7 +403,7 @@ describe("thread action undo", () => {
   });
 
   // regression: #21401 restore archive and thread action undo
-  it("wakes a snoozed thread through the undo action", async () => {
+  it("wakes a snoozed chat through the undo action", async () => {
     const thread = makeThread();
     await useThreadListActions().snoozeThread(thread, "2099-01-01T09:00:00.000Z");
     expect(readThreadUndoNotice()?.action).toBe("Snoozed");
@@ -479,7 +479,7 @@ describe("thread archive guard", () => {
     expect(await useThreadListActions().archiveThread(thread)).toBe(false);
     expect(state.requests).toEqual([]);
     expect(state.archivedRefreshes).toEqual([]);
-    expect(state.alerts.at(-1)?.title).toBe("Could not archive thread");
+    expect(state.alerts.at(-1)?.title).toBe("Could not archive chat");
 
     // A list can hold a row from before the run started.
     state.shells = [thread];
@@ -680,7 +680,7 @@ describe("bulk thread actions", () => {
     expect(await actions.snoozeThreads([resnoozed], "2099-01-02T09:00:00.000Z")).toBe(1);
     state.requests = [];
     state.failedAction = "snooze";
-    state.failedMessage = `Thread ${resnoozed.id} snooze wake time ${priorSnooze} is not in the future.`;
+    state.failedMessage = `Chat ${resnoozed.id} snooze wake time ${priorSnooze} is not in the future.`;
     await readThreadUndoNotice()!.undo();
 
     expect(state.requests.map(({ action, input }) => `${action}:${input.threadId}`)).toEqual([
@@ -819,12 +819,12 @@ describe("bulk thread actions", () => {
     expect(state.requests).toEqual([
       expect.objectContaining({ action: "markUnread", input: { threadId: allowed.id } }),
     ]);
-    expect(state.alerts.at(-1)?.title).toBe("Could not mark thread unread");
+    expect(state.alerts.at(-1)?.title).toBe("Could not mark chat unread");
 
     state.alerts = [];
     state.failedAction = "markUnread";
     expect(await actions.markThreadsUnread([allowed])).toBe(0);
-    expect(state.alerts.at(-1)?.title).toBe("Could not mark thread unread");
+    expect(state.alerts.at(-1)?.title).toBe("Could not mark chat unread");
   });
 
   it("ignores concurrent bulk delete while confirmation or deletion is in flight", async () => {

@@ -90,7 +90,7 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
   if (!provider.enabled) {
     return {
       headline: resolve(msg({ context: "setting state" })`Off`),
-      detail: provider.message ?? resolve(msg("Turn this provider on to use it in new threads.")),
+      detail: provider.message ?? resolve(msg("Turn this provider on to use it in new chats.")),
     };
   }
   // An ACP agent that is not prepared reports the same fields as one still being checked.

@@ -63,7 +63,7 @@ import {
 type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
 
 const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
-  threads: msg({ context: "settings page title" })`Threads`,
+  threads: msg({ context: "settings page title" })`Chats`,
   "source-control": msg("Source control & issues"),
   worktrees: msg("Worktrees"),
   maintenance: msg("Maintenance"),
@@ -129,12 +129,12 @@ const WORKSPACE_CHOICES: ReadonlyArray<{
   {
     mode: "local",
     label: msg("Current checkout"),
-    description: msg("Start new threads in the existing workspace."),
+    description: msg("Start new chats in the existing workspace."),
   },
   {
     mode: "worktree",
     label: msg("New worktree"),
-    description: msg("Give each new thread a separate checkout."),
+    description: msg("Give each new chat a separate checkout."),
   },
 ];
 
@@ -422,7 +422,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       label={gt`Suggest next prompt`}
                       subtitle={managedSubtitle(
                         "promptSuggestionsEnabled",
-                        gt`Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.`,
+                        gt`Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open chats may need a restart to pick up a change.`,
                       )}
                       value={uniform("promptSuggestionsEnabled")}
                       disabled={disabledFor("promptSuggestionsEnabled")}
@@ -705,7 +705,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       label={gt`Continue after restart`}
                       subtitle={managedSubtitle(
                         "continueThreadsAfterServerUpdate",
-                        gt`Resume interrupted threads after an update or restart.`,
+                        gt`Resume interrupted chats after an update or restart.`,
                       )}
                       value={uniform("continueThreadsAfterServerUpdate")}
                       disabled={disabledFor("continueThreadsAfterServerUpdate")}

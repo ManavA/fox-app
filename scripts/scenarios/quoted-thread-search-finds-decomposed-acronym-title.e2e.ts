@@ -15,8 +15,8 @@ test(
     const thread = await t3.thread({ project, title: composed, messages: ["Start"] });
     await t3.open(thread);
 
-    await screen.getByRole("combobox", "Search threads").fill('"open api"');
-    const results = screen.getByRole("listbox", "Thread search results");
+    await screen.getByRole("combobox", "Search chats").fill('"open api"');
+    const results = screen.getByRole("listbox", "Chat search results");
     await results.getByText(composed, { exact: true }).waitFor();
     await app.screenshot("quoted-acronym-title-results");
     await expect(results.getByText(decomposed, { exact: true })).toBeVisible();

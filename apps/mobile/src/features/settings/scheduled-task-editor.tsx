@@ -45,7 +45,7 @@ export function useScheduledTaskDestinationLabel(
   const m = useMessages();
   const thread = useScheduledTaskThread(environmentId, threadId);
   if (environmentId === null || threadId === null) return m(msg("Started by the first run"));
-  return thread?.title.trim() || m(msg`Thread ${{ id: threadId }}`);
+  return thread?.title.trim() || m(msg`Chat ${{ id: threadId }}`);
 }
 
 /** The form draft lives in an atom, so it survives while its native picker routes are on top. */

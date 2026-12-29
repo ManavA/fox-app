@@ -87,7 +87,7 @@ export function ThreadMovedDivider(props: {
       <ThreadContextDivider
         icon="arrow.up.right"
         iconColor={props.iconColor}
-        label={from !== undefined && arrives === null ? gt`Thread moved from` : gt`Thread moved`}
+        label={from !== undefined && arrives === null ? gt`Chat moved from` : gt`Chat moved`}
       >
         <View className="flex-row flex-wrap items-center justify-center gap-1.5">
           {from === undefined ? (

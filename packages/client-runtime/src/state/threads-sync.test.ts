@@ -717,7 +717,7 @@ describe("EnvironmentThreads", () => {
       label: "a socket-only open asks HTTP",
       socketSnapshots: true,
       httpSnapshot: { _tag: "missing" },
-      failure: new Error("Thread not found"),
+      failure: new Error("Chat not found"),
       status: "deleted",
       loads: [0, 1],
     },
@@ -2529,7 +2529,7 @@ describe("EnvironmentThreads", () => {
         expect(failed.status).toBe("empty");
         const syncError = Option.getOrThrow(failed.error);
         expect(syncError.detail).toBeUndefined();
-        expect(syncError.message).toBe("Could not synchronize the thread.");
+        expect(syncError.message).toBe("Could not synchronize the chat.");
 
         yield* TestClock.adjust("60 seconds");
         expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(2);

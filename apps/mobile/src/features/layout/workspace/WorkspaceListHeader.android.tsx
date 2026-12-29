@@ -99,7 +99,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         connectionState.hasConnections
           ? [
               {
-                title: gt`Filter threads`,
+                title: gt`Filter chats`,
                 icon: workspaceListFilterIcon(props.filter.customized),
                 items: props.filter.items,
               },

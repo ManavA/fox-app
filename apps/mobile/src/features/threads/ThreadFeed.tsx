@@ -1923,7 +1923,7 @@ function OpenSenderThreadButton(props: {
       }
     >
       <Text className="font-t3-medium text-xs text-foreground-secondary">
-        <T>Open thread</T>
+        <T>Open chat</T>
       </Text>
     </Pressable>
   );
@@ -4312,10 +4312,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       if (thread) {
         return {
           title:
-            appAtomRegistry.get(environmentThreadShells.threadShellAtom(thread))?.title ??
-            gt`Thread`,
+            appAtomRegistry.get(environmentThreadShells.threadShellAtom(thread))?.title ?? gt`Chat`,
           actions: [
-            { id: "open-thread", title: gt`Open thread` },
+            { id: "open-thread", title: gt`Open chat` },
             { id: "copy-thread-link", title: gt`Copy link` },
           ],
         };
@@ -5793,7 +5792,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           >
             <ThreadFeedPlaceholder
               title={gt`No conversation yet`}
-              detail={gt`Ask the agent to inspect the repo, run a command, or continue the active thread.`}
+              detail={gt`Ask the agent to inspect the repo, run a command, or continue the active chat.`}
               topInset={topContentInset}
               bottomInset={bottomContentInset}
               horizontalPadding={horizontalPadding}

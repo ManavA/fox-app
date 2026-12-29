@@ -25,7 +25,7 @@ export function draftThreadShell(
   return presentThreadShell(input.environmentId, {
     id: input.threadId,
     projectId: input.projectId,
-    title: resolve(msg("New thread")),
+    title: resolve(msg("New chat")),
     providerInstanceId: input.modelSelection.instanceId,
     modelSelection: input.modelSelection,
     runtimeMode: input.runtimeMode,

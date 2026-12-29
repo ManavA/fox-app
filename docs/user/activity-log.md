@@ -4,7 +4,7 @@ The activity log shows what an agent is doing during a turn—shell commands, fi
 
 ## Choose how much to show
 
-Pick a level from the menu beside the thread title, in **Settings → Chat → Chat detail**, or with **Change chat detail** in the command palette. `Ctrl+O` on a Mac, or `Ctrl+Alt+O` elsewhere, steps through the levels. The choice applies to every chat on this device or browser.
+Pick a level from the menu beside the chat title, in **Settings → Chat → Chat detail**, or with **Change chat detail** in the command palette. `Ctrl+O` on a Mac, or `Ctrl+Alt+O` elsewhere, steps through the levels. The choice applies to every chat on this device or browser.
 
 | Level                | What a chat shows                                                                                                                                          |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,7 +22,7 @@ Claude Code, Codex, OpenCode, Cursor, GitHub Copilot and Pi send output while a 
 
 To go back to the plain look, turn off **Settings → Appearance → Terminal look**. **Monospace messages**, beside it, sets messages and thinking in the code font too.
 
-To see one thread as a full terminal transcript, choose **Terminal view** in the menu beside the thread title. It opens every step and lasts until you turn it off or reload Fox.
+To see one chat as a full terminal transcript, choose **Terminal view** in the menu beside the chat title. It opens every step and lasts until you turn it off or reload Fox.
 
 **Open in program** opens a saved session in its agent’s terminal. Use **Continue in Fox view** to switch back. Wait for the current reply to finish or stop it before switching. Claude Code, local Codex, and compatible OpenCode and DeepSeek sessions can switch.
 
@@ -47,7 +47,7 @@ Approvals, questions, and errors are always shown. On web and desktop, opening F
 
 ## Screen reader announcements
 
-On web and desktop, configure **Settings → Chat → Screen reader announcements** to hear turn progress for the open thread (per device/browser):
+On web and desktop, configure **Settings → Chat → Screen reader announcements** to hear turn progress for the open chat (per device/browser):
 
 - **Status only**: Announces when a turn starts, needs approval or input, and finishes.
 - **Status and messages**: Also reads intermediate agent messages once complete (long messages are truncated). The final reply is not read automatically so you can read it yourself after hearing **Done**.
@@ -57,13 +57,13 @@ Agent reasoning text is never read. Announcements follow actual agent activity r
 
 ### Screen reader window title
 
-Turn on **Settings → Chat → Screen reader window title** to prefix the window title with the open thread's status (**Working**, **Needs approval**, or **Needs your input**), thread title, and project name. The status prefix clears when the turn ends.
+Turn on **Settings → Chat → Screen reader window title** to prefix the window title with the open chat's status (**Working**, **Needs approval**, or **Needs your input**), chat title, and project name. The status prefix clears when the turn ends.
 
 > Note: This title is visible in your taskbar, window switcher, and shared screens, and time trackers that group by window title will count each status separately.
 
 ## Workspace tabs
 
-On web and desktop, choose **Settings → Chat → Window layout → Tabs** to keep the threads you visit in tabs for their project. Closing a tab leaves the thread and its agent running. Use **Reopen tab** to restore the last tab you closed. Choose **Classic** to return to the original window.
+On web and desktop, choose **Settings → Chat → Window layout → Tabs** to keep the chats you visit in tabs for their project. Closing a tab leaves the chat and its agent running. Use **Reopen tab** to restore the last tab you closed. Choose **Classic** to return to the original window.
 
 Use **Split** to open one pane beside the chat. Pick a different view to replace it, or pick the same view again to hide it. On narrow windows, select the chat tab to return to the chat. You can pin an available pane to the tab bar from **Settings → Chat**. A pinned pane opens when you select it.
 

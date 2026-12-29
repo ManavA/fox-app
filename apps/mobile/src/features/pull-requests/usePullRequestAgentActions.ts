@@ -51,7 +51,7 @@ export function usePullRequestAgentActions(
         : items;
     return {
       id: task,
-      title: action?.title ?? m(msg("Open thread")),
+      title: action?.title ?? m(msg("Open chat")),
       image: action?.icon,
       attributes: { disabled: disabled || !links.canAsk || action?.disabled },
       ...(chooseThread ? { subactions } : {}),

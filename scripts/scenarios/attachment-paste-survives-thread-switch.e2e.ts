@@ -91,7 +91,7 @@ test(
     await screen.getByText("Other thread prompt", { exact: true }).waitFor();
     await browser.evaluate(() => window.attachmentPaste.finish().then(() => null));
     await screen.getByRole("button", "Screenshot work, demo", { exact: true }).press("Enter");
-    await screen.getByRole("button", "Thread actions for Screenshot work").waitFor();
+    await screen.getByRole("button", "Chat actions for Screenshot work").waitFor();
     await app.screenshot("pasted-screenshot-after-returning");
     await expect(
       browser

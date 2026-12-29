@@ -6,7 +6,7 @@ Try an agent’s UI changes in your everyday Fox window, or use a build of your 
 
 ## Watch your agent’s edits live
 
-If your agent is editing Fox on the same machine as your desktop app, paste this into its thread.
+If your agent is editing Fox on the same machine as your desktop app, paste this into its chat.
 
 ```text
 I want to see your UI edits live in my running Fox desktop app.
@@ -44,12 +44,12 @@ After the first build, choose **View → Use Custom Frontend…** and browse to 
 Keep these parts of the web app intact when customizing it.
 
 - Put `index.html` at the root of the build folder and keep asset URLs relative to the origin, such as `/assets/app.js`. Desktop serves the files at its own `t3code://app` address, which only exists inside the app.
-- Keep desktop hash routing so reloading a thread returns you to that thread.
+- Keep desktop hash routing so reloading a chat returns you to that chat.
 - Let the desktop bridge supply the backend address. Leave `VITE_HTTP_URL` and `VITE_WS_URL` unset. Check that the installed app supports any new bridge methods before calling them.
 
 ## Keep your fork up to date
 
-Bring your fork up to date whenever Fox updates, or when you want upstream changes. Copy the version from **About Fox** and paste this into an agent thread in your fork.
+Bring your fork up to date whenever Fox updates, or when you want upstream changes. Copy the version from **About Fox** and paste this into an agent chat in your fork.
 
 ```text
 Update my Fox fork to match the desktop app I have installed,
