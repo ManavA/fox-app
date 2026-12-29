@@ -4,7 +4,7 @@ import { expect, it } from "vite-plus/test";
 
 import "../../index.css";
 import { render } from "../../../test/render";
-import { MemorySyncRows } from "./MemorySyncSettings";
+import { MemorySyncRows, useRefreshAfterChange } from "./MemorySyncSettings";
 
 const mini = EnvironmentId.make("mini");
 const key = `k${"a".repeat(32)}`;
@@ -74,4 +74,29 @@ it("names an old fox-db plainly and offers no switch", async () => {
     .element(screen.getByRole("alert"))
     .toHaveTextContent("fox-db on this computer cannot sync memory yet. It needs a newer version.");
   await expect.element(screen.getByRole("button", { name: "Choose projects" })).toBeDisabled();
+});
+
+it("says that there are no projects yet", async () => {
+  await using screen = await render(rows({ ...none, projects: [] }));
+  await screen.getByRole("button", { name: "Choose projects" }).click();
+  await expect
+    .element(screen.getByText("There are no projects on this computer yet."))
+    .toBeVisible();
+});
+
+it("asks for the list again when a project is added", async () => {
+  let asked = 0;
+  const refresh = () => {
+    asked += 1;
+  };
+  function Follows({ projects }: { readonly projects: string }) {
+    useRefreshAfterChange(projects, refresh);
+    return <p>{projects}</p>;
+  }
+  await using screen = await render(<Follows projects="notes" />);
+  await screen.rerender(<Follows projects="notes" />);
+  expect(asked).toBe(0);
+  await screen.rerender(<Follows projects="notes app" />);
+  await expect.element(screen.getByText("notes app")).toBeVisible();
+  expect(asked).toBe(1);
 });

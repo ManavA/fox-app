@@ -11,9 +11,10 @@ import {
 } from "@t3tools/contracts/pairing";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useProjects } from "~/state/entities";
 import { pairingEnvironment } from "~/state/pairing";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -34,6 +35,17 @@ import { SettingsRow } from "./settingsLayout";
 const isMemorySyncError = Schema.is(MemorySyncError);
 
 type Named = Pick<PairedComputer, "environmentId" | "label">;
+
+/** The server reads the list of projects only when it is asked. */
+export function useRefreshAfterChange(value: string, refresh: () => void) {
+  const seen = useRef(value);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The server's memory subscription does not follow the project list, so a change of that list asks it again.
+  useEffect(() => {
+    if (seen.current === value) return;
+    seen.current = value;
+    refresh();
+  }, [value, refresh]);
+}
 
 export function MemorySyncSettings({
   environmentId,
@@ -56,6 +68,10 @@ export function MemorySyncSettings({
     const failure = squashAtomCommandFailure(done);
     setProblem(m(memorySyncFailureText(isMemorySyncError(failure) ? failure.reason : "failed")));
   };
+  const projectIds = useProjects()
+    .flatMap((project) => (project.environmentId === environmentId ? [project.id] : []))
+    .join(" ");
+  useRefreshAfterChange(projectIds, state.refresh);
   if (state.data === null) return null;
   return (
     <MemorySyncRows
@@ -195,6 +211,11 @@ export function MemorySyncRows({
                 {failure === null ? null : (
                   <p role="alert" className="text-sm text-destructive">
                     {failure}
+                  </p>
+                )}
+                {projects.length > 0 ? null : (
+                  <p className="text-sm text-muted-foreground">
+                    <T>There are no projects on this computer yet.</T>
                   </p>
                 )}
                 {projects.map(({ projectId, title, on, heldBack }) => (
