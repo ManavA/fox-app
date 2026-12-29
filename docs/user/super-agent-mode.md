@@ -6,9 +6,12 @@ One switch that gives every agent all permissions, in every thread and project. 
 
 1. In the Fox desktop app, open **Settings** and turn on **Super agent mode** at the top. You can also use the switch in the permissions menu of a chat.
 2. Fox asks once, in a window of its own, and lists what agents can then do. Click **Turn on Super agent mode**.
-3. If your system has not yet allowed Fox to use other apps, press **Set up**. Only you can answer the system's questions.
+3. On a Mac, macOS then asks for Touch ID or your Mac password. Without it, or on a Mac without a password, the mode stays off.
+4. If your system has not yet allowed Fox to use other apps, press **Set up**. Only you can answer the system's questions.
 
-The settings file, Fox's tools for agents, a browser and a phone cannot turn it on. It stays on after restarts and updates. On Linux without a system keyring, Fox forgets it when it closes.
+The settings file, Fox's tools for agents, a browser and a phone cannot turn it on. On a Mac it stays on after restarts and updates.
+
+On Linux and Windows it turns off when Fox closes, and you turn it on again after the next start. Fox has no safe way there to check that it is you.
 
 ## What changes
 
@@ -20,11 +23,14 @@ Agents can then sign in, buy, send, delete and change security settings in your 
 
 ## Turn it off
 
-Use the same switch, **Turn off** in the sidebar, or the switch on the computer's page in the mobile app. It works at once. Every thread goes back to the permissions it had. Agents that are running with more than that are stopped; send a message to go on.
+Use the same switch, **Turn off** in the sidebar, or the switch on the computer's page in the mobile app. It works at once and asks nothing. Every thread goes back to the permissions it had. Agents that are running with more than that are stopped, and so are the programs they left running, such as a server; send a message to go on.
+
+On a Mac, turning it off also makes every copy of your saved permission worthless.
 
 ## What stays
 
 - **Stop** and **Ctrl+Shift+Esc** work as before, and one thread controls the computer at a time.
+- **Stop** in a chat also ends programs that its agent left running on their own, such as a server or an app it started. Fox asks them to close and ends them after three seconds. Terminals in Fox stay.
 - Agents cannot use Fox's own windows with Fox's tools. Otherwise they could give themselves permissions.
 - Your system still decides some steps by itself, such as Touch ID or a permission switch. The agent then tells you what to do.
 - Agents keep their own judgement. They can refuse something or ask you a question, and Fox does not answer questions for you.
@@ -70,6 +76,6 @@ Every model can also decline a task by its own rules.
 
 ## Known limits
 
-- An agent with Full access runs programs as you. Such a program can click Fox's own question, or put back a copy of your saved permission, which then counts at the next start.
-- **Turn off** does not stop programs that an agent started and detached from itself.
-- Typed text can stay in a result where an app shows it in another form, for example with other spacing or cut into short pieces.
+- An agent with Full access runs programs as you. On Linux and Windows, such a program can click Fox's question.
+- **Stop** and **Turn off** do not find programs that an agent handed to the system, such as a service, a container or a scheduled job, or an app that macOS opened for it. On a Mac, they also miss a program made only of the system's own command line tools, such as a shell script that runs `sleep`. Programs of Cursor and OpenCode 2, and all programs on Windows, are not found.
+- Typed text can stay in a result: a short word or a number of one or two digits inside other text, a date or number that an app writes in another order, or a long text cut in the middle of words.
