@@ -1,12 +1,10 @@
 # Fox for agents
 
-You are an agent, and a person wants to know what Fox is, set it up or get more from it. Use this page to explain it, do the setup steps you can do, and choose the right Fox tool.
-
-To change Fox's own source code, read [AGENTS.md](./AGENTS.md) instead.
+Use this guide when someone asks you to explain Fox, help set it up, or choose the right workflow. The [README](./README.md) has a quick start, the provider list, and the beta limits. If you're editing Fox itself, follow [AGENTS.md](./AGENTS.md).
 
 ## Explain Fox in three sentences
 
-Fox is a Mac app that runs Claude Code, Codex, OpenCode and other coding agents in one window, on the subscriptions the person already has. It adds groups of agents that work in parallel, computer control, memory that all agents share, a map of the code, and panes for terminals and previews. It is free, open source (MIT) and in beta.
+Fox is a Mac app that runs Codex, Claude Code, OpenCode, and other coding agents alongside terminals and previews. Agents can work in parallel in separate Git worktrees, share a local code index and memory, and use the browser or desktop apps with permission. Fox is free, open source under MIT, and in beta.
 
 | Part                                         | What it is                                                                                  | Works without the app         |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------- |
@@ -109,13 +107,14 @@ Offer one of these that fits the person's project:
 - **Can I use local models?** Yes, for chat titles, commit messages and pull request text through Ollama or LM Studio, and for speech.
 - **How do I update?** Download the new DMG. The beta does not update itself.
 
-## New in beta 2
+## Check the installed version
 
-Check the installed version with `fox-app --version` before you offer these. Beta 1 does not have them.
+Use `fox-app --version`. For beta 2, see the [release notes](./docs/releases/2.0.0-beta.2.md) and the [README beta limits](./README.md#beta-limits).
 
-- **Recursive learning:** Fox suggests a short rule after a failed check. No agent gets it until the person turns it on, and it then says that it is not tested. With a model on the person's own computer, Fox also suggests changes to saved skills. If the person allows tests, Codex tries a change on past commits; most projects have too few suitable ones, and Fox then says so and keeps the skill as it is. The person turns learning on in **Settings → Providers → Fox in your agents**. **Undo** removes a rule there, also its copy in FoxDB.
-- **`fox-app terminal`:** open, read, write to and wait for Fox terminals from a script.
-- **tmux-style keys:** off until the person chooses a prefix in **Settings → Keybindings → Terminal prefix key**.
+- **Recursive learning.** Enable it under **Settings → Providers → Fox in your agents**. Fox learns from failed checks while the Mac is idle and plugged in. In beta 2, agents can receive rules before the user reviews them. **Undo** stops a rule. **Forget** also removes the copy from FoxDB. With a local model and testing enabled, Fox can test edits to saved skills against suitable past work. Most projects have too few suitable commits and keep the existing skill.
+- **`fox-app terminal`.** Open terminals, read output, send input, and wait for a program to finish or need input. Check your access before opening a pane.
+- **Terminal prefix keys.** Choose `Ctrl+B` or `Ctrl+Space` in **Settings → Keybindings → Terminal prefix key**. This is off by default. Press the prefix and wait briefly to see shortcuts.
+- **Next beta.** Rule approval before use, answering agents across Macs from one list, and terminals staying alive when Fox restarts are planned. The [phone browser](./docs/user/remote-access.md#pair-over-a-lan-or-private-network) can already pair over a LAN or private network. The host must stay awake.
 
 ## When something fails
 
