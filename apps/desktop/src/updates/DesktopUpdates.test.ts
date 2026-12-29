@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import { DesktopUpdateStateSchema } from "@t3tools/contracts/ipc";
 import { FOX_UPDATES_OFF } from "@t3tools/shared/foxReleases";
@@ -589,6 +589,10 @@ describe("DesktopUpdates", () => {
         yield* updates.download;
         const result = yield* updates.installPrepared("1.2.5");
         assert.isTrue(result.accepted);
+        // The wait first reads its record from the real disk, outside the test clock.
+        yield* Effect.promise(() =>
+          expect.poll(() => harness.sentStates.at(-1)?.waiting?.blockers).toEqual(blockers),
+        );
         yield* TestClock.adjust("10 minutes");
         assert.deepEqual((yield* updates.getState).waiting?.blockers, blockers);
         assert.equal(harness.quitAndInstalls(), 0);

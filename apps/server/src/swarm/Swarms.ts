@@ -1292,6 +1292,8 @@ const make = Effect.gen(function* () {
     yield* reconcileStops();
     yield* reconcileResults();
     const waiting = new Map<string, SwarmWaitReason>();
+    // A place that frees up during this pass goes to the next pass, so a later task cannot take it first.
+    let full = false;
     while (true) {
       const open = yield* store.open;
       activeWorkers = new Set(
@@ -1345,7 +1347,8 @@ const make = Effect.gen(function* () {
         ? admission.withPermits(1)(
             Effect.gen(function* () {
               const { workers } = yield* limits;
-              if ((yield* occupied(open)) >= workers) return "limit" as const;
+              full ||= (yield* occupied(open)) >= workers;
+              if (full) return "limit" as const;
               if (row.task.shared === true && (yield* sharedFolderBusy(parent, open)))
                 return "limit" as const;
               if ((yield* host.readPressure).memory === "severe") return "memory" as const;
