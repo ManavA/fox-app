@@ -127,14 +127,16 @@ const OrchestrationV2CreationFields = {
 
 /**
  * The linked environment whose agent started this work here: its MCP session, label and paired
- * access. Set at creation and carried by derived work. Only `adopted` changes, once, when a user
- * here takes over a thread that was moved here.
+ * access. Set at creation and carried by derived work. Two marks are added later, once each:
+ * `adopted` when a user here takes over a thread that was moved here, and `writtenHere` when that
+ * user then writes in it.
  */
 export const OrchestrationV2LinkOrigin = Schema.Struct({
   sessionId: TrimmedNonEmptyString,
   label: Schema.String,
   access: Schema.optional(AuthMcpClientAccess),
   adopted: Schema.optional(Schema.Literal(true)),
+  writtenHere: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2LinkOrigin = typeof OrchestrationV2LinkOrigin.Type;
 
@@ -1880,6 +1882,8 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   followsThreadSelection: Schema.optional(Schema.Literal(true)),
   senderThreadId: Schema.optional(ThreadId),
   linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+  /** The linked computer whose app or agent sent it. The turn ends with that computer's access. */
+  linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
   /**
    * The message is the script a provider-native workflow run executes, not prose. Clients show
@@ -4470,12 +4474,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
   }),
   /**
    * Lifts the fence from a thread that was moved here over a link below full access. Internal:
-   * only a user of this environment may, and no MCP caller can send it.
+   * only a user of this environment may, and no MCP caller can send it. `written` marks an
+   * adopted thread as one that user has written in.
    */
   Schema.Struct({
     type: Schema.Literal("thread.link-origin.adopt"),
     commandId: CommandId,
     threadId: ThreadId,
+    written: Schema.optional(Schema.Literal(true)),
   }),
   /**
    * Sets where a thread is in a move to a linked environment, or clears it

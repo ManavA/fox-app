@@ -14,6 +14,7 @@ import * as Filter from "effect/Filter";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -31,9 +32,16 @@ import * as MemorySync from "./MemorySync.ts";
 import * as PairDoor from "./PairDoor.ts";
 import * as PairFinder from "./PairFinder.ts";
 import * as PairKeys from "./PairKeys.ts";
+import * as PairRelay from "./PairRelay.ts";
 import * as PairedComputers from "./PairedComputers.ts";
 import * as PairedWorkers from "./PairedWorkers.ts";
 import * as PairRoutes from "./PairRoutes.ts";
+
+export const eventually = <A, E>(read: Effect.Effect<A, E>, matches: (value: A) => boolean) =>
+  read.pipe(
+    Effect.repeat({ until: matches, schedule: Schedule.spaced("20 millis") }),
+    Effect.timeout("10 seconds"),
+  );
 
 export const layerPairNetwork = Layer.mergeAll(
   Layer.succeed(PairDoor.PairNetwork, {
@@ -116,6 +124,7 @@ export const makeComputer = Effect.fn("makeComputer")(function* (
     Layer.provideMerge(memory),
     Layer.provideMerge(PeerMcpClient.layer),
     Layer.provideMerge(PeerLinks.layer),
+    Layer.provideMerge(PairRelay.layer),
     Layer.provideMerge(PairKeys.layer),
     Layer.provideMerge(PairFinder.layer),
     Layer.provideMerge(PairDoor.layer),

@@ -3,7 +3,6 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -14,7 +13,12 @@ import * as Toolkit from "effect/ai/Toolkit";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
-import { makeComputer, pairComputers, type TestComputer } from "./PairedComputers.testkit.ts";
+import {
+  eventually,
+  makeComputer,
+  pairComputers,
+  type TestComputer,
+} from "./PairedComputers.testkit.ts";
 import * as PairClient from "./PairClient.ts";
 import { pairOrigin } from "./PairRoutes.ts";
 
@@ -39,13 +43,6 @@ const tools = McpHttpServer.toolkitRegistration(
     ),
   }),
 );
-
-const eventually = <A, E>(read: Effect.Effect<A, E>, matches: (value: A) => boolean) =>
-  read.pipe(
-    // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- Two servers settle this over real sockets, and neither announces it.
-    Effect.repeat({ until: matches, schedule: Schedule.spaced("20 millis") }),
-    Effect.timeout("10 seconds"),
-  );
 
 const twoComputers = Effect.gen(function* () {
   const a = yield* makeComputer("a");
@@ -79,7 +76,7 @@ const knock = Effect.fnUntraced(function* (
   const port = yield* at.door.port;
   return yield* PairClient.request({
     identity: yield* from.keys.identity,
-    via: () => PairClient.tcp("127.0.0.1", port!),
+    via: PairClient.tcp("127.0.0.1", port!),
     method,
     path,
     body: {},

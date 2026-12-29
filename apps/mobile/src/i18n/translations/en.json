@@ -8037,5 +8037,14 @@
   "a86722f850a56f45": [["label"], ": update Fox on ", ["computer"]],
   "f81918d37dbdd19a": ["Waiting. ", ["reasons"]],
   "d0eaebec9cf50f79": "It signs in again by itself. To end its access, remove it in Settings → Environments → Paired computers.",
-  "37b44498f7c98abd": "This is a paired computer. Change or remove it in Settings → Environments → Paired computers."
+  "37b44498f7c98abd": "This is a paired computer. Change or remove it in Settings → Environments → Paired computers.",
+  "d02e0e826583c157": "Enter an address that starts with https://.",
+  "ab39495d1aeb7cc8": "Connecting to the relay…",
+  "c1a94c9870ca2f40": "Connected. The other computer is off, or has this switched off.",
+  "05dd000b5edd3fe8": "Connected.",
+  "dc4208cdc77631d0": "The service is paused.",
+  "f5f162928cddc1c2": "The relay is for invited people. Enter your invite word.",
+  "beffd1a023a55f78": "The relay refused the invite word.",
+  "6afcd0e29cc75900": "Another Fox with this computer's key is connected instead.",
+  "627e004dc9531583": "The other computer ended this pair. Remove it and pair again."
 }

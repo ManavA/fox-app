@@ -5,6 +5,8 @@ import * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 import * as NodeTls from "node:tls";
 
+import type { ByteStream, RelayLine } from "@t3tools/shared/foxLink/client";
+import { tlsOver } from "@t3tools/shared/foxLink/nodeStream";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -12,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { fingerprintOf, keyHashOf, type PairIdentity } from "./pairCertificate.ts";
 
 const CONNECT_TIMEOUT_MS = 5_000;
+const RELAY_CONNECT_TIMEOUT_MS = 15_000;
 /** A device that sends a byte now and then never looks idle. */
 const WHOLE_TIMEOUT = Duration.seconds(20);
 const MAX_ANSWER_BYTES = 64 * 1024;
@@ -59,9 +62,25 @@ export const peerProof = (socket: NodeTls.TLSSocket): PeerProof | null => {
   };
 };
 
-/** The way to a computer at an address. TLS runs over it, as over any other stream. */
-export const tcp = (host: string, port: number): NodeStream.Duplex =>
-  NodeNet.connect({ host, port, noDelay: true });
+/** A way to a computer: runs the TLS that `secure` makes over its own stream. */
+export type PairWay = (
+  secure: (below: NodeStream.Duplex) => NodeTls.TLSSocket,
+) => NodeTls.TLSSocket;
+
+export const over =
+  (stream: NodeStream.Duplex): PairWay =>
+  (secure) =>
+    secure(stream);
+/** The way to a computer at an address. */
+export const tcp =
+  (host: string, port: number): PairWay =>
+  (secure) =>
+    secure(NodeNet.connect({ host, port, noDelay: true }));
+
+export interface PairConnection {
+  readonly socket: NodeTls.TLSSocket;
+  readonly proof: PeerProof;
+}
 
 export interface PairAnswer extends PeerProof {
   readonly status: number;
@@ -72,29 +91,25 @@ export interface PairAnswer extends PeerProof {
 export const connect = Effect.fn("PairClient.connect")(
   (input: {
     readonly identity: PairIdentity;
-    /** Opens the stream below TLS. */
-    readonly via: () => NodeStream.Duplex;
+    readonly via: PairWay;
     readonly expected?: string;
+    readonly withinMs?: number;
   }) =>
-    Effect.callback<
-      { readonly socket: NodeTls.TLSSocket; readonly proof: PeerProof },
-      PairRequestError
-    >((resume) => {
+    Effect.callback<PairConnection, PairRequestError>((resume) => {
       const fail = (reason: PairRequestError["reason"]) => {
         socket.destroy();
         resume(Effect.fail(new PairRequestError({ reason })));
       };
-      const stream = input.via();
-      stream.on("error", () => fail("unreachable"));
-      const socket = NodeTls.connect({ ...pairTlsOptions(input.identity), socket: stream });
       const silent = () => fail("unreachable");
-      socket.setTimeout(CONNECT_TIMEOUT_MS, silent);
-      socket.on("error", silent);
-      // TLS over a stream that is no socket does not close it.
-      socket.on("close", () => {
-        stream.destroy();
-        silent();
+      const socket = input.via((below) => {
+        below.on("error", silent);
+        const secured = NodeTls.connect({ ...pairTlsOptions(input.identity), socket: below });
+        // TLS over a stream that is no socket does not close it.
+        return secured.on("close", () => below.destroy());
       });
+      socket.setTimeout(input.withinMs ?? CONNECT_TIMEOUT_MS, silent);
+      socket.on("error", silent);
+      socket.on("close", silent);
       socket.once("secureConnect", () => {
         const proof = peerProof(socket);
         if (
@@ -110,21 +125,42 @@ export const connect = Effect.fn("PairClient.connect")(
     }),
 );
 
-/**
- * One request to another computer's door, on a connection of its own. Nothing is sent before the
- * other side has shown `expected`.
- */
-export const request = Effect.fn("PairClient.request")(
-  function* (
-    input: Parameters<typeof connect>[0] & {
-      readonly path: string;
-      readonly body: unknown;
-      readonly method?: string;
-      readonly limits?: PairLimits;
-    },
-  ) {
+/** The same over the relay. It could lead to anybody, so only `expected` will do. */
+export const connectOver = Effect.fn("PairClient.connectOver")(function* (
+  line: RelayLine,
+  input: { readonly identity: PairIdentity; readonly expected: string },
+) {
+  const stream = yield* Effect.callback<ByteStream, PairRequestError>((resume) => {
+    const opening = line.open();
+    opening.then(
+      (opened) => resume(Effect.succeed(opened)),
+      () => resume(Effect.fail(new PairRequestError({ reason: "unreachable" }))),
+    );
+    return Effect.sync(() => {
+      opening.then(
+        (late) => late.close(),
+        () => undefined,
+      );
+    });
+  });
+  return yield* connect({
+    ...input,
+    via: (secure) => tlsOver(stream, secure),
+    withinMs: RELAY_CONNECT_TIMEOUT_MS,
+  });
+});
+
+interface PairRequest {
+  readonly path: string;
+  readonly body: unknown;
+  readonly method?: string;
+  readonly limits?: PairLimits;
+}
+
+/** The one request that a connection carries. */
+export const send = Effect.fn("PairClient.send")(
+  function* ({ socket, proof }: PairConnection, input: PairRequest) {
     const payload = Buffer.from(encodeBody(input.body));
-    const { socket, proof } = yield* connect(input);
     return yield* Effect.callback<PairAnswer, PairRequestError>((resume) => {
       const fail = (reason: PairRequestError["reason"]) => {
         socket.destroy();
@@ -162,7 +198,8 @@ export const request = Effect.fn("PairClient.request")(
             } catch {
               fail("bad_answer");
             }
-            socket.destroy();
+            // Its goodbye first, or the other side sees a broken connection.
+            socket.destroySoon();
           });
         },
       );
@@ -171,7 +208,7 @@ export const request = Effect.fn("PairClient.request")(
       return Effect.sync(() => socket.destroy());
     });
   },
-  (answer, { limits }) =>
+  (answer, _connection, { limits }) =>
     answer.pipe(
       Effect.timeoutOrElse({
         duration: limits?.time ?? WHOLE_TIMEOUT,
@@ -179,3 +216,13 @@ export const request = Effect.fn("PairClient.request")(
       }),
     ),
 );
+
+/**
+ * One request to another computer's door, on a connection of its own. Nothing is sent before the
+ * other side has shown `expected`.
+ */
+export const request = Effect.fn("PairClient.request")(function* (
+  input: Parameters<typeof connect>[0] & PairRequest,
+) {
+  return yield* send(yield* connect(input), input);
+});

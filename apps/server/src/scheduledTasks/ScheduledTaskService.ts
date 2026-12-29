@@ -14,6 +14,7 @@ import {
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type OrchestrationV2Run,
+  OrchestrationV2LinkOrigin,
   OrchestrationV2ThreadReference,
 } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -55,6 +56,7 @@ import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
 import * as Duration from "effect/Duration";
 import * as Metric from "effect/Metric";
+import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -69,6 +71,8 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { LinkedWork, WorkOrigin } from "../auth/WorkOrigin.ts";
+import { stopRunOf } from "../pairing/clientWork.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
   OrchestratorDispatchError,
@@ -243,6 +247,11 @@ const decodeScheduleJson = Schema.decodeUnknownEffect(
 const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.workspaceStrategy),
 );
+const decodeLinkOriginJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2LinkOrigin),
+);
+const linkOriginJson = (origin: OrchestrationV2LinkOrigin | undefined) =>
+  origin === undefined ? null : JSON.stringify(origin);
 const decodeCreatedFromJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ThreadReference),
 );
@@ -286,6 +295,7 @@ interface ScheduledTaskRow {
   readonly created_by: string;
   readonly creation_source: string;
   readonly created_from_json: string | null;
+  readonly link_origin_json: string | null;
   readonly created_at: string;
   readonly updated_at: string;
   readonly next_run_at: string | null;
@@ -350,6 +360,8 @@ export class ScheduledTaskService extends Context.Service<
       readonly threadIds: ReadonlyArray<ThreadId>;
       readonly projectId: ProjectId;
     }) => Effect.Effect<void, ScheduledTaskError>;
+    /** Turns off what a linked computer scheduled here and stops its runs, now that its access ended. */
+    readonly endLinked: (sessionId: string) => Effect.Effect<void, ScheduledTaskError>;
     /** The dispatched thread, or null if dispatch failed; leaves the task's binding unchanged. */
     readonly runNow: (
       input: ScheduledTaskRunNowInput,
@@ -385,6 +397,7 @@ function iso(value: DateTime.DateTime): string {
   return DateTime.formatIso(DateTime.toUtc(value));
 }
 
+const LINK_ENDED = " scheduled this and may no longer work here.";
 const RUN_OUTCOME_WAIT_MS = 24 * 60 * 60 * 1_000;
 const PREPARATION_RETRY_MIN_MS = 60 * 1_000;
 const PREPARATION_RETRY_MAX_MS = 60 * 60 * 1_000;
@@ -520,6 +533,9 @@ const decodeRow = Effect.fnUntraced(
       ...(row.created_from_json === null
         ? {}
         : { createdFrom: yield* decodeCreatedFromJson(row.created_from_json) }),
+      ...(row.link_origin_json === null
+        ? {}
+        : { linkOrigin: yield* decodeLinkOriginJson(row.link_origin_json) }),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       nextRunAt: row.next_run_at,
@@ -589,8 +605,13 @@ export const layer = Layer.effect(
     const random = yield* SecureRandom.SecureRandom;
     const digest = yield* Digest.Digest;
     const mac = yield* Mac.Mac;
+    const linkedWork = yield* LinkedWork;
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const stopRun = (input: Parameters<typeof stopRunOf>[0]) =>
+      stopRunOf(input).pipe(
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threadManagement),
+      );
     const serviceScope = yield* Effect.scope;
     // Every outcome write names its own run, so a newer run's watch replaces the task's last one.
     // A steering task would otherwise leave one watch per occurrence on a turn that never ends.
@@ -673,6 +694,7 @@ export const layer = Layer.effect(
         created_by,
         creation_source,
         created_from_json,
+        link_origin_json,
         created_at,
         updated_at,
         next_run_at,
@@ -720,6 +742,7 @@ export const layer = Layer.effect(
         created_by,
         creation_source,
         created_from_json,
+        link_origin_json,
         created_at,
         updated_at,
         next_run_at,
@@ -830,6 +853,7 @@ export const layer = Layer.effect(
           created_by,
           creation_source,
           created_from_json,
+          link_origin_json,
           created_at,
           updated_at,
           next_run_at,
@@ -858,6 +882,7 @@ export const layer = Layer.effect(
           ${task.createdBy},
           ${task.creationSource},
           ${task.createdFrom === undefined ? null : JSON.stringify(task.createdFrom)},
+          ${linkOriginJson(task.linkOrigin)},
           ${task.createdAt},
           ${task.updatedAt},
           ${task.nextRunAt},
@@ -891,6 +916,7 @@ export const layer = Layer.effect(
           runtime_mode = excluded.runtime_mode,
           interaction_mode = excluded.interaction_mode,
           gate_script = excluded.gate_script,
+          link_origin_json = excluded.link_origin_json,
           updated_at = excluded.updated_at,
           -- Keep a next_run_at that a finishing run moved during this save, unless
           -- another edit changed the schedule or enabled state meanwhile.
@@ -1612,6 +1638,26 @@ export const layer = Layer.effect(
           return { task, threadId: null, dispatchFailed: false };
         }
         const { task: active, pendingMessageId } = found;
+        // Whoever presses Run now asks for that run; the others are asked for by the task.
+        const linkOrigin = trigger === "manual" ? yield* WorkOrigin : active.linkOrigin;
+        if (
+          trigger !== "manual" &&
+          linkOrigin !== undefined &&
+          active.enabled &&
+          !(yield* linkedWork.mayRun(linkOrigin))
+        ) {
+          yield* endLinked(linkOrigin.sessionId);
+          if (webhook !== undefined) {
+            return yield* new WebhookDeliverySkipped({
+              reason: `${linkOrigin.label}${LINK_ENDED}`,
+            });
+          }
+          return {
+            task: (yield* findTask(active.id)) ?? active,
+            threadId: null,
+            dispatchFailed: false,
+          };
+        }
         if (
           webhook !== undefined &&
           (yield* sql`SELECT 1 FROM scheduled_task_webhook_pending WHERE delivery_id = ${webhook.deliveryId} AND state = 'completed'`.pipe(
@@ -1909,6 +1955,7 @@ export const layer = Layer.effect(
                       },
                       createdBy: active.createdBy,
                       creationSource: active.creationSource,
+                      ...(linkOrigin === undefined ? {} : { linkOrigin }),
                     }),
                   ),
                   Effect.map((launched) => launched.threadId),
@@ -1944,6 +1991,10 @@ export const layer = Layer.effect(
             : Exit.succeed({ threadId: receipt.aggregate_id, queued: false });
         const runSucceeded = result._tag === "Success";
         if (webhook !== undefined && runSucceeded) yield* Ref.set(webhook.dispatched, true);
+        // The access may have ended while this was sent, before the run below is on record.
+        if (runSucceeded && linkOrigin !== undefined && !(yield* linkedWork.mayRun(linkOrigin))) {
+          yield* stopRun({ threadId: result.value.threadId, messageId });
+        }
         const completedAt = yield* localNow;
         const lastRunStatus = runSucceeded ? ("succeeded" as const) : ("failed" as const);
         const lastRunError = runSucceeded ? null : dispatchErrorMessage(result.cause);
@@ -2423,8 +2474,22 @@ export const layer = Layer.effect(
 
     yield* scheduler.register("scheduled-tasks", runDueTasks());
 
+    /** Whoever holds the address starts agents, also once that computer is gone. */
+    const forCaller = <T extends ScheduledTask | null>(task: T) =>
+      Effect.map(WorkOrigin, (origin): T => {
+        if (origin === undefined || task === null) return task;
+        const { webhook: _webhook, ...shown } = task;
+        return shown as T;
+      });
+    const answerForCaller = <E>(change: Effect.Effect<ScheduledTaskMutationResult, E>) =>
+      change.pipe(
+        Effect.flatMap(({ task }) => forCaller(task)),
+        Effect.map((task) => ({ task })),
+      );
+
     const list: ScheduledTaskService["Service"]["list"] = () =>
       listRows().pipe(
+        Effect.flatMap(Effect.forEach(forCaller)),
         Effect.map((tasks) => ({
           tasks,
           timeZone: DateTime.zoneToString(DateTime.zoneMakeLocal()),
@@ -2635,6 +2700,7 @@ export const layer = Layer.effect(
       const gateScript =
         input.gateScript === undefined ? existingTask?.gateScript : input.gateScript;
       const { createdFrom } = existingTask ?? initial ?? input;
+      const linkOrigin = yield* WorkOrigin;
       const task: ScheduledTask = {
         id,
         title: input.title,
@@ -2653,6 +2719,7 @@ export const layer = Layer.effect(
         createdBy: existingTask?.createdBy ?? initial?.createdBy ?? input.createdBy ?? "user",
         creationSource: input.creationSource ?? "web",
         ...(createdFrom === undefined ? {} : { createdFrom }),
+        ...(linkOrigin === undefined ? {} : { linkOrigin }),
         createdAt: existingTask?.createdAt ?? iso(now),
         updatedAt: iso(now),
         nextRunAt: scheduleUnchanged
@@ -2675,6 +2742,61 @@ export const layer = Layer.effect(
         webhook,
       );
       return (yield* findTask(id, origin)) ?? task;
+    });
+
+    const endLinked: ScheduledTaskService["Service"]["endLinked"] = Effect.fn(
+      "ScheduledTaskService.endLinked",
+    )(function* (sessionId) {
+      const now = iso(yield* localNow);
+      const idle = sql`(pending_outcome_message_id IS NULL AND last_run_status != 'running')`;
+      const known = yield* sql<{ readonly id: ScheduledTaskId }>`
+        SELECT task_id AS id FROM scheduled_tasks
+        WHERE webhook_token IS NOT NULL
+          AND (webhook_seen = 1 OR json_extract(link_origin_json, '$.sessionId') = ${sessionId})
+      `.pipe(
+        Effect.mapError((cause) => taskError("Could not read a computer's webhooks.", { cause })),
+      );
+      yield* Effect.forEach(
+        known,
+        Effect.fnUntraced(function* ({ id }) {
+          const token = yield* newWebhookToken;
+          yield* sql`
+            UPDATE scheduled_tasks SET webhook_token = ${token}, webhook_seen = 0
+            WHERE task_id = ${id}
+          `.pipe(
+            Effect.mapError((cause) =>
+              taskError("Could not replace a webhook token.", { taskId: id, cause }),
+            ),
+          );
+        }),
+        { discard: true },
+      );
+      const ended = yield* sql<{
+        readonly threadId: ThreadId | null;
+        readonly messageId: MessageId | null;
+      }>`
+        UPDATE scheduled_tasks
+        SET enabled = 0,
+            next_run_at = NULL,
+            updated_at = ${now},
+            last_run_error = CASE WHEN ${idle}
+              THEN json_extract(link_origin_json, '$.label') || ${LINK_ENDED} ELSE last_run_error END,
+            last_run_status = CASE WHEN ${idle} THEN 'failed' ELSE last_run_status END
+        WHERE enabled = 1 AND json_extract(link_origin_json, '$.sessionId') = ${sessionId}
+        RETURNING pending_outcome_thread_id AS "threadId", pending_outcome_message_id AS "messageId"
+      `.pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not end a computer's schedule tasks.", { cause }),
+        ),
+      );
+      if (ended.length + known.length === 0) return;
+      yield* notifyChanged;
+      yield* Effect.forEach(
+        ended,
+        ({ threadId, messageId }) =>
+          threadId === null || messageId === null ? Effect.void : stopRun({ threadId, messageId }),
+        { discard: true },
+      );
     });
 
     const setEnabledInTx = Effect.fnUntraced(function* (
@@ -2707,12 +2829,16 @@ export const layer = Layer.effect(
         input.id,
       );
       const next = nextRunAt({ enabled: input.enabled, schedule: existing.schedule }, now);
+      const { linkOrigin: before, ...rest } = existing;
+      // Turning a task on is a decision to run it, so it belongs to whoever does that.
+      const linkOrigin = input.enabled ? yield* WorkOrigin : before;
       // RETURNING so a task deleted between the load and this UPDATE is a
       // visible not-found error, not a false success.
       const updated = yield* sql<{ task_id: string }>`
           UPDATE scheduled_tasks
           SET enabled = ${input.enabled ? 1 : 0},
               next_run_at = ${next},
+              link_origin_json = ${linkOriginJson(linkOrigin)},
               updated_at = ${iso(now)}
           WHERE task_id = ${input.id}
           RETURNING task_id
@@ -2725,7 +2851,13 @@ export const layer = Layer.effect(
         return yield* taskError("Schedule task not found.", { taskId: input.id });
       }
       return {
-        task: { ...existing, enabled: input.enabled, nextRunAt: next, updatedAt: iso(now) },
+        task: {
+          ...rest,
+          ...(linkOrigin === undefined ? {} : { linkOrigin }),
+          enabled: input.enabled,
+          nextRunAt: next,
+          updatedAt: iso(now),
+        },
         changed: true,
       };
     });
@@ -2866,6 +2998,11 @@ export const layer = Layer.effect(
     const rotateWebhookToken: ScheduledTaskService["Service"]["rotateWebhookToken"] = Effect.fn(
       "ScheduledTaskService.rotateWebhookToken",
     )(function* (input) {
+      if ((yield* WorkOrigin) !== undefined) {
+        return yield* taskError("Only this computer can change a webhook's URL.", {
+          taskId: input.id,
+        });
+      }
       const task = yield* loadTask(input.id);
       if (task.schedule.type !== "webhook") {
         return yield* taskError("Only webhook tasks have a URL token.", { taskId: input.id });
@@ -3820,12 +3957,13 @@ export const layer = Layer.effect(
     yield* scheduler.register("webhook-coalescing", dispatchPending());
 
     return ScheduledTaskService.of({
+      endLinked,
       list,
-      find: findTask,
-      findSettled,
+      find: Effect.fn("ScheduledTaskService.find")((id) => Effect.flatMap(findTask(id), forCaller)),
+      findSettled: Function.flow(findSettled, Effect.flatMap(forCaller)),
       subscribeList,
-      upsert,
-      setEnabled,
+      upsert: Function.flow(upsert, answerForCaller),
+      setEnabled: Function.flow(setEnabled, answerForCaller),
       delete: deleteTask,
       deleteForThread,
       moveThreadTasks,

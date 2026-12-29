@@ -434,6 +434,10 @@ export class SessionStore extends Context.Service<
     readonly pairedSessionOf: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<Option.Option<AuthSessionId>, SessionCredentialInternalError>;
+    /** The name of a session's client. */
+    readonly labelOf: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<string | undefined, SessionCredentialInternalError>;
     /** Whether a paired computer's session lives and has full access, so it may let others in. */
     readonly mayLetIn: (
       pairedSessionId: AuthSessionId,
@@ -916,6 +920,12 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const labelOf: SessionStore["Service"]["labelOf"] = Effect.fn("SessionStore.labelOf")(
+    function* (sessionId) {
+      return Option.getOrUndefined(yield* readRow(sessionId))?.client.label ?? undefined;
+    },
+  );
+
   const mayLetIn: SessionStore["Service"]["mayLetIn"] = Effect.fn("SessionStore.mayLetIn")(
     function* (pairedSessionId) {
       const row = yield* readRow(pairedSessionId);
@@ -1301,6 +1311,7 @@ const make = Effect.gen(function* () {
       expiresAt: row.value.expiresAt,
       subject: row.value.subject,
       scopes: row.value.scopes,
+      ...(row.value.pairedSessionId ? { pairedSessionId: row.value.pairedSessionId } : {}),
       ...(claims.aud ? { audience: claims.aud } : {}),
       ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
     } satisfies VerifiedWebSocketTicket;
@@ -1512,6 +1523,7 @@ const make = Effect.gen(function* () {
     revoke,
     revokePaired,
     pairedSessionOf,
+    labelOf,
     mayLetIn,
     revokeAllExcept,
     proofKeyThumbprintOf,

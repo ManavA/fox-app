@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import { assert, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import { ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import { SecretRequestError } from "@t3tools/contracts/secretRequest";
@@ -10,12 +10,15 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
+import { WorkOrigin } from "../auth/WorkOrigin.ts";
 import type * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import {
   makeScheduledTaskServiceLayer,
@@ -247,6 +250,57 @@ it.effect("rotating the token retires the old URL and saving keeps it", () =>
       assert.notEqual(rotated.task.webhook?.path, task.webhook?.path);
       assert.equal((yield* service.triggerWebhook(requestFor(task)))._tag, "not_found");
       assert.equal((yield* service.triggerWebhook(requestFor(rotated.task)))._tag, "accepted");
+    }),
+  ),
+);
+
+it.effect("a paired computer's app never learns an address, and its own changes with its end", () =>
+  withService(({ service }) =>
+    Effect.gen(function* () {
+      const asPaired = Effect.provideService(WorkOrigin, {
+        sessionId: "paired",
+        label: "Computer b",
+        access: "full-access",
+      });
+      const mine = yield* service.upsert(yield* webhookTaskInput());
+      const id = ScheduledTaskId.make("theirs");
+      const theirs = yield* service.upsert(yield* webhookTaskInput({ id })).pipe(asPaired);
+      const shown = [
+        theirs.task,
+        (yield* service.setEnabled({ id, enabled: false }).pipe(asPaired)).task,
+        (yield* service.setEnabled({ id, enabled: false }).pipe(asPaired)).task,
+        yield* service.find(id).pipe(asPaired),
+        ...(yield* service.list().pipe(asPaired)).tasks,
+        ...(yield* service
+          .subscribeList()
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow), asPaired)).tasks,
+      ];
+      assert.lengthOf(shown, 8);
+      assert.deepEqual(
+        shown.map((task) => task?.webhook),
+        shown.map(() => undefined),
+      );
+      yield* service.rotateWebhookToken({ id: mine.task.id }).pipe(asPaired, Effect.flip);
+
+      const before = (yield* service.find(id))?.webhook?.path;
+      yield* service.endLinked("paired");
+      assert.notEqual((yield* service.find(id))?.webhook?.path, before);
+      assert.equal((yield* service.triggerWebhook(requestFor(mine.task)))._tag, "accepted");
+    }),
+  ),
+);
+
+it.effect("an address that a paired computer could read before ends once with any of them", () =>
+  withService(({ service, sql }) =>
+    Effect.gen(function* () {
+      const { task } = yield* service.upsert(yield* webhookTaskInput());
+      yield* sql`UPDATE scheduled_tasks SET webhook_seen = 1`;
+      yield* service.endLinked("paired");
+      const after = yield* service.find(task.id);
+      assert.isTrue(after?.enabled);
+      assert.equal((yield* service.triggerWebhook(requestFor(task)))._tag, "not_found");
+      yield* service.endLinked("paired");
+      assert.equal((yield* service.find(task.id))?.webhook?.path, after?.webhook?.path);
     }),
   ),
 );

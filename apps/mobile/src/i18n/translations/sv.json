@@ -8289,5 +8289,14 @@
   "a86722f850a56f45": [["label"], ": uppdatera Fox på ", ["computer"]],
   "f81918d37dbdd19a": ["Väntar. ", ["reasons"]],
   "d0eaebec9cf50f79": "Den loggar in igen av sig själv. Ta bort den under Inställningar → Miljöer → Parkopplade datorer för att avsluta åtkomsten.",
-  "37b44498f7c98abd": "Det här är en parkopplad dator. Ändra eller ta bort den under Inställningar → Miljöer → Parkopplade datorer."
+  "37b44498f7c98abd": "Det här är en parkopplad dator. Ändra eller ta bort den under Inställningar → Miljöer → Parkopplade datorer.",
+  "d02e0e826583c157": "Ange en adress som börjar med https://.",
+  "ab39495d1aeb7cc8": "Ansluter till reläet…",
+  "c1a94c9870ca2f40": "Ansluten. Den andra datorn är av eller har det här avstängt.",
+  "05dd000b5edd3fe8": "Ansluten.",
+  "dc4208cdc77631d0": "Tjänsten är pausad.",
+  "f5f162928cddc1c2": "Reläet är för inbjudna. Ange ditt inbjudningsord.",
+  "beffd1a023a55f78": "Reläet nekade inbjudningsordet.",
+  "6afcd0e29cc75900": "En annan Fox med den här datorns nyckel är ansluten i stället.",
+  "627e004dc9531583": "Den andra datorn avslutade parkopplingen. Ta bort den och parkoppla igen."
 }

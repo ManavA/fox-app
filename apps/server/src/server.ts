@@ -141,6 +141,7 @@ import * as PairDoor from "./pairing/PairDoor.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
 import * as PairFinder from "./pairing/PairFinder.ts";
 import * as PairKeys from "./pairing/PairKeys.ts";
+import * as PairRelay from "./pairing/PairRelay.ts";
 import * as PairRoutes from "./pairing/PairRoutes.ts";
 import * as PairedWorkers from "./pairing/PairedWorkers.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
@@ -253,6 +254,7 @@ import {
   decodeRuntimeConfig,
   RELAY_URL_SECRET,
 } from "./cloud/config.ts";
+import * as WorkOrigin from "./auth/WorkOrigin.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
@@ -1255,6 +1257,7 @@ const layerMakeRoutes = Layer.mergeAll(
       ),
     ),
   ),
+  Layer.provide(WorkOrigin.layer),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,
@@ -1288,7 +1291,9 @@ const layerMakeRoutes = Layer.mergeAll(
       ),
       Layer.provideMerge(PeerLinks.layer),
       Layer.provideMerge(
-        PairFinder.layer.pipe(Layer.provideMerge(Layer.mergeAll(PairKeys.layer, PairDoor.layer))),
+        Layer.merge(PairFinder.layer, PairRelay.layer).pipe(
+          Layer.provideMerge(Layer.mergeAll(PairKeys.layer, PairDoor.layer)),
+        ),
       ),
     ),
   ),

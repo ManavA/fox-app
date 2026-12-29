@@ -1,7 +1,10 @@
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AuthAccessWriteScope,
   AuthAdministrativeClientScopes,
+  AuthRelayWriteScope,
+  AuthSettingsWriteScope,
   connectDeviceVerificationCode,
 } from "@t3tools/contracts/auth";
 import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
@@ -709,6 +712,44 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             ).pipe(Layer.provideMerge(layerServerConfig())),
           ),
         ),
+    );
+
+    it.effect("gives a client that a paired computer let in no right to let others in", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const paired = yield* auth.issueMcpClientSession({
+          label: "Paired",
+          access: "full-access",
+          peerLink: true,
+          paired: true,
+          client: { deviceType: "bot" },
+        });
+        const { credential } = yield* auth.createPairingLink({
+          callerSessionId: paired.sessionId,
+          scopes: AuthAdministrativeClientScopes,
+        });
+        const { access_token } = yield* auth.exchangeBootstrapCredentialForAccessToken(
+          credential,
+          undefined,
+          requestMetadata,
+        );
+        const http = yield* auth.authenticateHttpRequest(makeBearerRequest(access_token));
+        const { ticket } = yield* auth.issueWebSocketTicket(http);
+        const socket = yield* auth.authenticateWebSocketUpgrade(
+          {
+            url: `/ws?wsTicket=${encodeURIComponent(Redacted.value(ticket))}`,
+            headers: {},
+            cookies: {},
+          } as never,
+          "rpc",
+        );
+        for (const session of [http, socket]) {
+          expect(session.pairedSessionId).toBe(paired.sessionId);
+          expect(session.scopes).toContain(AuthSettingsWriteScope);
+          expect(session.scopes).not.toContain(AuthAccessWriteScope);
+          expect(session.scopes).not.toContain(AuthRelayWriteScope);
+        }
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
     it.effect("signs nobody in with a code spent just before its paired computer was lowered", () =>

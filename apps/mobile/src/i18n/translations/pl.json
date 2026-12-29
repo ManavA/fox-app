@@ -9169,5 +9169,14 @@
   "a86722f850a56f45": [["label"], ": zaktualizuj Fox na komputerze ", ["computer"]],
   "f81918d37dbdd19a": ["Oczekuje. ", ["reasons"]],
   "d0eaebec9cf50f79": "Sam zaloguje się ponownie. Aby zakończyć jego dostęp, usuń go w Ustawienia → Środowiska → Sparowane komputery.",
-  "37b44498f7c98abd": "To sparowany komputer. Zmień go lub usuń w Ustawienia → Środowiska → Sparowane komputery."
+  "37b44498f7c98abd": "To sparowany komputer. Zmień go lub usuń w Ustawienia → Środowiska → Sparowane komputery.",
+  "d02e0e826583c157": "Wpisz adres zaczynający się od https://.",
+  "ab39495d1aeb7cc8": "Łączenie z przekaźnikiem…",
+  "c1a94c9870ca2f40": "Połączono. Drugi komputer jest wyłączony albo ma tę opcję wyłączoną.",
+  "05dd000b5edd3fe8": "Połączono.",
+  "dc4208cdc77631d0": "Usługa jest wstrzymana.",
+  "f5f162928cddc1c2": "Przekaźnik jest dla zaproszonych. Wpisz swoje słowo zaproszenia.",
+  "beffd1a023a55f78": "Przekaźnik odrzucił słowo zaproszenia.",
+  "6afcd0e29cc75900": "Zamiast tego połączony jest inny Fox z kluczem tego komputera.",
+  "627e004dc9531583": "Drugi komputer zakończył to parowanie. Usuń go i sparuj ponownie."
 }

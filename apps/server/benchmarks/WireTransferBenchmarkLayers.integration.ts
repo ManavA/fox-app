@@ -48,6 +48,7 @@ import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as IdleSwitch from "../src/background/IdleSwitch.ts";
 import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
 import * as SessionStore from "../src/auth/SessionStore.ts";
+import * as WorkOrigin from "../src/auth/WorkOrigin.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
@@ -775,7 +776,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
   ).pipe(Layer.provideMerge(stageProjectsAndWorkspaces));
 
   return Layer.mergeAll(
-    ThreadLaunchService.layer,
+    ThreadLaunchService.layer.pipe(Layer.provide(WorkOrigin.layer)),
     layerThreadWorktreeRestore,
     VcsStatusBroadcaster.layer.pipe(
       Layer.provide(

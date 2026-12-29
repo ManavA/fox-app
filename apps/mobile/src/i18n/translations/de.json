@@ -8683,5 +8683,14 @@
   "a86722f850a56f45": [["label"], ": Aktualisiere Fox auf ", ["computer"]],
   "f81918d37dbdd19a": ["Wartet. ", ["reasons"]],
   "d0eaebec9cf50f79": "Er meldet sich von selbst wieder an. Um seinen Zugriff zu beenden, entferne ihn unter Einstellungen → Umgebungen → Gekoppelte Computer.",
-  "37b44498f7c98abd": "Das ist ein gekoppelter Computer. Ändere oder entferne ihn unter Einstellungen → Umgebungen → Gekoppelte Computer."
+  "37b44498f7c98abd": "Das ist ein gekoppelter Computer. Ändere oder entferne ihn unter Einstellungen → Umgebungen → Gekoppelte Computer.",
+  "d02e0e826583c157": "Gib eine Adresse ein, die mit https:// beginnt.",
+  "ab39495d1aeb7cc8": "Verbinde mit dem Relay…",
+  "c1a94c9870ca2f40": "Verbunden. Der andere Computer ist aus oder hat das nicht eingeschaltet.",
+  "05dd000b5edd3fe8": "Verbunden.",
+  "dc4208cdc77631d0": "Der Dienst macht Pause.",
+  "f5f162928cddc1c2": "Das Relay ist nur für Eingeladene. Gib dein Einladungswort ein.",
+  "beffd1a023a55f78": "Das Relay hat das Einladungswort abgelehnt.",
+  "6afcd0e29cc75900": "Stattdessen ist ein anderes Fox mit dem Schlüssel dieses Computers verbunden.",
+  "627e004dc9531583": "Der andere Computer hat die Kopplung beendet. Entferne ihn und kopple neu."
 }
