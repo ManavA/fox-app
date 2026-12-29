@@ -12066,20 +12066,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return { headCommit, moved: false, onTarget };
       }
 
-      const isClean = (args: readonly string[]) =>
-        runGitStdoutWithOptions(
-          "GitVcsDriver.refreshCheckedOutBranch.status",
-          input.cwd,
-          [
-            ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
-            "-c",
-            "status.showUntrackedFiles=normal",
-            ...args,
-          ],
-          { maxOutputBytes: 1, appendTruncationMarker: true },
-        ).pipe(Effect.match({ onFailure: () => false, onSuccess: (stdout) => stdout === "" }));
+      const isClean = runGitStdoutWithOptions(
+        "GitVcsDriver.refreshCheckedOutBranch.status",
+        input.cwd,
+        [
+          ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
+          "-c",
+          "status.showUntrackedFiles=normal",
+          "status",
+          "--porcelain",
+          "--ignore-submodules=dirty",
+        ],
+        { maxOutputBytes: 1, appendTruncationMarker: true },
+      ).pipe(Effect.match({ onFailure: () => false, onSuccess: (stdout) => stdout === "" }));
       if (
-        !(yield* isClean(["status", "--porcelain"])) ||
+        !(yield* isClean) ||
         !(yield* nestedInspection.withWork(input.cwd).pipe(
           Effect.map((files) => files.length === 0),
           Effect.orElseSucceed(() => false),
