@@ -43,7 +43,7 @@ The two native phone apps receive their notifications from the server.
 
 ## Scrollback and navigation
 
-Each terminal keeps up to **5,000 lines** and **8 MiB** of scrollback on the server. For up to 50,000 lines, use **Settings → Threads → Terminal history**. A terminal takes the value in force when it opens, and more lines use more memory. The mobile apps load the latest 512 KiB.
+Each terminal keeps up to **5,000 lines** and **8 MiB** of scrollback on the server. For up to 50,000 lines, use **Settings → Appearance → Terminal history**. A terminal takes the value in force when it opens, and more lines use more memory. The mobile apps load the latest 512 KiB.
 
 | Action                     | macOS                              | Windows / Linux                              |
 | -------------------------- | ---------------------------------- | -------------------------------------------- |
@@ -74,7 +74,7 @@ Marks work in `zsh`, `bash` 4.4 or later, and `fish`, on macOS and Linux, and th
 
 When a command that ran for 10 seconds or more ends in a terminal you are not looking at, Fox tells you whether it finished or failed. It follows your choices in **Settings → General → Notifications**, on web and desktop.
 
-To turn this off, use **Settings → Threads → Command marks**. Terminals that are already open keep the script until you restart them.
+To turn this off, use **Settings → Appearance → Command marks**. Terminals that are already open keep the script until you restart them.
 
 ## Status from programs
 
@@ -137,7 +137,7 @@ Fox keeps the folder and the command next to the terminal's history on the serve
 
 ## Paste, drop and the Option key
 
-On web and desktop, Fox asks before it pastes text with line breaks or control characters, because the program could run each line as it arrives. It shows the text first. It does not ask when the program takes a paste as one block, as most shells and agents do. To turn the question off, use **Settings → Threads → Paste confirmation**.
+On web and desktop, Fox asks before it pastes text with line breaks or control characters, because the program could run each line as it arrives. It shows the text first. It does not ask when the program takes a paste as one block, as most shells and agents do. To turn the question off, use **Settings → Appearance → Paste confirmation**.
 
 Paste a picture or drop files on a terminal to insert their paths, quoted for the shell. Fox never presses Enter for you. If the clipboard also has text, Fox pastes the text.
 
@@ -152,7 +152,7 @@ The phone apps do not take pasted or dropped files in a terminal yet.
 
 **Write message** in the command palette or the terminal's right-click menu opens a text field at the bottom of the pane. Write as many lines as you need, attach files, then send it as one block to the program. **Insert without sending** leaves Enter to you. `Esc` closes the field and keeps the draft until you send it or close the terminal.
 
-On macOS, Option types characters such as å. To use it for Alt shortcuts in terminal programs, choose one or both Option keys in **Settings → Threads → Option as Alt**.
+On macOS, Option types characters such as å. To use it for Alt shortcuts in terminal programs, choose one or both Option keys in **Settings → Appearance → Option as Alt**.
 
 ## Let agents use your terminals
 
@@ -177,7 +177,7 @@ Wait for the worker's prompt before sending if it needs time to start. Web and d
 
 ## Quick terminal
 
-The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Threads → Quick terminal**; it is off until you do. The shortcut works in every app while Fox runs, and pressing it again hides the terminal.
+The desktop app can drop a terminal over whatever you are doing. Set a shortcut in **Settings → Appearance → Quick terminal**; it is off until you do. The shortcut works in every app while Fox runs, and pressing it again hides the terminal.
 
 The terminal opens in the project of the thread you have open, or else in your most recent project. Each project keeps its own, and it keeps running while hidden. Type `exit` to end it.
 

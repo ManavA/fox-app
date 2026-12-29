@@ -35,9 +35,9 @@ An agent can lead a group of workers that work at the same time. Ask for it in a
 
 Send a follow-up to a worker or the whole group. Queued workers get a group message when they start. Finished and stopped workers are skipped.
 
-**Swarm workers** in **Settings → Threads → Agent groups** chooses the model for workers without an explicit agent or model. Automatic prefers the newest Sol available to Codex, then a ready provider with usage available. The lead keeps its own model.
+**Swarm workers** in **Settings → Agent defaults → Agent groups** chooses the model for workers without an explicit agent or model. Automatic prefers the newest Sol available to Codex, then a ready provider with usage available. The lead keeps its own model.
 
-**Limits** are in **Settings → Threads → Agent groups**. 16 workers run at the same time on one machine, and you can set 1 to 64. More tasks wait for a free place. Workers may start workers of their own, 2 levels deep; you can set 1 to 4. When the machine is short of memory, no new worker starts until there is room.
+**Limits** are in **Settings → Agent defaults → Agent groups**. 16 workers run at the same time on one machine, and you can set 1 to 64. More tasks wait for a free place. Workers may start workers of their own, 2 levels deep; you can set 1 to 4. When the machine is short of memory, no new worker starts until there is room.
 
 In a terminal, `fox-app swarm` does the same:
 
@@ -51,7 +51,7 @@ fox-app swarm read <worker id>
 fox-app swarm stop <group or worker id>
 ```
 
-Without `--machine`, a group also uses your [paired computers](./remote-access.md#pair-your-own-computers) that allow workers. `--machine local` keeps it here. Use `--machine Box` to start workers on a paired machine, or `--machine any` to choose a machine with a free place and the project repository. A comma-separated list assigns the machines in turn. Each receiving machine applies its own worker limit and takes workers from a paired computer with worker access. For other linked machines, turn on **Accept workers from paired machines** under **Settings → Threads → Agent groups**.
+Without `--machine`, a group also uses your [paired computers](./remote-access.md#pair-your-own-computers) that allow workers. `--machine local` keeps it here. Use `--machine Box` to start workers on a paired machine, or `--machine any` to choose a machine with a free place and the project repository. A comma-separated list assigns the machines in turn. Each receiving machine applies its own worker limit and takes workers from a paired computer with worker access. For other linked machines, turn on **Accept workers from paired machines** under **Settings → Agent defaults → Agent groups**.
 
 The paired machine needs a project with the same Git repository. Workers start at the lead checkout's commit. Fox sends a Git bundle when that commit is missing there. Staged edits and untracked files stay on the lead machine. A disconnected worker continues on its machine, and the lead catches up when the link returns. Commit the worker's changes to bring them back on a branch in the lead's repository.
 
