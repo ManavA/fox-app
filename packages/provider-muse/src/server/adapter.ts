@@ -29,12 +29,14 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { FOX_FILES_READ_ONLY, mustOnlyRead } from "@t3tools/provider-core/server/foxFiles";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -209,6 +211,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const providerHost = yield* ProviderHost.ProviderHost;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const agentScope = yield* AgentScope;
 
@@ -1750,6 +1753,11 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
         ),
         Effect.forkIn(scope),
       );
+      const onlyReads = yield* mustOnlyRead(providerHost.paths.baseDir, input.runtimePolicy).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
+      let toldOnlyReads = !onlyReads;
       const launchHost = Effect.fnUntraced(function* () {
         const epoch = ++hostEpoch;
         const mcpSession = yield* mcpSessions.read(input.threadId);
@@ -1789,6 +1797,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               cwd,
               environment,
               runtimeMode: input.runtimePolicy.runtimeMode,
+              onlyReads,
               onProcessExit: (exit) => {
                 stopAfterExit = stopper.stop(exit.signal === "SIGKILL");
                 Deferred.doneUnsafe(processExited, Effect.succeed(exit));
@@ -2157,6 +2166,22 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
             lastRunOrdinal: turnInput.runOrdinal,
           });
           yield* updateSession("running");
+          if (!toldOnlyReads) {
+            toldOnlyReads = true;
+            const nativeItemId = `${nativeId}:only-reads`;
+            yield* emit({
+              type: "turn_item.updated",
+              driver: MUSE_PROVIDER,
+              turnItem: {
+                ...baseItem(turn, nativeItemId, startedAt),
+                type: "system_notice",
+                level: "warning",
+                status: "completed",
+                completedAt: startedAt,
+                ...FOX_FILES_READ_ONLY,
+              },
+            });
+          }
           // Compaction cannot join a running wake, so the wake stays held for its continuation.
           const held = compact ? undefined : wake;
           if (held) wake = undefined;

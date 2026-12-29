@@ -1,7 +1,8 @@
 {
   "4a315b5961cba6d7": "Det gick inte att återgå till Fox",
+  "5e3add7df7032180": "Din hemmapp ingår i det här projektet, så agenter kan ändra filer som körs när du öppnar en terminal.",
   "5efd7ec793b1e740": "Fortsätt i Fox-vyn",
-  "89b6927269e01f9d": "Din hemmapp ingår i det här projektet, så agenter kan ändra filer som körs när du öppnar en terminal.",
+  "7db7251d8f8c4783": "Stäng varningen om hemmappen",
   "a26a46c274b18a09": "Skriv meddelande",
   "0790045604eb5316": "Logga ut från Fox Connect och logga in igen.",
   "08329bedfc48c6a3": "Fungerar där den här miljöns adress kan nås, till exempel via Tailscale eller din egen proxy. Länka Fox Connect för en publik URL.",

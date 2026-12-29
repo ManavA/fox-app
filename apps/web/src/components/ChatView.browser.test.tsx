@@ -5047,7 +5047,13 @@ it.each([
     await expect.element(page.getByTestId("composer-editor")).toBeVisible();
     await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
     const warning = page.getByText(/Your home folder is in this project/);
-    if (warns) await expect.element(warning).toBeVisible();
-    else expect(warning.query()).toBeNull();
+    if (!warns) return expect(warning.query()).toBeNull();
+    await expect.element(warning).toBeVisible();
+    await page.getByRole("button", { name: "Dismiss home folder warning" }).click();
+    await expect.poll(() => warning.query()).toBeNull();
+    await _app[Symbol.asyncDispose]();
+    await using _again = await openApp(`/draft/${draftId}`);
+    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    expect(warning.query()).toBeNull();
   },
 );

@@ -258,6 +258,24 @@ describe("DeepSeek Harness (dsh)", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.live("only reads in a folder where Fox keeps its own files, and says so once", () =>
+    Effect.gen(function* () {
+      const dsh = yield* installDsh();
+      const harness = yield* openThread({ ...dsh, cwd: "/" }, "auto");
+      const thread = yield* harness.ensureThread();
+      for (const file of ["one.txt", "two.txt"]) {
+        yield* thread.turn(`please write ${dsh.cwd}/${file}`);
+        assert.isFalse(yield* dsh.exists(file));
+      }
+      const notices = harness
+        .turnItems()
+        .filter(
+          (item) => item.type === "system_notice" && item.title === "Read-only in this folder",
+        );
+      assert.strictEqual(new Set(notices.map(({ id }) => id)).size, 1);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.live("asks before its own permission plugin is changed, also inside the project", () =>
     Effect.gen(function* () {
       const dsh = yield* installDsh();

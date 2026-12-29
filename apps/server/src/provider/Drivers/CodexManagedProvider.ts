@@ -33,6 +33,7 @@ import {
 } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import {
   type CodexAppServerProviderSnapshot,
+  makeCodexAppServerHelper,
   checkCodexProviderStatus,
   makePendingCodexProvider,
   probeCodexAppServerProvider,
@@ -394,6 +395,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     undefined,
     snapshot.getSnapshot,
     resolveRuntime,
+    yield* makeCodexAppServerHelper(),
   );
   const protect = <A>(operation: string, effect: Effect.Effect<A, TextGenerationError>) =>
     runtime.auth.controller.withAccess!(effect).pipe(

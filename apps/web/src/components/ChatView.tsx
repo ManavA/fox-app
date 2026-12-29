@@ -3434,6 +3434,7 @@ export default function ChatView(props: ChatViewProps) {
       void navigate({ to: "/settings/providers", search: { environmentId, instanceId } }),
   });
   const homeFolderNotice = useHomeFolderNotice(
+    activeProjectRef,
     !isServerThread && envMode === "local" ? (gitCwd ?? null) : null,
     serverConfig?.homeDirectory,
   );

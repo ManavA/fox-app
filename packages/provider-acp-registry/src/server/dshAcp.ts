@@ -72,6 +72,8 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
   spawn: AcpSpawnInput,
   options: {
     readonly runtimeMode: RuntimeMode;
+    /** The chat's folder holds files that dsh's sandbox can't leave out. */
+    readonly onlyReads?: boolean;
     /** Keeps the session out of the person's own dsh history, which dsh can't delete from. */
     readonly temporaryHistory: boolean;
     /** The folders the chat may edit files in without asking. */
@@ -104,7 +106,12 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
           {
             id: "fox-permissions",
             name: pluginPath,
-            config: { mode: options.runtimeMode, ready, workspace: options.workspace },
+            config: {
+              mode: options.runtimeMode,
+              onlyReads: options.onlyReads === true,
+              ready,
+              workspace: options.workspace,
+            },
           },
           ...(!options.skillFolders?.length
             ? []
@@ -148,7 +155,10 @@ export const prepareDshLaunch = Effect.fn("dshAcp.prepareLaunch")(function* (
         patchPath,
         ...spawn.args.slice(profileEnd),
       ],
-      env: { ...spawn.env, DSH_PERMISSION_MODE: LAUNCH_SANDBOX[options.runtimeMode] },
+      env: {
+        ...spawn.env,
+        DSH_PERMISSION_MODE: options.onlyReads ? "read-only" : LAUNCH_SANDBOX[options.runtimeMode],
+      },
     },
     confirm: fs.exists(ready).pipe(
       Effect.orElseSucceed(() => false),

@@ -250,6 +250,7 @@ import {
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { FOX_FILES_READ_ONLY } from "@t3tools/provider-core/server/foxFiles";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
@@ -10105,8 +10106,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               yield* emitSystemNotice(
                 context,
                 `fox-state-read-only:${started.turn.id}`,
-                "Read-only in this folder",
-                "Fox keeps its own files in this folder, so the agent can only read here. Open another folder as the project, or choose Full access.",
+                FOX_FILES_READ_ONLY.title,
+                FOX_FILES_READ_ONLY.message,
                 "warning",
               );
             }

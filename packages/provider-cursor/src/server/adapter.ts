@@ -50,6 +50,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import { FOX_FILES_READ_ONLY, mustOnlyRead } from "@t3tools/provider-core/server/foxFiles";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { backgroundWorkNotification } from "@t3tools/provider-core/server/notification";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
@@ -242,6 +243,22 @@ const CURSOR_AGENT_SETTING_SOURCES = [
   "plugins",
 ] as const satisfies ReadonlyArray<SettingSource>;
 
+/** The SDK's sandbox can't leave out a folder. Subagents have their own tools, so `task` is out. */
+const CURSOR_READING_TOOLS = [
+  "read",
+  "grep",
+  "glob",
+  "ls",
+  "semSearch",
+  "readLints",
+  "webSearch",
+  "webFetch",
+  "updateTodos",
+  "readTodos",
+  "askQuestion",
+  "mcp",
+];
+
 /** Whether the checkout's own Cursor config (settings, hooks, MCP servers) may load: only unrestricted turns. */
 function cursorLoadsProjectConfig(
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
@@ -261,6 +278,7 @@ export function makeCursorAgentOptions(input: {
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
   readonly threadId: ThreadId;
   readonly platform: NodeJS.Platform;
+  readonly onlyReads?: boolean;
 }): CursorAgentSdk.CursorAgentSdkOpenInput["options"] {
   const policy = cursorRuntimeAgentPolicy(input.runtimePolicy, input.platform);
   return {
@@ -268,6 +286,7 @@ export function makeCursorAgentOptions(input: {
     name: `T3 Code ${input.threadId}`,
     mode: input.runtimePolicy.interactionMode === "plan" ? "plan" : "agent",
     ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
+    ...(input.onlyReads ? { tools: [...CURSOR_READING_TOOLS] } : {}),
     local: {
       ...(input.runtimePolicy.cwd === null ? {} : { cwd: input.runtimePolicy.cwd }),
       ...(input.runtimePolicy.workspace === undefined
@@ -1355,7 +1374,11 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             return ordinal;
           });
 
-        const emitNotice = Effect.fnUntraced(function* (context: ActiveCursorTurn, text: string) {
+        const emitNotice = Effect.fnUntraced(function* (
+          context: ActiveCursorTurn,
+          text: string,
+          title: string | null = null,
+        ) {
           const nativeItemId = `notice:${context.run.runId}:${context.itemOrdinals.size}`;
           const now = yield* DateTime.now;
           yield* emitProviderEvent({
@@ -1379,7 +1402,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               parentItemId: null,
               ordinal: yield* resolveItemOrdinal(context, nativeItemId),
               status: "completed",
-              title: null,
+              title,
               startedAt: now,
               completedAt: now,
               updatedAt: now,
@@ -2966,6 +2989,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               );
         };
 
+        let onlyReadsNotice: "untold" | "told" | undefined;
         const openAgent = Effect.fnUntraced(function* (openInput: {
           readonly operation: "create" | "resume";
           readonly threadId: ThreadId;
@@ -2997,7 +3021,14 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             yield* existing.session.close.pipe(Effect.ignore);
             yield* Ref.set(liveAgent, null);
           }
+          const onlyReads = yield* mustOnlyRead(host.paths.baseDir, openInput.runtimePolicy).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+          if (!onlyReads) onlyReadsNotice = undefined;
+          else onlyReadsNotice ??= "untold";
           const options = makeCursorAgentOptions({
+            onlyReads,
             ...(apiKey === undefined ? {} : { apiKey }),
             modelSelection: openInput.modelSelection,
             models: adapterOptions.getModels?.() ?? [],
@@ -3467,6 +3498,10 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               status: "active",
               updatedAt: startedAt,
             });
+            if (onlyReadsNotice === "untold") {
+              onlyReadsNotice = "told";
+              yield* emitNotice(context, FOX_FILES_READ_ONLY.message, FOX_FILES_READ_ONLY.title);
+            }
             if (noticeServers.length > 0) {
               yield* emitNotice(context, cursorBlockedMcpServersNotice(noticeServers));
             }

@@ -52,6 +52,7 @@ import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import { FOX_FILES_READ_ONLY, mustOnlyRead } from "@t3tools/provider-core/server/foxFiles";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import {
   acpRegistryLiveCatalogKey,
@@ -168,6 +169,7 @@ function makeAcpRegistryRuntime(
   options: AcpRegistryAdapterOptions,
   catalog: AcpRegistrySupport.AcpRegistryCatalog["Service"],
   files: Context.Context<FileSystem.FileSystem | Path.Path>,
+  baseDir: string,
 ) {
   return (
     input: AcpAdapterRuntimeInput,
@@ -186,8 +188,12 @@ function makeAcpRegistryRuntime(
       const resolved = yield* catalog
         .resolve(options.settings, input.cwd, options.environment)
         .pipe(Effect.mapError(spawnError));
+      const onlyReads = yield* mustOnlyRead(baseDir, input.runtimePolicy).pipe(
+        Effect.provide(files),
+      );
       const { spawn, confirm } = yield* prepareDshLaunch(options.settings, resolved.spawn, {
         runtimeMode: input.runtimePolicy.runtimeMode,
+        onlyReads,
         temporaryHistory: false,
         workspace: [input.cwd, ...(input.extraRoots ?? [])],
         launchDir: catalog.launchDir,
@@ -225,6 +231,8 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
   options: AcpRegistryAdapterOptions,
 ) {
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
+  const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const { baseDir } = (yield* ProviderHost.ProviderHost).paths;
   const runtimeCoordinator = Option.getOrUndefined(
     yield* Effect.serviceOption(AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator),
   );
@@ -391,12 +399,16 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
         }),
     mcpOverHttp: useHttpMcpServers,
     makeRuntime:
-      options.makeRuntime ??
-      makeAcpRegistryRuntime(
-        runtimeOptions,
-        catalog,
-        yield* Effect.context<FileSystem.FileSystem | Path.Path>(),
-      ),
+      options.makeRuntime ?? makeAcpRegistryRuntime(runtimeOptions, catalog, files, baseDir),
+    ...(isDsh
+      ? {
+          sessionNotice: (policy) =>
+            mustOnlyRead(baseDir, policy).pipe(
+              Effect.map((onlyReads) => (onlyReads ? FOX_FILES_READ_ONLY : undefined)),
+              Effect.provide(files),
+            ),
+        }
+      : {}),
     ...(runtimeCoordinator === undefined
       ? {}
       : {

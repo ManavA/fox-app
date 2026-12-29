@@ -23,7 +23,15 @@ import {
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
-import { codexAppServerEnvironment, probeCodexCliVersion } from "../provider/CodexProvider.ts";
+import {
+  codexReadOnlyProfileArgs,
+  codexStateProtection,
+} from "../orchestration-v2/Adapters/codexStateProtection.ts";
+import {
+  codexAppServerEnvironment,
+  type makeCodexAppServerHelper,
+  probeCodexCliVersion,
+} from "../provider/CodexProvider.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
@@ -106,6 +114,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     import("@t3tools/contracts/providerSetup").ProviderSetupError,
     Scope.Scope
   >,
+  helper?: Pick<Effect.Success<ReturnType<typeof makeCodexAppServerHelper>>, "withClient">,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -263,6 +272,54 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     return servers.filter((server) => server.enabled).map((server) => server.name);
   });
 
+  /** Read-only, and without Fox's private files where Codex takes a profile for that. */
+  const sandboxArgs = Effect.fn("CodexTextGeneration.sandboxArgs")(function* (input: {
+    readonly config: CodexSettings;
+    readonly environment: NodeJS.ProcessEnv;
+    readonly launchArgs: string;
+    readonly version: string | null | undefined;
+  }) {
+    const readOnly = ["-s", "read-only"];
+    if (
+      helper === undefined ||
+      (yield* HostProcess.Platform) === "win32" ||
+      input.version == null ||
+      parseSemver(input.version) === null ||
+      compareSemverVersions(input.version, "0.133.0") < 0 ||
+      // The person's own choice of a sandbox could win over the profile.
+      /sandbox|permission|profile|full-auto|yolo|(?:^|\s)-p/.test(input.launchArgs)
+    ) {
+      return readOnly;
+    }
+    // Where an administrator lists the allowed profiles, Codex would swap ours for a writable one.
+    const unmanaged = yield* helper
+      .withClient(
+        {
+          binaryPath: input.config.binaryPath,
+          homePath: input.config.homePath,
+          launchArgs: input.launchArgs,
+          environment: input.environment,
+        },
+        ({ client }) => client.request("configRequirements/read", undefined),
+      )
+      .pipe(
+        Effect.map(({ requirements }) => requirements === null),
+        Effect.timeout("5 seconds"),
+        Effect.orElseSucceed(() => false),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, commandSpawner),
+      );
+    if (!unmanaged) return readOnly;
+    const protection = yield* codexStateProtection({
+      baseDir: serverConfig.baseDir,
+      stateDir: serverConfig.stateDir,
+      codexHome: input.config.homePath || undefined,
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    return codexReadOnlyProfileArgs(protection);
+  });
+
   const runCodexJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
     operation,
     cwd,
@@ -362,6 +419,12 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           compareSemverVersions(strictConfigVersion, "0.161.0") >= 0);
       // A launch-arg mcp_servers={...} table replaces ours and can re-enable dotted names.
       const launchArgsSetMcpTable = execLaunchArgs.some((arg) => /\bmcp_servers\s*=/.test(arg));
+      const sandbox = yield* sandboxArgs({
+        config: effectiveConfig,
+        environment: effectiveEnvironment,
+        launchArgs,
+        version: snapshot.installedVersion ?? snapshot.version,
+      });
       const spawnCommand = yield* resolveSpawnCommand(
         binary,
         [
@@ -377,8 +440,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "--ephemeral",
           ...codexThreadSourceArgs(snapshot, operation),
           "--skip-git-repo-check",
-          "-s",
-          "read-only",
+          ...sandbox,
           "--model",
           model,
           "--config",

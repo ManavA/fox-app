@@ -35,6 +35,25 @@ them in its `config`. A turn names one in `permissions`, with the thread's folde
 
 When a thread that may write gets only a read-only turn, it shows one notice.
 
+The `codex exec` calls that write titles and commit messages run with `fox-read-only` too, from Codex
+0.133 on. They keep plain `-s read-only`, which hides nothing, on Windows, with launch arguments that set
+a sandbox, permissions or a profile, and when Codex reports any administrator requirement or none can be
+read. The last matters: where an administrator lists the allowed profiles, `codex exec` puts a writable
+one in place of ours and only prints a warning.
+
+## Grok Build, DeepSeek Harness and Muse Code
+
+Their sandboxes cannot keep one folder unwritable inside a writable project. `mustOnlyRead` in
+`provider-core/server/foxFiles` finds the projects that need it: those that contain the base folder, are
+inside it, or link to it, except a worktree and a scratch folder. Below Full access such a thread only
+reads and shows the same notice once.
+
+| Agent            | How it only reads                                                                |
+| ---------------- | -------------------------------------------------------------------------------- |
+| Grok Build       | The SDK's `tools` list has only tools that read. No shell, edits or subagents.   |
+| DeepSeek Harness | Sandbox mode `read-only`. A command that needs more has to ask the person first. |
+| Muse Code        | `--disable-shell --disable-write`. These also refuse its `monitor` commands.     |
+
 ## What still gets through
 
 - An approval can run a command outside the sandbox. The person or Codex's automatic review decides.
@@ -43,5 +62,6 @@ When a thread that may write gets only a read-only turn, it shows one notice.
   database and the `secrets` folder are not replaced.
 - Attachments of all threads, other worktrees and caches can be read.
 - Where the table does not say _secrets hidden_, a limited agent can read everything that the person can.
-  So can the `codex exec` calls that write titles and commit messages; they are read-only.
-- Agents other than Codex do not get these rules. Most have no sandbox of the system from Fox.
+- Grok Build, DeepSeek Harness and Muse Code can read Fox's secrets in every project.
+- MCP servers that the person added run outside every sandbox.
+- Other agents do not get these rules. Most have no sandbox of the system from Fox.

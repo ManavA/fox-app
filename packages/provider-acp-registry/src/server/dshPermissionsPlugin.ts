@@ -36,8 +36,8 @@ const editedFiles = ({ name, arguments: input }) =>
     ? input.input.split("\\n").flatMap((line) => PATCH_FILE.exec(line)?.[1] ?? [])
     : [input.file_path];
 
-export function apply(ctx, { mode, ready, workspace }) {
-  const sandbox = mode === "full-access" ? "danger-full-access" : "workspace-write";
+export function apply(ctx, { mode, onlyReads, ready, workspace }) {
+  const sandbox = mode === "full-access" ? "danger-full-access" : onlyReads ? "read-only" : "workspace-write";
   const policy = mode === "full-access" ? "never" : "ask";
 
   const staysInWorkspace = async (exec) => {
