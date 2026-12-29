@@ -3127,6 +3127,100 @@ it.each([
   expect(started).toEqual([]);
 });
 
+it.each([
+  { agent: "Codex", terminalId: NATIVE_CODEX, missing: true, width: 1400 },
+  { agent: "Codex", terminalId: NATIVE_CODEX, missing: true, width: 900 },
+  { agent: "Codex", terminalId: NATIVE_CODEX, missing: false, width: 600 },
+  {
+    agent: "Claude Code",
+    terminalId: "native-claude-a23c32d7-a8a0-40f2-b453-bfb5c615335d",
+    missing: false,
+    width: 900,
+  },
+])(
+  "keeps a restored $agent on screen as it starts again in a $width px window",
+  async ({ agent, terminalId, missing, width }) => {
+    await page.viewport(width, 900);
+    const project = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
+    using _environment = installFakeEnvironment([threadWithHistory("native-again", 1)], {
+      nativeTerminalAgents: ["codex", "claude"],
+      providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
+    });
+    const draftId = DraftId.make("native-again-draft");
+    const thread = scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("native-again-thread"));
+    useComposerDraftStore
+      .getState()
+      .setLogicalProjectDraftThreadId(`terminal:${draftId}`, project, draftId, {
+        threadId: thread.threadId,
+      });
+    const store = createWorkspaceLayoutStore(localStorage);
+    store.getState().initialize([]);
+    store
+      .getState()
+      .updateLayout(() =>
+        openWorkspaceTerminalTab(EMPTY_WORKSPACE_LAYOUT, project, thread, terminalId, draftId),
+      );
+    workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+    using _cleanup = {
+      [Symbol.dispose]: () => {
+        useComposerDraftStore.getState().clearDraftThread(draftId);
+        useRightPanelStore.setState(useRightPanelStore.getInitialState());
+        localStorage.removeItem(WORKSPACE_LAYOUT_STORAGE_KEY);
+        workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+      },
+    };
+    const session = (status: "exited" | "running"): TerminalSessionSnapshot => ({
+      threadId: thread.threadId,
+      terminalId,
+      cwd: "/repo",
+      worktreePath: null,
+      pid: status === "running" ? 5 : null,
+      status,
+      history: "Agent output\r\n",
+      exitCode: null,
+      exitSignal: null,
+      label: agent,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const list = (status: "exited" | "running") =>
+      pushTerminalMetadata({
+        type: "upsert",
+        terminal: {
+          ...session(status),
+          hasRunningSubprocess: status === "running",
+          ...(missing && status === "exited" ? { nativeConversationMissing: true } : {}),
+        },
+      });
+    using _attach = answerRpc(WS_METHODS.terminalAttach, () =>
+      Stream.concat(
+        Stream.make({ type: "snapshot" as const, snapshot: session("exited") }),
+        Stream.never,
+      ),
+    );
+    using _open = answerRpc(WS_METHODS.terminalOpen, () =>
+      Effect.sync(() => {
+        list("running");
+        return session("running");
+      }),
+    );
+    await using _app = await openTabsApp(`/draft/${draftId}`);
+    const pane = page.getByRole("region", { name: agent, exact: true });
+    await expect.element(pane).toBeVisible();
+    await vi.waitFor(() => expect(list("exited")).toBe(true));
+
+    const again = page.getByRole("button", {
+      name: missing ? "Start again" : "Try again",
+      exact: true,
+    });
+    await expect.element(again).toBeVisible();
+    (again.element() as HTMLElement).click();
+
+    await expect.element(again).not.toBeInTheDocument();
+    await expect.element(pane).toBeVisible();
+    await expect.element(page.getByText("What should we build?")).not.toBeVisible();
+  },
+);
+
 it("saves everything a new native tab needs before the tab itself", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("native-save", 1);

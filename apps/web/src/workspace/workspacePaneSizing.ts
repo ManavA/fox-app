@@ -54,6 +54,8 @@ export function workspaceDisplayTree(
 ): PaneNode {
   const side = workspaceSidePane(tab);
   if (!side) return tab.root;
+  // This tab is the terminal, not a chat with a pane beside it, so it needs no room for the chat.
+  if (tab.terminalTabId !== undefined && tab.zoomed && tab.focusedPane === side) return tab.root;
   if (width < MIN_CHAT_WIDTH + MIN_WORKSPACE_PANEL_WIDTH) return "chat";
   const storedKind = tab.panes[side]!.kind;
   const kind = storedKind === "panel" ? (panelKind ?? storedKind) : storedKind;
