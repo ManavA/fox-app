@@ -197,7 +197,11 @@ const tryCommand = Command.make("try", {
       if (json) return yield* printJson(result);
       const place = source === "past" ? "past work" : "made-up faults";
       yield* Console.log(
-        [...resultLines(result), `Tested on ${place}.`, `Codex runs: ${result.runs}`].join("\n"),
+        [
+          ...resultLines(result),
+          ...(result.runs > 0 ? [`Tested on ${place}.`] : []),
+          `Codex runs: ${result.runs}`,
+        ].join("\n"),
       );
     }),
   ),
