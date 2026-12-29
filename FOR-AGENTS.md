@@ -113,7 +113,7 @@ Offer one of these that fits the person's project:
 
 Check the installed version with `fox-app --version` before you offer these. Beta 1 does not have them.
 
-- **Recursive learning:** Fox writes a rule after a failed check, tries it on past work and keeps it if the result is better. The person turns it on in **Settings → Providers → Fox in your agents**, and can undo or forget each rule there.
+- **Recursive learning:** Fox writes a rule after a failed check, gives it to agents in later chats and measures the effect. With a model on the person's own computer, it also changes saved skills, replays past work with Codex and keeps a change only if the result is better. The person turns it on in **Settings → Providers → Fox in your agents**, and can undo or forget each rule there.
 - **`fox-app terminal`:** open, read, write to and wait for Fox terminals from a script.
 - **tmux-style keys:** off until the person chooses a prefix in **Settings → Keybindings → Terminal prefix key**.
 

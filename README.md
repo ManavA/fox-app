@@ -11,7 +11,7 @@ It comes with two projects that also work without the app:
 - [fox-db](https://github.com/ManavA/fox-db): a local code graph plus long-term memory that all your agents share. They can look up callers, see what a change breaks and remember past decisions.
 - [fox-dev](https://github.com/ManavA/fox-dev): a skill pack for planning, TDD, debugging and code review.
 
-It also does recursive self-improvement. It writes rules from failed checks, replays them on past work and keeps only what helps.
+It also does recursive self-improvement. It writes rules from failed checks, measures them, and tries changes to your skills on past work before it keeps them.
 
 **Are you an agent, or do you want yours to explain Fox?** Read [FOR-AGENTS.md](./FOR-AGENTS.md). It tells agents what Fox is, how to set it up with you, and what they can do with it.
 
@@ -49,11 +49,13 @@ _Codex made this decision and saved it. In a new chat, Claude finds it, gives th
 
 ### Recursive learning and self-improvement
 
-Fox learns from checks that failed. It writes a short rule, tries it on past work, and keeps it only if the result is better. The next rule starts from the ones that worked.
+Fox learns from checks that failed. It writes a short rule, gives it to agents in later chats, and measures if those checks go better. A rule that makes work worse stops by itself.
+
+Fox also improves the skills that you saved. A model on your own computer changes a skill, and Codex replays past work with it. Fox keeps the change only if the result is better, and the next change starts from there.
 
 - **What Fox learned** shows each rule and its measured effect.
-- **Undo** stops a rule. **Forget** removes it. If a rule makes work worse, Fox can take it back.
-- A model on your own computer can write the rules while the Mac is idle and plugged in.
+- **Undo** stops a rule. **Forget** removes it.
+- Fox does this while the Mac is idle and plugged in. Rules need no local model. Changes to skills do.
 - Turn it on in **Settings → Providers → Fox in your agents**.
 
 ### Computer control
