@@ -10,7 +10,6 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  BASIC_THEME_ID,
   FOX_THEME_ID,
   BUILT_IN_THEME_IDS,
   COLLECTION_THEME_IDS,
@@ -180,16 +179,23 @@ it("keeps workspace text, outlines and state marks readable in every bundled the
   expect(failures.join("\n")).toBe("");
 });
 
-it.each([FOX_THEME_ID, BASIC_THEME_ID])(
-  "sets the selected chat and tab apart from the sidebar in %s",
-  (id) => {
-    const theme = APP_THEMES.find((entry) => entry.id === id)!;
-    for (const mode of ["light", "dark"] as const) {
-      const { sidebar, sidebarRowActive } = getThemeColorsForAppearance(theme, mode)!;
-      expect(themeContrast(sidebarRowActive, sidebar), mode).toBeGreaterThan(1.14);
-    }
-  },
-);
+it("sets the selected chat, tab and pane apart in every bundled theme", () => {
+  const failures = APP_THEMES.flatMap((theme) =>
+    (["light", "dark"] as const).flatMap((mode) => {
+      const colors = getThemeColorsForAppearance(theme, mode);
+      if (!colors) return [];
+      return (["sidebarRowActive", "sidebarRowSelected"] as const).flatMap((row) =>
+        (["sidebar", "canvas"] as const).flatMap((surface) => {
+          const contrast = themeContrast(colors[row], colors[surface]);
+          return contrast < 1.19
+            ? [`${theme.id} ${mode} ${row} on ${surface}: ${contrast.toFixed(2)}`]
+            : [];
+        }),
+      );
+    }),
+  );
+  expect(failures).toEqual([]);
+});
 
 it("distinguishes the main syntax scopes on each themed chat and code surface", () => {
   const mainScopes = [

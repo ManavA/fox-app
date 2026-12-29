@@ -185,12 +185,31 @@ export function readableOnAll(color: string, surfaces: ReadonlyArray<string>, co
     .reduce((readable, surface) => readableThemeColorOn(readable, surface, contrast), color);
 }
 
+const SELECTED_CONTRAST = 1.2;
+
+/** `color` moved towards `text` until it stands apart from each surface. */
+function setApart(color: string, surfaces: ReadonlyArray<string>, text: string) {
+  let result = color;
+  for (
+    let amount = 0.02;
+    amount < 1 && surfaces.some((surface) => themeContrast(result, surface) < SELECTED_CONTRAST);
+    amount += 0.02
+  )
+    result = mixThemeColors(color, text, amount);
+  return result;
+}
+
 function readableWorkspaceColors(colors: ThemeColors): ThemeColors {
   const { canvas, sidebar, surface, surfaceOverlay, accentSurface } = colors;
-  const surfaces = [canvas, sidebar, surface, surfaceOverlay, accentSurface];
-  const sidebarSurfaces = [sidebar, colors.sidebarRowSelected];
+  const selected = (row: string) => setApart(row, [sidebar, canvas], colors.sidebarForeground);
+  const sidebarRowActive = selected(colors.sidebarRowActive);
+  const sidebarRowSelected = selected(colors.sidebarRowSelected);
+  const surfaces = [canvas, sidebar, surface, surfaceOverlay, accentSurface, sidebarRowActive];
+  const sidebarSurfaces = [sidebar, sidebarRowActive, sidebarRowSelected];
   return {
     ...colors,
+    sidebarRowActive,
+    sidebarRowSelected,
     text: readableOnAll(colors.text, surfaces, 4.5),
     mutedForeground: readableOnAll(colors.mutedForeground, surfaces, 4.5),
     sidebarForeground: readableOnAll(colors.sidebarForeground, sidebarSurfaces, 4.5),

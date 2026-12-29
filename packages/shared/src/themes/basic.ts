@@ -5,7 +5,7 @@ const LIGHT: ThemeSeed = {
   canvas: "#ffffff",
   sidebar: "#fafafa",
   panel: "#ffffff",
-  raised: "#e9e9e9",
+  raised: "#efefef",
   line: "#e2e2e2",
   text: "#171717",
   muted: "#626262",
@@ -87,7 +87,6 @@ export const FOX_THEME = seedTheme(FOX_THEME_ID, "Fox", {
     canvas: "#fafafa",
     sidebar: "#ededee",
     panel: "#ffffff",
-    raised: "#dddee1",
     line: "#929295",
   },
   dark: {
