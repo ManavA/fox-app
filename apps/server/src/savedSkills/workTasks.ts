@@ -132,10 +132,7 @@ export function taskText(subject: string, body: string) {
     .replace(/```[\s\S]*?```/gu, "")
     .split("\n")
     .filter((line) => !/^[\w-]+-by:|^(?:Claude-Session|Change-Id|Reviewed-on):/iu.test(line));
-  const text = /^Merge (?:pull request|branch|remote)/u.test(subject)
-    ? lines.join("\n")
-    : [subject, ...lines].join("\n");
-  return scrubPersonalText(text)
+  return scrubPersonalText([subject, ...lines].join("\n"))
     .replace(/https?:\/\/\S+/gu, "")
     .replace(/\n{3,}/gu, "\n\n")
     .trim()
@@ -395,7 +392,8 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
       const [id = "", parents = "", date = "", subject = "", body = "", stats = ""] =
         entry.split("\0");
       const base = parents.split(" ")[0] ?? "";
-      const prompt = taskText(subject, body);
+      // The title of a merge names a branch, not a task.
+      const prompt = taskText(parents.includes(" ") ? "" : subject, body);
       const files = stats.split("\n").flatMap((line) => {
         const [plus, minus, file] = line.split("\t");
         return file ? [{ file, lines: Number(plus) + Number(minus) }] : [];

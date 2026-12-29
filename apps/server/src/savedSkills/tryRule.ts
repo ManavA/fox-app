@@ -21,8 +21,8 @@ export const tryRule = Effect.fn("learning.tryRule")(function* (input: {
   const path = yield* Path.Path;
   const state = yield* fs.makeTempDirectoryScoped({ prefix: "fox-learning-" });
   const codex = yield* makeCodexImprovement(state);
-  const found = yield* codex.workTasks(path.resolve(input.folder), input.rule);
-  const tasks = found.filter(({ source }) => source === input.source);
+  const folder = path.resolve(input.folder);
+  const tasks = yield* codex.workTasks(folder, input.rule, undefined, input.source);
   yield* Console.error(`${tasks.length} tasks.`);
   if (tasks.length < MIN_TASKS) return yield* failure(`A test needs ${MIN_TASKS} tasks.`);
   if (!(yield* codex.prepareTrial(true))) return yield* failure("Sign in to Codex first.");

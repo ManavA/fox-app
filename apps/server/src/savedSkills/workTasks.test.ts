@@ -125,7 +125,7 @@ it.live.skipIf(noBubblewrap)("hides a made-up fault and the right code from the 
 it("gives the agent the author's words without people, links and code", () => {
   expect(
     taskText(
-      "Merge pull request #1 from x/y",
+      "",
       "Keep the order\n\nSee https://example.test/1\n```\nconst a = 1;\n```\nSigned-off-by: A <a@b.example>",
     ),
   ).toBe("Keep the order\n\nSee");

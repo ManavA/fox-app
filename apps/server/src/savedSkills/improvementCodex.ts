@@ -478,6 +478,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     root: string,
     prefer: string,
     pinned?: readonly string[],
+    only?: WorkTask["source"],
   ) {
     const now = yield* Clock.currentTimeMillis;
     const saved = yield* readTasks;
@@ -518,9 +519,11 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
         (effect) => Effect.ignore(effect),
       ),
     };
-    const past = yield* work.pastTasks(root, TASKS_PER_SOURCE, known);
-    const madeUp = yield* work.madeUpTasks(root, TASKS_PER_SOURCE, prefer, known);
-    return [...past.tasks, ...madeUp.tasks];
+    const past =
+      only === "made-up" ? [] : (yield* work.pastTasks(root, TASKS_PER_SOURCE, known)).tasks;
+    const madeUp =
+      only === "past" ? [] : (yield* work.madeUpTasks(root, TASKS_PER_SOURCE, prefer, known)).tasks;
+    return [...past, ...madeUp];
   }, Effect.ensuring(work.release));
   const countTasks = readTasks.pipe(
     Effect.map((saved) => {
