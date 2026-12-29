@@ -163,6 +163,7 @@ import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
+import * as PairedComputers from "./pairing/PairedComputers.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
@@ -3825,6 +3826,7 @@ const layerWsRpc = (
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
         const serverSettings = yield* ServerSettings.ServerSettingsService;
+        const pairedComputers = yield* PairedComputers.PairedComputers;
         const peerLinks = yield* PeerLinks.PeerLinks;
         const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -4673,6 +4675,14 @@ const layerWsRpc = (
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
           [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
+          [WS_METHODS.pairingSubscribe]: (_input) => pairedComputers.subscribe,
+          [WS_METHODS.pairingShowCode]: (_input) => pairedComputers.showCode,
+          [WS_METHODS.pairingJoin]: (input) => pairedComputers.join(input),
+          [WS_METHODS.pairingConfirm]: ({ access }) => pairedComputers.confirm(access),
+          [WS_METHODS.pairingCancel]: (_input) => pairedComputers.cancel,
+          [WS_METHODS.pairingSetAccess]: ({ environmentId, access }) =>
+            pairedComputers.setAccess(environmentId, access),
+          [WS_METHODS.pairingRemove]: ({ environmentId }) => pairedComputers.remove(environmentId),
           [WS_METHODS.peerLinksList]: (_input) =>
             peerLinks.list.pipe(Effect.map((links) => ({ links }))),
           [WS_METHODS.peerLinksNames]: (_input) =>
@@ -5721,6 +5731,7 @@ export const layer = Layer.unwrap(
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
+    const pairedComputers = yield* PairedComputers.PairedComputers;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -5781,7 +5792,12 @@ export const layer = Layer.unwrap(
                   reviewGuides,
                 ),
               ),
-              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(PeerLinks.PeerLinks, peerLinks),
+                  Layer.succeed(PairedComputers.PairedComputers, pairedComputers),
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),

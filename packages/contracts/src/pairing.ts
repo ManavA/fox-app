@@ -1,0 +1,127 @@
+import * as Schema from "effect/Schema";
+
+import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
+
+/** Raised only when an older partner would do the wrong thing. */
+export const PAIRING_PROTOCOL = 1;
+
+/**
+ * What a paired computer may do on the other one. `workers` runs agents that edit files by
+ * themselves and ask for the rest; `full-access` runs them as the person.
+ */
+export const PairAccess = Schema.Literals(["memory", "workers", "full-access"]);
+export type PairAccess = typeof PairAccess.Type;
+
+export const pairAccessRank = (access: PairAccess) => PairAccess.literals.indexOf(access);
+
+export const PairComputer = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  os: ExecutionEnvironmentPlatformOs,
+  version: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+});
+export type PairComputer = typeof PairComputer.Type;
+
+export const PairedComputer = Schema.Struct({
+  ...PairComputer.fields,
+  /** What it may do here. */
+  access: PairAccess,
+  /** What this computer may do there, as it said last. */
+  theirAccess: PairAccess,
+  /** `removed`: it answers, but no longer knows this computer. */
+  status: Schema.Literals(["on", "off", "removed"]),
+  pairedAt: Schema.DateTimeUtc,
+  lastSeenAt: Schema.NullOr(Schema.DateTimeUtc),
+});
+export type PairedComputer = typeof PairedComputer.Type;
+
+export const PairingFailureReason = Schema.Literals([
+  "disabled",
+  /** Another pairing is under way here. */
+  "busy",
+  /** The address is no private address of another computer. */
+  "address",
+  "unreachable",
+  /** It answers, but shows no code. */
+  "no_code",
+  "wrong_code",
+  /** The code ran out, was used, or took too many wrong tries. */
+  "code_ended",
+  "declined",
+  "self",
+  /** One of the two speaks an older pairing protocol; `older` names it. */
+  "needs_update",
+  "unknown_computer",
+  "network",
+  "storage",
+]);
+export type PairingFailureReason = typeof PairingFailureReason.Type;
+
+const pairingFailure = {
+  reason: PairingFailureReason,
+  /** Tries left after a wrong code. */
+  triesLeft: Schema.optionalKey(Schema.Int),
+  /** The computer that needs an update; absent when it is this one. */
+  older: Schema.optionalKey(Schema.String),
+};
+
+export class PairingError extends Schema.TaggedError<PairingError>()("PairingError", {
+  ...pairingFailure,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  override get message(): string {
+    return `Pairing failed (${this.reason}).`;
+  }
+}
+
+export const PairingStep = Schema.Union([
+  Schema.Struct({ step: Schema.Literal("idle") }),
+  Schema.Struct({
+    step: Schema.Literal("code"),
+    code: Schema.String,
+    /** Where this computer answers, for a person who has to type it. */
+    addresses: Schema.Array(Schema.String),
+    expiresAt: Schema.DateTimeUtc,
+  }),
+  Schema.Struct({
+    step: Schema.Literal("confirm"),
+    other: PairComputer,
+    digits: Schema.String,
+    /** This computer showed the code, so it decides last. */
+    showedCode: Schema.Boolean,
+    /** What the other person asked for; null until they confirmed. */
+    asked: Schema.NullOr(PairAccess),
+    confirmed: Schema.Boolean,
+    /** This computer already knows one with that id and another key. */
+    replaces: Schema.Boolean,
+    expiresAt: Schema.DateTimeUtc,
+  }),
+  Schema.Struct({ step: Schema.Literal("paired"), environmentId: EnvironmentId }),
+  Schema.Struct({ step: Schema.Literal("failed"), ...pairingFailure }),
+]);
+export type PairingStep = typeof PairingStep.Type;
+
+export const PairingSnapshot = Schema.Struct({
+  step: PairingStep,
+  computers: Schema.Array(PairedComputer),
+});
+export type PairingSnapshot = typeof PairingSnapshot.Type;
+
+export const PairingJoinInput = Schema.Struct({
+  code: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  /** `address` or `address:port` of the computer that shows the code. */
+  address: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+});
+export type PairingJoinInput = typeof PairingJoinInput.Type;
+
+export const PairingConfirmInput = Schema.Struct({ access: PairAccess });
+export const PairedComputerInput = Schema.Struct({ environmentId: EnvironmentId });
+export const PairedComputerAccessInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  access: PairAccess,
+});
+export const PairedComputerRemoveResult = Schema.Struct({
+  /** Whether the other computer heard of it. */
+  toldThere: Schema.Boolean,
+});

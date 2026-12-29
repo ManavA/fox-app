@@ -561,6 +561,7 @@ const migrationEntries = [
     () => import("./Migrations/196_SharedSessionSubagentIndexes.ts"),
   ],
   [197, "LaunchNotices", () => import("./Migrations/197_LaunchNotices.ts")],
+  [205, "PairedComputers", () => import("./Migrations/205_PairedComputers.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

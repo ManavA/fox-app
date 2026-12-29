@@ -133,6 +133,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
+  // Pairing lets another computer in, and its code does so by itself.
+  [WS_METHODS.pairingSubscribe]: AuthAccessWriteScope,
+  [WS_METHODS.pairingShowCode]: AuthAccessWriteScope,
+  [WS_METHODS.pairingJoin]: AuthAccessWriteScope,
+  [WS_METHODS.pairingConfirm]: AuthAccessWriteScope,
+  [WS_METHODS.pairingCancel]: AuthAccessWriteScope,
+  [WS_METHODS.pairingSetAccess]: AuthAccessWriteScope,
+  [WS_METHODS.pairingRemove]: AuthAccessWriteScope,
   // Moving a thread ends its work here and starts it on the linked environment.
   [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,

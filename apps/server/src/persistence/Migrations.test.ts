@@ -182,6 +182,7 @@ describe("runMigrations", () => {
           "RefreshMultilineInlineCodeSearchText",
           "SharedSessionSubagentIndexes",
           "LaunchNotices",
+          "PairedComputers",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

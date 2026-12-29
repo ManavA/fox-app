@@ -57,6 +57,15 @@ import {
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
 import {
+  PairedComputerAccessInput,
+  PairedComputerInput,
+  PairedComputerRemoveResult,
+  PairingConfirmInput,
+  PairingError,
+  PairingJoinInput,
+  PairingSnapshot,
+} from "./pairing.ts";
+import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
   ChatGptImportProfileInput,
@@ -817,6 +826,13 @@ export const WS_METHODS = {
   peerLinksThreadItem: "peerLinks.threadItem",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
+  pairingSubscribe: "pairing.subscribe",
+  pairingShowCode: "pairing.showCode",
+  pairingJoin: "pairing.join",
+  pairingConfirm: "pairing.confirm",
+  pairingCancel: "pairing.cancel",
+  pairingSetAccess: "pairing.setAccess",
+  pairingRemove: "pairing.remove",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
@@ -1326,6 +1342,41 @@ const WsPeerLinksPairLinkRpc = Rpc.make(WS_METHODS.peerLinksPairLink, {
   payload: PeerLinkLinkPairingInput,
   success: PeerLinkClientPairingResult,
   error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
+});
+
+const pairingErrors = Schema.Union([PairingError, EnvironmentAuthorizationError]);
+
+/** Paired computers and the pairing under way, whose code only a client that manages access sees. */
+const WsPairingSubscribeRpc = Rpc.make(WS_METHODS.pairingSubscribe, {
+  payload: Schema.Struct({}),
+  success: PairingSnapshot,
+  error: pairingErrors,
+  stream: true,
+});
+const WsPairingShowCodeRpc = Rpc.make(WS_METHODS.pairingShowCode, {
+  payload: Schema.Struct({}),
+  error: pairingErrors,
+});
+const WsPairingJoinRpc = Rpc.make(WS_METHODS.pairingJoin, {
+  payload: PairingJoinInput,
+  error: pairingErrors,
+});
+const WsPairingConfirmRpc = Rpc.make(WS_METHODS.pairingConfirm, {
+  payload: PairingConfirmInput,
+  error: pairingErrors,
+});
+const WsPairingCancelRpc = Rpc.make(WS_METHODS.pairingCancel, {
+  payload: Schema.Struct({}),
+  error: pairingErrors,
+});
+const WsPairingSetAccessRpc = Rpc.make(WS_METHODS.pairingSetAccess, {
+  payload: PairedComputerAccessInput,
+  error: pairingErrors,
+});
+const WsPairingRemoveRpc = Rpc.make(WS_METHODS.pairingRemove, {
+  payload: PairedComputerInput,
+  success: PairedComputerRemoveResult,
+  error: pairingErrors,
 });
 
 const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, {
@@ -3447,6 +3498,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksThreadItemRpc,
   WsPeerLinksPairClientRpc,
   WsPeerLinksPairLinkRpc,
+  WsPairingSubscribeRpc,
+  WsPairingShowCodeRpc,
+  WsPairingJoinRpc,
+  WsPairingConfirmRpc,
+  WsPairingCancelRpc,
+  WsPairingSetAccessRpc,
+  WsPairingRemoveRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
   WsServerSearchAcpRegistryRpc,
