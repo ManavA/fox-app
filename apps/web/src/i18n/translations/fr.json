@@ -3845,6 +3845,7 @@
   "419f0d628cf40808": "Branche",
   "41a2829acf1b4b06": ["Depuis ", ["source"]],
   "41ac21fdaa637d6d": "L’annotation a été conservée sans la capture d’écran.",
+  "d5d6c8379e47f807": "Pour marquer des éléments, ouvrez cette page dans l’app de bureau Fox, dans un onglet qui tourne sur votre propre ordinateur.",
   "41b6d988e2415a3f": "Aperçu limité au premier Mo. Enregistrez le fichier pour le lire en entier.",
   "41bbc658cf19dbe0": ["« ", ["name"], " » dépasse la limite de ", ["limit"], " Mo par pièce jointe sur cette connexion. Connectez-vous via le réseau local ou Tailscale pour joindre des fichiers jusqu’à ", ["directLimit"], " Go."],
   "41c31c6ea26aba37": "Organiser",

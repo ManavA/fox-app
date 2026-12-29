@@ -3872,6 +3872,7 @@
   "419f0d628cf40808": "Branch",
   "41a2829acf1b4b06": ["Von ", ["source"]],
   "41ac21fdaa637d6d": "Die Anmerkung wurde ohne Screenshot behalten.",
+  "d5d6c8379e47f807": "Um Elemente zu markieren, öffne diese Seite in der Fox-Desktop-App, in einem Tab, der auf deinem eigenen Computer läuft.",
   "41b6d988e2415a3f": "Vorschau auf das erste 1 MB begrenzt. Speichere die Datei, um sie vollständig zu lesen.",
   "41bbc658cf19dbe0": ["„", ["name"], "“ überschreitet das Anhanglimit von ", ["limit"], " MB für diese Verbindung. Verbinde dich über LAN oder Tailscale, um Dateien bis zu ", ["directLimit"], " GB anzuhängen."],
   "41c31c6ea26aba37": "Organisieren",

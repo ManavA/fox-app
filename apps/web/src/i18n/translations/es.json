@@ -3790,6 +3790,7 @@
   "419f0d628cf40808": "Rama",
   "41a2829acf1b4b06": ["Desde ", ["source"]],
   "41ac21fdaa637d6d": "La anotación se conservó sin la captura de pantalla.",
+  "d5d6c8379e47f807": "Para marcar elementos, abre esta página en la app de escritorio de Fox, en una pestaña que se ejecute en tu propio ordenador.",
   "41b6d988e2415a3f": "Vista previa limitada al primer MB. Guarda el archivo para leerlo completo.",
   "41bbc658cf19dbe0": ["'", ["name"], "' supera el límite de adjuntos de ", ["limit"], " MB en esta conexión. Conéctate por LAN o Tailscale para adjuntar archivos de hasta ", ["directLimit"], " GB."],
   "41c31c6ea26aba37": "Organizar",

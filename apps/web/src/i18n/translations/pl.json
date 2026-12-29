@@ -4049,6 +4049,7 @@
   "419f0d628cf40808": "Gałąź",
   "41a2829acf1b4b06": ["Z ", ["source"]],
   "41ac21fdaa637d6d": "Adnotacja została zachowana bez zrzutu ekranu.",
+  "d5d6c8379e47f807": "Aby zaznaczać elementy, otwórz tę stronę w aplikacji Fox na komputer, w karcie działającej na twoim komputerze.",
   "41b6d988e2415a3f": "Podgląd ograniczony do pierwszego 1 MB. Zapisz plik, aby przeczytać go w całości.",
   "41bbc658cf19dbe0": ["'", ["name"], "' przekracza limit załącznika ", ["limit"], " MB dla tego połączenia. Połącz się przez LAN lub Tailscale, aby załączać pliki do ", ["directLimit"], " GB."],
   "41c31c6ea26aba37": "Organizuj",

@@ -329,6 +329,18 @@ describe("PreviewView", () => {
     expect(mocks.readArtifact).toHaveBeenCalledOnce();
   });
 
+  it("says where elements can be marked when this tab cannot do it", async () => {
+    setup();
+    mocks.streamedServerTab = true;
+    await using _screen = await render(view());
+    const mark = page.getByRole("button", { name: "Annotate preview" });
+    await expect
+      .element(mark)
+      .toHaveAccessibleDescription(/^To mark elements, open this page in the Fox desktop app/);
+    await userEvent.click(mark, { force: true });
+    expect(mocks.pickElement).not.toHaveBeenCalled();
+  });
+
   it("disables Float preview over chat on an idle server tab until a page loads", async () => {
     setup();
     mocks.idleServerTab = true;

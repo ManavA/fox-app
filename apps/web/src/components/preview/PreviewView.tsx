@@ -842,6 +842,7 @@ export function PreviewView({
     );
   };
 
+  const canPick = previewBridge !== null && !isServerTab;
   const handlePickElement = () => {
     if (!previewBridge || !runtimeTabId) return;
     if (pickActiveRef.current) {
@@ -1086,13 +1087,15 @@ export function PreviewView({
         pictureInPictureDisabled={
           showEmptyState || isUnreachable || (!isServerTab && !desktopOverlay?.hasWebContents)
         }
-        onPickElement={previewBridge && tabId && !isServerTab ? handlePickElement : undefined}
+        onPickElement={tabId ? handlePickElement : undefined}
         pickActive={pickActive}
-        pickDisabled={!tabId || isUnreachable}
+        pickDisabled={!canPick || isUnreachable}
         pickDisabledReason={
-          isUnreachable
-            ? gt`Page didn't load. Pick is unavailable until the page renders`
-            : undefined
+          !canPick
+            ? gt`To mark elements, open this page in the Fox desktop app, in a tab that runs on your own computer.`
+            : isUnreachable
+              ? gt`Page didn't load. Pick is unavailable until the page renders`
+              : undefined
         }
         leadingActions={
           activeProfileId !== browserDefaults.profileId || hasTabInOtherBrowser ? (

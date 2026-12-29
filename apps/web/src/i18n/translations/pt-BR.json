@@ -3783,6 +3783,7 @@
   "419f0d628cf40808": "Branch",
   "41a2829acf1b4b06": ["A partir de ", ["source"]],
   "41ac21fdaa637d6d": "A anotação foi mantida sem a captura de tela.",
+  "d5d6c8379e47f807": "Para marcar elementos, abra esta página no app Fox para computador, em uma aba que roda no seu próprio computador.",
   "41b6d988e2415a3f": "Pré-visualização limitada ao primeiro 1 MB. Salve o arquivo para lê-lo por inteiro.",
   "41bbc658cf19dbe0": ["'", ["name"], "' excede o limite de anexo de ", ["limit"], " MB nesta conexão. Conecte-se por LAN ou Tailscale para anexar arquivos de até ", ["directLimit"], " GB."],
   "41c31c6ea26aba37": "Organizar",

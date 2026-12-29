@@ -3695,6 +3695,7 @@
   "419f0d628cf40808": "Branch",
   "41a2829acf1b4b06": ["From ", ["source"]],
   "41ac21fdaa637d6d": "The annotation was kept without the screenshot.",
+  "d5d6c8379e47f807": "To mark elements, open this page in the Fox desktop app, in a tab that runs on your own computer.",
   "41b6d988e2415a3f": "Preview limited to the first 1 MB. Save the file to read it in full.",
   "41bbc658cf19dbe0": ["'", ["name"], "' exceeds the ", ["limit"], " MB attachment limit on this connection. Connect over LAN or Tailscale to attach files up to ", ["directLimit"], " GB."],
   "41c31c6ea26aba37": "Organize",
