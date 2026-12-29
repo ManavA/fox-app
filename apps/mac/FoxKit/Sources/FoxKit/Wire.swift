@@ -200,6 +200,8 @@ struct WireHistory: Codable, Sendable {
   let incremental: Bool?
   let exitCode: Int?
   let status: String
+  let cols: Int?
+  let rows: Int?
 }
 
 struct WireTerminal: Codable, Sendable {
@@ -208,6 +210,8 @@ struct WireTerminal: Codable, Sendable {
   let sequence: Int?
   let data: String?
   let exitCode: Int?
+  let cols: Int?
+  let rows: Int?
 }
 
 struct WireAttach: Codable, Sendable {
@@ -219,12 +223,14 @@ struct WireAttach: Codable, Sendable {
   let resume: Bool?
   let afterSequence: Int?
   let sessionGeneration: String?
+  let pansSharedGrid: Bool?
 }
 
 struct WireWrite: Codable, Sendable {
   let threadId: String
   let terminalId: String
   let data: String
+  let reply: Bool?
 }
 
 struct WireResize: Codable, Sendable {
@@ -232,4 +238,5 @@ struct WireResize: Codable, Sendable {
   let terminalId: String
   let cols: Int
   let rows: Int
+  let takeOver: Bool?
 }

@@ -20,14 +20,15 @@ public final class RemoteServer: FoxServer {
       expectedEnvironmentID: expectedEnvironmentID)
   }
 
-  public init(
+  public convenience init(
     base: URL, credential: FoxCredential, model: FoxModel, expectedEnvironmentID: String? = nil
   ) throws {
-    link = Link(
+    self.init(
       auth: SignIn(
         try Endpoint(base: base, credential: credential), expectedID: expectedEnvironmentID),
       model: model)
   }
+  init(auth: SignIn, model: FoxModel) { link = Link(auth: auth, model: model) }
   deinit { Task { [link] in await link.close() } }
 
   public func connection() -> AsyncStream<ConnectionState> {
@@ -47,14 +48,63 @@ public final class RemoteServer: FoxServer {
   }
 }
 
-private struct RemoteTerminal: TerminalSession {
+package enum GridEvent: Sendable {
+  case size(TerminalSize)
+  case terminal(TerminalEvent)
+}
+
+package protocol GridSession: TerminalSession {
+  func gridEvents() -> AsyncThrowingStream<GridEvent, Error>
+  func takeOver(_ size: TerminalSize) async throws
+  func reply(_ bytes: Data) async throws
+}
+
+enum TerminalSink: Sendable {
+  case plain(AsyncThrowingStream<TerminalEvent, Error>.Continuation)
+  case grid(AsyncThrowingStream<GridEvent, Error>.Continuation)
+  func finish(throwing error: Error?) {
+    switch self {
+    case .plain(let c): c.finish(throwing: error)
+    case .grid(let c): c.finish(throwing: error)
+    }
+  }
+  func yield(_ event: TerminalEvent) {
+    switch self {
+    case .plain(let c): c.yield(event)
+    case .grid(let c): c.yield(.terminal(event))
+    }
+  }
+  func resize(_ cols: Int?, _ rows: Int?) {
+    if case .grid(let c) = self, let cols, let rows,
+      (1...1000).contains(cols), (1...500).contains(rows)
+    {
+      c.yield(.size(.init(cols: cols, rows: rows)))
+    }
+  }
+}
+
+private struct RemoteTerminal: GridSession {
   let server: RemoteServer
   let ref: TerminalRef
   let size: TerminalSize
   func events() -> AsyncThrowingStream<TerminalEvent, Error> {
-    AsyncThrowingStream { c in Task { await server.link.subscribe(.terminal(ref, size, c)) } }
+    AsyncThrowingStream { c in Task { await server.link.subscribe(.terminal(ref, size, .plain(c))) }
+    }
+  }
+  func gridEvents() -> AsyncThrowingStream<GridEvent, Error> {
+    AsyncThrowingStream { c in Task { await server.link.subscribe(.terminal(ref, size, .grid(c))) }
+    }
+  }
+  func takeOver(_ size: TerminalSize) async throws {
+    try await server.link.resize(ref, size, takeOver: true)
+  }
+  func reply(_ bytes: Data) async throws {
+    try await send(bytes, reply: true)
   }
   func write(_ bytes: Data) async throws {
+    try await send(bytes, reply: nil)
+  }
+  private func send(_ bytes: Data, reply: Bool?) async throws {
     guard let text = String(data: bytes, encoding: .utf8) else {
       throw FoxClientError.unsupportedEncoding
     }
@@ -64,7 +114,8 @@ private struct RemoteTerminal: TerminalSession {
       let width = scalar.utf16.count
       if length + width > Wire.writeLimit {
         try await server.link.call(
-          Wire.write, WireWrite(threadId: ref.chatID, terminalId: ref.terminalID, data: chunk))
+          Wire.write,
+          WireWrite(threadId: ref.chatID, terminalId: ref.terminalID, data: chunk, reply: reply))
         length = 0
         chunk.removeAll(keepingCapacity: true)
       }
@@ -73,7 +124,8 @@ private struct RemoteTerminal: TerminalSession {
     }
     if !chunk.isEmpty {
       try await server.link.call(
-        Wire.write, WireWrite(threadId: ref.chatID, terminalId: ref.terminalID, data: chunk))
+        Wire.write,
+        WireWrite(threadId: ref.chatID, terminalId: ref.terminalID, data: chunk, reply: reply))
     }
   }
   func resize(_ size: TerminalSize) async throws {
@@ -96,7 +148,7 @@ struct WireNull: Codable, Sendable {
 enum Feed: Sendable {
   case shell(AsyncThrowingStream<ShellState, Error>.Continuation)
   case chat(String, AsyncThrowingStream<ChatUpdate, Error>.Continuation)
-  case terminal(TerminalRef, TerminalSize, AsyncThrowingStream<TerminalEvent, Error>.Continuation)
+  case terminal(TerminalRef, TerminalSize, TerminalSink)
 
   func finish(_ error: Error?) {
     switch self {

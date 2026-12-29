@@ -207,18 +207,18 @@ export const generate = Effect.gen(function* () {
       record(
         "History",
         shapes.History,
-        "history label sequence sessionGeneration incremental exitCode status",
+        "history label sequence sessionGeneration incremental exitCode status cols rows",
       ),
-      record("Terminal", shapes.Terminal, "type snapshot sequence data exitCode", {
+      record("Terminal", shapes.Terminal, "type snapshot sequence data exitCode cols rows", {
         snapshot: "WireHistory",
       }),
       record(
         "Attach",
         shapes.Attach,
-        "threadId terminalId cwd cols rows resume afterSequence sessionGeneration",
+        "threadId terminalId cwd cols rows resume afterSequence sessionGeneration pansSharedGrid",
       ),
-      record("Write", shapes.Write, "threadId terminalId data"),
-      record("Resize", shapes.Resize, "threadId terminalId cols rows"),
+      record("Write", shapes.Write, "threadId terminalId data reply"),
+      record("Resize", shapes.Resize, "threadId terminalId cols rows takeOver"),
     ].join("\n\n") + "\n"
   );
 });

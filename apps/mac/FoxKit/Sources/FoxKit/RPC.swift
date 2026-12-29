@@ -42,14 +42,15 @@ private final class Subscription {
         WireChatInput(
           threadId: chat, afterSequence: cursor.after, eventLogId: cursor.log,
           requestCompletionMarker: true))
-    case .terminal(let ref, let initial, _):
+    case .terminal(let ref, let initial, let sink):
+      let pans: Bool? = if case .grid = sink { true } else { nil }
       let grid = size ?? initial
       return try request(
         id, Wire.attach,
         WireAttach(
           threadId: ref.chatID, terminalId: ref.terminalID, cwd: shell.directory(ref.chatID),
           cols: grid.cols, rows: grid.rows, resume: cursor.sequence != nil,
-          afterSequence: cursor.after, sessionGeneration: cursor.log))
+          afterSequence: cursor.after, sessionGeneration: cursor.log, pansSharedGrid: pans))
     }
   }
 
@@ -71,6 +72,7 @@ private final class Subscription {
       for item in try decoder.decode(Chunk<WireTerminal>.self, from: data).values {
         if let s = item.snapshot {
           cursor = Cursor(sequence: s.sequence, log: s.sessionGeneration)
+          c.resize(s.cols, s.rows)
           let bytes = Data(s.history.utf8)
           c.yield(s.incremental == true ? .output(bytes) : .snapshot(bytes))
           if !s.label.isEmpty { c.yield(.title(s.label)) }
@@ -80,6 +82,7 @@ private final class Subscription {
         }
         if let sequence = item.sequence, !cursor.advance(sequence) { continue }
         switch item.type {
+        case "activity": c.resize(item.cols, item.rows)
         case "output": if let text = item.data { c.yield(.output(Data(text.utf8))) }
         case "cleared":
           cursor = Cursor()
@@ -151,7 +154,12 @@ actor Link {
       c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
     case .terminal(_, _, let c):
       key = UUID()
-      c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
+      switch c {
+      case .plain(let pipe):
+        pipe.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
+      case .grid(let pipe):
+        pipe.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
+      }
     }
     let sub = Subscription(feed)
     feeds[key] = sub
@@ -189,13 +197,15 @@ actor Link {
     try await ws.send(.string(frame))
   }
 
-  func resize(_ ref: TerminalRef, _ size: TerminalSize) async throws {
+  func resize(_ ref: TerminalRef, _ size: TerminalSize, takeOver: Bool? = nil) async throws {
     for sub in feeds.values {
       if case .terminal(let other, _, _) = sub.feed, other == ref { sub.size = size }
     }
     try await call(
       Wire.resize,
-      WireResize(threadId: ref.chatID, terminalId: ref.terminalID, cols: size.cols, rows: size.rows)
+      WireResize(
+        threadId: ref.chatID, terminalId: ref.terminalID, cols: size.cols, rows: size.rows,
+        takeOver: takeOver)
     )
   }
 
