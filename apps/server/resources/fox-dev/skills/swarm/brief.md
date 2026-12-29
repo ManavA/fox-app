@@ -16,7 +16,7 @@ Acceptance: see T<N> in the plan.
 Test command: <exact command for this task; with fox-db 0.4.0 prefer `fox tests <symbol> --run`>. The orchestrator or CI runs the full suite.
 Ignored files this needs: <fixtures, config, or none>.
 Packet: <fox packet output, or grep hits for the named symbols>.
-Rules: test first and show the failing run; minimal code; commit per slice; follow <CLAUDE.md/AGENTS.md path>.
+Rules: nobody watches you, so use the fox MCP tools and skip a `fox` command that needs approval; test first and show the failing run; minimal code; commit per slice; follow <CLAUDE.md/AGENTS.md path>.
 Ownership (optional): <the user owns this code; consolidate duplicates you meet in the listed files>.
 Out of scope: anything outside the listed files unless the task cannot pass without it (say so).
 Return the finished result, not a status promise (about 200 words plus test output): status DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED;

@@ -1,6 +1,7 @@
 import "../../index.css";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { Swarm } from "@t3tools/contracts/swarm";
+import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 
 import { render } from "../../../test/render";
@@ -51,6 +52,7 @@ it("says that the chosen computer is off, and lets the person choose another", a
     <SwarmPlacesSection
       group={group}
       computers={[{ environmentId: mini, label: "Mac mini" }]}
+      openChat={() => null}
       disabled={false}
       onChange={(runOn) => chosen.push(runOn)}
     />,
@@ -59,4 +61,53 @@ it("says that the chosen computer is off, and lets the person choose another", a
   await screen.getByRole("combobox", { name: "Run workers on" }).click();
   await screen.getByRole("option", { name: "This computer" }).click();
   expect(chosen).toEqual(["local"]);
+});
+
+it("shows what a worker on another computer waits for, and where it runs", async () => {
+  const opened: Array<string> = [];
+  const [worker] = group.workers;
+  await using screen = await render(
+    <SwarmPlacesSection
+      group={{
+        ...group,
+        workers: [
+          {
+            ...worker!,
+            state: "blocked",
+            environmentId: mini,
+            threadId: ThreadId.make("worker"),
+            model: "gpt-6.1-sol",
+            wantedModel: "gpt-6.2-sol",
+            places: [
+              { environmentId: mini, label: "Mac mini", state: "chosen", used: 1, limit: 4 },
+              { environmentId: group.environmentId, label: "Studio", state: "passed" },
+            ],
+            pendingRequest: {
+              id: RuntimeRequestId.make("request"),
+              kind: "command",
+              createdAt: DateTime.makeUnsafe(createdAt),
+              summary: "git commit",
+            },
+          },
+        ],
+      }}
+      computers={[{ environmentId: mini, label: "Mac mini" }]}
+      openChat={({ threadId }) => (
+        <button type="button" onClick={() => opened.push(threadId)}>
+          Open chat
+        </button>
+      )}
+      disabled={false}
+      onChange={() => {}}
+    />,
+  );
+  await expect.element(screen.getByText("Needs you: git commit")).toBeVisible();
+  await expect
+    .element(screen.getByText("Uses gpt-6.1-sol. gpt-6.2-sol was not ready there."))
+    .toBeVisible();
+  await expect.element(screen.getByText(/1 of 4 places used/)).not.toBeVisible();
+  await screen.getByText("Mac mini", { exact: true }).last().click();
+  await expect.element(screen.getByText(/1 of 4 places used/)).toBeVisible();
+  await screen.getByRole("button", { name: "Open chat" }).click();
+  expect(opened).toEqual(["worker"]);
 });

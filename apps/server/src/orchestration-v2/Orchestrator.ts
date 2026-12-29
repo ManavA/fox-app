@@ -12593,7 +12593,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       const childThread: OrchestrationV2AppThread = {
         ...subagentThread,
-        ...((yield* startedByUser(projectionStore, parentProjection.thread, parentRun).pipe(
+        ...(command.startedByUser === true ||
+        (yield* startedByUser(projectionStore, parentProjection.thread, parentRun).pipe(
           mapDispatchError(command),
         ))
           ? { lineage: { ...subagentThread.lineage, startedByUser: true as const } }

@@ -118,6 +118,28 @@ const provider = (agent: typeof claude): ServerProvider => ({
   skills: [],
 });
 
+const codexWithEffort: ServerProvider = {
+  ...provider(codex),
+  models: ["gpt-5.4-sol", "gpt-6.1-sol", codex.model].map((slug) => ({
+    slug,
+    name: slug,
+    isCustom: false,
+    capabilities: {
+      optionDescriptors: [
+        {
+          id: "reasoningEffort",
+          label: "Effort",
+          type: "select",
+          options: [
+            { id: "low", label: "Low" },
+            { id: "max", label: "Max", isDefault: true },
+          ],
+        },
+      ],
+    },
+  })),
+};
+
 const scopeOf = (threadId: ThreadId): McpInvocationScope => ({
   environmentId,
   requestNamespace: `provider-session:${threadId}`,
@@ -695,8 +717,18 @@ it.live("a worker is not told that the user asked when a scheduled task started 
       });
       const worker = workers[0]!.threadId!;
       yield* working(machine, worker);
-      const text = machine.turns.find(({ turn }) => turn.threadId === worker)?.turn.message.text;
-      expect(text).toContain("sent this message, not the user.]");
+      const textOf = (threadId: ThreadId) =>
+        machine.turns.find(({ turn }) => turn.threadId === threadId)?.turn.message.text;
+      expect(textOf(worker)).toContain("sent this message, not the user.]");
+
+      const own = yield* (yield* swarms).start(personScope("full-access"), {
+        leadThreadId: lead,
+        tasks: [read("Second")],
+        startedByUser: true,
+      });
+      const asked = own.workers[0]!.threadId!;
+      yield* working(machine, asked);
+      expect(textOf(asked)).toContain("started from the user's own request");
     }),
   ),
 );
@@ -817,6 +849,39 @@ it.live("stopping the lead stops its workers and drops the waiting ones", () =>
   ),
 );
 
+it.live("a paired computer keeps the lead's effort on the nearest model it has", () =>
+  onMachine(
+    () =>
+      Effect.gen(function* () {
+        const pick = Effect.fnUntraced(function* (
+          model: string,
+          driverKind: ProviderDriverKind,
+          target?: { readonly model: string },
+        ) {
+          const service = yield* swarms;
+          return yield* service.selectPeerWorker(ProjectId.make("project:swarm"), target, {
+            driverKind,
+            model,
+            effort: "low",
+          });
+        });
+        const low = {
+          providerInstanceId: codex.instanceId,
+          model: "gpt-6.1-sol",
+          options: [{ id: "reasoningEffort", value: "low" }],
+        };
+        expect(yield* pick("gpt-6.2-sol", codex.driver)).toEqual(low);
+        expect(yield* pick("codex-test", codex.driver, { model: "gpt-6.2-sol" })).toEqual(low);
+        expect(yield* pick(claude.model, claude.driver)).toEqual({
+          providerInstanceId: codex.instanceId,
+          model: "gpt-6.1-sol",
+        });
+      }),
+    {},
+    [provider(claude), codexWithEffort],
+  ),
+);
+
 it.live.each(["Box", "any", "no machine named, but paired"] as const)(
   "a paired machine runs the worker from the lead commit within the lead's mode (%s)",
   (choice) =>
@@ -878,7 +943,7 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
         };
         const box = yield* makeMachine(
           { swarmWorkerLimit: 1, acceptRemoteSwarmWorkers: !paired },
-          undefined,
+          [provider(claude), codexWithEffort],
           descriptor,
           clone,
         );
@@ -1032,7 +1097,7 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
               ...named,
               system: "darwin",
               provider: "codex",
-              model: codex.model,
+              model: machineChoice === "Box" ? "gpt-6.2-sol" : codex.model,
             },
             { task: "Review tests.", ...named, system: "darwin" },
           ],
@@ -1136,6 +1201,44 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
         }
         const resultTip = yield* git.resolveCommit({ cwd: worktree, revision: "HEAD" });
         if (machineChoice === "Box") {
+          const { turn, events } = box.turns.find((entry) => entry.turn.threadId === first)!;
+          const asks = (status: "pending" | "resolved") =>
+            Effect.flatMap(DateTime.now, (now) =>
+              Queue.offer(events, {
+                type: "runtime_request.updated",
+                driver: turn.providerThread.driver,
+                runtimeRequest: {
+                  id: RuntimeRequestId.make("request:commit"),
+                  nodeId: turn.rootNodeId,
+                  providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+                  nativeRequestRef: null,
+                  kind: "command",
+                  status,
+                  responseCapability: {
+                    type: "live",
+                    providerSessionId: turn.providerThread.providerSessionId!,
+                  },
+                  createdAt: now,
+                  resolvedAt: status === "resolved" ? now : null,
+                },
+              }),
+            );
+          yield* asks("pending");
+          // Any cut call to that computer says this, though it still answers.
+          yield* (yield* PeerLinks.PeerLinks).markReachability(descriptor.environmentId, false);
+          const waiting = yield* eventually(
+            groupOf(lead),
+            ({ workers }) => workers[0]?.state === "blocked",
+          );
+          expect(waiting.workers[0]).toMatchObject({
+            pendingRequest: { kind: "command" },
+            provider: codex.instanceId,
+            model: "gpt-6.1-sol",
+            wantedModel: "gpt-6.2-sol",
+          });
+          expect(waiting.workers[0]).not.toHaveProperty("disconnected");
+          yield* asks("resolved");
+          yield* eventually(statesOf(lead), (states) => states.startsWith("working"));
           yield* Ref.set(peer.offline, true);
           yield* service
             .send(scopeOf(lead), {
@@ -1143,16 +1246,17 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
               message: "This cannot be delivered while the link is down.",
             })
             .pipe(Effect.flip);
-          const disconnected = yield* groupOf(lead);
-          expect(disconnected.workers[0]).toMatchObject({ state: "working", disconnected: true });
+          const silent = yield* eventually(
+            groupOf(lead),
+            ({ workers }) => workers[0]?.disconnected === true,
+          );
+          expect(silent.workers[0]).toMatchObject({ state: "working", model: "gpt-6.1-sol" });
         }
         yield* box.end(first, "completed", "Peer tests pass.");
         yield* Ref.set(peer.offline, false);
         yield* eventually(statesOf(lead), (states) => states === "done working");
         const after = yield* groupOf(lead);
-        if (machineChoice === "any") {
-          expect(after.workers[0]?.reason).toBe("Swarm: Runs linux, but this worker needs darwin.");
-        }
+        expect(after.workers[0]?.reason).toBeNull();
         expect((yield* service.read(scopeOf(lead), after.workers[0]!.workerId)).result).toBe(
           "Peer tests pass.",
         );
@@ -2047,6 +2151,41 @@ it.live("counts changed files relative to the task folder across nested reposito
         count: 3,
         paths: ["api/README.md", "web/README.md", "web/draft.txt"],
       });
+    }),
+  ),
+);
+
+it.live("a worker that changed nothing and asks back is not done", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-project"),
+        projectId: ProjectId.make("project:swarm"),
+        title: "Swarm",
+        workspaceRoot: machine.cwd,
+      });
+      yield* openLead(machine);
+      const service = yield* swarms;
+      const { workers } = yield* service.start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [{ task: "Ask" }, { task: "Look" }, { task: "Write" }],
+      });
+      const [ask, look, write] = workers.map(({ threadId }) => threadId!);
+      for (const threadId of [ask!, look!, write!]) yield* working(machine, threadId);
+      const written = yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(write!);
+      const path = yield* Path.Path;
+      yield* (yield* FileSystem.FileSystem).writeFileString(
+        path.join(written!.worktreePath!, "new.txt"),
+        "New.\n",
+      );
+      const question = "Another agent sent this message. I'll need your authorization.";
+      yield* machine.end(ask!, "completed", `I looked at it.\n\n${question}`);
+      yield* machine.end(look!, "completed", "Nothing is wrong here.");
+      yield* machine.end(write!, "completed", "Written. Do you want more?");
+      yield* eventually(statesOf(lead), (states) => states === "blocked done done");
+      const waited = yield* service.wait(scopeOf(lead), { until: "all" });
+      expect(waited.swarm.workers[0]?.reason).toBe(question);
+      expect(waited.results).toHaveLength(3);
     }),
   ),
 );

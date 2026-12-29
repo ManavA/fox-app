@@ -45,6 +45,7 @@ import * as GlobalFlag from "effect/cli/GlobalFlag";
 
 import * as ServerConfig from "../config.ts";
 import { mcpToolSession, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import { STARTED_BY_USER_HEADER } from "../mcp/McpInvocationContext.ts";
 import { isNativeMaintenanceCommand } from "../orchestration-v2/CommandPolicy.ts";
 import { expandHomePath } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -284,6 +285,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     readonly json: boolean;
     readonly clientLabel?: string;
     readonly localTerminal?: boolean;
+    readonly startedByUser?: boolean;
   },
   run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
 ) {
@@ -319,6 +321,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
       endpoint: new URL("/mcp", origin).href,
       authorization: `Bearer ${issued.token}`,
       clientName: "t3-thread-cli",
+      ...(flags.startedByUser === true ? { headers: { [STARTED_BY_USER_HEADER]: "true" } } : {}),
     }).pipe(Effect.mapError((cause) => new ThreadServerUnreachableError({ origin, cause })));
     return yield* run(makeThreadTools(session, origin));
   }).pipe(

@@ -9,13 +9,14 @@ import {
   McpCapabilityUnavailableError,
   PreviewAutomationUnavailableError,
 } from "@t3tools/contracts/previewAutomation";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Schema from "effect/Schema";
 import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
 
@@ -57,8 +58,10 @@ export interface McpClientCaller {
   readonly narrowedTo?: ClientModes | undefined;
   /** A linked environment's thread this request is made for (`T3-Sender-Thread`). */
   readonly senderThread?: OrchestrationV2LinkedSender | undefined;
-  /** That environment says the user started the task it delegates (`T3-Started-By-User`). */
+  /** The linked environment, or Fox's own command line, says that the user asked for this. */
   readonly startedByUser?: true | undefined;
+  /** What the agent that asks for a worker runs with (`T3-Lead-Model`). */
+  readonly leadModel?: LeadModel | undefined;
   /** An outside client's thread links go through this hosted app, as Copy thread's do. */
   readonly hostedAppUrl?: string | undefined;
 }
@@ -85,11 +88,21 @@ export const LINK_EXPIRES_AT_HEADER = "t3-link-expires-at";
 export const SENDER_THREAD_HEADER = "t3-sender-thread";
 
 /**
- * `T3-Started-By-User: true`: the user's own request led to the task this launch delegates. Read
- * only from a linked client, and only a launch its link allows uses it. It changes what the worker
- * is told, never what it may do. A header, so older peers ignore it.
+ * `T3-Started-By-User: true`: the user's own request led to the task this launch delegates, or the
+ * user typed the command that starts an agent group. It changes what the worker is told, never
+ * what it may do. A header, so older peers ignore it.
  */
 export const STARTED_BY_USER_HEADER = "t3-started-by-user";
+
+/** What the agent runs with that asks for a worker, for a computer that picks the worker's model. */
+export const LeadModel = Schema.Struct({
+  driverKind: Schema.optionalKey(ProviderDriverKind),
+  model: Schema.String.check(Schema.isMaxLength(200)),
+  effort: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+});
+export type LeadModel = typeof LeadModel.Type;
+/** `T3-Lead-Model`: URL-encoded JSON. A header, so older peers ignore it. */
+export const LEAD_MODEL_HEADER = "t3-lead-model";
 
 /** A header because older peers reject unknown tool arguments. */
 export const QUESTION_CURSOR_HEADER = "t3-question-cursor";

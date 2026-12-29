@@ -11,7 +11,7 @@ import * as ProcessLauncher from "../process/ProcessLauncher.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
 /** Set next to the thread in the terminals of a thread, which the person shares with its agent. */
-const TERMINAL_ENV = "FOX_TERMINAL_ID";
+export const TERMINAL_ENV = "FOX_TERMINAL_ID";
 const CHECK_EVERY = "250 millis";
 /** Rounds between SIGTERM and SIGKILL, and until a program that cannot be ended is left alone. */
 const GRACE_ROUNDS = 12;

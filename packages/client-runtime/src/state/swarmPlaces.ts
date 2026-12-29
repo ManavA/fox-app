@@ -33,15 +33,17 @@ function placeText({ label, state, detail, used, limit, memoryFree }: SwarmPlace
   }
 }
 
-/** Where a worker runs and why, or why it still waits. Null when Fox had no choice to make. */
+/**
+ * Where a worker runs, or why it still waits. `details` tells what Fox found on each computer.
+ * Null when Fox had no choice to make.
+ */
 export function swarmPlaceText(
   { state, places = [] }: Pick<SwarmWorker, "state" | "places">,
   m: M,
-): string | null {
+): { readonly where: string; readonly details: string | null } | null {
   if (places.length === 0) return null;
-  if (state === "queued") {
-    return m(msg`Waiting. ${{ reasons: places.map((place) => placeText(place, m)).join(". ") }}`);
-  }
+  const found = places.map((place) => placeText(place, m)).join(". ");
+  if (state === "queued") return { where: m(msg`Waiting. ${{ reasons: found }}`), details: null };
   const chosen = places.find((place) => place.state === "chosen");
-  return chosen === undefined ? null : placeText(chosen, m);
+  return chosen === undefined ? null : { where: chosen.label, details: found };
 }

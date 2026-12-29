@@ -25,6 +25,9 @@ const workerRow = (worker: SwarmWorker, here: SwarmWorker["environmentId"]) => (
   ...(worker.disconnected === true ? { disconnected: true as const } : {}),
   ...(worker.branch === null ? {} : { branch: worker.branch }),
   ...(worker.reason === null ? {} : { reason: worker.reason }),
+  ...(worker.wantedModel === undefined || worker.model === null
+    ? {}
+    : { model: worker.model, wantedModel: worker.wantedModel }),
   ...(worker.lastLine === null || worker.state !== "working" ? {} : { lastLine: worker.lastLine }),
 });
 
@@ -114,6 +117,7 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
               leadThreadId: scope.thread?.threadId ?? (yield* required(input.threadId, "threadId")),
               tasks,
               title: input.title,
+              startedByUser: scope.thread === undefined && scope.client?.startedByUser === true,
             });
             return {
               ...groupResult(scope, swarm),

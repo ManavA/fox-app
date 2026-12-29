@@ -22,6 +22,9 @@ function replaceServerEnv(values: Record<string, string | undefined>) {
   return previous;
 }
 
+// What tells fox-db that a command is an agent's.
+const agent = { FOXDB_SESSION: "fox" };
+
 describe("mergeProviderInstanceEnvironment", () => {
   it.effect.each([{ value: "~/.account", tail: ".account" }])(
     "expands configured provider homes set to $value",
@@ -44,6 +47,7 @@ describe("mergeProviderInstanceEnvironment", () => {
         );
 
         expect(environment).toEqual({
+          ...agent,
           CODEX_HOME: path.join("/home/ada", tail),
           CLAUDE_CONFIG_DIR: path.join("/home/ada", tail),
           GROK_HOME: path.join("/home/ada", tail),
@@ -81,6 +85,7 @@ describe("mergeProviderInstanceEnvironment", () => {
             { ANTHROPIC_API_KEY: "inherited", OPENAI_API_KEY: "inherited", PATH: "/bin" },
           ),
         ).toEqual({
+          ...agent,
           OPENROUTER_API_KEY: "sk-or-test",
           ANTHROPIC_API_KEY: "",
           PATH: "/bin",
@@ -119,6 +124,7 @@ describe("mergeProviderInstanceEnvironment", () => {
         });
 
         expect(merged).toEqual({
+          ...agent,
           PATH: ":/usr/bin",
           LD_LIBRARY_PATH: keptLibraryPath,
           XDG_DATA_DIRS: "/usr/share",
@@ -173,10 +179,15 @@ describe("mergeProviderInstanceEnvironment", () => {
           Effect.provideService(HostProcess.Platform, "win32"),
           Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
         ),
-      ).toEqual({ CODEX_HOME: "/home/ada/corp" });
+      ).toEqual({ ...agent, CODEX_HOME: "/home/ada/corp" });
       // Upper case sorts first, so it also wins where a spawn merges the parent environment back.
-      expect(yield* merge("win32")).toEqual({ HTTPS_PROXY: "http://gateway", PATH: "/bin" });
+      expect(yield* merge("win32")).toEqual({
+        ...agent,
+        HTTPS_PROXY: "http://gateway",
+        PATH: "/bin",
+      });
       expect(yield* merge("linux")).toEqual({
+        ...agent,
         HTTPS_PROXY: "http://mine",
         Https_Proxy: "http://gateway",
         PATH: "/bin",

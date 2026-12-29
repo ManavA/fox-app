@@ -209,6 +209,7 @@ export interface StartTurnOptions {
   readonly creationSource?: ProviderAdapter.ProviderAdapterTurnMessage["creationSource"];
   readonly scheduledTaskId?: ProviderAdapter.ProviderAdapterTurnMessage["scheduledTaskId"];
   readonly senderThreadId?: ProviderAdapter.ProviderAdapterTurnMessage["senderThreadId"];
+  readonly lineage?: Partial<OrchestrationV2AppThread["lineage"]>;
   readonly modelSelection?: ModelSelection;
   readonly runtimePolicy?: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>;
   readonly appContext?: ProviderAdapter.ProviderAdapterTurnInput["appContext"];
@@ -735,7 +736,7 @@ export const open = Effect.fn("AdapterHarness.open")(function* (
         const turnModel = turnOptions.modelSelection ?? modelSelection;
         const turnPolicy = runtimePolicy({ ...policy, ...turnOptions.runtimePolicy });
         const input: ProviderAdapter.ProviderAdapterTurnInput = {
-          appThread: thread,
+          appThread: { ...thread, lineage: { ...thread.lineage, ...turnOptions.lineage } },
           threadId,
           runId,
           runOrdinal: ordinal,

@@ -37,7 +37,7 @@ After the last slice and its ledger line:
 2. Run `fox tests diff --run` once, in the background when the build is slow. It runs only the tests that reach the branch's work, committed or not, under a CPU and memory cap, and stores the result for this exact tree, so later steps read it. A commit keeps the result; an edit voids it. Exit 0 means they passed; a timeout or "nothing ran" is not a pass.
 3. The full suite belongs to CI. Without CI, run `fox tests --all --run` instead of step 2. The repo's test policy overrides both; report any suite you deferred and where it will run.
 
-Without fox-db 0.4.0, find consumers by repository search. Run the project's affected tests with CI, or its full suite without CI, subject to repo policy.
+Without fox-db 0.4.0, or when your sandbox stops a `fox` command, ask nobody to approve it: find consumers with `fox_graph` or repository search. Run the project's affected tests with CI, or its full suite without CI, subject to repo policy.
 
 Done when every acceptance criterion holds with a test seen failing then passing (where behaviour does not change, the existing tests still passing), the docs that name a changed flag, option, default or public API are updated, and the work is committed if the repo's rules allow. For a plan-driven change, or one past about 100 changed lines, call the Skill tool with `fox-dev:review`, then `fox-dev:ship`; anything smaller goes straight to `fox-dev:ship`.
 

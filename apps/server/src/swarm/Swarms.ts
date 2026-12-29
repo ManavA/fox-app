@@ -13,7 +13,6 @@ import type {
 import {
   OrchestratorMcpFailure,
   OrchestratorMcpTarget,
-  type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegatedTaskStatus,
 } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -45,6 +44,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -61,7 +61,11 @@ import * as Tool from "effect/ai/Tool";
 
 import * as CollisionGuard from "../fox/CollisionGuardService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { clientModeCeiling, type McpInvocationScope } from "../mcp/McpInvocationContext.ts";
+import {
+  clientModeCeiling,
+  type LeadModel,
+  type McpInvocationScope,
+} from "../mcp/McpInvocationContext.ts";
 import { assertTargetWithinLimits } from "../mcp/threadAccess.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -155,6 +159,8 @@ export interface SwarmsShape {
       readonly leadThreadId: ThreadId;
       readonly tasks: ReadonlyArray<SwarmTask>;
       readonly title?: string | undefined;
+      /** The person started the group, not an agent. */
+      readonly startedByUser?: boolean;
       readonly race?: {
         readonly base: string;
         readonly agents: RaceStart["agents"];
@@ -188,7 +194,8 @@ export interface SwarmsShape {
   ) => Effect.Effect<A, E | OrchestratorMcpFailure, R>;
   readonly selectPeerWorker: (
     projectId: ProjectId,
-    target?: OrchestratorMcpTarget,
+    target: OrchestratorMcpTarget | undefined,
+    lead: LeadModel | undefined,
   ) => Effect.Effect<OrchestratorMcpTarget, OrchestratorMcpFailure>;
   /** Fails unless the session is of a paired computer that may start workers here. */
   readonly requirePaired: (
@@ -323,6 +330,19 @@ const raceTitle = (task: string) => {
 const lastLineOf = (text: string | undefined) => {
   const line = text?.trimEnd().split(/\r?\n/u).at(-1)?.trim();
   return line ? graphemePrefix(line, LAST_LINE_KEPT) : null;
+};
+
+const ASKS_BACK =
+  /\?|\b(?:need|require|await|wait(?:ing)? for)\b.{0,60}\b(?:authori[sz]ation|approval|permission|confirmation|go-ahead)\b/iu;
+/** The last paragraph of an answer that asks for something instead of ending the work. */
+const questionIn = (text: string | undefined) => {
+  const last = text
+    ?.trim()
+    .split(/\n\s*\n/u)
+    .at(-1);
+  return last !== undefined && ASKS_BACK.test(last)
+    ? graphemePrefix(oneLine(last), LAST_LINE_KEPT)
+    : null;
 };
 
 const endedStateOf = (
@@ -558,10 +578,8 @@ const make = Effect.gen(function* () {
       },
       client: undefined,
     }) satisfies McpInvocationScope;
-  const peerThread = yield* Cache.make({
-    capacity: 512,
-    timeToLive: "2 seconds",
-    lookup: Effect.fn("Swarms.peerThread")(function* (key: string) {
+  const peerThread = yield* Cache.makeWith(
+    Effect.fn("Swarms.peerThread")(function* (key: string) {
       const [environmentId, threadId, parentId, workerId] = key.split("\0");
       const parent = yield* shellOf(ThreadId.make(parentId!));
       if (parent === null) return null;
@@ -571,8 +589,40 @@ const make = Effect.gen(function* () {
           limit: 1,
           runLimit: 1,
         })
-        .pipe(Effect.orElseSucceed(() => null));
+        .pipe(
+          Effect.timeout("3 seconds"),
+          Effect.catch((error) =>
+            Effect.as(
+              Effect.logInfo("reading a worker on another computer failed", {
+                workerId,
+                message: error.message,
+              }),
+              null,
+            ),
+          ),
+        );
     }),
+    {
+      capacity: 512,
+      timeToLive: (read) =>
+        Exit.isSuccess(read) && read.value !== null ? "2 seconds" : "5 seconds",
+    },
+  );
+  type PeerThread = NonNullable<Effect.Success<ReturnType<typeof forwarding.readThread>>>;
+  /** What each remote worker's computer last said. It stays shown while that computer is silent. */
+  const lastPeerThreads = new Map<string, PeerThread>();
+  const readPeer = Effect.fnUntraced(function* (row: SwarmStore.WorkerRow) {
+    if (row.threadId === null) return null;
+    const read = yield* Cache.get(
+      peerThread,
+      [row.environmentId, row.threadId, row.parentThreadId, row.workerId].join("\0"),
+    );
+    if (read !== null) {
+      if (lastPeerThreads.size >= 512 && !lastPeerThreads.has(row.workerId))
+        lastPeerThreads.clear();
+      lastPeerThreads.set(row.workerId, read);
+    }
+    return read;
   });
 
   const depthOf = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -587,6 +637,53 @@ const make = Effect.gen(function* () {
     return depth + (delegated.swarmWorker === true ? (delegated.swarmDepth ?? 1) : 1);
   });
 
+  /** What each ended task asks back, until a follow-up ends it again. */
+  const questions = new Map<string, string | null>();
+  const questionOf = Effect.fnUntraced(
+    function* (row: SwarmStore.WorkerRow) {
+      if (row.taskId === null) return null;
+      const key = `${row.taskId}\0${row.endedAt}`;
+      const known = questions.get(key);
+      if (known !== undefined) return known;
+      const { subagents } = yield* threads.getThreadRecords(row.parentThreadId, ["subagents"], {
+        subagentIds: [row.taskId],
+      });
+      const question = questionIn(subagents[0]?.result ?? undefined);
+      if (questions.size >= 512) questions.clear();
+      questions.set(key, question);
+      return question;
+    },
+    Effect.orElseSucceed(() => null),
+  );
+  /** Whether an ended worker has anything to show in its checkout, or that cannot be told. */
+  const leftWork = Effect.fnUntraced(function* (
+    row: SwarmStore.WorkerRow,
+    shell: OrchestrationV2ThreadShell | null,
+  ) {
+    if (row.environmentId === hereId) {
+      if (shell?.worktreePath == null) return true;
+      const files = yield* Cache.get(
+        changedFiles,
+        `${row.baseCommit ?? ""}\0${shell.worktreePath}`,
+      );
+      return files === null || files.count > 0;
+    }
+    if (!row.resultChecked || row.baseCommit === null || row.reason !== null) return true;
+    if (row.returnedBranch === null) return false;
+    const project = yield* shellOf(row.parentThreadId);
+    const cwd = project === null ? undefined : yield* folderOf(project);
+    if (cwd === undefined) return true;
+    return yield* git.resolveCommit({ cwd, revision: row.returnedBranch }).pipe(
+      Effect.map(({ commitSha }) => commitSha !== row.baseCommit),
+      Effect.orElseSucceed(() => true),
+    );
+  });
+
+  const lastMessageAt = (shell: OrchestrationV2ThreadShell) => {
+    const at = shell.latestUserAuthoredMessageAt ?? shell.latestUserMessageAt;
+    return at === null ? null : DateTime.formatIso(at);
+  };
+
   const view = Effect.fnUntraced(function* (row: SwarmStore.WorkerRow, includeFiles = false) {
     const local = row.environmentId === hereId;
     const shell = row.threadId === null || !local ? null : yield* shellOf(row.threadId);
@@ -596,29 +693,38 @@ const make = Effect.gen(function* () {
           Effect.map(Option.getOrUndefined),
           Effect.orElseSucceed(() => undefined),
         );
+    const silent = !local && (yield* links.lastReachable(row.environmentId)) === false;
+    // An ended worker has no news worth the wait for a computer that is off.
+    const answer =
+      link === undefined || (silent && row.endedAt !== null) ? null : yield* readPeer(row);
+    // One cut call marks the computer unreachable, so an answer now counts for more.
     const disconnected =
       !local &&
       row.environmentId !== anyMachine &&
       (link === undefined ||
-        link.lastError !== null ||
-        (yield* links.lastReachable(row.environmentId)) === false);
-    const peer =
-      !local && !disconnected && row.threadId !== null
-        ? yield* Cache.get(
-            peerThread,
-            [row.environmentId, row.threadId, row.parentThreadId, row.workerId].join("\0"),
-          )
-        : null;
+        (answer === null &&
+          (link.lastError !== null || (yield* links.lastReachable(row.environmentId)) === false)));
+    const peer = answer ?? (local ? null : (lastPeerThreads.get(row.workerId) ?? null));
     const pendingRequest =
       shell?.pendingRuntimeRequest ?? peer?.thread.pendingRuntimeRequest ?? null;
     const blocked =
       pendingRequest !== null
         ? pendingRequest.blocking !== false
         : peer?.thread.status === "waiting" && peer.thread.pendingRequestCount > 0;
+    const answered =
+      shell !== null &&
+      (shell.activeRunId !== null || (lastMessageAt(shell) ?? "") > (row.endedAt ?? ""));
+    const question =
+      row.state === "done" && !answered && row.raceTarget === null && row.task.shared !== true
+        ? yield* questionOf(row)
+        : null;
+    const unanswered = question !== null && !(yield* leftWork(row, shell)) ? question : null;
     const activity =
       local && row.state === "running" && row.threadId !== null
         ? activityLines.get(row.threadId)
         : undefined;
+    const model = shell?.modelSelection.model ?? peer?.thread.model ?? row.task.model ?? null;
+    const { wantedModel } = row.task;
     const lastActivity =
       row.raceTarget !== null && activity?.kind === "command"
         ? { ...activity, text: commandLine(activity.text) }
@@ -636,10 +742,13 @@ const make = Effect.gen(function* () {
             : "working"
           : row.state === "starting"
             ? "working"
-            : row.state,
+            : unanswered !== null
+              ? "blocked"
+              : row.state,
       reason: row.pendingStop
         ? "Stop not confirmed"
         : [
+            unanswered,
             row.raceTarget !== null && shell?.lastErrorClass === "usage_limit"
               ? (shell.lastError ?? row.reason)
               : row.reason,
@@ -661,7 +770,10 @@ const make = Effect.gen(function* () {
       taskId: row.taskId,
       provider:
         shell?.providerInstanceId ?? peer?.thread.providerInstanceId ?? row.task.provider ?? null,
-      model: shell?.modelSelection.model ?? peer?.thread.model ?? row.task.model ?? null,
+      model,
+      ...(wantedModel === undefined || peer == null || model === wantedModel
+        ? {}
+        : { wantedModel }),
       ...(row.raceTarget?.effort ? { effort: row.raceTarget.effort } : {}),
       branch: local ? (shell?.branch ?? null) : row.returnedBranch,
       changedFiles:
@@ -678,10 +790,6 @@ const make = Effect.gen(function* () {
     } satisfies SwarmWorker;
   });
 
-  const lastMessageAt = (shell: OrchestrationV2ThreadShell) => {
-    const at = shell.latestUserAuthoredMessageAt ?? shell.latestUserMessageAt;
-    return at === null ? null : DateTime.formatIso(at);
-  };
   const raceView = Effect.fnUntraced(function* (
     race: SwarmStore.RaceState,
     leadThreadId: ThreadId,
@@ -775,6 +883,7 @@ const make = Effect.gen(function* () {
       isolation: row.task.shared === true ? "shared" : "worktree",
       mode: "async",
       clientRequestId: row.workerId,
+      ...(row.task.startedByUser === true ? { startedByUser: true as const } : {}),
       target:
         provider === undefined && model === undefined
           ? undefined
@@ -782,7 +891,7 @@ const make = Effect.gen(function* () {
               ...(provider === undefined ? {} : { driverKind: ProviderDriverKind.make(provider) }),
               ...(model === undefined ? {} : { model }),
             },
-    } satisfies OrchestratorMcpDelegateTaskInput;
+    } satisfies Parameters<typeof orchestrator.delegateTask>[1];
   };
 
   const startWorker = Effect.fn("Swarms.startWorker")(function* (
@@ -790,6 +899,19 @@ const make = Effect.gen(function* () {
     parent: OrchestrationV2ThreadShell,
     placement: Placement | undefined,
   ) {
+    if (row.environmentId !== hereId) {
+      const { target } = taskInput(row);
+      const inherited = parent.modelSelection.model;
+      const wantedModel =
+        target?.model ??
+        (target === undefined && OrchestratorMcpService.SOL.test(inherited)
+          ? inherited
+          : undefined);
+      // Only a queued row takes a changed task.
+      if (wantedModel !== undefined) {
+        yield* store.setTask(row.workerId, { ...row.task, wantedModel });
+      }
+    }
     if (!(yield* store.claim(row.workerId))) return;
     if (placement !== undefined) {
       yield* store.place(row.workerId, row.environmentId, placement.reason, placement.places);
@@ -998,7 +1120,7 @@ const make = Effect.gen(function* () {
                 providerInstanceId: current.swarmWorkerModelSelection.instanceId,
                 model: current.swarmWorkerModelSelection.model,
               });
-        yield* orchestrator.selectSwarmWorker(projectId, wanted);
+        yield* orchestrator.selectSwarmWorker(projectId, wanted, { lead: undefined });
       }
       return { ...room, machine: yield* localMachine };
     },
@@ -1175,12 +1297,12 @@ const make = Effect.gen(function* () {
       );
     }
     const best = bestPlace(found);
-    const reasons = found
-      .filter((option) => option !== best)
-      .map(({ label, reason }) => `${label}: ${reason}`);
     return {
       environmentId: best?.environmentId,
-      reason: reasons.length === 0 ? null : reasons.join("\n"),
+      reason:
+        best !== undefined || found.length === 0
+          ? null
+          : found.map(({ label, reason }) => `${label}: ${reason}`).join("\n"),
       places: found.map(({ free: _free, reason: _reason, ...option }): SwarmPlace =>
         option.environmentId === best?.environmentId ? { ...option, state: "chosen" } : option,
       ),
@@ -1714,6 +1836,40 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  /** Another computer sends no word when its worker starts to wait for an approval. */
+  const peerRequests = new Map<string, string>();
+  const lookForPeerRequests = Effect.fn("Swarms.lookForPeerRequests")(function* () {
+    const remote = (yield* store.open).filter(
+      (row) => row.environmentId !== hereId && row.state === "running",
+    );
+    const reads = yield* Effect.forEach(
+      remote,
+      (row) => Effect.map(readPeer(row), (read) => ({ workerId: row.workerId, read })),
+      { concurrency: 4 },
+    );
+    let news = false;
+    for (const { workerId, read } of reads) {
+      const request =
+        read === null ? "no answer" : (read.thread.pendingRuntimeRequest?.id ?? "none");
+      if (request !== (peerRequests.get(workerId) ?? "none")) news = true;
+      peerRequests.set(workerId, request);
+    }
+    const open = new Set(remote.map(({ workerId }) => workerId));
+    for (const workerId of peerRequests.keys()) {
+      if (!open.has(workerId)) peerRequests.delete(workerId);
+    }
+    if (news) yield* announce;
+  });
+  yield* forkParked(
+    lookForPeerRequests().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("looking for waiting workers on other computers failed", { cause }),
+      ),
+      Effect.andThen(Effect.sleep("5 seconds")),
+      Effect.forever,
+    ),
+  );
+
   if (guard !== undefined) {
     const automaticClashAlerts = settings.getSettings.pipe(
       Effect.map(({ swarmTellClashes }) => swarmTellClashes),
@@ -1923,6 +2079,7 @@ const make = Effect.gen(function* () {
         Effect.map((plan) => plan === null),
         Effect.orElseSucceed(() => false),
       ));
+    const byUser = input.startedByUser === true ? { startedByUser: true as const } : {};
     const sharesWorkers = (yield* workerComputers).size > 0;
     const closed = yield* closedComputers;
     const added = yield* Effect.forEach(
@@ -1965,8 +2122,8 @@ const make = Effect.gen(function* () {
           environmentId,
           task:
             plainFolder && task.shared === undefined
-              ? { ...task, shared: true, machine: "local" as const }
-              : task,
+              ? { ...task, ...byUser, shared: true, machine: "local" as const }
+              : { ...task, ...byUser },
           ...(agent === undefined
             ? {}
             : {
@@ -2158,7 +2315,9 @@ const make = Effect.gen(function* () {
       const ready = (worker: SwarmWorker) =>
         isSettled(worker) && !awaitingBranch.has(worker.workerId);
       const news = now.workers.filter(
-        (worker) => ready(worker) && (worker.state === "blocked" || !told.has(worker.workerId)),
+        (worker) =>
+          ready(worker) &&
+          ((worker.state === "blocked" && worker.endedAt === null) || !told.has(worker.workerId)),
       );
       const settled = now.workers.every(ready);
       return {
@@ -2197,7 +2356,9 @@ const make = Effect.gen(function* () {
       }),
     );
     const { now, rows, news } = Option.isSome(looked) ? looked.value : yield* look;
-    const ended = new Set(news.filter(isEnded).map((worker) => worker.workerId));
+    const ended = new Set(
+      news.filter(({ endedAt }) => endedAt !== null).map((worker) => worker.workerId),
+    );
     const results = yield* Effect.forEach(
       rows.filter((row) => ended.has(row.workerId)),
       (row) =>
@@ -2223,9 +2384,10 @@ const make = Effect.gen(function* () {
   const read: SwarmsShape["read"] = Effect.fn("Swarms.read")(function* (scope, workerId) {
     const row = yield* requireWorker(scope, workerId);
     const worker = yield* view(row, scope.thread === undefined);
-    const result = isEnded(worker) ? yield* resultOf(scope, row) : null;
+    const ended = worker.endedAt !== null;
+    const result = ended ? yield* resultOf(scope, row) : null;
     if (
-      isEnded(worker) &&
+      ended &&
       (row.environmentId === hereId || row.state !== "done" || row.resultChecked) &&
       scope.thread?.threadId === row.parentThreadId
     ) {
@@ -2820,7 +2982,8 @@ const make = Effect.gen(function* () {
     resumePeer,
     cancelPeer,
     requirePaired,
-    selectPeerWorker: orchestrator.selectSwarmWorker,
+    selectPeerWorker: (projectId, target, lead) =>
+      orchestrator.selectSwarmWorker(projectId, target, { lead }),
     peerCapacity,
     exportBranch,
     send,

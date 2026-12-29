@@ -48,7 +48,9 @@ import {
   getProviderOptionStatedValue,
   resolveSelectableModel,
   withLegacyUltracodeEffort,
+  REASONING_EFFORT_OPTION_IDS,
 } from "@t3tools/shared/model";
+export { REASONING_EFFORT_OPTION_IDS };
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -341,17 +343,6 @@ export function deriveReportedModelSelection(
   );
   return providerThread?.nativeMetadata?.modelSelection ?? null;
 }
-
-export const REASONING_EFFORT_OPTION_IDS: ReadonlyArray<string> = [
-  "reasoningEffort",
-  "effort",
-  "reasoning",
-  "variant",
-  "reasoning_effort",
-  "thinking_level",
-  "thought_level",
-  "thinking",
-];
 
 export function formatModelSelectionEffort(
   selection: ModelSelection,

@@ -668,7 +668,11 @@ const launchesThread = McpToolAccess.startsThreads(
         !replaying &&
         input.delegatedFrom?.swarmWorker === true &&
         validatedModelSelection === undefined
-          ? yield* (yield* PeerSwarmAdmission).selectPeerWorker(projectId, input.swarmTarget)
+          ? yield* (yield* PeerSwarmAdmission).selectPeerWorker(
+              projectId,
+              input.swarmTarget,
+              scope.client?.leadModel,
+            )
           : undefined;
       const peerOptions =
         automaticSwarmWorker?.options === undefined

@@ -45,6 +45,14 @@ const RaceResult = Schema.NullOr(
   }),
 );
 export type RaceResult = typeof RaceResult.Type;
+/** What the worker does, with what only Fox may say about it. */
+const StoredTask = SwarmTask.mapFields((fields) => ({
+  ...fields,
+  startedByUser: Schema.optionalKey(Schema.Literal(true)),
+  /** The model it should get. Set when it starts on another computer, which may lack it. */
+  wantedModel: Schema.optionalKey(Schema.String),
+}));
+export type StoredTask = typeof StoredTask.Type;
 const RaceJson = Schema.fromJsonString(RaceState);
 const RaceResultJson = Schema.fromJsonString(RaceResult);
 
@@ -71,7 +79,7 @@ export interface WorkerRow {
   readonly parentThreadId: ThreadId;
   readonly depth: number;
   readonly environmentId: EnvironmentId;
-  readonly task: SwarmTask;
+  readonly task: StoredTask;
   readonly state: WorkerRowState;
   readonly reason: string | null;
   readonly placementReason: string | null;
@@ -128,7 +136,7 @@ interface WorkerRecord {
 const PlacesJson = Schema.fromJsonString(Schema.Array(SwarmPlace));
 const encodePlaces = Schema.encodeSync(PlacesJson);
 const decodePlaces = Schema.decodeUnknownSync(PlacesJson);
-const TaskJson = Schema.fromJsonString(SwarmTask);
+const TaskJson = Schema.fromJsonString(StoredTask);
 const RaceTarget = OrchestratorMcpTarget.mapFields((fields) => ({
   ...fields,
   effort: Schema.optionalKey(RaceEffort),
@@ -472,7 +480,7 @@ const make = Effect.gen(function* () {
             told = 0, result_checked = 0, returned_branch = NULL
         WHERE worker_id = ${workerId} AND pending_stop = 0 AND task_id IS NOT ${taskId}
       `.pipe(Effect.asVoid),
-    setTask: (workerId: string, task: SwarmTask) =>
+    setTask: (workerId: string, task: StoredTask) =>
       sql<{ readonly worker_id: string }>`
         UPDATE swarm_workers SET task_json = ${encodeTask(task)}
         WHERE worker_id = ${workerId} AND state = 'queued' RETURNING worker_id

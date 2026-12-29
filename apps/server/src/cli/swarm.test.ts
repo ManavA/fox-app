@@ -29,7 +29,11 @@ const answering =
   };
 
 /** Runs `fox-app swarm <args>` against a live-looking server whose t3_swarm is `call`. */
-const runCli = (args: ReadonlyArray<string>, call: McpToolSession["call"]) =>
+const runCli = (
+  args: ReadonlyArray<string>,
+  call: McpToolSession["call"],
+  environment: NodeJS.ProcessEnv = {},
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -42,27 +46,29 @@ const runCli = (args: ReadonlyArray<string>, call: McpToolSession["call"]) =>
       }),
     });
     const calls: Array<Readonly<Record<string, unknown>>> = [];
+    let headers: Readonly<Record<string, string>> | undefined;
     const error = yield* Command.runWith(swarmCommand, { version: "0.0.0" })([
       ...args,
       "--base-dir",
       baseDir,
     ]).pipe(
-      Effect.provideService(ThreadToolSessionConnector, () =>
-        Effect.succeed({
+      Effect.provideService(ThreadToolSessionConnector, (options) => {
+        headers = options.headers;
+        return Effect.succeed({
           call: (tool, input) => {
             calls.push(input);
             return call(tool, input);
           },
-        }),
-      ),
+        });
+      }),
       Effect.flip,
       Effect.orElseSucceed(() => undefined),
     );
-    return { error, calls, lines: yield* TestConsole.logLines };
+    return { error, calls, headers, lines: yield* TestConsole.logLines };
   }).pipe(
     Effect.scoped,
     // Not this process's own: a test run inside an agent's thread would answer as that thread.
-    Effect.provideService(HostProcess.Environment, {}),
+    Effect.provideService(HostProcess.Environment, environment),
     Effect.provide(
       Layer.mergeAll(
         NodeServices.layer,
@@ -91,6 +97,22 @@ it.effect("start gives each task the next provider in turn", () =>
         ],
       },
     ]);
+  }),
+);
+
+it.effect.each([
+  { who: "the person", env: {}, says: { "t3-started-by-user": "true" } },
+  {
+    who: "the person in a Fox terminal",
+    env: { T3CODE_THREAD_ID: "thread-1", FOX_TERMINAL_ID: "terminal-1" },
+    says: { "t3-started-by-user": "true" },
+  },
+  { who: "an agent in Fox", env: { T3CODE_THREAD_ID: "thread-1" }, says: undefined },
+  { who: "an agent elsewhere", env: { CLAUDECODE: "1" }, says: undefined },
+])("start by $who says who asked", ({ env, says }) =>
+  Effect.gen(function* () {
+    const args = ["start", "--thread", "thread-1", "One"];
+    assert.deepStrictEqual((yield* runCli(args, answering(none), env)).headers, says);
   }),
 );
 

@@ -48,6 +48,7 @@ import { withExecutedModelNote } from "@t3tools/provider-core/server/subagentPro
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 
+import { modelSelectionEffort } from "@t3tools/shared/model";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { type ProjectListRow, ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import {
@@ -123,6 +124,7 @@ export class RemoteDelegation extends Context.Service<
           readonly environmentId: EnvironmentId;
         };
         readonly afterParentRun?: true;
+        readonly startedByUser?: true;
         readonly swarmWorker?: true;
         readonly swarmDepth?: number;
         readonly swarmBase?: { readonly cwd: string; readonly commit: string };
@@ -419,9 +421,24 @@ const make = Effect.gen(function* () {
       const task = taskPrompt(input);
       const title = input.title ?? parent.thread.title;
       // A failed lookup only leaves the note out.
-      const byUser = yield* startedByUser(projections, parent.thread, parentRun).pipe(
-        Effect.orElseSucceed(() => false),
-      );
+      const byUser =
+        input.startedByUser === true ||
+        (yield* startedByUser(projections, parent.thread, parentRun).pipe(
+          Effect.orElseSucceed(() => false),
+        ));
+      const { instanceId: leadInstance, model: leadsModel } = parent.thread.modelSelection;
+      const leadDriver = (yield* providerRegistry.getProviders).find(
+        (provider) => provider.instanceId === leadInstance,
+      )?.driver;
+      const leadEffort = modelSelectionEffort(parent.thread.modelSelection);
+      const leadModel =
+        input.swarmWorker !== true
+          ? undefined
+          : {
+              model: leadsModel,
+              ...(leadDriver === undefined ? {} : { driverKind: leadDriver }),
+              ...(leadEffort === undefined ? {} : { effort: leadEffort }),
+            };
       const launch = Effect.fn("RemoteDelegation.launch")((swarmBundle?: string) =>
         forwarding.call(
           scope,
@@ -468,6 +485,7 @@ const make = Effect.gen(function* () {
             },
           },
           byUser,
+          leadModel,
         ),
       );
       const launched = yield* launch().pipe(

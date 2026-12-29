@@ -290,11 +290,30 @@ const withModeLimit = (
 
 const decodeSenderThread = Schema.decodeUnknownOption(OrchestrationV2LinkedSender);
 
-/** Records the thread a linked environment calls for; a malformed header only loses the name. */
+const decodeLeadModel = Schema.decodeUnknownOption(
+  Schema.fromJsonString(McpInvocationContext.LeadModel),
+);
+const leadModelOf = (header: string | undefined) => {
+  if (header === undefined) return undefined;
+  try {
+    return Option.getOrUndefined(decodeLeadModel(decodeURIComponent(header)));
+  } catch {
+    return undefined;
+  }
+};
+
+/** Records who a request is for; a malformed thread header only loses the name. */
 const withSenderThread = (
   invocation: McpInvocationContext.McpInvocationScope,
   request: HttpServerRequest.HttpServerRequest,
 ): McpInvocationContext.McpInvocationScope => {
+  if (
+    invocation.client !== undefined &&
+    invocation.client.linked !== true &&
+    request.headers[McpInvocationContext.STARTED_BY_USER_HEADER] === "true"
+  ) {
+    return { ...invocation, client: { ...invocation.client, startedByUser: true } };
+  }
   const header = request.headers[McpInvocationContext.SENDER_THREAD_HEADER];
   if (header === undefined || invocation.client?.linked !== true) return invocation;
   const [environmentId, threadId, title, ...rest] = header.trim().split("/");
@@ -321,6 +340,7 @@ const withSenderThread = (
           ...(request.headers[McpInvocationContext.STARTED_BY_USER_HEADER] === "true"
             ? { startedByUser: true as const }
             : {}),
+          leadModel: leadModelOf(request.headers[McpInvocationContext.LEAD_MODEL_HEADER]),
         },
       };
 };

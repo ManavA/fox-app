@@ -124,6 +124,8 @@ export const SwarmWorker = Schema.Struct({
   taskId: Schema.NullOr(NodeId),
   provider: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
+  /** The model it should have had, when its computer took another one. */
+  wantedModel: Schema.optionalKey(Schema.String),
   effort: Schema.optionalKey(RaceEffort),
   branch: Schema.NullOr(Schema.String),
   lastLine: Schema.NullOr(Schema.String),

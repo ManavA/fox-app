@@ -97,6 +97,7 @@ import {
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
   getProviderOptionCurrentValue,
+  REASONING_EFFORT_OPTION_IDS,
   selectableProviderOptionChoices,
   withLegacyUltracodeEffort,
 } from "@t3tools/shared/model";
@@ -175,11 +176,13 @@ import * as ServerSettings from "../serverSettings.ts";
 import {
   callerThread,
   clientModeCeiling,
+  type LeadModel,
   type McpInvocationScope,
   type McpThreadInvocationScope,
   requireThreadScope,
   threadLinkFor,
 } from "./McpInvocationContext.ts";
+import { nearestModel } from "../swarm/nearestModel.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
@@ -247,6 +250,9 @@ type TerminalTaskStatus = Extract<
   "completed" | "failed" | "cancelled" | "interrupted"
 >;
 
+/** The Codex models that an automatic worker takes before any other. */
+export const SOL = /^gpt-(\d+)(?:\.(\d+))?-sol$/u;
+
 export interface OrchestratorMcpServiceShape {
   readonly capabilities: (
     scope: McpInvocationScope,
@@ -255,12 +261,19 @@ export interface OrchestratorMcpServiceShape {
   readonly selectSwarmWorker: (
     projectId: ProjectId,
     target?: OrchestratorMcpTarget,
+    /**
+     * For an agent on another computer. A model that is missing here then gives way to the nearest
+     * one of its family.
+     */
+    peer?: { readonly lead: LeadModel | undefined },
   ) => Effect.Effect<OrchestratorMcpTarget, OrchestratorMcpFailure>;
   readonly delegateTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput & {
       /** The task waited in a queue, so the run that asked for it may have ended. */
       readonly afterParentRun?: true;
+      /** The person asked for it without the parent's agent. */
+      readonly startedByUser?: true;
       readonly quiet?: true;
       readonly raceMessageId?: MessageId | undefined;
       readonly worktreeBase?: string;
@@ -3616,7 +3629,8 @@ const make = Effect.gen(function* () {
       };
     }),
     selectSwarmWorker: Effect.fn("OrchestratorMcpService.selectSwarmWorker")(
-      function* (projectId, target) {
+      function* (projectId, target, peer) {
+        const lead = peer?.lead;
         const settings = yield* serverSettings.getSettings.pipe(
           Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
         );
@@ -3637,25 +3651,55 @@ const make = Effect.gen(function* () {
               }),
         );
         const now = yield* Clock.currentTimeMillis;
+        const usable = ready.flatMap((provider) =>
+          provider.models.flatMap(({ slug, capabilities }) =>
+            exhaustedUsageWindow(provider, now, slug) === undefined
+              ? [{ provider, model: slug, capabilities }]
+              : [],
+          ),
+        );
+        const chosen = ({ provider, model, capabilities }: (typeof usable)[number]) => {
+          const effort =
+            lead?.effort === undefined || lead.driverKind !== provider.driver
+              ? undefined
+              : capabilities?.optionDescriptors?.find(
+                  (option) =>
+                    option.type === "select" &&
+                    REASONING_EFFORT_OPTION_IDS.includes(option.id) &&
+                    option.options.some(({ id }) => id === lead.effort),
+                );
+          return {
+            providerInstanceId: provider.instanceId,
+            model,
+            ...(effort === undefined || lead?.effort === undefined
+              ? {}
+              : { options: [{ id: effort.id, value: lead.effort }] }),
+          };
+        };
         if (target?.model !== undefined) {
-          const model = target.model;
-          const provider = ready.find(
-            (candidate) =>
-              candidate.models.some(({ slug }) => slug === model) &&
-              exhaustedUsageWindow(candidate, now, model) === undefined,
-          );
-          return provider === undefined
+          const wanted = target.model;
+          const found =
+            usable.find(({ model }) => model === wanted) ??
+            (peer === undefined ? undefined : nearestModel(usable, wanted));
+          return found === undefined
             ? yield* failure(
                 "provider_unavailable",
-                `No ready agent with usage available for ${model}.`,
+                `No ready agent with usage available for ${wanted}.`,
               )
-            : { providerInstanceId: provider.instanceId, model };
+            : chosen(found);
+        }
+        if (lead !== undefined && SOL.test(lead.model)) {
+          const near = nearestModel(
+            usable.filter(({ provider }) => provider.driver === "codex"),
+            lead.model,
+          );
+          if (near !== undefined) return chosen(near);
         }
         const sol = ready
           .flatMap((provider) =>
             provider.driver === "codex"
               ? provider.models.flatMap(({ slug }) => {
-                  const version = /^gpt-(\d+)(?:\.(\d+))?-sol$/u.exec(slug);
+                  const version = SOL.exec(slug);
                   return version === null || exhaustedUsageWindow(provider, now, slug) !== undefined
                     ? []
                     : [
@@ -3874,6 +3918,7 @@ const make = Effect.gen(function* () {
                   ? "settled_only"
                   : "always",
               ...(input.afterParentRun === true ? { afterParentRun: true as const } : {}),
+              ...(input.startedByUser === true ? { startedByUser: true as const } : {}),
             })
             .pipe(
               Effect.provideService(

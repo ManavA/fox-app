@@ -37,6 +37,7 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 
 type Scope = McpInvocationContext.McpInvocationScope;
+type LeadModel = McpInvocationContext.LeadModel;
 
 /**
  * Runs T3 MCP tools in a linked environment for an agent here. The tool's own
@@ -50,7 +51,8 @@ export class PeerForwarding extends Context.Service<
     /**
      * Runs `tool` in the linked environment `environmentId` with `params`. A
      * `t3_thread_wait` goes in pieces short enough to survive any route.
-     * `startedByUser` tells it that the user's own request led to the call.
+     * `startedByUser` tells it that the user's own request led to the call, and `leadModel` what
+     * the agent here runs with.
      */
     readonly call: <T extends Tool.Any>(
       scope: Scope,
@@ -58,6 +60,7 @@ export class PeerForwarding extends Context.Service<
       environmentId: EnvironmentId,
       params: Tool.Parameters<T>,
       startedByUser?: boolean,
+      leadModel?: LeadModel,
     ) => Effect.Effect<Tool.Success<T>, OrchestratorMcpFailure>;
     /** `t3_thread_read` there. */
     readonly readThread: (
@@ -189,6 +192,7 @@ const make = Effect.gen(function* () {
     params: unknown,
     questionCursor?: string,
     startedByUser?: boolean,
+    leadModel?: LeadModel,
   ) {
     const { caller, limits } = yield* forwardingCaller(scope);
     const encoded = (yield* Schema.encodeUnknownEffect(parameters as Schema.Encoder<unknown>)(
@@ -223,6 +227,7 @@ const make = Effect.gen(function* () {
       limits,
       ...(sender === undefined ? {} : { sender }),
       startedByUser,
+      leadModel,
       success: success as Schema.Decoder<A>,
     });
   });
@@ -293,6 +298,7 @@ const make = Effect.gen(function* () {
     environmentId,
     params,
     startedByUser,
+    leadModel,
   ) => {
     const forwardTool = (
       args: unknown,
@@ -306,6 +312,7 @@ const make = Effect.gen(function* () {
         args,
         undefined,
         startedByUser,
+        leadModel,
       );
     const newest = newestPage(tool.name, params);
     const forwarded: Effect.Effect<

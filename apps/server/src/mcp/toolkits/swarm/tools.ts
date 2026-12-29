@@ -46,6 +46,8 @@ export const SwarmWorkerRow = Schema.Struct({
   disconnected: Schema.optional(Schema.Literal(true)),
   branch: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
+  model: Schema.optional(Schema.String),
+  wantedModel: Schema.optional(Schema.String),
   lastLine: Schema.optional(Schema.String),
   result: Schema.optional(Schema.String),
   resultCut: Schema.optional(Schema.Literal(true)),

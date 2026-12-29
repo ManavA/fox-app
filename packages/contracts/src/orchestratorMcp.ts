@@ -44,7 +44,7 @@ import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
-  OrchestrationV2PendingRuntimeRequestSummary,
+  OrchestrationV2PendingRuntimeRequestSummaryJson,
   OrchestrationV2FileOperation,
   OrchestrationV2RunStatus,
   OrchestrationV2ThreadShell,
@@ -616,7 +616,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   runCount: NonNegativeInt,
   itemCount: NonNegativeInt,
   pendingRequestCount: NonNegativeInt,
-  pendingRuntimeRequest: Schema.optional(OrchestrationV2PendingRuntimeRequestSummary),
+  pendingRuntimeRequest: Schema.optional(OrchestrationV2PendingRuntimeRequestSummaryJson),
   /** Live questions the active turn waits on; answer them with `t3_pending_request`. Absent when none. */
   pendingQuestionRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
   archived: Schema.Boolean,

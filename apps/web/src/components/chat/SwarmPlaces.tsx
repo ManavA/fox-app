@@ -1,14 +1,17 @@
 import { swarmPlaceText } from "@t3tools/client-runtime/state/swarm-places";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { SwarmRunOn } from "@t3tools/contracts/settings";
-import type { Swarm, SwarmListResult } from "@t3tools/contracts/swarm";
+import type { Swarm, SwarmListResult, SwarmWorker } from "@t3tools/contracts/swarm";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
+import type { ReactNode } from "react";
 
+import { useLinkedThreadOpener } from "../../state/linkedThreadView";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
+import { InlineButton } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
@@ -88,6 +91,9 @@ export function SwarmPlaces({
       key={group.swarmId}
       group={group}
       computers={computers}
+      openChat={(worker) => (
+        <OpenWorkerChat environmentId={environmentId} threadId={threadId} worker={worker} />
+      )}
       disabled={!canSet}
       onChange={(runOn) =>
         void setRunOn({ environmentId, input: { swarmId: group.swarmId, runOn } })
@@ -96,14 +102,47 @@ export function SwarmPlaces({
   ));
 }
 
+function OpenWorkerChat({
+  environmentId,
+  threadId,
+  worker,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly worker: SwarmWorker & { readonly threadId: ThreadId };
+}) {
+  const opener = useLinkedThreadOpener(
+    { environmentId, threadId },
+    {
+      environmentId: worker.environmentId,
+      threadId: worker.threadId,
+      label: worker.machine?.label ?? worker.environmentId,
+    },
+    worker.title,
+  );
+  return (
+    <InlineButton onClick={() => opener?.open("primary")}>
+      <T>Open chat</T>
+    </InlineButton>
+  );
+}
+
+/** What a waiting worker asks for. */
+const askOf = ({ state, pendingRequest, endedAt, reason }: SwarmWorker) =>
+  state !== "blocked"
+    ? null
+    : (pendingRequest?.summary ?? (endedAt === null ? "" : (reason ?? "")));
+
 export function SwarmPlacesSection({
   group,
   computers,
+  openChat,
   disabled,
   onChange,
 }: {
   readonly group: Swarm;
   readonly computers: Computers;
+  readonly openChat: (worker: SwarmWorker & { readonly threadId: ThreadId }) => ReactNode;
   readonly disabled: boolean;
   readonly onChange: (runOn: string) => void;
 }) {
@@ -123,13 +162,38 @@ export function SwarmPlacesSection({
       </div>
       <ul className="space-y-1 px-2.5 pt-1">
         {group.workers.map((worker) => {
-          const where = worker.endedAt === null ? swarmPlaceText(worker, m) : null;
-          return where === null ? null : (
+          const place = worker.endedAt === null ? swarmPlaceText(worker, m) : null;
+          const ask = askOf(worker);
+          const { threadId, model, wantedModel } = worker;
+          return place === null && ask === null ? null : (
             <li key={worker.workerId} className="text-xs">
               <span className="block truncate" dir={textDirection(worker.title)}>
                 {worker.title}
               </span>
-              <span className="block text-2xs text-muted-foreground">{where}</span>
+              {ask === null ? null : (
+                <span className="block text-2xs text-warning">
+                  <span>{ask === "" ? <T>Needs you</T> : gt`Needs you: ${{ request: ask }}`}</span>{" "}
+                  {threadId === null ? null : openChat({ ...worker, threadId })}
+                </span>
+              )}
+              {place === null ? null : place.details === null ? (
+                <span className="block text-2xs text-muted-foreground">{place.where}</span>
+              ) : (
+                <details className="text-2xs text-muted-foreground">
+                  <summary>{place.where}</summary>
+                  <p>{place.details}</p>
+                </details>
+              )}
+              {worker.disconnected === true ? (
+                <span className="block text-2xs text-muted-foreground">
+                  <T>This computer does not answer right now.</T>
+                </span>
+              ) : null}
+              {wantedModel === undefined || model === null ? null : (
+                <span className="block text-2xs text-muted-foreground">
+                  {gt`Uses ${{ model }}. ${{ wanted: wantedModel }} was not ready there.`}
+                </span>
+              )}
             </li>
           );
         })}

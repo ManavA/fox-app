@@ -1623,6 +1623,7 @@
   "1b71a62f4551088c": ["Connection credential ", ["connectionId"], " is unavailable."],
   "1b724aa461039271": "Deny",
   "1b7c524fccf06537": "Needs you",
+  "bb5cbd4a3ee196ab": "This computer does not answer right now.",
   "1b8673101ad26dfd": "Could not load the text viewer. Close the file and try again.",
   "1b8bff3c6b607a41": [["completed"], "/", ["total"], " completed"],
   "1b8e5125412bfefb": "Share with guest",
@@ -14041,10 +14042,13 @@
   "75495a30609ad453": "A computer that takes no work",
   "02395023ab420acb": "Run workers on",
   "5a42afbd6757501c": "Workers",
+  "b126fce4c328babb": ["Needs you: ", ["request"]],
+  "1aa77f414dfef611": ["Uses ", ["model"], ". ", ["wanted"], " was not ready there."],
   "3251425d2aeb1c9f": "Run workers on",
   "d0eaebec9cf50f79": "It signs in again by itself. To end its access, remove it in Settings → Environments → Paired computers.",
   "185dbf603198556b": "Shares project notes once memory sync is on. Each computer can also change and delete the shared notes. No chats, no agents.",
   "37b44498f7c98abd": "This is a paired computer. Change or remove it in Settings → Environments → Paired computers.",
   "7df3050508011f6a": "If you already share the notes of some projects, this computer gets them too.",
-  "839bdc25b7800c9a": "A project is shared with every paired computer where it is on too, also with one you pair later. Each can change and delete the shared notes. What a person wrote there shows that computer's name."
+  "839bdc25b7800c9a": "A project is shared with every paired computer where it is on too, also with one you pair later. Each can change and delete the shared notes. What a person wrote there shows that computer's name.",
+  "c132bcce05eaf49d": "There are no projects on this computer yet."
 }
