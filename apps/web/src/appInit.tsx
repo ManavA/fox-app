@@ -75,6 +75,8 @@ import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
 import { environmentShell } from "./state/shell";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
+import { setProgramsQuestion } from "@t3tools/client-runtime/state/vcs";
+import { askToStopPrograms } from "./lib/programsQuestion";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
@@ -327,6 +329,7 @@ export function startAppServices(): AppRouter {
   void whenLocaleReady().then(() => startDocumentTitle(router));
   startKeybindingsUpdateToasts();
   startThreadNotifications(appAtomRegistry, router);
+  setProgramsQuestion((programs) => askToStopPrograms(programs));
   startPhoneAlerts(router);
   startWorkflowNotifications(appAtomRegistry, router);
   startTerminalNotifications(appAtomRegistry, router);

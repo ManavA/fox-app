@@ -229,7 +229,7 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
     const error = squashAtomCommandFailure(result);
     alert(
       mNow(msg("Could not switch branch")),
-      gitCommandErrorDetail(error) ??
+      gitCommandErrorDetail(error, mNow) ??
         (error instanceof Error ? errorDisplayMessage(error, mNow) : null) ??
         mNow(msg("The branch could not be checked out.")),
     );

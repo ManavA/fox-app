@@ -345,7 +345,7 @@ export function NewTaskBranchPickerRouteScreen() {
         const error = squashAtomCommandFailure(result);
         Dialog.alert(
           gt`Could not switch branch`,
-          gitCommandErrorDetail(error) ??
+          gitCommandErrorDetail(error, m) ??
             errorDisplayMessage(error, m) ??
             gt`The branch could not be checked out.`,
         );

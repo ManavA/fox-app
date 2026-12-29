@@ -8,6 +8,8 @@ import { useState } from "react";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { requestConfirmDialog } from "../../confirmDialog";
+import { programsRunningText, resolveMarkedText } from "@t3tools/client-runtime/errors";
+import { askToStopPrograms } from "../../lib/programsQuestion";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { RaceCard } from "./RaceCard";
@@ -75,16 +77,40 @@ export function RaceResultCard({
   readonly onSeeChanges: (worker: SwarmWorker) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const view = useOwnerWindow();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+
+  /** Asks before programs of agents are stopped, and then tries again. */
+  const run = async (action: RaceAction["action"]) => {
+    const result = await runAction(action);
+    if ("error" in result || typeof result.value !== "object" || !("programs" in result.value)) {
+      return result;
+    }
+    const { programs } = result.value;
+    const kind = action.type === "undo" ? "undo" : "continue";
+    if (
+      !action.stopPrograms &&
+      programs.length > 0 &&
+      (await askToStopPrograms(programs, kind, view))
+    ) {
+      return runAction({ ...action, stopPrograms: true });
+    }
+    return result;
+  };
 
   const onAction = async (action: RaceAction["action"]) => {
     setBusy(true);
     setError(undefined);
     const work = async () => {
-      let result = await runAction(action);
-      if (action.type === "keep" && "value" in result && typeof result.value === "object") {
+      let result = await run(action);
+      if (
+        action.type === "keep" &&
+        "value" in result &&
+        typeof result.value === "object" &&
+        "discardWorkerIds" in result.value
+      ) {
         const { discardWorkerIds } = result.value;
         const agents = group.workers.filter((worker) => discardWorkerIds.includes(worker.workerId));
         if (agents.length !== discardWorkerIds.length || agents.length === 0) {
@@ -98,10 +124,12 @@ export function RaceResultCard({
           view,
         );
         if (confirmed !== true) return;
-        result = await runAction({ ...action, discard: true, discardWorkerIds });
+        result = await run({ ...action, discard: true, discardWorkerIds });
       }
       if ("error" in result) setError(result.error);
-      else if (result.value !== "done") setError(gt`The race changed. Try again.`);
+      else if (typeof result.value === "object" && "programs" in result.value) {
+        setError(resolveMarkedText(programsRunningText(result.value.programs), m));
+      } else if (result.value !== "done") setError(gt`The race changed. Try again.`);
     };
     await work().finally(() => setBusy(false));
   };

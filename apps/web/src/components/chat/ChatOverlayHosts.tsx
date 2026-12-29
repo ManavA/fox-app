@@ -222,7 +222,13 @@ export function RevertConfirmHost(props: {
     "checkpoints" | "checkpointScopes"
   > | null;
   readonly worktreePath: string | null;
-  readonly onConfirm: (turnCount: number, messageId: MessageId, restoreFiles: boolean) => void;
+  readonly onConfirm: (
+    turnCount: number,
+    messageId: MessageId,
+    restoreFiles: boolean,
+    /** The dialog named programs of agents that a file restore stops. */
+    stopPrograms: boolean,
+  ) => void;
 }) {
   const pending = useThreadOverlay(revertConfirmAtom, props.threadKey);
   const checkpoint =
@@ -246,10 +252,16 @@ export function RevertConfirmHost(props: {
           taskFolder: taskFolderQuery.data?.taskFolder,
         });
   const submodulesLeft = taskFolderQuery.data?.submodulesARewindLeaves ?? [];
+  const programs = taskFolderQuery.data?.programsARewindStops ?? [];
   const confirm = (restoreFiles: boolean) => {
     if (pending === null || (restoreFiles && fileRestore === null)) return;
     closeThreadOverlay(revertConfirmAtom);
-    props.onConfirm(pending.turnCount, pending.messageId, restoreFiles);
+    props.onConfirm(
+      pending.turnCount,
+      pending.messageId,
+      restoreFiles,
+      restoreFiles && programs.length > 0,
+    );
   };
   return (
     <AlertDialog
@@ -283,6 +295,14 @@ export function RevertConfirmHost(props: {
                 Fox does not revert files in these submodules, because an agent without full access
                 may have worked here: <Var>{submodulesLeft.join(", ")}</Var>. If they changed, Fox
                 shows you how to restore them.
+              </T>
+            </AlertDialogDescription>
+          )}
+          {fileRestore === null || programs.length === 0 ? null : (
+            <AlertDialogDescription>
+              <T>
+                These programs of an agent still run here: <Var>{programs.join(", ")}</Var>. Fox
+                stops them before it reverts files.
               </T>
             </AlertDialogDescription>
           )}

@@ -6,6 +6,7 @@ import type {
   VcsStatusResult,
   VcsStatusSubscriptionInput,
 } from "@t3tools/contracts/git";
+import type { VcsCreateRefInput, VcsPullInput, VcsSwitchRefInput } from "@t3tools/contracts/git";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Duration from "effect/Duration";
@@ -33,6 +34,7 @@ import {
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
 import { type AtomCommand, followStreamInEnvironment, runAtomCommand } from "./runtime.ts";
+import { askingToStopPrograms } from "./programsQuestion.ts";
 import { resolveDefaultWorktreeBaseBranch } from "./vcsRef.ts";
 import { vcsCommandConcurrency, vcsCommandScheduler } from "./vcsCommandScheduler.ts";
 import {
@@ -425,6 +427,9 @@ export function createVcsEnvironmentAtoms<R, E>(
     pull: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:pull",
       tag: WS_METHODS.vcsPull,
+      execute: askingToStopPrograms((input: VcsPullInput) =>
+        requestGuarded(WS_METHODS.vcsPull, input),
+      ),
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
       onSettled: invalidateRefs,
@@ -481,6 +486,9 @@ export function createVcsEnvironmentAtoms<R, E>(
     createRef: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:create-ref",
       tag: WS_METHODS.vcsCreateRef,
+      execute: askingToStopPrograms((input: VcsCreateRefInput) =>
+        requestGuarded(WS_METHODS.vcsCreateRef, input),
+      ),
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
       onSettled: invalidateRefs,
@@ -488,6 +496,9 @@ export function createVcsEnvironmentAtoms<R, E>(
     switchRef: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:switch-ref",
       tag: WS_METHODS.vcsSwitchRef,
+      execute: askingToStopPrograms((input: VcsSwitchRefInput) =>
+        requestGuarded(WS_METHODS.vcsSwitchRef, input),
+      ),
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
       onSettled: invalidateRefs,
@@ -502,6 +513,7 @@ export function createVcsEnvironmentAtoms<R, E>(
   };
 }
 
+export { setProgramsQuestion } from "./programsQuestion.ts";
 export * from "./gitActions.ts";
 export * from "./vcsAction.ts";
 export * from "./vcsRef.ts";

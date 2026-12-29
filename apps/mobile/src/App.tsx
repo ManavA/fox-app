@@ -1,6 +1,8 @@
 import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
 import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
 import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
+import { setProgramsQuestion } from "@t3tools/client-runtime/state/vcs";
+import { askToStopPrograms } from "./lib/programsQuestion";
 import * as Linking from "expo-linking";
 import * as SplashScreen from "expo-splash-screen";
 import { requireNativeModule } from "expo";
@@ -299,6 +301,7 @@ const appServiceDisposers = [
   installThreadOutboxDelivery(),
   installIdleThreadPages(),
   installComposerAttachmentUploads(),
+  setProgramsQuestion(askToStopPrograms),
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),
   installAppShortcuts(linkToAppPath),

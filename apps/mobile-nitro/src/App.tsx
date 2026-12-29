@@ -37,6 +37,8 @@ import { UsageAccountScreen } from "./features/usage/UsageAccountScreen.tsx";
 import { UsageScreen } from "./features/usage/UsageScreen.tsx";
 import { WrappedScreen } from "./features/wrapped/WrappedScreen.tsx";
 import { WidgetSyncCoordinator } from "./widgets/WidgetSyncCoordinator.tsx";
+import { setProgramsQuestion } from "@t3tools/client-runtime/state/vcs";
+import { askToStopPrograms } from "./state/programsQuestion.ts";
 import { useMessages } from "./i18n/messages.ts";
 import { createSheetSplitNavigator } from "./navigation/createSheetSplitNavigator.tsx";
 import { detailScreens } from "./navigation/detailScreens.tsx";
@@ -186,7 +188,9 @@ export function App() {
     const stopMovedThreadDrafts = installMovedThreadDrafts();
     const stopIdleThreadPages = installIdleThreadPages();
     const stopStoreUpdateChecks = installStoreUpdateChecks();
+    const stopProgramsQuestion = setProgramsQuestion(askToStopPrograms);
     return () => {
+      stopProgramsQuestion();
       stopMovedThreadDrafts();
       stopIdleThreadPages();
       stopStoreUpdateChecks();

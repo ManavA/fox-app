@@ -533,6 +533,9 @@
   "05898f3af596d5b5": "Terminé",
   "058e1fec997e39e2": "bêta base de données taille disque stockage nettoyage conservation outil sortie raisonnement",
   "0590e487b9eec2e2": "Les alertes fonctionnent sur ce téléphone.",
+  "e94d5c7afc0fac49": "Les arrêter d’abord ?",
+  "2f18947be577dd7e": "Arrêter et annuler les changements",
+  "143701cdf29256eb": "Arrêter et continuer",
   "0591b6893eeba4d0": "Inconnu",
   "05a53d14e20e70c3": "This device may not use the terminal, so it cannot run them.",
   "05a88654eabf48e5": "Erreurs d’analyse",
@@ -1940,6 +1943,7 @@
   "2021121537d174f1": "Effort de raisonnement",
   "2028c02df18f2ccd": "Ramène la discussion avant ce message. Votre prompt et vos pièces jointes reviennent dans la zone de saisie. « Annuler aussi les fichiers » annule également vos propres modifications.",
   "5645eb3a60d6759b": ["Fox n’annule pas les fichiers de ces sous-modules, car un agent sans accès complet a peut-être travaillé ici : ", { "i": 1, "v": "v" }, ". S’ils ont changé, Fox vous montre comment les restaurer."],
+  "df35df26a04d62b4": ["Ces programmes d’un agent tournent encore ici : ", { "i": 1, "v": "v" }, ". Fox les arrête avant de rétablir les fichiers."],
   "2029bda2eb50edc2": "Mettre à jour maintenant",
   "2030dc180a92af65": "Fox runs only for this computer. Start it with --host 0.0.0.0 to reach it from your network, or use Tailscale.",
   "2039a182936c952f": "Rédigé avant le dernier push.",
@@ -5838,6 +5842,9 @@
   "65c8a5ecb362f4c0": "Vérifier la prise en charge des simulateurs",
   "65cef200492b607e": ["Aucun commit local à inclure dans une ", ["term", "select", { "cr": "demande de modification", "mr": "merge request", "other": "pull request" }], "."],
   "65dacd78e64ee408": "Ce navigateur ne peut pas décoder le flux de cet appareil (WebCodecs indisponible).",
+  "f7b126bb1db3277c": "Fox ne peut pas savoir quels programmes d’agents tournent encore dans ce dossier.",
+  "59180e9078d6d1fa": ["Ces programmes tournent encore et peuvent modifier ce dossier : ", ["programs"], "."],
+  "b76bcccc3d0daa95": [["file"], " n’est pas un fichier normal, Git ne peut donc pas lire ce dossier. Supprimez-le et réessayez."],
   "65e5249652a40535": "Capture d’écran · Shift-clic pour enregistrer",
   "65f3b974446a77d7": "Copier le lien",
   "7187cc7c2f2fcdf5": "Link to chat",
@@ -13139,6 +13146,7 @@
       }
     ]
   ],
+  "951d8c307f107299": "Aucun fichier n’a été rétabli.",
   "eea93b4ef0b76454": "Failed to revert chat state.",
   "e9425ec49c42b470": "Réflexion",
   "e94470fd5a59f0d7": [

@@ -3,6 +3,8 @@ import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttac
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  programsRunningText,
+  resolveMarkedText,
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
 } from "@t3tools/client-runtime/errors";
@@ -41,6 +43,7 @@ import {
   type ComposerSendSnapshot,
   readFileAsDataUrl,
   prepareRevertedMessageAttachments,
+  isRewindProgramsRunning,
   waitForRevertedMessage,
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
@@ -187,6 +190,8 @@ export async function rewindToMessage(input: {
   readonly threadId: ThreadId;
   readonly turnCount: number;
   readonly restoreFiles: boolean;
+  /** The person agreed to stop the programs an earlier try named. */
+  readonly stopPrograms: boolean;
   readonly checkpoint: ReturnType<typeof findRevertCheckpoint>;
   readonly draftTarget: ScopedThreadRef | DraftId;
   readonly composerHasPendingAttachments: boolean;
@@ -200,12 +205,17 @@ export async function rewindToMessage(input: {
       threadId: ThreadId;
       turnCount: number;
       restoreFiles: boolean;
+      stopPrograms?: boolean;
       checkpointId?: string;
       scopeId?: string;
     };
   }) => Promise<AtomCommandResult<unknown, unknown>>;
 }): Promise<
-  | { readonly error: string; readonly prompt?: never }
+  | {
+      readonly error: string;
+      readonly prompt?: never;
+      readonly programs?: ReadonlyArray<string> | undefined;
+    }
   | { readonly error: null; readonly prompt: string }
 > {
   const m = await getMessages();
@@ -245,6 +255,7 @@ export async function rewindToMessage(input: {
             threadId: input.threadId,
             turnCount: input.turnCount,
             restoreFiles: input.restoreFiles,
+            ...(input.stopPrograms ? { stopPrograms: true } : {}),
             ...(input.checkpoint === undefined
               ? {}
               : { checkpointId: input.checkpoint.id, scopeId: input.checkpoint.scopeId }),
@@ -412,6 +423,13 @@ export async function rewindToMessage(input: {
     store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
     return { error: null, prompt: nextPrompt };
   } catch (error) {
+    if (isRewindProgramsRunning(error)) {
+      const { programs } = error;
+      return {
+        error: `${m(msg("No files were undone."))} ${resolveMarkedText(programsRunningText(programs), m)}`,
+        programs,
+      };
+    }
     return {
       error: error instanceof Error ? error.message : m(msg("Failed to revert chat state.")),
     };

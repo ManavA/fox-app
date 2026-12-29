@@ -14,7 +14,7 @@ export { deriveLocalBranchNameFromRemoteRef, sanitizeNewRefName } from "@t3tools
 
 export function toBranchActionErrorMessage(error: unknown, m: M): string {
   return (
-    gitCommandErrorDetail(error) ?? thrownErrorMessage(error, m) ?? m(msg("An error occurred."))
+    gitCommandErrorDetail(error, m) ?? thrownErrorMessage(error, m) ?? m(msg("An error occurred."))
   );
 }
 

@@ -235,7 +235,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     if (AsyncResult.isFailure(result)) {
       const error = Cause.squash(result.cause);
       const message =
-        gitCommandErrorDetail(error) ??
+        gitCommandErrorDetail(error, m) ??
         errorDisplayMessage(error, m) ??
         m(msg("Git action failed."));
       setPendingConnectionError(message);

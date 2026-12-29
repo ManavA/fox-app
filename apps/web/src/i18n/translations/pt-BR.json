@@ -529,6 +529,9 @@
   "05898f3af596d5b5": "Concluído",
   "058e1fec997e39e2": "beta banco de dados tamanho disco armazenamento limpeza retenção ferramenta saída raciocínio",
   "0590e487b9eec2e2": "Os alertas funcionam neste celular.",
+  "e94d5c7afc0fac49": "Parar primeiro?",
+  "2f18947be577dd7e": "Parar e desfazer",
+  "143701cdf29256eb": "Parar e continuar",
   "0591b6893eeba4d0": "Desconhecido",
   "05a53d14e20e70c3": "This device may not use the terminal, so it cannot run them.",
   "05a88654eabf48e5": "Erros de análise",
@@ -1922,6 +1925,7 @@
   "2021121537d174f1": "Esforço de raciocínio",
   "2028c02df18f2ccd": "Volta o chat para antes desta mensagem. Seu prompt e seus anexos voltam para o editor de mensagens. “Reverter arquivos também” desfaz também suas próprias edições.",
   "5645eb3a60d6759b": ["O Fox não reverte arquivos nestes submódulos, porque um agente sem acesso total pode ter trabalhado aqui: ", { "i": 1, "v": "v" }, ". Se eles mudaram, o Fox mostra como restaurá-los."],
+  "df35df26a04d62b4": ["Estes programas de um agente ainda estão em execução aqui: ", { "i": 1, "v": "v" }, ". O Fox os para antes de reverter arquivos."],
   "2029bda2eb50edc2": "Atualizar agora",
   "2030dc180a92af65": "Fox runs only for this computer. Start it with --host 0.0.0.0 to reach it from your network, or use Tailscale.",
   "2039a182936c952f": "Escrito antes do push mais recente.",
@@ -5787,6 +5791,9 @@
   "65c8a5ecb362f4c0": "Verificar o suporte a simuladores",
   "65cef200492b607e": ["Não há commits locais para incluir em ", ["term", "select", { "cr": "uma solicitação de alteração", "mr": "um merge request", "other": "um pull request" }], "."],
   "65dacd78e64ee408": "Este navegador não consegue decodificar o stream deste dispositivo (WebCodecs indisponível).",
+  "f7b126bb1db3277c": "O Fox não consegue saber quais programas de agentes ainda estão em execução nesta pasta.",
+  "59180e9078d6d1fa": ["Estes programas ainda estão em execução e podem alterar esta pasta: ", ["programs"], "."],
+  "b76bcccc3d0daa95": [["file"], " não é um arquivo normal, por isso o Git não consegue ler esta pasta. Remova-o e tente novamente."],
   "65e5249652a40535": "Captura de tela · Shift-clique para gravar",
   "65f3b974446a77d7": "Copiar link",
   "7187cc7c2f2fcdf5": "Link to chat",
@@ -13056,6 +13063,7 @@
   "e93f78005207c7b9": [
     ["count", "plural", { "one": [["repositories"], " não tinha snapshot de antes destes turnos, então mantém as alterações. Verifique as alterações sem commit lá."], "other": [["repositories"], " não tinham snapshot de antes destes turnos, então mantêm as alterações. Verifique as alterações sem commit lá."] }]
   ],
+  "951d8c307f107299": "Nenhum arquivo foi desfeito.",
   "eea93b4ef0b76454": "Failed to revert chat state.",
   "e9425ec49c42b470": "Raciocínio",
   "e94470fd5a59f0d7": [

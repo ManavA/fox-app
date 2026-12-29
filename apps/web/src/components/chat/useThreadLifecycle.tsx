@@ -103,7 +103,7 @@ const RELATED_THREAD_SHELL_WAIT_MS = 1_000;
 
 function actionErrorMessage(error: unknown, m: M): string {
   return (
-    gitCommandErrorDetail(error) ??
+    gitCommandErrorDetail(error, m) ??
     errorDisplayMessage(error, m) ??
     chatActionErrorMessage(error, m)
   );

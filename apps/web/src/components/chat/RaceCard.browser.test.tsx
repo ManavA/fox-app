@@ -117,6 +117,39 @@ it("shows a refusal and asks before deleting the named checkout", async () => {
   expect(act).toHaveBeenNthCalledWith(2, { type: "keep", workerId: "a", discard: false });
 });
 
+it("names the programs that still run and offers to stop them before an undo", async () => {
+  const act = vi
+    .fn()
+    .mockResolvedValueOnce({ value: { programs: ["python3 watch.py"] } })
+    .mockResolvedValueOnce({ value: { programs: ["python3 watch.py"] } })
+    .mockResolvedValueOnce({ value: "done" });
+  const kept = { ...group.race!, kept: "a", canUndo: true } as NonNullable<Swarm["race"]>;
+  await using screen = await render(
+    <>
+      <RaceResultCard
+        group={{ ...group, race: kept }}
+        canKeep
+        runAction={act}
+        onSeeChanges={vi.fn()}
+      />
+      <ConfirmDialogHost />
+    </>,
+  );
+  const undo = screen.getByRole("button", { name: "Undo" });
+  const dialog = page.getByRole("alertdialog");
+  await undo.click();
+  await expect.element(dialog.getByText(/change this folder: python3 watch\.py\./)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(screen.getByRole("alert").getByText(/python3 watch\.py/)).toBeVisible();
+  expect(act).toHaveBeenCalledTimes(1);
+
+  await undo.click();
+  await dialog.getByRole("button", { name: "Stop and undo" }).click();
+  await expect.poll(() => act.mock.calls.length).toBe(3);
+  expect(act).toHaveBeenLastCalledWith({ type: "undo", stopPrograms: true });
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+});
+
 it("offers Keep again for a surviving checkout after Undo", async () => {
   const onAction = vi.fn();
   await using screen = await render(

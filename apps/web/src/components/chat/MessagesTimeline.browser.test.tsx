@@ -370,12 +370,17 @@ it("opens Edit on the first destination prompt and only offers a conversation re
   await edits.first().click();
   await expect.element(page.getByRole("button", { name: "Revert files too" })).toBeDisabled();
   await page.getByRole("button", { name: "Revert and keep changes" }).click();
-  expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false);
+  expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false, false);
 });
 
-it("names the submodules before a rewind that leaves them alone", async () => {
+it("names the submodules a rewind leaves alone and the programs it stops", async () => {
   const props = baseProps();
-  environmentQuery.data = { taskFolder: null, submodulesARewindLeaves: ["libs/core"] } as never;
+  const onConfirm = vi.fn();
+  environmentQuery.data = {
+    taskFolder: null,
+    submodulesARewindLeaves: ["libs/core"],
+    programsARewindStops: ["python3 watch.py"],
+  } as never;
   const checkpoint = {
     id: CheckpointId.make("start"),
     scopeId: CheckpointScopeId.make("root"),
@@ -398,13 +403,16 @@ it("names the submodules before a rewind that leaves them alone", async () => {
         projection={{ checkpointScopes: [], checkpoints: [checkpoint] }}
         worktreePath="/worktree"
         taskFolderPath="/worktree"
-        onConfirm={vi.fn()}
+        onConfirm={onConfirm}
       />
     </RegistryContext>,
   );
   openRevertConfirm(props.routeThreadKey, { turnCount: 1, messageId: MessageId.make("prompt") });
   await expect.element(page.getByText(/does not revert files in these submodules/)).toBeVisible();
   await expect.element(page.getByText(/libs\/core/)).toBeVisible();
+  await expect.element(page.getByText(/still run here: python3 watch\.py\./)).toBeVisible();
+  await page.getByRole("button", { name: "Revert files too" }).click();
+  expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("prompt"), true, true);
 });
 
 describe("MessagesTimeline work rows", () => {

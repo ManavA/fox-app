@@ -1,6 +1,9 @@
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Atom from "effect/reactivity/Atom";
 
+import type { GitPreparePullRequestThreadInput } from "@t3tools/contracts/git";
+import { requestGuarded } from "../rpc/client.ts";
+import { askingToStopPrograms } from "./programsQuestion.ts";
 import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as Persistence from "../platform/persistence.ts";
@@ -18,6 +21,9 @@ export function createGitEnvironmentAtoms<R, E>(
     preparePullRequestThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:git:prepare-pull-request-thread",
       tag: WS_METHODS.gitPreparePullRequestThread,
+      execute: askingToStopPrograms((input: GitPreparePullRequestThreadInput) =>
+        requestGuarded(WS_METHODS.gitPreparePullRequestThread, input),
+      ),
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
       onSettled: ({ environmentId, input }, registry) =>

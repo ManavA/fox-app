@@ -1005,6 +1005,14 @@ export function getStartedThreadModelChangeBlockReason(
   };
 }
 
+/** No files were undone, because these programs of agents could still change the files. */
+export class RewindProgramsRunningError extends Schema.TaggedError<RewindProgramsRunningError>()(
+  "RewindProgramsRunningError",
+  { message: Schema.String, programs: Schema.Array(Schema.String) },
+) {}
+
+export const isRewindProgramsRunning = Schema.is(RewindProgramsRunningError);
+
 export async function waitForRevertedMessage(
   threadRef: ScopedThreadRef,
   turnCount: number,
@@ -1056,7 +1064,14 @@ export async function waitForRevertedMessage(
       if (!thread) return;
       const failure = thread.thread.rollbackFailure;
       if (failure?.requestId === requestId) {
-        finish(new Error(failure.message));
+        finish(
+          failure.programs === undefined
+            ? new Error(failure.message)
+            : new RewindProgramsRunningError({
+                message: failure.message,
+                programs: failure.programs,
+              }),
+        );
         return;
       }
       if (

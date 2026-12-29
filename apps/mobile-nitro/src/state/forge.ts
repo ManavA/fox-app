@@ -298,7 +298,7 @@ export function commandError(
   }
   const cause = squashAtomCommandFailure(result);
   // A Git failure's own message leads with the internal operation and folder.
-  const gitDetail = gitCommandErrorDetail(cause);
+  const gitDetail = gitCommandErrorDetail(cause, resolve);
   if (gitDetail !== null) return gitDetail;
   return cause instanceof Error
     ? (errorDisplayMessage(cause, resolve) ?? cause.message)

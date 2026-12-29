@@ -29,6 +29,7 @@ import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import { askToStopPrograms } from "../../lib/programsQuestion";
 import { rewindToMessage } from "./chatViewSend";
 import { makeThreadErrorSetter } from "../ChatView.logic";
 interface TimelineRewindInput {
@@ -94,7 +95,8 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     turnCount: number,
     messageId: MessageId,
     restoreFiles?: boolean,
-  ) => {
+    stopPrograms = false,
+  ): Promise<void> => {
     const localApi = readLocalApi();
     if (
       !localApi ||
@@ -149,6 +151,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       threadId: activeThread.id,
       turnCount,
       restoreFiles,
+      stopPrograms,
       // Keep the live checkpoint identity when command context refetches a bounded window.
       checkpoint: findRevertCheckpoint(serverProjection, turnCount),
       draftTarget: composerDraftTarget,
@@ -163,6 +166,13 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     });
     if (rewind.error !== null) {
       setThreadError(activeThread.id, rewind.error);
+      if (
+        !stopPrograms &&
+        rewind.programs?.length &&
+        (await askToStopPrograms(rewind.programs, "undo"))
+      ) {
+        await onRevertToTurnCount(turnCount, messageId, restoreFiles, true);
+      }
       return;
     }
     if (currentRouteThreadKeyRef.current === routeThreadKey) {
@@ -175,8 +185,8 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     }
   };
   const onRevertToTurnCountStable = useStableCallback(onRevertToTurnCount);
-  const onConfirmRevert = (turnCount: number, messageId: MessageId, restoreFiles: boolean) => {
-    void onRevertToTurnCount(turnCount, messageId, restoreFiles);
+  const onConfirmRevert = (...confirmed: Parameters<typeof onRevertToTurnCount>) => {
+    void onRevertToTurnCount(...confirmed);
   };
   const onConfirmRevertStable = useStableCallback(onConfirmRevert);
 

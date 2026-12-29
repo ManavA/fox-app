@@ -534,6 +534,9 @@
   "05898f3af596d5b5": "Fertig",
   "058e1fec997e39e2": "beta datenbank größe festplatte speicher bereinigung aufbewahrung tool ausgabe denkschritte",
   "0590e487b9eec2e2": "Meldungen funktionieren auf diesem Smartphone.",
+  "e94d5c7afc0fac49": "Erst beenden?",
+  "2f18947be577dd7e": "Beenden und rückgängig machen",
+  "143701cdf29256eb": "Beenden und fortfahren",
   "0591b6893eeba4d0": "Unbekannt",
   "05a53d14e20e70c3": "This device may not use the terminal, so it cannot run them.",
   "05a88654eabf48e5": "Parse-Fehler",
@@ -1962,6 +1965,7 @@
   "2021121537d174f1": "Denkaufwand",
   "2028c02df18f2ccd": "Chat auf den Stand vor dieser Nachricht zurückspulen. Dein Prompt und deine Anhänge kehren ins Eingabefeld zurück. „Auch Dateien zurücksetzen“ macht auch deine eigenen Änderungen rückgängig.",
   "5645eb3a60d6759b": ["Fox setzt Dateien in diesen Submodulen nicht zurück, weil hier vielleicht ein Agent ohne Vollzugriff gearbeitet hat: ", { "i": 1, "v": "v" }, ". Falls sie sich geändert haben, zeigt Fox dir, wie du sie wiederherstellst."],
+  "df35df26a04d62b4": ["Diese Programme eines Agenten laufen hier noch: ", { "i": 1, "v": "v" }, ". Fox beendet sie, bevor es Dateien zurücksetzt."],
   "2029bda2eb50edc2": "Jetzt aktualisieren",
   "2030dc180a92af65": "Fox runs only for this computer. Start it with --host 0.0.0.0 to reach it from your network, or use Tailscale.",
   "2039a182936c952f": "Vor dem letzten Push geschrieben.",
@@ -5886,6 +5890,9 @@
   "65c8a5ecb362f4c0": "Simulator-Unterstützung prüfen",
   "65cef200492b607e": [["term", "select", { "cr": "Keine lokalen Commits für eine Änderungsanfrage.", "mr": "Keine lokalen Commits für einen Merge Request.", "other": "Keine lokalen Commits für einen Pull Request." }]],
   "65dacd78e64ee408": "Dieser Browser kann den Stream dieses Geräts nicht decodieren (WebCodecs nicht verfügbar).",
+  "f7b126bb1db3277c": "Fox kann nicht erkennen, welche Programme von Agenten in diesem Ordner noch laufen.",
+  "59180e9078d6d1fa": ["Diese Programme laufen noch und können diesen Ordner ändern: ", ["programs"], "."],
+  "b76bcccc3d0daa95": [["file"], " ist keine normale Datei, deshalb kann Git diesen Ordner nicht lesen. Entferne sie und versuche es noch einmal."],
   "65e5249652a40535": "Screenshot · Shift-Klick zum Aufnehmen",
   "65f3b974446a77d7": "Link kopieren",
   "7187cc7c2f2fcdf5": "Link to chat",
@@ -13271,6 +13278,7 @@
       { "one": [["repositories"], " hatte keinen Snapshot von vor diesen Runden und behält daher die Änderungen. Prüfe dort die nicht committeten Änderungen."], "other": [["repositories"], " hatten keinen Snapshot von vor diesen Runden und behalten daher die Änderungen. Prüfe dort die nicht committeten Änderungen."] }
     ]
   ],
+  "951d8c307f107299": "Es wurden keine Dateien zurückgesetzt.",
   "eea93b4ef0b76454": "Failed to revert chat state.",
   "e9425ec49c42b470": "Gedanke",
   "e94470fd5a59f0d7": [

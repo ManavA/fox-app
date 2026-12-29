@@ -74,7 +74,7 @@ const branchCheckouts = makeNewTaskBranchCheckouts({
       void getMessages().then((m) =>
         Dialog.alert(
           m(msg("Could not switch branch")),
-          gitCommandErrorDetail(error) ??
+          gitCommandErrorDetail(error, m) ??
             errorDisplayMessage(error, m) ??
             m(msg("The branch could not be checked out.")),
         ),
