@@ -239,14 +239,17 @@ export function TerminalListButton({
   readonly children: ReactNode;
 }) {
   const gt = useGT();
+  const label = gt`${{ count }} terminals`;
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   return (
     <Popover open={open && !pinnedList} onOpenChange={(next) => onOpenChange(next)}>
       <PopoverTrigger
         ref={setTrigger}
+        aria-label={label}
         render={<Button variant="ghost" size="xs" aria-expanded={open || pinnedList} />}
       >
-        {gt`${{ count }} terminals`}
+        <span className="@max-[17rem]:hidden">{label}</span>
+        <span className="hidden @max-[17rem]:inline">{count}</span>
         <ChevronDownIcon aria-hidden />
       </PopoverTrigger>
       <PopoverPopup

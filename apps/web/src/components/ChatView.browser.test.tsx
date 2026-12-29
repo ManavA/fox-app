@@ -4694,6 +4694,62 @@ it("moves between a workspace terminal and the draft, including full size", asyn
   }
 });
 
+it("stacks a narrow terminal beside a chat, and keeps Split right literal", async () => {
+  await import("~/index.css");
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-terminal-stack", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    keybindings: compileResolvedKeybindingsConfig([
+      { key: "ctrl+shift+e", command: "terminal.split", when: "terminalFocus" },
+    ]),
+  });
+  const opened = new Map<string, TerminalSessionSnapshot>();
+  using _open = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
+    const snapshot: TerminalSessionSnapshot = {
+      threadId: input.threadId,
+      terminalId: input.terminalId,
+      cwd: input.cwd,
+      worktreePath: null,
+      status: "running",
+      pid: 42,
+      history: "",
+      exitCode: null,
+      exitSignal: null,
+      label: "Terminal",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    opened.set(input.terminalId, snapshot);
+    return Effect.succeed(snapshot);
+  });
+  using _attach = answerRpc(WS_METHODS.terminalAttach, (input: { terminalId: string }) => {
+    const snapshot = opened.get(input.terminalId);
+    return snapshot ? Stream.make({ type: "snapshot" as const, snapshot }) : Stream.empty;
+  });
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Terminal", exact: true }).click();
+  await expect.element(page.getByLabelText("Terminal input", { exact: true })).toBeVisible();
+  const boxes = () =>
+    [...document.querySelectorAll("[data-thread-terminal-drawer] [data-pane]")].map((pane) =>
+      pane.getBoundingClientRect(),
+    );
+  await page.getByRole("button", { name: /^Split Terminal/ }).click();
+  await vi.waitFor(() => expect(boxes()).toHaveLength(2));
+  const [top, bottom] = boxes();
+  expect(bottom!.top).toBeGreaterThanOrEqual(top!.bottom);
+  expect(bottom!.width).toBe(top!.width);
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest("[data-pane]")).toBe(
+      document.querySelector("[data-active-terminal]")?.closest("[data-pane]"),
+    ),
+  );
+  await userEvent.keyboard("{Control>}{Shift>}e{/Shift}{/Control}");
+  await vi.waitFor(() => expect(boxes()).toHaveLength(3));
+  const rights = boxes().filter((box) => box.left > top!.left + 10);
+  expect(rights).toHaveLength(1);
+});
+
 it("checks open panes in Split and closes the selected pane", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("workspace-split-checked", 1);

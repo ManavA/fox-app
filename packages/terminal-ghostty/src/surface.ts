@@ -1204,6 +1204,11 @@ export class GhosttyTerminalSurface {
     this.applyFontMetrics();
   };
 
+  /** The grid that would fill this surface, which can differ from the shared one it draws. */
+  get fittingGrid(): { readonly cols: number; readonly rows: number } {
+    return { cols: this.measuredCols, rows: this.measuredRows };
+  }
+
   resendSize(): void {
     this.resizeNotified = false;
     this.fit();

@@ -86,6 +86,9 @@ import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 const SCRIPT_TERMINAL_COLS = 120;
 const SCRIPT_TERMINAL_ROWS = 30;
+/** What most programs expect; side by side needs this much for each pane. */
+const NORMAL_OUTPUT_COLS = 80;
+const MIN_STACKED_ROWS = 6;
 
 const seenPresentations = new Map<string, string>();
 
@@ -526,7 +529,19 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     focusTerminal(activeThreadRef, launched.terminalId);
     void launched.result;
   };
-  const splitPanelTerminalStable = useStableCallback(splitPanelTerminal);
+  const splitPanelTerminalToFit = useStableCallback(() => {
+    const besideChat = workspace === null || workspace.paneActionsMount !== null;
+    const grid =
+      besideChat && activeThreadRef && activeRightPanelSurface?.kind === "terminal"
+        ? terminalViewportActions(
+            activeThreadRef,
+            activeRightPanelSurface.activeTerminalId,
+          )?.fittingGrid()
+        : undefined;
+    const stacks =
+      grid !== undefined && grid.cols < 2 * NORMAL_OUTPUT_COLS && grid.rows >= 2 * MIN_STACKED_ROWS;
+    splitPanelTerminal(stacks ? "vertical" : "horizontal");
+  });
   const activatePanelTerminal = (terminalId: string) => {
     if (!activeThreadRef) return;
     const store = rightPanelStore.getState();
@@ -807,7 +822,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     runShellCommandStable,
     runFoxCommandStable,
     setTerminalOpenStable,
-    splitPanelTerminalStable,
+    splitPanelTerminalToFit,
     splitTerminalStable,
     renameTerminal: terminalActions.renameTerminal,
     toggleTerminalVisibilityStable,

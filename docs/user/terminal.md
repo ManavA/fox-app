@@ -95,7 +95,7 @@ Programs report with these terminal sequences: OSC 7501 for status, OSC 9;4 for 
 
 ## Splits
 
-On web and desktop, a terminal tab starts with one pane. **Split** opens a second terminal beside it. To put one below, use **Split down** in the command palette or its shortcut.
+On web and desktop, a terminal tab starts with one pane. **Split Terminal** opens a second terminal beside it. Next to a chat it opens below instead if each side would have fewer than 80 columns. **Split right** and **Split down**, in the command palette or by shortcut, always do what they say.
 
 - Drag the line between two panes to resize them, or select it and use the arrow keys.
 - **Full-size pane on or off** lets the pane you are in fill the tab. The others keep running behind it.

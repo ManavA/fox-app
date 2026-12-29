@@ -65,7 +65,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
@@ -2025,6 +2024,7 @@ function TerminalSessionViewport({
         find: showFind,
         writeMessage: () => openMessage(),
         copyMode: startCopyMode,
+        fittingGrid: () => terminalRef.current?.fittingGrid,
         clear: () => clearRef.current?.(),
         selectAll: () => terminalRef.current?.selectAll(),
         scrollToBottom: () => terminalRef.current?.scrollToBottom(),
@@ -2293,34 +2293,23 @@ interface TerminalActionButtonProps {
 
 function TerminalActionButton({ label, onClick, children, disabled }: TerminalActionButtonProps) {
   return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        render={
-          <button
-            type="button"
-            className={cn(
-              "grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-              disabled && "cursor-not-allowed opacity-64",
-            )}
-            onClick={disabled ? undefined : onClick}
-            aria-label={label}
-            aria-disabled={disabled}
-          />
-        }
-      >
-        {children}
-      </PopoverTrigger>
-      <PopoverPopup
-        tooltipStyle
-        side="bottom"
-        sideOffset={6}
-        align="center"
-        className="pointer-events-none select-none"
-      >
-        {label}
-      </PopoverPopup>
-    </Popover>
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <button
+          type="button"
+          className={cn(
+            "grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+            disabled && "cursor-not-allowed opacity-64",
+          )}
+          onClick={disabled ? undefined : onClick}
+          aria-label={label}
+          aria-disabled={disabled}
+        />
+      }
+    >
+      {children}
+    </SharedTooltipTrigger>
   );
 }
 
@@ -2439,7 +2428,7 @@ function TerminalPanes({
             }}
           >
             {showHeaders ? (
-              <div className="flex h-7 shrink-0 items-center gap-0.5 ps-2 pe-1 group-data-active-terminal/pane:bg-accent/40 group-focus-within/pane:bg-accent! forced-colors:group-focus-within/pane:outline-2 forced-colors:group-focus-within/pane:-outline-offset-2">
+              <div className="@container flex h-7 shrink-0 items-center gap-0.5 ps-2 pe-1 group-data-active-terminal/pane:bg-accent/40 group-focus-within/pane:bg-accent! forced-colors:group-focus-within/pane:outline-2 forced-colors:group-focus-within/pane:-outline-offset-2">
                 <TerminalName
                   names={names}
                   terminalId={terminalId}
@@ -2653,9 +2642,11 @@ export default function ThreadTerminalDrawer({
       ...(worktreePath !== undefined ? { worktreePath } : {}),
       ...(runtimeEnv ? { runtimeEnv } : {}),
     };
-  const splitTerminalActionLabel = splitShortcutLabel
-    ? gt`Split Terminal (${{ shortcut: splitShortcutLabel }})`
-    : gt`Split Terminal`;
+  // Beside a chat this button may split down, and its shortcut always splits right.
+  const splitTerminalActionLabel =
+    splitShortcutLabel && !(isPanel && (!inWorkspace || titleMount))
+      ? gt`Split Terminal (${{ shortcut: splitShortcutLabel }})`
+      : gt`Split Terminal`;
   const newTerminalActionLabel = newShortcutLabel
     ? gt`New Terminal (${{ shortcut: newShortcutLabel }})`
     : gt`New Terminal`;

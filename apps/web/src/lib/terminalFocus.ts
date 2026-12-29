@@ -43,6 +43,8 @@ export interface TerminalViewportActions {
   readonly selectAll: () => void;
   readonly scrollToBottom: () => void;
   readonly jumpToCommand: (direction: "previous" | "next") => boolean;
+  /** The columns and rows its pane has room for. */
+  readonly fittingGrid: () => { readonly cols: number; readonly rows: number } | undefined;
 }
 
 interface TerminalFocusTarget {
