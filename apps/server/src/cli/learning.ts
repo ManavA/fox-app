@@ -17,7 +17,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { countTrialCases } from "../savedSkills/countTrialCases.ts";
 import { findWorkTasks } from "../savedSkills/findWorkTasks.ts";
 import type { CaseGap } from "../savedSkills/trialCases.ts";
-import { RUNS_PER_TRIAL } from "../savedSkills/trialDecision.ts";
+import { RUNS_PER_TRIAL, type TrialEnd, type TrialVerdict } from "../savedSkills/trialDecision.ts";
 import { tryRule } from "../savedSkills/tryRule.ts";
 import type { WorkGap } from "../savedSkills/workTasks.ts";
 import { authLocationFlags, resolveCliAuthConfig } from "./config.ts";
@@ -91,6 +91,9 @@ const workReasons: Record<WorkGap, string> = {
   "cannot-run": "its tests cannot run here, often because its packages are not installed",
   "passes-before": "its tests pass without the change",
   "fails-after": "its tests fail with the change",
+  "no-example": "its failing tests cannot be put into words",
+  "too-easy": "one small fault would be too easy",
+  "shown-elsewhere": "too many other tests show the faults",
   unstable: "its tests change their mind",
   "no-fault": "tests notice no small fault",
   "found-by-build": "the build finds the fault",
@@ -128,6 +131,23 @@ const tasksCommand = Command.make("tasks", {
   ),
 );
 
+const resultText = ({
+  verdict,
+  why,
+}: {
+  readonly verdict: TrialVerdict;
+  readonly why?: TrialEnd;
+}) =>
+  verdict === "helped"
+    ? "The rule helped."
+    : verdict === "harmed"
+      ? "The rule broke work."
+      : why === "too-easy"
+        ? "The tasks are too easy: Codex solved them without the rule, so they cannot show a gain."
+        : why === "blocked"
+          ? "Nothing was tested, because no run gave a result. The reasons are above."
+          : "No clear gain.";
+
 const tryCommand = Command.make("try", {
   folder: Argument.String("folder").pipe(Argument.withDescription("A Git project.")),
   rule: Flag.String("rule").pipe(Flag.withDescription("The rule to test, as one sentence.")),
@@ -155,9 +175,7 @@ const tryCommand = Command.make("try", {
         [
           `Tested on ${place}: ${result.candidate} of ${result.total}`,
           `Without the rule: ${result.baseline} of ${result.total}`,
-          { helped: "The rule helped.", harmed: "The rule broke work.", unclear: "No clear gain." }[
-            result.verdict
-          ],
+          resultText(result),
           `Codex runs: ${result.runs}`,
         ].join("\n"),
       );

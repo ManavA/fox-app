@@ -41,6 +41,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { countTrialCases } from "./countTrialCases.ts";
 import { makeImprovementWorktrees } from "./improvementWorktree.ts";
 import { makeTrialCases, readChatCases } from "./trialCases.ts";
+import { problem } from "./trialProblem.ts";
 import { makeTrialTools } from "./trialTools.ts";
 
 const { error } = NodeChildProcess.spawnSync("bwrap", ["--version"]);
@@ -338,8 +339,8 @@ it.live.skipIf(noBubblewrap)("judges only the agent's source changes, in a secon
         }),
       );
 
-    expect(yield* play({ "feature.mjs": working })).toBe("passed");
-    expect(yield* play({})).toBe("failed");
+    expect(yield* play({ "feature.mjs": working })).toMatchObject({ outcome: "passed" });
+    expect(yield* play({})).toMatchObject({ outcome: "failed" });
     expect(
       yield* play({
         "feature.test.mjs": "import { test } from 'node:test'; test('nothing', () => {});",
@@ -349,8 +350,10 @@ it.live.skipIf(noBubblewrap)("judges only the agent's source changes, in a secon
           scripts: { test: "true" },
         }),
       }),
-    ).toBe("failed");
-    expect(yield* cases.play(task, () => Effect.succeed(false))).toBe("unavailable");
+    ).toMatchObject({ outcome: "failed" });
+    expect(
+      yield* cases.play(task, () => Effect.fail(problem("agent-failed", "Lost connection"))),
+    ).toEqual({ outcome: "unavailable", reason: "agent-failed", detail: "Lost connection" });
     expect(yield* fs.readDirectory(path.join(state, "skill-trials"))).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

@@ -21,6 +21,8 @@ import { isCorrection } from "./improvementEvidence.ts";
 import { examGit, examTestPath, protectedPath, safePath } from "./improvementExam.ts";
 import { trialCommand } from "./improvementSandbox.ts";
 import { resolveTrialBase, type makeImprovementWorktrees } from "./improvementWorktree.ts";
+import { makeCarry } from "./trialCarry.ts";
+import { asProblem, problem, withoutResult } from "./trialProblem.ts";
 import type { makeTrialTools } from "./trialTools.ts";
 
 /** Why a chat gives no task to test on. */
@@ -250,22 +252,7 @@ export const makeTrialCases = Effect.fn("SkillImprovement.trialCases")(function*
     };
   });
 
-  /** Copies plain files between two checkouts. Refuses links, so nothing leaves the checkout. */
-  const carry = Effect.fnUntraced(function* (from: string, to: string, files: readonly string[]) {
-    for (const file of files) {
-      const source = path.join(from, file);
-      const target = path.join(to, file);
-      const parent = path.dirname(target);
-      yield* fs.makeDirectory(parent, { recursive: true });
-      if ((yield* fs.realPath(parent)) !== parent) return false;
-      yield* fs.remove(target, { force: true });
-      if (!(yield* fs.exists(source))) continue;
-      if ((yield* fs.realPath(source)) !== source) return false;
-      if ((yield* fs.stat(source)).type !== "File") return false;
-      yield* fs.copyFile(source, target);
-    }
-    return true;
-  });
+  const carry = yield* makeCarry;
 
   const runCheck = Effect.fn("SkillImprovement.runCheck")(function* (
     root: string,
@@ -342,7 +329,7 @@ export const makeTrialCases = Effect.fn("SkillImprovement.trialCases")(function*
   ) =>
     worktrees.checkout(task.root, task.startCommit, (cwd) =>
       Effect.gen(function* () {
-        if (!(yield* carry(source.from, cwd, source.files))) return;
+        yield* carry(source.from, cwd, source.files);
         if (!(yield* carry(end, cwd, tests))) return;
         const check = yield* runCheck(task.root, cwd, task.checks);
         return check && (yield* work(check));
@@ -403,11 +390,11 @@ export const makeTrialCases = Effect.fn("SkillImprovement.trialCases")(function*
   const play = Effect.fn("SkillImprovement.playCase")(
     function* <E, R>(task: TrialCase, agent: (cwd: string) => Effect.Effect<boolean, E, R>) {
       const changed = yield* changes(task.root, task.startCommit, task.endCommit);
-      if (!changed) return "unavailable";
+      if (!changed) return yield* problem("checkout");
       return yield* worktrees.checkout(task.root, task.startCommit, (cwd) =>
         Effect.gen(function* () {
           const { isTest, isSource } = yield* judgeFiles(cwd, task.checks);
-          if (!(yield* agent(cwd))) return "unavailable";
+          const timedOut = yield* agent(cwd);
           const status = yield* examGit(runner, platform, cwd, [
             "status",
             "--porcelain=v1",
@@ -418,19 +405,21 @@ export const makeTrialCases = Effect.fn("SkillImprovement.trialCases")(function*
             ".",
             ":(exclude,glob)**/node_modules/**",
           ]);
-          if (status === undefined) return "unavailable";
+          if (status === undefined) return yield* problem("checkout");
           const files = status
             .split("\0")
             .map((item) => item.slice(3))
             .filter((file) => file && isSource(file));
-          return yield* worktrees.checkout(task.root, task.endCommit, (end) =>
+          const outcome = yield* worktrees.checkout(task.root, task.endCommit, (end) =>
             withJudge(task, end, changed.filter(isTest), { from: cwd, files }, (check) => check),
           );
+          if (outcome === undefined) return yield* problem("checkout");
+          if (outcome === "unavailable") return yield* problem("judge-silent");
+          return { outcome, ...(timedOut ? { reason: "agent-timeout" as const } : {}) };
         }),
       );
     },
-    Effect.map((result) => result ?? ("unavailable" as const)),
-    Effect.orElseSucceed(() => "unavailable" as const),
+    (effect) => Effect.catch(effect, (cause) => Effect.succeed(withoutResult(asProblem(cause)))),
   );
 
   return { prove, play };

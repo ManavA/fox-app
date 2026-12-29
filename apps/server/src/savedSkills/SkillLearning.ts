@@ -282,7 +282,9 @@ const make = Effect.gen(function* () {
       const work = activeWork.find(({ id }) => id === task.id);
       if (codex && work) return codex.playWork(work, skill, trialModel);
       const recorded = activeCases.find(({ id }) => id === task.id);
-      return codex && recorded ? codex.playCase(recorded, skill, trialModel) : Effect.succeed({});
+      return codex && recorded
+        ? codex.playCase(recorded, skill, trialModel)
+        : Effect.succeed({ checks: {}, reason: "agent-missing" as const });
     },
   });
 

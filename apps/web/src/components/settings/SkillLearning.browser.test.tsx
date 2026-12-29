@@ -189,3 +189,20 @@ it("shows writer versions in family order and undoes the active one", async () =
   await screen.getByRole("button", { name: "Undo", exact: false }).click();
   expect(screen.onAction).toHaveBeenCalledWith({ id: "2", action: "undo" });
 });
+
+it("says why a test could not run, and when its tasks were too easy", async () => {
+  await using screen = await renderPage({
+    mode: "ask",
+    entries: [{ ...proposal, problem: "usage-limit" }],
+    tests: { ...tests, allowed: true },
+  });
+  await expect
+    .element(screen.getByText("The last test could not run: The Codex usage limit is reached."))
+    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Try it", exact: false })).toBeEnabled();
+  await screen.show({
+    mode: "ask",
+    entries: [{ ...proposal, status: "ready", verdict: "not-proven", tooEasy: true }],
+  });
+  await expect.element(screen.getByText("The tasks were too easy to show a gain")).toBeVisible();
+});
