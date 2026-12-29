@@ -1259,15 +1259,19 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         ),
       );
       yield* Deferred.succeed(lateRemoteTargetsGate, undefined);
-      applyDiscoveryToHeld(
-        yield* collectUntil(
-          configQueue,
-          (event) =>
-            (isCompactSnapshotEvent(event) && (event.config.remoteOpenTargets?.length ?? 0) > 0) ||
-            (event.type === "discoveryUpdated" &&
-              (event.payload.remoteOpenTargets?.length ?? 0) > 0),
-        ),
-      );
+      // The desktop app gets no ssh routes to its own computer.
+      if (remote) {
+        applyDiscoveryToHeld(
+          yield* collectUntil(
+            configQueue,
+            (event) =>
+              (isCompactSnapshotEvent(event) &&
+                (event.config.remoteOpenTargets?.length ?? 0) > 0) ||
+              (event.type === "discoveryUpdated" &&
+                (event.payload.remoteOpenTargets?.length ?? 0) > 0),
+          ),
+        );
+      }
       yield* Deferred.succeed(lateDirectEndpointsGate, undefined);
       applyDiscoveryToHeld(
         yield* collectUntil(

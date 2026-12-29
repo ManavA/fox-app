@@ -20,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { resumeOnlyImportEvent } from "../../src/project/AgentSessionImporter.ts";
 import * as SqlitePersistence from "../../src/persistence/Sqlite.ts";
 import * as PreviewAgentActivity from "../../src/preview/PreviewAgentActivity.ts";
 import * as EffectWorker from "../../src/orchestration-v2/EffectWorker.ts";
@@ -427,6 +428,14 @@ const run = Effect.fn("Story.run")(function* (
         yield* orchestrator.resumeQueuedRuns.pipe(
           Effect.mapError((cause) => new StepFailed({ message: cause.message })),
         );
+        return yield* settle;
+      }
+      case "ResumeOnlyImport": {
+        const threadId = resolve(step.threadId);
+        const { thread } = yield* projectionOf(orchestrator, threadId);
+        yield* eventSink
+          .write({ events: [resumeOnlyImportEvent(thread, yield* DateTime.now)] })
+          .pipe(Effect.orDie);
         return yield* settle;
       }
       case "FailWrites": {

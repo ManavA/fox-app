@@ -325,6 +325,7 @@ describe("Regressions: Provider turn startup", () => {
         providers: { codex: { scriptResumeThread: true } },
       })(
         Story.when(Thread.create(thread, { importedNativeThread: { ref } })),
+        Story.resumeOnlyImport(thread),
         ...(recovers
           ? [
               Story.when(Thread.send(thread, "Earlier constraints")),

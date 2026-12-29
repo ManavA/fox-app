@@ -129,6 +129,19 @@ export function isNativeHistoryPending(input: {
   return input.historyOrigin !== "v1_import" && !input.hasRun;
 }
 
+/** Lets an import continue without its history, for an agent that resumes a session but cannot load it. */
+export const resumeOnlyImportEvent = (
+  { historyOrigin: _pending, ...thread }: OrchestrationV2AppThread,
+  occurredAt: DateTime.Utc,
+): OrchestrationV2DomainEvent => ({
+  id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${thread.id}:resume-only`),
+  type: "thread.metadata-updated",
+  threadId: thread.id,
+  providerInstanceId: thread.providerInstanceId,
+  occurredAt,
+  payload: thread,
+});
+
 function dateTime(value: string): DateTime.Utc {
   return DateTime.makeUnsafe(value);
 }
@@ -982,6 +995,16 @@ const make = Effect.gen(function* () {
           return messages.length;
         }),
       );
+    const allowResumeOnly = threadCommands.withLock(
+      input.threadId,
+      Effect.gen(function* () {
+        const current = yield* pendingThread;
+        if (current?.thread.historyOrigin !== "native_pending") return;
+        yield* eventSink.write({
+          events: [resumeOnlyImportEvent(current.thread, yield* DateTime.now)],
+        });
+      }),
+    );
     const { thread, providerThreads, runs } = yield* orchestrator.getThreadRecords(input.threadId, [
       "providerThreads",
       "runs",
@@ -1063,6 +1086,10 @@ const make = Effect.gen(function* () {
         ),
         Effect.timeout(NATIVE_HISTORY_READ_TIMEOUT),
         Effect.scoped,
+        // An adopted terminal session stays blocked: its record can still be read later.
+        Effect.tapErrorTag("NativeHistoryUnsupportedError", () =>
+          input.preferRecord ? Effect.void : allowResumeOnly,
+        ),
       );
     const reasoningIds = new Set(snapshot.reasoningMessageIds);
     const messages = snapshot.messages.flatMap((message) => {

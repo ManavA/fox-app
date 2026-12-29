@@ -70,6 +70,7 @@ export type Step =
       readonly threadId: ThreadId;
       readonly expected: boolean;
     }
+  | { readonly _tag: "ResumeOnlyImport"; readonly threadId: ThreadId }
   | { readonly _tag: "ResumeQueuedRuns" }
   | { readonly _tag: "FailWrites"; readonly failing: boolean }
   | { readonly _tag: "Advance"; readonly by: Duration.Input }
@@ -171,6 +172,12 @@ export const browserFocus = (threadId: ThreadId, expected: boolean): Step => ({
   _tag: "BrowserFocus",
   threadId,
   expected,
+});
+
+/** The import of `threadId` ends without history, because its agent can only resume the session. */
+export const resumeOnlyImport = (threadId: ThreadId): Step => ({
+  _tag: "ResumeOnlyImport",
+  threadId,
 });
 
 export const resumeQueuedRuns = (): Step => ({ _tag: "ResumeQueuedRuns" });
