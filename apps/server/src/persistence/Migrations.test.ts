@@ -185,6 +185,7 @@ describe("runMigrations", () => {
           "PairedComputers",
           "SwarmPlaces",
           "PairedSessionTree",
+          "ScheduledTaskLinkOrigin",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

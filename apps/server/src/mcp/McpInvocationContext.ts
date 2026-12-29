@@ -2,6 +2,7 @@ import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2LinkedSender,
+  OrchestrationV2LinkOrigin,
   OrchestrationV2ThreadReference,
 } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
@@ -48,6 +49,8 @@ export interface McpClientCaller {
    * session as `linkOrigin`, and it changes only that work (`linkOrigin.ts`).
    */
   readonly linked?: boolean | undefined;
+  /** The paired computer that let this client in; what it starts here carries that instead. */
+  readonly origin?: OrchestrationV2LinkOrigin | undefined;
   /** When a peer link's session ends unless it is used again, answered as `T3-Link-Expires-At`. */
   readonly linkExpiresAt?: DateTime.Utc | undefined;
   /**

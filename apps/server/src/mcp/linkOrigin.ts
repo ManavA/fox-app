@@ -6,6 +6,7 @@ import {
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 
+import { isOwnWork } from "../auth/WorkOrigin.ts";
 import { assertFullAccess, type Caller } from "./threadAccess.ts";
 
 /**
@@ -15,10 +16,13 @@ import { assertFullAccess, type Caller } from "./threadAccess.ts";
  * still run as this environment's user, so a full-access link is not fenced at all.
  */
 
-/** The link a caller acts for: its own session, or the link that started its thread. */
-export const callerLinkOrigin = (
-  caller: Pick<Caller, "scope" | "caller">,
-): OrchestrationV2LinkOrigin | undefined =>
+interface LinkCaller {
+  readonly scope: Caller["scope"];
+  readonly caller: Pick<OrchestrationV2ThreadShell, "linkOrigin"> | undefined;
+}
+
+/** The link a caller acts for: its own session, the link that let it in or that started its thread. */
+export const callerLinkOrigin = (caller: LinkCaller): OrchestrationV2LinkOrigin | undefined =>
   caller.caller?.linkOrigin ??
   (caller.scope.client?.linked === true
     ? {
@@ -26,7 +30,13 @@ export const callerLinkOrigin = (
         label: caller.scope.client.label,
         access: caller.scope.client.access,
       }
-    : undefined);
+    : caller.scope.client?.origin);
+
+/** The linked computer that a caller's new work ends with, if any. */
+export const callerWorkOrigin = (caller: LinkCaller) => {
+  const origin = callerLinkOrigin(caller);
+  return origin === undefined || isOwnWork(origin) ? undefined : origin;
+};
 
 /** The link that fences a caller, if any: one paired below full access. */
 export const fencingLinkOrigin = (caller: Pick<Caller, "scope" | "caller">) => {

@@ -63,6 +63,7 @@ function scheduledTaskLookupLayer(tasks: ReadonlyMap<ScheduledTaskId, ScheduledT
     ScheduledTaskService.ScheduledTaskService,
     ScheduledTaskService.ScheduledTaskService.of({
       list: () => Effect.succeed({ tasks: [...tasks.values()] }),
+      endLinked: () => Effect.void,
       find: (id) => Effect.succeed(tasks.get(id) ?? null),
       findSettled: (id) => Effect.succeed(tasks.get(id) ?? null),
       subscribeList: () => Stream.empty,

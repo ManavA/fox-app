@@ -31,6 +31,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import { WorkOrigin } from "./auth/WorkOrigin.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
@@ -133,9 +134,10 @@ export const makeCommandGate = Effect.gen(function* () {
     }
 
     const result = yield* Deferred.make<A, E | ServerRuntimeStartupError>();
+    const origin = yield* WorkOrigin;
     yield* Queue.offer(commandQueue, {
       run: Deferred.await(commandReady).pipe(
-        Effect.flatMap(() => effect),
+        Effect.flatMap(() => Effect.provideService(effect, WorkOrigin, origin)),
         Effect.exit,
         Effect.flatMap((exit) => settleQueuedCommand(result, exit)),
       ),

@@ -25,6 +25,7 @@ import {
   type OrchestrationV2ContextTransfer,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ExecutionNode,
+  type OrchestrationV2LinkOrigin,
   type OrchestrationV2Run,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
@@ -68,6 +69,7 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { makeThread, runEvent, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { WorkOrigin } from "../auth/WorkOrigin.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -4128,6 +4130,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       capabilities: new Set(["orchestration"]),
       issuedAt: 1,
     };
+    const askedBy: Array<OrchestrationV2LinkOrigin | undefined> = [];
     const service = (
       git: Partial<GitVcsDriver.GitVcsDriver["Service"]>,
       saved: Ref.Ref<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>,
@@ -4177,6 +4180,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             list: () => Effect.succeed({ tasks: [existing] }),
             upsert: (input) =>
               Ref.update(saved, (strategies) => [...strategies, input.workspaceStrategy]).pipe(
+                Effect.andThen(Effect.map(WorkOrigin, (origin) => void askedBy.push(origin))),
                 Effect.andThen(
                   inputs === undefined ? Effect.void : Ref.update(inputs, (all) => [...all, input]),
                 ),
@@ -4202,6 +4206,21 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.deepEqual(yield* Ref.get(saved), [
           { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
         ]);
+      }),
+    );
+
+    it.effect("saves a task that a link asked for under that link", () =>
+      Effect.gen(function* () {
+        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service(masterRepository, saved)),
+        );
+        const link = { sessionId: "laptop", label: "Laptop", access: "full-access" } as const;
+        const task = { projectId, prompt: "Check the build", schedule };
+        yield* mcp.scheduleTask({ ...client, client: { ...link, linked: true } }, task);
+        assert.deepEqual(askedBy.at(-1), link);
+        yield* mcp.scheduleTask(client, task);
+        assert.isUndefined(askedBy.at(-1));
       }),
     );
 

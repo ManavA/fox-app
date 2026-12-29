@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as EndedWork from "./endedWork.ts";
 import * as PairedWorkers from "./PairedWorkers.ts";
 
@@ -30,23 +31,29 @@ const threads = [
   thread("mine"),
   thread("other", from({ sessionId: "other", access: "full-access" })),
   thread("adopted", from({ access: "full-access", adopted: true })),
+  thread("written", from({ access: "full-access", adopted: true, writtenHere: true })),
   thread("free", from({ access: "full-access" })),
   thread("fenced", from({ access: "auto-accept-edits" })),
 ];
 
 it.effect.each([
-  ["full-access", ["free"]],
-  ["all", ["free", "fenced"]],
+  ["full-access", ["adopted", "free"]],
+  ["all", ["adopted", "free", "fenced"]],
 ] as const)("stops the %s work of a computer each time", ([work, stopped]) =>
   Effect.gen(function* () {
     const ended = yield* Queue.unbounded<PairedWorkers.EndedWork>();
+    const schedules: Array<string> = [];
     const stops = yield* Queue.unbounded<{ readonly id: string; readonly command: string }>();
     yield* EndedWork.layer.pipe(
       Layer.provide(
-        Layer.merge(
+        Layer.mergeAll(
           // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The ended session is the input; the pair itself has its own tests.
           Layer.mock(PairedWorkers.PairedWorkers)({
             ended: Stream.fromQueue(ended),
+          }),
+          // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- That schedules end is the output; how has its own tests.
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+            endLinked: (id) => Effect.sync(() => void schedules.push(id)),
           }),
           // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Which chats stop is the output; the real service needs the whole orchestrator.
           Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -65,6 +72,7 @@ it.effect.each([
     yield* TestClock.adjust("1 second");
     const seen = [...first, ...(yield* once)];
     expect(seen.map(({ id }) => id)).toEqual([...stopped, ...stopped]);
+    expect(schedules).toEqual([session, session]);
     expect(new Set(seen.map(({ command }) => command)).size).toBe(2 * stopped.length);
   }),
 );
