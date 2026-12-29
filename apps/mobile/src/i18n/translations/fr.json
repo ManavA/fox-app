@@ -3904,7 +3904,7 @@
   "87443e5af9d79f5b": "Continuer quand même ?",
   "a33905cd6a752884": "Continuer quand même",
   "6c8cc6ab929d8699": "Arrêter d’abord ces programmes ?",
-  "76a1bf0d881260a5": "Ils tournent encore et peuvent modifier ce dossier.",
+  "ec19819474ea40b7": "Ils tournent encore et peuvent modifier ce dossier. Vous en utilisez peut-être certains vous-même.",
   "45ef801e3bb4c1dd": ["Chat « ", ["chat"], " », depuis ", ["time"]],
   "b76bcccc3d0daa95": [["file"], " n’est pas un fichier normal, Git ne peut donc pas lire ce dossier. Supprimez-le et réessayez."],
   "6fe2a1d2cdd2b639": "Il est peut-être surchargé, en veille ou hors réseau.",

@@ -20,7 +20,11 @@ export async function askToStopPrograms(
         view,
       )
     : requestConfirmDialog(
-        m(msg("These programs of agents still run and can change this folder. Stop them first?")),
+        m(
+          msg(
+            "These programs of agents still run and can change this folder. You may be using some of them yourself. Stop them first?",
+          ),
+        ),
         {
           ...options,
           details: <AgentProgramList programs={programs} />,

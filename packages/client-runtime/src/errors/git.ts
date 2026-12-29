@@ -28,7 +28,11 @@ export const programsQuestionText = (programs: ReadonlyArray<AgentProgram>, m: M
     : {
         title: m(msg("Stop these programs first?")),
         message: [
-          m(msg("They still run and can change this folder.")),
+          m(
+            msg(
+              "They still run and can change this folder. You may be using some of them yourself.",
+            ),
+          ),
           ...programs.map(({ name, command, chat, since }) =>
             [
               name,

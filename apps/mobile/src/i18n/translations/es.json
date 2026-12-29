@@ -3895,7 +3895,7 @@
   "87443e5af9d79f5b": "¿Continuar de todos modos?",
   "a33905cd6a752884": "Continuar de todos modos",
   "6c8cc6ab929d8699": "¿Detener primero estos programas?",
-  "76a1bf0d881260a5": "Siguen en marcha y pueden cambiar esta carpeta.",
+  "ec19819474ea40b7": "Siguen en marcha y pueden cambiar esta carpeta. Puede que tú mismo uses alguno.",
   "45ef801e3bb4c1dd": ["Chat «", ["chat"], "», desde ", ["time"]],
   "b76bcccc3d0daa95": [["file"], " no es un archivo normal, por eso Git no puede leer esta carpeta. Quítalo e inténtalo de nuevo."],
   "6fe2a1d2cdd2b639": "Puede que esté sobrecargado, en reposo o fuera de la red.",

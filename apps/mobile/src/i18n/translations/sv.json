@@ -3902,7 +3902,7 @@
   "87443e5af9d79f5b": "Fortsätta ändå?",
   "a33905cd6a752884": "Fortsätt ändå",
   "6c8cc6ab929d8699": "Stoppa de här programmen först?",
-  "76a1bf0d881260a5": "De körs fortfarande och kan ändra mappen.",
+  "ec19819474ea40b7": "De körs fortfarande och kan ändra mappen. Du kanske använder några av dem själv.",
   "45ef801e3bb4c1dd": ["Chatt ”", ["chat"], "”, sedan ", ["time"]],
   "b76bcccc3d0daa95": [["file"], " är inte en vanlig fil, så Git kan inte läsa den här mappen. Ta bort den och försök igen."],
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",

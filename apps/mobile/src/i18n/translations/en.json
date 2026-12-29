@@ -3880,7 +3880,7 @@
   "87443e5af9d79f5b": "Continue anyway?",
   "a33905cd6a752884": "Continue anyway",
   "6c8cc6ab929d8699": "Stop these programs first?",
-  "76a1bf0d881260a5": "They still run and can change this folder.",
+  "ec19819474ea40b7": "They still run and can change this folder. You may be using some of them yourself.",
   "45ef801e3bb4c1dd": ["Chat “", ["chat"], "”, since ", ["time"]],
   "b76bcccc3d0daa95": [["file"], " is not a normal file, so Git cannot read this folder. Remove it and try again."],
   "6fe2a1d2cdd2b639": "It may be overloaded, asleep, or off the network.",

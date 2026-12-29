@@ -3908,7 +3908,7 @@
   "87443e5af9d79f5b": "Continuar mesmo assim?",
   "a33905cd6a752884": "Continuar mesmo assim",
   "6c8cc6ab929d8699": "Parar estes programas primeiro?",
-  "76a1bf0d881260a5": "Eles ainda estão em execução e podem alterar esta pasta.",
+  "ec19819474ea40b7": "Eles ainda estão em execução e podem alterar esta pasta. Talvez você mesmo use alguns deles.",
   "45ef801e3bb4c1dd": ["Chat “", ["chat"], "”, desde ", ["time"]],
   "b76bcccc3d0daa95": [["file"], " não é um arquivo normal, por isso o Git não consegue ler esta pasta. Remova-o e tente novamente."],
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",

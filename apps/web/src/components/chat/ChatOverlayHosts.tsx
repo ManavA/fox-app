@@ -305,8 +305,8 @@ export function RevertConfirmHost(props: {
           {fileRestore === null || programs.length === 0 ? null : (
             <AlertDialogDescription>
               <T>
-                These programs of agents still run and can change files here. If you also revert
-                files, Fox stops them first.
+                These programs of agents still run and can change files here. You may be using some
+                of them yourself. If you also revert files, Fox stops them first.
               </T>
             </AlertDialogDescription>
           )}
