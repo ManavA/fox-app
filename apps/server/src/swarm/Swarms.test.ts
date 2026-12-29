@@ -118,6 +118,28 @@ const provider = (agent: typeof claude): ServerProvider => ({
   skills: [],
 });
 
+const codexWithEffort: ServerProvider = {
+  ...provider(codex),
+  models: ["gpt-5.4-sol", "gpt-6.1-sol", codex.model].map((slug) => ({
+    slug,
+    name: slug,
+    isCustom: false,
+    capabilities: {
+      optionDescriptors: [
+        {
+          id: "reasoningEffort",
+          label: "Effort",
+          type: "select",
+          options: [
+            { id: "low", label: "Low" },
+            { id: "max", label: "Max", isDefault: true },
+          ],
+        },
+      ],
+    },
+  })),
+};
+
 const scopeOf = (threadId: ThreadId): McpInvocationScope => ({
   environmentId,
   requestNamespace: `provider-session:${threadId}`,
@@ -827,6 +849,39 @@ it.live("stopping the lead stops its workers and drops the waiting ones", () =>
   ),
 );
 
+it.live("a paired computer keeps the lead's effort on the nearest model it has", () =>
+  onMachine(
+    () =>
+      Effect.gen(function* () {
+        const pick = Effect.fnUntraced(function* (
+          model: string,
+          driverKind: ProviderDriverKind,
+          target?: { readonly model: string },
+        ) {
+          const service = yield* swarms;
+          return yield* service.selectPeerWorker(ProjectId.make("project:swarm"), target, {
+            driverKind,
+            model,
+            effort: "low",
+          });
+        });
+        const low = {
+          providerInstanceId: codex.instanceId,
+          model: "gpt-6.1-sol",
+          options: [{ id: "reasoningEffort", value: "low" }],
+        };
+        expect(yield* pick("gpt-6.2-sol", codex.driver)).toEqual(low);
+        expect(yield* pick("codex-test", codex.driver, { model: "gpt-6.2-sol" })).toEqual(low);
+        expect(yield* pick(claude.model, claude.driver)).toEqual({
+          providerInstanceId: codex.instanceId,
+          model: "gpt-6.1-sol",
+        });
+      }),
+    {},
+    [provider(claude), codexWithEffort],
+  ),
+);
+
 it.live.each(["Box", "any", "no machine named, but paired"] as const)(
   "a paired machine runs the worker from the lead commit within the lead's mode (%s)",
   (choice) =>
@@ -888,7 +943,7 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
         };
         const box = yield* makeMachine(
           { swarmWorkerLimit: 1, acceptRemoteSwarmWorkers: !paired },
-          undefined,
+          [provider(claude), codexWithEffort],
           descriptor,
           clone,
         );
@@ -1042,7 +1097,7 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
               ...named,
               system: "darwin",
               provider: "codex",
-              model: codex.model,
+              model: machineChoice === "Box" ? "gpt-6.2-sol" : codex.model,
             },
             { task: "Review tests.", ...named, system: "darwin" },
           ],
@@ -1178,7 +1233,8 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
           expect(waiting.workers[0]).toMatchObject({
             pendingRequest: { kind: "command" },
             provider: codex.instanceId,
-            model: codex.model,
+            model: "gpt-6.1-sol",
+            wantedModel: "gpt-6.2-sol",
           });
           expect(waiting.workers[0]).not.toHaveProperty("disconnected");
           yield* asks("resolved");
@@ -1194,7 +1250,7 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
             groupOf(lead),
             ({ workers }) => workers[0]?.disconnected === true,
           );
-          expect(silent.workers[0]).toMatchObject({ state: "working", model: codex.model });
+          expect(silent.workers[0]).toMatchObject({ state: "working", model: "gpt-6.1-sol" });
         }
         yield* box.end(first, "completed", "Peer tests pass.");
         yield* Ref.set(peer.offline, false);

@@ -1686,6 +1686,7 @@
   "1b71a62f4551088c": ["La credencial de conexión ", ["connectionId"], " no está disponible."],
   "1b724aa461039271": "Denegar",
   "1b7c524fccf06537": "Needs you",
+  "bb5cbd4a3ee196ab": "Este equipo no responde ahora mismo.",
   "1b8673101ad26dfd": "No se pudo cargar el visor de texto. Cierra el archivo y vuelve a intentarlo.",
   "1b8bff3c6b607a41": [["completed"], "/", ["total"], " completados"],
   "1b8e5125412bfefb": "Compartir con un invitado",
@@ -14567,10 +14568,13 @@
   "75495a30609ad453": "Un equipo que no acepta trabajo",
   "02395023ab420acb": "Ejecutar agentes en",
   "5a42afbd6757501c": "Agentes",
+  "b126fce4c328babb": ["Te necesita: ", ["request"]],
+  "1aa77f414dfef611": ["Usa ", ["model"], ". ", ["wanted"], " no estaba disponible allí."],
   "3251425d2aeb1c9f": "Ejecutar agentes en",
   "d0eaebec9cf50f79": "Vuelve a iniciar sesión por sí solo. Para quitarle el acceso, elimínalo en Ajustes → Entornos → Equipos emparejados.",
   "185dbf603198556b": "Comparte notas del proyecto cuando la sincronización de memoria está activada. Cada equipo también puede cambiar y eliminar las notas compartidas. Sin chats ni agentes.",
   "37b44498f7c98abd": "Es un equipo emparejado. Cámbialo o elimínalo en Ajustes → Entornos → Equipos emparejados.",
   "7df3050508011f6a": "Si ya compartes las notas de algunos proyectos, este equipo también las recibe.",
-  "839bdc25b7800c9a": "Un proyecto se comparte con cada equipo emparejado donde también esté activado, incluso con los que emparejes después. Todos pueden cambiar y eliminar las notas compartidas. Lo que una persona escribió allí muestra el nombre de ese equipo."
+  "839bdc25b7800c9a": "Un proyecto se comparte con cada equipo emparejado donde también esté activado, incluso con los que emparejes después. Todos pueden cambiar y eliminar las notas compartidas. Lo que una persona escribió allí muestra el nombre de ese equipo.",
+  "c132bcce05eaf49d": "Todavía no hay proyectos en este equipo."
 }

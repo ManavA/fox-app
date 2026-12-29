@@ -290,6 +290,18 @@ const withModeLimit = (
 
 const decodeSenderThread = Schema.decodeUnknownOption(OrchestrationV2LinkedSender);
 
+const decodeLeadModel = Schema.decodeUnknownOption(
+  Schema.fromJsonString(McpInvocationContext.LeadModel),
+);
+const leadModelOf = (header: string | undefined) => {
+  if (header === undefined) return undefined;
+  try {
+    return Option.getOrUndefined(decodeLeadModel(decodeURIComponent(header)));
+  } catch {
+    return undefined;
+  }
+};
+
 /** Records who a request is for; a malformed thread header only loses the name. */
 const withSenderThread = (
   invocation: McpInvocationContext.McpInvocationScope,
@@ -328,6 +340,7 @@ const withSenderThread = (
           ...(request.headers[McpInvocationContext.STARTED_BY_USER_HEADER] === "true"
             ? { startedByUser: true as const }
             : {}),
+          leadModel: leadModelOf(request.headers[McpInvocationContext.LEAD_MODEL_HEADER]),
         },
       };
 };

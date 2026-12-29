@@ -1760,6 +1760,7 @@
   "1b71a62f4551088c": ["Poświadczenie połączenia ", ["connectionId"], " jest niedostępne."],
   "1b724aa461039271": "Odrzuć",
   "1b7c524fccf06537": "Needs you",
+  "bb5cbd4a3ee196ab": "Ten komputer teraz nie odpowiada.",
   "1b8673101ad26dfd": "Nie udało się wczytać przeglądarki tekstu. Zamknij plik i spróbuj ponownie.",
   "1b8bff3c6b607a41": [["completed"], "/", ["total"], " ukończonych"],
   "1b8e5125412bfefb": "Udostępnij gościowi",
@@ -15387,10 +15388,13 @@
   "75495a30609ad453": "Komputer, który nie przyjmuje pracy",
   "02395023ab420acb": "Uruchamiaj agentów na",
   "5a42afbd6757501c": "Agenci",
+  "b126fce4c328babb": ["Potrzebuje Ciebie: ", ["request"]],
+  "1aa77f414dfef611": ["Używa ", ["model"], ". Model ", ["wanted"], " nie był tam gotowy."],
   "3251425d2aeb1c9f": "Uruchamiaj agentów na",
   "d0eaebec9cf50f79": "Sam zaloguje się ponownie. Aby zakończyć jego dostęp, usuń go w Ustawienia → Środowiska → Sparowane komputery.",
   "185dbf603198556b": "Udostępnia notatki projektów, gdy synchronizacja pamięci jest włączona. Każdy komputer może też zmieniać i usuwać wspólne notatki. Bez czatów i agentów.",
   "37b44498f7c98abd": "To sparowany komputer. Zmień go lub usuń w Ustawienia → Środowiska → Sparowane komputery.",
   "7df3050508011f6a": "Jeśli udostępniasz już notatki niektórych projektów, ten komputer też je otrzyma.",
-  "839bdc25b7800c9a": "Projekt jest udostępniany każdemu sparowanemu komputerowi, na którym też jest włączony, także sparowanemu później. Każdy może zmieniać i usuwać wspólne notatki. To, co napisał tam człowiek, pokazuje nazwę tamtego komputera."
+  "839bdc25b7800c9a": "Projekt jest udostępniany każdemu sparowanemu komputerowi, na którym też jest włączony, także sparowanemu później. Każdy może zmieniać i usuwać wspólne notatki. To, co napisał tam człowiek, pokazuje nazwę tamtego komputera.",
+  "c132bcce05eaf49d": "Na tym komputerze nie ma jeszcze projektów."
 }

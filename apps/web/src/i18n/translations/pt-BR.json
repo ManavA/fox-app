@@ -1672,6 +1672,7 @@
   "1b71a62f4551088c": ["A credencial de conexão ", ["connectionId"], " não está disponível."],
   "1b724aa461039271": "Negar",
   "1b7c524fccf06537": "Needs you",
+  "bb5cbd4a3ee196ab": "Este computador não está respondendo agora.",
   "1b8673101ad26dfd": "Não foi possível carregar o visualizador de texto. Feche o arquivo e tente novamente.",
   "1b8bff3c6b607a41": [["completed"], "/", ["total"], " concluídos"],
   "1b8e5125412bfefb": "Compartilhar com convidado",
@@ -14521,10 +14522,13 @@
   "75495a30609ad453": "Um computador que não aceita trabalho",
   "02395023ab420acb": "Executar agentes em",
   "5a42afbd6757501c": "Agentes",
+  "b126fce4c328babb": ["Precisa de você: ", ["request"]],
+  "1aa77f414dfef611": ["Usa ", ["model"], ". ", ["wanted"], " não estava pronto lá."],
   "3251425d2aeb1c9f": "Executar agentes em",
   "d0eaebec9cf50f79": "Ele entra novamente sozinho. Para encerrar o acesso, remova-o em Configurações → Ambientes → Computadores pareados.",
   "185dbf603198556b": "Compartilha notas do projeto quando a sincronização de memória está ativada. Cada computador também pode alterar e excluir as notas compartilhadas. Sem chats, sem agentes.",
   "37b44498f7c98abd": "Este é um computador pareado. Altere ou remova em Configurações → Ambientes → Computadores pareados.",
   "7df3050508011f6a": "Se você já compartilha as notas de alguns projetos, este computador também as recebe.",
-  "839bdc25b7800c9a": "Um projeto é compartilhado com cada computador pareado em que também esteja ativado, inclusive os que você parear depois. Todos podem alterar e excluir as notas compartilhadas. O que uma pessoa escreveu lá mostra o nome daquele computador."
+  "839bdc25b7800c9a": "Um projeto é compartilhado com cada computador pareado em que também esteja ativado, inclusive os que você parear depois. Todos podem alterar e excluir as notas compartilhadas. O que uma pessoa escreveu lá mostra o nome daquele computador.",
+  "c132bcce05eaf49d": "Ainda não há projetos neste computador."
 }

@@ -52,7 +52,11 @@ const printGroup = Effect.fn("cli.swarm.printGroup")(function* (swarm: Swarm) {
         worker.environmentId === swarm.environmentId
           ? ""
           : `  on ${worker.machine?.label ?? worker.environmentId}`
-      }${worker.disconnected === true ? " (not connected)" : ""}${worker.reason === null ? "" : `  ${worker.reason}`}`,
+      }${worker.disconnected === true ? " (not connected)" : ""}${
+        worker.wantedModel === undefined
+          ? ""
+          : `  runs ${worker.model}, ${worker.wantedModel} was not ready there`
+      }${worker.reason === null ? "" : `  ${worker.reason}`}`,
     );
     if (worker.lastLine !== null) {
       yield* Console.log(`${"  ".repeat(worker.depth + 1)}${worker.lastLine}`);

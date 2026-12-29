@@ -50,6 +50,8 @@ export class PeerMcpClient extends Context.Service<
       readonly sender?: OrchestrationV2LinkedSender;
       /** The user's own request led to this call, sent as `T3-Started-By-User`. */
       readonly startedByUser?: boolean | undefined;
+      /** What the agent here runs with, sent as `T3-Lead-Model`. */
+      readonly leadModel?: McpInvocationContext.LeadModel | undefined;
       readonly success: S;
     }) => Effect.Effect<S["Type"], OrchestratorMcpFailure>;
   }
@@ -204,6 +206,8 @@ const responseJson = (contentType: string | undefined, text: string) =>
         .join("")
     : text;
 
+const encodeLeadModel = Schema.encodeSync(Schema.fromJsonString(McpInvocationContext.LeadModel));
+
 const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const httpClient = yield* HttpClient.HttpClient;
@@ -346,6 +350,13 @@ const make = Effect.gen(function* () {
             ...(input.startedByUser === true
               ? { [McpInvocationContext.STARTED_BY_USER_HEADER]: "true" }
               : {}),
+            ...(input.leadModel === undefined
+              ? {}
+              : {
+                  [McpInvocationContext.LEAD_MODEL_HEADER]: encodeURIComponent(
+                    encodeLeadModel(input.leadModel),
+                  ),
+                }),
             ...(input.questionCursor === undefined
               ? {}
               : { [McpInvocationContext.QUESTION_CURSOR_HEADER]: input.questionCursor }),

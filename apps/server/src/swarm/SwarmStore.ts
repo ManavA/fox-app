@@ -49,6 +49,8 @@ export type RaceResult = typeof RaceResult.Type;
 const StoredTask = SwarmTask.mapFields((fields) => ({
   ...fields,
   startedByUser: Schema.optionalKey(Schema.Literal(true)),
+  /** The model it should get. Set when it starts on another computer, which may lack it. */
+  wantedModel: Schema.optionalKey(Schema.String),
 }));
 export type StoredTask = typeof StoredTask.Type;
 const RaceJson = Schema.fromJsonString(RaceState);

@@ -25,6 +25,9 @@ const workerRow = (worker: SwarmWorker, here: SwarmWorker["environmentId"]) => (
   ...(worker.disconnected === true ? { disconnected: true as const } : {}),
   ...(worker.branch === null ? {} : { branch: worker.branch }),
   ...(worker.reason === null ? {} : { reason: worker.reason }),
+  ...(worker.wantedModel === undefined || worker.model === null
+    ? {}
+    : { model: worker.model, wantedModel: worker.wantedModel }),
   ...(worker.lastLine === null || worker.state !== "working" ? {} : { lastLine: worker.lastLine }),
 });
 

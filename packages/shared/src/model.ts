@@ -67,6 +67,25 @@ function getProviderOptionBooleanSelectionValue(
   return typeof value === "boolean" ? value : undefined;
 }
 
+export const REASONING_EFFORT_OPTION_IDS: ReadonlyArray<string> = [
+  "reasoningEffort",
+  "effort",
+  "reasoning",
+  "variant",
+  "reasoning_effort",
+  "thinking_level",
+  "thought_level",
+  "thinking",
+];
+
+/** The reasoning effort a selection asks for, under whatever name its agent program has for it. */
+export const modelSelectionEffort = (
+  modelSelection: Pick<ModelSelection, "options"> | null | undefined,
+): string | undefined =>
+  REASONING_EFFORT_OPTION_IDS.map((id) =>
+    getProviderOptionStringSelectionValue(modelSelection?.options, id),
+  ).find((value) => value !== undefined);
+
 export function getModelSelectionStringOptionValue(
   modelSelection: ModelSelection | null | undefined,
   id: string,

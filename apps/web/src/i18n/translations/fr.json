@@ -1684,6 +1684,7 @@
   "1b71a62f4551088c": ["Les identifiants de connexion ", ["connectionId"], " ne sont pas disponibles."],
   "1b724aa461039271": "Refuser",
   "1b7c524fccf06537": "Needs you",
+  "bb5cbd4a3ee196ab": "Cet ordinateur ne répond pas pour le moment.",
   "1b8673101ad26dfd": "Impossible de charger la visionneuse de texte. Fermez le fichier et réessayez.",
   "1b8bff3c6b607a41": [["completed"], "/", ["total"], " terminées"],
   "1b8e5125412bfefb": "Partager avec un invité",
@@ -14615,10 +14616,13 @@
   "75495a30609ad453": "Un ordinateur qui n'accepte aucun travail",
   "02395023ab420acb": "Exécuter les agents sur",
   "5a42afbd6757501c": "Agents",
+  "b126fce4c328babb": ["A besoin de vous : ", ["request"]],
+  "1aa77f414dfef611": ["Utilise ", ["model"], ". ", ["wanted"], " n'était pas prêt là-bas."],
   "3251425d2aeb1c9f": "Exécuter les agents sur",
   "d0eaebec9cf50f79": "Il se reconnecte tout seul. Pour mettre fin à son accès, supprimez-le dans Paramètres → Environnements → Ordinateurs associés.",
   "185dbf603198556b": "Partage les notes de projet une fois la synchronisation de la mémoire activée. Chaque ordinateur peut aussi modifier et supprimer les notes partagées. Aucun chat, aucun agent.",
   "37b44498f7c98abd": "C'est un ordinateur associé. Modifiez-le ou supprimez-le dans Paramètres → Environnements → Ordinateurs associés.",
   "7df3050508011f6a": "Si vous partagez déjà les notes de certains projets, cet ordinateur les reçoit aussi.",
-  "839bdc25b7800c9a": "Un projet est partagé avec chaque ordinateur associé où il est aussi activé, même avec ceux que vous associez plus tard. Chacun peut modifier et supprimer les notes partagées. Ce qu'une personne y a écrit affiche le nom de cet ordinateur."
+  "839bdc25b7800c9a": "Un projet est partagé avec chaque ordinateur associé où il est aussi activé, même avec ceux que vous associez plus tard. Chacun peut modifier et supprimer les notes partagées. Ce qu'une personne y a écrit affiche le nom de cet ordinateur.",
+  "c132bcce05eaf49d": "Il n'y a pas encore de projet sur cet ordinateur."
 }

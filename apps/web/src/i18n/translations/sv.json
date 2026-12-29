@@ -1643,6 +1643,7 @@
   "1b71a62f4551088c": ["Autentiseringsuppgiften för anslutningen ", ["connectionId"], " är inte tillgänglig."],
   "1b724aa461039271": "Neka",
   "1b7c524fccf06537": "Needs you",
+  "bb5cbd4a3ee196ab": "Den här datorn svarar inte just nu.",
   "1b8673101ad26dfd": "Kunde inte läsa in textvisaren. Stäng filen och försök igen.",
   "1b8bff3c6b607a41": [["completed"], "/", ["total"], " slutförda"],
   "1b8e5125412bfefb": "Dela med gäst",
@@ -14301,10 +14302,13 @@
   "75495a30609ad453": "En dator som inte tar emot arbete",
   "02395023ab420acb": "Kör agenter på",
   "5a42afbd6757501c": "Agenter",
+  "b126fce4c328babb": ["Behöver dig: ", ["request"]],
+  "1aa77f414dfef611": ["Använder ", ["model"], ". ", ["wanted"], " var inte redo där."],
   "3251425d2aeb1c9f": "Kör agenter på",
   "d0eaebec9cf50f79": "Den loggar in igen av sig själv. Ta bort den under Inställningar → Miljöer → Parkopplade datorer för att avsluta åtkomsten.",
   "185dbf603198556b": "Delar projektanteckningar när minnessynk är på. Varje dator kan också ändra och ta bort de delade anteckningarna. Inga chattar, inga agenter.",
   "37b44498f7c98abd": "Det här är en parkopplad dator. Ändra eller ta bort den under Inställningar → Miljöer → Parkopplade datorer.",
   "7df3050508011f6a": "Om du redan delar anteckningar för vissa projekt får den här datorn dem också.",
-  "839bdc25b7800c9a": "Ett projekt delas med varje parkopplad dator där det också är på, även med dem du parkopplar senare. Alla kan ändra och ta bort de delade anteckningarna. Det som en person skrev där visar den datorns namn."
+  "839bdc25b7800c9a": "Ett projekt delas med varje parkopplad dator där det också är på, även med dem du parkopplar senare. Alla kan ändra och ta bort de delade anteckningarna. Det som en person skrev där visar den datorns namn.",
+  "c132bcce05eaf49d": "Det finns inga projekt på den här datorn än."
 }

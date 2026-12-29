@@ -9,13 +9,14 @@ import {
   McpCapabilityUnavailableError,
   PreviewAutomationUnavailableError,
 } from "@t3tools/contracts/previewAutomation";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Schema from "effect/Schema";
 import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
 
@@ -59,6 +60,8 @@ export interface McpClientCaller {
   readonly senderThread?: OrchestrationV2LinkedSender | undefined;
   /** The linked environment, or Fox's own command line, says that the user asked for this. */
   readonly startedByUser?: true | undefined;
+  /** What the agent that asks for a worker runs with (`T3-Lead-Model`). */
+  readonly leadModel?: LeadModel | undefined;
   /** An outside client's thread links go through this hosted app, as Copy thread's do. */
   readonly hostedAppUrl?: string | undefined;
 }
@@ -90,6 +93,16 @@ export const SENDER_THREAD_HEADER = "t3-sender-thread";
  * what it may do. A header, so older peers ignore it.
  */
 export const STARTED_BY_USER_HEADER = "t3-started-by-user";
+
+/** What the agent runs with that asks for a worker, for a computer that picks the worker's model. */
+export const LeadModel = Schema.Struct({
+  driverKind: Schema.optionalKey(ProviderDriverKind),
+  model: Schema.String.check(Schema.isMaxLength(200)),
+  effort: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+});
+export type LeadModel = typeof LeadModel.Type;
+/** `T3-Lead-Model`: URL-encoded JSON. A header, so older peers ignore it. */
+export const LEAD_MODEL_HEADER = "t3-lead-model";
 
 /** A header because older peers reject unknown tool arguments. */
 export const QUESTION_CURSOR_HEADER = "t3-question-cursor";
