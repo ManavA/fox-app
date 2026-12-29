@@ -57,7 +57,7 @@ import {
 import { isMissingExecutable } from "@t3tools/source-control-core/server/discovery";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { quoteGitPatchPath, unquoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
-import { readGitText } from "./agentFiles.ts";
+import { isPipe, isSamePlace, readGitText } from "./agentFiles.ts";
 import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import {
   makeGitVcsDriverCore,
@@ -2869,7 +2869,18 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
               ),
           }),
         );
-        yield* NestedRepositories.recordGitlinks(indexGit, gitlinks);
+        const toRoot =
+          gitlinks.length === 0
+            ? ""
+            : (yield* indexGit(["rev-parse", "--show-cdup"])).replace(/\n$/, "");
+        const isStuck = (file: string) =>
+          isPipe(path.join(path.resolve(input.cwd, toRoot), file, ".git", "HEAD"));
+        const stuck = yield* Effect.filter(gitlinks, isStuck);
+        if (stuck.length > 0) input.onSubmoduleNotSaved?.();
+        yield* NestedRepositories.recordGitlinks(
+          indexGit,
+          gitlinks.filter((file) => !stuck.includes(file)),
+        );
 
         // Also before preparing publishes: a later capture finds those stored and measures nothing.
         if (!input.anySize) {
@@ -3989,6 +4000,42 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       (effect) => effect.pipe(Effect.orElseSucceed(() => undefined)),
     ),
 
+    submodulesUnlike: Effect.fn("GitVcsDriver.checkpoints.submodulesUnlike")(function* (input) {
+      if (!(yield* hasGitlinks(input.cwd))) return [];
+      const treeOf = (
+        cwd: string,
+        checkpointRef: VcsDriver.VcsSubmodulesUnlikeInput["checkpointRef"],
+      ) =>
+        execute({
+          operation: "GitVcsDriver.checkpoints.submodulesUnlike",
+          cwd,
+          args: ["rev-parse", "--quiet", "--verify", `${checkpointRef}^{tree}`],
+          allowNonZeroExit: true,
+        }).pipe(Effect.map(({ exitCode, stdout }) => (exitCode === 0 ? stdout.trim() : null)));
+      const unlike: Array<VcsDriver.VcsSubmoduleUnlike> = [];
+      for (const { cwd, look } of yield* submodulePlaces(input.cwd)) {
+        yield* Effect.gen(function* () {
+          const submodule = yield* retryMoved(look);
+          if (submodule === null) return;
+          yield* Effect.gen(function* () {
+            const wanted = yield* treeOf(cwd, input.checkpointRef);
+            const current = yield* treeOf(cwd, input.currentCheckpointRef);
+            if (wanted === null || wanted !== current) {
+              const gitDir = wanted === null ? null : submodule.repository.gitDir;
+              unlike.push({ cwd, gitDir });
+            }
+            unlike.push(...(yield* checkpoints.submodulesUnlike!({ ...input, cwd })));
+          }).pipe(inSubmodule(submodule));
+        }).pipe(
+          Effect.catch((cause) => {
+            unlike.push({ cwd, gitDir: null });
+            return Effect.logWarning("submodule could not be compared", { cwd, cause });
+          }),
+        );
+      }
+      return unlike;
+    }),
+
     restoreCheckpoint: Effect.fn("GitVcsDriver.checkpoints.restoreCheckpoint")(function* (input) {
       const operation = "GitVcsDriver.checkpoints.restoreCheckpoint";
       const excludeKey = (input.excludePaths ?? []).join("\0");
@@ -4057,38 +4104,53 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       );
 
       const restoreSubmodules = Effect.gen(function* () {
-        if (!(yield* hasGitlinks(input.cwd))) return;
-        // A submodule without this ref was not captured, and restoring it to HEAD would lose edits.
+        const { submodules } = input;
+        if (submodules === undefined || !(yield* hasGitlinks(input.cwd))) return;
         // The root is already restored, so a failing submodule must not hide that from the caller.
-        yield* submodulePlaces(input.cwd).pipe(
-          Effect.flatMap((places) =>
-            Effect.forEach(
-              places,
-              ({ cwd, look }) =>
-                look.pipe(
-                  retryMoved,
-                  Effect.flatMap((submodule) =>
-                    submodule === null
-                      ? Effect.void
-                      : checkpoints
-                          .restoreCheckpoint({
-                            cwd,
-                            checkpointRef: input.checkpointRef,
-                            fallbackToHead: false,
-                          })
-                          .pipe(inSteadySubmodule(submodule)),
-                  ),
-                  Effect.catch((cause) =>
-                    Effect.logWarning("submodule checkpoint restore failed", { cwd, cause }),
-                  ),
-                ),
-              { discard: true },
+        const places = yield* submodulePlaces(input.cwd).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("submodule checkpoint restore failed", {
+              cwd: input.cwd,
+              cause,
+            }).pipe(
+              Effect.andThen(Effect.sync(() => submodules.onNotRestored(input.cwd))),
+              Effect.as([]),
             ),
           ),
-          Effect.catch((cause) =>
-            Effect.logWarning("submodule checkpoint restore failed", { cwd: input.cwd, cause }),
-          ),
         );
+        // A look refuses a folder that changed this instant, as the restore above may have done.
+        if (places.length > 0) yield* Effect.sleep("30 millis");
+        let moved = false;
+        for (const { cwd, look } of places) {
+          if (moved) {
+            submodules.onNotRestored(cwd);
+            continue;
+          }
+          yield* Effect.gen(function* () {
+            const submodule = yield* look;
+            if (submodule === null) return;
+            yield* Effect.gen(function* () {
+              // One without this ref was not captured, and restoring it to HEAD would lose edits.
+              const restored = yield* checkpoints.restoreCheckpoint({
+                cwd,
+                checkpointRef: input.checkpointRef,
+                fallbackToHead: false,
+                submodules,
+              });
+              const { folders = [] } = submodule.repository;
+              if ((yield* Effect.forEach(folders, isSamePlace)).includes(false)) {
+                return yield* new NestedRepositories.SubmoduleMoved();
+              }
+              if (!restored) submodules.onNotRestored(cwd);
+            }).pipe(inSteadySubmodule(submodule));
+          }).pipe(
+            Effect.catch((cause) => {
+              moved = cause._tag === "SubmoduleMoved";
+              submodules.onNotRestored(cwd);
+              return Effect.logWarning("submodule checkpoint restore failed", { cwd, cause });
+            }),
+          );
+        }
       });
 
       const checkpointIgnores = yield* Effect.cached(

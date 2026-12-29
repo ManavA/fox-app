@@ -258,7 +258,13 @@ describe("a submodule whose .git file changes while Fox works", () => {
       for (let turn = 1; turn <= 25; turn++) {
         yield* Effect.ignore(store.captureCheckpoint({ cwd, checkpointRef: ref(turn) }));
         expect(started()).toBe(false);
-        yield* Effect.ignore(store.restoreCheckpoint({ cwd, checkpointRef: ref(0) }));
+        yield* Effect.ignore(
+          store.restoreCheckpoint({
+            cwd,
+            checkpointRef: ref(0),
+            submodules: { onNotRestored: () => {} },
+          }),
+        );
         expect(started()).toBe(false);
         yield* Effect.ignore(
           git.refreshCheckedOutBranch({ cwd, branch: "main", targetCommit: first }),
@@ -338,6 +344,21 @@ describe("a submodule folder that is swapped with a link", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.live("writes nothing through the link when the main repository is restored", () =>
+    Effect.gen(function* () {
+      const { cwd, sh } = yield* withOutside();
+      const store = yield* CheckpointStore.CheckpointStore;
+      yield* store.captureCheckpoint({ cwd, checkpointRef: refTurn(0) });
+      sh("rm ../out/f; echo changed > a; echo changed > sub/f");
+      yield* swapping(cwd);
+      for (let round = 0; round < 20; round++) {
+        sh("echo changed > a");
+        yield* Effect.ignore(store.restoreCheckpoint({ cwd, checkpointRef: refTurn(0) }));
+        expect(sh("ls -A ../out")).toBe("secret\n");
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.live("puts the submodule's staging back", () =>
     Effect.gen(function* () {
       const own = yield* withOutside();
@@ -360,6 +381,24 @@ describe("a submodule folder that is swapped with a link", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });
+
+it.live("keeps submodule files when the person's Git settings reach into submodules", () =>
+  Effect.gen(function* () {
+    const { cwd, sh } = yield* withOwnSubmodule();
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    sh("echo 2 > f; git commit -qam 2", `${cwd}/sub`);
+    sh("git add sub; git commit -qm second; git config submodule.recurse true");
+    for (const args of [
+      ["restore", "--source", "HEAD~", "--staged", "--worktree", "--", "."],
+      ["read-tree", "-m", "-u", "HEAD", "HEAD~"],
+      ["reset", "--quiet", "--hard", "HEAD~"],
+    ]) {
+      yield* git.execute({ operation: "test", cwd, args });
+      expect(sh("cat sub/f")).toBe("2\n");
+      sh("git -c submodule.recurse=false reset -q --hard main@{0}");
+    }
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
 
 describe("uncommitted work in a nested repository", () => {
   const look = Effect.fnUntraced(function* (cwd: string) {
@@ -424,6 +463,37 @@ describe("uncommitted work in a nested repository", () => {
       expect(yield* look(cwd)).toEqual({ changed: false, discardable: false });
       sh(change);
       expect(yield* look(cwd)).toEqual({ changed: true, discardable: true });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live.each([".gitignore", ".gitattributes", ".gitmodules"])(
+    "cannot be read with a named pipe at %s, and the status says so at once",
+    (file) =>
+      Effect.gen(function* () {
+        const { cwd, sh } = yield* withOwnSubmodule();
+        sh(`rm -f ${file}; mkfifo ${file}`);
+        const git = yield* GitVcsDriver.GitVcsDriver;
+        const error = yield* Effect.flip(git.statusDetailsLocal(cwd, {}));
+        expect(error.message).toContain(`${file} is not a normal file`);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("does not hold up a checkpoint with a named pipe at its .git/HEAD", () =>
+    Effect.gen(function* () {
+      const { cwd, sh } = yield* withOwnSubmodule();
+      sh("mv ../evil evil; git add evil 2>/dev/null; git commit -qm evil; echo new > a");
+      sh("rm evil/.git/HEAD; mkfifo evil/.git/HEAD");
+      const store = yield* CheckpointStore.CheckpointStore;
+      const checkpointRef = CheckpointRef.make("refs/t3/checkpoints/dA/turn/1");
+      let notSaved = 0;
+      yield* store.captureCheckpoint({
+        cwd,
+        checkpointRef,
+        onSubmoduleNotSaved: () => {
+          notSaved += 1;
+        },
+      });
+      expect([sh(`git show ${checkpointRef}:a`), notSaved]).toEqual(["new\n", 1]);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

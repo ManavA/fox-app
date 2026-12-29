@@ -2594,7 +2594,7 @@ it.effect("sparse restore rewrites manual skip-worktree files and keeps exclusio
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
-it.effect("restores and deletes checkpoints inside populated submodules", () =>
+it.live("restores and deletes checkpoints inside populated submodules", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -2671,15 +2671,37 @@ it.effect("restores and deletes checkpoints inside populated submodules", () =>
       yield* fileSystem.writeFileString(file, "changed\n");
       yield* fileSystem.writeFileString(`${file}.added`, "new\n");
     }
+    const nowRef = CheckpointRef.make("refs/t3/checkpoints/submodules-now");
+    yield* driver.checkpoints.captureCheckpoint({ cwd: root, checkpointRef: nowRef });
+    assert.deepStrictEqual(
+      (yield* driver.checkpoints.submodulesUnlike!({
+        cwd: root,
+        checkpointRef,
+        currentCheckpointRef: nowRef,
+      })).map(({ cwd }) => path.relative(root, cwd)),
+      ["library", "library/nested"],
+    );
+    yield* driver.checkpoints.deleteCheckpointRefs({ cwd: root, checkpointRefs: [nowRef] });
     yield* fileSystem.remove(path.join(root, ".gitmodules"));
+    const restore = {
+      cwd: root,
+      excludePaths: [".gitmodules"],
+      checkpointRef,
+      fallbackToHead: false,
+    };
+    assert.isTrue(yield* driver.checkpoints.restoreCheckpoint(restore));
+    assert.deepStrictEqual(
+      yield* Effect.forEach(files, (file) => fileSystem.readFileString(file)),
+      ["original\n", "changed\n", "changed\n"],
+    );
+    const notRestored: Array<string> = [];
     assert.isTrue(
       yield* driver.checkpoints.restoreCheckpoint({
-        cwd: root,
-        excludePaths: [".gitmodules"],
-        checkpointRef,
-        fallbackToHead: false,
+        ...restore,
+        submodules: { onNotRestored: (cwd) => void notRestored.push(cwd) },
       }),
     );
+    assert.deepStrictEqual(notRestored, []);
 
     assert.deepStrictEqual(
       yield* Effect.forEach(files, (file) => fileSystem.readFileString(file)),

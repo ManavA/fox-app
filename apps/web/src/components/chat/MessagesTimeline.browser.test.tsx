@@ -373,6 +373,40 @@ it("opens Edit on the first destination prompt and only offers a conversation re
   expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false);
 });
 
+it("names the submodules before a rewind that leaves them alone", async () => {
+  const props = baseProps();
+  environmentQuery.data = { taskFolder: null, submodulesARewindLeaves: ["libs/core"] } as never;
+  const checkpoint = {
+    id: CheckpointId.make("start"),
+    scopeId: CheckpointScopeId.make("root"),
+    threadId: ThreadId.make("thread"),
+    runId: null,
+    nodeId: NodeId.make("node"),
+    parentCheckpointId: null,
+    ordinalWithinScope: 1,
+    appRunOrdinal: 1,
+    ref: CheckpointRef.make("refs/t3/start"),
+    status: "ready" as const,
+    files: [],
+    capturedAt: DateTime.makeUnsafe(CREATED_AT),
+  };
+  await using _screen = await renderElement(
+    <RegistryContext value={appAtomRegistry}>
+      <RevertConfirmHost
+        threadKey={props.routeThreadKey}
+        environmentId={ENVIRONMENT_ID}
+        projection={{ checkpointScopes: [], checkpoints: [checkpoint] }}
+        worktreePath="/worktree"
+        taskFolderPath="/worktree"
+        onConfirm={vi.fn()}
+      />
+    </RegistryContext>,
+  );
+  openRevertConfirm(props.routeThreadKey, { turnCount: 1, messageId: MessageId.make("prompt") });
+  await expect.element(page.getByText(/does not revert files in these submodules/)).toBeVisible();
+  await expect.element(page.getByText(/libs\/core/)).toBeVisible();
+});
+
 describe("MessagesTimeline work rows", () => {
   it("stays at the end when a shorter question reveals an unmeasured earlier reply", async () => {
     setup();

@@ -70,6 +70,7 @@ import { indexRefreshCopyPath, removeIndexRefreshCopy } from "./gitIndexRefreshC
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { makeNestedInspection } from "./nestedInspection.ts";
+import { isPipe } from "./agentFiles.ts";
 import * as NestedRepositories from "./nestedRepositories.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { decodeUtf16, utf16ReviewDiff } from "./utf16ReviewDiff.ts";
@@ -5389,6 +5390,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     options?: GitVcsDriver.GitLocalStatusOptions,
   ) {
     const includeDivergence = options?.includeDivergence !== false;
+    for (const name of [".gitignore", ".gitattributes", ".gitmodules"]) {
+      if (yield* isPipe(path.join(cwd, name))) {
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.statusDetails",
+          command: "git status",
+          cwd,
+          detail: `${name} is not a normal file, so Git cannot read this folder. Remove it and try again.`,
+        });
+      }
+    }
     const readPaths = (...args: string[]) =>
       executeGitWithStableDiagnostics(
         "GitVcsDriver.statusDetails.indexPath",

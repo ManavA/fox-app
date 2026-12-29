@@ -65,6 +65,13 @@ export const isIrregular = (file: string) =>
     Effect.orElseSucceed(() => false),
   );
 
+/** Whether a named pipe or the like is at `file`: Git waits on one until it is stopped. */
+export const isPipe = (file: string) =>
+  attempt(file, () => NodeFSP.lstat(file)).pipe(
+    Effect.map((info) => !info.isFile() && !info.isDirectory() && !info.isSymbolicLink()),
+    Effect.orElseSucceed(() => false),
+  );
+
 export interface FolderStamp {
   readonly folder: string;
   readonly dev: bigint;
@@ -100,5 +107,12 @@ export const isSameFolder = (before: FolderStamp) =>
       (now) =>
         now.dev === before.dev && now.ino === before.ino && now.changedAt === before.changedAt,
     ),
+    Effect.orElseSucceed(() => false),
+  );
+
+/** As `isSameFolder`, for a folder Fox itself just wrote in, which changes its time as well. */
+export const isSamePlace = (before: FolderStamp) =>
+  stamp(before.folder).pipe(
+    Effect.map((now) => now.dev === before.dev && now.ino === before.ino),
     Effect.orElseSucceed(() => false),
   );

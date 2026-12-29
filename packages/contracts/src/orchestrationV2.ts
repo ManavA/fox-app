@@ -728,6 +728,15 @@ export const OrchestrationV2AppThread = Schema.Struct({
       Schema.Struct({
         requestId: CommandId,
         repositories: Schema.Array(TrimmedNonEmptyString),
+        /** Submodules that keep their changes, with the command that restores each one's snapshot. */
+        submodules: Schema.optional(
+          Schema.Array(
+            Schema.Struct({
+              path: Schema.NonEmptyString,
+              command: Schema.NullOr(Schema.NonEmptyString),
+            }),
+          ),
+        ),
       }),
     ),
   ),
