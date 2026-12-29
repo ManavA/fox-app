@@ -2,6 +2,7 @@ import { recordServerClock } from "@t3tools/client-runtime/clock";
 import { DEFAULT_TERMINAL_ID, ThreadTerminalUnavailableError } from "@t3tools/contracts/terminal";
 import type {
   TerminalAdoptNativeInput,
+  TerminalAttachInput,
   TerminalOpenInput,
   TerminalSessionSnapshot,
   TerminalWriteInput,
@@ -2957,6 +2958,123 @@ it("keeps an exited native terminal visible with recovery actions", async () => 
   await expect
     .element(page.getByRole("region", { name: "Claude Code", exact: true }))
     .toBeVisible();
+
+  pushTerminalMetadata({
+    type: "upsert",
+    terminal: {
+      ...stopped(launch!),
+      hasRunningSubprocess: false,
+      nativeConversationMissing: true,
+    },
+  });
+  await expect
+    .element(page.getByText("Fox could not find this conversation.", { exact: true }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Start again", exact: true }).click();
+  await vi.waitFor(() => expect(requests[2]).toMatchObject({ nativeAgentAction: "retry" }));
+});
+
+const NATIVE_CODEX = "native-codex-a23c32d7-a8a0-40f2-b453-bfb5c615335d";
+
+it.each([
+  { name: "no panel entry", savedPane: NATIVE_CODEX },
+  { name: "no panel entry and no terminal in the pane", savedPane: null },
+])("reopens a native agent tab saved with $name", async ({ savedPane }) => {
+  await page.viewport(1400, 900);
+  const project = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
+  using _environment = installFakeEnvironment([threadWithHistory("native-restore", 1)], {
+    nativeTerminalAgents: ["codex"],
+  });
+  const draftId = DraftId.make("native-restore-draft");
+  const thread = scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("native-restore-thread"));
+  useComposerDraftStore
+    .getState()
+    .setLogicalProjectDraftThreadId(`terminal:${draftId}`, project, draftId, {
+      threadId: thread.threadId,
+    });
+  const store = createWorkspaceLayoutStore(localStorage);
+  store.getState().initialize([]);
+  store.getState().updateLayout(() =>
+    updateWorkspaceTab(
+      openWorkspaceTerminalTab(EMPTY_WORKSPACE_LAYOUT, project, thread, NATIVE_CODEX, draftId),
+      project,
+      scopedThreadKey(thread),
+      ({ terminalId: _saved, ...tab }) => ({
+        ...tab,
+        panes: {
+          ...tab.panes,
+          beside: {
+            kind: "terminal",
+            thread,
+            ...(savedPane === null ? {} : { terminalId: savedPane }),
+          },
+        },
+      }),
+    ),
+  );
+  workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+  using _cleanup = {
+    [Symbol.dispose]: () => {
+      useComposerDraftStore.getState().clearDraftThread(draftId);
+      useRightPanelStore.setState(useRightPanelStore.getInitialState());
+      localStorage.removeItem(WORKSPACE_LAYOUT_STORAGE_KEY);
+      workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+    },
+  };
+  const started: string[] = [];
+  using _open = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
+    started.push(input.terminalId);
+    return Effect.never;
+  });
+  const attached = Promise.withResolvers<string>();
+  using _attach = answerRpc(WS_METHODS.terminalAttach, (input: TerminalAttachInput) => {
+    attached.resolve(input.terminalId);
+    return Stream.never;
+  });
+  await using _app = await openTabsApp(`/draft/${draftId}`);
+
+  await expect.element(page.getByRole("region", { name: "Codex", exact: true })).toBeVisible();
+  expect(await attached.promise).toBe(NATIVE_CODEX);
+  expect(started).toEqual([]);
+});
+
+it("saves everything a new native tab needs before the tab itself", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("native-save", 1);
+  using _environment = installFakeEnvironment([thread], {
+    nativeTerminalAgents: ["codex"],
+    providers: [CODEX_PROVIDER],
+  });
+  using _attach = answerRpc(WS_METHODS.terminalAttach, () => Stream.never);
+  const launched = Promise.withResolvers<TerminalOpenInput>();
+  using _opened = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
+    launched.resolve(input);
+    return Effect.succeed({
+      ...input,
+      worktreePath: null,
+      pid: 5,
+      status: "running" as const,
+      history: "",
+      exitCode: null,
+      exitSignal: null,
+      label: "Codex",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const disk = Promise.withResolvers<string[]>();
+  const stopWatching = workspaceLayoutStore.subscribe(({ layout }) => {
+    const opened = layout.spaces.some(({ tabs }) => tabs.some((tab) => tab.terminalTabId));
+    if (opened) disk.resolve(Object.values({ ...localStorage }));
+  });
+  using _watch = { [Symbol.dispose]: stopWatching };
+  await page.getByRole("button", { name: "New tab", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Codex", exact: true }).click();
+
+  const { threadId, terminalId } = await launched.promise;
+  const saved = await disk.promise;
+  expect(saved.filter((text) => text.includes(threadId))).toHaveLength(3);
+  expect(saved.filter((text) => text.includes(terminalId))).toHaveLength(2);
 });
 
 it("keeps a new thread beside chats and restores it after Settings", async () => {

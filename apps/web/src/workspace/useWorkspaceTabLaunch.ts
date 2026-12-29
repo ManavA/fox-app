@@ -16,7 +16,7 @@ import {
 } from "@t3tools/contracts/terminal";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { useComposerDraftStore } from "../composerDraftStore";
+import { flushComposerDrafts, useComposerDraftStore } from "../composerDraftStore";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { focusTerminalOnNavigation } from "../lib/terminalFocus";
@@ -233,6 +233,9 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
       await navigate({ to: "/draft/$draftId", params: { draftId } });
       return;
     }
+    // The tab is saved last: saving it writes all of them to disk, and it needs the other two.
+    flushComposerDrafts();
+    useRightPanelStore.getState().openTerminal(thread, terminalId);
     workspaceLayoutStore
       .getState()
       .updateLayout((layout) =>
@@ -246,7 +249,6 @@ export function useWorkspaceTabLaunch(projectRef: ScopedProjectRef | null) {
           opened._tag === "Failure" ? selection : undefined,
         ),
       );
-    useRightPanelStore.getState().openTerminal(thread, terminalId);
     setLast(kind);
     focusTerminalOnNavigation(thread, terminalId);
     await navigate({ to: "/draft/$draftId", params: { draftId } });

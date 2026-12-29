@@ -13,6 +13,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { PtySpawnError, type PtyExitEvent, type PtyProcess } from "@t3tools/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -287,6 +288,85 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
           expect(yield* terminals.handoffNative(input, ({ id }) => Effect.succeed(id))).toBe(
             "a23c32d7-a8a0-40f2-b453-bfb5c615335d",
           );
+        }),
+      );
+    }),
+  );
+
+  it.effect.each([
+    { name: "resumes the only conversation begun in", others: 0, folder: "same" },
+    { name: "asks when two panes could own the conversation of", others: 1, folder: "same" },
+    { name: "leaves out a conversation from another folder than", others: 0, folder: "other" },
+  ])("$name a Codex pane stopped before its id was saved", ({ others, folder }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "native-codex-stop-" });
+      const cwd = path.join(root, "project");
+      const other = path.join(root, "other");
+      const logsDir = path.join(root, "logs");
+      yield* Effect.forEach([cwd, other], (folder) => fs.makeDirectory(folder));
+      const pane = (terminalId: string) => ({ cwd, threadId: terminalId, terminalId });
+      const input = pane("native-codex-a23c32d7-a8a0-40f2-b453-bfb5c615335d");
+      const idle = pane("native-codex-1c2b32d7-a8a0-40f2-b453-bfb5c615335d");
+      const sessionId = "aa897612-7df9-426c-8937-f1f16fa18e09";
+      const launches: Array<readonly string[]> = [];
+      const manager = makeWithOptions({
+        logsDir,
+        env: { CODEX_HOME: path.join(root, "codex") },
+        codexRolloutPaths: () => Effect.succeed([]),
+        ptyAdapter: {
+          spawn: ({ args }) =>
+            Effect.sync(() => {
+              launches.push(args ?? []);
+              return {
+                ...fakePtyProcess(),
+                onData: (listener) => {
+                  listener("Codex\r\n");
+                  return () => {};
+                },
+              };
+            }),
+        },
+      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const terminals = yield* manager;
+          yield* terminals.open({ ...input, nativeAgentAction: "start" });
+          if (others > 0) yield* terminals.open({ ...idle, nativeAgentAction: "start" });
+          const timestamp = DateTime.formatIso(yield* DateTime.now);
+          const day = path.join(root, "codex", "sessions", ...timestamp.slice(0, 10).split("-"));
+          yield* fs.makeDirectory(day, { recursive: true });
+          yield* fs.writeFileString(
+            path.join(day, `rollout-2026-03-17T19-12-28-${sessionId}.jsonl`),
+            JSON.stringify({
+              type: "session_meta",
+              payload: { id: sessionId, cwd: folder === "same" ? cwd : other, timestamp },
+            }) + "\n",
+          );
+        }),
+      );
+      launches.length = 0;
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const terminals = yield* manager;
+          const stop = yield* terminals.attachStream(input, () => Effect.void);
+          stop();
+          const [terminal] = yield* terminals.listMetadata;
+          if (others === 0 && folder === "same") {
+            expect(launches[0]?.slice(0, 2)).toEqual(["resume", sessionId]);
+            expect(terminal?.status).toBe("running");
+            return;
+          }
+          expect(launches).toEqual([]);
+          expect(terminal).toMatchObject({ status: "exited", nativeConversationMissing: true });
+          yield* terminals.open({ ...input, nativeAgentAction: "retry" });
+          expect(launches[0]).not.toContain("resume");
+          const [again] = yield* terminals.listMetadata;
+          expect(again).toMatchObject({ status: "running" });
+          expect(again?.nativeConversationMissing).toBeUndefined();
         }),
       );
     }),

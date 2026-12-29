@@ -1,5 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Verifies a bounded PTY control sequence synchronously.
 import * as NodeCrypto from "node:crypto";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -58,7 +59,11 @@ const decodeCodexSessionMeta = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       type: Schema.Literal("session_meta"),
-      payload: Schema.Struct({ id: Schema.String, cwd: Schema.String }),
+      payload: Schema.Struct({
+        id: Schema.String,
+        cwd: Schema.String,
+        timestamp: Schema.optionalKey(Schema.String),
+      }),
     }),
   ),
 );
@@ -66,6 +71,7 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
   files: readonly string[],
   cwd: string,
   knownId: string | null,
+  accepts: (session: { readonly id: string; readonly startedAt: number }) => boolean = () => true,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -88,6 +94,7 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
     const line = new TextDecoder().decode(record).split("\n", 1)[0]!;
     const meta = decodeCodexSessionMeta(line);
     if (Option.isNone(meta) || meta.value.payload.id !== id) continue;
+    if (!accepts({ id, startedAt: Date.parse(meta.value.payload.timestamp ?? "") })) continue;
     const reportedCwd = path.resolve(meta.value.payload.cwd);
     if (reportedCwd === cwd) {
       rollouts.set(id, file);
@@ -107,6 +114,37 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
   const [id, file] = [...rollouts][0]!;
   return { id, file };
 });
+const DAY_MS = 86_400_000;
+
+/** The one conversation that Codex began in this folder and time, unless there are several. */
+export const findCodexSession = Effect.fn("terminal.findCodexSession")(function* (input: {
+  readonly home: string;
+  readonly cwd: string;
+  readonly from: number;
+  readonly until: number;
+  readonly taken: ReadonlySet<string>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const files: string[] = [];
+  // Codex files a conversation under its local start day.
+  for (let day = input.from - DAY_MS; day <= input.until + DAY_MS; day += DAY_MS) {
+    const [year, month, date] = DateTime.formatIso(DateTime.makeUnsafe(day))
+      .slice(0, 10)
+      .split("-");
+    const folder = path.join(input.home, "sessions", year!, month!, date!);
+    const names = yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => []));
+    files.push(...names.map((name) => path.join(folder, name)));
+  }
+  return yield* readCodexRolloutSession(
+    files,
+    input.cwd,
+    null,
+    ({ id, startedAt }) =>
+      startedAt >= input.from && startedAt <= input.until && !input.taken.has(id),
+  );
+});
+
 const decodeCodexPrompt = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({

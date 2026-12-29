@@ -576,6 +576,8 @@ export const TerminalSummary = Schema.Struct({
   nativeSessionAvailable: Schema.optionalKey(Schema.Boolean),
   nativeModelSelection: Schema.optionalKey(ModelSelection),
   nativeSessionHandoffPending: Schema.optionalKey(Schema.Boolean),
+  /** The agent stopped with the server, which cannot tell what conversation to resume. */
+  nativeConversationMissing: Schema.optionalKey(Schema.Boolean),
   notice: Schema.optionalKey(TerminalNotice),
 });
 export type TerminalSummary = typeof TerminalSummary.Type;

@@ -8,6 +8,7 @@ export interface LastState {
   /** The folder the terminal belongs to. A record of another one is of no use. */
   readonly cwd: string;
   readonly directory: string | null;
+  /** What to offer again, or the name of an agent started by hand. */
   readonly command: string | null;
 }
 
@@ -21,28 +22,41 @@ const LastState = Schema.fromJsonString(
 export const decodeLastState = Schema.decodeUnknownOption(LastState);
 export const encodeLastState = Schema.encodeSync(LastState);
 
-// Agents resume by themselves, and a shell that was leaving has nothing to repeat.
-const NOT_REPEATED = new Set<string>([
+const AGENTS = new Set<string>([
   ...Object.values(NATIVE_TERMINAL_AGENTS).flatMap(({ commands }) => commands),
   "aider",
   "amp",
   "copilot",
   "crush",
   "cursor-agent",
-  "exit",
   "gemini",
   "goose",
-  "logout",
   "pi",
 ]);
+
+const programOf = (typed: string) =>
+  typed
+    .trim()
+    .split(/\s+/)
+    .find((word) => !/^\w+=/.test(word))
+    ?.split("/")
+    .at(-1);
+
+/** The agent the person started by hand. Running it again would begin another conversation. */
+export function typedAgent(typed: string | null): string | null {
+  const program = typed === null ? undefined : programOf(typed);
+  return program !== undefined && AGENTS.has(program) ? program : null;
+}
 
 /** The typed command if Fox may offer to run it again, else null. */
 export function repeatableCommand(typed: string | null): string | null {
   if (typed === null || typed === "" || /^\s|[\p{Cc}\uFFFD]/u.test(typed)) return null;
   // Shells cut the text they report at 512 bytes.
   if (Buffer.byteLength(typed) >= 512) return null;
-  const program = typed.split(/\s+/).find((word) => !/^\w+=/.test(word));
-  return program === undefined || NOT_REPEATED.has(program.split("/").at(-1)!) ? null : typed;
+  const program = programOf(typed);
+  // A shell that was leaving has nothing to repeat.
+  if (program === undefined || program === "exit" || program === "logout") return null;
+  return AGENTS.has(program) ? null : typed;
 }
 
 export interface ShellPosition {
@@ -67,7 +81,7 @@ export function followShell(
   if (timer.running !== null) {
     position.foreignDirectory = reportedDirectory;
     position.interruptedCommand = null;
-    return timer.running.repeatable;
+    return timer.running.repeatable ?? timer.running.agent;
   }
   if (reportedDirectory !== null && reportedDirectory !== position.foreignDirectory) {
     position.directory = reportedDirectory;

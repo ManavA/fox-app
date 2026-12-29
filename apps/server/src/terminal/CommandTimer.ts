@@ -1,4 +1,4 @@
-import { repeatableCommand } from "./LastState.ts";
+import { repeatableCommand, typedAgent } from "./LastState.ts";
 
 /** A shell reports its commands with OSC 133: C when one starts, D when it ends. */
 const MARK = "\x1b]133;";
@@ -22,6 +22,7 @@ export interface CommandTimer {
     readonly text: string | null;
     /** The exact text if it can be offered again after a restart. */
     repeatable: string | null;
+    readonly agent: string | null;
   } | null;
   /** Since when the shell waits for a command. Null while one runs and before the first prompt. */
   promptAt: number | null;
@@ -90,6 +91,7 @@ function readReport(timer: CommandTimer, report: string, now: number): FinishedC
       startedAt: now,
       text: typed === null ? null : firstLine(typed),
       repeatable: repeatableCommand(typed ?? timer.sent),
+      agent: typedAgent(typed),
     };
     timer.sent = null;
     return null;

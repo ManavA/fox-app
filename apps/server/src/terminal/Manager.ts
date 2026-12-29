@@ -14,6 +14,7 @@ import {
   type NativeFoxTools,
 } from "./nativeFoxTools.ts";
 import {
+  findCodexSession,
   readCodexRolloutSession,
   readCodexTaskTitle,
   readNativeProgramReport,
@@ -127,6 +128,7 @@ import {
   encodeLastState,
   followShell,
   makeShellPosition,
+  typedAgent,
   type ShellPosition,
 } from "./LastState.ts";
 import {
@@ -531,6 +533,8 @@ interface TerminalSessionState {
   nativeModelSelection: TerminalOpenInput["nativeModelSelection"];
   nativeReportTime: number;
   nativeSessionHandoffPending: boolean;
+  /** The agent stopped with Fox, and Fox cannot tell which conversation it had. */
+  nativeConversationMissing: boolean;
   nativeTitle: string | null;
   /** What the person called this terminal. */
   name: string | null;
@@ -807,6 +811,7 @@ function summary(session: TerminalSessionState): TerminalSummary {
       ? {}
       : { nativeModelSelection: session.nativeModelSelection }),
     ...(session.nativeSessionHandoffPending ? { nativeSessionHandoffPending: true } : {}),
+    ...(session.nativeConversationMissing ? { nativeConversationMissing: true } : {}),
     ...(notice === null ? {} : { notice }),
   };
 }
@@ -3814,6 +3819,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       nativeModelSelection: Schema.optionalKey(ModelSelection),
       started: Schema.optionalKey(Schema.Boolean),
       providerInstanceId: Schema.optionalKey(ProviderInstanceId),
+      /** Where and since when this pane's Codex keeps its conversation, until its id is known. */
+      codex: Schema.optionalKey(Schema.Struct({ home: Schema.String, startedAt: Schema.Finite })),
     }),
   );
   const decodeNativeRecord = Schema.decodeUnknownOption(nativeRecordSchema);
@@ -3845,8 +3852,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 ),
         }),
       );
-  const saveNativeRecord = (input: TerminalOpenInput, started: boolean) =>
+  const saveNativeRecord = (
+    input: TerminalOpenInput,
+    started: boolean,
+    codex: (typeof nativeRecordSchema.Type)["codex"],
+  ) =>
     encodeNativeRecord({
+      ...(codex === undefined ? {} : { codex }),
       cwd: path.resolve(input.cwd),
       worktreePath: input.worktreePath ?? null,
       started,
@@ -3875,6 +3887,49 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           }),
       ),
     );
+  /** A hard stop can come before Fox read the id from Codex. Returns it only when it is certain. */
+  const findUnsavedCodexSession = Effect.fn("terminal.findUnsavedCodexSession")(
+    function* (input: TerminalOpenInput, { codex, cwd }: typeof nativeRecordSchema.Type) {
+      if (codex === undefined) return null;
+      const own = nativeRecordPath(input.threadId, input.terminalId);
+      const taken = new Set<string>();
+      for (const name of yield* fileSystem.readDirectory(logsDir)) {
+        const file = path.join(logsDir, name);
+        if (name.endsWith(".native-session")) {
+          taken.add((yield* fileSystem.readFileString(file)).trim());
+        } else if (name.endsWith(".native") && file !== own) {
+          const other = Option.getOrUndefined(
+            decodeNativeRecord(yield* fileSystem.readFileString(file)),
+          );
+          // The conversation could be that pane's.
+          if (other?.codex && other.cwd === cwd && !(yield* historyExists(`${file}-session`)))
+            return null;
+        }
+      }
+      const { mtime } = yield* fileSystem.stat(historyPath(input.threadId, input.terminalId));
+      if (Option.isNone(mtime)) return null;
+      const found = yield* findCodexSession({
+        home: codex.home,
+        cwd,
+        from: codex.startedAt,
+        until: mtime.value.getTime(),
+        taken,
+      });
+      if (found === null) return null;
+      yield* writeFileStringAtomically({
+        filePath: nativeSessionPath(input.threadId, input.terminalId),
+        contents: found.id,
+      });
+      return found.id;
+    },
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+    Effect.catch((error) =>
+      Effect.logWarning("could not look for the Codex conversation", { error }).pipe(
+        Effect.as(null),
+      ),
+    ),
+  );
   const namePath = (threadId: string, terminalId: string) =>
     historyPath(threadId, terminalId).replace(/\.log$/, ".tab");
 
@@ -4682,6 +4737,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             session.finishedCommand = null;
             session.programSignals = makeProgramSignals();
             session.nativeReportTime = -1;
+            session.nativeConversationMissing = false;
             session.nativeSessionId = command?.nativeSessionId ?? null;
             const spawnResult = yield* trySpawn(
               integrated
@@ -5196,6 +5252,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         nativeModelSelection: input.nativeModelSelection,
         nativeReportTime: -1,
         nativeSessionHandoffPending: restoreNative === "handoff",
+        nativeConversationMissing:
+          restoreNative === "available" && command?.nativeSessionId === undefined,
         name: yield* readName(input.threadId, terminalId),
         nativeTitle:
           readNativeTerminalId(terminalId) === null
@@ -5216,7 +5274,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         else if (saved !== null) {
           session.history.append(`\r\n${saved} no longer exists. Starting in ${input.cwd}.\r\n`);
         }
-        session.position = makeShellPosition(usable ? saved : null, interrupted);
+        const agent = typedAgent(interrupted);
+        if (agent !== null) session.history.append(`\r\n${agent} was running here.\r\n`);
+        session.position = makeShellPosition(
+          usable ? saved : null,
+          agent === null ? interrupted : null,
+        );
         session.lastState = last.text;
       }
       const createdSession = session;
@@ -5535,7 +5598,19 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     yield* assertValidCwd(input.cwd);
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        if (action === "start") yield* saveNativeRecord(resolved, false);
+        const environment: NodeJS.ProcessEnv = { ...baseEnv, ...env };
+        const codex =
+          native.agent !== "codex"
+            ? undefined
+            : action === "resume"
+              ? saved?.codex
+              : {
+                  home:
+                    environment.CODEX_HOME?.trim() ||
+                    path.join(yield* HostProcess.HomeDirectory, ".codex"),
+                  startedAt: yield* Clock.currentTimeMillis,
+                };
+        if (action === "start") yield* saveNativeRecord(resolved, false, codex);
         const opened = yield* openLocked(
           resolved,
           undefined,
@@ -5555,7 +5630,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           opened.status === "running" &&
           (action === "start" || modelSelection !== saved?.nativeModelSelection)
         ) {
-          yield* saveNativeRecord(resolved, true);
+          yield* saveNativeRecord(resolved, true, codex);
         }
         return opened;
       }),
@@ -5613,8 +5688,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const launch = { ...input, cwd: input.cwd };
         const available = yield* readNativeRecord(input.threadId, terminalId);
         const saved = available ?? (yield* readNativeRecord(input.threadId, terminalId, true));
+        if (saved === null && !closedSessionKeys.has(toSessionKey(input.threadId, terminalId))) {
+          const session = yield* openWithWorkspaceLease(
+            launch,
+            nativeCommand(native, null, "start", false),
+            "available",
+          ).pipe(Effect.scoped);
+          return snapshotForAttach(session, input);
+        }
         if (saved !== null && matchesNativeRecord(saved, launch)) {
-          const sessionId = yield* readNativeSessionId(native, input.threadId, terminalId);
+          const sessionId =
+            (yield* readNativeSessionId(native, input.threadId, terminalId)) ??
+            (available === null ? null : yield* findUnsavedCodexSession(launch, available));
           if (
             available !== null &&
             sessionId !== null &&

@@ -179,6 +179,8 @@ it.layer(services, { excludeTestServices: true })("terminals after a restart", (
       const after = yield* host.start();
       expect(yield* after.offer).toBeUndefined();
       expect(after.shell.cwd).toBe(host.web);
+      // Starting an agent again would begin another conversation, so the terminal only says so.
+      expect(after.snapshot.history.includes("was running here")).toBe(typed === "claude");
       yield* after.stop;
     }),
   );
