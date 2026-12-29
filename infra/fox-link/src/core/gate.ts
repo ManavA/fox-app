@@ -13,12 +13,28 @@ import {
   type LinkRoom,
 } from "@t3tools/shared/foxLink/protocol";
 
+import type { Allowance } from "./limits.ts";
+
 export interface GateSettings {
   readonly on: boolean;
   /** `invite` lets in only callers with one of `invites`, `open` lets in everybody. */
   readonly access: "invite" | "open";
-  readonly invites: ReadonlyArray<string>;
+  /** Each word with its name, so that one can be taken back alone. */
+  readonly invites: ReadonlyArray<{ readonly name: string; readonly word: string }>;
 }
+
+const INVITE_PREFIX = "INVITE_";
+
+/** From environment variables; each `INVITE_<NAME>` is one word. */
+export const readSettings = (variables: Readonly<Record<string, unknown>>): GateSettings => ({
+  on: variables.SERVICE === "on",
+  access: variables.ACCESS === "open" ? "open" : "invite",
+  invites: Object.entries(variables).flatMap(([name, word]) =>
+    name.startsWith(INVITE_PREFIX) && typeof word === "string" && word.trim() !== ""
+      ? [{ name: name.slice(INVITE_PREFIX.length), word: word.trim() }]
+      : [],
+  ),
+});
 export interface GateRequest {
   readonly method: string;
   readonly path: string;
@@ -27,11 +43,12 @@ export interface GateRequest {
   readonly socket: boolean;
   /** `Sec-WebSocket-Protocol` for a socket, else `Authorization`. */
   readonly credential: string;
-  readonly body: string;
 }
 export interface Refusal {
   readonly reason: LinkRefusalReason;
   readonly until?: number;
+  /** Which daily limit was reached. */
+  readonly what?: keyof Allowance;
   /** The whole service is used up until then, so nobody needs to ask again. */
   readonly everybody?: boolean;
 }
@@ -43,10 +60,14 @@ export interface Caller {
   readonly room: LinkRoom;
   readonly nonce: string;
   readonly at: number;
+  /** The word it came with, from `inviteOf`; null when none is needed. */
+  readonly invite: string | null;
+  /** Hash of the body that was signed; null for none. */
+  readonly body: string | null;
 }
 
 const MAX_CREDENTIAL_LENGTH = 2_048;
-export const MAX_BODY_LENGTH = 4_096;
+const MAX_BODY_BYTES = 4_096;
 const ACTIONS: ReadonlyArray<string> = [
   "open",
   "end",
@@ -111,11 +132,20 @@ const signedBy = async (publicKey: Uint8Array<ArrayBuffer>, signature: string, p
   }
 };
 
-/** Hashes first, so the comparison's time tells nothing about an invite. */
-const invited = (settings: GateSettings, invite: string | undefined) =>
-  settings.access === "open" ||
-  (invite !== undefined &&
-    settings.invites.some((known) => linkBodyHash(known) === linkBodyHash(invite)));
+/** A word's name and hash, so that a new word under an old name is another invite. */
+const tagOf = ({ name, word }: GateSettings["invites"][number]) =>
+  `${name}:${linkBodyHash(word).slice(0, 12)}`;
+
+/** Whether a connection that came with this invite may go on. */
+export const stillInvited = (settings: GateSettings, invite: string | null) =>
+  settings.access === "open" || settings.invites.some((known) => tagOf(known) === invite);
+
+/** Hashes first, so the comparison's time tells nothing about a word. */
+const findInvite = ({ invites }: GateSettings, word: string | undefined) => {
+  if (word === undefined) return null;
+  const known = invites.find((invite) => linkBodyHash(invite.word) === linkBodyHash(word));
+  return known === undefined ? null : tagOf(known);
+};
 
 const tokenOf = ({ socket, credential }: GateRequest) => {
   if (credential.length > MAX_CREDENTIAL_LENGTH) return null;
@@ -123,7 +153,36 @@ const tokenOf = ({ socket, credential }: GateRequest) => {
   return scheme === (socket ? LINK_PROTOCOL : "Fox") && rest.length === 0 ? (token ?? null) : null;
 };
 
-/** Decides about a request from itself alone, before any room or counter is asked. */
+const partsOf = (request: GateRequest) => tokenOf(request)?.split(".") ?? [];
+
+/** The invite a request came with, before its signature is looked at. Null without a valid one. */
+export const inviteOf = (request: GateRequest, settings: GateSettings) =>
+  settings.access === "open"
+    ? null
+    : findInvite(settings, readClaim(partsOf(request)[0] ?? "")?.invite);
+
+/** The body the caller signed; null when it is another one or too long. Reads no more than allowed. */
+export const readBody = async (stream: ReadableStream<Uint8Array> | null, caller: Caller) => {
+  const chunks: Array<Uint8Array> = [];
+  let size = 0;
+  if (stream !== null) {
+    for await (const chunk of stream) {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) return null;
+      chunks.push(chunk);
+    }
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  const text = new TextDecoder().decode(bytes);
+  return caller.body === (text === "" ? null : linkBodyHash(text)) ? text : null;
+};
+
+/** Decides about a request from its head alone, before its body is read or any room is asked. */
 export const admit = async (
   request: GateRequest,
   settings: GateSettings,
@@ -133,16 +192,12 @@ export const admit = async (
   if (request.path !== LINK_PATH || request.method !== (request.socket ? "GET" : "POST")) {
     return { reason: "bad" };
   }
-  const [payload = "", signature = "", ...rest] = tokenOf(request)?.split(".") ?? [];
+  const [payload = "", signature = "", ...rest] = partsOf(request);
   const claim = rest.length === 0 ? readClaim(payload) : null;
-  if (
-    claim === null ||
-    request.socket !== (claim.do === "open") ||
-    (claim.body ?? null) !== (request.body === "" ? null : linkBodyHash(request.body))
-  ) {
-    return { reason: "bad" };
-  }
-  if (claim.host !== request.host || !invited(settings, claim.invite)) return { reason: "refused" };
+  if (claim === null || request.socket !== (claim.do === "open")) return { reason: "bad" };
+  if (request.socket && claim.body !== undefined) return { reason: "bad" };
+  const invite = settings.access === "open" ? null : findInvite(settings, claim.invite);
+  if (claim.host !== request.host || !stillInvited(settings, invite)) return { reason: "refused" };
   if (Math.abs(claim.at - now) > LINK_CLOCK_WINDOW_MS) return { reason: "clock", until: now };
   const publicKey = fromBase64Url(claim.key);
   if (publicKey?.length !== 65 || !(await signedBy(publicKey, signature, payload))) {
@@ -157,5 +212,7 @@ export const admit = async (
     room: claim.room,
     nonce: claim.nonce,
     at: claim.at,
+    invite,
+    body: claim.body ?? null,
   };
 };

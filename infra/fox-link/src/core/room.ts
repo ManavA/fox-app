@@ -5,6 +5,8 @@ import {
   LINK_MAX_MESSAGE_BYTES,
   LINK_MAX_SEALED_LENGTH,
   LINK_RATE,
+  linkMarkAnswer,
+  toBase64Url,
   type LinkAlertBody,
   type LinkPhoneBody,
 } from "@t3tools/shared/foxLink/protocol";
@@ -13,13 +15,14 @@ import type { AlertSender } from "./apns.ts";
 import type { Decision, Spend } from "./budget.ts";
 import type { Caller, Refusal } from "./gate.ts";
 import {
-  CODE_LEASE,
   CODE_ROOM_LIFE_MS,
   ENDED_ROOM_LIFE_MS,
-  LEASE,
-  MAX_UNANSWERED_BYTES,
+  MARK_BYTES,
+  MAX_UNREAD_BYTES,
+  PORTION,
   UNUSED_ROOM_LIFE_MS,
   dayOf,
+  type Allowance,
 } from "./limits.ts";
 import type { Store } from "./store.ts";
 
@@ -30,16 +33,18 @@ export interface Seat {
   readonly room: string;
   readonly slot: Slot;
   readonly key: string;
-  readonly tag: string;
-  readonly renews: boolean;
-  day: number;
-  /** Left of what was taken from the day. Below zero while more is being asked for. */
-  messages: number;
-  bytes: number;
+  readonly code: boolean;
+  readonly invite: string | null;
+  /** Kept with the connection only, so that each day can count it under its own hash. */
+  readonly network: string;
+  /** Not yet reported to the budget. */
+  used: { messages: number; bytes: number };
   /** What may still pass right now. */
   burst: { at: number; messages: number; bytes: number };
-  /** Bytes sent to this device since it last said anything. */
-  unanswered: number;
+  /** Bytes sent to this device that it has not shown to have read. */
+  unread: number;
+  /** The question that is out: once answered, it has read `bytes` more. */
+  mark: { readonly value: string; readonly bytes: number } | null;
 }
 
 export interface RoomSocket {
@@ -54,6 +59,8 @@ export interface RoomHost {
   readonly store: Store;
   readonly now: () => number;
   readonly on: () => boolean;
+  /** Whether a connection that came with this invite may go on. */
+  readonly invited: (invite: string | null) => boolean;
   readonly sockets: () => ReadonlyArray<RoomSocket>;
   readonly spend: (input: Spend) => Promise<Decision>;
   readonly alerts: AlertSender | null;
@@ -68,32 +75,32 @@ export interface Answer {
   readonly body: Record<string, string>;
 }
 
-interface Lease {
-  readonly messages: number;
-  readonly bytes: number;
-}
-interface Entered extends Lease {
-  readonly slot: Slot;
-  readonly tag: string;
-}
-
-const NOTHING: Lease = { messages: 0, bytes: 0 };
-
 const TABLES = [
-  "room (one INTEGER PRIMARY KEY, used INTEGER, ends INTEGER, ended INTEGER)",
+  "room (one INTEGER PRIMARY KEY, since INTEGER, used INTEGER, ends INTEGER, ended INTEGER)",
   "member (slot INTEGER PRIMARY KEY, key TEXT)",
   "nonce (value TEXT PRIMARY KEY, until INTEGER) WITHOUT ROWID",
-  "rest (slot INTEGER PRIMARY KEY, day INTEGER, messages INTEGER, bytes INTEGER)",
   "phone (slot INTEGER PRIMARY KEY, token TEXT, environment TEXT)",
 ];
 
 interface RoomRow {
+  /** The day it was made. */
+  readonly since: number;
   readonly used: number;
   readonly ends: number | null;
   readonly ended: number | null;
 }
 
+const limited = ({ until, what, everybody }: Extract<Decision, { ok: false }>): Refusal => ({
+  reason: "limit",
+  until,
+  what,
+  ...(everybody ? { everybody } : {}),
+});
+
 const answer = (status: number, body: Record<string, string> = {}): Answer => ({ status, body });
+
+const fieldsOf = (body: unknown) =>
+  (typeof body === "object" && body !== null ? body : {}) as object;
 
 const readPhone = (body: Partial<LinkPhoneBody>): LinkPhoneBody | null => {
   const { token, environment } = body;
@@ -115,10 +122,17 @@ const readAlert = (body: Partial<LinkAlertBody>): LinkAlertBody | null => {
     : null;
 };
 
+/** A code's room has a small total, so it reports sooner. */
+const hasPortion = ({ code, used }: Seat) => {
+  const share = code ? 8 : 1;
+  return used.messages >= PORTION.messages / share || used.bytes >= PORTION.bytes / share;
+};
+
 /** Two devices and the wire between them. It passes messages on unread. */
 export class Room {
   readonly #host: RoomHost;
-  readonly #renewing = new Set<RoomSocket>();
+  readonly #reporting = new Set<RoomSocket>();
+  readonly #left = new WeakSet<RoomSocket>();
   #last: Promise<unknown> = Promise.resolve();
 
   constructor(host: RoomHost) {
@@ -126,19 +140,25 @@ export class Room {
   }
 
   /** Decides about a new connection. The seat goes with the socket into `joined`. */
-  open(caller: Caller, address: string): Promise<Seat | Refusal> {
+  open(caller: Caller, network: string): Promise<Seat | Refusal> {
     return this.#inTurn(async () => {
-      const entered = await this.#enter(caller, address, { connections: 1 }, true);
+      const entered = await this.#enter(caller, network, { connections: 1 });
       if ("reason" in entered) return entered;
-      const now = this.#host.now();
       return {
-        ...entered,
         room: caller.roomId,
+        slot: entered.slot,
         key: caller.key,
-        renews: !("code" in caller.room),
-        day: dayOf(now),
-        burst: { at: now, messages: LINK_RATE.messagesAtOnce, bytes: LINK_RATE.bytesAtOnce },
-        unanswered: 0,
+        code: "code" in caller.room,
+        invite: caller.invite,
+        network,
+        used: { messages: 0, bytes: 0 },
+        burst: {
+          at: this.#host.now(),
+          messages: LINK_RATE.messagesAtOnce,
+          bytes: LINK_RATE.bytesAtOnce,
+        },
+        unread: 0,
+        mark: null,
       };
     });
   }
@@ -156,38 +176,40 @@ export class Room {
 
   message(socket: RoomSocket, data: string | ArrayBuffer) {
     if (!this.#host.on()) return this.#closeAll(LINK_CLOSE.off, "off");
-    const size = typeof data === "string" ? data.length : data.byteLength;
-    if (size > LINK_MAX_MESSAGE_BYTES || (typeof data === "string" && data !== "ping")) {
-      return this.#leave(socket, LINK_CLOSE.bad, "bad");
+    for (const each of this.#host.sockets()) {
+      if (!this.#host.invited(each.seat.invite)) this.#leave(each, LINK_CLOSE.refused, "refused");
     }
-    if (!this.#pay(socket, size)) return;
-    socket.seat.unanswered = 0;
-    socket.save();
-    if (typeof data === "string") return socket.send("pong");
+    const { seat } = socket;
+    if (!this.#host.invited(seat.invite)) return;
+    const size = typeof data === "string" ? data.length : data.byteLength;
+    if (size > LINK_MAX_MESSAGE_BYTES) return this.#leave(socket, LINK_CLOSE.bad, "bad");
+    if (!this.#count(socket, size)) return;
+    if (typeof data === "string") {
+      if (data === "ping") return socket.send("pong");
+      if (seat.mark === null || data !== linkMarkAnswer(seat.mark.value)) {
+        return this.#leave(socket, LINK_CLOSE.bad, "bad");
+      }
+      seat.unread -= seat.mark.bytes;
+      seat.mark = null;
+      this.#askForMark(socket);
+      return socket.save();
+    }
     const partner = this.#partner(socket);
     if (partner === undefined) return socket.send(JSON.stringify({ peer: false }));
-    partner.seat.unanswered += size;
-    if (partner.seat.unanswered > MAX_UNANSWERED_BYTES) {
+    partner.seat.unread += size;
+    if (partner.seat.unread > MAX_UNREAD_BYTES) {
       return this.#leave(partner, LINK_CLOSE.limit, this.#soon());
     }
-    partner.save();
     partner.send(data);
+    this.#askForMark(partner);
+    partner.save();
   }
 
   /** The connection is gone. Safe to call for one the room itself has closed. */
   gone(socket: RoomSocket) {
-    const { slot, day, messages, bytes, renews } = socket.seat;
-    if (renews && day === dayOf(this.#host.now()) && messages > 0 && this.#row()?.ended === null) {
-      this.#host.store.run(
-        "INSERT OR REPLACE INTO rest VALUES (?, ?, ?, ?)",
-        slot,
-        day,
-        messages,
-        Math.max(0, bytes),
-      );
-      socket.seat.messages = 0;
-      socket.save();
-    }
+    this.#left.add(socket);
+    void this.#report(socket);
+    const { slot } = socket.seat;
     const replaced = this.#host
       .sockets()
       .some((other) => other !== socket && other.seat.slot === slot);
@@ -195,16 +217,16 @@ export class Room {
   }
 
   /** Requests other than a connection. */
-  act(caller: Caller, address: string, body: unknown): Promise<Answer | Refusal> {
+  act(caller: Caller, network: string, body: unknown): Promise<Answer | Refusal> {
+    if (caller.action === "alert") return this.#alert(caller, network, readAlert(fieldsOf(body)));
     return this.#inTurn(async () => {
-      const input = (typeof body === "object" && body !== null ? body : {}) as object;
       switch (caller.action) {
         case "end":
-          return this.#end(caller);
+          return this.#end(caller, network);
         case "alerts-on": {
-          const phone = readPhone(input);
+          const phone = readPhone(fieldsOf(body));
           if (phone === null || "code" in caller.room) return { reason: "bad" };
-          const entered = await this.#enter(caller, address, { connections: 1 });
+          const entered = await this.#enter(caller, network, { connections: 1 });
           if ("reason" in entered) return entered;
           this.#host.store.run(
             "INSERT OR REPLACE INTO phone VALUES (?, ?, ?)",
@@ -216,15 +238,12 @@ export class Room {
         }
         case "alerts-off": {
           if (this.#row() === undefined) return answer(200);
-          const entered = await this.#enter(caller, address, { connections: 1 });
+          const entered = await this.#enter(caller, network, { connections: 1 });
           if ("reason" in entered) return entered;
           this.#host.store.run("DELETE FROM phone WHERE slot = ?", entered.slot);
           return answer(200);
         }
-        case "alert": {
-          const alert = readAlert(input);
-          return alert === null ? { reason: "bad" } : this.#alert(caller, address, alert);
-        }
+        case "alert":
         case "open":
           return { reason: "bad" };
       }
@@ -250,7 +269,7 @@ export class Room {
   #row(): RoomRow | undefined {
     const known = this.#host.store.run("SELECT 1 FROM sqlite_master WHERE name = 'room'");
     if (known.length === 0) return undefined;
-    return this.#host.store.run<RoomRow>("SELECT used, ends, ended FROM room")[0];
+    return this.#host.store.run<RoomRow>("SELECT since, used, ends, ended FROM room")[0];
   }
 
   #due({ used, ends, ended }: RoomRow) {
@@ -266,68 +285,60 @@ export class Room {
 
   async #enter(
     caller: Caller,
-    address: string,
+    network: string,
     wanted: { readonly connections?: 1; readonly alerts?: 1 },
-    seated = false,
-  ): Promise<Entered | Refusal> {
+  ): Promise<{ readonly slot: Slot } | Refusal> {
     const { store } = this.#host;
     const now = this.#host.now();
     const row = this.#row();
-    if (row !== undefined && (row.ended !== null || this.#due(row) <= now)) {
-      return { reason: "ended" };
-    }
     if (row !== undefined) {
+      if (row.ended !== null || this.#due(row) <= now) return { reason: "ended" };
       store.run("DELETE FROM nonce WHERE until < ?", now);
       if (store.run("SELECT 1 FROM nonce WHERE value = ?", caller.nonce).length > 0) {
         return { reason: "refused" };
       }
     }
-    const slot = row === undefined && "code" in caller.room ? 0 : this.#slotOf(caller);
+    const code = "code" in caller.room;
+    const slot = row === undefined && code ? 0 : this.#slotOf(caller);
     if (slot === null) return { reason: "refused" };
-    const [rest] =
-      row === undefined
-        ? []
-        : store.run<Lease>(
-            "SELECT messages, bytes FROM rest WHERE slot = ? AND day = ?",
-            slot,
-            dayOf(now),
-          );
-    const enough =
-      (rest?.messages ?? 0) > LEASE.messages / 4 && (rest?.bytes ?? 0) > LEASE.bytes / 4;
-    const taken = !seated || enough ? NOTHING : "code" in caller.room ? CODE_LEASE : LEASE;
-    const decision = await this.#host.spend({
-      room: caller.roomId,
-      key: caller.key,
-      from: { address },
+    const decision = await this.#spend(caller, network, {
       ...wanted,
-      ...taken,
       ...(row === undefined ? { rooms: 1 } : {}),
     });
-    if (!decision.ok) {
-      return {
-        reason: "limit",
-        until: decision.until,
-        ...(decision.scope === "all" ? { everybody: true } : {}),
-      };
-    }
-    if (row === undefined) for (const table of TABLES) store.run(`CREATE TABLE ${table}`);
-    store.run("INSERT INTO nonce VALUES (?, ?)", caller.nonce, caller.at + LINK_CLOCK_WINDOW_MS);
-    if ("code" in caller.room)
-      store.run("INSERT OR REPLACE INTO member VALUES (?, ?)", slot, caller.key);
+    if (!decision.ok) return limited(decision);
     if (row === undefined) {
-      const ends = "code" in caller.room ? now + CODE_ROOM_LIFE_MS : null;
-      store.run("INSERT INTO room VALUES (1, ?, ?, NULL)", now, ends);
-      this.#host.wakeAt(ends ?? now + UNUSED_ROOM_LIFE_MS);
+      const ends = code ? now + CODE_ROOM_LIFE_MS : null;
+      this.#make({ since: dayOf(now), used: now, ends, ended: null });
     } else if (dayOf(row.used) !== dayOf(now)) {
       store.run("UPDATE room SET used = ?", now);
     }
-    if (seated && rest !== undefined) store.run("DELETE FROM rest WHERE slot = ?", slot);
-    return {
-      slot,
-      tag: decision.tag,
-      messages: (rest?.messages ?? 0) + taken.messages,
-      bytes: (rest?.bytes ?? 0) + taken.bytes,
-    };
+    store.run("INSERT INTO nonce VALUES (?, ?)", caller.nonce, caller.at + LINK_CLOCK_WINDOW_MS);
+    if (code) store.run("INSERT OR REPLACE INTO member VALUES (?, ?)", slot, caller.key);
+    return { slot };
+  }
+
+  #make(row: RoomRow) {
+    for (const table of TABLES) this.#host.store.run(`CREATE TABLE ${table}`);
+    const { since, used, ends, ended } = row;
+    this.#host.store.run("INSERT INTO room VALUES (1, ?, ?, ?, ?)", since, used, ends, ended);
+    this.#host.wakeAt(this.#due(row));
+  }
+
+  #spend(
+    who: Pick<Caller, "key" | "invite"> & ({ roomId: string; room: Caller["room"] } | Seat),
+    network: string,
+    amount: Partial<Allowance> & { readonly used?: boolean },
+  ) {
+    const since = this.#row()?.since;
+    return this.#host.spend({
+      room: "roomId" in who ? who.roomId : who.room,
+      code: "roomId" in who ? "code" in who.room : who.code,
+      key: who.key,
+      invite: who.invite,
+      network,
+      known: since !== undefined && since < dayOf(this.#host.now()),
+      ...amount,
+    });
   }
 
   /** In a pair's room the name already fixes both keys. In a code's room the first two keys stay. */
@@ -341,32 +352,53 @@ export class Room {
     return members.length === 0 ? 0 : members.length === 1 ? 1 : null;
   }
 
-  async #end(caller: Caller): Promise<Answer | Refusal> {
+  async #end(caller: Caller, network: string): Promise<Answer | Refusal> {
     const row = this.#row();
-    if (row === undefined) return answer(200);
+    const now = this.#host.now();
+    if (row === undefined) {
+      if ("code" in caller.room) return answer(200);
+      // The removed device must not be able to make the room later.
+      const decision = await this.#spend(caller, network, { ends: 1 });
+      if (!decision.ok) return limited(decision);
+      this.#make({ since: dayOf(now), used: now, ends: null, ended: now });
+      return answer(200);
+    }
     if (this.#slotOf(caller) === null) return { reason: "refused" };
     if (row.ended !== null) return answer(200);
-    const { store } = this.#host;
-    store.run("UPDATE room SET ended = ?", this.#host.now());
-    for (const table of ["member", "nonce", "rest", "phone"]) store.run(`DELETE FROM ${table}`);
+    this.#host.store.run("UPDATE room SET ended = ?", now);
+    for (const table of ["member", "nonce", "phone"]) {
+      this.#host.store.run(`DELETE FROM ${table}`);
+    }
     this.#closeAll(LINK_CLOSE.ended, "ended");
-    this.#host.wakeAt(this.#host.now() + ENDED_ROOM_LIFE_MS);
+    this.#host.wakeAt(now + ENDED_ROOM_LIFE_MS);
     return answer(200);
   }
 
-  async #alert(caller: Caller, address: string, alert: LinkAlertBody): Promise<Answer | Refusal> {
-    if (this.#host.alerts === null) return answer(501, { error: "alerts-not-set-up" });
-    if (this.#row() === undefined) return answer(404, { error: "no-phone" });
-    const other = this.#slotOf(caller) === 0 ? 1 : 0;
-    const [phone] = this.#host.store.run<LinkPhoneBody>(
-      "SELECT token, environment FROM phone WHERE slot = ?",
-      other,
-    );
+  async #alert(
+    caller: Caller,
+    network: string,
+    alert: LinkAlertBody | null,
+  ): Promise<Answer | Refusal> {
+    const { alerts, store, now } = this.#host;
+    if (alert === null) return { reason: "bad" };
+    if (alerts === null) return answer(501, { error: "alerts-not-set-up" });
+    const phone = await this.#inTurn(async () => {
+      if (this.#row() === undefined) return undefined;
+      const [found] = store.run<LinkPhoneBody>(
+        "SELECT token, environment FROM phone WHERE slot = ?",
+        this.#slotOf(caller) === 0 ? 1 : 0,
+      );
+      if (found === undefined) return undefined;
+      const entered = await this.#enter(caller, network, { alerts: 1 });
+      return "reason" in entered ? entered : found;
+    });
     if (phone === undefined) return answer(404, { error: "no-phone" });
-    const entered = await this.#enter(caller, address, { alerts: 1 });
-    if ("reason" in entered) return entered;
-    const sent = await this.#host.alerts(phone, alert, this.#host.now());
-    if (sent.gone) this.#host.store.run("DELETE FROM phone WHERE slot = ?", other);
+    if ("reason" in phone) return phone;
+    // Apple may take seconds; connections do not wait for it.
+    const sent = await alerts(phone, alert, now());
+    if (sent.gone && this.#row() !== undefined) {
+      store.run("DELETE FROM phone WHERE token = ?", phone.token);
+    }
     return sent.reason === null
       ? answer(200)
       : answer(502, { error: "apple-refused", reason: sent.reason });
@@ -387,8 +419,8 @@ export class Room {
 
   #soon = () => String(this.#host.now() + 60_000);
 
-  /** Takes one message out of what its sender may send, or ends the connection. */
-  #pay(socket: RoomSocket, size: number) {
+  /** Counts one message, or ends a connection that sends too fast. */
+  #count(socket: RoomSocket, size: number) {
     const { seat } = socket;
     const now = this.#host.now();
     const seconds = Math.max(0, now - seat.burst.at) / 1_000;
@@ -403,34 +435,47 @@ export class Room {
         Math.min(LINK_RATE.bytesAtOnce, seat.burst.bytes + seconds * LINK_RATE.bytesPerSecond) -
         size,
     };
-    if (seat.day !== dayOf(now) && seat.renews) {
-      Object.assign(seat, { day: dayOf(now), messages: 0, bytes: 0 });
-    }
-    seat.messages -= 1;
-    seat.bytes -= size;
-    const overdraft = seat.renews ? LEASE : NOTHING;
+    seat.used.messages += 1;
+    seat.used.bytes += size;
+    const { messages, bytes } = seat.used;
     const fast = seat.burst.messages < 0 || seat.burst.bytes < 0;
-    if (fast || seat.messages < -overdraft.messages || seat.bytes < -overdraft.bytes) {
+    if (fast || messages > PORTION.messages * 4 || bytes > PORTION.bytes * 4) {
       this.#leave(socket, LINK_CLOSE.limit, this.#soon());
       return false;
     }
-    if (seat.messages < LEASE.messages / 4 || seat.bytes < LEASE.bytes / 4)
-      void this.#renew(socket);
+    socket.save();
+    if (hasPortion(seat)) void this.#report(socket);
     return true;
   }
 
-  async #renew(socket: RoomSocket) {
-    if (!socket.seat.renews || this.#renewing.has(socket)) return;
-    this.#renewing.add(socket);
-    const { room, key, tag } = socket.seat;
-    const decision = await this.#host
-      .spend({ room, key, from: { tag }, ...LEASE })
-      .catch(() => null);
-    this.#renewing.delete(socket);
-    if (decision === null) return this.#leave(socket, LINK_CLOSE.limit, this.#soon());
-    if (!decision.ok) return this.#leave(socket, LINK_CLOSE.limit, String(decision.until));
-    socket.seat.messages += LEASE.messages;
-    socket.seat.bytes += LEASE.bytes;
+  /** Asks a reader that has got much to show that it reads. Only its side of the wire can answer. */
+  #askForMark({ seat, send }: RoomSocket) {
+    if (seat.mark !== null || seat.unread < MARK_BYTES) return;
+    const value = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
+    seat.mark = { value, bytes: seat.unread };
+    send(JSON.stringify({ mark: value }));
+  }
+
+  async #report(socket: RoomSocket): Promise<void> {
+    const { seat } = socket;
+    if (seat.used.messages === 0 || this.#reporting.has(socket)) return;
+    this.#reporting.add(socket);
+    const used = seat.used;
+    seat.used = { messages: 0, bytes: 0 };
     socket.save();
+    const decision = await this.#spend(seat, seat.network, { ...used, used: true }).catch(
+      () => null,
+    );
+    this.#reporting.delete(socket);
+    if (this.#left.has(socket)) return this.#report(socket);
+    if (decision?.ok) {
+      // More may have passed while the budget was answering.
+      return hasPortion(seat) ? this.#report(socket) : undefined;
+    }
+    this.#leave(
+      socket,
+      LINK_CLOSE.limit,
+      decision === null ? this.#soon() : String(decision.until),
+    );
   }
 }

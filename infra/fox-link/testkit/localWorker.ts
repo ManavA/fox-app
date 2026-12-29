@@ -68,6 +68,8 @@ export const startWorker = async (
         name: roomId,
         webSockets: "hibernate",
       }),
+    /** The object starts anew from what it stored. */
+    restartBudget: () => worker.unsafeEvictDurableObject("fox-link", "Budget", { name: "day" }),
     stored: async (className: "Room" | "Budget", name: string) => {
       const storage = await worker.unsafeGetDurableObjectStorage("fox-link", className, { name });
       const tables = await storage.exec<{ name: string }>(

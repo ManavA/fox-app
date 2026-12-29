@@ -39,6 +39,7 @@ const connect = (
     readonly onStream?: (stream: ByteStream) => void;
     readonly role?: "host" | "guest";
     readonly seen?: Array<Buffer | string>;
+    readonly invite?: string;
   } = {},
 ) => {
   const { seen, ...rest } = extra;
@@ -146,7 +147,7 @@ describe("the relay in Cloudflare's local runtime", () => {
     await using worker = await startWorker();
     const pair = makePair();
     const got = resolvers<string>();
-    using _phone = connect(worker, pair.phone, pair.phoneRoom, {
+    using phone = connect(worker, pair.phone, pair.phoneRoom, {
       onStream: (stream) =>
         void stream.readable
           .getReader()
@@ -159,6 +160,16 @@ describe("the relay in Cloudflare's local runtime", () => {
     const stream = await computer.line.open();
     await stream.writable.getWriter().write(Buffer.from("awake"));
     expect(await got.promise).toBe("awake");
+    await worker.restartBudget();
+    await worker.sleep(linkRoomId(pair.computer.keyId, pair.computerRoom));
+    computer.line.stop();
+    await phone.until("alone");
+    phone.line.stop();
+    // One more request to each object, so that the reports before it have arrived.
+    await endRoom(computer.options);
+    await expect
+      .poll(async () => (await worker.stored("Budget", "day")).spent)
+      .toContainEqual(expect.objectContaining({ subject: "all", connections: 2, messages: 3 }));
   });
 
   it("sends a large file below the relay's limits, in large messages", async () => {
@@ -218,6 +229,37 @@ describe("the relay in Cloudflare's local runtime", () => {
     using again = connect(worker, pair.phone, pair.phoneRoom);
     expect(await again.until("over")).toEqual({ at: "over", why: "ended" });
     await expect(again.line.open()).rejects.toBeInstanceOf(LinkError);
+  });
+
+  it("takes back one invite and leaves the other", async () => {
+    const words = { ACCESS: "invite", INVITE_LAPTOP: "word-one", INVITE_PHONE: "word-two" };
+    await using worker = await startWorker(words);
+    const [first, second] = [makePair(), makePair()];
+    using lost = connect(worker, first.phone, first.phoneRoom, { invite: "word-two" });
+    using kept = connect(worker, second.computer, second.computerRoom, { invite: "word-one" });
+    await Promise.all([lost.until("alone"), kept.until("alone")]);
+    await worker.change({ ACCESS: "invite", INVITE_LAPTOP: "word-one", INVITE_PHONE: "" });
+    expect(await lost.until("over")).toEqual({ at: "over", why: "refused" });
+    using again = connect(worker, second.computer, second.computerRoom, { invite: "word-one" });
+    await again.until("alone");
+  });
+
+  it("slows strangers down by network without slowing down an invited device beside them", async () => {
+    await using worker = await startWorker({ ACCESS: "invite", INVITE_LAPTOP: "word-one" });
+    const statuses = [];
+    for (let host = 1; host <= 61; host++) {
+      // oxlint-disable-next-line effecttsgo/global-fetch -- A stranger without the client.
+      const response = await fetch(`${worker.url}/v1/link`, {
+        method: "POST",
+        headers: { "cf-connecting-ip": `2001:db8:1:2::${host.toString(16)}` },
+      });
+      statuses.push(response.status);
+    }
+    expect(statuses.slice(0, 60)).not.toContain(429);
+    expect(statuses.at(-1)).toBe(429);
+    const pair = makePair();
+    using computer = connect(worker, pair.computer, pair.computerRoom, { invite: "word-one" });
+    await computer.until("alone");
   });
 
   it("ends open connections when it is switched off", async () => {

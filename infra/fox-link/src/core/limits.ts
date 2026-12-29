@@ -1,6 +1,8 @@
 export interface Allowance {
   readonly connections: number;
   readonly rooms: number;
+  /** Ends recorded for a room the relay did not know. */
+  readonly ends: number;
   readonly messages: number;
   readonly bytes: number;
   readonly alerts: number;
@@ -12,24 +14,67 @@ const MIB = 1024 ** 2;
 /** Per UTC day. `all` is what keeps the whole service inside Cloudflare's free plan. */
 export interface DailyLimits {
   readonly all: Allowance;
+  /** One invite word. A leaked one must not use up the day for the others. */
+  readonly invite: Allowance;
   readonly room: Allowance;
+  /** A room of two devices that share only a pairing code. */
+  readonly codeRoom: Allowance;
   readonly key: Allowance;
   readonly address: Allowance;
 }
 export const DAILY_LIMITS: DailyLimits = {
-  all: { connections: 8_000, rooms: 500, messages: 1_000_000, bytes: 50 * GIB, alerts: 2_000 },
-  room: { connections: 300, rooms: 1, messages: 200_000, bytes: 5 * GIB, alerts: 200 },
-  key: { connections: 600, rooms: 10, messages: 300_000, bytes: 10 * GIB, alerts: 300 },
-  address: { connections: 1_000, rooms: 20, messages: 500_000, bytes: 20 * GIB, alerts: 500 },
+  all: {
+    connections: 6_000,
+    rooms: 500,
+    ends: 200,
+    messages: 1_000_000,
+    bytes: 50 * GIB,
+    alerts: 1_000,
+  },
+  invite: {
+    connections: 2_000,
+    rooms: 50,
+    ends: 50,
+    messages: 300_000,
+    bytes: 15 * GIB,
+    alerts: 300,
+  },
+  room: {
+    connections: 1_200,
+    rooms: 1,
+    ends: 1,
+    messages: 200_000,
+    bytes: 5 * GIB,
+    alerts: 200,
+  },
+  codeRoom: { connections: 20, rooms: 1, ends: 0, messages: 1_000, bytes: 4 * MIB, alerts: 0 },
+  key: {
+    connections: 1_800,
+    rooms: 10,
+    ends: 10,
+    messages: 300_000,
+    bytes: 10 * GIB,
+    alerts: 300,
+  },
+  address: {
+    connections: 3_000,
+    rooms: 20,
+    ends: 20,
+    messages: 500_000,
+    bytes: 20 * GIB,
+    alerts: 500,
+  },
 };
+/** Of `all`, for pairs that are new today. The rest is kept for pairs that were here before. */
+export const NEWCOMER_SHARE = 0.7;
 
-/** A connection takes its messages and bytes from the day in portions, so most messages cost no lookup. */
-export const LEASE = { messages: 512, bytes: 16 * MIB };
-/** All that two devices need to pair, for each of them. It is not renewed. */
-export const CODE_LEASE = { messages: 512, bytes: 2 * MIB };
+/** A connection reports what it used after so much, and when it closes. */
+export const PORTION = { messages: 512, bytes: 16 * MIB };
 
-/** A reader answers at least every 256 KiB per stream; one that stays silent for this long is not reading. */
-export const MAX_UNANSWERED_BYTES = 24 * MIB;
+/** Every so many bytes, a reader is asked to show that it reads. */
+export const MARK_BYTES = 4 * MIB;
+/** More than all windows of an honest client together (16 MiB) with one mark on its way. */
+export const MAX_UNREAD_BYTES = 24 * MIB;
 
 const DAY_MS = 86_400_000;
 export const CODE_ROOM_LIFE_MS = 10 * 60_000;

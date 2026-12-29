@@ -26,16 +26,19 @@ The operator can also cut connections. It cannot add a device to a pair or pose 
 
 ## What is stored
 
-| What                                                        | Until                                                  |
-| ----------------------------------------------------------- | ------------------------------------------------------ |
-| Per pair: day of last use, whether it was ended             | 30 days after the last use, or after it was removed    |
-| Per pair: random numbers of the latest connections          | The next connection after 10 minutes, or with the pair |
-| Per pair: iPhone push token                                 | Alerts turned off, pair removed, or Apple rejects it   |
-| Per pairing code: hashes of the two keys                    | 10 minutes                                             |
-| Per day: counts per pair, key hash and scrambled IP address | Midnight UTC                                           |
+| What                                                      | Until                                                  |
+| --------------------------------------------------------- | ------------------------------------------------------ |
+| Per pair: first and last day of use, whether it was ended | 30 days after the last use, or after it was removed    |
+| Per open connection: its network address and invite name  | The connection closes                                  |
+| Per pair: random numbers of the latest connections        | The next connection after 10 minutes, or with the pair |
+| Per pair: iPhone push token                               | Alerts turned off, pair removed, or Apple rejects it   |
+| Per pairing code: hashes of the two keys                  | 10 minutes                                             |
+| Per day: counts per pair, key hash, invite and hashed IP  | Midnight UTC                                           |
 
-IP addresses are hashed with a random number that is deleted with the day's counts. Until then, someone
-with access to the Cloudflare account could test addresses against it. Logs are turned off.
+In the day's counts, IP addresses are hashed with a random number that is deleted with them. Until then,
+someone with access to the Cloudflare account could test addresses against it. An open connection carries
+its address in the clear (for IPv6 only the first half), because each new day needs a new hash of it.
+Cloudflare keeps that with the connection, also while the relay sleeps. Logs are turned off.
 Cloudflare can restore a Durable Object's database for up to 30 days, so deleted rows may live on there.
 
 ## Set it up
@@ -46,13 +49,22 @@ You need a Cloudflare account that holds the domain. Run everything in this fold
 pnpm install --filter @t3tools/fox-link
 cd infra/fox-link
 npx wrangler login
-npx wrangler deploy                 # also connects relay.foxapp.us and gets its certificate
-npx wrangler secret put INVITES     # one or more long random words, separated by commas
-curl https://relay.foxapp.us/       # answers: Fox link
+npx wrangler deploy                          # also connects relay.foxapp.us and gets its certificate
+npx wrangler secret put INVITE_ANNA_PHONE    # asks for the word: long and random
+curl https://relay.foxapp.us/                # answers: Fox link
 ```
 
-Nobody can connect until `INVITES` is set. Give each tester an invite; it goes into Fox next to the
-relay's address. Remove a word to stop new connections with it. To let in everybody who runs Fox, set
+Nobody can connect until there is a secret whose name starts with `INVITE_`. Give each device its own; the
+word goes into Fox next to the relay's address. The relay's counts and connections hold the name, so choose
+one that tells you enough and others little. To take one back, for example for a lost phone:
+
+```sh
+npx wrangler secret delete INVITE_ANNA_PHONE
+```
+
+The others keep working. An open connection that came with it ends at the next message of
+either device, before that message is passed on.
+Also remove the phone in Fox on the computer: that ends the pair. To let in everybody who runs Fox, set
 `ACCESS` to `open` in `wrangler.jsonc` and deploy. The daily limits are then the only fence.
 
 To run your own, change `routes` in `wrangler.jsonc` to your domain and enter that address in Fox.
@@ -98,19 +110,28 @@ Then look in the dashboard that **Durable Objects** lists no `fox-link` and that
 
 Per UTC day, in `src/core/limits.ts`. The totals of connections and messages are also settings in `wrangler.jsonc`.
 
-|                    | Everybody | One pair | One key | One IP address |
-| ------------------ | --------- | -------- | ------- | -------------- |
-| Connections        | 8,000     | 300      | 600     | 1,000          |
-| New pairs or codes | 500       | 1        | 10      | 20             |
-| Messages           | 1,000,000 | 200,000  | 300,000 | 500,000        |
-| Data               | 50 GiB    | 5 GiB    | 10 GiB  | 20 GiB         |
-| Alerts             | 2,000     | 200      | 300     | 500            |
+|                       | Everybody | One invite | One pair | One code | One key | One network |
+| --------------------- | --------- | ---------- | -------- | -------- | ------- | ----------- |
+| Connections           | 6,000     | 2,000      | 1,200    | 20       | 1,800   | 3,000       |
+| New pairs or codes    | 500       | 50         | 1        | 1        | 10      | 20          |
+| Ends of unknown pairs | 200       | 50         | 1        | 0        | 10      | 20          |
+| Messages              | 1,000,000 | 300,000    | 200,000  | 1,000    | 300,000 | 500,000     |
+| Data                  | 50 GiB    | 15 GiB     | 5 GiB    | 4 MiB    | 10 GiB  | 20 GiB      |
+| Alerts                | 1,000     | 300        | 200      | 0        | 300     | 500         |
 
-Also: two connections per pair; 200 messages and 8 MiB a second per connection; 128 KiB per message;
-60 tries a minute per IP address and Cloudflare location (approximate).
+A network is one IPv4 address or one IPv6 /64. Pairs that are new today can use at most 70% of the
+connections, messages, data and alerts for everybody; the rest is kept for pairs from the days before.
+A connection reports what it used every 512 messages or 16 MiB and when it closes, so a total can be
+passed by that much per open connection. A code's room reports eight times as often.
+
+Also: two connections per pair; 200 messages and 8 MiB a second per connection; 128 KiB per message; at
+most 24 MiB that a device was sent and has not shown to have read. Tries a minute and Cloudflare location
+(approximate): 60 per network without a valid invite, 120 per invite and network with one.
+With `ACCESS` set to `open` there is no invite to count by, and everybody shares the 60 per network.
 
 A flood of invalid requests still reaches the Worker. On the free plan it can use up the 100,000
-requests a day: the relay then stops until midnight UTC, without a bill. **On the paid plan, set
+requests a day: the relay then stops until midnight UTC, without a bill. Somebody with a leaked invite and
+many networks can do the same with refused connections; take the invite back then. **On the paid plan, set
 spending limits for Workers and for Durable Objects first** (dashboard, Billing > Spend Management).
 They act with a delay, and Cloudflare does not apply the Durable Objects one to messages on open
 connections; the daily total above does that.
@@ -132,8 +153,8 @@ connections are free. Data has no price of its own.
 Measured here: a small request over the relay takes about 10 messages, and each live update of a chat
 takes one. The rest is assumed, for one person with two computers that are never on the same network:
 
-- **Normal day:** 4,000 messages, 20 connections. About 250 Durable Object requests.
-- **Heavy day:** 40,000 messages (two hours of live chats). About 2,100 requests.
+- **Normal day:** 4,000 messages, 20 connections. About 270 Durable Object requests.
+- **Heavy day:** 40,000 messages (two hours of live chats). About 2,150 requests.
 - Each message keeps the object running for 5 ms.
 
 |                         | Normal     | Heavy     |

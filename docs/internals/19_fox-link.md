@@ -24,12 +24,19 @@ are no accounts, and it never holds a credential for an environment.
 
 - **No Cloudflare types in `src/core`.** The same rules must be able to run on a normal server.
 - **Nothing is written per message.** Counts live in the socket's attachment, which survives
-  hibernation. A row per message would use up the free plan first.
+  hibernation. A row per message would use up the free plan first. A connection reports its use to the
+  day's budget in portions, after the fact: a claim in advance let idle connections use up the day.
 - **No timers, no outgoing connections and no `accept()` in a room.** Each keeps the object awake and paid for.
 - **No automatic ping answers.** Cloudflare answers them without waking the room, so nobody could count
   them. Computers use protocol pings, which are free; other clients send a counted `ping`.
-- **The relay has no back pressure.** The client's window per stream is what keeps its memory small, and a
-  reader that never answers is cut off.
+- **The relay has no back pressure.** The client's window per stream is what keeps its memory small. The
+  relay also asks each reader every 4 MiB to return a random mark, and cuts it off at 24 MiB without
+  one. Other messages, such as a ping, prove nothing: a device can send while it does not read.
+- **A limit names what ran out.** Only connections, messages or data may stop new connections for everybody.
+  When only new pairs or alerts run out, known pairs must not notice.
+- **One pace per connection to the relay,** not per visit of the other device. The relay counts by connection.
+- **Apple is asked outside the room's queue,** or a slow answer would hold up connections.
+- **An end is recorded for an unknown room too.** Otherwise a removed device could make the room afterwards.
 - **A close code can arrive seconds late,** so the relay says it in a message first.
 - **All rooms must show Apple the same token,** or Apple refuses them for changing it too often. That is why
   it is signed without randomness and for a rounded time.

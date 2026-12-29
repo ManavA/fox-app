@@ -1,7 +1,8 @@
 import * as NodeSqlite from "node:sqlite";
 
-import { Budget } from "../src/core/budget.ts";
+import { Budget, type Spend } from "../src/core/budget.ts";
 import type { Caller } from "../src/core/gate.ts";
+import { networkOf } from "../src/core/address.ts";
 import { DAILY_LIMITS, type DailyLimits } from "../src/core/limits.ts";
 import { Room, type RoomHost, type RoomSocket, type Seat } from "../src/core/room.ts";
 import type { AlertSender } from "../src/core/apns.ts";
@@ -33,8 +34,10 @@ export const makeRelay = (
   } = {},
 ) => {
   const clock = { now: options.now ?? Date.UTC(2027, 0, 5, 12) };
-  const service = { on: true };
-  const budget = new Budget(memoryStore(), options.limits ?? DAILY_LIMITS);
+  const service = { on: true, revoked: null as string | null };
+  const days = memoryStore();
+  const newBudget = () => new Budget(days, options.limits ?? DAILY_LIMITS);
+  let budget = newBudget();
   let nonce = 0;
 
   const makeRoom = () => {
@@ -45,19 +48,29 @@ export const makeRelay = (
       store,
       now: () => clock.now,
       on: () => service.on,
+      invited: (invite) => invite === null || invite !== service.revoked,
       sockets: () => [...sockets],
       spend: (input) => budget.spend(input, clock.now),
       alerts: options.alerts ?? null,
       wakeAt: (time) => void (wake.at = time),
       erase: async () => store.clear(),
     };
-    const room = new Room(host);
+    let room = new Room(host);
     return {
-      room,
+      get room() {
+        return room;
+      },
+      /** The machine puts the room to sleep: only the store and what the sockets carry are left. */
+      sleep: () => {
+        for (const socket of sockets) {
+          Object.assign(socket.seat, structuredClone(socket.seat));
+        }
+        room = new Room(host);
+      },
       store,
       wake,
       open: async (caller: Caller, address = "203.0.113.7") => {
-        const seat = await room.open(caller, address);
+        const seat = await room.open(caller, networkOf(address));
         if ("reason" in seat) return seat;
         let closed: FakeSocket["closed"] = null;
         let end!: (closed: { code: number; reason: string }) => void;
@@ -96,7 +109,21 @@ export const makeRelay = (
     room,
     nonce: `nonce-${nonce++}`,
     at: clock.now,
+    invite: null,
+    body: null,
   });
 
-  return { clock, service, budget, makeRoom, caller };
+  return {
+    clock,
+    service,
+    days,
+    spend: (input: Spend) => budget.spend(input, clock.now),
+    /** Midnight, as the alarm sees it, on a budget object that was restarted. */
+    forget: () => {
+      budget = newBudget();
+      budget.forgetBefore(clock.now);
+    },
+    makeRoom,
+    caller,
+  };
 };

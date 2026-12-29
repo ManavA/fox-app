@@ -2,8 +2,17 @@ import { DurableObject } from "cloudflare:workers";
 import { LINK_CLOSE, LINK_PROTOCOL, type LinkNotice } from "@t3tools/shared/foxLink/protocol";
 
 import { makeAlertSender, type AlertSender } from "./core/apns.ts";
+import { networkOf } from "./core/address.ts";
 import { Budget as DayBudget, type Spend } from "./core/budget.ts";
-import { MAX_BODY_LENGTH, admit, type Caller, type Refusal } from "./core/gate.ts";
+import {
+  admit,
+  inviteOf,
+  readBody,
+  readSettings,
+  stillInvited,
+  type Caller,
+  type Refusal,
+} from "./core/gate.ts";
 import { DAILY_LIMITS, nextDayAt, type DailyLimits } from "./core/limits.ts";
 import { Room as LinkRoom, type Answer, type RoomSocket, type Seat } from "./core/room.ts";
 import type { Store } from "./core/store.ts";
@@ -12,11 +21,9 @@ interface Env {
   readonly ROOMS: DurableObjectNamespace<Room>;
   readonly BUDGET: DurableObjectNamespace<Budget>;
   readonly PER_ADDRESS: RateLimit;
-  readonly SERVICE: string;
-  readonly ACCESS: string;
+  readonly PER_INVITE: RateLimit;
   readonly DAILY_CONNECTIONS: string;
   readonly DAILY_MESSAGES: string;
-  readonly INVITES?: string;
   readonly APNS_KEY?: string;
   readonly APNS_KEY_ID?: string;
   readonly APNS_TEAM_ID?: string;
@@ -24,7 +31,7 @@ interface Env {
 }
 
 const CALLER_HEADER = "x-fox-caller";
-const ADDRESS_HEADER = "x-fox-address";
+const NETWORK_HEADER = "x-fox-network";
 const STATUS: Record<Refusal["reason"], number> = {
   bad: 400,
   refused: 403,
@@ -82,10 +89,12 @@ export class Room extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    const settings = readSettings({ ...env });
     this.#room = new LinkRoom({
       store: storeOf(ctx.storage.sql),
       now,
-      on: () => env.SERVICE === "on",
+      on: () => settings.on,
+      invited: (invite) => stillInvited(settings, invite),
       sockets: () =>
         ctx
           .getWebSockets()
@@ -103,7 +112,7 @@ export class Room extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     const caller = JSON.parse(request.headers.get(CALLER_HEADER)!) as Caller;
-    const seat = await this.#room.open(caller, request.headers.get(ADDRESS_HEADER)!);
+    const seat = await this.#room.open(caller, request.headers.get(NETWORK_HEADER)!);
     if ("reason" in seat) return Response.json(seat, { status: STATUS[seat.reason] });
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
@@ -116,8 +125,8 @@ export class Room extends DurableObject<Env> {
     });
   }
 
-  act(caller: Caller, address: string, body: string): Promise<Answer | Refusal> {
-    return this.#room.act(caller, address, parse(body));
+  act(caller: Caller, network: string, body: string): Promise<Answer | Refusal> {
+    return this.#room.act(caller, network, parse(body));
   }
 
   override webSocketMessage(socket: WebSocket, data: string | ArrayBuffer) {
@@ -150,7 +159,7 @@ export class Room extends DurableObject<Env> {
 }
 
 const closeWith = (socket: WebSocket, code: number, reason: string) => {
-  socket.send(JSON.stringify({ close: code, reason } satisfies LinkNotice));
+  socket.send(JSON.stringify({ close: code, reason, now: now() } satisfies LinkNotice));
   socket.close(code, reason);
 };
 
@@ -174,7 +183,9 @@ const parse = (body: string): unknown => {
 
 /** A browser or phone cannot read why an upgrade failed, but it can read a close code. */
 const refuse = (refusal: Refusal, socket: boolean) => {
-  if (!socket) return Response.json(refusal, { status: STATUS[refusal.reason] });
+  if (!socket) {
+    return Response.json({ ...refusal, now: now() }, { status: STATUS[refusal.reason] });
+  }
   const { 0: client, 1: server } = new WebSocketPair();
   server.accept();
   closeWith(server, LINK_CLOSE[refusal.reason], String(refusal.until ?? refusal.reason));
@@ -193,37 +204,28 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/" && request.method === "GET") return new Response("Fox link\n");
     const socket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
-    if (env.SERVICE !== "on") return refuse({ reason: "off" }, socket);
-    const address = request.headers.get("cf-connecting-ip") ?? "unknown";
-    if (!(await env.PER_ADDRESS.limit({ key: address })).success) {
-      return refuse({ reason: "limit", until: now() + 60_000 }, socket);
-    }
-    if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_LENGTH) {
-      return refuse({ reason: "bad" }, socket);
-    }
-    const body = socket ? "" : await request.text();
-    if (body.length > MAX_BODY_LENGTH) return refuse({ reason: "bad" }, socket);
-    const caller = await admit(
-      {
-        method: request.method,
-        path: url.pathname,
-        host: url.host,
-        socket,
-        credential: request.headers.get(socket ? "sec-websocket-protocol" : "authorization") ?? "",
-        body,
-      },
-      {
-        on: true,
-        access: env.ACCESS === "open" ? "open" : "invite",
-        invites: (env.INVITES ?? "")
-          .split(",")
-          .map((invite) => invite.trim())
-          .filter(Boolean),
-      },
-      now(),
-    );
+    const settings = readSettings({ ...env });
+    if (!settings.on) return refuse({ reason: "off" }, socket);
+    const head = {
+      method: request.method,
+      path: url.pathname,
+      host: url.host,
+      socket,
+      credential: request.headers.get(socket ? "sec-websocket-protocol" : "authorization") ?? "",
+    };
+    const network = networkOf(request.headers.get("cf-connecting-ip") ?? "unknown");
+    // Strangers behind the same shared address must not use up the tries of somebody invited.
+    const invite = inviteOf(head, settings);
+    const { success } =
+      invite === null
+        ? await env.PER_ADDRESS.limit({ key: network })
+        : await env.PER_INVITE.limit({ key: `${invite} ${network}` });
+    if (!success) return refuse({ reason: "limit", until: now() + 60_000 }, socket);
+    const caller = await admit(head, settings, now());
     if ("reason" in caller) return refuse(caller, socket);
-    if (usedUpUntil > now() && caller.action !== "end") {
+    const body = await readBody(socket ? null : request.body, caller);
+    if (body === null) return refuse({ reason: "bad" }, socket);
+    if (socket && usedUpUntil > now()) {
       return refuse({ reason: "limit", until: usedUpUntil }, socket);
     }
     const room = env.ROOMS.getByName(caller.roomId);
@@ -232,10 +234,10 @@ export default {
           headers: {
             upgrade: "websocket",
             [CALLER_HEADER]: JSON.stringify(caller),
-            [ADDRESS_HEADER]: address,
+            [NETWORK_HEADER]: network,
           },
         })
-      : await room.act(caller, address, body);
+      : await room.act(caller, network, body);
     if (outcome instanceof Response && outcome.status === 101) return outcome;
     const result = outcome instanceof Response ? await outcome.json<Refusal>() : outcome;
     if (!("reason" in result)) return Response.json(result.body, { status: result.status });
