@@ -20,6 +20,7 @@ import {
   ProjectId,
   ProviderTurnId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -653,6 +654,35 @@ it.live(
     ),
 );
 
+it.live("a worker is not told that the user asked when a scheduled task started its lead", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* createLead(machine);
+      yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("scheduled-lead"),
+        threadId: lead,
+        messageId: MessageId.make("message:scheduled-lead"),
+        text: "Lead a group",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        scheduledTaskId: ScheduledTaskId.make("nightly"),
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* working(machine, lead);
+      const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("First")],
+      });
+      const worker = workers[0]!.threadId!;
+      yield* working(machine, worker);
+      const text = machine.turns.find(({ turn }) => turn.threadId === worker)?.turn.message.text;
+      expect(text).toContain("sent this message, not the user.]");
+    }),
+  ),
+);
+
 it.live("a group message reaches running and queued workers and skips stopped workers", () =>
   onMachine(
     (machine) =>
@@ -679,6 +709,11 @@ it.live("a group message reaches running and queued workers and skips stopped wo
 
         yield* machine.end(first, "completed");
         yield* working(machine, first, 2);
+        const received = machine.turns.filter(({ turn }) => turn.threadId === first);
+        expect(received.map(({ turn }) => turn.message.text)).toEqual([
+          expect.stringContaining("the user's own request in the lead chat"),
+          expect.stringContaining("the user's own request in the lead chat"),
+        ]);
         yield* machine.end(first, "completed");
         const later = yield* eventually(
           groupOf(lead),
@@ -1831,6 +1866,66 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
       expect(after[1]!.changedFiles).toEqual({ count: 0, paths: [] });
     }),
   ),
+);
+
+it.live("shows no clash between racers through what a racer started", () =>
+  Effect.gen(function* () {
+    const detected = yield* SubscriptionRef.make<ReadonlyArray<CollisionClash>>([]);
+    yield* onMachine(
+      (machine) =>
+        Effect.gen(function* () {
+          yield* (yield* ProjectService.ProjectService).create({
+            commandId: CommandId.make("create-race-helpers-project"),
+            projectId: ProjectId.make("project:swarm"),
+            title: "Race",
+            workspaceRoot: machine.cwd,
+          });
+          yield* createLead(machine);
+          const service = yield* swarms;
+          const { workers: racers } = yield* service.raceStart(personScope("full-access"), {
+            leadThreadId: lead,
+            task: "Fix the test",
+            agents: [codex, codex],
+          });
+          const [first, second] = racers.map(({ threadId }) => threadId!);
+          yield* working(machine, second!);
+          const { workers } = yield* service.start(scopeOf(second!), {
+            leadThreadId: second!,
+            tasks: [read("Look around")],
+          });
+          const helper = workers[0]!.threadId!;
+          const side = { path: "fix.txt", before: "before", after: "after", title: "Racer" };
+          const clash = (left: ReadonlyArray<ThreadId>, right: ReadonlyArray<ThreadId>) => ({
+            id: "helper-clash",
+            kind: "both" as const,
+            symbol: "fix",
+            path: side.path,
+            left: { ...side, threadIds: left },
+            right: { ...side, threadIds: right },
+          });
+          const shown = (entry: CollisionClash) =>
+            SubscriptionRef.set(detected, [entry]).pipe(
+              Effect.andThen(service.list(personScope("full-access"), lead)),
+              Effect.map(({ swarms }) => swarms.some((group) => group.clashes !== undefined)),
+            );
+          expect(yield* shown(clash([first!], [second!, helper]))).toBe(false);
+          expect(yield* shown(clash([first!], [helper]))).toBe(false);
+          expect(yield* shown(clash([second!], [helper]))).toBe(true);
+          expect(yield* shown(clash([first!], [ThreadId.make("thread:outside")]))).toBe(true);
+        }),
+      undefined,
+      undefined,
+      {
+        snapshot: Effect.map(SubscriptionRef.get(detected), (clashes) => ({
+          clashes,
+          pendingThreadIds: [],
+        })),
+        refresh: Effect.succeed(true),
+        changes: Effect.succeed(Stream.empty),
+        tell: () => Effect.void,
+      },
+    );
+  }),
 );
 
 const raceAlternativesForKeepAndUndo = [

@@ -21,7 +21,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { FoxGraphPage } from "../project/FoxCodeGraphOutput.ts";
 import * as FoxWorkspace from "../project/FoxWorkspace.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
-import { clashThreadIds } from "../swarm/raceClashes.ts";
+import { clashThreadIds, type RaceMember } from "../swarm/raceClashes.ts";
 import * as SwarmStore from "../swarm/SwarmStore.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -198,7 +198,7 @@ const make = Effect.gen(function* () {
   const scanRepository = Effect.fn("CollisionGuard.scanRepository")(function* (
     trees: ReadonlyArray<Tree>,
     titles: Record<ThreadId, string>,
-    races: ReadonlyMap<ThreadId, string>,
+    races: ReadonlyMap<ThreadId, RaceMember>,
   ) {
     const first = trees[0];
     if (first === undefined || trees.length < 2) return { clashes: [], partial: false };

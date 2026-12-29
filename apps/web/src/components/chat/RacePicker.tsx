@@ -24,14 +24,20 @@ export const raceAgentKey = ({ instanceId, model }: Pick<RaceAgent, "instanceId"
 
 export function RacePicker({
   options,
+  unavailable,
   initial,
   onClose,
   onChoose,
+  onOpenProvider,
 }: {
   readonly options: ReadonlyArray<RaceAgentOption>;
+  readonly unavailable: ReadonlyArray<
+    Pick<RaceAgentOption, "instanceId" | "name"> & { readonly reason: string }
+  >;
   readonly initial: RaceStart["agents"];
   readonly onClose: () => void;
   readonly onChoose: (agents: RaceStart["agents"]) => void;
+  readonly onOpenProvider: (instanceId: RaceAgent["instanceId"]) => void;
 }) {
   const gt = useGT();
   const terminal = useClientSettings((settings) => settings.look === "terminal");
@@ -148,6 +154,26 @@ export function RacePicker({
                 </div>
               );
             })}
+            {unavailable.map(({ instanceId, name, reason }) => (
+              <div key={instanceId} className="flex items-center gap-2 px-1 py-1 text-sm">
+                <label className="flex min-w-0 flex-1 items-center gap-2 text-muted-foreground">
+                  <input type="checkbox" checked={false} disabled readOnly />
+                  <span className="min-w-0">
+                    <span className="block truncate">{name}</span>
+                    <span className="block text-xs">{reason}</span>
+                  </span>
+                </label>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  aria-label={gt`Provider settings for ${{ name }}`}
+                  onClick={() => onOpenProvider(instanceId)}
+                >
+                  <T>Provider settings</T>
+                </Button>
+              </div>
+            ))}
           </div>
         </DialogPanel>
         <DialogFooter className="sm:items-center">

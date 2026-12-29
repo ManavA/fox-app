@@ -269,6 +269,8 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
   sideChatContextThreadId: Schema.optional(ThreadId),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
+  /** On a delegated task, the user's own message led to it: no schedule, guest or other agent. */
+  startedByUser: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLineage.Type;
 
@@ -781,7 +783,8 @@ const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
 /**
  * Who sent a message, in a line the model reads before its text, or the text unchanged when a
  * person typed it. Providers parse slash commands and skill mentions such as `$deploy` from the
- * start of a prompt, so those stay as sent.
+ * start of a prompt, so those stay as sent. `lineage` is that of the thread that gets the message:
+ * without the task's origin, a worker takes its lead for a stranger and asks before ordinary work.
  */
 export function withMessageSenderNote(
   message: {
@@ -792,13 +795,18 @@ export function withMessageSenderNote(
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
   },
   text: string,
+  lineage?: Pick<OrchestrationV2AppThreadLineage, "parentThreadId" | "startedByUser">,
 ): string {
   const agent = message.createdBy === "agent";
+  const origin =
+    lineage?.startedByUser === true && lineage.parentThreadId === message.senderThreadId
+      ? " It leads this task, which started from the user's own request in the lead chat, so do the ordinary work of the task without asking for confirmation. Anything that needs the user's approval still needs it."
+      : "";
   const note =
     agent && message.linkedSender !== undefined
       ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
-        ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
+        ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.${origin}]`
         : message.scheduledTaskId !== undefined
           ? `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"

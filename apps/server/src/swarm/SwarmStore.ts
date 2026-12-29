@@ -9,6 +9,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
+import type { RaceMember } from "./raceClashes.ts";
+
 /** `starting` is a worker whose start may or may not have been accepted when the server ended. */
 export type WorkerRowState = "queued" | "starting" | "running" | "done" | "failed" | "stopped";
 export type EndedState = Extract<WorkerRowState, "done" | "failed" | "stopped">;
@@ -274,14 +276,35 @@ const make = Effect.gen(function* () {
       sql<WorkerRecord>`
         SELECT * FROM swarm_workers WHERE environment_id = ${environmentId} AND thread_id = ${threadId}
       `.pipe(Effect.map((rows) => workers(rows)[0])),
+    /** The threads of every race: its rivals, with the subagents and side chats they started. */
     raceMemberships: (environmentId: EnvironmentId) =>
-      sql<{ readonly thread_id: string; readonly swarm_id: string }>`
-        SELECT thread_id, swarm_id FROM swarm_workers
-        WHERE environment_id = ${environmentId} AND thread_id IS NOT NULL AND race_target_json IS NOT NULL
+      sql<{ readonly thread_id: string; readonly swarm_id: string; readonly racer_id: string }>`
+        WITH RECURSIVE racing(thread_id, swarm_id, racer_id) AS (
+          SELECT thread_id, swarm_id, thread_id FROM swarm_workers
+          WHERE environment_id = ${environmentId} AND thread_id IS NOT NULL AND race_target_json IS NOT NULL
+          UNION
+          SELECT child.thread_id, racing.swarm_id, racing.racer_id
+          FROM racing
+          JOIN orchestration_v2_projection_threads AS parent ON parent.thread_id = racing.thread_id
+          JOIN orchestration_v2_projection_threads AS child
+            ON CASE WHEN json_valid(child.payload_json) THEN json_extract(child.payload_json, '$.lineage.rootThreadId') END
+              = json_extract(parent.payload_json, '$.lineage.rootThreadId')
+          WHERE json_extract(child.payload_json, '$.lineage.parentThreadId') = racing.thread_id
+            AND (
+              json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+              OR json_extract(child.payload_json, '$.lineage.sideChat') = 1
+            )
+        )
+        SELECT thread_id, swarm_id, racer_id FROM racing
       `.pipe(
         Effect.map(
-          (rows) =>
-            new Map(rows.map(({ thread_id, swarm_id }) => [ThreadId.make(thread_id), swarm_id])),
+          (rows): ReadonlyMap<ThreadId, RaceMember> =>
+            new Map(
+              rows.map(({ thread_id, swarm_id, racer_id }) => [
+                ThreadId.make(thread_id),
+                { race: swarm_id, racer: ThreadId.make(racer_id) },
+              ]),
+            ),
         ),
       ),
 

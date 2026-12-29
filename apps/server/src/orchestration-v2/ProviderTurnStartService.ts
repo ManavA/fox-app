@@ -1999,6 +1999,7 @@ export const layer: Layer.Layer<
         attempt,
         attempts: projection.attempts,
         providerMessage: promptMessage,
+        lineage: projection.thread.lineage,
         manualResume,
         session,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));

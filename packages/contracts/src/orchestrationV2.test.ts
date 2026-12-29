@@ -717,6 +717,20 @@ describe("withMessageSenderNote", () => {
   ] as const)("labels %j's message %j for the provider", (message, text, expected) => {
     expect(withMessageSenderNote(message, text)).toBe(expected);
   });
+
+  it("says the user asked for a task only to its worker, and only for its lead's messages", () => {
+    const worker = { parentThreadId: ThreadId.make("t"), startedByUser: true } as const;
+    expect(withMessageSenderNote(thread, "Hi", worker)).toBe(
+      `[T3 Code: the agent in T3 thread "t" sent this message, not the user. It leads this task, which started from the user's own request in the lead chat, so do the ordinary work of the task without asking for confirmation. Anything that needs the user's approval still needs it.]\n\nHi`,
+    );
+    const plain = withMessageSenderNote(thread, "Hi");
+    expect(withMessageSenderNote(thread, "Hi", { parentThreadId: worker.parentThreadId })).toBe(
+      plain,
+    );
+    expect(
+      withMessageSenderNote(thread, "Hi", { ...worker, parentThreadId: ThreadId.make("other") }),
+    ).toBe(plain);
+  });
 });
 
 describe("thread stream text-delta contract", () => {
