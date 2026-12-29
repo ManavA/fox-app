@@ -46,6 +46,11 @@ jobs:
       - uses: ./.github/actions/setup-ci-deps
       - name: Install Chromium
         run: node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+      - name: Install the sandbox for skill trials
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Test
         working-directory: apps/server
         run: vp test run --shard ${{ matrix.shard }}/${{ strategy.job-total }}

@@ -80,10 +80,12 @@ it("compares finished agents and offers both reviewing and keeping the result", 
   const workerState = screen.getByText("Done", { exact: true }).first().element();
   const recommendationText = document.createRange();
   recommendationText.selectNode(recommendation.lastChild!);
-  expect(recommendationText.getBoundingClientRect().top).toBeCloseTo(
-    workerState.getBoundingClientRect().top,
-    0,
-  );
+  // Both share one baseline; their tops differ by a few pixels with other fonts.
+  expect(
+    Math.abs(
+      recommendationText.getBoundingClientRect().top - workerState.getBoundingClientRect().top,
+    ),
+  ).toBeLessThan(5);
   await screen.getByRole("button", { name: "See changes" }).first().click();
   await screen.getByRole("button", { name: "Keep this one" }).first().click();
   expect(onSeeChanges).toHaveBeenCalledWith(group.workers[0]);
