@@ -252,7 +252,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
           ]),
           stdin: prompt,
           cwd,
-          timeout: "105 seconds",
+          timeout: "290 seconds",
           maxOutputBytes: 32_768,
           outputMode: "truncate",
         })

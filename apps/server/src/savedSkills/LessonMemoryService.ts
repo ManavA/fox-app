@@ -16,11 +16,13 @@ import {
   actOnLesson,
   emptyLedger,
   expireLessons,
+  isRemoving,
   Ledger,
   offerLessons,
   recordLessonOutcome,
   reserveLessonAttempt,
   saveLesson,
+  settleLessons,
   toCandidate,
   type LearningCandidate,
   type Lesson,
@@ -34,7 +36,6 @@ export interface LessonSession {
   readonly runId: RunId;
   readonly checks: ReadonlyArray<LearningCheck>;
   readonly undone: boolean;
-  readonly link?: string;
   readonly evidence?: ReadonlyArray<Pick<SkillImprovementEvidence, "id" | "kind">>;
 }
 
@@ -58,14 +59,18 @@ export class LessonMemoryService extends Context.Service<
       readWriter: Effect.Effect<string | undefined>,
       idle: Effect.Effect<boolean>,
     ) => Effect.Effect<void, SavedSkillError>;
-    readonly lessons: Effect.Effect<ReadonlyArray<Lesson>>;
+    readonly lessons: Effect.Effect<
+      ReadonlyArray<Lesson & { readonly on: boolean; readonly removing: boolean }>
+    >;
     readonly candidates: (projectId: ProjectId) => Effect.Effect<ReadonlyArray<LearningCandidate>>;
     readonly act: (
       id: string,
-      action: "disable" | "forget",
+      action: "use" | "disable" | "forget",
     ) => Effect.Effect<void, SavedSkillError>;
     readonly model: Effect.Effect<string | null | undefined>;
     readonly test: Effect.Effect<void>;
+    /** Lets the next sync try fox-db again at once. */
+    readonly retry: Effect.Effect<void>;
     readonly sync: (host: {
       readonly prepare: (
         lesson: Lesson,
@@ -92,11 +97,20 @@ export const layer = Layer.effect(
     const offers = new Map<RunId, ReadonlyArray<LessonOffer>>();
     const syncAttempts = new Map<string, number>();
 
+    const store = Effect.fn("LessonMemory.store")(function* (json: string) {
+      const temporary = yield* fs.makeTempFileScoped({ directory: stateDir, prefix: ".lessons-" });
+      yield* fs.writeFileString(temporary, json, { mode: 0o600 });
+      yield* fs.rename(temporary, file);
+    }, Effect.scoped);
     const load = Effect.gen(function* () {
       if (loaded) return;
-      ledger = (yield* fs.exists(file))
-        ? yield* fs.readFileString(file).pipe(Effect.flatMap(readLedger))
-        : emptyLedger();
+      if (yield* fs.exists(file)) {
+        const saved = yield* fs.readFileString(file);
+        const settled = settleLessons(yield* readLedger(saved));
+        const json = yield* writeLedger(settled);
+        if (json !== saved) yield* store(json);
+        ledger = settled;
+      }
       loaded = true;
     }).pipe(Effect.mapError(filesError));
     const change = (update: (current: Ledger) => Ledger) =>
@@ -106,12 +120,7 @@ export const layer = Layer.effect(
           const next = update(ledger);
           if (next === ledger) return;
           const json = yield* writeLedger(next);
-          const temporary = yield* fs.makeTempFileScoped({
-            directory: stateDir,
-            prefix: ".lessons-",
-          });
-          yield* fs.writeFileString(temporary, json, { mode: 0o600 });
-          yield* fs.rename(temporary, file).pipe(
+          yield* store(json).pipe(
             Effect.andThen(
               Effect.sync(() => {
                 ledger = next;
@@ -119,7 +128,7 @@ export const layer = Layer.effect(
             ),
             Effect.uninterruptible,
           );
-        }).pipe(Effect.scoped, Effect.mapError(filesError)),
+        }).pipe(Effect.mapError(filesError)),
       );
     const loadOnce = changes.withPermits(1)(load).pipe(Effect.ignore);
     const test = syncSlot.withPermits(1)(
@@ -136,13 +145,19 @@ export const layer = Layer.effect(
       lessons: Effect.gen(function* () {
         yield* loadOnce;
         const now = yield* Clock.currentTimeMillis;
-        return expireLessons(ledger, now).lessons;
+        return expireLessons(ledger, now).lessons.map((lesson) => ({
+          ...lesson,
+          on: lesson.on === true && !lesson.disabled,
+          removing: isRemoving(ledger, lesson.id),
+        }));
       }),
       candidates: Effect.fn("LessonMemory.candidates")(function* (projectId) {
         yield* loadOnce;
         const now = yield* Clock.currentTimeMillis;
         return expireLessons(ledger, now)
-          .lessons.filter((lesson) => lesson.projectId === projectId && !lesson.disabled)
+          .lessons.filter(
+            (lesson) => lesson.projectId === projectId && lesson.on && !lesson.disabled,
+          )
           .map(toCandidate);
       }),
       hints: Effect.fn("LessonMemory.hints")(function* ({ projectId, runId, prompt }) {
@@ -159,10 +174,14 @@ export const layer = Layer.effect(
         }
         offers.set(runId, selected);
         return selected
-          .filter(({ given }) => given)
+          .filter(
+            ({ given, lesson }) =>
+              given &&
+              ledger.lessons.some(({ id, on, disabled }) => id === lesson.id && on && !disabled),
+          )
           .map(({ lesson }) => ({
             key: `fox_lesson_${lesson.id}`,
-            text: `Optional project hint. Use only if it fits the task: ${lesson.text}`,
+            text: `Optional project hint.${lesson.tested ? "" : " Not tested."} Use only if it fits the task: ${lesson.text}`,
           }));
       }),
       observe: Effect.fn("LessonMemory.observe")(function* (input, readWriter, idle) {
@@ -174,7 +193,6 @@ export const layer = Layer.effect(
           threadId,
           runId,
           evidenceId: check.evidenceId,
-          ...(input.link === undefined ? {} : { link: input.link }),
           ...(input.evidence === undefined ? {} : { facts: input.evidence }),
         });
         let candidate: LearningCheck | undefined;
@@ -285,9 +303,11 @@ export const layer = Layer.effect(
         );
       }),
       act: Effect.fn("LessonMemory.act")(function* (id, action) {
-        yield* change((state) => actOnLesson(state, id, action));
+        const now = yield* Clock.currentTimeMillis;
+        yield* change((state) => actOnLesson(state, id, action, now));
       }),
       model: Effect.sync(writer.model),
+      retry: Effect.sync(() => syncAttempts.clear()),
       test,
       sync: Effect.fn("LessonMemory.sync")(function* (host) {
         yield* loadOnce;
@@ -296,10 +316,10 @@ export const layer = Layer.effect(
         for (const [id, retryAt] of syncAttempts) {
           if (retryAt <= now) syncAttempts.delete(id);
         }
-        const stale = ledger.removed.find(
+        const removals = ledger.removed.filter(
           ({ projectId, note }) => !syncAttempts.has(`delete:${projectId}:${note}`),
         );
-        if (stale) {
+        for (const stale of removals) {
           if (yield* host.remove(stale.projectId, stale.note)) {
             yield* change((state) => ({
               ...state,
@@ -310,15 +330,14 @@ export const layer = Layer.effect(
           } else {
             syncAttempts.set(`delete:${stale.projectId}:${stale.note}`, now + 10 * 60_000);
           }
-          return;
         }
         const abandoned = ledger.abandoned?.find(({ id }) => !syncAttempts.has(id));
         const lesson =
           abandoned ??
           (enabled
             ? ledger.lessons.find(
-                ({ id, note, disabled }) =>
-                  note === undefined && !disabled && !syncAttempts.has(id),
+                ({ id, note, on, tested, disabled }) =>
+                  tested && on && note === undefined && !disabled && !syncAttempts.has(id),
               )
             : undefined);
         if (!lesson) return;
@@ -334,7 +353,7 @@ export const layer = Layer.effect(
               item.id === lesson.id ? { ...item, publishing: true as const } : item,
             ),
           }));
-          if (!ledger.lessons.some(({ id }) => id === lesson.id)) return;
+          if (!ledger.lessons.some(({ id, disabled }) => id === lesson.id && !disabled)) return;
         }
         // Replaying the same proposal uses the same FoxDB note key, even after an interruption.
         const note = yield* publish;
@@ -343,7 +362,8 @@ export const layer = Layer.effect(
           return;
         }
         yield* change((state) => {
-          const active = state.lessons.some(({ id }) => id === lesson.id);
+          const active =
+            !abandoned && state.lessons.some(({ id, disabled }) => id === lesson.id && !disabled);
           return {
             ...state,
             ...(state.abandoned === undefined
@@ -360,7 +380,7 @@ export const layer = Layer.effect(
               : state.lessons,
             removed: active
               ? state.removed
-              : [...state.removed, { projectId: lesson.projectId, note }],
+              : [...state.removed, { projectId: lesson.projectId, note, lesson: lesson.id }],
           };
         });
       }),

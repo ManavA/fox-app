@@ -94,12 +94,43 @@ export function skillLearningLabels(m: M, view: SkillImprovementView) {
       "test-model": m(msg({ context: "Try the local model" })`Test`),
       "disable-lesson": m(msg("Undo")),
       "forget-lesson": m(msg({ context: "Remove a learned lesson" })`Forget`),
+      "use-lesson": m(msg("Use it")),
+      "allow-tests": m(msg("Turn on")),
+      "stop-tests": m(msg("Turn off")),
+      "improve-writer": m(msg("Turn on")),
+      "leave-writer": m(msg("Turn off")),
     },
   };
 }
 
 export function skillLearningMode(value: string): SkillImprovementMode | undefined {
   return skillLearningModes.find((mode) => mode === value);
+}
+
+/** The switches for what learning may use. Empty for a server that has none. */
+export function skillLearningSwitches({ mode, tests }: SkillImprovementView, m: M) {
+  if (mode === "off" || !tests) return [];
+  const { allowed, improveWriter, minutesPerRun, runsPerWeek, usedThisWeek } = tests;
+  return [
+    {
+      title: m(msg("Test changes on past tasks")),
+      description: allowed
+        ? m(
+            msg`${{ usedThisWeek }} of ${{ runsPerWeek }} runs used this week, ${{ minutesPerRun }} minutes each at most.`,
+          )
+        : m(
+            msg`Uses your Codex subscription: at most ${{ runsPerWeek }} runs a week, ${{ minutesPerRun }} minutes each.`,
+          ),
+      action: allowed ? ("stop-tests" as const) : ("allow-tests" as const),
+      disabled: false,
+    },
+    {
+      title: m(msg("Improve how Fox writes changes")),
+      description: m(msg("Needs far more past tasks than most people have.")),
+      action: improveWriter ? ("leave-writer" as const) : ("improve-writer" as const),
+      disabled: !allowed && !improveWriter,
+    },
+  ];
 }
 
 export function skillLearningRows(view: SkillImprovementView, m: M) {
@@ -135,14 +166,23 @@ export function skillLearningRows(view: SkillImprovementView, m: M) {
       writer,
       verdict,
       examSize,
+      removed,
+      added,
     }) => {
       if (status === "dismissed") return [];
-      const acts: Array<{ action: SkillImprovementAction["action"]; disabled: boolean }> = [];
+      const acts: Array<LearningAct> = [];
+      const lines = [
+        ...(removed ? [m(msg`Before: ${{ text: removed }}`)] : []),
+        ...(added ? [m(msg`After: ${{ text: added }}`)] : []),
+      ];
       if (status === "waiting" || status === "ready") {
         if (status === "waiting" && !writer) {
           acts.push({
             action: "try",
-            disabled: view.requestedId === id || view.unavailable !== undefined,
+            disabled:
+              view.requestedId === id ||
+              view.unavailable !== undefined ||
+              view.tests?.allowed === false,
           });
         }
         if (!writer || status === "ready")
@@ -166,17 +206,19 @@ export function skillLearningRows(view: SkillImprovementView, m: M) {
                     ? m(msg("Pending"))
                     : verdict === "refused"
                       ? m(msg("Refused"))
-                      : m(msg("Not proven"));
+                      : m(msg("No clear gain"));
         const version = m(msg`Version ${{ id }}`);
         const change = summary ? `${version} · ${name} · ${summary}` : `${version} · ${name}`;
         const count = writer
           ? m(msg`${{ candidate }} of ${{ total: total ?? 0 }} children passed`)
-          : examSize !== undefined && examSize < 12
-            ? m(msg`${{ examSize }} of 12 exam tasks`)
-            : undefined;
-        return [
-          { id, depth: depth ?? 0, change, proof: count ? `${result} · ${count}` : result, acts },
-        ];
+          : undefined;
+        const proof =
+          !writer && status === "dropped" && examSize !== undefined && examSize < 12
+            ? m(msg`Not enough past tasks to tell: ${{ examSize }} of 12`)
+            : count
+              ? `${result} · ${count}`
+              : result;
+        return [{ id, depth: depth ?? 0, change, proof, lines, acts, threadId: undefined }];
       }
       const change =
         status === "waiting" || status === "ready"
@@ -196,31 +238,52 @@ export function skillLearningRows(view: SkillImprovementView, m: M) {
           : m(
               msg`${{ baseline }} of ${{ total }} checks before, ${{ candidate }} of ${{ total }} after`,
             );
-      return [{ id, depth: 0, change, proof, acts }];
+      return [{ id, depth: 0, change, proof, lines, acts, threadId: undefined }];
     },
   );
-  const outcomes = {
-    insufficient: m(msg("Not enough data yet")),
-    helped: m(msg("Helped")),
-    "no-effect": m(msg("No effect")),
-    harmful: m(msg("Harmful")),
-  };
-  const lessons = (view.lessons ?? []).map(({ id, text, project, effect, disabled }) => ({
-    id,
-    depth: 0,
-    change: text,
-    proof: [
-      project,
-      outcomes[effect],
-      ...(disabled && effect !== "harmful" ? [m(msg("Off"))] : []),
-    ].join(" · "),
-    acts: [
-      ...(disabled ? [] : [{ action: "disable-lesson" as const, disabled: false }]),
-      { action: "forget-lesson" as const, disabled: false },
-    ],
-  }));
+  const lessons = (view.lessons ?? []).map((lesson) => {
+    const { id, text, project, effect, disabled, tested, removing, source, threadId } = lesson;
+    const on = lesson.on ?? !disabled;
+    const state = removing
+      ? m(msg("Off. The copy in FoxDB goes when FoxDB is available."))
+      : on
+        ? m(msg("In use"))
+        : !disabled
+          ? m(msg("Waiting for you"))
+          : effect === "harmful"
+            ? m(msg("Off. Its check failed more often with it."))
+            : m(msg("Removed"));
+    const acts: ReadonlyArray<LearningAct> = on
+      ? [{ action: "disable-lesson", disabled: false }]
+      : [
+          { action: "use-lesson", disabled: false },
+          disabled
+            ? { action: "forget-lesson", disabled: false }
+            : { action: "disable-lesson", disabled: false, label: m(msg("Dismiss")) },
+        ];
+    return {
+      id,
+      depth: 0,
+      change: text,
+      proof: [
+        project,
+        state,
+        tested ? m(msg("Tested")) : m(msg("Not tested")),
+        ...(source === "repository" ? [m(msg("Contains a file name from the project"))] : []),
+      ].join(" · "),
+      lines: [],
+      acts,
+      threadId,
+    };
+  });
   return [...lessons, ...trials];
 }
+
+type LearningAct = {
+  readonly action: SkillImprovementAction["action"];
+  readonly disabled: boolean;
+  readonly label?: string;
+};
 
 export const skillLearningSuggestionLabel = msg("Did best on tests in this project");
 

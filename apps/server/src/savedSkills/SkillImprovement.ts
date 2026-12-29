@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import {
+  changedLines,
   changesOneRule,
   familyMembers,
   mergeRules,
@@ -65,7 +66,6 @@ const Version = Schema.Struct({
   monitoredCaseIds: Schema.optionalKey(Schema.Array(Schema.String)),
   seenEvidenceIds: Schema.optionalKey(Schema.Array(Schema.String)),
   automaticUndo: Schema.optionalKey(Schema.Boolean),
-  automaticApply: Schema.optionalKey(Schema.Boolean),
   keptAt: Schema.optionalKey(Schema.Number),
   trial: Schema.optionalKey(Schema.Array(TrialTask)),
   wins: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -106,6 +106,10 @@ export const ImprovementState = Schema.Struct({
   versions: Schema.Array(Version),
   writers: Schema.optionalKey(Schema.Array(WriterVersion)),
   unassisted: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+  /** The person allowed tests, which use their subscription. */
+  tests: Schema.optionalKey(Schema.Boolean),
+  runsPerWeek: Schema.optionalKey(Schema.Number),
+  improveWriter: Schema.optionalKey(Schema.Boolean),
 });
 export type ImprovementState = typeof ImprovementState.Type;
 
@@ -173,11 +177,13 @@ export interface SkillImprovementHost<E> {
   }) => Effect.Effect<ImprovementChecks, E>;
 }
 
-const MAX_LAUNCHES = 18;
+const RUNS_PER_WEEK = 40;
+export const MINUTES_PER_RUN = 5;
 const CASES_PER_TRIAL = 3;
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 const MAX_EDIT = 1_200;
 const MAX_USED_PERCENT = 80;
+const runsPerWeek = (state: ImprovementState) => state.runsPerWeek ?? RUNS_PER_WEEK;
 const INITIAL: ImprovementState = { mode: "off", nextId: 1, launches: [], versions: [] };
 const decodeSkill = Schema.decodeUnknownOption(SavedSkillText);
 const sameSkill = (a: SkillSnapshot | undefined, b: SkillSnapshot) =>
@@ -191,7 +197,6 @@ function entry({
   after: _after,
   caseIds: _cases,
   automaticUndo: _undo,
-  automaticApply: _apply,
   keptAt: _keptAt,
   trial: _trial,
   wins: _wins,
@@ -204,7 +209,7 @@ function entry({
   seenEvidenceIds: _seen,
   ...result
 }: Version) {
-  return result;
+  return { ...result, ...changedLines(_before.instructions, _after.instructions) };
 }
 
 function smallEdit(before: string, after: string) {
@@ -223,7 +228,6 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
   const lock = yield* Semaphore.make(1);
   let offRequests = 0;
   let askRequests = 0;
-  const dismissals = new Map<string, number>();
   let active: { stop: Deferred.Deferred<void>; started: boolean } | undefined;
   const stop = Effect.suspend(() =>
     active ? Deferred.succeed(active.stop, undefined).pipe(Effect.asVoid) : Effect.void,
@@ -349,27 +353,20 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     const after = undo ? version.before : version.after;
     const alreadyChanged =
       recovery && sameSkill(yield* host.readSkill(version.projectId, version.name), after);
-    const automatic = undo ? version.automaticUndo : version.automaticApply;
     const canReplace = () => {
-      if (undo && !automatic) return true;
+      if (undo && !version.automaticUndo) return true;
       if (turningOff() || state.mode === "off") return false;
-      if (automatic && active && Deferred.isDoneUnsafe(active.stop)) return false;
-      return (
-        undo ||
-        !automatic ||
-        (state.mode === "automatic" && askRequests === 0 && !dismissals.has(version.id))
-      );
+      return !(undo && active && Deferred.isDoneUnsafe(active.stop));
     };
     const changed = alreadyChanged
       ? true
-      : !canReplace() || (!undo && automatic && !(yield* available(version.projectId)))
+      : !canReplace()
         ? "canceled"
         : yield* host.replaceSkill(version.projectId, before, after, canReplace);
     if (changed === "canceled") {
       const paused = {
         ...version,
         status: undo ? "kept" : "ready",
-        automaticApply: false,
         automaticUndo: false,
       } as const;
       yield* replaceVersion(state, paused);
@@ -424,7 +421,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     status: "applying" | "reverting",
     automaticUndo = false,
   ) {
-    const pending = { ...version, status, automaticUndo, automaticApply: false };
+    const pending = { ...version, status, automaticUndo };
     yield* replaceVersion(state, pending);
     const completed = yield* finish(state, pending);
     return (
@@ -455,6 +452,14 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       );
     });
 
+  const change = (settings: Partial<ImprovementState>) =>
+    lock.withPermits(1)(
+      recover.pipe(Effect.flatMap((state) => host.store({ ...state, ...settings }))),
+    );
+  const setTests = (allowed: boolean) =>
+    (allowed ? Effect.void : stop).pipe(Effect.andThen(change({ tests: allowed })));
+  const setImproveWriter = (improveWriter: boolean) => change({ improveWriter });
+
   const available = (project: ProjectId) =>
     host
       .readiness(project)
@@ -482,7 +487,8 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       turningOff() ||
       (yield* stopped) ||
       state.mode === "off" ||
-      launches.length >= MAX_LAUNCHES ||
+      !state.tests ||
+      launches.length >= runsPerWeek(state) ||
       !(yield* available(project))
     )
       return undefined;
@@ -498,13 +504,13 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     yield* host.store({ ...state, launches: [...launches, now] });
     if (turningOff() || (yield* stopped) || !(yield* available(project))) return undefined;
     round.started = true;
-    const task = work().pipe(Effect.timeoutOption("2 minutes"));
+    const task = work().pipe(Effect.timeoutOption(`${MINUTES_PER_RUN} minutes`));
     const result = yield* Effect.raceFirst(task, stopWaiting.pipe(Effect.as(Option.none<A>())));
     return Option.getOrUndefined(result);
   });
 
   const hasBudget = (state: ImprovementState, now: number, count: number) =>
-    state.launches.filter((at) => at > now - WEEK).length + count <= MAX_LAUNCHES;
+    state.launches.filter((at) => at > now - WEEK).length + count <= runsPerWeek(state);
 
   const playPair = Effect.fn("SkillImprovement.playPair")(function* (
     version: Version,
@@ -593,7 +599,6 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
   const assess = Effect.fn("SkillImprovement.assess")(function* (
     version: Version,
     tasks: ReadonlyArray<ReplayCase>,
-    automatic: boolean,
   ) {
     const trial = [...(version.trial ?? [])];
     const scored = () => trial.filter(({ excluded }) => !excluded);
@@ -625,21 +630,15 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
         yield* saveTrial();
       }
       if (pair.excluded && limits().examSize < MIN_EXAM_TASKS) {
-        const recorded = (yield* host.cases(version.projectId)).filter(({ exam }) => !exam);
-        const fallback = [
-          ...recorded.filter(({ hidden }) => !hidden).slice(0, 2),
-          ...recorded.filter(({ hidden }) => hidden).slice(0, 1),
-        ];
-        const next: Version = {
+        const tooFew: Version = {
           ...version,
-          caseIds: fallback.map(({ id }) => id),
           examSize: limits().examSize,
           trial: [],
-          ...(fallback.length === 0 ? { status: "dropped", verdict: "not-proven" } : {}),
+          status: "dropped",
+          verdict: "not-proven",
         };
-        const current = yield* load;
-        yield* replaceVersion(fallback.length ? current : discardChild(current, version), next);
-        return fallback.length ? undefined : entry(next);
+        yield* replaceVersion(discardChild(yield* load, version), tooFew);
+        return entry(tooFew);
       }
       if (lostTask(pair) && pair.repeat === undefined) {
         const repeat = yield* playPair(version, task, 2);
@@ -684,19 +683,11 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       total: scored().length,
       baseline: trial.filter(({ baseline }) => baseline === "passed").length,
       candidate: trial.filter(({ candidate }) => candidate === "passed").length,
-      status:
-        verdict !== "kept"
-          ? "dropped"
-          : version.writerId
-            ? "tested"
-            : automatic
-              ? "applying"
-              : "ready",
-      automaticApply: verdict === "kept" && !version.writerId && automatic,
+      status: verdict !== "kept" ? "dropped" : version.writerId ? "tested" : "ready",
     };
     const graded = gradeWriter(current, tested, verdict);
     yield* replaceVersion(graded, tested);
-    return entry(tested.status === "applying" ? yield* finish(graded, tested) : tested);
+    return entry(tested);
   });
 
   const round = Effect.fn("SkillImprovement.round")(function* (project: ProjectId, name: string) {
@@ -707,7 +698,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     if (!hasBudget(state, now, 3)) return;
     const before = yield* host.readSkill(project, name);
     if (!before) return;
-    const experimental = pendingWriter(state, project);
+    const experimental = state.improveWriter ? pendingWriter(state, project) : undefined;
     const context = experimental?.context;
     if (context && context.name !== name) return;
     if (
@@ -751,6 +742,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       return;
     if (
       host.initialWriter &&
+      state.improveWriter &&
       !experimental &&
       !(state.writers ?? []).some(
         (item) => item.projectId === project && item.status === "ready",
@@ -980,7 +972,10 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       seenEvidenceIds: evidence.map(({ id }) => id),
       baseline: 0,
       candidate: 0,
-      status: "waiting",
+      // A run on too few tasks costs usage and cannot show a gain.
+      ...(examSize < MIN_EXAM_TASKS
+        ? { status: "dropped", verdict: "not-proven" }
+        : { status: "waiting" }),
     };
     yield* host.store({
       ...current,
@@ -997,8 +992,8 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
           }
         : {}),
     });
-    return current.mode === "automatic"
-      ? ((yield* assess(version, tasks, true)) ?? entry(version))
+    return current.mode === "automatic" && version.status === "waiting"
+      ? ((yield* assess(version, tasks)) ?? entry(version))
       : entry(version);
   }, withTrial);
 
@@ -1007,6 +1002,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     const version = state.versions.find((item) => item.id === id);
     if (
       state.mode === "off" ||
+      !state.tests ||
       turningOff() ||
       version?.status !== "waiting" ||
       !hasBudget(state, yield* host.now, 2) ||
@@ -1029,11 +1025,10 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     return yield* assess(
       version,
       tasks.filter((task) => task !== undefined),
-      state.mode === "automatic",
     );
   }, withTrial);
 
-  const keep = Effect.fn("SkillImprovement.keep")(function* (id: string, automatic = false) {
+  const keep = Effect.fn("SkillImprovement.keep")(function* (id: string) {
     const state = yield* recover;
     const version = state.versions.find((item) => item.id === id);
     const writer = state.writers?.find((item) => item.id === id);
@@ -1043,42 +1038,21 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       return true;
     }
     if (version?.status !== "ready" || version.verdict !== "kept") return false;
-    if (!automatic) return yield* transition(state, version, "applying");
-    if (state.mode !== "automatic" || !(yield* available(version.projectId))) return false;
-    const pending = { ...version, status: "applying", automaticApply: true } as const;
-    yield* replaceVersion(state, pending);
-    return (yield* finish(state, pending)).status === "kept";
+    return yield* transition(state, version, "applying");
   }, withTrial);
 
   const drop = Effect.fn("SkillImprovement.drop")(function* (id: string) {
-    return yield* Effect.acquireUseRelease(
-      Effect.sync(() => dismissals.set(id, (dismissals.get(id) ?? 0) + 1)),
-      () =>
-        lock.withPermits(1)(
-          Effect.gen(function* () {
-            const state = yield* recover;
-            const version = state.versions.find((item) => item.id === id);
-            const writer = state.writers?.find((item) => item.id === id);
-            if (writer?.status === "ready" || writer?.status === "waiting") {
-              yield* host.store(updateWriter(state, { ...writer, status: "dismissed" }));
-              return true;
-            }
-            if (version?.status !== "ready" && version?.status !== "waiting") return false;
-            yield* replaceVersion(discardChild(state, version), {
-              ...version,
-              status: "dismissed",
-            });
-            return true;
-          }),
-        ),
-      () =>
-        Effect.sync(() => {
-          const remaining = (dismissals.get(id) ?? 1) - 1;
-          if (remaining === 0) dismissals.delete(id);
-          else dismissals.set(id, remaining);
-        }),
-    );
-  });
+    const state = yield* recover;
+    const version = state.versions.find((item) => item.id === id);
+    const writer = state.writers?.find((item) => item.id === id);
+    if (writer?.status === "ready" || writer?.status === "waiting") {
+      yield* host.store(updateWriter(state, { ...writer, status: "dismissed" }));
+      return true;
+    }
+    if (version?.status !== "ready" && version?.status !== "waiting") return false;
+    yield* replaceVersion(discardChild(state, version), { ...version, status: "dismissed" });
+    return true;
+  }, lock.withPermits(1));
   const undo = Effect.fn("SkillImprovement.undo")(function* (id: string) {
     const state = yield* recover;
     const version = state.versions.find((item) => item.id === id);
@@ -1132,6 +1106,8 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
 
   return {
     setMode,
+    setTests,
+    setImproveWriter,
     stop,
     isRunning: () => active !== undefined,
     tryProposal,
@@ -1143,9 +1119,17 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     writerInstructions: (project: ProjectId) =>
       load.pipe(Effect.map((state) => currentWriter(state, project)?.instructions)),
     view: Effect.suspend(() =>
-      (active === undefined ? lock.withPermits(1)(recover) : load).pipe(
-        Effect.map(({ mode, versions, writers }) => ({
+      Effect.all([active === undefined ? lock.withPermits(1)(recover) : load, host.now]).pipe(
+        Effect.map(([state, now]) => ({ ...state, now })),
+        Effect.map(({ mode, versions, writers, now, ...state }) => ({
           mode,
+          tests: {
+            allowed: state.tests === true,
+            improveWriter: state.improveWriter === true,
+            minutesPerRun: MINUTES_PER_RUN,
+            runsPerWeek: state.runsPerWeek ?? RUNS_PER_WEEK,
+            usedThisWeek: state.launches.filter((at) => at > now - WEEK).length,
+          },
           entries: [
             ...versions.map(entry),
             ...(writers ?? []).map(

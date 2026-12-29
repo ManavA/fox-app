@@ -68,17 +68,21 @@ Type `/fox-dev:shape` to start with an idea, or ask for the work and let the rig
 
 ### Recursive learning and self-improvement
 
-Fox learns from checks that failed, and it improves the skills that you saved. It tests both and keeps the changes that help.
+Fox turns checks that failed into short rules for your next chats. You choose the rules, and one click takes a rule back.
 
-![A failed check becomes a rule that Fox measures, and a saved skill is changed, replayed and kept if it is better](./docs/images/fox-info-learning.webp)
+1. **A check fails.** An agent runs `npm test`. It fails, and passes after a fix.
+2. **Fox suggests a rule.** "If `npm test` fails, fix the reported error before running it again."
+3. **You turn it on.** No agent gets a rule before that. It says "Not tested" in Fox, and the agent reads the same words.
+4. **New chats use it** when their first message names the check. Fox leaves the rule out of about one in four of them to compare, and turns it off if the check fails more often with it.
+5. **Undo** removes it. A copy that an earlier beta put in FoxDB goes too.
 
-- **What Fox learned** shows each rule and its measured effect. **Undo** stops a rule. **Forget** removes it.
-- Fox does this while the Mac is idle and plugged in. Rules need no local model. Changes to skills do.
-- Turn it on in **Settings → Providers → Fox in your agents**.
+Your saved skills can get better as well. A model on your Mac suggests a small change, and Fox shows you the old and the new line. If you allow it, Codex first tries the change on past work in your project, with at most 40 runs a week from your subscription. This needs 12 suitable commits, and most projects have fewer. Then Fox says that it cannot tell, and leaves the skill as it is. A change that passes still waits for your **Keep**.
+
+Fox learns while the Mac is idle and plugged in. Turn it on in **Settings → Providers → Fox in your agents**. Rules need no local model. Changes to skills do.
 
 ### Local models for the small jobs
 
-Claude and Codex write the code. A model on your Mac can do the work around it: dictate a message, listen to a reply, write chat titles and commit messages, and improve the skills that you saved. Use Ollama or LM Studio.
+Claude and Codex write the code. A model on your Mac can do the work around it: dictate a message, listen to a reply, write chat titles and commit messages, and suggest changes to the skills that you saved. Use Ollama or LM Studio.
 
 ![Four jobs for a local model, and a test where a small model passed 5 of 12 runs with grep and 10 of 12 with FoxDB](./docs/images/fox-info-local.webp)
 

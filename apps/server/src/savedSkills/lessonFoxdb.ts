@@ -1,4 +1,5 @@
-import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { threadLinkHref } from "@t3tools/shared/threadLinks";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -13,7 +14,7 @@ const readNote = Schema.Struct({
   external: Schema.Literal(true),
 });
 
-export function lessonFoxdb(fox: FoxWorkspace["Service"]) {
+export function lessonFoxdb(fox: FoxWorkspace["Service"], environmentId: EnvironmentId) {
   const support = new Map<string, { readonly until: number; readonly notes: boolean }>();
   const locate = Effect.fn("LessonMemory.foxdb")(function* (projectId: string) {
     const cwd = yield* fox.resolve({ projectId: ProjectId.make(projectId) });
@@ -49,7 +50,7 @@ export function lessonFoxdb(fox: FoxWorkspace["Service"]) {
             "--source-type",
             "tool",
             "--source-ref",
-            source.link ?? `/${source.threadId}#${source.evidenceId}`,
+            threadLinkHref({ environmentId, threadId: ThreadId.make(source.threadId) }),
             "--reason",
             `Fox lesson proposal ${lesson.id}`,
           ])

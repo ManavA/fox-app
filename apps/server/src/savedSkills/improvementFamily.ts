@@ -44,6 +44,18 @@ function changedRule(base: string[], updated: string[]) {
 export const changesOneRule = (before: string, after: string) =>
   changedRule(before.trim().split(/\r?\n/u), after.trim().split(/\r?\n/u)) !== undefined;
 
+/** What a person reads before they accept a change. */
+export function changedLines(before: string, after: string) {
+  const lines = (text: string) => text.split(/\r?\n/u).map((line) => line.trim());
+  const only = (text: string, other: string) => {
+    const known = new Set(lines(other));
+    return lines(text)
+      .filter((line) => line !== "" && !known.has(line))
+      .join("\n");
+  };
+  return { removed: only(before, after), added: only(after, before) };
+}
+
 export function mergeRules(base: string, left: string, right: string) {
   const rules = base.split(/\r?\n/u);
   const changes = [

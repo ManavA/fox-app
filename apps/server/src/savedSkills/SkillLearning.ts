@@ -1,14 +1,12 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { ProjectId, type RunId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, ThreadId, type RunId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { CodexSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import {
   SavedSkillError,
   type SkillImprovementAction,
-  type SkillImprovementEntry,
   type SkillImprovementMode,
   type SkillImprovementView,
 } from "@t3tools/contracts/savedSkills";
@@ -266,25 +264,6 @@ const make = Effect.gen(function* () {
     },
   });
 
-  const remember = Effect.fn("SkillImprovement.remember")(
-    function* (entry: SkillImprovementEntry) {
-      if (entry.total === undefined || entry.writer) return;
-      const cwd = yield* fox.resolve({ projectId: entry.projectId });
-      const installation = yield* fox.inspect(cwd);
-      if (!installation.root) return;
-      yield* fox.run(installation.executable, cwd, [
-        "mem",
-        "post",
-        `Saved skill ${entry.name}: ${entry.status}. ${entry.baseline} of ${entry.total} checks before, ${entry.candidate} of ${entry.total} after.`,
-        "--kind",
-        "finding",
-        "--evidence",
-        `/settings/providers#skill-learning-${entry.id}`,
-      ]);
-    },
-    (effect) => Effect.ignore(effect),
-  );
-
   const tick = Effect.fn("SkillImprovement.tick")(
     function* () {
       const view = yield* loop.view;
@@ -294,42 +273,18 @@ const make = Effect.gen(function* () {
       );
       if (pending) {
         if (
-          view.mode === "automatic" &&
-          pending.status === "ready" &&
-          (yield* loop.keep(pending.id, true))
-        ) {
-          yield* remember({ ...pending, status: "kept" });
-          return;
-        }
-        if (
           pending.status === "waiting" &&
-          (view.mode === "automatic" || pending.id === requested)
+          (view.mode === "automatic" || pending.id === requested) &&
+          (yield* loop.tryProposal(pending.id))
         ) {
-          const result = yield* loop.tryProposal(pending.id);
-          if (result) {
-            requested = undefined;
-            if (result.status !== "ready") yield* remember(result);
-          }
+          requested = undefined;
         }
         return;
       }
       for (const skill of yield* skills.list) {
         if (skill.projectId === null || skill.name === lessonWriterSkill) continue;
-        if (yield* loop.monitor(skill.projectId, skill.name)) {
-          const reverted = (yield* loop.view).entries.find(
-            (entry) =>
-              entry.projectId === skill.projectId &&
-              entry.name === skill.name &&
-              entry.status === "reverted",
-          );
-          if (reverted) yield* remember(reverted);
-          return;
-        }
-        const result = yield* loop.round(skill.projectId, skill.name);
-        if (result) {
-          if (result.status === "dropped" || result.status === "kept") yield* remember(result);
-          return;
-        }
+        if (yield* loop.monitor(skill.projectId, skill.name)) return;
+        if (yield* loop.round(skill.projectId, skill.name)) return;
       }
     },
     (effect) => Effect.ignore(effect),
@@ -342,7 +297,7 @@ const make = Effect.gen(function* () {
   let enabledAt = yield* Clock.currentTimeMillis;
   const processedRuns = new Map<RunId, OrchestrationV2Run["status"]>();
   const pendingRuns = new Map<RunId, OrchestrationV2Run>();
-  const memory = lessonFoxdb(fox);
+  const memory = lessonFoxdb(fox, environmentId);
   let job: Fiber.Fiber<void> | undefined;
   let modelTest: Fiber.Fiber<void> | undefined;
   let discoverAfter = 0;
@@ -390,7 +345,6 @@ const make = Effect.gen(function* () {
               threadId,
               runId: id,
               checks: observation.checks,
-              link: hostedThreadLink({ environmentId, threadId }),
               undone,
               evidence: observation.evidence.map(({ id, kind }) => ({ id, kind })),
             },
@@ -515,14 +469,28 @@ const make = Effect.gen(function* () {
         yield* Fiber.await(fiber);
         return;
       }
+      case "use-lesson":
+        yield* lessons.act(id, "use");
+        return;
       case "disable-lesson":
       case "forget-lesson":
         yield* lessons.act(id, action === "disable-lesson" ? "disable" : "forget");
+        yield* lessons.retry;
+        yield* lessons.sync(memory).pipe(Effect.ignore, Effect.forkIn(scope));
+        return;
+      case "allow-tests":
+      case "stop-tests":
+        yield* loop.setTests(action === "allow-tests");
+        return;
+      case "improve-writer":
+      case "leave-writer":
+        yield* loop.setImproveWriter(action === "improve-writer");
         return;
       case "try": {
         const view = yield* loop.view;
         if (
           view.mode !== "off" &&
+          view.tests.allowed &&
           view.entries.some(
             (entry) => entry.id === id && entry.status === "waiting" && !entry.writer,
           )
@@ -539,10 +507,7 @@ const make = Effect.gen(function* () {
         return;
       case "keep":
       case "undo": {
-        const changed = yield* action === "keep" ? loop.keep(id) : loop.undo(id);
-        if (!changed) return;
-        const entry = (yield* loop.view).entries.find((item) => item.id === id);
-        if (entry) yield* remember(entry);
+        yield* action === "keep" ? loop.keep(id) : loop.undo(id);
       }
     }
   });
@@ -575,6 +540,13 @@ const make = Effect.gen(function* () {
               text: lesson.text,
               effect: lesson.effect,
               disabled: lesson.disabled,
+              on: lesson.on,
+              tested: lesson.tested === true,
+              removing: lesson.removing,
+              ...(lesson.command.startsWith("node --test ")
+                ? { source: "repository" as const }
+                : {}),
+              ...(lesson.sources[0] ? { threadId: ThreadId.make(lesson.sources[0].threadId) } : {}),
             })),
           ),
           Effect.orElseSucceed(Option.none),

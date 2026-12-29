@@ -5,6 +5,7 @@ import {
   skillLearningMode,
   skillLearningModes,
   skillLearningRows,
+  skillLearningSwitches,
 } from "@t3tools/client-runtime/state/saved-skills";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
@@ -14,6 +15,7 @@ import { View } from "nitro-ui-renderer";
 
 import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { useMessages } from "../../i18n/messages.ts";
+import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
@@ -86,16 +88,40 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
           />
         </GroupedSection>
       )}
+      {skillLearningSwitches(view, m).map(
+        ({ title, description, action, disabled: unavailable }) => (
+          <GroupedSection key={title} footer={description}>
+            <MatrixListRow
+              title={title}
+              action={labels.actions[action]}
+              disabled={disabled || unavailable}
+              onPress={async () => {
+                await runAtomCommand(appAtomRegistry, learning.act, {
+                  environmentId,
+                  input: { id: "0", action },
+                });
+                refresh();
+              }}
+            />
+          </GroupedSection>
+        ),
+      )}
       {(mode !== "off" || rows.length > 0) && (
         <GroupedSection title={labels.learned} separated>
           {rows.length === 0 ? (
             <MatrixListRow title={labels.empty} dimmed />
           ) : (
-            rows.map((row) => (
+            rows.map(({ threadId, ...row }) => (
               <View key={row.id} layout={{ paddingLeft: Math.min(row.depth, 8) * 12 }}>
                 <MatrixListRow
                   title={row.change}
-                  note={row.proof === undefined ? null : { tone: "muted", text: row.proof }}
+                  {...(threadId !== undefined
+                    ? {
+                        chevron: true,
+                        onPress: () => openAppLink({ kind: "thread", environmentId, threadId }),
+                      }
+                    : {})}
+                  note={{ tone: "muted", text: [row.proof ?? [], ...row.lines].flat().join("\n") }}
                 />
                 {row.acts.length > 0 && (
                   <View
@@ -107,10 +133,10 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
                       paddingBottom: 6,
                     }}
                   >
-                    {row.acts.map(({ action, disabled: unavailable }) => (
+                    {row.acts.map(({ action, disabled: unavailable, label }) => (
                       <Button
                         key={action}
-                        label={labels.actions[action]}
+                        label={label ?? labels.actions[action]}
                         compact
                         tone="text"
                         disabled={disabled || unavailable}

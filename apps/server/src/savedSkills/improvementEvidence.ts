@@ -1,4 +1,3 @@
-import * as NodeUtil from "node:util";
 import type {
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
@@ -8,20 +7,6 @@ import { commandLine, recordedCheckKinds } from "@t3tools/shared/recorded-checks
 import { scrubFeedback, scrubPersonalText } from "@t3tools/shared/telemetryScrub";
 import * as DateTime from "effect/DateTime";
 import { recordedReplayCheck, recordedReplayTest } from "./improvementChecks.ts";
-
-export function failedCheckDetail(name: string, output: string, cwd?: string) {
-  const outputLines = NodeUtil.stripVTControlCharacters(output.slice(-16_384)).split(/\r?\n/u);
-  const lines = outputLines
-    .flatMap((raw, i) => {
-      const line = raw.trim();
-      if (/^error: [|>][-+]?$/iu.test(line)) return [outputLines[i + 1]?.trim() ?? ""];
-      return /^(?:not ok\b|error\b|[\w]*Error:|FAIL\b|Expected\b)/iu.test(line) ? [line] : [];
-    })
-    .slice(0, 5);
-  return scrubFeedback(scrubPersonalText([name, ...lines].join("\n")), cwd ? [cwd] : [])
-    .replaceAll(/\s+/gu, " ")
-    .trim();
-}
 
 function isCorrection(item: OrchestrationV2TurnItem) {
   return (
@@ -129,11 +114,13 @@ export function noticeFinishedWork(
         evidence.push({
           id: `${item.id}:check`,
           kind: "failed-check",
-          detail: failedCheckDetail(
-            recordedReplayCheck(command) ?? kinds.join(", "),
-            item.output ?? "",
-            item.cwd,
-          ),
+          // Output can hold text from a page or a repository, so the writer gets only a known code.
+          detail: [
+            learningCommand(command) ?? kinds.join(", "),
+            checkDiagnostic(item.output ?? "") ?? [],
+          ]
+            .flat()
+            .join(", "),
         });
       } else if (failed.has(invocation) && !fixed.has(invocation)) {
         fixed.add(invocation);
