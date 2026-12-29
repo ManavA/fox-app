@@ -20,7 +20,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "@t3tools/terminal-ghostty/links";
 import { expect, it, vi } from "vite-plus/test";
-import { cdp, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import type { TerminalContextSelection } from "../lib/terminalContext";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
@@ -396,6 +396,7 @@ vi.mock("../hooks/useSettings", async () => {
 });
 
 function Drawer(props: {
+  mode?: "drawer" | "panel";
   threadRef: ScopedThreadRef;
   cwd?: string;
   visible?: boolean;
@@ -420,6 +421,7 @@ function Drawer(props: {
   const activeTerminalId = props.activeTerminalId ?? "term-1";
   return (
     <ThreadTerminalDrawer
+      mode={props.mode ?? "drawer"}
       threadRef={props.threadRef}
       threadId={props.threadRef.threadId}
       cwd={props.cwd ?? "/repo"}
@@ -1232,39 +1234,107 @@ const SPLIT = {
   layout: { direction: "horizontal", ratio: 0.5, first: "term-1", second: "term-2" },
 } as const;
 
-it("resizes a split with its divider and reports the size once", async () => {
-  const { other: threadRef } = setup("running");
-  const onPaneLayoutChange = vi.fn();
-  await using screen = await render(
-    <Drawer
-      threadRef={threadRef}
-      onCloseTerminal={() => {}}
-      terminalIds={["term-1", "term-2"]}
-      terminalGroup={SPLIT}
-      onPaneLayoutChange={onPaneLayoutChange}
-    />,
-  );
-  const divider = screen.getByRole("separator", { name: "Resize pane width" }).element();
-  const pane = () => document.querySelector('[data-pane="term-1"]')!.getBoundingClientRect();
-  const { left, width } = pane();
-  const pointer = (type: string, clientX: number) =>
-    act(async () => {
-      divider.dispatchEvent(
-        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX, clientY: 5 }),
-      );
-    });
-  // A synthetic pointer cannot be captured.
-  vi.spyOn(divider as HTMLElement, "setPointerCapture").mockImplementation(() => {});
-  await pointer("pointerdown", left + width);
-  await pointer("pointermove", left + width * 1.2);
-  await pointer("pointermove", left + width * 1.5);
-  expect(pane().width).toBeCloseTo(width * 1.5, 0);
-  expect(onPaneLayoutChange).not.toHaveBeenCalled();
-  await pointer("pointerup", left + width * 1.5);
-  expect(onPaneLayoutChange.mock.calls).toEqual([
-    ["group-1", { root: { ...SPLIT.layout, ratio: expect.closeTo(0.75) }, zoomed: false }],
-  ]);
-});
+it.each(["drawer", "panel"] as const)(
+  "keeps a dragged divider across zoom and tab changes in the %s",
+  async (mode) => {
+    await import("~/index.css");
+    await page.viewport(1100, 780);
+    const { other: threadRef } = setup("running");
+    const onPaneLayoutChange = vi.fn();
+    let layout: PaneLayout = { root: SPLIT.layout, zoomed: false };
+    const drawer = () => (
+      <Drawer
+        mode={mode}
+        threadRef={threadRef}
+        onCloseTerminal={() => {}}
+        terminalIds={["term-1", "term-2"]}
+        terminalGroup={{ layout: layout.root, ...(layout.zoomed ? { zoomed: true } : {}) }}
+        onPaneLayoutChange={(_group, next) => {
+          layout = next;
+          onPaneLayoutChange(next);
+        }}
+      />
+    );
+    await using screen = await render(drawer());
+    const divider = () =>
+      screen.getByRole("separator", { name: "Resize pane width" }).element() as HTMLElement;
+    const pane = (id = "term-1") => document.querySelector<HTMLElement>(`[data-pane="${id}"]`)!;
+    const width = () => pane().getBoundingClientRect().width;
+    const total = width() * 2;
+    const showsWidth = (expected: number) =>
+      vi.waitFor(() => expect(width()).toBeCloseTo(expected, 0));
+    const press = () => {
+      const box = divider().getBoundingClientRect();
+      const send = (
+        type: "mousePressed" | "mouseMoved" | "mouseReleased",
+        by: number,
+        buttons: number,
+      ) =>
+        cdp().send("Input.dispatchMouseEvent", {
+          type,
+          x: box.x + box.width / 2 + by,
+          y: box.y + box.height / 2,
+          button: "left",
+          buttons,
+        });
+      return {
+        down: () => send("mousePressed", 0, 1),
+        move: (by: number) => send("mouseMoved", by, 1),
+        up: (by: number) => send("mouseReleased", by, 0),
+      };
+    };
+    const shell = pane().querySelector<HTMLElement>('[tabindex="-1"]')!;
+    shell.focus();
+
+    let drag = press();
+    await drag.down();
+    await drag.move(20);
+    await drag.move(60);
+    await showsWidth(total / 2 + 60);
+    expect(onPaneLayoutChange).not.toHaveBeenCalled();
+    await drag.up(60);
+    expect(onPaneLayoutChange).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(shell);
+
+    layout = { ...layout, zoomed: true };
+    await screen.rerender(drawer());
+    await showsWidth(total);
+    layout = { ...layout, zoomed: false };
+    await screen.rerender(drawer());
+    await showsWidth(total / 2 + 60);
+    await screen.rerender(<div />);
+    await screen.rerender(drawer());
+    await showsWidth(total / 2 + 60);
+
+    // The release can be lost: the pointer comes back with no button, or a key is next.
+    drag = press();
+    await drag.down();
+    await drag.move(-40);
+    await cdp().send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5, buttons: 0 });
+    await vi.waitFor(() => expect(onPaneLayoutChange).toHaveBeenCalledTimes(2));
+    await screen.rerender(drawer());
+    await showsWidth(total / 2 + 20);
+    await drag.up(-40);
+    await page.elementLocator(pane("term-2")).click();
+    expect(pane("term-2").contains(document.activeElement)).toBe(true);
+    drag = press();
+    await drag.down();
+    await drag.move(-20);
+    await userEvent.keyboard("a");
+    expect(onPaneLayoutChange).toHaveBeenCalledTimes(3);
+    await screen.rerender(drawer());
+    await showsWidth(total / 2);
+    await drag.up(-20);
+    drag = press();
+    await drag.down();
+    await drag.move(-50);
+    await showsWidth(total / 2 - 50);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(width()).toBeCloseTo(total / 2, 0));
+    await drag.up(-50);
+    expect(onPaneLayoutChange).toHaveBeenCalledTimes(3);
+  },
+);
 
 it("fills the tab with one pane and keeps the others running behind it", async () => {
   const { other: threadRef } = setup("running");
