@@ -37,6 +37,7 @@ import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
+import { terminalHostSupport } from "../terminal/terminalHostSupport.ts";
 import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
@@ -405,6 +406,7 @@ export const make = Effect.gen(function* () {
       wrappedHistory: true,
       htmlPreviewTheme: true,
       agentFeedback: true,
+      terminalHost: yield* terminalHostSupport(),
       cloudMintKeyManifests: true,
       telemetryTiers: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,

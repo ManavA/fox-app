@@ -135,6 +135,20 @@ A Codex, Claude Code or other agent that you opened from **New tab** comes back 
 
 Fox keeps the folder and the command next to the terminal's history on the server and deletes them with it.
 
+### Keep terminals running
+
+Turn on **Settings → Maintenance → Keep terminals running when Fox restarts** to let normal shells, and the commands in them, go on while Fox restarts. It is off by default and set per computer.
+
+| What happens                             | Shells | Agents in a terminal                  |
+| ---------------------------------------- | ------ | ------------------------------------- |
+| Fox updates or crashes                   | Go on  | End, and come back as described above |
+| You quit Fox and choose **Keep working** | Go on  | Go on, except the first time          |
+| You quit Fox without **Keep working**    | End    | End                                   |
+
+Turning the switch on or off affects only terminals that you open afterwards. It never ends a running one: a terminal opened while it was on goes on through restarts after you turn it off, and one opened before you turned it on ends at the next restart.
+
+This works on macOS and on Linux 6.5 or later. It is not available on Windows, or where Fox itself runs restricted, such as in some containers. The switch is then off and says why.
+
 ## Paste, drop and the Option key
 
 On web and desktop, Fox asks before it pastes text with line breaks or control characters, because the program could run each line as it arrives. It shows the text first. It does not ask when the program takes a paste as one block, as most shells and agents do. To turn the question off, use **Settings → Appearance → Paste confirmation**.
