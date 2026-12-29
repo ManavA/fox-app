@@ -669,6 +669,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "worktree-commit": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Made ${{ count }} commit`,
+                other: part`Made ${{ count }} commits`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to make ${{ count }} commit`,
+                other: part`Tried to make ${{ count }} commits`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "worktree-handoff": {
       const count = countEntities(entityIds("worktreePath"));
       label = done

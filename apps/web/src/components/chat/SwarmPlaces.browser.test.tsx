@@ -78,6 +78,7 @@ it("shows what a worker on another computer waits for, and where it runs", async
             threadId: ThreadId.make("worker"),
             model: "gpt-6.1-sol",
             wantedModel: "gpt-6.2-sol",
+            hooksNotRun: ["pre-commit", "commit-msg"],
             places: [
               { environmentId: mini, label: "Mac mini", state: "chosen", used: 1, limit: 4 },
               { environmentId: group.environmentId, label: "Studio", state: "passed" },
@@ -104,6 +105,9 @@ it("shows what a worker on another computer waits for, and where it runs", async
   await expect.element(screen.getByText("Needs you: git commit")).toBeVisible();
   await expect
     .element(screen.getByText("Uses gpt-6.1-sol. gpt-6.2-sol was not ready there."))
+    .toBeVisible();
+  await expect
+    .element(screen.getByText("Fox did not run the commit hooks: pre-commit, commit-msg"))
     .toBeVisible();
   await expect.element(screen.getByText(/1 of 4 places used/)).not.toBeVisible();
   await screen.getByText("Mac mini", { exact: true }).last().click();

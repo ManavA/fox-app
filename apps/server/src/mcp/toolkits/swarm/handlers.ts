@@ -28,6 +28,7 @@ const workerRow = (worker: SwarmWorker, here: SwarmWorker["environmentId"]) => (
   ...(worker.wantedModel === undefined || worker.model === null
     ? {}
     : { model: worker.model, wantedModel: worker.wantedModel }),
+  ...(worker.hooksNotRun === undefined ? {} : { hooksNotRun: worker.hooksNotRun }),
   ...(worker.lastLine === null || worker.state !== "working" ? {} : { lastLine: worker.lastLine }),
 });
 

@@ -5,6 +5,8 @@ import {
   OrchestratorMcpFailure,
 } from "@t3tools/contracts/orchestratorMcp";
 import {
+  WorktreeMcpCommitInput,
+  WorktreeMcpCommitResult,
   WorktreeMcpFailure,
   WorktreeMcpHandoffInput,
   WorktreeMcpHandoffResult,
@@ -18,6 +20,7 @@ import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as WorktreeCommits from "../../WorktreeCommits.ts";
 import * as WorktreeMcpService from "../../WorktreeMcpService.ts";
 
 const dependencies = [
@@ -42,6 +45,27 @@ const WorktreeHandoffTool = Tool.make("t3_worktree_handoff", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const WorktreeCommitTool = Tool.make("t3_worktree_commit", {
+  description:
+    "Commit your changes in THIS thread's own worktree, on its branch. Use it instead of `git add` and `git commit`: it needs no approval. New commits only: no amend, no push, no other branch.",
+  parameters: WorktreeMcpCommitInput,
+  success: WorktreeMcpCommitResult,
+  failure: WorktreeToolFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    WorktreeCommits.WorktreeCommits,
+  ],
+})
+  .annotate(Tool.Title, "Commit in the thread's worktree")
+  .annotate(Tool.Readonly, false)
+  // Agent programs ask the person before a destructive or open-world tool.
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const WorktreeStatusTool = Tool.make("t3_worktree_status", {
@@ -89,6 +113,7 @@ const WorktreeListTool = Tool.make("t3_worktree_list", {
   .annotate(Tool.Destructive, false);
 export const WorktreeToolkit = Toolkit.make(
   WorktreeHandoffTool,
+  WorktreeCommitTool,
   WorktreeStatusTool,
   WorktreeListTool,
 );

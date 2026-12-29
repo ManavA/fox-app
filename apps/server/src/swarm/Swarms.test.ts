@@ -75,6 +75,7 @@ import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { makeHooksNotRun } from "../mcp/WorktreeCommits.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf, linkTo, servePeer } from "../peer/PeerLinks.testkit.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -1223,6 +1224,10 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
                 },
               }),
             );
+          yield* makeHooksNotRun.pipe(
+            Effect.flatMap((hooks) => hooks.write(first, ["pre-commit"])),
+            Effect.provide(boxRuntime),
+          );
           yield* asks("pending");
           // Any cut call to that computer says this, though it still answers.
           yield* (yield* PeerLinks.PeerLinks).markReachability(descriptor.environmentId, false);
@@ -1235,6 +1240,7 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
             provider: codex.instanceId,
             model: "gpt-6.1-sol",
             wantedModel: "gpt-6.2-sol",
+            hooksNotRun: ["pre-commit"],
           });
           expect(waiting.workers[0]).not.toHaveProperty("disconnected");
           yield* asks("resolved");

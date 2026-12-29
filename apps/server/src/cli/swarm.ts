@@ -56,6 +56,10 @@ const printGroup = Effect.fn("cli.swarm.printGroup")(function* (swarm: Swarm) {
         worker.wantedModel === undefined
           ? ""
           : `  runs ${worker.model}, ${worker.wantedModel} was not ready there`
+      }${
+        worker.hooksNotRun === undefined
+          ? ""
+          : `  commit hooks not run: ${worker.hooksNotRun.join(", ")}`
       }${worker.reason === null ? "" : `  ${worker.reason}`}`,
     );
     if (worker.lastLine !== null) {

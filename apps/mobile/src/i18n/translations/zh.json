@@ -3417,6 +3417,8 @@
   "157f65eb61ba8724": [["count", "plural", { "other": ["尝试回答 ", ["count"], " 个待回答的问题请求"] }]],
   "f3b26c9b5a357a8a": [["count", "plural", { "other": ["已请求 ", ["count"], " 个凭据"] }]],
   "adf26ff82af9d40a": [["count", "plural", { "other": ["尝试请求 ", ["count"], " 个凭据"] }]],
+  "9ed229af07f63567": [["count", "plural", { "other": ["已创建 ", ["count"], " 个提交"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "other": ["尝试创建 ", ["count"], " 个提交"] }]],
   "f228a8b0988c3d29": [["count", "plural", { "other": ["已移交给 ", ["count"], " 个工作树"] }]],
   "c8b79ab24381d15e": [["count", "plural", { "other": ["尝试移交给 ", ["count"], " 个工作树"] }]],
   "2a9e02e3cc09dd32": [["count", "plural", { "other": ["已读取 ", ["count"], " 个项目"] }]],

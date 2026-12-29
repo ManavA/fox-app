@@ -127,6 +127,8 @@ export const SwarmWorker = Schema.Struct({
   /** The model it should have had, when its computer took another one. */
   wantedModel: Schema.optionalKey(Schema.String),
   effort: Schema.optionalKey(RaceEffort),
+  /** The repository's commit hooks that Fox did not run for its commits. */
+  hooksNotRun: Schema.optionalKey(Schema.Array(Schema.String)),
   branch: Schema.NullOr(Schema.String),
   lastLine: Schema.NullOr(Schema.String),
   lastActivity: Schema.optional(OrchestrationV2ActivityLine),
