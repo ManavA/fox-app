@@ -45,20 +45,7 @@ const GLOBAL_OPTIONS_WITH_VALUE = new Set([
   "--work-tree",
 ]);
 const COMPARES_FILES = new Set(["diff", "diff-files", "diff-index", "status"]);
-const WRITES_FILES = new Set([
-  "am",
-  "checkout",
-  "cherry-pick",
-  "merge",
-  "pull",
-  "read-tree",
-  "rebase",
-  "reset",
-  "restore",
-  "revert",
-  "stash",
-  "switch",
-]);
+const FETCHES = new Set(["fetch", "pull"]);
 
 const subcommandIndex = (args: ReadonlyArray<string>) => {
   let index = 0;
@@ -78,12 +65,7 @@ export const outsideNestedRepositories = (args: ReadonlyArray<string>): Readonly
   if (subcommand === undefined) return args;
   const before = args.slice(0, index + 1);
   const rest = args.slice(index + 1);
-  // With `submodule.recurse` in the person's settings these write files inside submodules.
-  if (WRITES_FILES.has(subcommand)) {
-    const fetching = subcommand === "pull" ? ["--no-recurse-submodules"] : [];
-    return ["-c", "submodule.recurse=false", ...before, ...fetching, ...rest];
-  }
-  if (subcommand === "fetch") return [...before, "--no-recurse-submodules", ...rest];
+  if (FETCHES.has(subcommand)) return [...before, "--no-recurse-submodules", ...rest];
   if (!COMPARES_FILES.has(subcommand)) return args;
   const separator = rest.indexOf("--");
   const given = rest.findIndex(

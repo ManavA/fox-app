@@ -208,6 +208,8 @@ const SERVER_GIT_CONFIG = [
   ["diff.ignoreSubmodules", "dirty"],
   ["fetch.recurseSubmodules", "false"],
   ["status.submoduleSummary", "false"],
+  // With it in the person's settings, a checkout, restore or reset writes inside submodules.
+  ["submodule.recurse", "false"],
 ] as const;
 
 export const serverGitConfigEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) =>

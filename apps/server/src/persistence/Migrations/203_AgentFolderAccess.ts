@@ -13,12 +13,15 @@ export default Effect.gen(function* () {
   yield* sql`
     INSERT OR IGNORE INTO agent_folder_access (folder, limited)
     SELECT folder, 1 FROM (
-      SELECT json_extract(payload_json, '$.worktreePath') AS folder
+      SELECT CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END
+        AS folder
       FROM orchestration_v2_projection_threads
       UNION
-      SELECT json_extract(payload_json, '$.cwd') FROM orchestration_v2_projection_checkpoint_scopes
+      SELECT CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.cwd') END
+      FROM orchestration_v2_projection_checkpoint_scopes
       UNION
-      SELECT json_extract(payload_json, '$.cwd') FROM orchestration_v2_projection_provider_sessions
+      SELECT CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.cwd') END
+      FROM orchestration_v2_projection_provider_sessions
     ) WHERE folder IS NOT NULL
   `;
 });
