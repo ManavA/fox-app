@@ -118,6 +118,8 @@ extension WireProject {
 }
 
 struct Cursor {
+  private(set) var hidden: Set<String> = []
+  private(set) var rowIDs: [String: Set<String>] = [:]
   private(set) var queued: Set<String> = []
   private(set) var userRows: [String: ChatMessage] = [:]
   var sequence: Int?
@@ -183,7 +185,10 @@ struct ShellProjection {
 }
 
 extension Cursor {
-  mutating func apply(_ item: WireChat) -> ChatUpdate? {
+  mutating func changes(_ item: WireChat, emit: (ChatUpdate) -> Void) {
+    if let change = apply(item, remove: emit) { emit(change) }
+  }
+  mutating func apply(_ item: WireChat, remove: (ChatUpdate) -> Void = { _ in }) -> ChatUpdate? {
     if item.kind == "synchronized" {
       if let id = item.eventLogId { log = id }
       return nil
@@ -191,13 +196,28 @@ extension Cursor {
     if let p = item.projection {
       self = Cursor(sequence: item.snapshotSequence)
       queued = Set((p.runs ?? []).filter { $0.status == "queued" }.map(\.userMessageId))
-      let rows = p.messages.map { project($0) } + p.turnItems.compactMap(\.row)
+      hidden = Set((p.runs ?? []).filter { $0.status == "rolled_back" }.map(\.id))
+      let rows =
+        p.messages.compactMap { visible(project($0)) } + p.turnItems.compactMap { visible($0.row) }
       return .snapshot(rows.sorted { $0.createdAt < $1.createdAt })
     }
     guard advance(item.sequence), let event = item.event else { return nil }
-    if let id = event.removed { return .remove(id) }
+    if let id = event.removed {
+      userRows[id] = nil
+      queued.remove(id)
+      return .remove(id)
+    }
     if let run = event.run {
       let id = run.userMessageId
+      if run.status == "rolled_back" {
+        hidden.insert(run.id)
+        queued.remove(id)
+        for key in rowIDs.removeValue(forKey: run.id) ?? [] {
+          userRows[key] = nil
+          remove(.remove(key))
+        }
+        return nil
+      }
       if run.status == "queued" {
         queued.insert(id)
       } else if queued.remove(id) == nil {
@@ -208,11 +228,17 @@ extension Cursor {
         return .upsert(row)
       }
     }
-    if let message = event.message { return .upsert(project(message)) }
-    if let row = event.item?.row { return .upsert(row) }
+    if let message = event.message { return visible(project(message)).map(ChatUpdate.upsert) }
+    if let row = visible(event.item?.row) { return .upsert(row) }
     return nil
   }
 
+  private mutating func visible(_ value: ChatMessage?) -> ChatMessage? {
+    guard let row = value, let run = row.runID else { return value }
+    guard !hidden.contains(run) else { return nil }
+    rowIDs[run, default: []].insert(row.id)
+    return row
+  }
   private mutating func project(_ message: WireMessage) -> ChatMessage {
     var row = message.row
     if row.role == .user {

@@ -186,3 +186,21 @@ private let frames = #"""
   #expect(answers["c"] as? [String] == ["one", "two"])
   #expect(answers["a"] as? String == "custom")
 }
+
+@Test func rollbackRows() throws {
+  let input =
+    #"{"kind":"snapshot","snapshotSequence":1,"projection":{"runs":[{"id":"r","status":"completed","userMessageId":"m"}],"messages":[{"id":"m","role":"user","text":"Hi","createdAt":"","runId":"r","streaming":false}],"turnItems":[{"id":"i","runId":"r","type":"reasoning","text":"Plan"}]}}"#
+  let event =
+    #"{"kind":"event","sequence":2,"event":{"type":"run.updated","payload":{"id":"r","status":"rolled_back","userMessageId":"m"}}}"#
+  func decode(_ text: String) throws -> WireChat {
+    try JSONDecoder().decode(WireChat.self, from: Data(text.utf8))
+  }
+  var cursor = Cursor()
+  _ = cursor.apply(try decode(input))
+  var removed = Set<String>()
+  cursor.changes(try decode(event)) { if case .remove(let key) = $0 { removed.insert(key) } }
+  #expect(removed == ["m", "i"])
+  #expect(
+    cursor.apply(try decode(input.replacingOccurrences(of: "completed", with: "rolled_back")))
+      == .snapshot([]))
+}

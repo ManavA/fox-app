@@ -79,7 +79,7 @@ private final class Subscription {
       }
     case .chat(_, let c):
       for item in try decoder.decode(Chunk<WireChat>.self, from: data).values {
-        if let change = cursor.apply(item) { c.yield(change) }
+        cursor.changes(item) { c.yield($0) }
       }
     case .terminal(_, _, let c):
       for item in try decoder.decode(Chunk<WireTerminal>.self, from: data).values {
