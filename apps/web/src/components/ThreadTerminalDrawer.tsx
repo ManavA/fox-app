@@ -2395,6 +2395,7 @@ function TerminalPanes({
         const { cwd, worktreePath, runtimeEnv } = resolveLaunchLocation(terminalId);
         return (
           <div
+            data-active-terminal={terminalId === activeTerminalId ? "" : undefined}
             className="h-full"
             onPointerDownCapture={() => {
               if (terminalId !== activeTerminalId) onActiveTerminalChange(terminalId);

@@ -23,7 +23,7 @@ import {
   WORKSPACE_LAYOUT_STORAGE_KEY,
   workspaceLayoutStore,
 } from "../workspaceLayoutStore";
-import { getTerminalFocusOwner } from "../lib/terminalFocus";
+import { focusTerminal, getTerminalFocusOwner } from "../lib/terminalFocus";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import {
   scopeProjectRef,
@@ -3581,7 +3581,7 @@ it("the context meter drops Claude's limit when Codex is picked, before any mess
       onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     }),
   );
-  const toggleDetails = page.getByRole("button", { name: "Toggle thread details panel" });
+  const toggleDetails = page.getByRole("button", { name: "Chat details" });
   await toggleDetails.click();
   const claudeContext = page.getByText("250k / 1m", { exact: true });
   await expect.element(claudeContext).toBeVisible();
@@ -3590,11 +3590,9 @@ it("the context meter drops Claude's limit when Codex is picked, before any mess
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
   await expect.element(page.getByText("Context handoff pending")).toBeVisible();
-  // Using the picker dismissed the details popover.
-  await userEvent.keyboard("{Escape}");
-  await expect.element(toggleDetails).toHaveAttribute("aria-pressed", "false");
-  await toggleDetails.click();
-  await expect.element(page.getByText("Local checkout", { exact: true })).toBeVisible();
+  if (toggleDetails.element().getAttribute("aria-expanded") !== "true") await toggleDetails.click();
+  await expect.element(toggleDetails).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(() => document.querySelector("[data-thread-details-panel]")).not.toBeNull();
   await expect.element(claudeContext).not.toBeInTheDocument();
 });
 
@@ -3690,10 +3688,21 @@ vi.mock(import("~/components/ChatView.logic"), async (original) => {
 it("a tool call's start and finish reach the timeline without rendering the chat screen", async () => {
   const history = threadWithHistory("tools", 1);
   const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
-  const thread = { ...history, runs: [run] };
+  const thread = {
+    ...history,
+    runs: [run],
+    pendingBackgroundTasks: [
+      {
+        kind: "monitor" as const,
+        taskId: "pull-request-watch:github.com/example/repo#1",
+        description: "Watching pull request #1",
+      },
+    ],
+  };
   using _environment = installFakeEnvironment([thread]);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+  await expect.element(page.getByText(/Watching pull request #1/)).toBeVisible();
   const command = (id: string, ordinal: number, status: "running" | "completed") =>
     pushThreadEvent({
       id: EventId.make(`event-${id}-${status}`),
@@ -3908,6 +3917,7 @@ it("the palette makes a terminal pane full size, and a fifth split opens a tab",
     ).terminalGroups;
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  focusTerminal(threadRef, "term-4");
 
   const runFromPalette = async (search: string, title: string) => {
     await vi.waitFor(() => expect(getTerminalFocusOwner()).toBe("drawer"));

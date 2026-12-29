@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
@@ -46,7 +47,7 @@ export interface UpdatesHarnessOptions {
   readonly packageType?: string | undefined;
   /** Whether `dpkg --search` finds the running executable. */
   readonly dpkgSearchFinds?: boolean;
-  /** dpkg's file list for the t3code package. /opt links to /srv/opt, where the app runs. */
+  /** dpkg's file list for the fox-desktop package. /opt links to /srv/opt, where the app runs. */
   readonly dpkgFileList?: string;
   readonly extractedAppImage?: boolean;
   readonly installRecord?: string | undefined;
@@ -219,6 +220,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     Layer.provide(
       Layer.mergeAll(
         NodeServices.layer,
+        NodePath.layerPosix,
         DesktopConfig.layerTest({
           T3CODE_HOME: `/tmp/t3-desktop-updates-test-${process.pid}`,
           T3CODE_DESKTOP_MOCK_UPDATES: "true",
@@ -279,7 +281,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const deletedFiles = new Set<string>();
   const packageFiles: Record<string, string | undefined> = {
     "/missing/resources/package-type": options.packageType,
-    "/var/lib/dpkg/info/t3code.list": options.dpkgFileList,
+    "/var/lib/dpkg/info/fox-desktop.list": options.dpkgFileList,
   };
   let previousInstallRecord = options.installRecord;
   const isInstallRecord = (path: string) =>

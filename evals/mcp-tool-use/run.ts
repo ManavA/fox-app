@@ -20,6 +20,7 @@ import { DeviceOperationError, DeviceSummary } from "@t3tools/contracts/device";
 import {
   OrchestrationV2AppThreadLineage,
   OrchestrationV2CreationSource,
+  OrchestrationV2LinkedSender,
   OrchestrationV2UserInputQuestion,
   withMessageSenderNote,
 } from "@t3tools/contracts/orchestrationV2";
@@ -110,6 +111,7 @@ import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { notListedHint } from "../../apps/server/src/peer/PeerForwarding.ts";
 import { PeerTransportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
@@ -436,6 +438,8 @@ export const McpToolUseCase = Schema.Struct({
         startedByUser: Schema.optional(Schema.Literal(true)),
       }),
     ),
+    /** The linked thread that delegated here, and this environment's name, for T3's sender note. */
+    linkedSender: Schema.optional(OrchestrationV2LinkedSender),
     context: Schema.optional(Schema.String),
     precedingScheduledResponse: Schema.optional(Schema.String),
     remoteQuestion: Schema.optional(
@@ -1481,6 +1485,13 @@ export const buildMessages = (sample: Sample) => {
   );
   const childPrompt = () => {
     const task = taskPrompt({ task: prompt, role: delegateRole });
+    const { linkedSender } = testCase.setup;
+    if (linkedSender !== undefined) {
+      return withMessageSenderNote(
+        { createdBy: "agent", creationSource: "mcp", linkedSender },
+        task,
+      );
+    }
     if (lead === undefined) return task;
     const leadId = ThreadId.make(lead.threadId);
     return withMessageSenderNote(
@@ -2177,11 +2188,19 @@ const withQueueSendNext = (name: string, input: unknown, value: unknown): unknow
     : value;
 
 /** Fields T3 adds to real thread and task results, applied to mocks and defaults alike. */
-const withProductFields = (name: string, value: unknown, child: boolean): unknown => {
+const withProductFields = (
+  name: string,
+  value: unknown,
+  child: boolean,
+  hereLabel?: string,
+): unknown => {
   if (!isRecord(value)) return value;
   // The guide is the checkout's text, so a case's mock cannot go stale.
   if (name === "t3_theme_read") {
     return { ...value, guide: `${THEME_GUIDE}\n\n${SIDEBAR_ROW_LAYOUT_GUIDE}` };
+  }
+  if (name === "t3_environment_links") {
+    return { ...value, notListed: notListedHint(hereLabel ?? valueText(value.environmentId)) };
   }
   const linked = (thread: unknown, idKey = "threadId") => {
     if (!isRecord(thread) || thread.link !== undefined) return thread;
@@ -2871,6 +2890,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
                 }
               : withQueueSendNext(name, input, mock),
             testCase.setup.role === "delegated-child",
+            testCase.setup.linkedSender?.receiverLabel,
           ),
     );
   }
@@ -2912,6 +2932,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
             name,
             withQueueSendNext(name, input, value),
             testCase.setup.role === "delegated-child",
+            testCase.setup.linkedSender?.receiverLabel,
           ),
     );
   }

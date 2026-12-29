@@ -24,14 +24,17 @@ import {
 export { shouldBundleCliDependency };
 
 const sourceDir = NodePath.join(import.meta.dirname, "src");
-const serverAssets = Object.fromEntries(
-  NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
-    .sort()
-    .map((file) => [
-      file.replaceAll("\\", "/"),
-      NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
-    ]),
-);
+// Vitest also loads this config. Walking src here makes every cached test task
+// depend on unrelated files. Read the embedded assets only when packing the CLI.
+const readServerAssets = () =>
+  Object.fromEntries(
+    NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
+      .sort()
+      .map((file) => [
+        file.replaceAll("\\", "/"),
+        NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
+      ]),
+  );
 
 const repoEnv = loadRepoEnv();
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
@@ -234,21 +237,27 @@ export default mergeConfig(
         js: "#!/usr/bin/env node\n",
       },
       define: {
-        __T3CODE_SERVER_ASSETS__: JSON.stringify(serverAssets),
-        __T3CODE_TERMINAL_WASM__: JSON.stringify(
-          ["ghostty-vt.wasm", "ghostty-write-pty.wasm"].map((file) =>
-            NodeFS.readFileSync(
-              new URL(`../../packages/terminal-ghostty/src/vendor/${file}`, import.meta.url),
-              "base64",
+        get __T3CODE_SERVER_ASSETS__() {
+          return JSON.stringify(readServerAssets());
+        },
+        get __T3CODE_TERMINAL_WASM__() {
+          return JSON.stringify(
+            ["ghostty-vt.wasm", "ghostty-write-pty.wasm"].map((file) =>
+              NodeFS.readFileSync(
+                new URL(`../../packages/terminal-ghostty/src/vendor/${file}`, import.meta.url),
+                "base64",
+              ),
             ),
-          ),
-        ),
-        __T3CODE_PI_MCP_EXTENSION__: JSON.stringify(
-          NodeFS.readFileSync(
-            new URL("../../packages/provider-pi/src/server/mcpExtension.ts", import.meta.url),
-            "utf8",
-          ),
-        ),
+          );
+        },
+        get __T3CODE_PI_MCP_EXTENSION__() {
+          return JSON.stringify(
+            NodeFS.readFileSync(
+              new URL("../../packages/provider-pi/src/server/mcpExtension.ts", import.meta.url),
+              "utf8",
+            ),
+          );
+        },
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
         __T3CODE_BUILD_RELAY_URL__: JSON.stringify(repoEnv.T3CODE_RELAY_URL?.trim() ?? ""),

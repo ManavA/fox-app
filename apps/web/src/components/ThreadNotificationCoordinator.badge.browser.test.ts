@@ -389,71 +389,57 @@ it.each(["hasPendingApprovals"] as const)(
   },
 );
 
-it.each([false])(
-  "presents one completion when a monitor ends with a final wake (disconnected: %s)",
-  async (disconnect) => {
-    await using app = setup();
-    state.mode = "notifications-and-sound";
-    app.start();
-    const watching = (
-      turnId: string,
-      turnState: string,
-      completedAt: string | null,
-      latestRunBackgroundWake: boolean,
-      pendingBackgroundTasks: ReadonlyArray<{ taskId: string; kind: "monitor" }>,
-    ) => ({
-      status: "live",
-      snapshot: Option.some({
-        threads: [
-          {
-            ...toV2ThreadShell({
-              ...thread,
-              latestTurn: { turnId, state: turnState, completedAt },
-            }),
-            latestRunBackgroundWake,
-            pendingBackgroundTasks,
-          },
-        ],
-      }),
-    });
-    const monitor = [{ taskId: "watch", kind: "monitor" as const }];
-    const titles = () => TestNotification.sent.map(({ title }) => title);
-    state.shells.set(
-      "one",
-      watching("turn", "completed", "2026-09-13T07:00:01.000Z", false, monitor),
-    );
-    await flushAlerts();
-    expect(TestNotification.sent).toHaveLength(1);
-    expect(titles()).toEqual(["Test thread completed"]);
+it("presents a single completion when a connected monitor finishes its run with a final wake", async () => {
+  await using app = setup();
+  state.mode = "notifications-and-sound";
+  app.start();
+  const watching = (
+    turnId: string,
+    turnState: string,
+    completedAt: string | null,
+    latestRunBackgroundWake: boolean,
+    pendingBackgroundTasks: ReadonlyArray<{ taskId: string; kind: "monitor" }>,
+  ) => ({
+    status: "live",
+    snapshot: Option.some({
+      threads: [
+        {
+          ...toV2ThreadShell({
+            ...thread,
+            latestTurn: { turnId, state: turnState, completedAt },
+          }),
+          latestRunBackgroundWake,
+          pendingBackgroundTasks,
+        },
+      ],
+    }),
+  });
+  const monitor = [{ taskId: "watch", kind: "monitor" as const }];
+  const titles = () => TestNotification.sent.map(({ title }) => title);
+  state.shells.set(
+    "one",
+    watching("turn", "completed", "2026-09-13T07:00:01.000Z", false, monitor),
+  );
+  await flushAlerts();
+  expect(TestNotification.sent).toHaveLength(1);
+  expect(titles()).toEqual(["Test thread completed"]);
 
-    state.shells.set("one", watching("wake", "running", null, true, monitor));
-    state.shells.set(
-      "one",
-      watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, monitor),
-    );
-    expect(titles()).toEqual(["Test thread completed"]);
+  state.shells.set("one", watching("wake", "running", null, true, monitor));
+  state.shells.set("one", watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, monitor));
+  expect(titles()).toEqual(["Test thread completed"]);
 
-    // The adapter drains the roster before the final wake starts.
-    state.shells.set("one", watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, []));
-    expect(titles()).toEqual(["Test thread completed"]);
-    if (disconnect) {
-      state.shells.set("one", {
-        ...watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, []),
-        status: "cached",
-      });
-      vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
-      expect(titles()).toEqual(["Test thread completed"]);
-    }
+  // The adapter drains the roster before the final wake starts.
+  state.shells.set("one", watching("wake", "completed", "2026-09-13T07:00:09.000Z", true, []));
+  expect(titles()).toEqual(["Test thread completed"]);
 
-    state.shells.set("one", watching("final", "running", null, false, []));
-    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
-    state.shells.set("one", watching("final", "completed", "2026-09-13T07:00:11.000Z", false, []));
-    await flushAlerts();
-    expect(TestNotification.sent).toHaveLength(2);
-    expect(titles()).toEqual(["Test thread completed", "Test thread completed"]);
-    expect(state.sound).toHaveBeenCalledTimes(2);
-  },
-);
+  state.shells.set("one", watching("final", "running", null, false, []));
+  vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+  state.shells.set("one", watching("final", "completed", "2026-09-13T07:00:11.000Z", false, []));
+  await flushAlerts();
+  expect(TestNotification.sent).toHaveLength(2);
+  expect(titles()).toEqual(["Test thread completed", "Test thread completed"]);
+  expect(state.sound).toHaveBeenCalledTimes(2);
+});
 
 it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
   "notifies for offline completion and %s once across reconnects",
@@ -905,8 +891,8 @@ it("notifies when a side chat finishes", async () => {
 });
 
 it.each([
-  ["completed", "Thread completed"],
-  ["error", "Thread failed"],
+  ["completed", "Side question completed"],
+  ["error", "Side question failed"],
 ])("notifies once when a finished side chat's follow-up is %s offline", async (result, title) => {
   await using app = setup();
   const firstTurn = { turnId: "first", state: result, completedAt: "2026-09-13T07:00:01.000Z" };
@@ -921,10 +907,14 @@ it.each([
   // Closing a request that hid the first result must not announce it.
   state.shells.set("one", first);
   state.shells.set("one", { ...first, status: "cached" });
+  await flushAlerts();
+  expect(TestNotification.sent).toHaveLength(0);
   state.shells.set("one", followUp);
-  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  await flushAlerts();
+  expect(TestNotification.sent).toHaveLength(1);
   state.shells.set("one", { ...followUp, status: "cached" });
   state.shells.set("one", followUp);
+  await flushAlerts();
   expect(TestNotification.sent.map((sent) => sent.title)).toEqual([title]);
 });
 

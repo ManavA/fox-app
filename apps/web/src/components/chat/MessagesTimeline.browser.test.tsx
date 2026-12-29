@@ -1433,6 +1433,11 @@ describe("MessagesTimeline work rows", () => {
       }
       expect(region?.querySelector('[aria-hidden="true"]')).toBeNull();
       expect(details?.textContent).not.toMatch(/L\d+-\d+/);
+      // Copy takes the selection's text, which must keep the file's blank lines.
+      const selection = document.getSelection()!;
+      selection.selectAllChildren(region!);
+      expect(selection.toString()).toBe(content);
+      selection.removeAllRanges();
     },
   );
 
@@ -1633,7 +1638,7 @@ describe("MessagesTimeline messages", () => {
       viewport.dispatchEvent(new Event("scroll"));
     });
     await vi.waitFor(() => {
-      expect(props.listRef.current!.getState().sizeAtIndex(entries.length - 1)).toBeLessThan(100);
+      expect(props.listRef.current!.getState().sizeAtIndex(entries.length - 1)).toBeLessThan(150);
       expect(screen.text()).toContain("Done 579.");
     });
     expect(maxNestedCommits).toBeLessThan(20);

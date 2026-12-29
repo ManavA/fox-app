@@ -23,7 +23,7 @@ import {
   type PaneLayout,
   type PaneNode,
 } from "./panes/paneTree";
-import { createTabMergedStorage } from "./lib/storage";
+import { createTabMergedStorage, type SavedFields } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
@@ -1163,7 +1163,7 @@ function mergeSubagentsKeys(seenKey: string | undefined, nextKey: string): strin
 }
 
 const rightPanelState = (rightPanelStorage: ReturnType<typeof createTabMergedStorage>) =>
-  persist<RightPanelStoreState, [], [], Record<string, Record<string, unknown>>>(
+  persist<RightPanelStoreState, [], [], SavedFields>(
     (set, get) => ({
       byThreadKey: {},
       pendingMaximizeThreadKey: null,
@@ -1930,7 +1930,7 @@ const rightPanelState = (rightPanelStorage: ReturnType<typeof createTabMergedSto
         })),
       removeThread: (ref) => {
         const threadKey = scopedThreadKey(ref);
-        rightPanelStorage.forget(threadKey);
+        rightPanelStorage.claim(threadKey);
         set((state) => {
           if (
             !(threadKey in state.byThreadKey) &&

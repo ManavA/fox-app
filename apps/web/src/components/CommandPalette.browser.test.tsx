@@ -337,7 +337,7 @@ describe("CommandPalette open intents", () => {
     setup({ projects: [makeProject("server")], threads: makeSearchableThreads(20) });
     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
     openCommandPalette({ query: settled });
-    const oldRow = page.getByRole("option", { name: hover ?? /New thread in server/ });
+    const oldRow = page.getByRole("option", { name: hover ?? /New chat in server/ });
     await expect.element(oldRow).toBeVisible();
     const oldRowElement = oldRow.element();
 

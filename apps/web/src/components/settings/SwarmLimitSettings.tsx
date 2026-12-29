@@ -139,7 +139,7 @@ function WorkerModelRow() {
             modelOptionsByInstance={modelOptions}
             getModelDisabledReason={modelDisabledReason}
             triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-            triggerAriaLabel={gt`Swarm workers`}
+            settingLabel={gt`Swarm workers`}
             {...(mixed
               ? { triggerLabel: gt`Mixed` }
               : selection === null

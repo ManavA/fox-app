@@ -1,4 +1,4 @@
-import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
+import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -54,21 +54,13 @@ export function SnoozedThreadStatusLine(props: {
   const messages = useMessages();
   const nowMinute = useNowMinute();
   // Same rounding as the sidebar's snoozed shelf, so both read the same hour.
-  const snoozeNow = `${nowMinute}:00.000Z`;
-  const snoozeWake =
-    props.snoozedUntil &&
-    !isIndefiniteSnooze(props.snoozedUntil) &&
-    Date.parse(props.snoozedUntil) > Date.parse(snoozeNow)
-      ? snoozeWakeLabel(props.snoozedUntil, { now: snoozeNow }, messages)
-      : null;
+  const label =
+    snoozeRemainingLabel(props.snoozedUntil, { now: `${nowMinute}:00.000Z` }, messages) ??
+    gt({ context: "thread status" })`Snoozed`;
   return (
     <ThreadStatusLine
       icon={<AlarmClockIcon />}
-      label={
-        snoozeWake
-          ? gt`Snoozed, ${{ remaining: snoozeWake }} left`
-          : gt({ context: "thread status" })`Snoozed`
-      }
+      label={label}
       clockMinute={nowMinute}
       actionLabel={props.isUnsnoozing ? gt`Waking...` : gt`Wake now`}
       actionDisabled={props.actionDisabled}

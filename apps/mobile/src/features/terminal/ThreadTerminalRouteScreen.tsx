@@ -812,14 +812,11 @@ function ThreadTerminal(props: {
     }
     setMessageBusy(true);
     const write = async () => {
-      try {
-        const result = await writeTerminal({ environmentId, input });
-        if (result._tag === "Success") {
-          if (send) changeMessage("");
-          setMessageOpen(false);
-        }
-      } finally {
-        setMessageBusy(false);
+      const result = await writeTerminal({ environmentId, input });
+      setMessageBusy(false);
+      if (result._tag === "Success") {
+        if (send) changeMessage("");
+        setMessageOpen(false);
       }
     };
     if (/[\r\n]/.test(message)) {
@@ -922,17 +919,14 @@ function ThreadTerminal(props: {
       return;
 
     setReturningToFox(true);
-    try {
-      const result = await returnThread({ environmentId, input: { threadId } });
-      if (result._tag === "Success") exitNavigation.exited();
-      else if (result._tag === "Failure") {
-        Dialog.alert(
-          gt`Could not return to Fox`,
-          errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? undefined,
-        );
-      }
-    } finally {
-      setReturningToFox(false);
+    const result = await returnThread({ environmentId, input: { threadId } });
+    setReturningToFox(false);
+    if (result._tag === "Success") exitNavigation.exited();
+    else if (result._tag === "Failure") {
+      Dialog.alert(
+        gt`Could not return to Fox`,
+        errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? undefined,
+      );
     }
   };
 
