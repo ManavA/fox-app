@@ -328,7 +328,7 @@ interface MessagesTimelineProps {
   worktreeSetup?: WorktreeSetupSnapshot | null;
   onCancelWorktreeSetup?: () => void;
   retryableWorkspacePreparationRunIds?: ReadonlySet<RunId>;
-  onRetryWorkspacePreparation?: (runId: RunId) => void;
+  onRetryWorkspacePreparation?: (runId: RunId, useLocalBase?: boolean) => void;
   onWorktreeSetupWorkLocally?: () => void;
   onOpenWorktreeSetupTerminal?: (terminalId: string) => void;
   isPreparingWorktree?: boolean;

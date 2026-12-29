@@ -1,3 +1,4 @@
+import { shortRefName } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { terminalWorkVerb } from "./terminalSession.logic";
 import { InlineShellCommand } from "./ShellCommandBlock";
 import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
@@ -630,6 +631,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE
         ? item.runId
         : null;
+    const { localBaseRef } = item.failure;
     return (
       <WorkLogRow
         data-v2-item-type="error"
@@ -676,7 +678,15 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           </div>
         ) : null}
         {retryRunId !== null && onRetryWorkspacePreparation ? (
-          <div className="ms-7.5 pb-1">
+          <div className="ms-7.5 flex flex-wrap gap-2 pb-1">
+            {localBaseRef === undefined ? null : (
+              <p className="w-full text-sm text-muted-foreground">
+                <T>
+                  This computer has a copy of <Var>{shortRefName(localBaseRef)}</Var>. It may be
+                  older than the branch on the remote.
+                </T>
+              </p>
+            )}
             <Button
               type="button"
               size="xs"
@@ -686,6 +696,16 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               <RotateCcwIcon aria-hidden />
               <T>Retry</T>
             </Button>
+            {localBaseRef === undefined ? null : (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => onRetryWorkspacePreparation(retryRunId, true)}
+              >
+                <T>Use the copy on this computer</T>
+              </Button>
+            )}
           </div>
         ) : null}
       </WorkLogRow>

@@ -192,12 +192,12 @@ export function useWorktreeSetup(input: {
     });
     return result._tag === "Success" && result.value.cancelled;
   });
-  const retryPreparation = useStableCallback((runId: RunId) => {
+  const retryPreparation = useStableCallback((runId: RunId, useLocalBase: boolean = false) => {
     if (!threadRef || retryingWorkspacePreparationRunIds.has(runId)) return;
     retryingWorkspacePreparationRunIds.add(runId);
     void retryWorkspacePreparation({
       environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId, runId },
+      input: { threadId: threadRef.threadId, runId, useLocalBase },
     }).finally(() => retryingWorkspacePreparationRunIds.delete(runId));
   });
   // Failed bootstrap deletes threads and terminals; expose terminals only for active threads.

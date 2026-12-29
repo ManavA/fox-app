@@ -322,6 +322,8 @@ export interface ReorderQueuedRunInput extends ThreadCommandInput {
 
 export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
   readonly runId: RunId;
+  /** Starts from the copy of the base branch on that computer, without a fetch. */
+  readonly useLocalBase?: boolean;
 }
 
 export interface EditQueuedRunInput extends ThreadCommandInput {
@@ -1406,6 +1408,7 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       runId: input.runId,
+      ...(input.useLocalBase === true ? { useLocalBase: true } : {}),
     });
   },
 );

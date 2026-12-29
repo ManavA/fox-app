@@ -137,3 +137,6 @@ export function withOneLinePerRestart<Row extends OrchestrationV2ProjectedTurnIt
   restartLists.set(rows, result);
   return result;
 }
+
+/** `refs/remotes/origin/main` as people read it: `origin/main`. */
+export const shortRefName = (refName: string) => refName.replace(/^refs\/(?:heads|remotes)\//, "");

@@ -16368,6 +16368,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Run ${command.runId} has no workspace preparation to retry.`,
       });
     }
+    const { workspacePreparation } = state.run;
+    const localBaseRef = failureItem?.failure.localBaseRef;
+    if (
+      command.useLocalBase === true &&
+      (localBaseRef === undefined || workspacePreparation.type !== "worktree")
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This computer has no copy of the base branch to start from.",
+      });
+    }
     if (projection.runs.some((run) => run.id !== state.run.id && isActiveRun(run))) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -16422,7 +16434,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* emitEvent({
       ...scope,
       type: "run.updated",
-      payload: { ...state.run, status: "preparing", completedAt: null },
+      payload: {
+        ...state.run,
+        status: "preparing",
+        completedAt: null,
+        ...(command.useLocalBase === true &&
+        localBaseRef !== undefined &&
+        workspacePreparation.type === "worktree"
+          ? {
+              workspacePreparation: {
+                ...workspacePreparation,
+                baseRef: localBaseRef,
+                startFromOrigin: false,
+              },
+            }
+          : {}),
+      },
     });
     // Messages held by this preparation follow the run again. A later run's hold stays in place.
     const preparationOwnsQueue = latestExecutedRun(projection.runs)?.id === state.run.id;

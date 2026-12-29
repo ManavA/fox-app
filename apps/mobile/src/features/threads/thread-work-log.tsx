@@ -1,3 +1,4 @@
+import { shortRefName } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { ExpandedOutput } from "./ExpandedOutput";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { Button } from "../../components/ui/Button";
@@ -21,7 +22,7 @@ import {
   userInputRequestQuestions,
 } from "@t3tools/client-runtime/work-log/user-input";
 import * as Haptics from "expo-haptics";
-import { T, useGT, useMessages, plural, part } from "gt-react-native";
+import { T, Var, useGT, useMessages, plural, part } from "gt-react-native";
 import { Image } from "expo-image";
 import { type AppSymbolName, SymbolView } from "../../components/ui/AppSymbol";
 import { MaskedView } from "@expo/ui/community/masked-view";
@@ -1017,6 +1018,7 @@ function WorkspacePreparationRetryButton(props: {
   readonly threadId: ThreadId;
   readonly runId: RunId;
   readonly inline?: boolean;
+  readonly localBaseRef?: string | undefined;
 }) {
   const retryable = useAtomValue(
     environmentThreadDetails.quietThreadAtom(scopeThreadRef(props.environmentId, props.threadId)),
@@ -1034,23 +1036,40 @@ function WorkspacePreparationRetryButton(props: {
   const retry = useAtomCommand(threadEnvironment.retryWorkspacePreparation, "retry setup");
   const [busy, setBusy] = useState(false);
   if (!retryable) return null;
+  const send = (useLocalBase: boolean) => {
+    setBusy(true);
+    void Haptics.selectionAsync();
+    void retry({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, runId: props.runId, useLocalBase },
+    }).finally(() => setBusy(false));
+  };
   return (
-    <View className={props.inline ? "shrink-0" : "ml-7 mt-2"}>
+    <View className={props.inline ? "shrink-0" : "ml-7 mt-2 gap-2"}>
+      {props.localBaseRef === undefined ? null : (
+        <Text className="text-sm text-foreground-muted">
+          <T>
+            This computer has a copy of <Var>{shortRefName(props.localBaseRef)}</Var>. It may be
+            older than the branch on the remote.
+          </T>
+        </Text>
+      )}
       <Button
         label={gt`Retry`}
         tone="secondary"
         accessibilityLabel={gt`Retry workspace preparation`}
         disabled={busy}
-        onPress={() => {
-          setBusy(true);
-          void Haptics.selectionAsync();
-          void retry({
-            environmentId: props.environmentId,
-            input: { threadId: props.threadId, runId: props.runId },
-          }).finally(() => setBusy(false));
-        }}
+        onPress={() => send(false)}
         icon="arrow.clockwise"
       />
+      {props.localBaseRef === undefined ? null : (
+        <Button
+          label={gt`Use the copy on this computer`}
+          tone="secondary"
+          disabled={busy}
+          onPress={() => send(true)}
+        />
+      )}
     </View>
   );
 }
@@ -1327,6 +1346,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               environmentId={props.environmentId}
               threadId={failureItem.threadId}
               runId={failureItem.runId}
+              localBaseRef={failureItem.failure.localBaseRef}
             />
           ) : null}
         </View>

@@ -5,8 +5,10 @@ import {
   CommandId,
   MessageId,
   ProjectId,
+  type RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -787,6 +789,71 @@ it.live("a launch whose computer lost its access meanwhile starts no agent", () 
           ),
           Stream.runHead,
         );
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  ),
+);
+
+it.live("offers the copy on this computer when only the fetch failed, and starts from it", () =>
+  withGitRepo("launch-offline-", ({ repo, git }) =>
+    Effect.gen(function* () {
+      const exec = (...args: ReadonlyArray<string>) =>
+        git.execute({ operation: "test", cwd: repo, args }).pipe(
+          Effect.map(({ stdout }) => stdout.trim()),
+          Effect.orDie,
+        );
+      const fetched = yield* exec("rev-parse", "main");
+      yield* exec("remote", "add", "origin", `${repo}-missing`);
+      yield* exec("update-ref", "refs/remotes/origin/main", fetched);
+      yield* exec("commit", "--allow-empty", "-m", "Only here");
+      const fixture = makeLaunchFixture({ workspaceRoot: repo });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const launch = (thread: string, baseRef: string) =>
+          launches
+            .launch(
+              launchInput({
+                command: `command:${thread}`,
+                thread,
+                message: "Start",
+                workspace: { type: "worktree", baseRef, startFromOrigin: true },
+              }),
+            )
+            .pipe(Effect.andThen(preparationSettled(ThreadId.make(thread))));
+        const failureOf = ({
+          turnItems,
+        }: {
+          readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+        }) => turnItems.flatMap((item) => (item.type === "error" ? [item.failure] : []))[0];
+        const retry = (thread: string, runId: RunId, useLocalBase: boolean) =>
+          launches.retryPreparation({
+            commandId: CommandId.make(`command:${thread}:retry:${useLocalBase}`),
+            threadId: ThreadId.make(thread),
+            runId,
+            useLocalBase,
+          });
+
+        const offline = yield* launch("offline", "origin/main");
+        const failure = failureOf(offline);
+        assert.equal(offline.runs[0]?.status, "failed");
+        assert.equal(failure?.localBaseRef, "refs/remotes/origin/main");
+        assert.match(failure!.message, /^Workspace preparation failed: Git could not/);
+        assert.notInclude(failure!.message, "GitVcsDriver");
+
+        yield* retry("offline", offline.runs[0]!.id, true);
+        yield* threads.streamStoredEventsFrom({ threadId: offline.thread.id }).pipe(
+          Stream.filter(
+            ({ event }) => event.type === "run.updated" && event.payload.status === "starting",
+          ),
+          Stream.runHead,
+        );
+        const { thread } = yield* threads.getThreadProjection(offline.thread.id);
+        assert.equal(yield* exec("-C", thread.worktreePath!, "rev-parse", "HEAD"), fetched);
+
+        const unknown = yield* launch("unknown", "origin/gone");
+        assert.isUndefined(failureOf(unknown)?.localBaseRef);
+        yield* Effect.flip(retry("unknown", unknown.runs[0]!.id, true));
       }).pipe(Effect.provide(fixture.layer));
     }),
   ),

@@ -342,7 +342,7 @@ export class ThreadLaunchService extends Context.Service<
         >,
     ) => Effect.Effect<ThreadLaunchWorkspaceStrategy, ThreadLaunchBaseRefRequiredError>;
     readonly retryPreparation: (
-      input: ThreadLaunchPreparationInput,
+      input: ThreadLaunchPreparationInput & { readonly useLocalBase?: boolean | undefined },
     ) => Effect.Effect<
       Orchestrator.OrchestratorV2DispatchResult,
       | Orchestrator.OrchestratorV2Error
@@ -365,9 +365,18 @@ function isRetryableGitFailure(error: unknown): boolean {
   return false;
 }
 
+/** Only the fetch for a new worktree failed, and this computer has the branch. */
+class ThreadLaunchFetchError extends Schema.TaggedError<ThreadLaunchFetchError>()(
+  "ThreadLaunchFetchError",
+  { localBaseRef: Schema.String, cause: GitCommandError },
+) {}
+const isThreadLaunchFetchError = Schema.is(ThreadLaunchFetchError);
+
 function failureDetail(error: unknown): string {
   if (isThreadLaunchError(error)) {
-    const cause = error.cause;
+    const cause = isThreadLaunchFetchError(error.cause) ? error.cause.cause : error.cause;
+    // Its message names Fox's own functions.
+    if (isGitCommandError(cause)) return `Workspace preparation failed: ${cause.detail}`;
     const detail = cause instanceof Error ? cause.message : String(cause);
     return `Workspace preparation failed during ${error.operation.replaceAll("-", " ")}: ${detail}`;
   }
@@ -912,7 +921,25 @@ const make = Effect.gen(function* () {
               refName: input.workspaceStrategy.baseRef,
               remote,
             })
-            .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.gen(function* () {
+                  const refs = [
+                    `refs/remotes/${remote.remoteName}/${remote.branchName}`,
+                    `refs/heads/${remote.branchName}`,
+                  ];
+                  const localBaseRef = yield* Effect.findFirst(refs, (refName) =>
+                    git
+                      .hasCommit({ cwd: project.workspaceRoot, refName })
+                      .pipe(Effect.orElseSucceed(() => false)),
+                  );
+                  return yield* Option.isSome(localBaseRef)
+                    ? new ThreadLaunchFetchError({ localBaseRef: localBaseRef.value, cause })
+                    : Effect.fail(cause);
+                }),
+              ),
+              Effect.mapError(mapError(input, "provision-worktree", threadId)),
+            );
           if (remoteBase !== null) {
             startRef = remoteBase.commitSha;
             baseRefName = `refs/remotes/${remoteBase.remoteRefName}`;
@@ -1507,17 +1534,23 @@ const make = Effect.gen(function* () {
         cause,
       });
     }
+    const fetchFailure = isThreadLaunchError(cause) ? cause.cause : undefined;
     const persistFailure = threads.dispatch({
       type: "prepared-run.fail",
       commandId: CommandId.make(`${input.commandId}:fail`),
       threadId,
       runId,
-      failure: makeProviderFailure({
-        cause,
-        message: failureDetail(cause),
-        class: "validation_error",
-        retryable: isRetryableGitFailure(cause),
-      }),
+      failure: {
+        ...makeProviderFailure({
+          cause,
+          message: failureDetail(cause),
+          class: "validation_error",
+          retryable: isRetryableGitFailure(cause),
+        }),
+        ...(isThreadLaunchFetchError(fetchFailure)
+          ? { localBaseRef: fetchFailure.localBaseRef }
+          : {}),
+      },
     });
     const runIsPreparing = threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] }).pipe(
       Effect.map((current) =>
@@ -2058,6 +2091,7 @@ const make = Effect.gen(function* () {
           commandId: input.commandId,
           threadId: input.threadId,
           runId: input.runId,
+          ...(input.useLocalBase === true ? { useLocalBase: true } : {}),
         })
         .pipe(Effect.provideService(WorktreeSetupTracker.WorkspaceRetryStopped, retry.isStopped));
       yield* prepareRun(input);
