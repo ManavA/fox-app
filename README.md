@@ -6,7 +6,7 @@ Fox is a terminal multiplexer plus a GUI for coding agents. It runs the native C
 
 It does cross-agent swarms, with Claude and Codex workers under one lead, each in its own Git worktree. It does computer control through the Mac accessibility API instead of only screenshots. You get split panes, live previews and notebooks next to the chat, and sessions that keep running when you quit.
 
-On top of that, it adds one layer that all your agents share: a graph of your code, long-term memory, skills for the whole job, and learning that Fox measures.
+Your agents share a graph of your code, a long-term memory and a set of skills. Fox also learns from checks that failed.
 
 ![What Fox adds: a code graph, shared memory, skills and learning](./docs/images/fox-info-overview.webp)
 
@@ -75,6 +75,21 @@ Fox learns from checks that failed, and it improves the skills that you saved. I
 - **What Fox learned** shows each rule and its measured effect. **Undo** stops a rule. **Forget** removes it.
 - Fox does this while the Mac is idle and plugged in. Rules need no local model. Changes to skills do.
 - Turn it on in **Settings → Providers → Fox in your agents**.
+
+### Local models for the small jobs
+
+Claude and Codex write the code. A model on your Mac can do the work around it: dictate a message, listen to a reply, write chat titles and commit messages, and improve the skills that you saved. Use Ollama or LM Studio.
+
+![Four jobs for a local model, and a test where a small model passed 5 of 12 runs with grep and 10 of 12 with FoxDB](./docs/images/fox-info-local.webp)
+
+_The test is in the [FoxDB benchmarks](https://github.com/ManavA/fox-db/blob/main/docs/benchmarks.md#local-models)._
+
+### Fewer tokens
+
+Agents read a graph instead of whole files, and the controls of an app instead of pictures.
+![Token savings for finding code, using an app, starting with skills and writing small texts](./docs/images/fox-info-tokens.webp)
+
+_See how we measured [code lookups](https://github.com/ManavA/fox-db/blob/main/docs/benchmarks.md#versus-grepread-and-caller-recall-021) and [skills](https://github.com/ManavA/fox-dev/blob/master/evals/RESULTS.md)._
 
 FoxDB and fox-dev also work without the app, in your own terminal.
 
@@ -195,10 +210,6 @@ Agents can use the apps on your Mac: click, type, draw and read what is in a win
 
 - A **Stop** button stays on the screen. Fox pauses when you move the pointer.
 - It works with Claude, Codex and other agents in Fox, and Codex can use its own control if you prefer it.
-
-### Local models
-
-Run speech on your Mac: dictate a message or listen to a reply. Use Ollama or LM Studio for chat titles, commit messages and pull request text, and for the learning described above.
 
 ## One window for all the work
 
