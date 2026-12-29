@@ -436,6 +436,10 @@ export const layer: Layer.Layer<
             mcpAppModelContext,
             input.threadId,
           );
+          const receiver =
+            message.senderThreadId === undefined
+              ? null
+              : yield* projections.getThreadShell(input.threadId);
           yield* loaded.session.value
             .steerTurn({
               threadId: input.threadId,
@@ -455,6 +459,7 @@ export const layer: Layer.Layer<
                     text: message.text,
                     records: message.context?.records ?? [],
                   }),
+                  receiver?.lineage,
                 ),
                 attachments: message.attachments,
                 createdBy: message.createdBy,

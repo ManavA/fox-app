@@ -12072,6 +12072,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+  /** Whether the user's own message led to `run`, directly or through the results it waited for. */
+  const startedByUser = Effect.fnUntraced(function* (
+    thread: OrchestrationV2AppThread,
+    run: OrchestrationV2Run,
+  ) {
+    let current: OrchestrationV2Run | undefined = run;
+    while (current !== undefined) {
+      const userMessageId: MessageId = current.userMessageId;
+      const message: OrchestrationV2ConversationMessage | undefined =
+        (yield* projectionStore.getMessagesById(thread.id, [userMessageId])).get(userMessageId);
+      if (message === undefined || message.scheduledTaskId !== undefined) return false;
+      if (message.createdBy === "user") return message.context?.guest === undefined;
+      if (message.delegatedCompletion === undefined) {
+        return (
+          thread.lineage.startedByUser === true &&
+          message.senderThreadId === thread.lineage.parentThreadId
+        );
+      }
+      const parentRunId: RunId = message.delegatedCompletion.parentRunId;
+      current = (yield* projectionStore.getThreadRecords(thread.id, ["runs"], {
+        runIds: [parentRunId],
+      })).runs.find(({ id }) => id === parentRunId);
+    }
+    return false;
+  });
+
   const dispatchDelegatedTaskRequest = Effect.fn("orchestrationV2.dispatch.delegatedTaskRequest")(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }>,
@@ -12154,19 +12180,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.title === undefined ? {} : { title: command.title }),
         ordinal: (yield* subagentCount(command.parentThreadId)) + 1,
       });
+      const subagentThread = makeSubagentChildThread({
+        parentThread: parentProjection.thread,
+        childThreadId,
+        parentNodeId: taskNodeId,
+        activeProviderThreadId: null,
+        providerInstanceId: command.modelSelection.instanceId,
+        modelSelection: command.modelSelection,
+        title: taskTitle,
+        now,
+        createdBy: command.createdBy,
+        creationSource: command.creationSource,
+      });
       const childThread: OrchestrationV2AppThread = {
-        ...makeSubagentChildThread({
-          parentThread: parentProjection.thread,
-          childThreadId,
-          parentNodeId: taskNodeId,
-          activeProviderThreadId: null,
-          providerInstanceId: command.modelSelection.instanceId,
-          modelSelection: command.modelSelection,
-          title: taskTitle,
-          now,
-          createdBy: command.createdBy,
-          creationSource: command.creationSource,
-        }),
+        ...subagentThread,
+        ...((yield* startedByUser(parentProjection.thread, parentRun).pipe(
+          mapDispatchError(command),
+        ))
+          ? { lineage: { ...subagentThread.lineage, startedByUser: true as const } }
+          : {}),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),

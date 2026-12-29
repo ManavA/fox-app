@@ -20,6 +20,7 @@ import {
   ProjectId,
   ProviderTurnId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -653,6 +654,35 @@ it.live(
     ),
 );
 
+it.live("a worker is not told that the user asked when a scheduled task started its lead", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* createLead(machine);
+      yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("scheduled-lead"),
+        threadId: lead,
+        messageId: MessageId.make("message:scheduled-lead"),
+        text: "Lead a group",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        scheduledTaskId: ScheduledTaskId.make("nightly"),
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* working(machine, lead);
+      const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("First")],
+      });
+      const worker = workers[0]!.threadId!;
+      yield* working(machine, worker);
+      const text = machine.turns.find(({ turn }) => turn.threadId === worker)?.turn.message.text;
+      expect(text).toContain("sent this message, not the user.]");
+    }),
+  ),
+);
+
 it.live("a group message reaches running and queued workers and skips stopped workers", () =>
   onMachine(
     (machine) =>
@@ -679,6 +709,11 @@ it.live("a group message reaches running and queued workers and skips stopped wo
 
         yield* machine.end(first, "completed");
         yield* working(machine, first, 2);
+        const received = machine.turns.filter(({ turn }) => turn.threadId === first);
+        expect(received.map(({ turn }) => turn.message.text)).toEqual([
+          expect.stringContaining("the user's own request in the lead chat"),
+          expect.stringContaining("the user's own request in the lead chat"),
+        ]);
         yield* machine.end(first, "completed");
         const later = yield* eventually(
           groupOf(lead),
