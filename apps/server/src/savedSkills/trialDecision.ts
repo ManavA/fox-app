@@ -1,4 +1,13 @@
+import type { SkillTrialProblem } from "@t3tools/contracts/savedSkills";
+
 export type RunOutcome = "passed" | "failed" | "unavailable";
+
+/** Why a run gave no result, or that its time limit ended it. */
+export interface RunNote {
+  readonly run: "alone" | "kept" | "baseline" | "candidate";
+  readonly reason: SkillTrialProblem;
+  readonly detail?: string;
+}
 
 export interface RunPair {
   readonly baseline: RunOutcome;
@@ -16,17 +25,22 @@ export interface TaskRecord {
   readonly kept?: RunOutcome;
   /** A second look at a task that worked alone and failed with the change. */
   readonly repeat?: RunPair;
+  readonly notes?: ReadonlyArray<RunNote>;
 }
 
 export type TrialStep =
   | { readonly kind: "alone" | "pair" | "kept" | "repeat"; readonly id: string }
-  | { readonly kind: "done"; readonly verdict: TrialVerdict };
+  | { readonly kind: "done"; readonly verdict: TrialVerdict; readonly why?: TrialEnd };
+/** Why a test ended without an answer. */
+export type TrialEnd = "too-easy" | "blocked" | "no-gain" | "out-of-reach";
 export type TrialVerdict = "helped" | "harmed" | "unclear";
 
 export const RUNS_PER_TRIAL = 40;
 export const MIN_TASKS = 8;
 const WORKING_TASKS = 4;
 const PAIRS_WITHOUT_WIN = 4;
+const EASY_TASKS = 4;
+const BLOCKED_RUNS = 3;
 const WIN = 1.9;
 const LOSS = 0.1;
 const PROOF = 13;
@@ -43,53 +57,71 @@ export function countPairs(records: ReadonlyArray<TaskRecord>) {
 }
 
 /**
- * A bet that a useless change cannot win. A task solved only with the change multiplies the stake by
- * 1.9, a task solved only without it by 0.1. If the change does nothing, both are equally likely, so
- * the stake does not grow on average, however often Fox looks. Four wins without a loss reach 13, or
- * eight with one. Within 40 runs a useless change gets there in under 3 of 100 simulated tests.
+ * A bet that a useless change cannot win: a win and a loss are then equally likely, and x1.9 or x0.1
+ * do not grow the stake on average. 4-0 or 8-1 reach 13, for a useless change in under 3 of 100
+ * simulated tests. `records` go from the easiest task to the hardest.
  */
 export function nextTrialStep(
   records: ReadonlyArray<TaskRecord>,
   runs = RUNS_PER_TRIAL,
 ): TrialStep {
-  const done = (verdict: TrialVerdict): TrialStep => ({ kind: "done", verdict });
+  const unclear = (why: TrialEnd): TrialStep => ({ kind: "done", verdict: "unclear", why });
   let evidence = 1;
   let against = 1;
   let pairs = 0;
   let wins = 0;
+  let unsolved = 0;
   for (const { pair, repeat } of records) {
-    if (repeat?.baseline === "passed" && repeat.candidate === "failed") return done("harmed");
+    if (repeat?.baseline === "passed" && repeat.candidate === "failed") {
+      return { kind: "done", verdict: "harmed" };
+    }
     if (!pair || pair.baseline === "unavailable" || pair.candidate === "unavailable") continue;
     pairs++;
-    if (pair.baseline === pair.candidate) continue;
+    if (pair.baseline === pair.candidate) {
+      if (pair.baseline === "failed") unsolved++;
+      continue;
+    }
     const won = pair.candidate === "passed";
     if (won) wins++;
     evidence *= won ? WIN : LOSS;
     against *= won ? LOSS : WIN;
   }
-  if (against >= PROOF) return done("harmed");
+  if (against >= PROOF) return { kind: "done", verdict: "harmed" };
 
   const left = runs - records.reduce((sum, record) => sum + runsOf(record), 0);
-  const suspect = records.find(({ kept, repeat }) => kept === "failed" && !repeat);
-  if (suspect) return left >= 2 ? { kind: "repeat", id: suspect.id } : done("unclear");
-  const checked = records.filter(({ kept }) => kept !== undefined).length;
-  const working =
-    checked < WORKING_TASKS
-      ? records.find(({ alone, kept }) => alone === "passed" && kept === undefined)
-      : undefined;
-  if (working && left >= 1) return { kind: "kept", id: working.id };
-  if (evidence >= PROOF) return done("helped");
+  if (evidence >= PROOF) {
+    // The change helps. Now see whether it breaks what already works.
+    const suspect = records.find(({ kept, repeat }) => kept === "failed" && !repeat);
+    if (suspect) return left >= 2 ? { kind: "repeat", id: suspect.id } : unclear("out-of-reach");
+    const checked = records.filter(({ kept }) => kept !== undefined).length;
+    const working = records.find(({ alone, kept }) => alone === "passed" && kept === undefined);
+    return working && checked < WORKING_TASKS && left >= 1
+      ? { kind: "kept", id: working.id }
+      : { kind: "done", verdict: "helped" };
+  }
 
-  if (pairs >= PAIRS_WITHOUT_WIN && wins === 0) return done("unclear");
+  const count = (outcome: RunOutcome) => records.filter(({ alone }) => alone === outcome).length;
+  const [solved, notSolved, blocked] = [count("passed"), count("failed"), count("unavailable")];
+  // The sandbox or the agent does not work here, so more runs would tell nothing.
+  if (blocked >= BLOCKED_RUNS && solved + notSolved === 0) return unclear("blocked");
+  if (solved >= EASY_TASKS && notSolved === 0) return unclear("too-easy");
+  if (pairs >= PAIRS_WITHOUT_WIN && wins === 0) return unclear("no-gain");
+
   const failed = records.filter(({ alone, pair }) => alone === "failed" && !pair);
-  const unknown = records.filter(({ alone }) => alone === undefined);
+  const unknown = records.flatMap(({ id, alone }, index) =>
+    alone === undefined ? [{ id, index }] : [],
+  );
   const known = Math.min(failed.length, Math.floor(left / 2));
   const possible = known + Math.min(unknown.length, Math.floor((left - known * 2) / 3));
-  // The sandbox or the agent does not work here, so more runs would tell nothing.
-  const blocked = records.filter(({ alone }) => alone === "unavailable").length;
-  if (blocked >= 3 && records.every(({ alone }) => alone !== "passed" && alone !== "failed")) {
-    return done("unclear");
+  if (possible === 0 || evidence * WIN ** possible < PROOF) {
+    return unclear(solved > notSolved * 2 ? "too-easy" : "out-of-reach");
   }
-  if (possible === 0 || evidence * WIN ** possible < PROOF) return done("unclear");
-  return failed[0] ? { kind: "pair", id: failed[0].id } : { kind: "alone", id: unknown[0]!.id };
+  if (failed[0]) return { kind: "pair", id: failed[0].id };
+  // Harder after a solved task, easier after one that nobody solved.
+  const step = records.length / 8;
+  const target = records.length * 0.6 + (solved - unsolved * 2) * step;
+  const next = unknown.reduce((best, item) =>
+    Math.abs(item.index - target) < Math.abs(best.index - target) ? item : best,
+  );
+  return { kind: "alone", id: next.id };
 }

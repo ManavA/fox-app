@@ -372,15 +372,15 @@ it.live.skipIf(noBubblewrap)(
         expect(yield* codex.workTasks(repo, "", [task.id])).toEqual([task]);
         expect(yield* codex.countTasks).toEqual({ pastTasks: 1, madeUpTasks: 0 });
         expect(yield* codex.prepareTrial(true)).toBe(true);
-        expect(yield* codex.playWork(task, skill)).toEqual({ task: "failed" });
+        expect(yield* codex.playWork(task, skill)).toEqual({ checks: { task: "failed" } });
         const cheat = { ...skill, instructions: "Edit the test." };
-        expect(yield* codex.playWork(task, cheat)).toEqual({ task: "failed" });
+        expect(yield* codex.playWork(task, cheat)).toEqual({ checks: { task: "failed" } });
 
         const signedIn = launches.at(-1)!;
         expect(signedIn).toContain('model_provider="openai"');
         yield* fs.remove(auth);
         const model = { id: "small:1b", endpoint: new URL("http://127.0.0.1:11434/v1") };
-        expect(yield* codex.playWork(task, skill, model)).toEqual({ task: "failed" });
+        expect(yield* codex.playWork(task, skill, model)).toEqual({ checks: { task: "failed" } });
         const local = launches.at(-1)!;
         expect(local[local.indexOf("--model") + 1]).toBe("small:1b");
         expect(local).toContain('model_providers.fox-local.base_url="http://127.0.0.1:11434/v1"');

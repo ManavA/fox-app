@@ -354,7 +354,9 @@ it.live(
                             : ("unavailable" as const),
                       ),
                     );
-                return { version: yield* judge(versionLine), fix: yield* judge(fix) };
+                return {
+                  checks: { version: yield* judge(versionLine), fix: yield* judge(fix) },
+                };
               }),
             ),
         };

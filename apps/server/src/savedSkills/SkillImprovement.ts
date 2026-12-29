@@ -4,6 +4,7 @@ import {
   SkillImprovementEvidence,
   SkillImprovementMode,
   SavedSkillText,
+  SkillTrialProblem,
 } from "@t3tools/contracts/savedSkills";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -23,6 +24,7 @@ import { runTrial } from "./trialRun.ts";
 import { WriterPair, writerResult } from "./improvementWriter.ts";
 import type { ImprovementChecks } from "./improvementChecks.ts";
 import { countPairs, MIN_TASKS, type RunOutcome, type TaskRecord } from "./trialDecision.ts";
+import type { RunResult } from "./trialProblem.ts";
 import {
   lostTask,
   MIN_EXAM_TASKS,
@@ -39,6 +41,15 @@ const TaskRuns = Schema.Struct({
   pair: Schema.optionalKey(Pair),
   kept: Schema.optionalKey(outcome),
   repeat: Schema.optionalKey(Pair),
+  notes: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        run: Schema.Literals(["alone", "kept", "baseline", "candidate"]),
+        reason: SkillTrialProblem,
+        detail: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  ),
 });
 
 export interface ReplayCase {
@@ -176,7 +187,10 @@ export interface SkillImprovementHost<E> {
     readonly task: ReplayCase;
     readonly skill: SavedSkillText;
     readonly attempt: number;
-  }) => Effect.Effect<ImprovementChecks, E>;
+  }) => Effect.Effect<
+    { readonly checks: ImprovementChecks } & Pick<RunResult, "reason" | "detail">,
+    E
+  >;
 }
 
 const RUNS_PER_WEEK = 40;
@@ -527,7 +541,9 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     if (first === undefined) return;
     const second = yield* replay(attempt === 1 ? version.after : version.before);
     if (second === undefined) return;
-    return attempt === 1 ? pairChecks(first, second) : pairChecks(second, first);
+    return attempt === 1
+      ? pairChecks(first.checks, second.checks)
+      : pairChecks(second.checks, first.checks);
   });
 
   /** One source for a whole test: past work if there is enough, otherwise made-up faults. */
@@ -579,7 +595,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       run: Effect.fn("SkillImprovement.runTask")(function* (id, change) {
         const task = tasks.find((item) => item.id === id)!;
         const { name, description, instructions } = change ? version.after : version.before;
-        const checks = yield* launch(version.projectId, () =>
+        const result = yield* launch(version.projectId, () =>
           host.replay({
             project: version.projectId,
             task,
@@ -588,7 +604,9 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
             skill: { name, description, instructions },
           }),
         );
-        return checks && outcomeOf(checks);
+        if (!result) return;
+        const { checks, ...note } = result;
+        return { ...note, outcome: outcomeOf(checks) };
       }),
       save: Effect.fn("SkillImprovement.saveRuns")(function* (records) {
         const current = yield* load;
@@ -611,6 +629,14 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     if (!result) return;
     const { records } = result;
     if (turningOff() || (yield* stopped)) return;
+    if (result.why === "blocked" && !version.writerId) {
+      // Nothing was tested, so the change keeps its place and can be tried again.
+      const { records: _runs, ...rest } = version;
+      const reason = records.findLast(({ notes }) => notes)?.notes?.at(-1)?.reason;
+      const blocked: Version = { ...rest, ...(reason ? { problem: reason } : {}) };
+      yield* replaceVersion(yield* load, blocked);
+      return entry(blocked);
+    }
     const verdict =
       result.verdict === "helped" ? "kept" : result.verdict === "harmed" ? "refused" : "not-proven";
     const tested: Version = {
@@ -623,6 +649,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       verdict,
       examSize: tasks.length,
       ...(tasks[0] ? { testedOn: tasks[0].source } : {}),
+      ...(result.why === "too-easy" ? { tooEasy: true } : {}),
       // The result informs. The person decides, unless the change broke work.
       status: version.writerId ? "tested" : verdict === "refused" ? "dropped" : "ready",
     };
@@ -959,7 +986,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     );
     const goesOn = pinned.length > 0 && pinned.length === version.caseIds.length;
     const tasks = goesOn ? pinned : yield* selectCases(projectId, name);
-    const { records, ...rest } = version;
+    const { records, problem: _problem, ...rest } = version;
     const next = {
       ...rest,
       ...(goesOn && records ? { records } : {}),

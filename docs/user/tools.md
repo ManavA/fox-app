@@ -216,17 +216,22 @@ checks the connection. To use a different port, set
   suggestion also has **Try it**.
 - **Test with the local model** runs Codex with the model on the host in place of your subscription.
 - Tasks come from two places. Past work is a commit that changed code and its tests: Codex starts at
-  the commit before it, and the new tests stay hidden. A made-up fault is one small mistake that Fox
-  puts into code that your tests cover.
+  the commit before it, and the new tests stay hidden. For made-up faults, Fox puts one to three
+  mistakes into code that your tests cover, such as a missing branch. Codex gets a report of what goes
+  wrong. The report names no file, and the tests that show the mistakes are taken out.
 - Fox proves each task three times without a model. The tests must fail without the solution and pass
-  with it. This needs the packages of the project to be installed, because the tests run without network.
-- It works with Vitest, Jest, `node --test`, pytest, `cargo test` and `go test`. `swift test` is there
-  too, but nobody has tried it yet.
+  with it. The report has the code and the result of every test that fails, so it can be followed by
+  hand. This needs the packages of the project to be installed, because the tests run without network.
+- It works with Vitest, Jest, `node --test`, pytest, `cargo test` and `go test`. `swift test` works for
+  past work only, and nobody has tried it yet.
 - A test needs 8 tasks from one place. Fox takes past work first. It never adds the two results, and a
   result on made-up faults is no proof for real work.
 - **Passed** means at least four tasks worked only with the change, and it broke none that worked before.
   Each task that worked only without it needs about four more. A change that breaks a working task twice
   is **Refused**. Fox stops early when a gain is out of reach.
+- Fox tries harder tasks when Codex solves the first ones alone. After four of four it stops and says
+  that **the tasks were too easy to show a gain**.
+- If the test could not run, the row says why, for example that the Codex usage limit is reached.
 - **Start tests without asking** never changes a skill by itself.
 - `.env` files, `.npmrc` and private keys are not in the copy that Codex works on.
 - `fox-app learning tasks <folder>` finds tasks in a project and says why it left others out.

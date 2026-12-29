@@ -98,6 +98,23 @@ export const SkillImprovementEvidence = Schema.Struct({
 });
 export type SkillImprovementEvidence = typeof SkillImprovementEvidence.Type;
 
+/** Why a test run gave no result. */
+export const SkillTrialProblem = Schema.Literals([
+  "agent-missing",
+  "agent-settings",
+  "sign-in",
+  "usage-limit",
+  "agent-failed",
+  "agent-timeout",
+  "sandbox",
+  "packages",
+  "tools",
+  "checkout",
+  "judge-timeout",
+  "judge-silent",
+]);
+export type SkillTrialProblem = typeof SkillTrialProblem.Type;
+
 export const SkillImprovementEntry = Schema.Struct({
   id: Schema.String,
   projectId: ProjectId,
@@ -109,6 +126,10 @@ export const SkillImprovementEntry = Schema.Struct({
   examSize: Schema.optionalKey(Schema.Number),
   /** Results on made-up faults never count as proof for real work. */
   testedOn: Schema.optionalKey(Schema.Literals(["past", "made-up"])),
+  /** Codex solved the tasks without the change, so they could not show a gain. */
+  tooEasy: Schema.optionalKey(Schema.Boolean),
+  /** The last test could not run. */
+  problem: Schema.optionalKey(SkillTrialProblem),
   parentId: Schema.optionalKey(Schema.String),
   depth: Schema.optionalKey(Schema.Number),
   writer: Schema.optionalKey(Schema.Boolean),

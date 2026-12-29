@@ -7,7 +7,8 @@ export interface Fault {
     | "default"
     | "removed-guard"
     | "swapped-arguments"
-    | "missing-await";
+    | "missing-await"
+    | "removed-branch";
   readonly line: number;
   readonly text: string;
 }
@@ -60,6 +61,33 @@ const skipped =
   /^\s*(?:\/\/|\/\*|\*|#|import\b|from\b|use\b|package\b|export (?:\*|\{|type)|type\b|interface\b)|\b(?:console|log|logger|tracing|print|println|eprintln|assert\w*|panic|debug_assert\w*)\b[.!(]/u;
 const leaves = /^\s*(?:return\b[^{]*|continue|break);?\s*$/u;
 
+/** The lines of a whole `if` or `elif` branch that can go without breaking the code around it. */
+function branchLength(lines: readonly string[], index: number, end: number, language: Language) {
+  const line = lines[index]!;
+  const indent = /^\s*/u.exec(line)![0];
+  const starts = language === "py" ? /^\s*(?:el)?if\b.*:\s*$/u : /^\s*if\b.*\{\s*$/u;
+  if (!starts.test(line)) return 0;
+  let last = index + 1;
+  while (
+    last < end &&
+    (!lines[last]!.trim() ||
+      lines[last]!.startsWith(`${indent} `) ||
+      lines[last]!.startsWith(`${indent}\t`))
+  ) {
+    last++;
+  }
+  const next = lines[last] ?? "";
+  if (language === "py") {
+    while (!lines[last - 1]!.trim()) last--;
+    if (!/^\s*elif\b/u.test(line) && /^\s*(?:elif|else)\b/u.test(next)) return 0;
+  } else {
+    if (next !== `${indent}}`) return 0;
+    last++;
+  }
+  const length = last - index;
+  return length >= 4 && length <= 40 ? length : 0;
+}
+
 /** Every fault this file can take, in reading order. `until` is where its own tests begin. */
 export function possibleFaults(file: string, source: string, until?: number): readonly Fault[] {
   const language = languageOf(file);
@@ -103,6 +131,8 @@ export function possibleFaults(file: string, source: string, until?: number): re
     if ((language === "js" || language === "py") && /^\s*await \w/u.test(masked)) {
       add("missing-await", index, [line.replace("await ", "")]);
     }
+    const branch = branchLength(lines, index, end, language);
+    if (branch > 0) add("removed-branch", index, [], branch);
     if (language === "py") {
       if (/^\s*if .*:\s*$/u.test(masked) && leaves.test(lines[index + 1] ?? "")) {
         const after = lines[index + 2] ?? "";
@@ -121,4 +151,27 @@ export function possibleFaults(file: string, source: string, until?: number): re
     }
   }
   return found;
+}
+
+/** One file with several of its faults, which must not touch the same lines. */
+export function withFaults(source: string, faults: readonly Fault[]) {
+  const lines = source.split("\n");
+  for (const { text, line } of faults.toSorted((a, b) => b.line - a.line)) {
+    const changed = text.split("\n");
+    const begin = line - 1;
+    const original = source.split("\n");
+    let same = 0;
+    while (
+      same < Math.min(changed.length, original.length) - begin &&
+      changed.at(-1 - same) === original.at(-1 - same)
+    ) {
+      same++;
+    }
+    lines.splice(
+      begin,
+      original.length - same - begin,
+      ...changed.slice(begin, changed.length - same),
+    );
+  }
+  return lines.join("\n");
 }

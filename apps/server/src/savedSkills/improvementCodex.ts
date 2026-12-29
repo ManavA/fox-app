@@ -14,10 +14,10 @@ import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProcessRunner from "../processRunner.ts";
 import { withCodexAppServerClient } from "../provider/CodexProvider.ts";
-import type { ImprovementChecks } from "./improvementChecks.ts";
 import { trialCommand, type TrialDependency, type TrialTools } from "./improvementSandbox.ts";
 import { makeImprovementWorktrees } from "./improvementWorktree.ts";
 import { isHeldOut, makeTrialCases, type ChatCase, type TrialCase } from "./trialCases.ts";
+import { agentProblem, asProblem, problem, type RunResult } from "./trialProblem.ts";
 import { makeTrialTools } from "./trialTools.ts";
 import { makeWorkTasks, WorkTask, type Known } from "./workTasks.ts";
 
@@ -55,6 +55,7 @@ const caseIndex = Schema.fromJsonString(
 const decodeCases = Schema.decodeUnknownEffect(caseIndex);
 const encodeCases = Schema.encodeEffect(caseIndex);
 
+const decoder = new TextDecoder();
 const TASKS_PER_SOURCE = 16;
 /** Code moves on and packages get installed. Tasks from past commits stay good. */
 const searchAgainAfter = 14 * 86_400_000;
@@ -238,15 +239,20 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
       dependencies: readonly TrialDependency[] = [],
       kits: readonly TrialTools[] = [],
     ) {
-      if (yield* fs.exists("/etc/codex").pipe(Effect.orElseSucceed(() => true))) return;
+      if (yield* fs.exists("/etc/codex").pipe(Effect.orElseSucceed(() => true))) {
+        return yield* problem("agent-settings");
+      }
       const codex = yield* tools.codex;
-      if (!codex) return;
+      if (!codex) return yield* problem("agent-missing");
       const node = yield* tools.node;
       const kit: readonly TrialTools[] = [...(node ? [node] : []), ...kits];
       const read = [...new Set(kit.flatMap((item) => item.read))];
-      const caches = [...new Set(kit.flatMap((item) => item.writable ?? []))];
+      const kitCaches = [...new Set(kit.flatMap((item) => item.writable ?? []))];
       const temp = yield* worktrees.temporaryDirectory;
-      if (!model && !(yield* copySignIn(temp))) return;
+      // Without it, tools leave their temporary files and links in the checkout.
+      const scratch = yield* worktrees.temporaryDirectory;
+      if (!model && !(yield* copySignIn(temp))) return yield* problem("sign-in");
+      const caches = [...kitCaches, scratch];
       const access = writable ? "write" : "read";
       const filesystem = [
         '":minimal"="read"',
@@ -288,6 +294,10 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             'model_provider="openai"',
             'forced_login_method="chatgpt"',
           ];
+      let said = "";
+      const keepEnd = (chunk: Uint8Array) => {
+        said = (said + decoder.decode(chunk)).slice(-4_096);
+      };
       const result = yield* runner
         .run({
           ...trialCommand(trialPlatform, agent, [
@@ -307,6 +317,8 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             ...account.flatMap((setting) => ["-c", setting]),
             "-c",
             "permissions.fox-trial.network.enabled=false",
+            "-c",
+            `shell_environment_policy.set={HOME=${yield* encodePrompt(scratch)},TMPDIR=${yield* encodePrompt(scratch)}}`,
             "--model",
             model?.id ?? DEFAULT_MODEL,
             "--effort",
@@ -338,17 +350,19 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
           maxOutputBytes: 32_768,
           outputMode: "truncate",
           timeoutBehavior: "timedOutResult",
+          onStdoutChunk: keepEnd,
+          onStderrChunk: keepEnd,
         })
-        .pipe(Effect.option);
-      if (result._tag === "None") return;
+        .pipe(Effect.mapError((cause) => problem("sandbox", cause.message)));
       // A run that hits its limit is judged as it stands, with and without the change alike.
-      if (writable && result.value.timedOut) return "";
-      if (result.value.code === 0 && !result.value.stdoutTruncated) {
-        return result.value.stdout.trim();
-      }
+      if (writable && result.timedOut) return { text: "", timedOut: true };
+      if (result.timedOut) return yield* problem("agent-timeout");
+      if (result.code !== 0) return yield* agentProblem(said);
+      if (!writable && result.stdoutTruncated) return yield* problem("agent-failed", said);
+      return { text: result.stdout.trim(), timedOut: false };
     },
     Effect.scoped,
-    Effect.orElseSucceed(() => undefined),
+    (effect) => Effect.mapError(effect, asProblem),
   );
 
   const propose = Effect.fn("SkillImprovement.proposeCodex")(
@@ -375,7 +389,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
         ].join("\n"),
         false,
       );
-      const parsed = proposal(result);
+      const parsed = proposal(result.text);
       if (parsed._tag === "Some") {
         return {
           instructions: scrubPersonalText(parsed.value.instructions.replaceAll(home, "~")),
@@ -451,18 +465,33 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     Effect.orElseSucceed((): TrialCase[] => []),
   );
 
+  /** The agent's part of a run. It answers whether the time limit ended it. */
+  const letCodexWork = Effect.fn("SkillImprovement.letCodexWork")(function* (
+    cwd: string,
+    text: string,
+    skill: SavedSkillText,
+    model: TrialModel | undefined,
+    packages: readonly TrialDependency[] | undefined,
+    kits: readonly TrialTools[] = [],
+  ) {
+    if (!packages) return yield* problem("packages");
+    const task = yield* prompt(text.replaceAll(home, "~"), skill).pipe(Effect.orDie);
+    return (yield* runCodex(cwd, task, true, model, packages, kits)).timedOut;
+  });
+  const checksOf = ({ outcome, ...note }: RunResult) => ({ checks: { task: outcome }, ...note });
+
   const playCase = (task: TrialCase, skill: SavedSkillText, model?: TrialModel) =>
     cases
       .play(task, (cwd) =>
-        Effect.gen(function* () {
-          const packages = yield* tools.dependencies(task.root, cwd);
-          if (!packages) return false;
-          const text = task.prompt.replaceAll(task.root, ".").replaceAll(home, "~");
-          const answer = yield* runCodex(cwd, yield* prompt(text, skill), true, model, packages);
-          return answer !== undefined;
-        }),
+        tools
+          .dependencies(task.root, cwd)
+          .pipe(
+            Effect.flatMap((packages) =>
+              letCodexWork(cwd, task.prompt.replaceAll(task.root, "."), skill, model, packages),
+            ),
+          ),
       )
-      .pipe(Effect.map((outcome): ImprovementChecks => ({ task: outcome })));
+      .pipe(Effect.map(checksOf));
 
   const work = yield* makeWorkTasks(trialPlatform, worktrees, tools);
   const taskFile = path.join(stateDir, "skill-tasks.json");
@@ -471,7 +500,11 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     Effect.orElseSucceed((): typeof taskIndex.Type => []),
   );
   const bySource = (items: (typeof taskIndex.Type)[number]["found"], source: WorkTask["source"]) =>
-    items.flatMap((item) => (item.source === source && item.task ? [item.task] : []));
+    items.flatMap((item) =>
+      item.source === source && item.task && (source === "past" || item.task.placed)
+        ? [item.task]
+        : [],
+    );
 
   /** Tasks from the project's history and from small faults. Finding them runs its tests, no model. */
   const workTasks = Effect.fn("SkillImprovement.workTasks")(function* (
@@ -523,7 +556,9 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
       only === "made-up" ? [] : (yield* work.pastTasks(root, TASKS_PER_SOURCE, known)).tasks;
     const madeUp =
       only === "past" ? [] : (yield* work.madeUpTasks(root, TASKS_PER_SOURCE, prefer, known)).tasks;
-    return [...past, ...madeUp];
+    const byEffort = (items: readonly WorkTask[]) =>
+      items.toSorted((a, b) => (a.effort ?? 0) - (b.effort ?? 0));
+    return [...byEffort(past), ...byEffort(madeUp)];
   }, Effect.ensuring(work.release));
   const countTasks = readTasks.pipe(
     Effect.map((saved) => {
@@ -540,28 +575,20 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     skill: SavedSkillText,
     model?: TrialModel,
   ) {
-    const outcome = yield* work.play(task, (cwd) =>
+    const result = yield* work.play(task, (cwd) =>
       Effect.gen(function* () {
         const cache = yield* worktrees.temporaryDirectory;
         const kits: TrialTools[] = [];
         for (const { runner: kind, dir } of task.checks) {
           const kit = yield* tools.toolchain(kind, task.repository, dir, cache);
-          if (kit) kits.push(kit);
+          if (!kit) return yield* problem("tools", kind);
+          kits.push(kit);
         }
         const packages = yield* tools.dependencies(task.repository, cwd, true);
-        if (!packages) return false;
-        const answer = yield* runCodex(
-          cwd,
-          yield* prompt(task.prompt.replaceAll(home, "~"), skill),
-          true,
-          model,
-          packages,
-          kits,
-        );
-        return answer !== undefined;
+        return yield* letCodexWork(cwd, task.prompt, skill, model, packages, kits);
       }).pipe(Effect.scoped),
     );
-    return { task: outcome } satisfies ImprovementChecks;
+    return checksOf(result);
   });
 
   const signInRequired = () => {
