@@ -168,7 +168,8 @@ When a worker on a paired computer needs you, the chat that started it says **Ne
 
 - **Approvals**: choose **Allow once** or **Deny**. Lasting permissions and other access can only be given on the computer where the worker runs.
 - **Questions**: choose an answer or write your own.
-- **Who can answer**: only you, in the Fox app, its web page or that page on a phone. Agents and scripts cannot. It works only for workers that this computer started and that nobody there took over.
+- **Who can answer**: only you, in the Fox app, its web page or that page on a phone. Fox gives agents no tool or command for it. It works only for workers that this computer started and that nobody there took over.
+- **What this does not stop**: a program on this computer that can read the pair's token in Fox's state folder (`~/.fox`) can answer as you. So can a program with a Fox token that may manage access, because it can pair an app of its own. If you run agents here that you do not trust, turn the switch off on the other computer.
 - **One answer**: if someone answered there first, or the request changed, Fox says so and sends nothing.
 - **The other computer decides**: its setting **Let this computer answer for its workers** must be on, and its Fox must be new enough. Both computers write the answer to their logs.
 

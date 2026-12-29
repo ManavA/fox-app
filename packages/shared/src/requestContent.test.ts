@@ -3,7 +3,7 @@ import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 
-import { requestContentHash } from "./requestContent.ts";
+import { answersProblem, requestContentHash } from "./requestContent.ts";
 
 const now = DateTime.makeUnsafe(0);
 const thread = { id: ThreadId.make("thread"), worktreePath: "/repo" };
@@ -61,4 +61,38 @@ it("another chat, folder of the chat or id is another request", () => {
 it("has no name for a request that shows nothing", () => {
   expect(requestContentHash(thread, request, [])).toBeNull();
   expect(requestContentHash(thread, { ...request, kind: "user_input" }, [item])).toBeNull();
+});
+
+const color = {
+  id: "color",
+  header: "Color",
+  question: "Which?",
+  options: [
+    { label: "Red", description: "Warm" },
+    { label: "Blue", description: "Cold", value: "b" },
+  ],
+};
+const several = { ...color, multiSelect: true };
+
+it.each([
+  [color, { color: "Red" }, null],
+  [color, { color: "my own" }, null],
+  [color, {}, "unanswered"],
+  [color, { color: "  " }, "unanswered"],
+  [color, { color: ["Red"] }, "not_fitting"],
+  [color, { color: "Red", other: "x" }, "not_fitting"],
+  [color, { toString: "x" }, "not_fitting"],
+  [{ ...color, required: false }, {}, null],
+  [{ ...color, allowCustomAnswer: false }, { color: "b" }, null],
+  [{ ...color, allowCustomAnswer: false }, { color: "Blue" }, "not_fitting"],
+  [several, { color: ["Red", "b"] }, null],
+  [several, { color: [] }, null],
+  [several, { color: "my own" }, null],
+  [several, { color: ["Red", "Red"] }, "not_fitting"],
+  [several, { color: ["Green"] }, "not_fitting"],
+  [{ ...several, minSelections: 2 }, { color: ["Red"] }, "unanswered"],
+  [{ ...several, required: true }, { color: [] }, "unanswered"],
+  [{ ...several, required: true, minSelections: 1 }, { color: "my own" }, "not_fitting"],
+] as const)("%# judges answers to %o", (question, answers, problem) => {
+  expect(answersProblem([question], answers)).toBe(problem);
 });

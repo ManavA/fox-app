@@ -4,6 +4,7 @@ import {
   OrchestrationV2ThreadStreamItem,
 } from "@t3tools/contracts/orchestrationV2";
 import {
+  PEER_LINK_ANSWER_MAX_BYTES,
   PEER_LINK_THREAD_HISTORY_ROUTE,
   PEER_LINK_THREAD_ITEM_ROUTE,
   PEER_LINK_THREAD_REQUEST_ROUTE,
@@ -354,6 +355,9 @@ const make = Effect.gen(function* () {
       const body = yield* encodeAnswer({ requestId, contentHash, answer, client }).pipe(
         Effect.orDie,
       );
+      if (new TextEncoder().encode(body).length > PEER_LINK_ANSWER_MAX_BYTES) {
+        return yield* new PeerLinkAnswerError({ reason: "too_long", label: "" });
+      }
       yield* open(thread, PEER_LINK_THREAD_REQUEST_ROUTE, {}, body).pipe(
         Effect.asVoid,
         Effect.scoped,

@@ -251,6 +251,12 @@ export function linkAnswerRefusalText(
       return m(msg("The request changed. Read it again before you answer."));
     case "settled":
       return m(msg("This request is no longer open."));
+    case "unanswered":
+      return m(msg("Answer each question before sending."));
+    case "not_fitting":
+      return m(msg("The answer does not fit the request. Read it again and answer once more."));
+    case "too_long":
+      return m(msg("The answer is too long. Shorten it and send it again."));
     case "not_answerable":
       return m(msg`This request can only be answered on ${{ computer }}.`);
     case "not_a_person":

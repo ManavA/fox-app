@@ -401,6 +401,7 @@ function QuestionFields({
             pendingUserInputs={[{ ...prompt, dismissible: false }]}
             cwd={undefined}
             threadRef={undefined}
+            plain
             disabled={disabled}
             respondingRequestIds={[]}
             answers={answers}

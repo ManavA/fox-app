@@ -61,9 +61,11 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
   `linkOrigin` is the pair's own session and not adopted. It takes `accept`, `decline` or a question's
   answers, never a lasting decision. Both computers hash what the card shows
   ([`requestContent`](../../packages/shared/src/requestContent.ts)), and another hash is refused as changed.
-  The check and the dispatch run in `PairedWorkers.whileAnswering`, under the lock that access changes and
-  removal take. On the sending side only the `peerLinks.answerThread` RPC reaches it, and only for a session
-  that `EnvironmentAuth.isPersonsClient` accepts. No MCP tool and no command does.
+  It also checks the answers against the questions itself. `PairedWorkers.mayAnswer` runs again right before
+  the dispatch and holds no lock, so ending the right waits for no answer. On the sending side only the
+  `peerLinks.answerThread` RPC offers it, and only to a session that `EnvironmentAuth.isPersonsClient`
+  accepts. That guards Fox's own ways, not the computer: a program that reads the pair's token in the state
+  folder, or that has `access:write` and pairs a client of its own, can answer too.
 - **What a pair lets in ends with it.** Codes, clients and sessions made with a pair's session, or with
   one that it let in, carry `paired_session_id`, the pair's own session. They end when it does and when
   its access drops below _Full access_, and they work only while it has that. Dropping it also stops the

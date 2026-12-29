@@ -70,13 +70,12 @@ export class PairedWorkers extends Context.Service<
       answersWork: boolean,
     ) => Effect.Effect<void, PairKeys.PairStoreError>;
     /**
-     * Runs `answer` if the person at the computer with this session may answer here for its
-     * workers. That right cannot end halfway, and two answers never run together.
+     * Whether the person at the computer with this session may answer here for its workers, now.
+     * It holds nothing up, so ask again right before the answer is given.
      */
-    readonly whileAnswering: <A, E, R>(
+    readonly mayAnswer: (
       sessionId: AuthSessionId,
-      answer: Effect.Effect<A, E, R>,
-    ) => Effect.Effect<Option.Option<A>, E | PairKeys.PairStoreError, R>;
+    ) => Effect.Effect<boolean, PairKeys.PairStoreError>;
     /** Ends all that the pairs that `drops` names had here, then drops them with `change`. */
     readonly ending: <E>(
       drops: (row: PairKeys.PairRow) => boolean,
@@ -189,13 +188,14 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const whileAnswering: PairedWorkers["Service"]["whileAnswering"] = Effect.fn(
-    "PairedWorkers.whileAnswering",
-  )(function* <A, E, R>(sessionId: AuthSessionId, answer: Effect.Effect<A, E, R>) {
-    const row = (yield* keys.list).find((known) => known.sessionId === sessionId);
-    if (row?.answersWork !== true || (yield* sessionOf(row)) === null) return Option.none<A>();
-    return Option.some(yield* answer);
-  }, admitting.withPermits(1));
+  const mayAnswer: PairedWorkers["Service"]["mayAnswer"] = Effect.fn("PairedWorkers.mayAnswer")(
+    function* (sessionId) {
+      if (!(yield* auth.pairedSession.isActive(sessionId))) return false;
+      // Last, so nothing can come between the switch and the answer.
+      const row = (yield* keys.list).find((known) => known.sessionId === sessionId);
+      return row?.answersWork === true;
+    },
+  );
 
   const lockOf = (environmentId: EnvironmentId) => {
     const known = linking.get(environmentId);
@@ -297,7 +297,7 @@ const make = Effect.gen(function* () {
       (environmentId, answersWork) => keys.setAnswersWork(environmentId, answersWork),
       admitting.withPermits(1),
     ),
-    whileAnswering,
+    mayAnswer,
     ending,
     ended: Stream.fromPubSub(endedWork),
     follow,

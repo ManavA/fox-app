@@ -35,6 +35,8 @@ interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
   cwd: string | undefined;
   threadRef: ScopedThreadRef | undefined;
+  /** Draws no Markdown: the words of another computer stay words. */
+  plain?: boolean;
   disabled?: boolean;
   respondingRequestIds: RuntimeRequestId[];
   answers: Record<string, PendingUserInputDraftAnswer>;
@@ -49,6 +51,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   pendingUserInputs,
   cwd,
   threadRef,
+  plain = false,
   disabled = false,
   respondingRequestIds,
   answers,
@@ -67,6 +70,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       prompt={activePrompt}
       cwd={cwd}
       threadRef={threadRef}
+      plain={plain}
       disabled={disabled}
       isResponding={respondingRequestIds.includes(activePrompt.requestId)}
       answers={answers}
@@ -82,6 +86,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   prompt,
   cwd,
   threadRef,
+  plain,
   disabled,
   isResponding,
   answers,
@@ -93,6 +98,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   prompt: PendingUserInput;
   cwd: string | undefined;
   threadRef: ScopedThreadRef | undefined;
+  plain: boolean;
   disabled: boolean;
   isResponding: boolean;
   answers: Record<string, PendingUserInputDraftAnswer>;
@@ -278,7 +284,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             )}
             dir={textDirection(activeQuestion.header)}
           >
-            <AgentInlineMarkdown text={activeQuestion.header} />
+            {plain ? activeQuestion.header : <AgentInlineMarkdown text={activeQuestion.header} />}
           </span>
           {isCollapsed ? (
             <>
@@ -331,14 +337,26 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 id={questionTextId}
                 className="ps-6 pe-4 wrap-anywhere sm:ps-5.5"
               >
-                <ChatMarkdown
-                  agent
-                  text={activeQuestion.question}
-                  cwd={cwd}
-                  threadRef={threadRef}
-                  lineBreaks
-                  className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
-                />
+                {plain ? (
+                  <p
+                    dir="auto"
+                    className={cn(
+                      "pt-0.5 whitespace-pre-wrap text-foreground/85",
+                      questionTextAlign,
+                    )}
+                  >
+                    {activeQuestion.question}
+                  </p>
+                ) : (
+                  <ChatMarkdown
+                    agent
+                    text={activeQuestion.question}
+                    cwd={cwd}
+                    threadRef={threadRef}
+                    lineBreaks
+                    className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
+                  />
+                )}
               </ComposerBanner.Body>
             </ComposerBanner.Scroll>
           </div>
@@ -410,14 +428,18 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       </span>
                       <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                         <span className="text-sm font-medium" dir={textDirection(option.label)}>
-                          <AgentInlineMarkdown text={option.label} />
+                          {plain ? option.label : <AgentInlineMarkdown text={option.label} />}
                         </span>
                         {option.description && option.description !== option.label ? (
                           <span
                             className="text-secondary-label text-2xs"
                             dir={textDirection(option.description)}
                           >
-                            <AgentInlineMarkdown text={option.description} />
+                            {plain ? (
+                              option.description
+                            ) : (
+                              <AgentInlineMarkdown text={option.description} />
+                            )}
                           </span>
                         ) : null}
                       </div>
@@ -443,7 +465,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       >
                         {content}
                       </button>
-                      {option.preview ? (
+                      {!option.preview ? null : plain ? (
+                        <pre
+                          dir="auto"
+                          className="ps-9 pe-2 pb-1.5 text-xs whitespace-pre-wrap text-foreground/70 sm:ps-8"
+                        >
+                          {option.preview}
+                        </pre>
+                      ) : (
                         <ChatMarkdown
                           agent
                           text={option.preview}
@@ -452,7 +481,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                           lineBreaks
                           className="ps-9 pe-2 pb-1.5 text-xs text-foreground/70 sm:ps-8"
                         />
-                      ) : null}
+                      )}
                     </div>
                   );
                 })}

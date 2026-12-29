@@ -20,8 +20,10 @@ import { requestContentHash } from "@t3tools/shared/requestContent";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -44,6 +46,7 @@ import {
   pairComputers,
   type TestComputer,
 } from "../pairing/PairedComputers.testkit.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as LinkAnswerHttp from "./linkAnswerHttp.ts";
 import * as LinkThreadHttp from "./linkThreadHttp.ts";
 import { descriptorOf } from "./PeerLinks.testkit.ts";
@@ -141,6 +144,8 @@ const pairWithWorker = Effect.fnUntraced(function* (
   originOf: (session: AuthSessionId) => Parameters<typeof waitingWorker>[1] = (sessionId) => ({
     sessionId,
   }),
+  /** Runs before the computer that takes an answer reads what it is for. */
+  beforeRead: Effect.Effect<void> = Effect.void,
 ) {
   const a = yield* makeComputer("a");
   const b = yield* makeComputer("b");
@@ -148,7 +153,14 @@ const pairWithWorker = Effect.fnUntraced(function* (
   yield* a.serve(Layer.empty);
   const atB = yield* b
     .serve(Layer.empty, Layer.merge(LinkThreadHttp.layer, LinkAnswerHttp.layer))
-    .pipe(Effect.provideContext(Context.merge(b.context, served.context)));
+    .pipe(
+      Effect.provideService(ThreadManagement.ThreadManagementService, {
+        ...served.threads,
+        getThreadRecords: (...input) =>
+          beforeRead.pipe(Effect.andThen(served.threads.getThreadRecords(...input))),
+      }),
+      Effect.provideContext(Context.merge(b.context, served.context)),
+    );
   yield* pairComputers(a, b, { asked: "workers" });
   yield* eventually(a.links.get(b.id), Option.isSome);
   const [row] = yield* b.keys.list;
@@ -329,6 +341,80 @@ it.live("a removed pair answers nothing more, not even with its old token", () =
     );
     expect(late.status).toBe(401);
     expect((yield* pair.request).status).toBe("pending");
+  }).pipe(Effect.provide(FetchHttpClient.layer)),
+);
+
+it.live.each([
+  ["turning the switch off", (pair: Pair) => pair.b.pairs.setAnswersWork(pair.a.id, false)],
+  ["less access", (pair: Pair) => pair.b.pairs.setAccess(pair.a.id, "memory")],
+  ["removing the pair", (pair: Pair) => pair.b.pairs.remove(pair.a.id)],
+] as const)("%s waits for no answer and stops each one under way", ([, end]) =>
+  Effect.gen(function* () {
+    const reading = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const pair = yield* pairWithWorker(
+      approval(),
+      undefined,
+      Deferred.succeed(reading, undefined).pipe(Effect.andThen(Deferred.await(release))),
+    );
+    const hash = yield* pair.seen;
+    const answers = yield* Effect.all(
+      [Effect.exit(pair.allow(hash)), Effect.exit(pair.allow(hash))],
+      {
+        concurrency: 2,
+      },
+    ).pipe(Effect.forkScoped);
+    yield* Deferred.await(reading);
+    // The first answer is held here until after this, and the second one queues behind it.
+    yield* end(pair);
+    yield* Deferred.succeed(release, undefined);
+    expect((yield* Fiber.join(answers)).map(Exit.isFailure)).toEqual([true, true]);
+    expect((yield* pair.request).status).toBe("pending");
+  }),
+);
+
+it.live("the computer that takes an answer checks it against the question itself", () =>
+  Effect.gen(function* () {
+    const pair = yield* pairWithWorker(question);
+    const contentHash = yield* pair.seen;
+    const { token } = yield* pair.a.links.resolve(pair.b.id);
+    const http = yield* HttpClient.HttpClient;
+    const post = (answers: Record<string, unknown>) =>
+      http
+        .execute(
+          HttpClientRequest.post(
+            `${pair.atB.url}${PEER_LINK_THREAD_REQUEST_ROUTE}?thread=${encodeURIComponent(threadId)}`,
+          ).pipe(
+            HttpClientRequest.setHeaders({ authorization: `Bearer ${token}` }),
+            HttpClientRequest.bodyJsonUnsafe({
+              requestId,
+              contentHash,
+              answer: { type: "answers", answers },
+              client: "x",
+            }),
+          ),
+        )
+        .pipe(
+          Effect.flatMap((response) =>
+            Effect.map(response.json, (body) => ({ status: response.status, body })),
+          ),
+        );
+    const tooLong = "x".repeat(70_000);
+    expect(yield* post({})).toEqual({ status: 409, body: { error: "unanswered" } });
+    expect(yield* post({ color: " " })).toEqual({ status: 409, body: { error: "unanswered" } });
+    expect(yield* post({ color: "Red", size: "L" })).toEqual({
+      status: 409,
+      body: { error: "not_fitting" },
+    });
+    expect(yield* post({ color: 5 })).toEqual({ status: 400, body: { error: "not_fitting" } });
+    expect(yield* post({ color: tooLong })).toEqual({ status: 413, body: { error: "too_long" } });
+    const answer = (color: string) =>
+      pair.answerWith({ type: "answers", answers: { color } }, contentHash);
+    expect(yield* refusedFor(answer(""))).toBe("unanswered");
+    expect(yield* refusedFor(answer(tooLong))).toBe("too_long");
+    expect((yield* pair.request).status).toBe("pending");
+    yield* answer("Red");
+    expect((yield* pair.request).status).toBe("resolved");
   }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
 

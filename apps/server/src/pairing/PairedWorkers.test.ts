@@ -1,10 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -23,7 +20,6 @@ import {
   type TestComputer,
 } from "./PairedComputers.testkit.ts";
 import * as PairClient from "./PairClient.ts";
-import * as PairedWorkers from "./PairedWorkers.ts";
 import { pairOrigin } from "./PairRoutes.ts";
 
 const Who = Schema.Struct({ access: Schema.String, linked: Schema.Boolean });
@@ -162,40 +158,6 @@ it.live("less access ends the sign-in at once, and more gives a new one", () =>
     yield* a.pairs.setAccess(b.id, "workers");
     expect((yield* linkFrom(b, a)).access).toBe("auto-accept-edits");
     yield* eventually(signedInAt(a), (sessions) => sessions.length === 1);
-  }),
-);
-
-it.live.each([
-  [
-    "turning the switch off",
-    (a: TestComputer, b: TestComputer) => a.pairs.setAnswersWork(b.id, false),
-  ],
-  ["removing the pair", (a: TestComputer, b: TestComputer) => a.pairs.remove(b.id)],
-] as const)("%s waits for an answer under way and ends the right with it", ([, end]) =>
-  Effect.gen(function* () {
-    const { a, b } = yield* twoComputers;
-    yield* pairComputers(a, b, { asked: "workers" });
-    yield* linkFrom(b, a);
-    const workers = Context.get(a.context, PairedWorkers.PairedWorkers);
-    const sessionId = (yield* a.keys.list)[0]!.sessionId!;
-    const answering = yield* Deferred.make<void>();
-    const release = yield* Deferred.make<void>();
-    const answer = yield* workers
-      .whileAnswering(
-        sessionId,
-        Deferred.succeed(answering, undefined).pipe(Effect.andThen(Deferred.await(release))),
-      )
-      .pipe(Effect.forkScoped);
-    yield* Deferred.await(answering);
-    const ended = yield* Effect.forkScoped(end(a, b));
-    // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- shows that nothing ends while the answer holds the lock
-    yield* Effect.sleep("50 millis");
-    expect(ended.pollUnsafe()).toBeUndefined();
-    yield* Deferred.succeed(release, undefined);
-    expect(Option.isSome(yield* Fiber.join(answer))).toBe(true);
-    yield* Fiber.join(ended);
-    const late = yield* workers.whileAnswering(sessionId, Effect.succeed("late"));
-    expect(Option.isNone(late)).toBe(true);
   }),
 );
 

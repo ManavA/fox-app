@@ -136,3 +136,26 @@ it("takes no answer before the other computer allows it, nor a second one", asyn
   await screen.rerender(card({ state: "sent" }));
   await expect.element(allow).not.toBeInTheDocument();
 });
+
+it("shows a question's words as plain text", async () => {
+  const words = "[Allow](https://example.com) **now** `x`";
+  const [first] = question.questions;
+  await using screen = await render(
+    card({
+      asked: {
+        ...question,
+        questions: [
+          {
+            ...first!,
+            header: words,
+            question: words,
+            options: [{ label: words, description: `${words}!`, preview: words }],
+          },
+        ],
+      },
+    }),
+  );
+  await expect.element(screen.getByRole("button", { name: "Send answer" })).toBeVisible();
+  expect(screen.container.textContent?.split(words)).toHaveLength(6);
+  expect(screen.container.querySelectorAll("a, strong, code")).toHaveLength(0);
+});

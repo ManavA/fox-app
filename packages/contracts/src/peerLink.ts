@@ -217,6 +217,9 @@ export const PeerLinkThreadAnswerInput = Schema.Struct({
 });
 export type PeerLinkThreadAnswerInput = typeof PeerLinkThreadAnswerInput.Type;
 
+/** The longest answer that a paired computer takes, in bytes. */
+export const PEER_LINK_ANSWER_MAX_BYTES = 64 * 1024;
+
 /** That answer on its way to the paired computer. */
 export const PeerLinkAnswerRequest = Schema.Struct({
   ...peerLinkAnswer,
@@ -249,6 +252,11 @@ export const PeerLinkAnswerRefusal = Schema.Literals([
   "changed",
   /** Someone answered already, or the worker no longer waits. */
   "settled",
+  /** A question has no answer. */
+  "unanswered",
+  /** The answer does not belong to what was asked. */
+  "not_fitting",
+  "too_long",
   /** Only an answer on that computer itself will do. */
   "not_answerable",
   /** An agent or another computer asked, not the person here. */
