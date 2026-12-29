@@ -89,6 +89,9 @@ export function providerRuntimeMode(
     : "approval-required";
 }
 
+const isWorker = ({ lineage, delegatedFrom }: OrchestrationV2AppThread) =>
+  lineage.relationshipToParent === "subagent" || delegatedFrom != null;
+
 const refuseAboveCeiling = (
   managedPolicy: ServerSettings.ServerSettingsService["Service"]["managedPolicy"],
   thread: OrchestrationV2AppThread,
@@ -186,6 +189,11 @@ export const layerFromProjectStore: Layer.Layer<
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+          ...(isWorker(input.thread) &&
+          input.thread.worktreePath !== null &&
+          input.thread.branch !== null
+            ? { commitBranch: input.thread.branch }
+            : {}),
         };
         if (input.includeWorkspace === false)
           return ProviderAdapter.ProviderAdapterRuntimePolicy.make(policy);

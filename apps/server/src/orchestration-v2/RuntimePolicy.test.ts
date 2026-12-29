@@ -324,6 +324,29 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
   );
 });
 
+it.layer(layerTest)("RuntimePolicyV2 for a worker", (it) => {
+  it.effect("names the branch only for a worker in its own worktree", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      const branchOf = (worktreePath: string | null, worker: boolean) => {
+        const thread = { ...makeThread({ now, worktreePath }), branch: "fox/one" };
+        return policy
+          .resolve({
+            thread: worker
+              ? { ...thread, lineage: { ...thread.lineage, relationshipToParent: "subagent" } }
+              : thread,
+            modelSelection,
+          })
+          .pipe(Effect.map(({ commitBranch }) => commitBranch));
+      };
+      assert.equal(yield* branchOf("/worktrees/one", true), "fox/one");
+      assert.isUndefined(yield* branchOf("/worktrees/one", false));
+      assert.isUndefined(yield* branchOf(null, true));
+    }),
+  );
+});
+
 it.layer(layerTaskFolderPolicy)("RuntimePolicyV2 in a task folder", (it) => {
   it.effect("reaches the task folder's worktrees, never the checkouts they were made from", () =>
     Effect.gen(function* () {
