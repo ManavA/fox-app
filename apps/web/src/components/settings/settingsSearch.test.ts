@@ -188,6 +188,7 @@ describe("searchSettings", () => {
       "auto-settle-merged-threads",
       "days-before-auto-settle",
       "linked-environments",
+      "paired-computers",
       "agent-feedback",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
@@ -214,6 +215,7 @@ describe("searchSettings", () => {
       hasPrimaryEnvironment: true,
       managedTunnelActive: true,
       hasPeerLinkHost: true,
+      hasPairingHost: true,
       hasFastWorktreeCheckoutEnvironment: true,
       hasAgentFeedbackEnvironment: true,
       hasTextGeneratorsEnvironment: true,

@@ -28,6 +28,9 @@ import {
   useUpdateScopedSettings,
 } from "./useScopedSettings";
 import { useSearchableSetting } from "./settingsSearch";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { useEnvironmentQuery } from "../../state/query";
+import { SwarmRunOnSelect } from "../chat/SwarmPlaces";
 
 function LimitRow({
   id,
@@ -163,6 +166,42 @@ function WorkerModelRow() {
   );
 }
 
+function RunOnRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const { target } = useSettingsScope();
+  const { swarmRunOn } = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["swarmRunOn"]);
+  const groups = useEnvironmentQuery(
+    target === null
+      ? null
+      : orchestrationEnvironment.swarm.subscribe({
+          environmentId: target.environmentId,
+          input: {},
+        }),
+  );
+  const computers = groups.data?.computers ?? [];
+  // Without another computer there is nothing to choose.
+  if (computers.length === 0 && swarmRunOn === null) return null;
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("swarm-run-on")}
+      settingKeys={["swarmRunOn"]}
+      mixed={mixed}
+      description={gt`Automatic takes the computer with the most room. Your choice also beats what an agent asks for.`}
+      control={
+        <SwarmRunOnSelect
+          value={swarmRunOn}
+          computers={computers}
+          onChange={(runOn) => updateSettings({ swarmRunOn: runOn === "any" ? null : runOn })}
+        />
+      }
+    />
+  );
+}
+
 export function SwarmLimitSettings() {
   const gt = useGT();
   const setting = useSearchableSetting();
@@ -172,6 +211,7 @@ export function SwarmLimitSettings() {
   return (
     <>
       <WorkerModelRow />
+      <RunOnRow />
       <SettingsRow
         serverScoped
         {...setting("swarm-tell-clashes")}
@@ -190,7 +230,7 @@ export function SwarmLimitSettings() {
         {...setting("remote-swarm-workers")}
         settingKeys={["acceptRemoteSwarmWorkers"]}
         mixed={mixed}
-        description={gt`Let paired machines start group workers here.`}
+        description={gt`Let every linked machine start group workers here. Paired computers need only their own access.`}
         control={
           <Switch
             aria-label={gt`Accept workers from paired machines`}

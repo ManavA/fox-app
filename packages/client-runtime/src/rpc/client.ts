@@ -69,6 +69,9 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeThread
   | typeof WS_METHODS.peerLinksSubscribeThread
+  | typeof WS_METHODS.pairingSubscribe
+  | typeof WS_METHODS.pairingNearby
+  | typeof WS_METHODS.pairingMemorySubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeActivityLines
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion

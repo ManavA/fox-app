@@ -17,12 +17,14 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type AccessEnvironment,
   buildAccessClientRows,
+  clientPageNote,
   createAccessEnvironmentsAtom,
   deviceRevocation,
   deviceRevocationFailure,
   otherClientsRevocationCopy,
   otherClientsTargets,
   revokeDevice,
+  sessionRevocationCopy,
   withUnansweredPlaces,
 } from "./accessMatrix.ts";
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
@@ -296,5 +298,23 @@ describe("access clients", () => {
     expect(deviceRevocation(ipad, environments, OWN)?.targets.map(({ label }) => label)).toEqual([
       "mac",
     ]);
+  });
+
+  it("points to Paired computers for a paired computer", () => {
+    const environments = [
+      environment("mac", [session("a", undefined, { pairedComputer: true })]),
+      environment("linux", [session("b", undefined, { subject: "other" })]),
+    ];
+    const rows = rowsOf(environments);
+    const notes = rows.map((row) => clientPageNote(row, null, mSource));
+    expect(notes.filter((note) => note?.includes("Paired computers"))).toHaveLength(1);
+    const copy = (id: string) => {
+      const place = rows
+        .flatMap(({ places }) => places)
+        .find(({ environment: at }) => at.label === id);
+      return sessionRevocationCopy(place!, null, (iso) => iso, mSource).message;
+    };
+    expect(copy("mac")).toContain("It signs in again by itself.");
+    expect(copy("linux")).not.toContain("Paired computers");
   });
 });

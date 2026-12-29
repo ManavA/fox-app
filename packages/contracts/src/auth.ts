@@ -404,6 +404,8 @@ export const AuthClientSession = Schema.Struct({
    * that has one ends every session of that key. Absent without a key, and from older servers.
    */
   proofKeyThumbprint: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The sign-in of a paired computer, which the person manages under Paired computers. */
+  pairedComputer: Schema.optionalKey(Schema.Boolean),
 });
 export type AuthClientSession = typeof AuthClientSession.Type;
 

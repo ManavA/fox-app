@@ -86,6 +86,9 @@ import {
   McpServers,
 } from "./agentTools.ts";
 
+/** Where the person wants group workers to run: "any", "local" or a computer. Null: not chosen. */
+export const SwarmRunOn = Schema.NullOr(TrimmedNonEmptyString);
+export type SwarmRunOn = typeof SwarmRunOn.Type;
 /** Workers that may run at one time on one machine, over all swarms. */
 export const DEFAULT_SWARM_WORKERS = 16;
 export const MAX_SWARM_WORKERS = 64;
@@ -1861,6 +1864,8 @@ export const ServerSettings = Schema.Struct({
   swarmWorkerModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  /** Where groups run their workers unless the person chose for the group. */
+  swarmRunOn: SwarmRunOn.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   acceptRemoteSwarmWorkers: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Swarm workers that may run at one time on this machine. More tasks wait. */
   swarmWorkerLimit: SwarmWorkerLimit.pipe(
@@ -2668,6 +2673,7 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   swarmTellClashes: Schema.optionalKey(Schema.Boolean),
   swarmWorkerModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  swarmRunOn: Schema.optionalKey(SwarmRunOn),
   acceptRemoteSwarmWorkers: Schema.optionalKey(Schema.Boolean),
   swarmWorkerLimit: Schema.optionalKey(SwarmWorkerLimit),
   swarmDepthLimit: Schema.optionalKey(SwarmDepthLimit),

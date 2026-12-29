@@ -15,6 +15,7 @@ import {
   type PeerLinkSummary,
   PeerLinkError,
 } from "@t3tools/contracts/peerLink";
+import { isPairAddress } from "@t3tools/contracts/pairing";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -40,8 +41,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import * as NodeNet from "node:net";
-import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -97,6 +97,11 @@ export interface ResolvedPeerLink {
   readonly capabilities: ExecutionEnvironmentCapabilities;
 }
 
+export interface PairedSession {
+  readonly access_token: string;
+  readonly expires_in: number;
+}
+
 /** What a link's session is called in the peer's Connections, before this environment's label. */
 export const LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
 
@@ -119,6 +124,15 @@ export class PeerLinks extends Context.Service<
     readonly linkUnlessLinked: (
       input: PeerLinkCreateInput,
     ) => Effect.Effect<{ readonly link: PeerLink; readonly alreadyLinked: boolean }, PeerLinkError>;
+    /** Links to a paired computer with the session it gave over the pair's own connection. */
+    readonly linkPaired: (
+      input: {
+        readonly environmentId: EnvironmentId;
+        readonly url: string;
+        readonly access: AuthMcpClientAccess;
+      },
+      session: PairedSession,
+    ) => Effect.Effect<PeerLink, PeerLinkError>;
     readonly list: Effect.Effect<ReadonlyArray<PeerLinkSummary>, PeerLinkError>;
     /** The unexpired links' names, from what is stored, without asking any peer. */
     readonly names: Effect.Effect<ReadonlyArray<PeerLinkName>, PeerLinkError>;
@@ -126,6 +140,11 @@ export class PeerLinks extends Context.Service<
     readonly get: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<Option.Option<PeerLink>, PeerLinkError>;
+    /**
+     * Whether the person here lets work go to that environment. Only a paired computer can be
+     * closed, whichever way it is linked, and one that cannot be looked up counts as closed.
+     */
+    readonly sendsWork: (environmentId: EnvironmentId) => Effect.Effect<boolean>;
     /** Forgets the link here, then asks the peer to end the link's session. */
     readonly unlink: (
       environmentId: EnvironmentId,
@@ -185,25 +204,9 @@ const failStorage = (cause: unknown) =>
     ),
   );
 
-/** Whether credentials sent to `url` cross the network unencrypted. */
-const sendsInClear = (url: string | URL) => {
-  const { protocol, hostname } = url instanceof URL ? url : new URL(url);
-  return protocol === "http:" && !isLocalLoopbackHost(hostname) && !isTailnetHost(hostname);
-};
-
 /**
- * An RFC 1918 address, as a home or office LAN hands out. Not the shared
- * 100.64.0.0/10 space carrier-grade NAT uses, nor link-local or test ranges:
- * plain http to those can cross networks the user doesn't control.
- */
-const isLanAddress = (host: string) =>
-  NodeNet.isIPv4(host) && /^(?:10|172\.(?:1[6-9]|2\d|3[01])|192\.168)\./.test(host);
-
-/**
- * The base URL a peer is reached at, normalised to its origin. The pairing
- * code and then the link's token travel to it, so plain http off this machine
- * and the tailnet is accepted only to a LAN address. A name is refused: DNS
- * could resolve it to a public address.
+ * The base URL a peer is reached at, normalised to its origin. The pairing code and then the
+ * link's token travel to it, so a new link takes plain http only inside this machine.
  */
 const peerOrigin = (url: string) => {
   const parsed = URL.parse(url);
@@ -216,25 +219,15 @@ const peerOrigin = (url: string) => {
       }),
     );
   }
-  if (sendsInClear(parsed) && !isLanAddress(parsed.hostname)) {
+  if (parsed.protocol === "http:" && !isLocalLoopbackHost(parsed.hostname)) {
     return Effect.fail(
       new PeerLinkError({
         reason: "unreachable",
-        message: `${parsed.origin} is plain http to an address outside the private LAN ranges (10.x, 172.16-31.x, 192.168.x), so the link's credentials could travel unencrypted across networks you don't control. Use its https address, its Tailscale name (.ts.net), or its address on your LAN.`,
+        message: `${parsed.origin} is plain http, which is not encrypted. Pair the two computers in Settings → Environments, or use an https address.`,
       }),
     );
   }
   return Effect.succeed(parsed.origin);
-};
-
-/**
- * The origins a link may use. Plain http counts only when nothing encrypted is
- * offered, so an unreachable encrypted address never sends a pairing code or
- * token in clear.
- */
-const preferEncrypted = (origins: ReadonlyArray<string>) => {
-  const encrypted = origins.filter((origin) => !sendsInClear(origin));
-  return encrypted.length > 0 ? encrypted : origins;
 };
 
 /** The system error under a failed connection, such as ECONNREFUSED or ENOTFOUND. */
@@ -247,7 +240,10 @@ const connectionCode = (cause: unknown) =>
 export const didNotAnswer = (peer: {
   readonly label: string;
   readonly urls: ReadonlyArray<string>;
-}) => `${peer.label} did not answer at ${peer.urls.join(", ")}.`;
+}) =>
+  peer.urls.some(isPairAddress)
+    ? `${peer.label} did not answer.`
+    : `${peer.label} did not answer at ${peer.urls.join(", ")}.`;
 
 /**
  * No address of a linked peer answered as that peer. It names the peer and the addresses tried,
@@ -565,10 +561,8 @@ const make = Effect.gen(function* () {
     );
     // Each address is kept once, even when two spellings share an origin.
     const offered = [...new Set(valid)];
-    const candidates = preferEncrypted(offered);
-    const skipped = offered.filter((origin) => !candidates.includes(origin));
     const checked = yield* Effect.forEach(
-      candidates,
+      offered,
       (origin) =>
         Effect.gen(function* () {
           const descriptor = yield* probe(origin);
@@ -587,14 +581,6 @@ const make = Effect.gen(function* () {
     const first = matching[0];
     if (first === undefined) {
       const failures = [...invalid, ...unanswered];
-      if (skipped.length > 0) {
-        failures.push(
-          new PeerLinkError({
-            reason: "unreachable",
-            message: `Refused to fall back to plain http (${skipped.join(", ")}) while an encrypted address is configured. Enter the LAN address explicitly if you intend to link over plain http.`,
-          }),
-        );
-      }
       const answeredAs = failures.find((failure) => failure.answeredAs !== undefined)?.answeredAs;
       return yield* new PeerLinkError({
         reason: "unreachable",
@@ -611,26 +597,22 @@ const make = Effect.gen(function* () {
 
   /** The peer at `url`, with every address checked for credentials first. */
   const answeringAt = Effect.fn("PeerLinks.answeringAt")(function* (urls: ReadonlyArray<string>) {
-    const offered = [...new Set(yield* Effect.forEach(urls, peerOrigin))];
-    const typed = offered[0]!;
-    // Loopback names this machine, so it is no encrypted route to one at a LAN address.
-    const origins = preferEncrypted(
-      sendsInClear(typed)
-        ? offered.filter((origin) => !isOwnLoopback(new URL(origin).hostname))
-        : offered,
+    const [usable, refused] = Arr.separate(
+      yield* Effect.forEach(urls, (url) => Effect.result(peerOrigin(url))),
     );
-    // An encrypted address wins over a plain-http one typed first, which may well be offline.
-    const candidates = origins.includes(typed) ? [typed] : origins;
-    return yield* Effect.firstSuccessOf(
-      candidates.map((primary) =>
-        probe(primary).pipe(Effect.map((peer) => ({ primary, peer, origins }))),
-      ),
+    // Loopback names this machine, so it is no other way to a machine at a refused address.
+    const origins = [...new Set(usable)].filter(
+      (origin) => refused.length === 0 || !isOwnLoopback(new URL(origin).hostname),
     );
+    const primary = origins[0];
+    if (primary === undefined) return yield* refused[0]!;
+    return { primary, peer: yield* probe(primary), origins };
   });
 
   const linkWith = Effect.fn("PeerLinks.link")(function* (
     input: PeerLinkCreateInput,
     keepLinked: boolean,
+    paired?: PairedSession,
   ) {
     if (disabled !== undefined) {
       return yield* new PeerLinkError({ reason: "disabled", message: disabled });
@@ -653,18 +635,6 @@ const make = Effect.gen(function* () {
         ? stored
         : undefined;
     if (keepLinked && current !== undefined) return { link: current, alreadyLinked: true };
-    // Never downgrade a stored encrypted link (active or expired) to plain http,
-    // even when picked by environmentId: the user must forget it first.
-    if (
-      stored !== undefined &&
-      sendsInClear(primary) &&
-      stored.urls.some((url) => !sendsInClear(url))
-    ) {
-      return yield* new PeerLinkError({
-        reason: "pairing_rejected",
-        message: `${stored.label} is already linked over an encrypted address (${stored.urls.join(", ")}), so it will not be replaced with plain http (${primary}). Forget that link first if you intend to switch to plain http.`,
-      });
-    }
     // Anything can answer as a linked machine, so an address alone renews its
     // link only where the link already reaches it, and never moves it.
     if (
@@ -675,6 +645,12 @@ const make = Effect.gen(function* () {
       return yield* new PeerLinkError({
         reason: "pairing_rejected",
         message: `${primary} answers as ${current.label}, which is already linked at another address. If ${current.label} moved, forget that link first.`,
+      });
+    }
+    if (paired !== undefined && stored !== undefined && !stored.urls.every(isPairAddress)) {
+      return yield* new PeerLinkError({
+        reason: "pairing_rejected",
+        message: `${stored.label} is already linked another way. Forget that link first.`,
       });
     }
     const self = yield* environment.getDescriptor;
@@ -690,7 +666,8 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a Fox version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
-    const issued = yield* signIn(primary, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
+    const issued =
+      paired ?? (yield* signIn(primary, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`));
     const now = yield* DateTime.now;
     const linked: PeerLink = {
       environmentId: peer.environmentId,
@@ -711,65 +688,53 @@ const make = Effect.gen(function* () {
     // A token no row names could never be removed.
     const previous = yield* Effect.gen(function* () {
       const urlsJson = yield* encodeUrls(origins).pipe(Effect.catch(failStorage));
-      const { previous, landed } = yield* sql
+      return yield* sql
         .withTransaction(
           Effect.gen(function* () {
             const previous = yield* readRow(peer.environmentId);
-            // Another link can land during the sign-in, and plain http must not replace it unchecked.
-            const landed = sendsInClear(primary)
-              ? Option.filter(
-                  previous,
-                  ({ secret_name }) => Option.isNone(row) || secret_name !== row.value.secret_name,
-                )
-              : Option.none();
-            if (Option.isNone(landed)) {
-              yield* sql`
-                INSERT INTO peer_environment_links (
-                  environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
-                  last_reached_at, last_error, fenced
-                ) VALUES (
-                  ${linked.environmentId}, ${secretName}, ${linked.label}, ${urlsJson}, ${linked.access},
-                  ${DateTime.formatIso(linked.linkedAt)}, ${DateTime.formatIso(linked.expiresAt)},
-                  ${DateTime.formatIso(now)}, NULL, 1
-                )
-                ON CONFLICT (environment_id) DO UPDATE SET
-                  secret_name = excluded.secret_name,
-                  fenced = excluded.fenced,
-                  label = excluded.label,
-                  urls_json = excluded.urls_json,
-                  access = excluded.access,
-                  linked_at = excluded.linked_at,
-                  expires_at = excluded.expires_at,
-                  last_reached_at = excluded.last_reached_at,
-                  last_error = NULL
-              `;
-            }
-            return { previous, landed };
+            yield* sql`
+              INSERT INTO peer_environment_links (
+                environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
+                last_reached_at, last_error, fenced
+              ) VALUES (
+                ${linked.environmentId}, ${secretName}, ${linked.label}, ${urlsJson}, ${linked.access},
+                ${DateTime.formatIso(linked.linkedAt)}, ${DateTime.formatIso(linked.expiresAt)},
+                ${DateTime.formatIso(now)}, NULL, 1
+              )
+              ON CONFLICT (environment_id) DO UPDATE SET
+                secret_name = excluded.secret_name,
+                fenced = excluded.fenced,
+                label = excluded.label,
+                urls_json = excluded.urls_json,
+                access = excluded.access,
+                linked_at = excluded.linked_at,
+                expires_at = excluded.expires_at,
+                last_reached_at = excluded.last_reached_at,
+                last_error = NULL
+            `;
+            return previous;
           }),
         )
         .pipe(Effect.catchTags({ SqlError: failStorage }));
-      if (Option.isSome(landed)) {
-        // It may be encrypted, and this link's other addresses never saw the token.
-        yield* revokeAtPeer(peer.environmentId, landed.value.urls_json, issued.access_token);
-        return yield* new PeerLinkError({
-          reason: "pairing_rejected",
-          message: `${peer.label} was linked again while this link was being made, so plain http (${primary}) did not replace it.`,
-        });
-      }
-      return previous;
     }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
-    // Linking again replaces the old token and ends its session there, through the address that
-    // just signed in: the old ones may be offline or plain http, and new alternates are unproven.
+    // Linking again replaces the old token and ends its session there, but only through an address
+    // the old link had: what answers at a new one could be another machine that claims this id. A
+    // paired computer keeps one session for all its tokens.
     // A racing link may leave its own behind; it is unused either way.
     if (Option.isSome(previous) && previous.value.secret_name !== secretName) {
       const token = yield* secrets
         .get(previous.value.secret_name)
         .pipe(Effect.orElseSucceed(() => Option.none()));
       yield* secrets.remove(previous.value.secret_name).pipe(Effect.ignore);
-      if (Option.isSome(token)) {
+      if (Option.isSome(token) && paired === undefined) {
+        const old = yield* decodeUrls(previous.value.urls_json).pipe(
+          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        );
         yield* revokeAtPeer(
           peer.environmentId,
-          yield* encodeUrls([primary]).pipe(Effect.catch(failStorage)),
+          yield* encodeUrls(old.includes(primary) ? [primary] : old).pipe(
+            Effect.catch(failStorage),
+          ),
           new TextDecoder().decode(token.value),
         );
       }
@@ -779,6 +744,15 @@ const make = Effect.gen(function* () {
 
   const link: PeerLinks["Service"]["link"] = (input) =>
     linkWith(input, false).pipe(Effect.map((result) => result.link));
+  const linkPaired: PeerLinks["Service"]["linkPaired"] = (
+    { url, environmentId, access },
+    session,
+  ) =>
+    linkWith(
+      { url, access, pairingCode: "", expectedEnvironmentId: environmentId },
+      false,
+      session,
+    ).pipe(Effect.map((result) => result.link));
   const linkUnlessLinked: PeerLinks["Service"]["linkUnlessLinked"] = (input) =>
     linkWith(input, true);
 
@@ -843,6 +817,19 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+
+  const sendsWork: PeerLinks["Service"]["sendsWork"] = Effect.fn("PeerLinks.sendsWork")(
+    (environmentId) =>
+      sql`
+        SELECT 1 FROM paired_computers
+        WHERE environment_id = ${environmentId} AND sends_work = 0
+      `.pipe(
+        Effect.map((closed) => closed.length === 0),
+        Effect.catch((cause) =>
+          Effect.logWarning("Paired computers could not be read", { cause }).pipe(Effect.as(false)),
+        ),
+      ),
+  );
 
   /** Best effort: a peer that is gone or too old to revoke lets its session expire instead. */
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
@@ -1013,9 +1000,11 @@ const make = Effect.gen(function* () {
     disabled,
     link,
     linkUnlessLinked,
+    linkPaired,
     list,
     names,
     get,
+    sendsWork,
     unlink,
     resolve,
     recordOutcome,

@@ -164,6 +164,8 @@ import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
+import * as MemorySync from "./pairing/MemorySync.ts";
+import * as PairedComputers from "./pairing/PairedComputers.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
@@ -1395,6 +1397,7 @@ const SWARM_WS_RPC_TAGS = [
   WS_METHODS.swarmSend,
   WS_METHODS.swarmTellClash,
   WS_METHODS.swarmStop,
+  WS_METHODS.swarmSetRunOn,
 ] as const;
 export const SwarmWsRpcGroup = pickServerWsRpcGroup(SWARM_WS_RPC_TAGS);
 const VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS = [
@@ -3709,6 +3712,7 @@ export const layerSwarmWsRpc = (
                 .pipe(Effect.map((worker) => ({ workers: [worker], failures: [] }))),
         [WS_METHODS.swarmTellClash]: ({ id }) => guard.tell(id),
 
+        [WS_METHODS.swarmSetRunOn]: ({ swarmId, runOn }) => swarms.setRunOn(swarmId, runOn),
         [WS_METHODS.swarmStop]: (input) => swarms.stop(scope, input).pipe(Effect.map(projectSwarm)),
       });
     }),
@@ -3855,6 +3859,8 @@ const layerWsRpc = (
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
         const serverSettings = yield* ServerSettings.ServerSettingsService;
+        const pairedComputers = yield* PairedComputers.PairedComputers;
+        const memorySync = yield* MemorySync.MemorySync;
         const peerLinks = yield* PeerLinks.PeerLinks;
         const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -4703,6 +4709,23 @@ const layerWsRpc = (
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
           [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
+          [WS_METHODS.pairingSubscribe]: (_input) => pairedComputers.subscribe,
+          [WS_METHODS.pairingNearby]: (_input) => pairedComputers.nearby,
+          [WS_METHODS.pairingShowCode]: (_input) => pairedComputers.showCode,
+          [WS_METHODS.pairingJoin]: (input) => pairedComputers.join(input),
+          [WS_METHODS.pairingConfirm]: ({ access }) => pairedComputers.confirm(access),
+          [WS_METHODS.pairingCancel]: (_input) => pairedComputers.cancel,
+          [WS_METHODS.pairingSetAccess]: ({ environmentId, access }) =>
+            pairedComputers.setAccess(environmentId, access),
+          [WS_METHODS.pairingSetSendsWork]: ({ environmentId, sendsWork }) =>
+            pairedComputers.setSendsWork(environmentId, sendsWork),
+          [WS_METHODS.pairingRemove]: ({ environmentId }) => pairedComputers.remove(environmentId),
+          [WS_METHODS.pairingMemorySubscribe]: (_input) => memorySync.subscribe,
+          [WS_METHODS.pairingMemorySet]: ({ projectId, on }) => memorySync.set(projectId, on),
+          [WS_METHODS.pairingMemoryConnect]: ({ key, projectId }) =>
+            memorySync.connect(key, projectId),
+          [WS_METHODS.pairingMemorySyncNow]: ({ environmentId }) =>
+            memorySync.syncNow(environmentId),
           [WS_METHODS.peerLinksList]: (_input) =>
             peerLinks.list.pipe(Effect.map((links) => ({ links }))),
           [WS_METHODS.peerLinksNames]: (_input) =>
@@ -5752,6 +5775,8 @@ export const layer = Layer.unwrap(
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
+    const pairedComputers = yield* PairedComputers.PairedComputers;
+    const memorySync = yield* MemorySync.MemorySync;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -5764,16 +5789,21 @@ export const layer = Layer.unwrap(
           Layer.merge(
             connection.middleware,
             Layer.unwrap(
-              Effect.map(serverBrowser.profileReporter, (reportProfiles) =>
-                layerWsRpc(
-                  environmentId,
-                  connection.session,
-                  connection.clientAnalyticsProps,
-                  serverBrowser,
-                  reportProfiles,
-                  connection.settingsClient,
-                  connection.directFileAttachments,
+              Effect.map(
+                Effect.andThen(
+                  Effect.forkDetach(pairedComputers.wake),
+                  serverBrowser.profileReporter,
                 ),
+                (reportProfiles) =>
+                  layerWsRpc(
+                    environmentId,
+                    connection.session,
+                    connection.clientAnalyticsProps,
+                    serverBrowser,
+                    reportProfiles,
+                    connection.settingsClient,
+                    connection.directFileAttachments,
+                  ),
               ),
             ).pipe(
               // Handler-context reporters see only request defects, not server-wide defects.
@@ -5813,7 +5843,13 @@ export const layer = Layer.unwrap(
                   reviewGuides,
                 ),
               ),
-              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(PeerLinks.PeerLinks, peerLinks),
+                  Layer.succeed(PairedComputers.PairedComputers, pairedComputers),
+                  Layer.succeed(MemorySync.MemorySync, memorySync),
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),

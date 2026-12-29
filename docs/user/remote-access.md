@@ -104,6 +104,51 @@ sudo fox-app browser setup
 
 This installs an AppArmor profile for Chrome's sandbox plus missing libraries and fonts. Never run the T3 server as root (Chrome's sandbox rejects root); if sandboxing is impossible on your host, set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the server environment and restart.
 
+## Pair your own computers
+
+Pair two of your computers so they can share memory and start workers on each other. Pair only computers that are yours: a paired computer is trusted.
+
+1. On the first computer, open **Settings → Environments → Pair a computer** and choose **Show a code**.
+2. On the second one, open the same place, choose **Enter a code**, pick the first computer and type its code. If it is not listed, choose **Another address** and type the address under the code.
+3. Check that both show the same number. On the second computer choose what the two may do, then **Pair**. Then choose **Pair** on the first one, which can also allow less.
+
+| Choice                 | What it allows on each computer                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Memory only**        | Shares project notes once memory sync is on, and can change and delete the shared notes. No chats, no agents.            |
+| **Memory and workers** | Agents on the other computer also start workers here and can read the chats here. Code and task text go between the two. |
+| **Full access**        | Agents on the other computer also act as you here.                                                                       |
+
+Under **Paired computers** you can change this later. Two settings are yours alone:
+
+- **What it may do here** is the menu beside each computer. The line under its name says what the other computer allows in return.
+- **My work may go there** lets your agents send code and tasks to it. **Memory and workers** turns it on when you pair. The other computer cannot turn it on.
+
+**Remove** ends it on both and stops the work that the other computer started here. If the other computer is off, it can no longer connect, and still lists this one until you remove it there. Devices that it let in with its own access under **Full access** lose theirs too, also when you lower it. Its agents acted as you, though, so still check **Sharing & access** for devices you do not know. That page lists the paired computer as well, but it signs in again after a revoke there.
+
+- **Connection**: everything between the two is encrypted, and each accepts only the key it saved when you paired. Fox listens on the network for this only while a code is shown or a computer is paired. It uses the first free port from 37730 to 37739; a firewall must let it in.
+- **The code** works once, for five minutes, and ends after five wrong tries from one device or 20 in total.
+- **Names**: any device on the network can announce any name, so compare the address with the one under the code. If a paired computer changes its name, the page also shows the name you paired.
+- **No computer found**: both must be on the same Wi-Fi or on Tailscale. On a Mac, allow Fox under **System Settings → Privacy & Security → Local Network**. Guest and office Wi-Fi often keeps computers apart; Tailscale works there.
+- **Groups** use a paired computer by themselves once it allows workers and **My work may go there** is on. It needs a project with the same Git repository. Fox takes the computer with the smallest share of its places in use, then the one with more free memory, then this one.
+- **Choosing the computer yourself**: while a group works, the chat's details show **Run workers on** and, for each worker, where it runs or why it waits. **Settings → Threads → Run workers on** sets the default. Your choice beats what an agent asks for, and applies to workers that have not started. If the computer you chose is off, they wait for it.
+- **Links**: a paired computer with workers also appears under **Linked environments**. Change or remove it under **Paired computers**. A link that you made yourself stays as it is. Forget it if the pair should be used instead.
+- **Phones** list and remove paired computers. Pairing and shared memory need the two computers.
+
+### Share memory between paired computers
+
+fox-db keeps notes per project. Paired computers can keep the notes of the projects you choose the same.
+
+1. On both computers open **Settings → Environments → Paired computers → Choose projects** and turn on the project. Everything is off at first.
+2. Projects match by their Git history. If one does not, the other computer appears with **Connect to**; choose the project it belongs to.
+
+Fox syncs when the computers meet, within about a minute after an agent finishes, every 15 minutes, and on **Sync now**. A computer that is off catches up later. Deleting a note on one computer deletes it on the other.
+
+- **Who can change them**: every computer that shares a project can also change and delete its notes. A computer you pair later gets the projects that are already shared, once they are on there too.
+- **Whose words**: a note that you wrote or confirmed on another computer names that computer as its author, for example `person at "Desk"`. Agents see that too. Only what you wrote or confirmed here counts as yours here. Save the same text here to confirm it.
+- **What stays here**: notes that look private, chats, file paths and the rules that Fox learned. A learned rule's note can travel with its project, but no agent on the other computer gets it as a rule.
+- **Old fox-db**: Fox says so when fox-db on either computer cannot sync yet.
+- Only you can turn this on. Agents cannot, and fox-db refuses if an agent started Fox.
+
 ## Link another environment
 
 Link two Fox machines so agents on one can launch, message, delegate to, and manage threads on the other.
@@ -113,7 +158,7 @@ Link two Fox machines so agents on one can launch, message, delegate to, and man
 
 - **Access boundary**: Agents never get more permissions on the target than the link's access level or their own thread mode. Below Full access, linked agents can only modify threads they started and skip project setup scripts.
 - **Delegation**: Agents can target a linked machine with `delegate_task`, or ask you to link an unlinked machine via an in-thread approval card.
-- **Plain HTTP on a LAN**: A link can use a machine's plain `http://` IP address in a private range (`10.x`, `172.16–31.x`, `192.168.x`) when it is the only kind of address offered. If you also offer an HTTPS, Tailscale, or T3 Connect address, as picking a machine from the list does when it has one, the link uses only that and never falls back to plain HTTP. Forget an existing encrypted link before switching to plain HTTP. Plain HTTP to any other address or hostname is refused, except loopback and Tailscale addresses. If the server sends its requests through a proxy, add the exact LAN address to `NO_PROXY` (ranges like `192.168.0.0/16` don't work). Otherwise the link's credentials pass through the proxy unencrypted.
+- **Encryption**: A new link needs an `https://` address. Plain `http://` works only on the same machine. Without an HTTPS address, [pair the two computers](#pair-your-own-computers) instead. Links that you made earlier over plain HTTP keep working and show **Not encrypted. Pair again.** To replace one, forget it, then pair with workers.
 
 ### Read a linked machine's threads
 

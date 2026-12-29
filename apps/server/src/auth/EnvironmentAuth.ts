@@ -136,6 +136,8 @@ export interface AuthenticatedSession {
   readonly method: ServerAuthSessionMethod;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
+  /** The paired computer's session that let this one in. */
+  readonly pairedSessionId?: AuthSessionId;
   readonly expiresAt?: DateTime.DateTime;
 }
 
@@ -598,6 +600,8 @@ export class EnvironmentAuth extends Context.Service<
     >;
     readonly approveConnectDevice: (
       pairingLinkId: string,
+      /** A paired computer's own clients are refused: such a trust would outlast the pair. */
+      callerSessionId?: AuthSessionId,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
     /** Pairing link ids of waiting devices that show this code; more than one is ambiguous. */
     readonly connectRequestsShowingCode: (
@@ -694,10 +698,34 @@ export class EnvironmentAuth extends Context.Service<
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
     /** How many times "revoke all others" has run since this server started. */
     readonly otherSessionRevocationCount: Effect.Effect<number>;
+    /** What a paired computer signs in with, for as long as the pair may start work here. */
+    readonly pairedSession: {
+      /** Null when it was revoked or ran out. */
+      readonly reissue: (
+        sessionId: AuthSessionId,
+      ) => Effect.Effect<
+        { readonly token: string; readonly expiresAt: DateTime.DateTime } | null,
+        ServerAuthInternalError
+      >;
+      readonly isActive: (sessionId: AuthSessionId) => Effect.Effect<boolean>;
+      /** Below full access, all that this session let in ends. Returns those sessions. */
+      readonly setAccess: (
+        sessionId: AuthSessionId,
+        access: AuthMcpClientAccess,
+      ) => Effect.Effect<ReadonlyArray<AuthSessionId>, ServerAuthInternalError>;
+      /** Ends it and all that it let in. Returns the sessions that ended. */
+      readonly end: (
+        sessionId: AuthSessionId,
+      ) => Effect.Effect<ReadonlyArray<AuthSessionId>, ServerAuthInternalError>;
+    };
     readonly issueMcpClientSession: (input: {
       readonly label: string;
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
+      /** `pairedSession` can change it later. */
+      readonly paired?: boolean;
+      /** The paired computer's session that approved this one. */
+      readonly pairedSessionId?: AuthSessionId;
       readonly client: AuthClientMetadata;
       readonly localTerminal?: boolean;
       /**
@@ -722,7 +750,7 @@ export class EnvironmentAuth extends Context.Service<
       access: AuthMcpClientAccess,
       peerLink?: boolean,
     ) => Effect.Effect<
-      AuthMcpClientAccess,
+      { readonly access: AuthMcpClientAccess; readonly pairedSessionId?: AuthSessionId },
       ServerAuthMcpApprovalCodeError | ServerAuthInternalError
     >;
   }
@@ -922,6 +950,7 @@ export const make = Effect.gen(function* () {
         method: session.method,
         scopes: session.scopes,
         ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
+        ...(session.pairedSessionId ? { pairedSessionId: session.pairedSessionId } : {}),
         ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
       })),
     );
@@ -1046,6 +1075,23 @@ export const make = Effect.gen(function* () {
       connectTrustLock.withPermits(1),
     );
 
+  /** Runs under `connectTrustLock`, so the paired computer cannot lose its access meanwhile. */
+  const whilePairLetsIn = Effect.fnUntraced(function* <A, E, R>(
+    pairedSessionId: AuthSessionId | undefined,
+    issue: Effect.Effect<A, E, R>,
+  ) {
+    if (
+      pairedSessionId !== undefined &&
+      !(yield* sessions.mayLetIn(pairedSessionId).pipe(mapSessionVerificationErrors))
+    ) {
+      return yield* new ServerAuthInvalidCredentialError({
+        diagnostic: "The paired computer that this came from may no longer let anyone in.",
+        credentialFailureReason: "session_revoked",
+      });
+    }
+    return yield* issue;
+  });
+
   const createBrowserSession: EnvironmentAuth["Service"]["createBrowserSession"] = Effect.fn(
     "EnvironmentAuth.createBrowserSession",
   )(function* (credential, requestMetadata, previousSessionToken) {
@@ -1088,6 +1134,7 @@ export const make = Effect.gen(function* () {
           method: "browser-session-cookie",
           subject: grant.subject,
           scopes: grant.scopes,
+          ...(grant.pairedSessionId ? { pairedSessionId: grant.pairedSessionId } : {}),
           ...(previousSession?.method === "browser-session-cookie"
             ? { replaceSessionId: previousSession.sessionId }
             : {}),
@@ -1096,7 +1143,10 @@ export const make = Effect.gen(function* () {
             ...(grant.label ? { label: grant.label } : {}),
           },
         })
-        .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause }))),
+        .pipe(
+          Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })),
+          (issue) => whilePairLetsIn(grant.pairedSessionId, issue),
+        ),
     );
     return {
       response: {
@@ -1111,7 +1161,7 @@ export const make = Effect.gen(function* () {
 
   type ResolvedBootstrapGrant = Pick<
     PairingGrantStore.BootstrapGrant,
-    "scopes" | "subject" | "label"
+    "scopes" | "subject" | "label" | "pairedSessionId"
   > & {
     readonly method: PairingGrantStore.BootstrapGrant["method"] | "reusable-dev-token";
   };
@@ -1246,6 +1296,7 @@ export const make = Effect.gen(function* () {
                   method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
                   subject: grant.subject,
                   scopes: grantedScopes,
+                  ...(grant.pairedSessionId ? { pairedSessionId: grant.pairedSessionId } : {}),
                   ...(input?.proofKeyThumbprint
                     ? {
                         proofKeyThumbprint: input.proofKeyThumbprint,
@@ -1271,6 +1322,7 @@ export const make = Effect.gen(function* () {
                   Effect.mapError(
                     (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
                   ),
+                  (issued) => whilePairLetsIn(grant.pairedSessionId, issued),
                 );
               // A proof-key exchange holds the lock from before it spends its credential.
               return yield* input?.proofKeyThumbprint
@@ -1296,7 +1348,10 @@ export const make = Effect.gen(function* () {
   });
 
   const issuePairingLink = Effect.fn("EnvironmentAuth.issuePairingLink")(
-    function* (input: Parameters<EnvironmentAuth["Service"]["createPairingLink"]>[0]) {
+    function* (
+      input: Parameters<EnvironmentAuth["Service"]["createPairingLink"]>[0],
+      pairedSessionId?: AuthSessionId,
+    ) {
       const createdAt = yield* DateTime.now;
       const issued = yield* bootstrapCredentials.issueOneTimeToken({
         scopes: input?.scopes ?? AuthStandardClientScopes,
@@ -1307,6 +1362,7 @@ export const make = Effect.gen(function* () {
         ...(input?.purpose ? { purpose: input.purpose } : {}),
         ...(input?.mcpApproval ? { mcpApproval: input.mcpApproval } : {}),
         ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
+        ...(pairedSessionId ? { pairedSessionId } : {}),
       });
       return {
         id: issued.id,
@@ -1323,6 +1379,7 @@ export const make = Effect.gen(function* () {
 
   const createPairingLinkLocked = Effect.fnUntraced(function* (
     input: Parameters<EnvironmentAuth["Service"]["createPairingLink"]>[0],
+    pairedSessionId?: AuthSessionId,
   ) {
     // The startup link is for a browser on this machine; every other link lets a device pair.
     if (input?.purpose !== "startup" && !ManagedLimits.allowsRemoteClients(managedPolicy)) {
@@ -1331,16 +1388,18 @@ export const make = Effect.gen(function* () {
         "so this server cannot create pairing links",
       );
     }
-    return yield* issuePairingLink(input);
+    return yield* issuePairingLink(input, pairedSessionId);
   });
 
   const createPairingLink: EnvironmentAuth["Service"]["createPairingLink"] = Effect.fn(
     "EnvironmentAuth.createPairingLink",
   )(function* (input) {
-    if (input?.callerSessionId !== undefined) {
-      yield* sessions.verifyActive(input.callerSessionId).pipe(mapSessionVerificationErrors);
-    }
-    return yield* createPairingLinkLocked(input);
+    if (input?.callerSessionId === undefined) return yield* createPairingLinkLocked(input);
+    yield* sessions.verifyActive(input.callerSessionId).pipe(mapSessionVerificationErrors);
+    const paired = Option.getOrUndefined(
+      yield* sessions.pairedSessionOf(input.callerSessionId).pipe(mapSessionVerificationErrors),
+    );
+    return yield* whilePairLetsIn(paired, createPairingLinkLocked(input, paired));
   }, connectTrustLock.withPermits(1));
 
   const listPairingLinks: EnvironmentAuth["Service"]["listPairingLinks"] = (input) =>
@@ -1417,8 +1476,17 @@ export const make = Effect.gen(function* () {
 
   const approveConnectDevice: EnvironmentAuth["Service"]["approveConnectDevice"] = (
     pairingLinkId,
+    callerSessionId,
   ) =>
-    bootstrapCredentials.approveConnectRequest(pairingLinkId).pipe(
+    (callerSessionId === undefined
+      ? Effect.succeedNone
+      : sessions.pairedSessionOf(callerSessionId)
+    ).pipe(
+      Effect.flatMap((paired) =>
+        Option.isSome(paired)
+          ? Effect.succeed(false)
+          : bootstrapCredentials.approveConnectRequest(pairingLinkId),
+      ),
       connectTrustLock.withPermits(1),
       Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
       Effect.withSpan("EnvironmentAuth.approveConnectDevice"),
@@ -1502,10 +1570,17 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.listSessions"),
     );
 
-  const revokeSession: EnvironmentAuth["Service"]["revokeSession"] = (sessionId) =>
-    sessions.revoke(sessionId).pipe(
-      connectTrustLock.withPermits(1),
+  /** Under `connectTrustLock`, so nothing is let in between the two. */
+  const endPaired = (sessionId: AuthSessionId, keepsSelf: boolean) =>
+    bootstrapCredentials.revokeOfPair(sessionId).pipe(
+      Effect.andThen(sessions.revokePaired(sessionId, keepsSelf)),
       Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
+    );
+
+  const revokeSession: EnvironmentAuth["Service"]["revokeSession"] = (sessionId) =>
+    endPaired(sessionId, false).pipe(
+      connectTrustLock.withPermits(1),
+      Effect.map((ended) => ended.length > 0),
       Effect.withSpan("EnvironmentAuth.revokeSession"),
     );
 
@@ -1812,6 +1887,8 @@ export const make = Effect.gen(function* () {
         ttl: MCP_CLIENT_SESSION_TTL,
         ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
         peerLink: input.peerLink,
+        paired: input.paired === true,
+        ...(input.pairedSessionId ? { pairedSessionId: input.pairedSessionId } : {}),
         client: { ...input.client, label: input.label, deviceType: "bot" },
       })
       .pipe(
@@ -1821,12 +1898,38 @@ export const make = Effect.gen(function* () {
           expiresAt: issued.expiresAt,
         })),
         Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
+        (issued) => whilePairLetsIn(input.pairedSessionId, issued),
       );
     return (
       input.approvedAtRevocationCount === undefined
-        ? issue
+        ? connectTrustLock.withPermits(1)(issue)
         : issueUnlessOthersRevokedSince(input.approvedAtRevocationCount, issue)
     ).pipe(Effect.withSpan("EnvironmentAuth.issueMcpClientSession"));
+  };
+
+  const pairedSession: EnvironmentAuth["Service"]["pairedSession"] = {
+    reissue: Effect.fn("EnvironmentAuth.reissuePairedSession")((sessionId) =>
+      sessions.reissuePaired(sessionId).pipe(
+        Effect.map(Option.getOrNull),
+        Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
+      ),
+    ),
+    isActive: Effect.fn("EnvironmentAuth.isPairedSessionActive")((sessionId) =>
+      sessions.verifyActive(sessionId).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      ),
+    ),
+    setAccess: Effect.fn("EnvironmentAuth.setPairedSessionAccess")((sessionId, access) =>
+      sessions.setScopes(sessionId, mcpClientScopes(access)).pipe(
+        Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
+        Effect.andThen(access === "full-access" ? Effect.succeed([]) : endPaired(sessionId, true)),
+        connectTrustLock.withPermits(1),
+      ),
+    ),
+    end: Effect.fn("EnvironmentAuth.endPairedSession")((sessionId) =>
+      endPaired(sessionId, false).pipe(connectTrustLock.withPermits(1)),
+    ),
   };
 
   const consumeMcpApprovalCode: EnvironmentAuth["Service"]["consumeMcpApprovalCode"] = (
@@ -1849,7 +1952,10 @@ export const make = Effect.gen(function* () {
       Effect.flatMap((grant) =>
         grant.method !== "one-time-token" && grant.method !== "reusable-dev-token"
           ? Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "not_a_pairing_code" }))
-          : Effect.succeed(mcpApprovalLevel(grant.subject) ?? access),
+          : Effect.succeed({
+              access: mcpApprovalLevel(grant.subject) ?? access,
+              ...(grant.pairedSessionId ? { pairedSessionId: grant.pairedSessionId } : {}),
+            }),
       ),
       Effect.withSpan("EnvironmentAuth.consumeMcpApprovalCode"),
     );
@@ -1893,6 +1999,7 @@ export const make = Effect.gen(function* () {
     revokeMcpClientToken,
     otherSessionRevocationCount: Ref.get(otherSessionRevocations),
     issueMcpClientSession,
+    pairedSession,
     consumeMcpApprovalCode,
   });
 });

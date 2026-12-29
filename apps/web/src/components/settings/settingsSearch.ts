@@ -81,6 +81,7 @@ export interface SettingsSearchItem {
   readonly wslAvailableOnly?: boolean;
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
+  readonly pairingOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly deleteOldToolCallsOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
@@ -99,6 +100,7 @@ export interface SettingsSearchAvailability {
   readonly hasThreadAutoSettlement: boolean;
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
+  readonly hasPairingHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasDeleteOldToolCallsEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
@@ -1311,6 +1313,14 @@ const SETTINGS_ROWS = [
     environmentOnly: true,
   },
   {
+    id: "swarm-run-on",
+    title: msg("Run workers on"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("agent group worker computer mac mini placement")],
+    environmentOnly: true,
+  },
+  {
     id: "remote-swarm-workers",
     title: msg("Accept workers from paired machines"),
     to: "/settings/threads",
@@ -2005,6 +2015,14 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "paired-computers",
+    pairingOnly: true,
+    title: msg("Paired computers"),
+    to: "/settings/connections",
+    targetId: "paired-computers",
+    searchTerms: [msg("pair mac computer code wifi swarm workers shared memory sync")],
+  },
+  {
     id: "linked-environments",
     peerLinksOnly: true,
     title: msg("Linked environments"),
@@ -2468,6 +2486,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
+      (!item.pairingOnly || availability.hasPairingHost === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.deleteOldToolCallsOnly || availability.hasDeleteOldToolCallsEnvironment === true) &&

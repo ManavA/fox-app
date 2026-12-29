@@ -119,3 +119,27 @@ Needs two signed test builds, an older and a newer one, with a data folder of th
 ## 10. Remove it
 
 Take `Fox Computer Test.app` out of both permission lists, then delete the folder.
+
+# Testing paired computers on two Macs
+
+This needs two Macs on one Wi-Fi and a third device. Give each Fox its own data folder. Do not use one that you work with.
+
+1. Turn Tailscale off. On Mac A choose **Settings → Environments → Pair a computer → Show a code**. On Mac B choose **Enter a code**. A must be in the list. macOS asks for Local Network at most once.
+2. Type the code, choose **Memory only** and pair. Both show the same number, and then each other as **On**.
+3. Show a new code on A. Type a wrong one on B five times. The right code no longer works.
+4. Show a code, pair, and use the same code again. It is refused.
+5. On a third device, run `curl -k https://<address of A>:37730/mcp -d '{}'`. It says `not_paired`. Remove the pair on both Macs and run it again. Nothing listens.
+6. Say no once on A and once on B. Neither lists the other.
+7. Turn Wi-Fi off on B, and Tailscale on for both. A shows B as **On** again within a minute, without a new code.
+8. Quit Fox on B, then choose **Remove** on A. A says that B is off. Start B. It says that A no longer knows it.
+9. With the background service on, restart both Macs and open no window. The other Mac must show each as **On**. If not, note whether Local Network lists the service.
+10. Pair with **Memory and workers**. Open the same Git project on both. On A ask for a group of four workers. Some run on B, and their results come back to A. The other way round works too.
+11. Start a long worker on B from A, then set A to **Memory only** on B. B appears on A as unlinked within a minute, and new workers stay on A.
+12. Set it back to **Memory and workers**. A links again without a code. Start a long worker again and set A to **Full access** on B: it goes on. Set it back to **Memory and workers**: it goes on, but one that A started under **Full access** stops. Remove A on B: all stop.
+13. Turn one Git project on under **Choose projects** on both. Save a note on A as a person, then choose **Sync now**. B has it, and `fox mem list` on B names A as its author. Delete it on B and sync: it is gone on A.
+14. Quit Fox on B and choose **Sync now** on A. A says that B is off. Start B. The next note arrives without a click.
+15. Pair with **Memory only**. On B give A **Full access**. A still sends no work to B until **My work may go there** is on at A.
+16. Let B sleep for ten minutes while A shows a code. After waking, the old code is refused.
+17. In a group on A choose **Run workers on**: B, and quit Fox on B. New workers wait and say that B is off. Start B. They start there.
+18. Turn Wi-Fi off and on again on B. A shows it as **On** within about ten seconds.
+19. Start Fox from an agent's terminal and turn a project on. Fox says that an agent started it.

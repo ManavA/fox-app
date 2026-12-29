@@ -528,6 +528,62 @@ it.effect("issues no session for a sign-in approved before all other sessions we
   ),
 );
 
+it.effect(
+  "ends an agent that a paired computer's client let in when that computer is lowered",
+  () =>
+    withRoutes((handler, auth) =>
+      Effect.gen(function* () {
+        const paired = yield* auth.issueMcpClientSession({
+          label: "Paired",
+          access: "full-access",
+          peerLink: true,
+          paired: true,
+          client: { deviceType: "bot" },
+        });
+        const { credential } = yield* auth.createPairingLink({ callerSessionId: paired.sessionId });
+        const browser = yield* handler(
+          at("/api/auth/browser-session", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: encodeJson({ credential }),
+          }),
+        );
+        const cookie = browser.headers.getSetCookie()[0]!.split(";", 1)[0]!;
+        const params = authorizeParams(yield* registeredClientId(handler));
+        const approval = yield* handler(postJson("/oauth/mcp/approval", params, cookie));
+        const { csrfToken } = yield* json<{ csrfToken: string }>(approval);
+        const signIn = Effect.gen(function* () {
+          const approved = yield* decide(
+            handler,
+            params,
+            { _tag: "browser-session", access: "auto", csrfToken },
+            cookie,
+          );
+          const code = new URL(approved.redirectTo!).searchParams.get("code")!;
+          return handler(
+            at(
+              "/oauth/mcp/token",
+              form({
+                grant_type: "authorization_code",
+                code,
+                redirect_uri: params.redirect_uri,
+                client_id: params.client_id,
+                code_verifier: verifier,
+              }),
+            ),
+          ).pipe(Effect.map((response) => response.status));
+        });
+        expect(yield* yield* signIn).toBe(200);
+        const late = yield* signIn;
+        yield* auth.pairedSession.setAccess(paired.sessionId, "auto-accept-edits");
+        expect((yield* auth.listSessions()).map(({ sessionId }) => sessionId)).toEqual([
+          paired.sessionId,
+        ]);
+        expect(yield* late).toBe(400);
+      }),
+    ),
+);
+
 it.effect("rejects a wrong PKCE verifier and spends the code", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {

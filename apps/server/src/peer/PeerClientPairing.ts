@@ -10,6 +10,7 @@ import {
   type PeerLinkLinkPairingInput,
   PeerLinkError,
 } from "@t3tools/contracts/peerLink";
+import { isPairAddress } from "@t3tools/contracts/pairing";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -185,7 +186,9 @@ const make = Effect.gen(function* () {
         message: "This environment is no longer linked to that one.",
       });
     }
-    const { environmentId, label, urls, access, expiresAt } = stored.value;
+    const { environmentId, label, access, expiresAt } = stored.value;
+    // A client has no key for a paired computer's own address.
+    const urls = stored.value.urls.filter((url) => !isPairAddress(url));
     if (DateTime.isLessThanOrEqualTo(expiresAt, yield* DateTime.now)) {
       return yield* new PeerLinkError({
         reason: "expired",

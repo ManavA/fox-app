@@ -1,5 +1,6 @@
 import {
   AuthAdministrativeClientScopes,
+  AuthSettingsWriteScope,
   AuthStandardClientScopes,
   AuthEnvironmentScopes,
   AuthWebSocketTicketUse,
@@ -63,6 +64,8 @@ export interface VerifiedSession {
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
   readonly runtimeModeCeiling?: RuntimeMode;
+  /** The paired computer's session that let this one in, which names itself. */
+  readonly pairedSessionId?: AuthSessionId;
   /** An MCP client that is another T3 Code environment's peer link. */
   readonly peerLink?: true;
 }
@@ -412,11 +415,33 @@ export class SessionStore extends Context.Service<
       readonly proofKeyThumbprint?: string;
       readonly runtimeModeCeiling?: RuntimeMode;
       readonly peerLink?: boolean;
+      readonly paired?: boolean;
+      /** The paired computer's session that lets this one in, and ends it. */
+      readonly pairedSessionId?: AuthSessionId;
       readonly replaceActiveForSubjectAndMethod?: boolean;
       readonly replaceSessionId?: AuthSessionId;
       /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
       readonly renewalWindow?: Duration.Duration;
     }) => Effect.Effect<IssuedSession, SessionCredentialInternalError>;
+    /** Another token for a paired computer's live session. None once that ended. */
+    readonly reissuePaired: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<
+      Option.Option<{ readonly token: string; readonly expiresAt: DateTime.Utc }>,
+      SessionCredentialInternalError
+    >;
+    /** The paired computer's session that this one belongs to. */
+    readonly pairedSessionOf: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<Option.Option<AuthSessionId>, SessionCredentialInternalError>;
+    /** Whether a paired computer's session lives and has full access, so it may let others in. */
+    readonly mayLetIn: (
+      pairedSessionId: AuthSessionId,
+    ) => Effect.Effect<boolean, SessionCredentialInternalError>;
+    readonly setScopes: (
+      sessionId: AuthSessionId,
+      scopes: ReadonlyArray<AuthEnvironmentScope>,
+    ) => Effect.Effect<void, SessionCredentialInternalError>;
     /** Trades a renewable token, even an expired one, for a fresh token on the same session. */
     readonly renew: (
       token: string,
@@ -477,6 +502,11 @@ export class SessionStore extends Context.Service<
     readonly revoke: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<boolean, SessionCredentialInternalError>;
+    /** Revokes what a paired computer's session let in, and itself unless `keepsSelf`. */
+    readonly revokePaired: (
+      sessionId: AuthSessionId,
+      keepsSelf: boolean,
+    ) => Effect.Effect<ReadonlyArray<AuthSessionId>, SessionCredentialInternalError>;
     readonly revokeAllExcept: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
@@ -507,6 +537,8 @@ const SessionClaims = Schema.Struct({
   rtc: Schema.optionalKey(RuntimeMode),
   /** Signed, so a client cannot shed its peer link's limits. */
   plk: Schema.optionalKey(Schema.Literal(1)),
+  /** A paired computer's session. Its row alone says what it may do, so that can change. */
+  pair: Schema.optionalKey(Schema.Literal(1)),
   /** Signed, so only sessions issued as renewable can renew. */
   rnw: Schema.optionalKey(Schema.Literal(1)),
   iat: Schema.Number,
@@ -755,6 +787,7 @@ const make = Effect.gen(function* () {
         ...(input?.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
         ...(input?.runtimeModeCeiling ? { rtc: input.runtimeModeCeiling } : {}),
         ...(input?.peerLink === true ? { plk: 1 as const } : {}),
+        ...(input?.paired === true ? { pair: 1 as const } : {}),
         ...(input?.renewalWindow ? { rnw: 1 as const } : {}),
         iat: issuedAt.epochMilliseconds,
         exp: expiresAt.epochMilliseconds,
@@ -778,6 +811,11 @@ const make = Effect.gen(function* () {
         issuedAt,
         expiresAt: sessionExpiresAt,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+        ...(input?.paired === true
+          ? { pairedSessionId: sessionId }
+          : input?.pairedSessionId
+            ? { pairedSessionId: input.pairedSessionId }
+            : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
       const replacedSessionIds = yield* (
         input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
@@ -816,6 +854,7 @@ const make = Effect.gen(function* () {
           lastConnectedAt: null,
           connected: false,
           ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+          ...(input?.paired === true ? { pairedComputer: true } : {}),
         }),
       );
 
@@ -829,6 +868,77 @@ const make = Effect.gen(function* () {
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
       } satisfies IssuedSession;
     },
+  );
+
+  const reissuePaired: SessionStore["Service"]["reissuePaired"] = Effect.fn(
+    "SessionStore.reissuePaired",
+  )(function* (sessionId) {
+    const row = yield* authSessions
+      .getById({ sessionId })
+      .pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
+    const now = yield* DateTime.now;
+    if (
+      Option.isNone(row) ||
+      row.value.revokedAt !== null ||
+      DateTime.isLessThanOrEqualTo(row.value.expiresAt, now)
+    ) {
+      return Option.none();
+    }
+    const { subject, scopes, method, expiresAt } = row.value;
+    const token = yield* signClaims({
+      v: 1,
+      kind: "session",
+      sid: sessionId,
+      sub: subject,
+      scopes,
+      method,
+      plk: 1,
+      pair: 1,
+      iat: now.epochMilliseconds,
+      exp: expiresAt.epochMilliseconds,
+    });
+    return Option.some({ token, expiresAt });
+  });
+
+  const readRow = (sessionId: AuthSessionId) =>
+    authSessions
+      .getById({ sessionId })
+      .pipe(
+        Effect.mapError((cause) => new SessionCredentialVerificationError({ sessionId, cause })),
+      );
+
+  const pairedSessionOf: SessionStore["Service"]["pairedSessionOf"] = Effect.fn(
+    "SessionStore.pairedSessionOf",
+  )((sessionId) =>
+    Effect.map(
+      readRow(sessionId),
+      Option.flatMapNullishOr((row) => row.pairedSessionId),
+    ),
+  );
+
+  const mayLetIn: SessionStore["Service"]["mayLetIn"] = Effect.fn("SessionStore.mayLetIn")(
+    function* (pairedSessionId) {
+      const row = yield* readRow(pairedSessionId);
+      return (
+        Option.isSome(row) &&
+        row.value.revokedAt === null &&
+        DateTime.isGreaterThan(row.value.expiresAt, yield* DateTime.now) &&
+        row.value.scopes.includes(AuthSettingsWriteScope)
+      );
+    },
+  );
+
+  const setScopes: SessionStore["Service"]["setScopes"] = Effect.fn("SessionStore.setScopes")(
+    function* (sessionId, scopes) {
+      yield* authSessions.setScopes(sessionId, scopes);
+      const session = yield* loadActiveSession(sessionId);
+      if (Option.isSome(session)) yield* emitUpsert(session.value);
+    },
+    (effect, sessionId) =>
+      Effect.mapError(
+        effect,
+        (cause) => new SessionCredentialVerificationError({ sessionId, cause }),
+      ),
   );
 
   const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
@@ -934,8 +1044,17 @@ const make = Effect.gen(function* () {
         subject: claims.sub,
         scopes: row.value.scopes,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
-        ...(claims.rtc ? { runtimeModeCeiling: claims.rtc } : {}),
+        ...(claims.pair === 1
+          ? {
+              runtimeModeCeiling: row.value.scopes.includes(AuthSettingsWriteScope)
+                ? ("full-access" as const)
+                : ("auto-accept-edits" as const),
+            }
+          : claims.rtc
+            ? { runtimeModeCeiling: claims.rtc }
+            : {}),
         ...(claims.plk === 1 ? { peerLink: true as const } : {}),
+        ...(row.value.pairedSessionId ? { pairedSessionId: row.value.pairedSessionId } : {}),
       } satisfies VerifiedSession;
     },
   );
@@ -1208,32 +1327,34 @@ const make = Effect.gen(function* () {
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
           ...(row.proofKeyThumbprint ? { proofKeyThumbprint: row.proofKeyThumbprint } : {}),
+          ...(row.pairedSessionId === row.sessionId ? { pairedComputer: true } : {}),
         }),
       );
     },
     Effect.mapError((cause) => new ActiveSessionsListError({ cause })),
   );
 
-  const revoke: SessionStore["Service"]["revoke"] = Effect.fn("SessionStore.revoke")(
-    function* (sessionId) {
-      const revokedAt = yield* DateTime.now;
-      const revoked = yield* authSessions
-        .revoke({
-          sessionId,
-          revokedAt,
-        })
-        .pipe(Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause })));
-      if (revoked) {
-        yield* Ref.update(connectedSessionsRef, (current) => {
-          const next = new Map(current);
-          next.delete(sessionId);
-          return next;
-        });
-        yield* emitRemoved(sessionId);
-      }
-      return revoked;
-    },
+  const revokeRows = Effect.fnUntraced(function* (sessionId: AuthSessionId, keepsSelf: boolean) {
+    const revokedAt = yield* DateTime.now;
+    const revoked = yield* authSessions
+      .revoke({ sessionId, revokedAt, keepsSelf })
+      .pipe(Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause })));
+    if (revoked.length > 0) {
+      yield* Ref.update(connectedSessionsRef, (current) => {
+        const next = new Map(current);
+        for (const id of revoked) next.delete(id);
+        return next;
+      });
+      yield* Effect.forEach(revoked, emitRemoved, { discard: true });
+    }
+    return revoked;
+  });
+  const revoke: SessionStore["Service"]["revoke"] = Effect.fn("SessionStore.revoke")((sessionId) =>
+    Effect.map(revokeRows(sessionId, false), (revoked) => revoked.length > 0),
   );
+  const revokePaired: SessionStore["Service"]["revokePaired"] = Effect.fn(
+    "SessionStore.revokePaired",
+  )((sessionId, keepsSelf) => revokeRows(sessionId, keepsSelf));
 
   const proofKeyThumbprintOf: SessionStore["Service"]["proofKeyThumbprintOf"] = (sessionId) =>
     authSessions
@@ -1375,6 +1496,8 @@ const make = Effect.gen(function* () {
     cookieName,
     legacyCookieName,
     issue,
+    reissuePaired,
+    setScopes,
     renew,
     extend,
     verify,
@@ -1387,6 +1510,9 @@ const make = Effect.gen(function* () {
       return Stream.fromPubSub(changesPubSub);
     },
     revoke,
+    revokePaired,
+    pairedSessionOf,
+    mayLetIn,
     revokeAllExcept,
     proofKeyThumbprintOf,
     revokeByProofKey,

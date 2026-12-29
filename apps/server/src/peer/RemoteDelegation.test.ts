@@ -1009,6 +1009,7 @@ const makeLaptop = (
     const server = Context.get(here, McpServer.McpServer);
     return {
       links: Context.get(linking, PeerLinks.PeerLinks),
+      linksDatabase: Context.get(linking, SqlClient.SqlClient),
       orchestrator: Context.get(here, Orchestrator.OrchestratorV2),
       remote: Context.get(here, RemoteDelegation.RemoteDelegation),
       threads: Context.get(here, ThreadManagement.ThreadManagementService),
@@ -1564,6 +1565,39 @@ it.effect("the receiving owner must turn on new swarm workers", () =>
       });
       const ordinary = yield* delegateToBox(a);
       expect(ordinary.remoteChild.environmentId).toBe(box.environmentId);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a paired computer gets no task while the person sends it no work", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* setupDelegation();
+      const sql = a.linksDatabase;
+      yield* sql`
+        INSERT INTO paired_computers
+          (environment_id, key_fingerprint, key_hash, sends_work, paired_as, label, os, version,
+            addresses_json, access, their_access, paired_at)
+        VALUES
+          (${box.environmentId}, 'f', 'h', 0, 'Box', 'Box', 'linux', '1', '[]', 'workers',
+            'workers', '2026-01-01T00:00:00.000Z')
+      `;
+      const ask = (key: string) =>
+        a.call("delegate_task", {
+          task: "Run the suite on the box.",
+          target: { environmentId: box.environmentId },
+          clientRequestId: key,
+        });
+      const refused = yield* ask("off");
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain("Paired computers");
+      yield* sql`ALTER TABLE paired_computers RENAME TO lost`;
+      expect((yield* ask("unreadable")).isError).toBe(true);
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+
+      yield* sql`ALTER TABLE lost RENAME TO paired_computers`;
+      yield* sql`UPDATE paired_computers SET sends_work = 1`;
+      expect((yield* ask("on")).isError).toBe(false);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -57,6 +57,21 @@ import {
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
 import {
+  NearbyComputer,
+  PairedComputerAccessInput,
+  PairedComputerInput,
+  PairedComputerRemoveResult,
+  PairedComputerWorkInput,
+  MemorySyncConnectInput,
+  MemorySyncError,
+  MemorySyncSetInput,
+  MemorySyncSnapshot,
+  PairingConfirmInput,
+  PairingError,
+  PairingJoinInput,
+  PairingSnapshot,
+} from "./pairing.ts";
+import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
   ChatGptImportProfileInput,
@@ -521,6 +536,7 @@ import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from ".
 import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
   MAX_SWARM_WORKERS,
+  SwarmRunOn,
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
@@ -655,6 +671,7 @@ export const WS_METHODS = {
   swarmSend: "swarm.send",
   swarmTellClash: "swarm.tellClash",
   swarmStop: "swarm.stop",
+  swarmSetRunOn: "swarm.setRunOn",
   projectsEnsureScratch: "projects.ensureScratch",
   foxdbStatus: "foxdb.status",
   foxdbUpdate: "foxdb.update",
@@ -819,6 +836,19 @@ export const WS_METHODS = {
   peerLinksThreadItem: "peerLinks.threadItem",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
+  pairingSubscribe: "pairing.subscribe",
+  pairingNearby: "pairing.nearby",
+  pairingShowCode: "pairing.showCode",
+  pairingJoin: "pairing.join",
+  pairingConfirm: "pairing.confirm",
+  pairingCancel: "pairing.cancel",
+  pairingSetAccess: "pairing.setAccess",
+  pairingSetSendsWork: "pairing.setSendsWork",
+  pairingRemove: "pairing.remove",
+  pairingMemorySubscribe: "pairing.memory.subscribe",
+  pairingMemorySet: "pairing.memory.set",
+  pairingMemoryConnect: "pairing.memory.connect",
+  pairingMemorySyncNow: "pairing.memory.syncNow",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
@@ -1328,6 +1358,73 @@ const WsPeerLinksPairLinkRpc = Rpc.make(WS_METHODS.peerLinksPairLink, {
   payload: PeerLinkLinkPairingInput,
   success: PeerLinkClientPairingResult,
   error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
+});
+
+const pairingErrors = Schema.Union([PairingError, EnvironmentAuthorizationError]);
+
+/** Paired computers and the pairing under way, whose code only a client that manages access sees. */
+const WsPairingSubscribeRpc = Rpc.make(WS_METHODS.pairingSubscribe, {
+  payload: Schema.Struct({}),
+  success: PairingSnapshot,
+  error: pairingErrors,
+  stream: true,
+});
+/** Looks for computers that show a code, for as long as the client listens. */
+const WsPairingNearbyRpc = Rpc.make(WS_METHODS.pairingNearby, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(NearbyComputer),
+  error: pairingErrors,
+  stream: true,
+});
+const WsPairingShowCodeRpc = Rpc.make(WS_METHODS.pairingShowCode, {
+  payload: Schema.Struct({}),
+  error: pairingErrors,
+});
+const WsPairingJoinRpc = Rpc.make(WS_METHODS.pairingJoin, {
+  payload: PairingJoinInput,
+  error: pairingErrors,
+});
+const WsPairingConfirmRpc = Rpc.make(WS_METHODS.pairingConfirm, {
+  payload: PairingConfirmInput,
+  error: pairingErrors,
+});
+const WsPairingCancelRpc = Rpc.make(WS_METHODS.pairingCancel, {
+  payload: Schema.Struct({}),
+  error: pairingErrors,
+});
+const WsPairingSetAccessRpc = Rpc.make(WS_METHODS.pairingSetAccess, {
+  payload: PairedComputerAccessInput,
+  error: pairingErrors,
+});
+const WsPairingSetSendsWorkRpc = Rpc.make(WS_METHODS.pairingSetSendsWork, {
+  payload: PairedComputerWorkInput,
+  error: pairingErrors,
+});
+const WsPairingRemoveRpc = Rpc.make(WS_METHODS.pairingRemove, {
+  payload: PairedComputerInput,
+  success: PairedComputerRemoveResult,
+  error: pairingErrors,
+});
+
+const memorySyncErrors = Schema.Union([MemorySyncError, EnvironmentAuthorizationError]);
+/** Which projects share their notes with paired computers, and how the last sync went. */
+const WsPairingMemorySubscribeRpc = Rpc.make(WS_METHODS.pairingMemorySubscribe, {
+  payload: Schema.Struct({}),
+  success: MemorySyncSnapshot,
+  error: memorySyncErrors,
+  stream: true,
+});
+const WsPairingMemorySetRpc = Rpc.make(WS_METHODS.pairingMemorySet, {
+  payload: MemorySyncSetInput,
+  error: memorySyncErrors,
+});
+const WsPairingMemoryConnectRpc = Rpc.make(WS_METHODS.pairingMemoryConnect, {
+  payload: MemorySyncConnectInput,
+  error: memorySyncErrors,
+});
+const WsPairingMemorySyncNowRpc = Rpc.make(WS_METHODS.pairingMemorySyncNow, {
+  payload: PairedComputerInput,
+  error: memorySyncErrors,
 });
 
 const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, {
@@ -3090,6 +3187,10 @@ const WsSwarmStopRpc = Rpc.make(WS_METHODS.swarmStop, {
   success: Swarm,
   error: SwarmRpcError,
 });
+const WsSwarmSetRunOnRpc = Rpc.make(WS_METHODS.swarmSetRunOn, {
+  payload: Schema.Struct({ swarmId: TrimmedNonEmptyString, runOn: SwarmRunOn }),
+  error: SwarmRpcError,
+});
 const WsOrchestrationV2SubscribePromptSuggestionRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion,
   {
@@ -3454,6 +3555,19 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksThreadItemRpc,
   WsPeerLinksPairClientRpc,
   WsPeerLinksPairLinkRpc,
+  WsPairingSubscribeRpc,
+  WsPairingNearbyRpc,
+  WsPairingShowCodeRpc,
+  WsPairingJoinRpc,
+  WsPairingConfirmRpc,
+  WsPairingCancelRpc,
+  WsPairingSetAccessRpc,
+  WsPairingSetSendsWorkRpc,
+  WsPairingRemoveRpc,
+  WsPairingMemorySubscribeRpc,
+  WsPairingMemorySetRpc,
+  WsPairingMemoryConnectRpc,
+  WsPairingMemorySyncNowRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
   WsServerSearchAcpRegistryRpc,
@@ -3723,5 +3837,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsSwarmSendRpc,
   WsSwarmTellClashRpc,
   WsSwarmStopRpc,
+  WsSwarmSetRunOnRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
 ).middleware(RpcScopeAuthorization);

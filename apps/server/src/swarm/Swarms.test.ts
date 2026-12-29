@@ -4,6 +4,7 @@ import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentS
 import * as ServerConfig from "../config.ts";
 import * as CollisionGuard from "../fox/CollisionGuardService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
 import {
@@ -46,6 +47,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
@@ -83,6 +85,9 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as EndedWork from "../pairing/endedWork.ts";
+import * as PairedWorkers from "../pairing/PairedWorkers.ts";
+import * as PairKeys from "../pairing/PairKeys.ts";
 import * as Swarms from "./Swarms.ts";
 
 type McpInvocationScope = McpInvocationContext.McpInvocationScope;
@@ -171,6 +176,7 @@ const makeMachine = Effect.fnUntraced(function* (
     readonly swarmWorkerLimit?: number;
     readonly swarmDepthLimit?: number;
     readonly acceptRemoteSwarmWorkers?: boolean;
+    readonly swarmRunOn?: string;
   } = {},
   providerSnapshots = [provider(claude), provider(codex)],
   descriptor = descriptorOf(environmentId, "Swarm"),
@@ -346,10 +352,17 @@ const makeMachine = Effect.fnUntraced(function* (
         ),
       ),
       Layer.provide(noChecks),
+      Layer.provide(FetchHttpClient.layer),
       Layer.provideMerge(DocumentText.layer),
       Layer.provide(
         Layer.succeed(HostResources.HostResources, {
-          read: Effect.die("unused"),
+          read: Effect.succeed({
+            sampledAt: 0,
+            cpuUtilization: null,
+            cpuCount: 8,
+            availableMemoryBytes: 16 * 1024 ** 3,
+            totalMemoryBytes: 32 * 1024 ** 3,
+          }),
           pressure: Stream.empty,
           readPressure: Effect.suspend(() => memory.reading).pipe(
             Effect.andThen(Effect.sync(() => ({ ...CALM_HOST_PRESSURE, memory: memory.level }))),
@@ -804,11 +817,14 @@ it.live("stopping the lead stops its workers and drops the waiting ones", () =>
   ),
 );
 
-it.live.each(["Box", "any"] as const)(
+it.live.each(["Box", "any", "no machine named, but paired"] as const)(
   "a paired machine runs the worker from the lead commit within the lead's mode (%s)",
-  (machineChoice) =>
+  (choice) =>
     onMachine((machine) =>
       Effect.gen(function* () {
+        const paired = choice !== "Box" && choice !== "any";
+        const machineChoice = paired ? "any" : choice;
+        const named = paired ? {} : { machine: choice };
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const git = yield* GitVcsDriver.GitVcsDriver;
@@ -861,7 +877,7 @@ it.live.each(["Box", "any"] as const)(
           platform: { os: "darwin", arch: "arm64" } as const,
         };
         const box = yield* makeMachine(
-          { swarmWorkerLimit: 1, acceptRemoteSwarmWorkers: true },
+          { swarmWorkerLimit: 1, acceptRemoteSwarmWorkers: !paired },
           undefined,
           descriptor,
           clone,
@@ -941,8 +957,36 @@ it.live.each(["Box", "any"] as const)(
             Layer.provide(holdBundleDownload),
           ),
         ).pipe(Effect.provide(boxRuntime));
-        yield* peer.settings.updateSettings({ acceptRemoteSwarmWorkers: true });
+        yield* peer.settings.updateSettings({ acceptRemoteSwarmWorkers: !paired });
         yield* linkTo(yield* PeerLinks.PeerLinks, peer, "full-access");
+        if (paired) {
+          const knows = (id: EnvironmentId, sessionId: AuthSessionId | null, sendsWork: boolean) =>
+            Effect.flatMap(PairKeys.PairKeys, (keys) =>
+              keys.save(
+                {
+                  environmentId: id,
+                  label: "Other",
+                  os: "linux",
+                  version: "1",
+                  fingerprint: id,
+                  keyHash: id,
+                  sessionId,
+                  theirSession: null,
+                  sendsWork,
+                  pairedAs: "Other",
+                  addresses: [],
+                  access: "workers",
+                  theirAccess: "workers",
+                  pairedAt: DateTime.makeUnsafe(0),
+                  lastSeenAt: null,
+                },
+                new Uint8Array(32),
+              ),
+            ).pipe(Effect.provide(PairKeys.layer));
+          yield* knows(descriptor.environmentId, null, false);
+          const [session] = yield* peer.linkedSessions;
+          yield* knows(environmentId, session!.sessionId, false).pipe(Effect.provide(boxRuntime));
+        }
 
         yield* openLead(
           machine,
@@ -957,17 +1001,40 @@ it.live.each(["Box", "any"] as const)(
             : undefined,
         );
         const service = yield* swarms;
+        if (paired) {
+          // The other computer lets this one work there. That alone must not bring it work.
+          const refused = yield* service
+            .start(scopeOf(lead), {
+              leadThreadId: lead,
+              tasks: [{ task: "Run tests.", machine: "Box" }],
+            })
+            .pipe(Effect.flip);
+          expect(refused.message).toContain("sends no work to");
+          const pairs = yield* PairKeys.PairKeys.pipe(Effect.provide(PairKeys.layer));
+          yield* pairs.setSendsWork(descriptor.environmentId, true);
+          // A list that cannot be read must not open what the person may have closed.
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`ALTER TABLE paired_computers RENAME TO lost`;
+          const unread = yield* service
+            .start(scopeOf(lead), {
+              leadThreadId: lead,
+              tasks: [{ task: "Run tests.", machine: "Box" }],
+            })
+            .pipe(Effect.flip);
+          expect(unread.message).toContain("sends no work to");
+          yield* sql`ALTER TABLE lost RENAME TO paired_computers`;
+        }
         const started = yield* service.start(scopeOf(lead), {
           leadThreadId: lead,
           tasks: [
             {
               task: "Run tests.",
-              machine: machineChoice,
+              ...named,
               system: "darwin",
               provider: "codex",
               model: codex.model,
             },
-            { task: "Review tests.", machine: machineChoice, system: "darwin" },
+            { task: "Review tests.", ...named, system: "darwin" },
           ],
         });
         if (machineChoice === "any") {
@@ -1227,6 +1294,26 @@ it.live.each(["Box", "any"] as const)(
           expect(manualResume).toMatchObject({ code: "swarm_at_capacity" });
           yield* service.stop(scopeOf(otherLead), { workerId: otherWorker.workerId });
         } else {
+          if (paired) {
+            yield* service.send(scopeOf(lead), {
+              workerId: after.workers[0]!.workerId,
+              message: "Run another round.",
+            });
+            yield* working(box, first, 2).pipe(Effect.provide(boxRuntime));
+            // Removing the pair there ends what this computer still runs there.
+            const [session] = yield* peer.linkedSessions;
+            yield* EndedWork.layer.pipe(
+              Layer.provide(
+                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The ended session is the input; the pair itself has its own tests.
+                Layer.mock(PairedWorkers.PairedWorkers)({
+                  ended: Stream.make({ sessionId: session!.sessionId, work: "all" }),
+                }),
+              ),
+              Layer.build,
+              Effect.provide(boxRuntime),
+            );
+            yield* eventually(getRemoteThread, (thread) => thread?.activeRunId === null);
+          }
           yield* Ref.set(peer.offline, true);
           const queued = yield* service.start(scopeOf(lead), {
             leadThreadId: lead,
@@ -1239,6 +1326,82 @@ it.live.each(["Box", "any"] as const)(
         }
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.live("the person's choice of computer beats the agent's, and waits for one that is off", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        const mini = EnvironmentId.make("mini");
+        const pairs = yield* PairKeys.PairKeys.pipe(Effect.provide(PairKeys.layer));
+        yield* pairs.save(
+          {
+            environmentId: mini,
+            label: "Mac mini",
+            os: "darwin",
+            version: "1",
+            fingerprint: mini,
+            keyHash: mini,
+            sessionId: null,
+            theirSession: null,
+            sendsWork: true,
+            pairedAs: "Mac mini",
+            addresses: [],
+            access: "workers",
+            theirAccess: "workers",
+            pairedAt: DateTime.makeUnsafe(0),
+            lastSeenAt: null,
+          },
+          new Uint8Array(32),
+        );
+        const projects = yield* ProjectService.ProjectService;
+        yield* projects.create({
+          commandId: CommandId.make("create-project"),
+          projectId: ProjectId.make("project:swarm"),
+          title: "Swarm",
+          workspaceRoot: machine.cwd,
+        });
+        yield* openLead(machine);
+        const service = yield* swarms;
+        const { swarmId } = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [{ task: "Read it.", machine: "local" }],
+        });
+        const shown = yield* service.list(personScope("full-access"), lead);
+        expect(shown.computers).toEqual([{ environmentId: mini, label: "Mac mini" }]);
+        expect(shown.swarms[0]?.workers[0]).toMatchObject({
+          state: "queued",
+          reason: "Mac mini: Could not reach this computer.",
+          places: [{ environmentId: mini, label: "Mac mini", state: "unreachable" }],
+        });
+        yield* pairs.setSendsWork(mini, false);
+        yield* service.setRunOn(swarmId, null);
+        yield* eventually(
+          Effect.map(service.list(personScope("full-access"), lead), ({ swarms }) => swarms[0]),
+          (group) => group?.workers[0]?.places?.[0]?.state === "closed",
+        );
+        expect((yield* Effect.flip(service.setRunOn(swarmId, "stranger"))).message).toContain(
+          "takes no workers",
+        );
+
+        yield* service.setRunOn(swarmId, "local");
+        yield* eventually(
+          Effect.map(groupOf(lead), ({ workers }) => workers[0]),
+          (worker) => worker?.state === "working",
+        );
+        const [after] = (yield* service.list(personScope("full-access"), lead)).swarms;
+        expect(after).toMatchObject({
+          runOn: "local",
+          workers: [
+            {
+              environmentId,
+              places: [{ environmentId, state: "chosen", used: 0, memoryFree: 16 * 1024 ** 3 }],
+            },
+          ],
+        });
+      }),
+    { swarmRunOn: "mini" },
+  ),
 );
 
 it.live("a named machine must be paired before the group can start there", () =>

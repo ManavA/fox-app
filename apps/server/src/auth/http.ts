@@ -610,8 +610,11 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.approveConnectDevice")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
-            yield* requireEnvironmentScope(AuthAccessWriteScope);
-            const approved = yield* serverAuth.approveConnectDevice(args.payload.pairingLinkId);
+            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const approved = yield* serverAuth.approveConnectDevice(
+              args.payload.pairingLinkId,
+              session.sessionId,
+            );
             return { approved };
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>

@@ -73,6 +73,7 @@ import {
   remoteQuestionPrefix,
 } from "./remoteQuestion.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import * as PeerMcpClient from "./PeerMcpClient.ts";
 
 /** How long one follow of a remote task waits on its thread there before checking again. */
 const FOLLOW_WAIT_MS = 10 * 60 * 1_000;
@@ -345,6 +346,8 @@ const make = Effect.gen(function* () {
       }
       const parentNodeId = parentRun.rootNodeId;
       const { target } = input;
+      // Before a Git bundle goes there.
+      if (!(yield* links.sendsWork(target.environmentId))) return yield* PeerMcpClient.sendsNoWork;
       let modelSelection: ModelSelection | undefined;
       if (input.swarmWorker !== true) {
         // The provider and model inherit as they do for a task here. Another

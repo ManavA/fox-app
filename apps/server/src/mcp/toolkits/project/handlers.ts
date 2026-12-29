@@ -38,7 +38,7 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
-import { incomingWorkersDisabled, PeerSwarmAdmission } from "../../../swarm/Swarms.ts";
+import { PeerSwarmAdmission } from "../../../swarm/Swarms.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import { replaceHiddenModel } from "@t3tools/shared/listedModels";
@@ -437,7 +437,9 @@ const launchesThread = McpToolAccess.startsThreads(
             Effect.flatMap((service) => service.getSettings),
             Effect.mapError(unavailable),
           );
-          if (!settings.acceptRemoteSwarmWorkers) return yield* incomingWorkersDisabled;
+          if (!settings.acceptRemoteSwarmWorkers) {
+            yield* (yield* PeerSwarmAdmission).requirePaired(linkOrigin?.sessionId);
+          }
         }
       }
       if (launched !== null && replaying && launched.projectId !== projectId)

@@ -222,6 +222,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       in them. Absent on servers from before linking, which clients must not
       offer linking for. */
   peerLinks: Schema.optionalKey(Schema.Boolean),
+  /** Pairs with other computers by code; the pairing protocol it speaks. */
+  pairing: Schema.optionalKey(Schema.Int),
+  /** Takes workers from other computers; the version of that exchange. */
+  swarmWorkers: Schema.optionalKey(Schema.Int),
   /** Thread shells carry `handoffBlocked`. Older servers hide held runs from the shell and never
       send it, so its absence there does not mean a move would be accepted. */
   threadHandoffBlocked: Schema.optionalKey(Schema.Boolean),

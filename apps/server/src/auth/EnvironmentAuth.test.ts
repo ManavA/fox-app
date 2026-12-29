@@ -4,7 +4,9 @@ import {
   AuthAdministrativeClientScopes,
   connectDeviceVerificationCode,
 } from "@t3tools/contracts/auth";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "@effect/vitest";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -637,6 +639,106 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
+    it.effect.each(["lowered", "removed"] as const)(
+      "ends all that a paired computer signed in once it is %s, also after a restart",
+      (change) =>
+        Effect.gen(function* () {
+          const start = Effect.map(
+            Layer.build(Layer.fresh(EnvironmentAuth.layer)),
+            Context.get(EnvironmentAuth.EnvironmentAuth),
+          );
+          const before = yield* start;
+          const paired = yield* before.issueMcpClientSession({
+            label: "Paired",
+            access: "full-access",
+            peerLink: true,
+            paired: true,
+            client: { deviceType: "bot" },
+          });
+          const signIn = Effect.fnUntraced(function* (callerSessionId?: AuthSessionId) {
+            const { credential } = yield* before.createPairingLink(
+              callerSessionId === undefined ? {} : { callerSessionId },
+            );
+            const { access_token } = yield* before.exchangeBootstrapCredentialForAccessToken(
+              credential,
+              undefined,
+              requestMetadata,
+            );
+            return yield* before.authenticateHttpRequest(makeBearerRequest(access_token));
+          });
+          const mine = yield* signIn();
+          const child = yield* signIn(paired.sessionId);
+          const grandchild = yield* signIn(child.sessionId);
+          const unspent = yield* before.createPairingLink({
+            callerSessionId: grandchild.sessionId,
+          });
+          const myLink = yield* before.createPairingLink();
+
+          const after = yield* start;
+          const ended =
+            change === "lowered"
+              ? yield* after.pairedSession.setAccess(paired.sessionId, "auto-accept-edits")
+              : yield* after.pairedSession.end(paired.sessionId);
+
+          const kept = change === "lowered" ? [paired.sessionId] : [];
+          expect(new Set(ended)).toEqual(
+            new Set([
+              child.sessionId,
+              grandchild.sessionId,
+              ...(change === "lowered" ? [] : [paired.sessionId]),
+            ]),
+          );
+          expect(new Set((yield* after.listSessions()).map((row) => row.sessionId))).toEqual(
+            new Set([mine.sessionId, ...kept]),
+          );
+          expect((yield* after.listPairingLinks()).map(({ id }) => id)).toEqual([myLink.id]);
+          yield* after
+            .exchangeBootstrapCredentialForAccessToken(
+              unspent.credential,
+              undefined,
+              requestMetadata,
+            )
+            .pipe(Effect.flip);
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              ManagedPolicy.layerTest(),
+              SqlitePersistence.layerMemory,
+              ServerSecretStore.layer,
+              ServerEnvironment.layerIdentity,
+            ).pipe(Layer.provideMerge(layerServerConfig())),
+          ),
+        ),
+    );
+
+    it.effect("signs nobody in with a code spent just before its paired computer was lowered", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const { sessionId } = yield* auth.issueMcpClientSession({
+          label: "Paired",
+          access: "full-access",
+          peerLink: true,
+          paired: true,
+          client: { deviceType: "bot" },
+        });
+        const { credential } = yield* auth.issuePairingCredential(
+          { access: "full-access", purpose: "peer-link" },
+          undefined,
+          sessionId,
+        );
+        const approved = yield* auth.consumeMcpApprovalCode(credential, "full-access", true);
+        yield* auth.pairedSession.setAccess(sessionId, "auto-accept-edits");
+        yield* auth
+          .issueMcpClientSession({
+            label: "Late",
+            ...approved,
+            peerLink: true,
+            client: { deviceType: "bot" },
+          })
+          .pipe(Effect.flip);
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
     it.effect("spends peer-link pairing codes only for the chosen link access", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -663,7 +765,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
 
         expect(
           yield* serverAuth.consumeMcpApprovalCode(pairing.credential, "approval-required", true),
-        ).toBe("approval-required");
+        ).toEqual({ access: "approval-required" });
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 

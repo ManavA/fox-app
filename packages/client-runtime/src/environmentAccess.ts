@@ -68,6 +68,7 @@ export interface AccessClientSession {
   readonly current: boolean;
   /** See `AuthClientSession`. */
   readonly proofKeyThumbprint?: string;
+  readonly pairedComputer?: boolean;
 }
 
 /** Newest first. */
@@ -219,11 +220,21 @@ export function revokesConnectDevices(
  * undefined on older servers.
  */
 export function revokeClientConsequence(
-  session: Pick<AccessClientSession, "subject" | "method" | "proofKeyThumbprint">,
+  session: Pick<
+    AccessClientSession,
+    "subject" | "method" | "proofKeyThumbprint" | "pairedComputer"
+  >,
   deviceKey: string | null,
   approvalRequired: boolean | undefined,
   resolve: M = mSource,
 ): string {
+  if (session.pairedComputer === true) {
+    return resolve(
+      msg(
+        "It signs in again by itself. To end its access, remove it in Settings → Environments → Paired computers.",
+      ),
+    );
+  }
   const { proofKeyThumbprint } = session;
   // The host never ends the asking session. It keeps this device's others too, but only when the
   // asking one is signed with the same key.

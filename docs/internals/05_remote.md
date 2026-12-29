@@ -19,6 +19,65 @@ execution model.
 - Pull request routing trust covers the saved route set: adding or changing a route revokes trust;
   reordering does not.
 
+## Paired computers
+
+[`PairedComputers`](../../apps/server/src/pairing/PairedComputers.ts) pairs two computers of one person.
+Pairing exchanges keys; it uses neither the server's own port nor its sessions.
+
+- **A separate door.** [`PairDoor`](../../apps/server/src/pairing/PairDoor.ts) is a TLS 1.3 listener on
+  private addresses. It is open only while a code is shown, two people decide, or a pair exists. Both
+  sides show a self-signed certificate and check the other's SHA-256 against the saved one. The key is
+  in `ServerSecretStore`; a file mode of 0600 is its only protection from other users of the machine.
+- **TLS knows no address.** `PairClient.request` and `PairDoor.accept` take any byte stream. The rule
+  "private addresses only" belongs to the TCP listener in front of them. Keep it there, so that another
+  way between two computers needs no second check of keys.
+- **A pair keeps one secret.** Both sides take it from the TLS exporter of the connection that proved the
+  code. It lies next to the key, not in the database.
+- **The code never travels.** Each side proves it with an HMAC over both certificates and two nonces, so
+  a device that relays the messages has the wrong certificates. scrypt makes guessing slow. One use or
+  five minutes end it; a key gets five wrong tries, and all keys together 20.
+- **Both people agree.** Nothing is saved before. The joining computer asks for an access, the one with
+  the code decides last and can only allow less.
+- **Beacons are hints.** While a code is shown, [`PairFinder`](../../apps/server/src/pairing/PairFinder.ts)
+  sends the name and port by multicast. Anyone can fake one; the proof then fails.
+  Each address is an entry of its own and the page selects none.
+- **Workers are ordinary peer links.** [`PairedWorkers`](../../apps/server/src/pairing/PairedWorkers.ts)
+  signs the other computer in with a session it stores in the pair's row, and links to
+  `https://p-<key>.fox-pair.invalid`. [`PairRoutes`](../../apps/server/src/pairing/PairRoutes.ts) is the
+  server's `HttpClient`: it carries that origin over the pair's connection and nothing else can resolve
+  it. A layer that provides `FetchHttpClient.layer` again cannot reach paired computers.
+- **The door forwards a fixed list.** `LINK_ROUTES` in `PairDoor` names what a link needs. The main server
+  still checks the token. A connection must finish TLS in 3 seconds, and strangers cannot take the places
+  of saved keys.
+- **A right received is no order to use it.** `theirAccess` is what the other computer says. Work goes
+  there only if `sendsWork`, which only the person here sets, is on too. That holds for a link made
+  another way as well, and an unreadable pair table counts as off.
+- **A pair keeps one session.** Its row, not its token, holds the access (claim `pair`), so running work
+  stays its own when the access changes. _Memory only_ and _Remove_ revoke it, and
+  [`endedWork`](../../apps/server/src/pairing/endedWork.ts) stops its runs. The greeting names the live
+  session; a computer that holds another one, or gets a 401, signs in again.
+- **What a pair lets in ends with it.** Codes, clients and sessions made with a pair's session, or with
+  one that it let in, carry `paired_session_id`, the pair's own session. They end when it does and when
+  its access drops below _Full access_, and they work only while it has that. Dropping it also stops the
+  runs that the pair started with full access.
+- **Placement compares shares, not free places.** [`bestPlace`](../../apps/server/src/swarm/placementRule.ts)
+  decides between the computers that fit. `run_on` of the group, or else the setting `swarmRunOn`, is the
+  person's choice and beats the task's `machine`. A worker that another computer may already have
+  accepted is never moved. Fields that older computers do not send are optional.
+- **An answer is whole only when HTTP says so.** `PairClient.request` wants a length or chunks. A closed
+  stream proves nothing.
+- **An id is only a claim.** A pair never moves or replaces a link made another way, and an old token is
+  sent only to the addresses that its link had.
+- **fox-db owns memory sync.** [`MemorySync`](../../apps/server/src/pairing/MemorySync.ts) only carries the
+  packets of `fox mem sync` over `/api/pair/memory`, up to 20 rounds at a time. `fox mem sync status` is the
+  only record of what is shared. Each contact asks whether a sync is due, so there is no second timer.
+- **Fox runs fox-db as the person.** [`FoxPerson`](../../apps/server/src/pairing/FoxPerson.ts) clears the
+  variables that name an agent. fox-db still looks at the parent processes; do not work around that. It
+  looks for `mem sync` and `--name` in `fox --help`, which opens no store, and never at the version.
+- **Another computer's person is not the person here.** `apply --name` gets the name that the person saw
+  when pairing. fox-db writes it into the author of every note that a person wrote there.
+- **No tool and no command pairs.** Only a client with `access:write` can, as its state holds the code.
+
 ## Peer links
 
 A [peer link](../../apps/server/src/peer/PeerLinks.ts) lets one environment's agents work in another

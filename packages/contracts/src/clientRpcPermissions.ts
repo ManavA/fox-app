@@ -29,6 +29,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.swarmSend]: AuthOrchestrationOperateScope,
   [WS_METHODS.swarmTellClash]: AuthOrchestrationOperateScope,
   [WS_METHODS.swarmStop]: AuthOrchestrationOperateScope,
+  [WS_METHODS.swarmSetRunOn]: AuthOrchestrationOperateScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
@@ -133,6 +134,20 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
+  // Pairing lets another computer in, and its code does so by itself.
+  [WS_METHODS.pairingSubscribe]: AuthAccessWriteScope,
+  [WS_METHODS.pairingNearby]: AuthAccessWriteScope,
+  [WS_METHODS.pairingShowCode]: AuthAccessWriteScope,
+  [WS_METHODS.pairingJoin]: AuthAccessWriteScope,
+  [WS_METHODS.pairingConfirm]: AuthAccessWriteScope,
+  [WS_METHODS.pairingCancel]: AuthAccessWriteScope,
+  [WS_METHODS.pairingSetAccess]: AuthAccessWriteScope,
+  [WS_METHODS.pairingSetSendsWork]: AuthAccessWriteScope,
+  [WS_METHODS.pairingRemove]: AuthAccessWriteScope,
+  [WS_METHODS.pairingMemorySubscribe]: AuthAccessWriteScope,
+  [WS_METHODS.pairingMemorySet]: AuthAccessWriteScope,
+  [WS_METHODS.pairingMemoryConnect]: AuthAccessWriteScope,
+  [WS_METHODS.pairingMemorySyncNow]: AuthAccessWriteScope,
   // Moving a thread ends its work here and starts it on the linked environment.
   [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,
