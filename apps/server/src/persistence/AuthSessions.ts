@@ -140,6 +140,11 @@ export class AuthSessionRepository extends Context.Service<
     readonly setLastConnectedAt: (
       input: SetAuthSessionLastConnectedAtInput,
     ) => Effect.Effect<void, AuthSessionRepositoryError>;
+    /** Changes what a live session may do. */
+    readonly setScopes: (
+      sessionId: AuthSessionId,
+      scopes: AuthEnvironmentScopes,
+    ) => Effect.Effect<void, AuthSessionRepositoryError>;
     readonly getProofKeyThumbprint: (
       input: GetAuthSessionByIdInput,
     ) => Effect.Effect<Option.Option<string>, AuthSessionRepositoryError>;
@@ -148,6 +153,8 @@ export class AuthSessionRepository extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
   }
 >()("t3/persistence/AuthSessions/AuthSessionRepository") {}
+
+const encodeScopes = Schema.encodeSync(Schema.fromJsonString(AuthEnvironmentScopes));
 
 const AuthSessionDbRow = Schema.Struct({
   sessionId: AuthSessionId,
@@ -566,6 +573,20 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const setScopes: AuthSessionRepository["Service"]["setScopes"] = (sessionId, scopes) =>
+    sql`
+      UPDATE auth_sessions SET scopes = ${encodeScopes(scopes)}
+      WHERE session_id = ${sessionId} AND revoked_at IS NULL
+    `.pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.setScopes:query",
+          "AuthSessionRepository.setScopes:encodeRequest",
+          { sessionId },
+        ),
+      ),
+    );
+
   const getProofKeyThumbprint: AuthSessionRepository["Service"]["getProofKeyThumbprint"] = (
     input,
   ) =>
@@ -602,6 +623,7 @@ export const make = Effect.gen(function* () {
     extend,
     revokeAllExcept,
     setLastConnectedAt,
+    setScopes,
     getProofKeyThumbprint,
     revokeByProofKey,
   } satisfies AuthSessionRepository["Service"];

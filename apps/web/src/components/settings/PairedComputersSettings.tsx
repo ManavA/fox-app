@@ -4,6 +4,7 @@ import {
   pairedComputerStatus,
   pairingFailureText,
   removedWhileOffText,
+  theirAccessTexts,
 } from "@t3tools/client-runtime/state/pairing";
 import {
   isAtomCommandInterrupted,
@@ -43,6 +44,7 @@ import {
 import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { MemorySyncSettings } from "./MemorySyncSettings";
@@ -54,7 +56,9 @@ const ANOTHER_ADDRESS = "";
 
 const accessDescriptions = {
   memory: msg("Shares project notes once memory sync is on. No chats, no agents."),
-  workers: msg("Agents on each computer can also start workers on the other one."),
+  workers: msg(
+    "Agents on each computer can also start workers on the other one and read its chats.",
+  ),
   "full-access": msg("Agents on each computer can also act as you on the other one."),
 } satisfies Record<PairAccess, string>;
 
@@ -74,13 +78,17 @@ export function PairedComputersSettings({
   const [busy, setBusy] = useState<EnvironmentId | null>(null);
   const state = useEnvironmentQuery(pairingEnvironment.state({ environmentId, input: {} }), m);
   const setAccess = useAtomCommand(pairingEnvironment.setAccess);
+  const setSendsWork = useAtomCommand(pairingEnvironment.setSendsWork);
   const remove = useAtomCommand(pairingEnvironment.remove);
   const cancel = useAtomCommand(pairingEnvironment.cancel);
   const computers = state.data?.computers ?? [];
 
-  const removeComputer = async ({ environmentId: computer, label }: PairedComputer) => {
+  const removeComputer = async ({ environmentId: computer, label, access }: PairedComputer) => {
+    const question = gt`Remove ${{ label }}? Neither computer can use the other one afterwards. Its work here stops.`;
     const confirmed = await requestConfirmDialog(
-      gt`Remove ${{ label }}? Neither computer can use the other one afterwards.`,
+      access === "full-access"
+        ? `${question} ${gt`It had full access, so also check Sharing & access for devices it added.`}`
+        : question,
       { variant: "destructive", confirmLabel: gt`Remove` },
     );
     if (!confirmed) return;
@@ -141,6 +149,12 @@ export function PairedComputersSettings({
                 input: { environmentId: computer.environmentId, access },
               })
             }
+            onSendsWork={(sendsWork) =>
+              void setSendsWork({
+                environmentId,
+                input: { environmentId: computer.environmentId, sendsWork },
+              })
+            }
             onRemove={() => void removeComputer(computer)}
           />
         ))
@@ -163,17 +177,19 @@ export function PairedComputerRow({
   computer,
   busy,
   onAccess,
+  onSendsWork,
   onRemove,
 }: {
   readonly computer: PairedComputer;
   readonly busy: boolean;
   readonly onAccess: (access: PairAccess) => void;
+  readonly onSendsWork: (sendsWork: boolean) => void;
   readonly onRemove: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const status = pairedComputerStatus(computer, m, useNowMinute());
-  const { label, access } = computer;
+  const { label, access, pairedAs, theirAccess, sendsWork } = computer;
   return (
     <div className={ITEM_ROW_CLASSNAME}>
       <div className={ITEM_ROW_INNER_CLASSNAME}>
@@ -184,7 +200,7 @@ export function PairedComputerRow({
               dotClassName={
                 computer.status === "on"
                   ? "bg-success"
-                  : computer.status === "removed"
+                  : computer.status === "removed" || computer.status === "other_version"
                     ? "bg-destructive"
                     : "bg-muted-foreground/30"
               }
@@ -197,6 +213,16 @@ export function PairedComputerRow({
           <p className="text-xs text-muted-foreground">
             {status} · {pairComputerDetails(computer)}
           </p>
+          {pairedAs === label ? null : (
+            <p className="text-xs text-warning-foreground">
+              {gt`You paired it as ${{ name: pairedAs }}.`}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">{m(theirAccessTexts[theirAccess])}</p>
+          <label className="flex w-fit items-center gap-2 text-xs">
+            <Switch checked={sendsWork} disabled={busy} onCheckedChange={onSendsWork} />
+            <T>My work may go there</T>
+          </label>
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
           <Select
@@ -442,8 +468,9 @@ function EnterCode({
   const [code, setCode] = useState("");
   const [typed, setTyped] = useState("");
   const listId = useId();
-  const choice = picked ?? nearby[0]?.address ?? ANOTHER_ADDRESS;
-  const address = choice === ANOTHER_ADDRESS ? typed.trim() : choice;
+  // Any device can announce a name, so the person picks. Nothing is chosen for them.
+  const choice = nearby.length === 0 ? ANOTHER_ADDRESS : picked;
+  const address = choice === ANOTHER_ADDRESS ? typed.trim() : (choice ?? "");
   const ready = code.trim() !== "" && address !== "" && !busy;
   return (
     <form
@@ -577,6 +604,14 @@ function ConfirmPair({
       {!waiting && access !== "memory" ? (
         <p className="text-xs text-muted-foreground">
           <T>Groups then use both computers. Code and task text go to the other one.</T>
+        </p>
+      ) : null}
+      {step.linked ? (
+        <p className="text-xs text-warning-foreground">
+          <T>
+            You already linked a computer with this identity another way. That link stays as it is.
+            To use the pair instead, forget the link first.
+          </T>
         </p>
       ) : null}
       {step.replaces ? (

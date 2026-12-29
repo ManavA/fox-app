@@ -16,11 +16,14 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { isPrivateNetworkAddress } from "../startupAccess.ts";
 import type { PairIdentity } from "./pairCertificate.ts";
+import { cleanComputer } from "./pairName.ts";
 import * as PairClient from "./PairClient.ts";
 import * as PairDoor from "./PairDoor.ts";
 
 const MAX_MESSAGE_BYTES = 1_200;
 const MAX_NEARBY = 20;
+/** One device can claim many names. */
+const MAX_NEARBY_PER_SOURCE = 3;
 /** A computer that missed this many beacons no longer shows a code. */
 const MISSED_BEACONS = 5;
 const TAILNET_EVERY = Duration.seconds(5);
@@ -100,7 +103,7 @@ const make = Effect.gen(function* () {
           Effect.map(({ status, body }) =>
             status === 200
               ? Option.map(decodeInvitation(body), ({ computer }) => ({
-                  computer,
+                  computer: cleanComputer(computer),
                   address: `${address}:${PairDoor.PAIR_PORTS[0]}`,
                 }))
               : Option.none(),
@@ -151,10 +154,21 @@ const make = Effect.gen(function* () {
           ) {
             const { environmentId } = entry.computer;
             if (environmentId === self.environmentId) return;
+            // Anyone can send another computer's id, so each address stands for itself.
+            const key = `${environmentId} ${entry.address}`;
+            const source = entry.address.split(":")[0];
+            const fromSource = [...heard.values()].filter(
+              ({ entry: { address } }) => address.split(":")[0] === source,
+            ).length;
             // A device that makes up names cannot push out what was heard before.
-            if (!heard.has(environmentId) && heard.size >= MAX_NEARBY) return;
+            if (
+              !heard.has(key) &&
+              (heard.size >= MAX_NEARBY || fromSource >= MAX_NEARBY_PER_SOURCE)
+            ) {
+              return;
+            }
             const now = yield* Clock.currentTimeMillis;
-            heard.set(environmentId, { entry, until: now + Duration.toMillis(lasts) });
+            heard.set(key, { entry, until: now + Duration.toMillis(lasts) });
             yield* tell;
           });
           yield* Queue.offer(queue, []);
@@ -178,7 +192,7 @@ const make = Effect.gen(function* () {
                 onNone: () => Effect.void,
                 onSome: ({ computer, port }) =>
                   hear(
-                    { computer, address: `${from}:${port}` },
+                    { computer: cleanComputer(computer), address: `${from}:${port}` },
                     Duration.times(beacon, MISSED_BEACONS),
                   ),
               }),

@@ -14424,9 +14424,7 @@
   "6f1d7fbb1b838425": "Este computador não está mais pareado.",
   "88af032db0be2663": "O Fox não conseguiu salvar. Verifique o espaço livre em disco e tente de novo.",
   "90d422f336f25f6f": "Compartilha notas do projeto quando a sincronização de memória está ativada. Sem chats, sem agentes.",
-  "0af4e30b2b580d62": "Agentes em cada computador também podem iniciar agentes no outro.",
   "a8d05f7fed8580c2": "Agentes em cada computador também podem agir como você no outro.",
-  "9fad53826e7ef4c5": ["Remover ", ["label"], "? Depois disso, nenhum dos computadores poderá usar o outro."],
   "966a34482b7202fa": "Não foi possível carregar os computadores pareados",
   "8b94f86a175871f3": "Nenhum computador pareado",
   "f67a4c556b97fcae": "Pareie seus outros computadores para compartilhar memória e agentes.",
@@ -14485,5 +14483,15 @@
   "ed84eb60dd26c222": "A última sincronização falhou. O Fox vai tentar de novo.",
   "8f761dd2e82d6d3d": "Sincronizando…",
   "3e7ff6d870850f7b": "Ainda não sincronizado.",
-  "34ff6eba9492ef25": ["Última sincronização: ", ["time"], "."]
+  "34ff6eba9492ef25": ["Última sincronização: ", ["time"], "."],
+  "ad9b7a41d3908b43": "As duas versões do Fox não combinam. Atualize as duas.",
+  "3fb3ef302fd673f3": "Ele compartilha memória com este computador. Não aceita agentes.",
+  "d7a5b5865d7f3deb": "Ele permite que este computador inicie agentes lá.",
+  "05991773600375ba": "Ele dá acesso total a este computador.",
+  "aa65382f032fc4f1": "Os agentes de cada computador também podem iniciar agentes no outro e ler os chats dele.",
+  "536ef8972de9f290": ["Remover ", ["label"], "? Depois, nenhum dos computadores poderá usar o outro. O trabalho dele aqui para."],
+  "535038e62e03b391": "Ele tinha acesso total, então confira também em Compartilhamento e acesso os dispositivos que ele adicionou.",
+  "c2f9f1c43ded680b": "Meu trabalho pode ir para lá",
+  "110f08250b84976c": "Você já vinculou de outra forma um computador com esta identidade. Esse vínculo fica como está. Para usar o pareamento, esqueça o vínculo antes.",
+  "416e89ec6cd2a75b": ["Você o pareou como ", ["name"], "."]
 }

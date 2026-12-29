@@ -14518,9 +14518,7 @@
   "6f1d7fbb1b838425": "Cet ordinateur n’est plus associé.",
   "88af032db0be2663": "Fox n’a pas pu enregistrer. Vérifiez l’espace disque libre, puis réessayez.",
   "90d422f336f25f6f": "Partage les notes de projet une fois la synchronisation de la mémoire activée. Ni discussions, ni agents.",
-  "0af4e30b2b580d62": "Les agents de chaque ordinateur peuvent aussi lancer des agents sur l’autre.",
   "a8d05f7fed8580c2": "Les agents de chaque ordinateur peuvent aussi agir en votre nom sur l’autre.",
-  "9fad53826e7ef4c5": ["Retirer ", ["label"], " ? Aucun des deux ordinateurs ne pourra ensuite utiliser l’autre."],
   "966a34482b7202fa": "Impossible de charger les ordinateurs associés",
   "8b94f86a175871f3": "Aucun ordinateur associé",
   "f67a4c556b97fcae": "Associez vos autres ordinateurs pour partager la mémoire et les agents.",
@@ -14579,5 +14577,15 @@
   "ed84eb60dd26c222": "La dernière synchronisation a échoué. Fox va réessayer.",
   "8f761dd2e82d6d3d": "Synchronisation…",
   "3e7ff6d870850f7b": "Pas encore synchronisé.",
-  "34ff6eba9492ef25": ["Dernière synchronisation : ", ["time"], "."]
+  "34ff6eba9492ef25": ["Dernière synchronisation : ", ["time"], "."],
+  "ad9b7a41d3908b43": "Les deux versions de Fox ne correspondent pas. Mettez-les à jour toutes les deux.",
+  "3fb3ef302fd673f3": "Il partage la mémoire avec cet ordinateur. Il n'accepte aucun agent.",
+  "d7a5b5865d7f3deb": "Il permet à cet ordinateur d'y lancer des agents.",
+  "05991773600375ba": "Il donne un accès complet à cet ordinateur.",
+  "aa65382f032fc4f1": "Les agents de chaque ordinateur peuvent aussi lancer des agents sur l'autre et lire ses discussions.",
+  "536ef8972de9f290": ["Retirer ", ["label"], " ? Aucun des deux ordinateurs ne pourra ensuite utiliser l'autre. Son travail ici s'arrête."],
+  "535038e62e03b391": "Il avait un accès complet. Vérifiez donc aussi dans Partage et accès les appareils qu'il a ajoutés.",
+  "c2f9f1c43ded680b": "Mon travail peut y aller",
+  "110f08250b84976c": "Vous avez déjà lié autrement un ordinateur avec cette identité. Ce lien reste tel quel. Pour utiliser l'association, oubliez d'abord le lien.",
+  "416e89ec6cd2a75b": ["Vous l'avez associé sous le nom ", ["name"], "."]
 }

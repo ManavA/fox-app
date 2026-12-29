@@ -4715,6 +4715,8 @@ const layerWsRpc = (
           [WS_METHODS.pairingCancel]: (_input) => pairedComputers.cancel,
           [WS_METHODS.pairingSetAccess]: ({ environmentId, access }) =>
             pairedComputers.setAccess(environmentId, access),
+          [WS_METHODS.pairingSetSendsWork]: ({ environmentId, sendsWork }) =>
+            pairedComputers.setSendsWork(environmentId, sendsWork),
           [WS_METHODS.pairingRemove]: ({ environmentId }) => pairedComputers.remove(environmentId),
           [WS_METHODS.pairingMemorySubscribe]: (_input) => memorySync.subscribe,
           [WS_METHODS.pairingMemorySet]: ({ projectId, on }) => memorySync.set(projectId, on),

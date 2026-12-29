@@ -112,19 +112,25 @@ Pair two of your computers so they can share memory and start workers on each ot
 2. On the second one, open the same place, choose **Enter a code**, pick the first computer and type its code. If it is not listed, choose **Another address** and type the address under the code.
 3. Check that both show the same number. On the second computer choose what the two may do, then **Pair**. Then choose **Pair** on the first one, which can also allow less.
 
-| Choice                 | What it allows on each computer                                                              |
-| ---------------------- | -------------------------------------------------------------------------------------------- |
-| **Memory only**        | Shares project notes once memory sync is on. No chats, no agents.                            |
-| **Memory and workers** | Agents on the other computer also start workers here. Code and task text go between the two. |
-| **Full access**        | Agents on the other computer also act as you here.                                           |
+| Choice                 | What it allows on each computer                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Memory only**        | Shares project notes once memory sync is on. No chats, no agents.                                                        |
+| **Memory and workers** | Agents on the other computer also start workers here and can read the chats here. Code and task text go between the two. |
+| **Full access**        | Agents on the other computer also act as you here.                                                                       |
 
-You can change this for each computer later in the same place. **Remove** ends it on both. If the other computer is off, it can no longer connect, and still lists this one until you remove it there.
+Under **Paired computers** you can change this later. Two settings are yours alone:
+
+- **What it may do here** is the menu beside each computer. The line under its name says what the other computer allows in return.
+- **My work may go there** lets your agents send code and tasks to it. **Memory and workers** turns it on when you pair. The other computer cannot turn it on.
+
+**Remove** ends it on both and stops the work that the other computer started here. If the other computer is off, it can no longer connect, and still lists this one until you remove it there. After **Full access**, also check **Sharing & access** for devices that it added.
 
 - **Connection**: everything between the two is encrypted, and each accepts only the key it saved when you paired. Fox listens on the network for this only while a code is shown or a computer is paired. It uses the first free port from 37730 to 37739; a firewall must let it in.
-- **The code** works once, for five minutes, and ends after five wrong tries.
+- **The code** works once, for five minutes, and ends after five wrong tries from one device or 20 in total.
+- **Names**: any device on the network can announce any name, so compare the address with the one under the code. If a paired computer changes its name, the page also shows the name you paired.
 - **No computer found**: both must be on the same Wi-Fi or on Tailscale. On a Mac, allow Fox under **System Settings → Privacy & Security → Local Network**. Guest and office Wi-Fi often keeps computers apart; Tailscale works there.
-- **Groups** use a paired computer by themselves once it allows workers. It needs a project with the same Git repository. Fox picks the computer with the most free places. Tell the agent to work on this computer only if you want that.
-- **Links**: a paired computer with workers also appears under **Linked environments**. Change or remove it under **Paired computers**. An encrypted link that you made yourself and that allows as much stays in use.
+- **Groups** use a paired computer by themselves once it allows workers and **My work may go there** is on. It needs a project with the same Git repository. Fox picks the computer with the most free places. Tell the agent to work on this computer only if you want that.
+- **Links**: a paired computer with workers also appears under **Linked environments**. Change or remove it under **Paired computers**. A link that you made yourself stays as it is. Forget it if the pair should be used instead.
 - **Phones** list and remove paired computers. Pairing and shared memory need the two computers.
 
 ### Share memory between paired computers
@@ -150,7 +156,7 @@ Link two Fox machines so agents on one can launch, message, delegate to, and man
 
 - **Access boundary**: Agents never get more permissions on the target than the link's access level or their own thread mode. Below Full access, linked agents can only modify threads they started and skip project setup scripts.
 - **Delegation**: Agents can target a linked machine with `delegate_task`, or ask you to link an unlinked machine via an in-thread approval card.
-- **Encryption**: A new link needs an `https://` address. Plain `http://` works only on the same machine. Without an HTTPS address, [pair the two computers](#pair-your-own-computers) instead. Links that you made earlier over plain HTTP keep working and show **Not encrypted. Pair again.** Pairing with workers replaces them.
+- **Encryption**: A new link needs an `https://` address. Plain `http://` works only on the same machine. Without an HTTPS address, [pair the two computers](#pair-your-own-computers) instead. Links that you made earlier over plain HTTP keep working and show **Not encrypted. Pair again.** To replace one, forget it, then pair with workers.
 
 ### Read a linked machine's threads
 

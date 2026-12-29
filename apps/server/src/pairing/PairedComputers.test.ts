@@ -20,7 +20,7 @@ import * as ServerConfig from "../config.ts";
 import * as PairClient from "./PairClient.ts";
 import * as PairDoor from "./PairDoor.ts";
 import { makeCertificate, type PairIdentity } from "./pairCertificate.ts";
-import { codeKey, proofOf } from "./pairProof.ts";
+import { attemptOf, codeKey, proofOf } from "./pairProof.ts";
 import {
   layerPairNetwork,
   makeComputer,
@@ -115,6 +115,16 @@ it.live("ends the code at the fifth wrong try, after its time, and after one use
       expect(yield* join(wrongCode)).toMatchObject({ reason: "wrong_code", triesLeft });
     }
     expect((yield* join(wrongCode)).reason).toBe("code_ended");
+    expect((yield* join(shown.code)).reason).toBe("code_ended");
+
+    // Another device still has its own tries, but new keys do not make new tries without end.
+    for (let index = 0; index < 15; index += 1) {
+      yield* stranger(shown.addresses[0]!).ask("/api/pair/join", {
+        computer: { environmentId: "x", label: "x", os: "linux", version: "1" },
+        nonce: "n",
+        proof: "p",
+      });
+    }
     expect((yield* a.step("failed")).reason).toBe("code_ended");
     expect((yield* join(shown.code)).reason).toBe("unreachable");
 
@@ -362,6 +372,7 @@ it.live("speaks the same over a stream that is no socket, and asks for the same 
     const b = yield* makeComputer("b");
     yield* pairComputers(a, b, { asked: "memory" });
     const { fingerprint } = (yield* b.keys.list)[0]!;
+    const secret = Option.getOrThrow(yield* b.keys.pairSecret(fingerprint));
     const overStream = (identity: PairIdentity, expected: string) => {
       const [near, far] = NodeStream.duplexPair();
       return Effect.andThen(
@@ -370,7 +381,7 @@ it.live("speaks the same over a stream that is no socket, and asks for the same 
           identity,
           via: () => near,
           path: "/api/pair/result",
-          body: {},
+          body: { attempt: attemptOf(secret) },
           expected,
         }),
       );

@@ -985,15 +985,21 @@ const make = Effect.gen(function* () {
     },
   );
 
-  /** Paired computers that let this one start workers there. */
+  /** Paired computers that let this one start workers there, and that its person sends work to. */
   const workerComputers = pairedComputers.pipe(
     Effect.map(
       (known) =>
         new Set(
           known.flatMap((row) =>
-            PairKeys.allowsWorkers(row.theirAccess) ? [row.environmentId] : [],
+            row.sendsWork && PairKeys.allowsWorkers(row.theirAccess) ? [row.environmentId] : [],
           ),
         ),
+    ),
+  );
+  /** Paired computers that this one's person sends no work to, even when a task names them. */
+  const closedComputers = pairedComputers.pipe(
+    Effect.map(
+      (known) => new Set(known.flatMap((row) => (row.sendsWork ? [] : [row.environmentId]))),
     ),
   );
 
@@ -1047,8 +1053,10 @@ const make = Effect.gen(function* () {
       row.task.shared === true ? [] : yield* links.names.pipe(Effect.orElseSucceed(() => []));
     const known = row.task.machine === undefined ? yield* workerComputers : undefined;
     // A task that names no computer goes only where the person allowed workers by pairing.
+    const closed = yield* closedComputers;
     const candidates = linked.filter(
-      ({ environmentId }) => known === undefined || known.has(environmentId),
+      ({ environmentId }) =>
+        !closed.has(environmentId) && (known === undefined || known.has(environmentId)),
     );
     const scope = scopeOf(parent, row.workerId);
     const peers = yield* Effect.forEach(
@@ -1818,6 +1826,7 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => false),
       ));
     const sharesWorkers = (yield* workerComputers).size > 0;
+    const closed = yield* closedComputers;
     const added = yield* Effect.forEach(
       input.tasks,
       Effect.fnUntraced(function* (task, index) {
@@ -1840,6 +1849,11 @@ const make = Effect.gen(function* () {
             );
           }
           environmentId = matches[0]!.environmentId;
+          if (closed.has(environmentId)) {
+            return yield* invalid(
+              `This computer sends no work to ${matches[0]!.label}. Its person can change that under Paired computers.`,
+            );
+          }
         }
         if (environmentId === hereId && task.system !== undefined && task.system !== machine.os) {
           return yield* invalid(

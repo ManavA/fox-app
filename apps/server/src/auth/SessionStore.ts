@@ -1,5 +1,6 @@
 import {
   AuthAdministrativeClientScopes,
+  AuthSettingsWriteScope,
   AuthStandardClientScopes,
   AuthEnvironmentScopes,
   AuthWebSocketTicketUse,
@@ -412,11 +413,23 @@ export class SessionStore extends Context.Service<
       readonly proofKeyThumbprint?: string;
       readonly runtimeModeCeiling?: RuntimeMode;
       readonly peerLink?: boolean;
+      readonly paired?: boolean;
       readonly replaceActiveForSubjectAndMethod?: boolean;
       readonly replaceSessionId?: AuthSessionId;
       /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
       readonly renewalWindow?: Duration.Duration;
     }) => Effect.Effect<IssuedSession, SessionCredentialInternalError>;
+    /** Another token for a paired computer's live session. None once that ended. */
+    readonly reissuePaired: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<
+      Option.Option<{ readonly token: string; readonly expiresAt: DateTime.Utc }>,
+      SessionCredentialInternalError
+    >;
+    readonly setScopes: (
+      sessionId: AuthSessionId,
+      scopes: ReadonlyArray<AuthEnvironmentScope>,
+    ) => Effect.Effect<void, SessionCredentialInternalError>;
     /** Trades a renewable token, even an expired one, for a fresh token on the same session. */
     readonly renew: (
       token: string,
@@ -507,6 +520,8 @@ const SessionClaims = Schema.Struct({
   rtc: Schema.optionalKey(RuntimeMode),
   /** Signed, so a client cannot shed its peer link's limits. */
   plk: Schema.optionalKey(Schema.Literal(1)),
+  /** A paired computer's session. Its row alone says what it may do, so that can change. */
+  pair: Schema.optionalKey(Schema.Literal(1)),
   /** Signed, so only sessions issued as renewable can renew. */
   rnw: Schema.optionalKey(Schema.Literal(1)),
   iat: Schema.Number,
@@ -755,6 +770,7 @@ const make = Effect.gen(function* () {
         ...(input?.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
         ...(input?.runtimeModeCeiling ? { rtc: input.runtimeModeCeiling } : {}),
         ...(input?.peerLink === true ? { plk: 1 as const } : {}),
+        ...(input?.paired === true ? { pair: 1 as const } : {}),
         ...(input?.renewalWindow ? { rnw: 1 as const } : {}),
         iat: issuedAt.epochMilliseconds,
         exp: expiresAt.epochMilliseconds,
@@ -829,6 +845,49 @@ const make = Effect.gen(function* () {
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
       } satisfies IssuedSession;
     },
+  );
+
+  const reissuePaired: SessionStore["Service"]["reissuePaired"] = Effect.fn(
+    "SessionStore.reissuePaired",
+  )(function* (sessionId) {
+    const row = yield* authSessions
+      .getById({ sessionId })
+      .pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
+    const now = yield* DateTime.now;
+    if (
+      Option.isNone(row) ||
+      row.value.revokedAt !== null ||
+      DateTime.isLessThanOrEqualTo(row.value.expiresAt, now)
+    ) {
+      return Option.none();
+    }
+    const { subject, scopes, method, expiresAt } = row.value;
+    const token = yield* signClaims({
+      v: 1,
+      kind: "session",
+      sid: sessionId,
+      sub: subject,
+      scopes,
+      method,
+      plk: 1,
+      pair: 1,
+      iat: now.epochMilliseconds,
+      exp: expiresAt.epochMilliseconds,
+    });
+    return Option.some({ token, expiresAt });
+  });
+
+  const setScopes: SessionStore["Service"]["setScopes"] = Effect.fn("SessionStore.setScopes")(
+    function* (sessionId, scopes) {
+      yield* authSessions.setScopes(sessionId, scopes);
+      const session = yield* loadActiveSession(sessionId);
+      if (Option.isSome(session)) yield* emitUpsert(session.value);
+    },
+    (effect, sessionId) =>
+      Effect.mapError(
+        effect,
+        (cause) => new SessionCredentialVerificationError({ sessionId, cause }),
+      ),
   );
 
   const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
@@ -934,7 +993,15 @@ const make = Effect.gen(function* () {
         subject: claims.sub,
         scopes: row.value.scopes,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
-        ...(claims.rtc ? { runtimeModeCeiling: claims.rtc } : {}),
+        ...(claims.pair === 1
+          ? {
+              runtimeModeCeiling: row.value.scopes.includes(AuthSettingsWriteScope)
+                ? ("full-access" as const)
+                : ("auto-accept-edits" as const),
+            }
+          : claims.rtc
+            ? { runtimeModeCeiling: claims.rtc }
+            : {}),
         ...(claims.plk === 1 ? { peerLink: true as const } : {}),
       } satisfies VerifiedSession;
     },
@@ -1375,6 +1442,8 @@ const make = Effect.gen(function* () {
     cookieName,
     legacyCookieName,
     issue,
+    reissuePaired,
+    setScopes,
     renew,
     extend,
     verify,

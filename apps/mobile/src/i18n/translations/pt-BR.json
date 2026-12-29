@@ -8457,5 +8457,9 @@
   "ed84eb60dd26c222": "A última sincronização falhou. O Fox vai tentar de novo.",
   "8f761dd2e82d6d3d": "Sincronizando…",
   "3e7ff6d870850f7b": "Ainda não sincronizado.",
-  "34ff6eba9492ef25": ["Última sincronização: ", ["time"], "."]
+  "34ff6eba9492ef25": ["Última sincronização: ", ["time"], "."],
+  "ad9b7a41d3908b43": "As duas versões do Fox não combinam. Atualize as duas.",
+  "3fb3ef302fd673f3": "Ele compartilha memória com este computador. Não aceita agentes.",
+  "d7a5b5865d7f3deb": "Ele permite que este computador inicie agentes lá.",
+  "05991773600375ba": "Ele dá acesso total a este computador."
 }

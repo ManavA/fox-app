@@ -38,7 +38,9 @@ import * as PairFinder from "./PairFinder.ts";
 import * as PairKeys from "./PairKeys.ts";
 import * as PairedWorkers from "./PairedWorkers.ts";
 import { PairRoutes, pairOrigin } from "./PairRoutes.ts";
+import { cleanComputer } from "./pairName.ts";
 import {
+  attemptOf,
   codeKey,
   digitsOf,
   makeCode,
@@ -48,7 +50,12 @@ import {
   sameProof,
 } from "./pairProof.ts";
 
+/** Wrong codes from one key. A new key costs nothing, so there is a limit for all as well. */
 const CODE_TRIES = 5;
+const CODE_TRIES_IN_ALL = 20;
+/** One 401 leads to one new sign-in, not to one per request. */
+const REFUSED_PAUSE = Duration.seconds(5);
+const ASK_TIMEOUT = Duration.seconds(40);
 /** How long a declined computer may still come to hear it. */
 const DECLINED_GRACE = Duration.seconds(10);
 const MAX_ADDRESSES = 8;
@@ -76,8 +83,8 @@ const Greeting = Schema.Struct({
   ),
   /** What the hearer may do at the speaker. */
   access: PairAccess,
-  /** Whether the hearer is signed in at the speaker. */
-  signedIn: Schema.Boolean,
+  /** The hearer's live session at the speaker. */
+  session: Schema.NullOr(Schema.String),
 });
 const Invitation = Schema.Struct({
   pairing: Schema.Int,
@@ -96,6 +103,7 @@ const Refusal = Schema.Struct({
   triesLeft: Schema.optionalKey(Schema.Int),
 });
 const ConfirmRequest = Schema.Struct({ access: PairAccess });
+const ResultRequest = Schema.Struct({ attempt: Schema.String.check(Schema.isMaxLength(64)) });
 const PairResult = Schema.Union([
   Schema.Struct({ state: Schema.Literal("waiting") }),
   Schema.Struct({ state: Schema.Literal("paired"), access: PairAccess }),
@@ -107,6 +115,7 @@ const decodeJoinRequest = Schema.decodeUnknownOption(JoinRequest);
 const decodeJoinAnswer = Schema.decodeUnknownOption(JoinAnswer);
 const decodeRefusal = Schema.decodeUnknownOption(Refusal);
 const decodeConfirmRequest = Schema.decodeUnknownOption(ConfirmRequest);
+const decodeResultRequest = Schema.decodeUnknownOption(ResultRequest);
 const decodePairResult = Schema.decodeUnknownOption(PairResult);
 
 interface Showing {
@@ -117,7 +126,7 @@ interface Showing {
   readonly nonce: string;
   readonly addresses: ReadonlyArray<string>;
   readonly expiresAt: DateTime.Utc;
-  triesLeft: number;
+  readonly wrong: Map<string, number>;
 }
 interface Agreeing {
   readonly kind: "agree";
@@ -128,6 +137,7 @@ interface Agreeing {
   readonly secret: Uint8Array;
   readonly digits: string;
   readonly replaces: boolean;
+  readonly linked: boolean;
   readonly expiresAt: DateTime.Utc;
   /** Where the computer with the code answers; empty on that computer itself. */
   readonly at: ReadonlyArray<string>;
@@ -175,7 +185,7 @@ const replacesKnown = (
   fingerprint: string,
 ) =>
   known.some(
-    (row) => row.environmentId === computer.environmentId && row.fingerprint !== fingerprint,
+    (row) => (row.environmentId === computer.environmentId) !== (row.fingerprint === fingerprint),
   );
 
 /**
@@ -199,6 +209,10 @@ export class PairedComputers extends Context.Service<
     readonly setAccess: (
       environmentId: EnvironmentId,
       access: PairAccess,
+    ) => Effect.Effect<void, PairingError>;
+    readonly setSendsWork: (
+      environmentId: EnvironmentId,
+      sendsWork: boolean,
     ) => Effect.Effect<void, PairingError>;
     readonly remove: (
       environmentId: EnvironmentId,
@@ -225,6 +239,7 @@ const make = Effect.gen(function* () {
 
   let session: Session = idle;
   let declined: string | null = null;
+  const refusedAt = new Map<EnvironmentId, DateTime.Utc>();
   const status = new Map<EnvironmentId, PairedComputer["status"]>();
   const snapshot = yield* SubscriptionRef.make<PairingSnapshot>({
     step: { step: "idle" },
@@ -257,7 +272,8 @@ const make = Effect.gen(function* () {
         return { step: "code", code, addresses, expiresAt };
       }
       case "agree": {
-        const { other, digits, showedCode, asked, confirmed, replaces, expiresAt } = current;
+        const { other, digits, showedCode, asked, confirmed, replaces, linked, expiresAt } =
+          current;
         return {
           step: "confirm",
           other,
@@ -266,6 +282,7 @@ const make = Effect.gen(function* () {
           asked,
           confirmed,
           replaces,
+          linked,
           expiresAt,
         };
       }
@@ -278,6 +295,7 @@ const make = Effect.gen(function* () {
         fingerprint: _fingerprint,
         keyHash: _keyHash,
         sessionId: _sessionId,
+        theirSession: _theirSession,
         addresses: _addresses,
         ...row
       }): PairedComputer => ({
@@ -297,20 +315,24 @@ const make = Effect.gen(function* () {
   ) {
     const identity = yield* keys.identity.pipe(Effect.option);
     if (Option.isNone(identity)) return null;
-    for (const entry of addresses) {
-      const at = parseAddress(entry);
-      if (at === undefined) continue;
-      const answer = yield* PairClient.request({
-        identity: identity.value,
-        via: () => PairClient.tcp(at.address, at.port),
-        path: `${PairDoor.PAIR_PATH}${path}`,
-        body,
-        expected: fingerprint,
-        ...(limits === undefined ? {} : { limits }),
-      }).pipe(Effect.option);
-      if (Option.isSome(answer)) return answer.value;
-    }
-    return null;
+    const answer = yield* Effect.gen(function* () {
+      for (const entry of addresses) {
+        const at = parseAddress(entry);
+        if (at === undefined) continue;
+        const answered = yield* PairClient.request({
+          identity: identity.value,
+          via: () => PairClient.tcp(at.address, at.port),
+          path: `${PairDoor.PAIR_PATH}${path}`,
+          body,
+          expected: fingerprint,
+          ...(limits === undefined ? {} : { limits }),
+        }).pipe(Effect.option);
+        if (Option.isSome(answered)) return answered.value;
+      }
+      return null;
+      // Many silent addresses must not add up.
+    }).pipe(Effect.timeoutOption(limits?.time ?? ASK_TIMEOUT));
+    return Option.getOrNull(answer);
   });
 
   const ownAddresses = Effect.gen(function* () {
@@ -319,36 +341,31 @@ const make = Effect.gen(function* () {
     return (yield* door.addresses).slice(0, MAX_ADDRESSES).map((address) => `${address}:${port}`);
   });
 
-  const greetingFor = Effect.fnUntraced(function* ({ access, sessionId }: PairKeys.PairRow) {
+  const greetingFor = Effect.fnUntraced(function* (row: PairKeys.PairRow) {
     return {
       pairing: PAIRING_PROTOCOL,
       computer: yield* own,
       addresses: yield* ownAddresses,
-      access,
-      signedIn: sessionId !== null,
+      access: row.access,
+      session: yield* workers.sessionOf(row),
     };
   });
 
   const recordGreeting = Effect.fnUntraced(function* (
     row: PairKeys.PairRow,
-    { computer, addresses, access, signedIn }: typeof Greeting.Type,
+    { computer, addresses, access, session: theirs }: typeof Greeting.Type,
   ) {
     const usable = addresses.filter((address) => parseAddress(address) !== undefined);
     if (usable.length > 0) yield* keys.setAddresses(row.environmentId, usable);
     const at = yield* DateTime.now;
     // Its key names it; the id it claims now must not move the row.
-    yield* keys.seen({ ...computer, environmentId: row.environmentId }, access, at);
+    yield* keys.seen({ ...cleanComputer(computer), environmentId: row.environmentId }, access, at);
     status.set(row.environmentId, "on");
-    const now = {
-      ...row,
-      theirAccess: access,
-      addresses: usable.length > 0 ? usable : row.addresses,
-    };
+    const now = { ...row, addresses: usable.length > 0 ? usable : row.addresses };
     // Not awaited: it asks that computer, which may be waiting for this answer.
     yield* workers
-      .follow(now, {
-        signedIn,
-        at,
+      .follow(row.environmentId, {
+        session: theirs,
         signIn: Effect.map(ask(now, "link", {}), (answer) => answer?.body),
       })
       .pipe(Effect.forkIn(scope));
@@ -359,8 +376,14 @@ const make = Effect.gen(function* () {
     function* (row: PairKeys.PairRow) {
       const answer = yield* ask(row, "hello", yield* greetingFor(row));
       const greeting = decodeGreeting(answer?.body);
+      const refusal = Option.getOrUndefined(decodeRefusal(answer?.body));
       if (answer?.status === 200 && Option.isSome(greeting)) {
-        yield* recordGreeting(row, greeting.value);
+        if (greeting.value.pairing === PAIRING_PROTOCOL) {
+          return yield* recordGreeting(row, greeting.value);
+        }
+        status.set(row.environmentId, "other_version");
+      } else if (refusal?.error === "needs_update") {
+        status.set(row.environmentId, "other_version");
       } else {
         status.set(row.environmentId, answer?.status === 403 ? "removed" : "off");
       }
@@ -372,6 +395,9 @@ const make = Effect.gen(function* () {
     yield* publish;
   });
 
+  /** The timer that ends a session does not run while the computer sleeps. */
+  const overdue = ({ expiresAt }: Showing | Agreeing) =>
+    Effect.map(DateTime.now, (now) => DateTime.isLessThanOrEqualTo(expiresAt, now));
   const deadline = Effect.map(DateTime.now, (now) => DateTime.addDuration(now, timing.code));
 
   /** Open while a code is shown, both people decide, or a pair exists. Shut otherwise. */
@@ -414,7 +440,10 @@ const make = Effect.gen(function* () {
   });
 
   const forget = Effect.fnUntraced(function* (row: PairKeys.PairRow) {
-    yield* workers.changing(row.environmentId, keys.remove(row.environmentId));
+    yield* workers.ending(
+      ({ environmentId }) => environmentId === row.environmentId,
+      keys.remove(row.environmentId),
+    );
     yield* routes.drop(row.fingerprint);
     yield* workers.leave(row.environmentId).pipe(Effect.forkIn(scope));
     status.delete(row.environmentId);
@@ -431,21 +460,37 @@ const make = Effect.gen(function* () {
   }: PairDoor.PairDoorRequest) {
     const join = decodeJoinRequest(body);
     if (Option.isNone(join)) return malformed;
-    const { computer, proof, nonce: joinerNonce } = join.value;
+    const { proof, nonce: joinerNonce } = join.value;
+    const computer = cleanComputer(join.value.computer);
+    if (computer.environmentId === (yield* own).environmentId) return refuse("self");
+    if (session.kind === "code" && (yield* overdue(session))) {
+      yield* end({ step: "failed", reason: "code_ended" });
+      return refuse("code_ended");
+    }
+    const linked = yield* workers.linkedElsewhere(computer.environmentId);
     const { fingerprint: host } = yield* keys.identity;
     const known = yield* keys.list;
     const expiresAt = yield* deadline;
     // One step from the check to the new session, so two joins cannot both spend the code.
     const outcome = yield* Effect.sync(() => {
       if (session.kind !== "code") return { answer: refuse("code_ended") };
+      if ((session.wrong.get(fingerprint) ?? 0) >= CODE_TRIES) {
+        return { answer: refuse("code_ended") };
+      }
       const { key, nonce: hostNonce } = session;
       const transcript: PairTranscript = { host, joiner: fingerprint, hostNonce, joinerNonce };
       if (!sameProof(proof, proofOf(key, "join", transcript))) {
-        session.triesLeft -= 1;
-        const { triesLeft } = session;
-        if (triesLeft > 0) return { answer: refuse("wrong_code", { triesLeft }) };
-        session = { kind: "starting" };
-        return { answer: refuse("code_ended"), ended: true };
+        const wrong = (session.wrong.get(fingerprint) ?? 0) + 1;
+        session.wrong.set(fingerprint, wrong);
+        const all = [...session.wrong.values()].reduce((sum, count) => sum + count, 0);
+        if (all >= CODE_TRIES_IN_ALL) {
+          session = { kind: "starting" };
+          return { answer: refuse("code_ended"), ended: true };
+        }
+        const triesLeft = CODE_TRIES - wrong;
+        return {
+          answer: triesLeft > 0 ? refuse("wrong_code", { triesLeft }) : refuse("code_ended"),
+        };
       }
       const agreed: Agreeing = {
         kind: "agree",
@@ -456,6 +501,7 @@ const make = Effect.gen(function* () {
         secret,
         digits: digitsOf(key, transcript),
         replaces: replacesKnown(known, computer, fingerprint),
+        linked,
         expiresAt,
         at: [],
         asked: null,
@@ -470,10 +516,15 @@ const make = Effect.gen(function* () {
   });
 
   /** The joining computer's agreement under way, when `fingerprint` is the one that joined. */
-  const agreeingWith = (fingerprint: string) =>
-    session.kind === "agree" && session.showedCode && session.fingerprint === fingerprint
-      ? session
-      : undefined;
+  const agreeingWith = Effect.fnUntraced(function* (fingerprint: string) {
+    const agreed = session;
+    if (agreed.kind !== "agree" || !agreed.showedCode || agreed.fingerprint !== fingerprint) return;
+    if (!agreed.confirmed && (yield* overdue(agreed))) {
+      if (session === agreed) yield* end({ step: "failed", reason: "code_ended" });
+      return;
+    }
+    return agreed;
+  });
 
   const answerPaired: PairDoor.PairDoorHandler["answer"] = Effect.fn("PairedComputers.answer")(
     function* (request) {
@@ -483,6 +534,7 @@ const make = Effect.gen(function* () {
         case "hello": {
           const greeting = decodeGreeting(body);
           if (row !== undefined && Option.isSome(greeting)) {
+            if (greeting.value.pairing !== PAIRING_PROTOCOL) return refuse("needs_update");
             yield* recordGreeting(row, greeting.value);
             yield* publish;
             return ok(yield* greetingFor(row));
@@ -497,25 +549,33 @@ const make = Effect.gen(function* () {
         case "confirm": {
           const wanted = decodeConfirmRequest(body);
           if (Option.isNone(wanted)) return malformed;
-          const agreed = agreeingWith(fingerprint);
+          const agreed = yield* agreeingWith(fingerprint);
           if (agreed === undefined || agreed.asked !== null) return refuse("not_paired");
           agreed.asked = wanted.value.access;
           yield* publish;
           return ok({});
         }
         case "result": {
-          if (agreeingWith(fingerprint) !== undefined) return ok({ state: "waiting" });
+          const attempt = Option.match(decodeResultRequest(body), {
+            onNone: () => "",
+            onSome: (wanted) => wanted.attempt,
+          });
+          if ((yield* agreeingWith(fingerprint)) !== undefined) return ok({ state: "waiting" });
           if (declined === fingerprint) {
             declined = null;
             yield* syncDoor;
             return refuse("declined");
           }
-          return row === undefined
-            ? refuse("not_paired")
-            : ok({ state: "paired", access: row.access });
+          // An earlier pairing with the same computer is no answer to this one.
+          const secret = yield* keys.pairSecret(fingerprint);
+          return row !== undefined &&
+            Option.isSome(secret) &&
+            sameProof(attempt, attemptOf(secret.value))
+            ? ok({ state: "paired", access: row.access })
+            : refuse("not_paired");
         }
         case "cancel": {
-          const agreed = agreeingWith(fingerprint);
+          const agreed = yield* agreeingWith(fingerprint);
           if (agreed === undefined || agreed.confirmed) return refuse("not_paired");
           yield* end({ step: "failed", reason: "declined" });
           return ok({});
@@ -531,7 +591,7 @@ const make = Effect.gen(function* () {
         case "remove": {
           if (row === undefined) return refuse("not_paired");
           yield* forget(row);
-          return ok({});
+          return { ...ok({}), ends: true as const };
         }
         default:
           return refuse("not_paired");
@@ -554,25 +614,44 @@ const make = Effect.gen(function* () {
       Effect.map(rows, (known) => known.some((row) => row.fingerprint === fingerprint)),
   };
   yield* memory.serve((row, body) => ask(row, PairDoor.MEMORY_ROUTE, body, PairDoor.MEMORY_LIMITS));
-  yield* routes.serve((origin) =>
-    runPromise(
+  yield* routes.serve(
+    (origin) =>
+      runPromise(
+        Effect.gen(function* () {
+          const row = (yield* keys.list).find((known) => pairOrigin(known.fingerprint) === origin);
+          if (row === undefined) return yield* failed("unknown_computer");
+          const identity = yield* keys.identity;
+          for (const entry of row.addresses) {
+            const at = parseAddress(entry);
+            if (at === undefined) continue;
+            const opened = yield* PairClient.connect({
+              identity,
+              via: () => PairClient.tcp(at.address, at.port),
+              expected: row.fingerprint,
+            }).pipe(Effect.option);
+            if (Option.isSome(opened)) return opened.value.socket;
+          }
+          return yield* failed("unreachable");
+        }),
+      ),
+    (origin) =>
       Effect.gen(function* () {
-        const row = (yield* keys.list).find((known) => pairOrigin(known.fingerprint) === origin);
-        if (row === undefined) return yield* failed("unknown_computer");
-        const identity = yield* keys.identity;
-        for (const entry of row.addresses) {
-          const at = parseAddress(entry);
-          if (at === undefined) continue;
-          const opened = yield* PairClient.connect({
-            identity,
-            via: () => PairClient.tcp(at.address, at.port),
-            expected: row.fingerprint,
-          }).pipe(Effect.option);
-          if (Option.isSome(opened)) return opened.value.socket;
+        const row = (yield* rows).find((known) => pairOrigin(known.fingerprint) === origin);
+        if (row === undefined) return;
+        const now = yield* DateTime.now;
+        const last = refusedAt.get(row.environmentId);
+        const pause = last === undefined ? undefined : DateTime.distance(last, now);
+        if (
+          pause !== undefined &&
+          Duration.isGreaterThanOrEqualTo(pause, Duration.zero) &&
+          Duration.isLessThan(pause, REFUSED_PAUSE)
+        ) {
+          return;
         }
-        return yield* failed("unreachable");
-      }),
-    ),
+        refusedAt.set(row.environmentId, now);
+        yield* keys.setTheirSession(row.environmentId, null);
+        yield* contact(row).pipe(Effect.andThen(publish));
+      }).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(scope), Effect.asVoid),
   );
 
   const requireFree = Effect.suspend(() => {
@@ -596,7 +675,7 @@ const make = Effect.gen(function* () {
         salt,
         nonce,
         addresses: [],
-        triesLeft: CODE_TRIES,
+        wrong: new Map(),
         expiresAt: yield* deadline,
       };
       session = next;
@@ -639,7 +718,8 @@ const make = Effect.gen(function* () {
     if (hello.fingerprint === identity.fingerprint) return yield* failed("self");
     const invitation = decodeInvitation(hello.body);
     if (hello.status !== 200 || Option.isNone(invitation)) return yield* failed("no_code");
-    const { pairing, computer: other, salt, nonce: hostNonce } = invitation.value;
+    const { pairing, salt, nonce: hostNonce } = invitation.value;
+    const other = cleanComputer(invitation.value.computer);
     if (pairing !== PAIRING_PROTOCOL) {
       return yield* failed(
         "needs_update",
@@ -681,7 +761,9 @@ const make = Effect.gen(function* () {
       secret: answer.secret,
       digits: digitsOf(key, transcript),
       replaces: replacesKnown(known, other, hello.fingerprint),
-      expiresAt: yield* deadline,
+      linked: yield* workers.linkedElsewhere(other.environmentId),
+      // A little longer than there, so an agreement in its last second reaches this computer.
+      expiresAt: DateTime.add(yield* deadline, { seconds: 10 }),
       at: [`${at.address}:${at.port}`],
       asked: null,
       confirmed: false,
@@ -691,15 +773,21 @@ const make = Effect.gen(function* () {
   const save = Effect.fnUntraced(function* (agreed: Agreeing, access: PairAccess) {
     const { environmentId } = agreed.other;
     const known = yield* stored(keys.list);
+    const drops = (row: PairKeys.PairRow) =>
+      row.environmentId === environmentId || row.fingerprint === agreed.fingerprint;
     yield* stored(
-      workers.changing(
-        environmentId,
+      workers.ending(
+        drops,
         keys.save(
           {
             ...agreed.other,
             fingerprint: agreed.fingerprint,
             keyHash: agreed.keyHash,
             sessionId: null,
+            theirSession: null,
+            // Each person chose this on their own computer, for their own work.
+            sendsWork: PairKeys.allowsWorkers(access),
+            pairedAs: agreed.other.label,
             addresses: agreed.at,
             access,
             theirAccess: access,
@@ -710,8 +798,12 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    for (const row of known) {
-      if (row.environmentId === environmentId && row.fingerprint !== agreed.fingerprint) {
+    for (const row of known.filter(drops)) {
+      if (row.environmentId !== environmentId) {
+        status.delete(row.environmentId);
+        yield* workers.leave(row.environmentId).pipe(Effect.forkIn(scope));
+      }
+      if (row.fingerprint !== agreed.fingerprint) {
         yield* door.drop(row.fingerprint);
         yield* routes.drop(row.fingerprint);
       }
@@ -721,19 +813,23 @@ const make = Effect.gen(function* () {
     yield* end({ step: "paired", environmentId });
   });
 
+  const askResult = Effect.fnUntraced(function* (agreed: Agreeing) {
+    const answer = yield* ask(hostOf(agreed), "result", { attempt: attemptOf(agreed.secret) });
+    const result = Option.getOrUndefined(
+      decodePairResult(answer?.status === 200 ? answer.body : undefined),
+    );
+    return { answer, access: result?.state === "paired" ? result.access : null };
+  });
+
   /** Waits for the person at the computer with the code. */
   const awaitResult = Effect.fn("PairedComputers.awaitResult")(
     function* (agreed: Agreeing, asked: PairAccess) {
       while (session === agreed) {
-        const answer = yield* ask(hostOf(agreed), "result", {});
+        const { answer, access } = yield* askResult(agreed);
         if (session !== agreed) return;
-        const result = Option.getOrUndefined(
-          decodePairResult(answer?.status === 200 ? answer.body : undefined),
-        );
-        if (result?.state === "paired") {
+        if (access !== null) {
           // Never more than this person agreed to, whatever the other side answers.
-          const less = pairAccessRank(result.access) <= pairAccessRank(asked);
-          yield* save(agreed, less ? result.access : asked);
+          yield* save(agreed, pairAccessRank(access) <= pairAccessRank(asked) ? access : asked);
           return yield* refresh;
         }
         if (answer?.status === 403) {
@@ -754,6 +850,10 @@ const make = Effect.gen(function* () {
     function* (access) {
       if (session.kind !== "agree" || session.confirmed) return yield* failed("busy");
       const agreed = session;
+      if (yield* overdue(agreed)) {
+        if (session === agreed) yield* end({ step: "failed", reason: "code_ended" });
+        return yield* failed("code_ended");
+      }
       if (agreed.showedCode) {
         if (agreed.asked === null || pairAccessRank(access) > pairAccessRank(agreed.asked)) {
           return yield* failed("busy");
@@ -798,7 +898,11 @@ const make = Effect.gen(function* () {
       yield* forgetDeclined(left.fingerprint).pipe(Effect.forkIn(scope));
     }
     yield* end({ step: "idle" });
-    if (left.kind === "agree" && !left.showedCode) yield* ask(hostOf(left), "cancel", {});
+    if (left.kind !== "agree" || left.showedCode) return;
+    const answer = yield* ask(hostOf(left), "cancel", {});
+    if (answer === null || answer.status === 200 || !left.confirmed || left.asked === null) return;
+    // The other person had just agreed. Without this, only that computer would know the pair.
+    if ((yield* askResult(left)).access !== null) yield* ask(hostOf(left), "remove", {});
   }).pipe(Effect.withSpan("PairedComputers.cancel"));
 
   const requireRow = Effect.fnUntraced(function* (environmentId: EnvironmentId) {
@@ -842,13 +946,22 @@ const make = Effect.gen(function* () {
     setAccess: Effect.fn("PairedComputers.setAccess")(function* (environmentId, access) {
       const row = yield* requireRow(environmentId);
       if (access === row.access) return;
-      yield* stored(workers.changing(environmentId, keys.setAccess(environmentId, access)));
+      yield* stored(workers.setAccess(environmentId, access));
       if (pairAccessRank(access) < pairAccessRank(row.access)) yield* door.drop(row.fingerprint);
       yield* publish;
-      yield* contact({ ...row, access, sessionId: null }).pipe(
+      yield* contact(yield* requireRow(environmentId)).pipe(
         Effect.andThen(publish),
         Effect.forkIn(scope),
       );
+    }),
+    setSendsWork: Effect.fn("PairedComputers.setSendsWork")(function* (environmentId, sendsWork) {
+      const row = yield* requireRow(environmentId);
+      yield* stored(keys.setSendsWork(environmentId, sendsWork));
+      yield* publish;
+      const then = sendsWork
+        ? contact(row).pipe(Effect.andThen(publish))
+        : workers.leave(environmentId);
+      yield* then.pipe(Effect.forkIn(scope));
     }),
     remove: Effect.fn("PairedComputers.remove")(function* (environmentId) {
       const row = yield* requireRow(environmentId);

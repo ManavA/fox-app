@@ -14204,9 +14204,7 @@
   "6f1d7fbb1b838425": "Den här datorn är inte längre parkopplad.",
   "88af032db0be2663": "Fox kunde inte spara detta. Kontrollera ledigt diskutrymme och försök igen.",
   "90d422f336f25f6f": "Delar projektanteckningar när minnessynken är på. Inga chattar, inga agenter.",
-  "0af4e30b2b580d62": "Agenter på varje dator kan också starta agenter på den andra.",
   "a8d05f7fed8580c2": "Agenter på varje dator kan också agera som du på den andra.",
-  "9fad53826e7ef4c5": ["Ta bort ", ["label"], "? Efteråt kan ingen av datorerna använda den andra."],
   "966a34482b7202fa": "Det gick inte att läsa in parkopplade datorer",
   "8b94f86a175871f3": "Inga parkopplade datorer",
   "f67a4c556b97fcae": "Parkoppla dina andra datorer för att dela minne och agenter.",
@@ -14265,5 +14263,15 @@
   "ed84eb60dd26c222": "Den senaste synken misslyckades. Fox försöker igen.",
   "8f761dd2e82d6d3d": "Synkar …",
   "3e7ff6d870850f7b": "Inte synkad än.",
-  "34ff6eba9492ef25": ["Senaste synk: ", ["time"], "."]
+  "34ff6eba9492ef25": ["Senaste synk: ", ["time"], "."],
+  "ad9b7a41d3908b43": "De två Fox-versionerna passar inte ihop. Uppdatera båda.",
+  "3fb3ef302fd673f3": "Den delar minne med den här datorn. Den tar inte emot agenter.",
+  "d7a5b5865d7f3deb": "Den låter den här datorn starta agenter där.",
+  "05991773600375ba": "Den ger den här datorn full åtkomst.",
+  "aa65382f032fc4f1": "Agenter på varje dator kan också starta agenter på den andra och läsa dess chattar.",
+  "536ef8972de9f290": ["Ta bort ", ["label"], "? Därefter kan ingen av datorerna använda den andra. Dess arbete här stoppas."],
+  "535038e62e03b391": "Den hade full åtkomst, så kontrollera även under Delning och åtkomst vilka enheter den lade till.",
+  "c2f9f1c43ded680b": "Mitt arbete får gå dit",
+  "110f08250b84976c": "Du har redan länkat en dator med den här identiteten på ett annat sätt. Länken förblir som den är. Glöm länken först om du vill använda parkopplingen.",
+  "416e89ec6cd2a75b": ["Du parkopplade den som ", ["name"], "."]
 }

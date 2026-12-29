@@ -70,6 +70,8 @@ it("says why nothing syncs, and connects a project that is offered", async () =>
 
 it("names an old fox-db plainly and offers no switch", async () => {
   await using screen = await render(rows({ ...none, problem: "old" }));
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("needs a newer version");
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("fox-db on this computer cannot sync memory yet. It needs a newer version.");
   await expect.element(screen.getByRole("button", { name: "Choose projects" })).toBeDisabled();
 });

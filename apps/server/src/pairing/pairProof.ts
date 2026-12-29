@@ -63,4 +63,7 @@ export const digitsOf = (key: Uint8Array, transcript: PairTranscript) =>
     Buffer.from(proofOf(key, "digits", transcript), "base64url").readUInt32BE(0) % 10_000,
   ).padStart(4, "0");
 
+/** Names one pairing by the secret that only its two ends took from their connection. */
+export const attemptOf = (secret: Uint8Array) =>
+  NodeCrypto.createHash("sha256").update("fox-pair attempt").update(secret).digest("base64url");
 export const makeNonce = () => NodeCrypto.randomBytes(16).toString("base64url");

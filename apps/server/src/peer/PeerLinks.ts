@@ -648,6 +648,12 @@ const make = Effect.gen(function* () {
         message: `${primary} answers as ${current.label}, which is already linked at another address. If ${current.label} moved, forget that link first.`,
       });
     }
+    if (paired !== undefined && stored !== undefined && !stored.urls.every(isPairAddress)) {
+      return yield* new PeerLinkError({
+        reason: "pairing_rejected",
+        message: `${stored.label} is already linked another way. Forget that link first.`,
+      });
+    }
     const self = yield* environment.getDescriptor;
     if (peer.environmentId === self.environmentId) {
       return yield* new PeerLinkError({
@@ -712,18 +718,24 @@ const make = Effect.gen(function* () {
         )
         .pipe(Effect.catchTags({ SqlError: failStorage }));
     }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
-    // Linking again replaces the old token and ends its session there, through the address that
-    // just signed in: the old ones may be offline or plain http, and new alternates are unproven.
+    // Linking again replaces the old token and ends its session there, but only through an address
+    // the old link had: what answers at a new one could be another machine that claims this id. A
+    // paired computer keeps one session for all its tokens.
     // A racing link may leave its own behind; it is unused either way.
     if (Option.isSome(previous) && previous.value.secret_name !== secretName) {
       const token = yield* secrets
         .get(previous.value.secret_name)
         .pipe(Effect.orElseSucceed(() => Option.none()));
       yield* secrets.remove(previous.value.secret_name).pipe(Effect.ignore);
-      if (Option.isSome(token)) {
+      if (Option.isSome(token) && paired === undefined) {
+        const old = yield* decodeUrls(previous.value.urls_json).pipe(
+          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        );
         yield* revokeAtPeer(
           peer.environmentId,
-          yield* encodeUrls([primary]).pipe(Effect.catch(failStorage)),
+          yield* encodeUrls(old.includes(primary) ? [primary] : old).pipe(
+            Effect.catch(failStorage),
+          ),
           new TextDecoder().decode(token.value),
         );
       }

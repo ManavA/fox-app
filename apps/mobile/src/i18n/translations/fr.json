@@ -8513,5 +8513,9 @@
   "ed84eb60dd26c222": "La dernière synchronisation a échoué. Fox va réessayer.",
   "8f761dd2e82d6d3d": "Synchronisation…",
   "3e7ff6d870850f7b": "Pas encore synchronisé.",
-  "34ff6eba9492ef25": ["Dernière synchronisation : ", ["time"], "."]
+  "34ff6eba9492ef25": ["Dernière synchronisation : ", ["time"], "."],
+  "ad9b7a41d3908b43": "Les deux versions de Fox ne correspondent pas. Mettez-les à jour toutes les deux.",
+  "3fb3ef302fd673f3": "Il partage la mémoire avec cet ordinateur. Il n'accepte aucun agent.",
+  "d7a5b5865d7f3deb": "Il permet à cet ordinateur d'y lancer des agents.",
+  "05991773600375ba": "Il donne un accès complet à cet ordinateur."
 }

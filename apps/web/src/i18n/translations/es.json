@@ -14470,9 +14470,7 @@
   "6f1d7fbb1b838425": "Este equipo ya no está emparejado.",
   "88af032db0be2663": "Fox no ha podido guardarlo. Comprueba el espacio libre en disco y vuelve a intentarlo.",
   "90d422f336f25f6f": "Comparte notas del proyecto cuando la sincronización de memoria está activada. Sin chats ni agentes.",
-  "0af4e30b2b580d62": "Los agentes de cada equipo también pueden iniciar agentes en el otro.",
   "a8d05f7fed8580c2": "Los agentes de cada equipo también pueden actuar como tú en el otro.",
-  "9fad53826e7ef4c5": ["¿Quitar ", ["label"], "? Después, ninguno de los dos equipos podrá usar el otro."],
   "966a34482b7202fa": "No se han podido cargar los equipos emparejados",
   "8b94f86a175871f3": "No hay equipos emparejados",
   "f67a4c556b97fcae": "Empareja tus otros equipos para compartir memoria y agentes.",
@@ -14531,5 +14529,15 @@
   "ed84eb60dd26c222": "La última sincronización falló. Fox volverá a intentarlo.",
   "8f761dd2e82d6d3d": "Sincronizando…",
   "3e7ff6d870850f7b": "Aún sin sincronizar.",
-  "34ff6eba9492ef25": ["Última sincronización: ", ["time"], "."]
+  "34ff6eba9492ef25": ["Última sincronización: ", ["time"], "."],
+  "ad9b7a41d3908b43": "Las dos versiones de Fox no coinciden. Actualiza ambas.",
+  "3fb3ef302fd673f3": "Comparte la memoria con este equipo. No acepta agentes.",
+  "d7a5b5865d7f3deb": "Permite que este equipo inicie agentes ahí.",
+  "05991773600375ba": "Da acceso total a este equipo.",
+  "aa65382f032fc4f1": "Los agentes de cada equipo también pueden iniciar agentes en el otro y leer sus chats.",
+  "536ef8972de9f290": ["¿Quitar ", ["label"], "? Después, ningún equipo podrá usar el otro. Su trabajo aquí se detiene."],
+  "535038e62e03b391": "Tenía acceso total, así que revisa también en Compartir y acceso los dispositivos que añadió.",
+  "c2f9f1c43ded680b": "Mi trabajo puede ir ahí",
+  "110f08250b84976c": "Ya vinculaste de otra forma un equipo con esta identidad. Ese vínculo queda como está. Para usar el emparejamiento, olvida antes el vínculo.",
+  "416e89ec6cd2a75b": ["Lo emparejaste como ", ["name"], "."]
 }

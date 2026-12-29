@@ -68,6 +68,10 @@ export function createPairingEnvironmentAtoms<R, E>(
       label: "environment-data:pairing:set-access",
       tag: WS_METHODS.pairingSetAccess,
     }),
+    setSendsWork: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:set-sends-work",
+      tag: WS_METHODS.pairingSetSendsWork,
+    }),
     remove: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pairing:remove",
       tag: WS_METHODS.pairingRemove,
@@ -114,6 +118,9 @@ export function pairedComputerStatus(computer: PairedComputer, m: M, now: string
   if (computer.status === "removed") {
     return m(msg("It no longer knows this computer. Pair again."));
   }
+  if (computer.status === "other_version") {
+    return m(msg("The two Fox versions do not match. Update both."));
+  }
   if (computer.lastSeenAt === null) return m(msg({ context: "a computer is unreachable" })`Off`);
   const time = formatRelativeTimeLabel(
     DateTime.formatIso(computer.lastSeenAt),
@@ -122,6 +129,13 @@ export function pairedComputerStatus(computer: PairedComputer, m: M, now: string
   );
   return m(msg`Off. Last seen ${{ time }}`);
 }
+
+/** What the other computer lets this one do there. */
+export const theirAccessTexts = {
+  memory: msg("It shares memory with this computer. It takes no workers."),
+  workers: msg("It lets this computer start workers there."),
+  "full-access": msg("It gives this computer full access."),
+} satisfies Record<PairAccess, string>;
 
 /** Shown after a removal the other computer could not be told of. */
 export const removedWhileOffText = (label: string) =>

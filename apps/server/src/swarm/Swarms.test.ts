@@ -84,6 +84,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as EndedWork from "../pairing/endedWork.ts";
+import * as PairedWorkers from "../pairing/PairedWorkers.ts";
 import * as PairKeys from "../pairing/PairKeys.ts";
 import * as Swarms from "./Swarms.ts";
 
@@ -950,7 +952,7 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
         yield* peer.settings.updateSettings({ acceptRemoteSwarmWorkers: !paired });
         yield* linkTo(yield* PeerLinks.PeerLinks, peer, "full-access");
         if (paired) {
-          const knows = (id: EnvironmentId, sessionId: AuthSessionId | null) =>
+          const knows = (id: EnvironmentId, sessionId: AuthSessionId | null, sendsWork: boolean) =>
             Effect.flatMap(PairKeys.PairKeys, (keys) =>
               keys.save(
                 {
@@ -961,6 +963,9 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
                   fingerprint: id,
                   keyHash: id,
                   sessionId,
+                  theirSession: null,
+                  sendsWork,
+                  pairedAs: "Other",
                   addresses: [],
                   access: "workers",
                   theirAccess: "workers",
@@ -970,9 +975,9 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
                 new Uint8Array(32),
               ),
             ).pipe(Effect.provide(PairKeys.layer));
-          yield* knows(descriptor.environmentId, null);
+          yield* knows(descriptor.environmentId, null, false);
           const [session] = yield* peer.linkedSessions;
-          yield* knows(environmentId, session!.sessionId).pipe(Effect.provide(boxRuntime));
+          yield* knows(environmentId, session!.sessionId, false).pipe(Effect.provide(boxRuntime));
         }
 
         yield* openLead(
@@ -988,6 +993,18 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
             : undefined,
         );
         const service = yield* swarms;
+        if (paired) {
+          // The other computer lets this one work there. That alone must not bring it work.
+          const refused = yield* service
+            .start(scopeOf(lead), {
+              leadThreadId: lead,
+              tasks: [{ task: "Run tests.", machine: "Box" }],
+            })
+            .pipe(Effect.flip);
+          expect(refused.message).toContain("sends no work to");
+          const pairs = yield* PairKeys.PairKeys.pipe(Effect.provide(PairKeys.layer));
+          yield* pairs.setSendsWork(descriptor.environmentId, true);
+        }
         const started = yield* service.start(scopeOf(lead), {
           leadThreadId: lead,
           tasks: [
@@ -1258,6 +1275,26 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
           expect(manualResume).toMatchObject({ code: "swarm_at_capacity" });
           yield* service.stop(scopeOf(otherLead), { workerId: otherWorker.workerId });
         } else {
+          if (paired) {
+            yield* service.send(scopeOf(lead), {
+              workerId: after.workers[0]!.workerId,
+              message: "Run another round.",
+            });
+            yield* working(box, first, 2).pipe(Effect.provide(boxRuntime));
+            // Removing the pair there ends what this computer still runs there.
+            const [session] = yield* peer.linkedSessions;
+            yield* EndedWork.layer.pipe(
+              Layer.provide(
+                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The ended session is the input; the pair itself has its own tests.
+                Layer.mock(PairedWorkers.PairedWorkers)({
+                  ended: Stream.make(session!.sessionId),
+                }),
+              ),
+              Layer.build,
+              Effect.provide(boxRuntime),
+            );
+            yield* eventually(getRemoteThread, (thread) => thread?.activeRunId === null);
+          }
           yield* Ref.set(peer.offline, true);
           const queued = yield* service.start(scopeOf(lead), {
             leadThreadId: lead,

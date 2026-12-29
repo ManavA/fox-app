@@ -13930,9 +13930,7 @@
   "6f1d7fbb1b838425": "This computer is no longer paired.",
   "88af032db0be2663": "Fox could not save this. Check free disk space, then try again.",
   "90d422f336f25f6f": "Shares project notes once memory sync is on. No chats, no agents.",
-  "0af4e30b2b580d62": "Agents on each computer can also start workers on the other one.",
   "a8d05f7fed8580c2": "Agents on each computer can also act as you on the other one.",
-  "9fad53826e7ef4c5": ["Remove ", ["label"], "? Neither computer can use the other one afterwards."],
   "966a34482b7202fa": "Could not load paired computers",
   "8b94f86a175871f3": "No paired computers",
   "f67a4c556b97fcae": "Pair your other computers to share memory and workers.",
@@ -13991,5 +13989,15 @@
   "ed84eb60dd26c222": "The last sync failed. Fox tries again.",
   "8f761dd2e82d6d3d": "Syncing…",
   "3e7ff6d870850f7b": "Not synced yet.",
-  "34ff6eba9492ef25": ["Last sync ", ["time"], "."]
+  "34ff6eba9492ef25": ["Last sync ", ["time"], "."],
+  "ad9b7a41d3908b43": "The two Fox versions do not match. Update both.",
+  "3fb3ef302fd673f3": "It shares memory with this computer. It takes no workers.",
+  "d7a5b5865d7f3deb": "It lets this computer start workers there.",
+  "05991773600375ba": "It gives this computer full access.",
+  "aa65382f032fc4f1": "Agents on each computer can also start workers on the other one and read its chats.",
+  "536ef8972de9f290": ["Remove ", ["label"], "? Neither computer can use the other one afterwards. Its work here stops."],
+  "535038e62e03b391": "It had full access, so also check Sharing & access for devices it added.",
+  "c2f9f1c43ded680b": "My work may go there",
+  "110f08250b84976c": "You already linked a computer with this identity another way. That link stays as it is. To use the pair instead, forget the link first.",
+  "416e89ec6cd2a75b": ["You paired it as ", ["name"], "."]
 }

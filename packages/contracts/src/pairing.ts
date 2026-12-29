@@ -36,8 +36,12 @@ export const PairedComputer = Schema.Struct({
   access: PairAccess,
   /** What this computer may do there, as it said last. */
   theirAccess: PairAccess,
+  /** The person here lets this computer's agents start work there. Its own word does not. */
+  sendsWork: Schema.Boolean,
+  /** The name it had when the person paired it. */
+  pairedAs: Schema.String,
   /** `removed`: it answers, but no longer knows this computer. */
-  status: Schema.Literals(["on", "off", "removed"]),
+  status: Schema.Literals(["on", "off", "removed", "other_version"]),
   pairedAt: Schema.DateTimeUtc,
   lastSeenAt: Schema.NullOr(Schema.DateTimeUtc),
 });
@@ -102,6 +106,8 @@ export const PairingStep = Schema.Union([
     confirmed: Schema.Boolean,
     /** This computer already knows one with that id and another key. */
     replaces: Schema.Boolean,
+    /** A link that the person made another way already goes to one with that id. */
+    linked: Schema.Boolean,
     expiresAt: Schema.DateTimeUtc,
   }),
   Schema.Struct({ step: Schema.Literal("paired"), environmentId: EnvironmentId }),
@@ -131,6 +137,10 @@ export const PairedComputerInput = Schema.Struct({ environmentId: EnvironmentId 
 export const PairedComputerAccessInput = Schema.Struct({
   environmentId: EnvironmentId,
   access: PairAccess,
+});
+export const PairedComputerWorkInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  sendsWork: Schema.Boolean,
 });
 export const PairedComputerRemoveResult = Schema.Struct({
   /** Whether the other computer heard of it. */

@@ -135,6 +135,7 @@ import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "./peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 import * as FoxPerson from "./pairing/FoxPerson.ts";
+import * as EndedWork from "./pairing/endedWork.ts";
 import * as MemorySync from "./pairing/MemorySync.ts";
 import * as PairDoor from "./pairing/PairDoor.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
@@ -1214,6 +1215,7 @@ const layerMakeRoutes = Layer.mergeAll(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
   MemorySync.layerFollowsWork,
+  EndedWork.layer,
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
@@ -1278,7 +1280,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
       Layer.provideMerge(PeerMcpClient.layer),
-      Layer.provideMerge(PairedComputers.layer.pipe(Layer.provide(PairedWorkers.layer))),
+      Layer.provideMerge(PairedComputers.layer.pipe(Layer.provideMerge(PairedWorkers.layer))),
       Layer.provideMerge(
         MemorySync.layer.pipe(
           Layer.provide(FoxPerson.layer.pipe(Layer.provide(ProcessRunner.layer))),

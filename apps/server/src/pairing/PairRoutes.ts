@@ -22,7 +22,11 @@ type OpenRoute = (origin: string) => Promise<NodeTls.TLSSocket>;
 export class PairRoutes extends Context.Service<
   PairRoutes,
   {
-    readonly serve: (open: OpenRoute) => Effect.Effect<void>;
+    /** `refused` hears of a computer that no longer takes this one's sign-in. */
+    readonly serve: (
+      open: OpenRoute,
+      refused: (origin: string) => Effect.Effect<void>,
+    ) => Effect.Effect<void>;
     /** Ends every connection to that computer. */
     readonly drop: (fingerprint: string) => Effect.Effect<void>;
   }
@@ -33,6 +37,7 @@ const make = Effect.gen(function* () {
   const undici = loadUndici();
   const open = new Map<NodeTls.TLSSocket, string>();
   let route: OpenRoute = () => Promise.reject(new Error("No computer is paired."));
+  let tellRefused: (origin: string) => Effect.Effect<void> = () => Effect.void;
   const dispatcher = yield* Effect.acquireRelease(
     Effect.sync(
       () =>
@@ -63,9 +68,10 @@ const make = Effect.gen(function* () {
   return Context.make(
     PairRoutes,
     PairRoutes.of({
-      serve: Effect.fn("PairRoutes.serve")((next) =>
+      serve: Effect.fn("PairRoutes.serve")((next, refused) =>
         Effect.sync(() => {
           route = next;
+          tellRefused = refused;
         }),
       ),
       drop: Effect.fn("PairRoutes.drop")((fingerprint) =>
@@ -83,6 +89,9 @@ const make = Effect.gen(function* () {
           ? response.pipe(
               Effect.provideService(FetchHttpClient.Fetch, pairFetch),
               Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+              Effect.tap(({ status }) =>
+                status === 401 ? tellRefused(new URL(url).origin) : Effect.void,
+              ),
             )
           : response,
       ),

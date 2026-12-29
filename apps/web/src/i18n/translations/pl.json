@@ -15290,9 +15290,7 @@
   "6f1d7fbb1b838425": "Ten komputer nie jest już sparowany.",
   "88af032db0be2663": "Fox nie mógł tego zapisać. Sprawdź wolne miejsce na dysku i spróbuj ponownie.",
   "90d422f336f25f6f": "Udostępnia notatki projektu, gdy synchronizacja pamięci jest włączona. Bez czatów i agentów.",
-  "0af4e30b2b580d62": "Agenci na każdym komputerze mogą też uruchamiać agentów na drugim.",
   "a8d05f7fed8580c2": "Agenci na każdym komputerze mogą też działać jako Ty na drugim.",
-  "9fad53826e7ef4c5": ["Usunąć ", ["label"], "? Potem żaden z komputerów nie będzie mógł używać drugiego."],
   "966a34482b7202fa": "Nie udało się wczytać sparowanych komputerów",
   "8b94f86a175871f3": "Brak sparowanych komputerów",
   "f67a4c556b97fcae": "Sparuj swoje inne komputery, aby dzielić pamięć i agentów.",
@@ -15351,5 +15349,15 @@
   "ed84eb60dd26c222": "Ostatnia synchronizacja się nie udała. Fox spróbuje ponownie.",
   "8f761dd2e82d6d3d": "Synchronizowanie…",
   "3e7ff6d870850f7b": "Jeszcze nie zsynchronizowano.",
-  "34ff6eba9492ef25": ["Ostatnia synchronizacja: ", ["time"], "."]
+  "34ff6eba9492ef25": ["Ostatnia synchronizacja: ", ["time"], "."],
+  "ad9b7a41d3908b43": "Wersje Fox na obu komputerach nie pasują do siebie. Zaktualizuj obie.",
+  "3fb3ef302fd673f3": "Udostępnia pamięć temu komputerowi. Nie przyjmuje agentów.",
+  "d7a5b5865d7f3deb": "Pozwala temu komputerowi uruchamiać tam agentów.",
+  "05991773600375ba": "Daje temu komputerowi pełny dostęp.",
+  "aa65382f032fc4f1": "Agenci na każdym komputerze mogą też uruchamiać agentów na drugim i czytać jego czaty.",
+  "536ef8972de9f290": ["Usunąć ", ["label"], "? Potem żaden komputer nie będzie mógł używać drugiego. Jego praca tutaj się zatrzyma."],
+  "535038e62e03b391": "Miał pełny dostęp, więc sprawdź też w sekcji Udostępnianie i dostęp dodane przez niego urządzenia.",
+  "c2f9f1c43ded680b": "Moja praca może tam trafiać",
+  "110f08250b84976c": "Komputer o tej tożsamości jest już połączony w inny sposób. To połączenie pozostanie bez zmian. Aby użyć parowania, najpierw je usuń.",
+  "416e89ec6cd2a75b": ["Podczas parowania nazywał się ", ["name"], "."]
 }

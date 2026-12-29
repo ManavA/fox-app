@@ -31,10 +31,14 @@ import { type PairLimits, type PeerProof, pairTlsOptions, peerProof } from "./Pa
 export const PAIR_PORTS = Array.from({ length: 10 }, (_, index) => 37_730 + index);
 export const PAIR_PATH = "/api/pair/";
 const WORKER_SOURCE = "worker ";
+const KNOWN_SOURCE = "known ";
+const isKnownSource = (source: string) =>
+  source.startsWith(WORKER_SOURCE) || source.startsWith(KNOWN_SOURCE);
 
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_CONNECTIONS = 64;
 const MAX_CONNECTIONS_PER_SOURCE = 16;
+const TLS_TIMEOUT = Duration.seconds(3);
 const PAIR_BODY_TIMEOUT = Duration.seconds(10);
 /** Notes, which only a paired computer may send. */
 export const MEMORY_ROUTE = "memory";
@@ -116,6 +120,8 @@ export interface PairDoorRequest extends PeerProof {
 export interface PairDoorAnswer {
   readonly status: number;
   readonly body: unknown;
+  /** The computer that asked is no longer known, so its other connections end now. */
+  readonly ends?: true;
 }
 export interface PairDoorHandler {
   readonly answer: (request: PairDoorRequest) => Effect.Effect<PairDoorAnswer>;
@@ -212,6 +218,8 @@ const make = Effect.gen(function* () {
     readonly port: number;
   } | null = null;
   const streams = new Map<NodeStream.Duplex, string>();
+  /** Those that have not finished TLS, the oldest first. */
+  const waiting = new Set<NodeStream.Duplex>();
   const callers = new Map<NodeNet.Socket, PeerProof>();
 
   const countOf = (matches: (source: string) => boolean) => {
@@ -227,15 +235,25 @@ const make = Effect.gen(function* () {
     source: string,
   ) => {
     stream.on("error", () => stream.destroy());
-    if (
-      countOf((other) => !other.startsWith(WORKER_SOURCE)) >= MAX_CONNECTIONS ||
-      countOf((other) => other === source) >= MAX_CONNECTIONS_PER_SOURCE
-    ) {
+    if (countOf((other) => other === source) >= MAX_CONNECTIONS_PER_SOURCE) {
       stream.destroy();
       return;
     }
+    if (countOf((other) => !isKnownSource(other)) >= MAX_CONNECTIONS) {
+      // Nobody has said who they are yet. The one that waits longest makes room, so idle
+      // connections cannot keep a paired computer out.
+      const oldest =
+        [...waiting].find((other) => streams.has(other)) ??
+        [...streams].find(([, other]) => !isKnownSource(other))?.[0];
+      oldest?.destroy();
+      if (oldest !== undefined) streams.delete(oldest);
+    }
     streams.set(stream, source);
-    stream.once("close", () => streams.delete(stream));
+    waiting.add(stream);
+    stream.once("close", () => {
+      streams.delete(stream);
+      waiting.delete(stream);
+    });
     serve(stream);
   };
 
@@ -295,7 +313,13 @@ const make = Effect.gen(function* () {
         return answer(response, refused);
       }
       void runPromise(answerPairRequest(request, caller, handler)).then(
-        (result) => answer(response, result),
+        (result) => {
+          answer(response, result);
+          if (result.ends !== true) return;
+          for (const [socket, { fingerprint }] of callers) {
+            if (fingerprint === caller.fingerprint && socket !== request.socket) socket.destroy();
+          }
+        },
         () => answer(response, { status: 500, body: { error: "failed" } }),
       );
     });
@@ -314,10 +338,30 @@ const make = Effect.gen(function* () {
       });
       socket.on("error", () => socket.destroy());
       socket.once("secure", () => {
+        waiting.delete(stream);
         const proof = peerProof(socket);
         if (proof !== null) callers.set(socket, proof);
         http.emit("connection", socket);
+        if (proof === null) return;
+        runFork(
+          Effect.map(handler.knows(proof.fingerprint), (known) => {
+            const source = `${KNOWN_SOURCE}${proof.fingerprint}`;
+            if (!known || !streams.has(stream) || isKnownSource(streams.get(stream)!)) return;
+            if (countOf((other) => other === source) < MAX_CONNECTIONS_PER_SOURCE) {
+              streams.set(stream, source);
+            } else socket.destroy();
+          }),
+        );
       });
+      runFork(
+        Effect.sleep(TLS_TIMEOUT).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              if (waiting.has(stream)) stream.destroy();
+            }),
+          ),
+        ),
+      );
       // Node times headers only on a server that listens itself, and this one never does.
       runFork(
         Effect.sleep(network.firstRequest).pipe(

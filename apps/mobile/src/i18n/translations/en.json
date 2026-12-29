@@ -8001,5 +8001,9 @@
   "ed84eb60dd26c222": "The last sync failed. Fox tries again.",
   "8f761dd2e82d6d3d": "Syncing…",
   "3e7ff6d870850f7b": "Not synced yet.",
-  "34ff6eba9492ef25": ["Last sync ", ["time"], "."]
+  "34ff6eba9492ef25": ["Last sync ", ["time"], "."],
+  "ad9b7a41d3908b43": "The two Fox versions do not match. Update both.",
+  "3fb3ef302fd673f3": "It shares memory with this computer. It takes no workers.",
+  "d7a5b5865d7f3deb": "It lets this computer start workers there.",
+  "05991773600375ba": "It gives this computer full access."
 }

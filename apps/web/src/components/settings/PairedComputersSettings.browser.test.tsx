@@ -23,6 +23,7 @@ const confirming = {
   asked: null,
   confirmed: false,
   replaces: false,
+  linked: false,
   expiresAt: later,
 } as const;
 
@@ -45,8 +46,11 @@ it("shows a code, or takes one for a computer it found", async () => {
   await using screen = await render(steps({ step: "idle" }, done));
   await screen.getByRole("button", { name: "Show a code" }).click();
   await screen.getByRole("button", { name: "Enter a code" }).click();
-  await expect.element(screen.getByRole("radio", { name: /Mac mini/ })).toBeChecked();
+  // Any device can announce a name, so nothing is chosen for the person.
+  await expect.element(screen.getByRole("radio", { name: /Mac mini/ })).not.toBeChecked();
   await screen.getByRole("textbox", { name: "Code" }).fill("k7qf-2m9x-r4td");
+  await expect.element(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  await screen.getByRole("radio", { name: /Mac mini/ }).click();
   await screen.getByRole("button", { name: "Next" }).click();
   expect(done).toEqual(["show", { code: "k7qf-2m9x-r4td", address: "192.168.1.5:37730" }]);
 
@@ -117,6 +121,8 @@ it("lists a paired computer with its state, rights and removal", async () => {
     ...mini,
     access: "memory",
     theirAccess: "memory",
+    sendsWork: false,
+    pairedAs: "Mac mini",
     status: "on",
     pairedAt: later,
     lastSeenAt: null,
@@ -126,6 +132,7 @@ it("lists a paired computer with its state, rights and removal", async () => {
       computer={next}
       busy={false}
       onAccess={(access) => done.push(access)}
+      onSendsWork={(sendsWork) => done.push(sendsWork)}
       onRemove={() => done.push("remove")}
     />
   );
@@ -133,8 +140,13 @@ it("lists a paired computer with its state, rights and removal", async () => {
   await expect.element(screen.getByText(/On · macOS · Fox 0.4.0/)).toBeVisible();
   await screen.getByRole("combobox").click();
   await screen.getByRole("option", { name: "Full access" }).click();
+  await expect.element(screen.getByText(/It takes no workers/)).toBeVisible();
+  await screen.getByRole("switch", { name: "My work may go there" }).click();
   await screen.getByRole("button", { name: "Remove" }).click();
-  expect(done).toEqual(["full-access", "remove"]);
+  expect(done).toEqual(["full-access", true, "remove"]);
+  await screen.rerender(row({ ...computer, label: "Studio", theirAccess: "workers" }));
+  await expect.element(screen.getByText("You paired it as Mac mini.")).toBeVisible();
+  await expect.element(screen.getByText(/lets this computer start workers/)).toBeVisible();
   await screen.rerender(row({ ...computer, status: "removed" }));
   await expect.element(screen.getByText(/no longer knows this computer/)).toBeVisible();
 });

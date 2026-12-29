@@ -694,9 +694,10 @@ it.effect("a link from before keeps working over plain http, but no new one uses
       expect(yield* Ref.get(lanRequests)).toBe(0);
       expect(Option.getOrUndefined(yield* a.links.get(box.environmentId))?.urls).toEqual([lan]);
 
-      // An encrypted address replaces it, and the old session ends without a request there.
+      // An encrypted address replaces it. The old token ends where it was used all along: what
+      // answers at the new address could be another machine that claims this id.
       expect((yield* link(lan, [b.url], true)).urls).toEqual([b.url]);
-      expect(yield* Ref.get(lanRequests)).toBe(0);
+      expect(yield* Ref.get(lanRequests)).toBeGreaterThan(0);
       expect((yield* linkedSessions(b)).length).toBe(1);
       expect((yield* link(b.url, [lan])).urls).toEqual([b.url]);
       expect((yield* link(lan, [b.url])).urls).toEqual([b.url]);

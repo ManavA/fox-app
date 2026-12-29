@@ -8253,5 +8253,9 @@
   "ed84eb60dd26c222": "Den senaste synken misslyckades. Fox försöker igen.",
   "8f761dd2e82d6d3d": "Synkar …",
   "3e7ff6d870850f7b": "Inte synkad än.",
-  "34ff6eba9492ef25": ["Senaste synk: ", ["time"], "."]
+  "34ff6eba9492ef25": ["Senaste synk: ", ["time"], "."],
+  "ad9b7a41d3908b43": "De två Fox-versionerna passar inte ihop. Uppdatera båda.",
+  "3fb3ef302fd673f3": "Den delar minne med den här datorn. Den tar inte emot agenter.",
+  "d7a5b5865d7f3deb": "Den låter den här datorn starta agenter där.",
+  "05991773600375ba": "Den ger den här datorn full åtkomst."
 }
