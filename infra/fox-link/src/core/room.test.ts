@@ -257,11 +257,9 @@ describe("Room", () => {
     computer.close(1000, "");
     place.room.gone(computer);
     place.room.gone(computer);
-    expect(await counted(relay, "room:room")).toMatchObject({
-      connections: 0,
-      messages: 4,
-      bytes: 400,
-    });
+    await expect
+      .poll(() => counted(relay, "room:room"))
+      .toMatchObject({ connections: 0, messages: 4, bytes: 400 });
   });
 
   it("lets a code's room take next to nothing of the day", async () => {
