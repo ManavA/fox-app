@@ -1580,8 +1580,19 @@ function deriveTurnFolds(input: {
             );
       return total === null || spanMs === null ? null : total + spanMs;
     }, 0);
+    // A race's own run only holds the prompt; its racers do the work, side by side.
+    const raceEnd = group.entries.reduce<string | null>((end, entry) => {
+      const item = entry.kind === "event" ? entry.projectedItem.item : undefined;
+      return item?.type === "subagent" && item.raceWorker && item.completedAt
+        ? maxIsoTimestamp(end, DateTime.formatIso(item.completedAt))
+        : end;
+    }, null);
+    const workedMs =
+      raceEnd === null
+        ? elapsedMs
+        : computeElapsedMs(group.startBoundary ?? firstEntry.createdAt, raceEnd);
     const { resolve } = input;
-    const duration = elapsedMs !== null ? formatWholeSecondsDuration(elapsedMs, resolve) : null;
+    const duration = workedMs !== null ? formatWholeSecondsDuration(workedMs, resolve) : null;
     const label = isStoppedTurn
       ? duration
         ? resolve(msg`You stopped after ${{ duration }}`)
