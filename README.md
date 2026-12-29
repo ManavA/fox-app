@@ -108,6 +108,10 @@ _The left pane started Codex on the right, asked it a question, and waited for `
 - _"Open my site at phone width, go through the checkout with test data and list each step that breaks."_
 - Click an element in the preview and say what to change. The agent gets the element with your message.
 
+![An agent finds eight PC parts on Amazon and puts them in the cart](./docs/images/fox-demo-shopping.gif)
+
+_A whole gaming PC in Fox's browser, sped up from about three minutes. The agent stops at the cart: $2,026.86, not signed in and nothing bought._
+
 <img src="./docs/images/fox-demo-form.gif" alt="A Mac form fills in all at once and is submitted" width="480" />
 
 _Computer control in real time, in our sample app: ten text fields, three options and the seat in one second, then Submit._
