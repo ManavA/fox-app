@@ -1497,7 +1497,7 @@ function TerminalSessionViewport({
 
       const showTerminalContextMenu = async (event: MouseEvent) => {
         if (!localApi || !terminalRef.current) return;
-        // Prevent default before awaits; native menus offer a permanently disabled Paste over the canvas.
+        // Prevent default before awaits; Electron's text menu offers a permanently disabled Paste over the canvas.
         event.preventDefault();
         clearSelectionAction();
         const selectionAction = readSelectionAction();
@@ -2395,6 +2395,7 @@ function TerminalPanes({
         const { cwd, worktreePath, runtimeEnv } = resolveLaunchLocation(terminalId);
         return (
           <div
+            data-active-terminal={terminalId === activeTerminalId ? "" : undefined}
             className="h-full"
             onPointerDownCapture={() => {
               if (terminalId !== activeTerminalId) onActiveTerminalChange(terminalId);

@@ -543,6 +543,24 @@ const migrationEntries = [
   [190, "SwarmPlacementReason", () => import("./Migrations/190_SwarmPlacementReason.ts")],
   [191, "ReturnedTerminalPositions", () => import("./Migrations/191_ReturnedTerminalPositions.ts")],
   [192, "ThreadTerminalReturns", () => import("./Migrations/192_ThreadTerminalReturns.ts")],
+  // Upstream T3 Code ids from 186 on are taken above, so its migrations continue here renumbered.
+  [193, "ResumingMessageIndex", () => import("./Migrations/193_ResumingMessageIndex.ts")],
+  [
+    194,
+    "RunningNativeSubagentIndex",
+    () => import("./Migrations/194_RunningNativeSubagentIndex.ts"),
+  ],
+  [
+    195,
+    "RefreshMultilineInlineCodeSearchText",
+    () => import("./Migrations/195_RefreshMultilineInlineCodeSearchText.ts"),
+  ],
+  [
+    196,
+    "SharedSessionSubagentIndexes",
+    () => import("./Migrations/196_SharedSessionSubagentIndexes.ts"),
+  ],
+  [197, "LaunchNotices", () => import("./Migrations/197_LaunchNotices.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -550,7 +568,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 130, 133, 134, 139, 149, 153,
-  161, 163, 165, 168, 181, 184, 185,
+  161, 163, 165, 168, 181, 184, 185, 193, 195,
 ]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on

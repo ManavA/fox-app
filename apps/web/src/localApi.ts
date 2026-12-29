@@ -68,13 +68,6 @@ export function createLocalApi(): LocalApi {
         source?: ContextMenuSource,
         options?: Parameters<LocalApi["contextMenu"]["show"]>[3],
       ): Promise<T | null> => {
-        const desktop = window.desktopBridge;
-        if (
-          desktop &&
-          (desktop.getClientPlatform() === "darwin") === (options?.nativeOnMac === true)
-        ) {
-          return desktop.showContextMenu(items, position, source) as Promise<T | null>;
-        }
         return showContextMenuFallback(
           items,
           position,

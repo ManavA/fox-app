@@ -274,6 +274,7 @@ function resolveT3McpToolPresentation(
   definition: T3McpToolDefinition | null,
   status: string | undefined,
   data: unknown,
+  call: T3ToolSummaryCall,
   resolve: M,
 ) {
   if (!definition) return null;
@@ -319,8 +320,18 @@ function resolveT3McpToolPresentation(
             : status === "stopped"
               ? `Stopped ${running.toLowerCase()}`
               : running;
+  const outcomeLabel =
+    status === "completed"
+      ? t3ToolOutcomeLabel(
+          definition.summaryAction,
+          call,
+          resolve,
+          pullRequestNumber === null ? undefined : { label: shortLabel, number: pullRequestNumber },
+        )
+      : undefined;
   const displayName =
-    sentence === undefined
+    outcomeLabel ??
+    (sentence === undefined
       ? `${fallbackVerb} ${pullRequestNumber === null ? detail : `${shortLabel} #${pullRequestNumber}`}`
       : pullRequestNumber !== null && sentence.changeRequest !== undefined
         ? resolve(
@@ -330,7 +341,7 @@ function resolveT3McpToolPresentation(
               number: String(pullRequestNumber),
             }),
           )
-        : resolve(sentence.detail({ status: statusKey }));
+        : resolve(sentence.detail({ status: statusKey })));
   return {
     displayName,
     icon: definition.icon,
@@ -421,28 +432,19 @@ export function resolveWorkEntryToolPresentation(
     definition,
     failed ? "failed" : status,
     entry.toolData,
-    resolve,
-  );
-  if (definition?.summaryAction === "computer" && presentation !== null) {
-    return {
-      ...presentation,
-      displayName: computerToolSentence(
-        resolveT3McpToolId(workEntryToolName(entry)) === "computer_act" ? "act" : "look",
-        t3ToolStatusKey(failed ? "failed" : status),
-        { input: workEntryToolInput(entry), output },
-        resolve,
-      ),
-    };
-  }
-  if (definition === null || presentation === null || failed || status !== "completed") {
-    return presentation;
-  }
-  const outcomeLabel = t3ToolOutcomeLabel(
-    definition.summaryAction,
     { input: workEntryToolInput(entry), output, outcome: "completed" },
     resolve,
   );
-  return outcomeLabel === undefined ? presentation : { ...presentation, displayName: outcomeLabel };
+  if (definition?.summaryAction !== "computer" || presentation === null) return presentation;
+  return {
+    ...presentation,
+    displayName: computerToolSentence(
+      resolveT3McpToolId(workEntryToolName(entry)) === "computer_act" ? "act" : "look",
+      t3ToolStatusKey(failed ? "failed" : status),
+      { input: workEntryToolInput(entry), output },
+      resolve,
+    ),
+  };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -842,6 +844,51 @@ function toolGroupActionCount(
   return files.size + entriesWithoutFiles;
 }
 
+/** A command that exits with an error still ran, so only a declined one counts as not happening. */
+function toolGroupStepDidNotHappen(
+  action: "edit" | "command",
+  entry: WorkLogPresentationEntry,
+): boolean {
+  if (entry.toolLifecycleStatus === "declined") return true;
+  if (entry.toolLifecycleStatus !== "failed") return false;
+  // Claude reports a declined call as failed and marks it as never executed.
+  return action === "edit" || entry.structuredPayload?.toolNonExecutionKind !== undefined;
+}
+
+function summarizeToolGroupAction(
+  action: ToolGroupAction,
+  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  resolve: M,
+): string {
+  if (action !== "edit" && action !== "command") {
+    return toolGroupActionLabel(action, toolGroupActionCount(action, entries), resolve);
+  }
+  const happened = entries.filter((entry) => !toolGroupStepDidNotHappen(action, entry));
+  if (happened.length > 0) {
+    return toolGroupActionLabel(action, toolGroupActionCount(action, happened), resolve);
+  }
+  const count = toolGroupActionCount(action, entries);
+  return action === "edit"
+    ? resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Tried to change ${{ count }} file`,
+            other: part`Tried to change ${{ count }} files`,
+          },
+        )}`,
+      )
+    : resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Tried to run ${{ count }} command`,
+            other: part`Tried to run ${{ count }} commands`,
+          },
+        )}`,
+      );
+}
+
 function toolGroupActionLabel(action: ToolGroupAction, count: number, resolve: M): string {
   switch (action) {
     case "link-pr":
@@ -1131,11 +1178,7 @@ export function summarizeToolGroup(
     ...(group.t3Action
       ? summarizeT3ToolCalls(group.t3Action, group.entries.map(t3ToolSummaryCall), resolve)
       : {
-          label: toolGroupActionLabel(
-            group.action,
-            toolGroupActionCount(group.action, group.entries),
-            resolve,
-          ),
+          label: summarizeToolGroupAction(group.action, group.entries, resolve),
           failedCount: group.entries.filter(workEntryDisplayIndicatesToolFailure).length,
         }),
   }));

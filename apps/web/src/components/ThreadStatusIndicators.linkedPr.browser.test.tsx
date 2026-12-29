@@ -88,12 +88,14 @@ it.each(["fox-red-green-safe", "fox-blue-yellow-safe"])(
             thread={makeThreadFixture({
               environmentId,
               lastVisitedAt: latestRun.startedAt,
+              runtime: null,
               latestRun: { ...latestRun, status: "completed" },
             })}
           />
           <ThreadRowLeadingStatus
             thread={makeThreadFixture({
               environmentId,
+              runtime: { ...makeThreadFixture().runtime!, status: "failed" },
               latestRun: { ...latestRun, status: "failed" },
             })}
           />

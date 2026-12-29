@@ -17,6 +17,7 @@ import {
   markdownCitationRange,
   markdownParts,
   markdownWithoutFileLinks,
+  markdownWithWholeMath,
   preparedMarkdown,
 } from "./markdownDocument.ts";
 import { fileLinkColor, markdownStyleJson, type MarkdownStyleVariant } from "./markdownStyle.ts";
@@ -85,7 +86,10 @@ function preparedForRenderer(
   variant: MarkdownStyleVariant | undefined,
   windowsDrivePaths: boolean | undefined,
 ) {
-  const source = variant === "userBubble" ? text : (prepareMarkdownTex(text)?.markdown ?? text);
+  // A user bubble shows its math as written.
+  const tex = variant === "userBubble" ? text : (prepareMarkdownTex(text)?.markdown ?? text);
+  const source =
+    Platform.OS === "ios" && variant !== "userBubble" ? markdownWithWholeMath(tex) : tex;
   const preparedText =
     variant === "forge"
       ? markdownWithoutFileLinks(source, Platform.OS === "ios")
@@ -189,10 +193,12 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
   const parts = props.renderImage ? markdownParts(props.text) : null;
   const cite = props.onCite;
   // A render that never commits must not change what the committed text views cite.
+  /* oxlint-disable react/immutability -- `group` is one mutable record per mounted Markdown; only event callbacks read it, never render. */
   useLayoutEffect(() => {
     group.parts = parts ?? [];
     group.cite = cite;
   }, [group, parts, cite]);
+  /* oxlint-enable react/immutability */
   if (parts === null || parts.length === 1) {
     const only = parts?.[0];
     return only?.kind === "image" ? (
@@ -223,6 +229,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
       {parts.map((part, index) =>
         part.kind === "image" ? (
           <View key={`img:${part.line}:${part.slot ?? 0}`} layout={IMAGE_PART_LAYOUT}>
+            {/* oxlint-disable-next-line react/immutability -- map runs during render, so the count never changes after it */}
             {props.renderImage!(part.image, imageIndex++)}
           </View>
         ) : (

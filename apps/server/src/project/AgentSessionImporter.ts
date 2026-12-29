@@ -152,6 +152,22 @@ const messageEvents = (input: {
   readonly message: ImportedHistory.ImportedHistoryMessage;
 }) => ImportedHistory.importedMessageEvents({ prefix: IMPORT_EVENT_PREFIX, ...input });
 
+const importedContextUsage = (thread: AgentSessionScanner.AgentSessionThread) =>
+  thread.contextTokens === null ? null : { usedTokens: thread.contextTokens };
+
+const providerThreadEvent = (
+  threadId: ThreadId,
+  payload: OrchestrationV2ProviderThread,
+): OrchestrationV2DomainEvent => ({
+  id: EventId.make(`${IMPORT_EVENT_PREFIX}:provider-thread:${payload.id}`),
+  type: "provider-thread.updated",
+  threadId,
+  driver: payload.driver,
+  providerInstanceId: payload.providerInstanceId,
+  occurredAt: payload.updatedAt,
+  payload,
+});
+
 const SOURCE_NAMES: Record<AgentSessionSource | WebChat["source"], string> = {
   claudeAgent: "Claude Code",
   codex: "Codex",
@@ -340,7 +356,7 @@ const make = Effect.gen(function* () {
     readonly threadId: ThreadId;
     readonly messages: ReadonlyArray<ImportedHistory.ImportedHistoryMessage>;
     readonly newestAt?: DateTime.Utc;
-    readonly nativeSource?: AgentSessionScanner.AgentSessionThread["source"];
+    readonly nativeThread?: AgentSessionScanner.AgentSessionThread;
     readonly notice: (at: DateTime.Utc) => OrchestrationV2DomainEvent;
     readonly onCurrent: Effect.Effect<void, E>;
   }) =>
@@ -348,14 +364,16 @@ const make = Effect.gen(function* () {
       input.threadId,
       Effect.gen(function* () {
         const { threadId, messages } = input;
-        if (input.nativeSource !== undefined) {
-          yield* repairNativeContext(threadId, input.nativeSource);
+        const { nativeThread } = input;
+        if (nativeThread !== undefined) {
+          yield* repairNativeContext(threadId, nativeThread.source);
         }
         const {
           thread,
           messages: stored,
           runs,
-        } = yield* orchestrator.getThreadRecords(threadId, ["messages", "runs"]);
+          providerThreads,
+        } = yield* orchestrator.getThreadRecords(threadId, ["messages", "runs", "providerThreads"]);
         if (thread.deletedAt !== null || thread.historyOrigin !== "v1_import") {
           return "thread-diverged" as const;
         }
@@ -373,7 +391,28 @@ const make = Effect.gen(function* () {
                 message,
               }),
         );
+        // Turns run here measure the context themselves.
+        const contextUsage =
+          nativeThread === undefined || runs.length > 0
+            ? []
+            : providerThreads
+                .filter(
+                  (providerThread) =>
+                    providerThread.id === thread.activeProviderThreadId &&
+                    (providerThread.contextUsage?.usedTokens ?? null) !==
+                      nativeThread.contextTokens,
+                )
+                .map((providerThread) =>
+                  providerThreadEvent(threadId, {
+                    ...providerThread,
+                    contextUsage: importedContextUsage(nativeThread),
+                    updatedAt: dateTime(nativeThread.updatedAt),
+                  }),
+                );
         if (changed.length === 0 && stored.length === messages.length) {
+          if (contextUsage.length > 0) {
+            yield* eventSink.write({ events: yield* withFreshIds(threadId, contextUsage) });
+          }
           yield* input.onCurrent;
           return "current" as const;
         }
@@ -405,7 +444,11 @@ const make = Effect.gen(function* () {
         }
         if (stored.length > messages.length) return "thread-diverged" as const;
         yield* eventSink.write({
-          events: yield* withFreshIds(threadId, [input.notice(thread.createdAt), ...changed]),
+          events: yield* withFreshIds(threadId, [
+            input.notice(thread.createdAt),
+            ...changed,
+            ...contextUsage,
+          ]),
         });
         yield* input.onCurrent;
         return "updated" as const;
@@ -630,7 +673,7 @@ const make = Effect.gen(function* () {
             const current = yield* refreshThread({
               threadId,
               messages: thread.messages,
-              nativeSource: thread.source,
+              nativeThread: thread,
               notice: (at) =>
                 originNoticeEvent({
                   threadId,
@@ -684,6 +727,7 @@ const make = Effect.gen(function* () {
             lastRunOrdinal: null,
             handoffIds: [],
             forkedFrom: null,
+            contextUsage: importedContextUsage(thread),
             pendingBackgroundTasks: [],
             createdAt,
             updatedAt,
@@ -707,15 +751,7 @@ const make = Effect.gen(function* () {
             ...thread.messages.flatMap((message, index) =>
               messageEvents({ threadId, index, message }),
             ),
-            {
-              id: EventId.make(`${IMPORT_EVENT_PREFIX}:provider-thread:${providerThreadId}`),
-              type: "provider-thread.updated",
-              threadId,
-              driver,
-              providerInstanceId: thread.providerInstanceId,
-              occurredAt: updatedAt,
-              payload: providerThread,
-            },
+            providerThreadEvent(threadId, providerThread),
           ];
           const committed = yield* createThread({
             threadId,

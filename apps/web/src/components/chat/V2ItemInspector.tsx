@@ -3,6 +3,7 @@ import { toolCallDiff } from "../../lib/toolCallDiff";
 import { StepDiff } from "./DiffFence";
 import { stepDiffLines } from "./diffFence";
 import { T, Var, useGT, useMessages } from "gt-react";
+import { systemNoticeLabel } from "@t3tools/client-runtime/contract-labels";
 import { providerErrorPresentation } from "@t3tools/client-runtime/work-log/presentation";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -657,7 +658,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
         />
       ) : null}
       {item.type === "system_notice" ? (
-        <ChatMarkdown agent cwd={props.cwd} text={item.message} lineBreaks />
+        <ChatMarkdown agent cwd={props.cwd} text={systemNoticeLabel(item.message, m)} lineBreaks />
       ) : null}
       {item.type === "error" ? (
         <ChatMarkdown

@@ -260,6 +260,8 @@ export const ServerProviderVersionAdvisory = Schema.Struct({
   updateCommand: Schema.NullOr(TrimmedNonEmptyString),
   canUpdate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   canInstallVersion: Schema.optionalKey(Schema.Boolean),
+  /** The last lookup failed, so `latestVersion` is missing or left from an earlier one. */
+  checkFailed: Schema.optionalKey(Schema.Boolean),
   checkedAt: Schema.NullOr(IsoDateTime),
   message: Schema.NullOr(TrimmedNonEmptyString),
 });
@@ -1216,6 +1218,12 @@ export const ServerFeatureFlags = Schema.Struct({
 });
 export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 
+export const ServerUpdateRefusal = Schema.Struct({
+  targetVersion: TrimmedNonEmptyString,
+  reason: TrimmedNonEmptyString,
+});
+export type ServerUpdateRefusal = typeof ServerUpdateRefusal.Type;
+
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
@@ -1238,6 +1246,8 @@ export const ServerConfig = Schema.Struct({
   managedPolicy: Schema.optionalKey(ManagedPolicySummary),
   /** Older servers have no Super agent mode and omit it. */
   superAgent: Schema.optionalKey(SuperAgentStatus),
+  /** Releases this server refuses to install until it restarts, oldest first. */
+  refusedUpdates: Schema.optionalKey(Schema.Array(ServerUpdateRefusal)),
   shellResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
   /**
    * The shell can leave idle subagent children out of snapshots (`omitIdleSubagents`), and
@@ -1633,6 +1643,7 @@ export const ServerConfigDiscoveryUpdatedPayload = Schema.Struct({
   shellRevealInFileManagerKind: Schema.optionalKey(FileManagerRevealKind),
   remoteOpenTargets: Schema.optionalKey(ForwardCompatibleArray(RemoteOpenTarget)),
   directEndpoints: Schema.optionalKey(ForwardCompatibleArray(ServerDirectEndpoint)),
+  refusedUpdates: Schema.optionalKey(Schema.Array(ServerUpdateRefusal)),
 });
 export type ServerConfigDiscoveryUpdatedPayload = typeof ServerConfigDiscoveryUpdatedPayload.Type;
 

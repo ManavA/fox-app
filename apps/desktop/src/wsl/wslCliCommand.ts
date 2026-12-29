@@ -1,7 +1,7 @@
 import { FOX_COMMAND } from "@t3tools/shared/foxCommand";
 import { FOX_HOME_DIRECTORY } from "@t3tools/shared/foxHome";
 import { MARKER } from "../app/DesktopCliShim.ts";
-import { WSL_RUNTIME_CURRENT_LINK } from "./DesktopWslEnvironment.ts";
+import { EXPAND_T3_HOME_LINE, WSL_RUNTIME_CURRENT_LINK } from "./DesktopWslEnvironment.ts";
 
 export type WslCliCommandAction = "state" | "install" | "uninstall" | "rename";
 
@@ -24,6 +24,7 @@ const LAUNCHER = [
   `# ${MARKER} ${FOX_COMMAND} CLI.`,
   // Lets the CLI name this launcher, not the versioned runtime, in the commands it suggests.
   'export T3CODE_CLI_PATH="$0"',
+  EXPAND_T3_HOME_LINE,
   // Exec the resolved folder: pruning keeps a runtime only while a process names its real path.
   `runtime_dir=$(cd -P "\${T3CODE_HOME:-$HOME/${FOX_HOME_DIRECTORY}}/wsl-runtime/${WSL_RUNTIME_CURRENT_LINK}" 2>/dev/null && pwd -P)`,
   'runtime="$runtime_dir/t3"',

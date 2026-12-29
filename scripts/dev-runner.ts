@@ -345,7 +345,7 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   // Left implicit, dev state goes to ~/.fox/dev.
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const isLiveHome = [FOX_HOME_DIRECTORY, ".t3"].some(
-    (name) => resolvedBaseDir === path.join(homeDirectory, name),
+    (name) => path.resolve(resolvedBaseDir) === path.resolve(homeDirectory, name),
   );
   if (configuredBaseDir !== undefined && !isLiveHome) {
     output.T3CODE_HOME = resolvedBaseDir;

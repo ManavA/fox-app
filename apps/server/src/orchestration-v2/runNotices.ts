@@ -26,12 +26,10 @@ export const make = Effect.gen(function* () {
     threadId: ThreadId,
     { signal, ...notice }: RunNotice,
   ) {
-    const records = yield* projections.getThreadRecords(threadId, ["runs"]);
-    const run = records.runs.findLast(
-      (candidate) =>
-        (candidate.status === "running" || candidate.status === "waiting") &&
-        candidate.providerThreadId !== null,
-    );
+    const records = yield* projections.getThreadRecords(threadId, ["runs"], {
+      runStatuses: ["running", "waiting"],
+    });
+    const run = records.runs.findLast((candidate) => candidate.providerThreadId !== null);
     if (run === undefined) return false;
     const now = yield* DateTime.now;
     const commandId = CommandId.make(`command:run-notice:${run.id}:${signal}`);

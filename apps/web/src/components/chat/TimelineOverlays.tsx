@@ -31,7 +31,7 @@ export function ScrollToEndButton(props: {
   const label = gt`Scroll to end`;
   return (
     <div
-      className="chat-composer-lane pointer-events-none absolute inset-x-0 z-30"
+      className="chat-composer-lane pointer-events-none absolute inset-x-0 z-30 select-none"
       style={{ bottom: props.bottom }}
     >
       <div className="chat-content-lane flex justify-end">

@@ -34,8 +34,15 @@ function AgentMark({ environmentId, item }: { environmentId: EnvironmentId; item
   return <SubagentProviderMark provider={useSubagentProvider(environmentId, item)} size={16} />;
 }
 
-function AgentElapsed({ agent }: { agent: SubagentItem }) {
+function AgentElapsed({
+  environmentId,
+  agent,
+}: {
+  environmentId: EnvironmentId;
+  agent: SubagentItem;
+}) {
   const nowMs = useVisibleElapsedClock(
+    environmentId,
     isActiveSubagentStatus(agent.status) && agent.startedAt
       ? DateTime.toEpochMillis(agent.startedAt)
       : null,
@@ -63,7 +70,7 @@ export function ThreadSubagentGroup(props: {
   );
   const threadId = members[0]!.threadId;
   const liveAgents = useAtomValue(
-    environmentThreadDetails.threadAtom(scopeThreadRef(props.environmentId, threadId)),
+    environmentThreadDetails.threadOutlineAtom(scopeThreadRef(props.environmentId, threadId)),
     (thread) => thread?.projection.subagents,
   );
   const swarm = useAtomValue(
@@ -157,7 +164,7 @@ export function ThreadSubagentGroup(props: {
               {presentation.title}
               {detail ? <Text className="text-xs text-foreground-muted"> {detail}</Text> : null}
             </Text>
-            <AgentElapsed agent={agent} />
+            <AgentElapsed environmentId={props.environmentId} agent={agent} />
             <Text className="text-xs text-foreground-muted">{presentation.statusLabel}</Text>
             <SubagentStatusDot tone={presentation.tone} placement="sheet" />
           </WorkLogPressable>

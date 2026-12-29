@@ -1,5 +1,6 @@
 import { nativeImportedUserText } from "../project/AgentSessionScanner.ts";
 import { EventId, MessageId, TurnItemId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
@@ -12,6 +13,30 @@ export interface ImportedHistoryMessage {
   readonly role: "user" | "assistant" | "reasoning";
   readonly text: string;
   readonly createdAt: string;
+  readonly context?: OrchestrationMessageContext | undefined;
+}
+
+/**
+ * The context a message keeps in another environment. Its files do not move with it, and guest
+ * attribution names a share only the environment that opened it can vouch for.
+ */
+export function importableContext(
+  context: OrchestrationMessageContext | undefined,
+): OrchestrationMessageContext | undefined {
+  const records = context?.records
+    .filter(({ kind }) => kind !== "image" && kind !== "file")
+    .map((record) => {
+      if (
+        record.kind !== "preview-annotation" ||
+        !("screenshotContextId" in record) ||
+        record.screenshotContextId === undefined
+      ) {
+        return record;
+      }
+      const { screenshotContextId: _removed, ...annotation } = record;
+      return annotation;
+    });
+  return records?.length ? { version: 1, records } : undefined;
 }
 
 export type ImportedHistoryEntry =
@@ -123,6 +148,8 @@ export function importedMessageEvents(input: {
       turnItemEvent({ ...common, type: "reasoning", text: input.message.text, streaming: false }),
     ];
   }
+  const context =
+    input.message.role === "user" ? importableContext(input.message.context) : undefined;
   const message: OrchestrationV2ConversationMessage = {
     createdBy: input.message.role === "user" ? "user" : "agent",
     creationSource: "server",
@@ -133,6 +160,7 @@ export function importedMessageEvents(input: {
     role: input.message.role,
     text: input.message.text,
     attachments: [],
+    ...(context ? { context } : {}),
     streaming: false,
     createdAt: at,
     updatedAt: at,
@@ -148,6 +176,7 @@ export function importedMessageEvents(input: {
           inputIntent: "turn_start",
           text: input.message.text,
           attachments: [],
+          ...(context ? { context } : {}),
         }
       : {
           ...common,

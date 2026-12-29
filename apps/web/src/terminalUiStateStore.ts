@@ -1,10 +1,10 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import { terminalPaneLayout, withTerminalPaneLayout } from "./components/terminal/terminalPanes";
 import { restoreOrder } from "./lib/restoreOrder";
-import { resolveStorage } from "./lib/storage";
+import { createTabMergedStorage } from "./lib/storage";
 import {
   MAX_PANES_PER_TAB,
   insertPane,
@@ -40,7 +40,7 @@ interface PersistedTerminalUiStateStoreState {
 function migratePersistedTerminalUiStateStoreState(
   persistedState: unknown,
   _version: number,
-): PersistedTerminalUiStateStoreState {
+): { terminalUiStateByThreadKey: Record<string, ThreadTerminalUiState> } {
   if (!persistedState || typeof persistedState !== "object") {
     return { terminalUiStateByThreadKey: {} };
   }
@@ -57,9 +57,9 @@ function migratePersistedTerminalUiStateStoreState(
   return { terminalUiStateByThreadKey };
 }
 
-function createTerminalUiStateStorage() {
-  return resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined);
-}
+const terminalUiStateStorage = createTabMergedStorage(undefined, {
+  pairedFields: [["terminalUiStateByThreadKey", "serverObservationsByThreadKey"]],
+});
 
 function normalizeTerminalIds(terminalIds: string[]): string[] {
   const normalizedIds: string[] = [];
@@ -407,7 +407,10 @@ function closeThreadTerminal(
 
   const remainingTerminalIds = normalized.terminalIds.filter((id) => id !== terminalId);
   if (remainingTerminalIds.length === 0) {
-    return createDefaultThreadTerminalUiState();
+    return {
+      ...createDefaultThreadTerminalUiState(),
+      terminalHeight: normalized.terminalHeight,
+    };
   }
 
   const closedTerminalIndex = normalized.terminalIds.indexOf(terminalId);
@@ -666,9 +669,10 @@ interface TerminalUiStateStoreState {
 export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
   persist(
     (set, get) => {
-      const removeTerminalUiState = (threadRef: ScopedThreadRef) =>
+      const removeTerminalUiState = (threadRef: ScopedThreadRef) => {
+        const threadKey = terminalThreadKey(threadRef);
+        terminalUiStateStorage.claim(threadKey);
         set((state) => {
-          const threadKey = terminalThreadKey(threadRef);
           if (
             state.terminalUiStateByThreadKey[threadKey] === undefined &&
             state.suppressedTerminalIdsByThreadKey[threadKey] === undefined &&
@@ -691,6 +695,7 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
             ),
           };
         });
+      };
 
       const updateTerminal = (
         threadRef: ScopedThreadRef,
@@ -946,7 +951,7 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
     {
       name: TERMINAL_UI_STATE_STORAGE_KEY,
       version: 4,
-      storage: createJSONStorage(createTerminalUiStateStorage),
+      storage: terminalUiStateStorage,
       migrate: migratePersistedTerminalUiStateStoreState,
       partialize: (state) => ({
         terminalUiStateByThreadKey: state.terminalUiStateByThreadKey,
