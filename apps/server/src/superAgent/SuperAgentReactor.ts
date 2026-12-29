@@ -1,5 +1,10 @@
 import { CommandId, type RuntimeRequestId, type ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2RuntimeRequest } from "@t3tools/contracts/orchestrationV2";
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2RuntimeRequest,
+  RUN_STOPPED_BY_USER_REASON,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,7 +13,10 @@ import * as Stream from "effect/Stream";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as AgentPrograms from "./AgentPrograms.ts";
 import * as SuperAgentMode from "./SuperAgentMode.ts";
+
+const TURNED_OFF_REASON = "Super agent mode was turned off.";
 
 /** An approval, not a question: only a person or the model knows the answer to a question. */
 const isApproval = ({ kind, status, responseCapability }: OrchestrationV2RuntimeRequest) =>
@@ -19,10 +27,21 @@ const isApproval = ({ kind, status, responseCapability }: OrchestrationV2Runtime
   kind !== "dynamic_tool_call" &&
   kind !== "auth_refresh";
 
+/** Whether the thread runs with more access than its own only because the mode is on. */
+const isLifted = (
+  thread: Pick<OrchestrationV2AppThread, "deletedAt" | "runtimeMode" | "linkOrigin"> | null,
+) =>
+  thread !== null &&
+  thread.deletedAt === null &&
+  thread.runtimeMode !== "full-access" &&
+  SuperAgentMode.covers(thread);
+
 const make = Effect.gen(function* () {
   const mode = yield* SuperAgentMode.SuperAgentMode;
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const programs = yield* AgentPrograms.AgentPrograms;
+  const scope = yield* Effect.scope;
 
   const approve = Effect.fn("SuperAgentReactor.approve")(function* (
     threadId: ThreadId,
@@ -71,6 +90,10 @@ const make = Effect.gen(function* () {
     }),
   );
 
+  // In the background, because a program gets some seconds to end by itself.
+  const endPrograms = (of: (threadId: ThreadId) => Effect.Effect<boolean>) =>
+    programs.endDetached(of).pipe(Effect.forkIn(scope), Effect.asVoid);
+
   /** A running turn keeps the access it started with, so turning the mode off has to end it. */
   const stopLifted = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -79,9 +102,7 @@ const make = Effect.gen(function* () {
         const thread = yield* projections.getThreadShell(threadId);
         if (
           thread === null ||
-          thread.deletedAt !== null ||
-          thread.runtimeMode === "full-access" ||
-          !SuperAgentMode.covers(thread) ||
+          !isLifted(thread) ||
           (thread.activeRunId === null && (thread.pendingBackgroundTasks?.length ?? 0) === 0)
         ) {
           return;
@@ -90,10 +111,38 @@ const make = Effect.gen(function* () {
           type: "thread.stop",
           commandId: CommandId.make(`server:super-agent:off:${now}:${threadId}`),
           threadId,
-          reason: "Super agent mode was turned off.",
+          reason: TURNED_OFF_REASON,
         });
       }),
     );
+    // Also in threads whose agent is done, where nothing else would end them.
+    yield* endPrograms((threadId) =>
+      projections.getThreadShell(threadId).pipe(
+        Effect.map(isLifted),
+        Effect.orElseSucceed(() => false),
+      ),
+    );
+  });
+
+  const stopping = new Set<ThreadId>();
+  /** At the request, and again once the turn ended: what the turn still held is detached then. */
+  const endStoppedPrograms = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
+    const { threadId } = event;
+    if (event.type === "run.updated") {
+      if (event.payload.completedAt === null || !stopping.delete(threadId)) return;
+    } else {
+      if (event.type !== "turn-item.updated" || event.payload.type !== "run_interrupt_request") {
+        return;
+      }
+      const { message, stoppedBy } = event.payload;
+      if (message !== TURNED_OFF_REASON) {
+        if (message !== RUN_STOPPED_BY_USER_REASON || stoppedBy !== undefined) return;
+        if (!(yield* mode.active)) return;
+        if (!SuperAgentMode.covers(yield* projections.getThread(threadId))) return;
+      }
+      stopping.add(threadId);
+    }
+    yield* endPrograms((candidate) => Effect.succeed(candidate === threadId));
   });
 
   return Effect.gen(function* () {
@@ -113,6 +162,23 @@ const make = Effect.gen(function* () {
         ),
         Effect.catchCause((cause) =>
           Effect.logWarning("Super agent mode no longer sees approval requests", { cause }),
+        ),
+      ),
+    );
+    yield* forkParked(
+      engine.streamReactorEvents("withTurnItems").pipe(
+        Stream.runForEach((event) =>
+          endStoppedPrograms(event).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Super agent mode could not end a stopped agent's programs", {
+                threadId: event.threadId,
+                cause,
+              }),
+            ),
+          ),
+        ),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Super agent mode no longer sees Stop", { cause }),
         ),
       ),
     );

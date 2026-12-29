@@ -314,6 +314,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe, MayUseTailscaleApp } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
+import * as AgentPrograms from "./superAgent/AgentPrograms.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as SuperAgentReactor from "./superAgent/SuperAgentReactor.ts";
 
@@ -900,7 +901,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
-  SuperAgentReactor.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+  SuperAgentReactor.layer.pipe(
+    Layer.provide(AgentPrograms.layer.pipe(Layer.provide(ProcessRunner.layer))),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
   Layer.effectDiscard(
     Effect.gen(function* () {
       const control = yield* ComputerControl.ComputerControl;

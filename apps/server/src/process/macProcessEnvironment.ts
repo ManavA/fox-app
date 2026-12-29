@@ -29,15 +29,8 @@ export const NativeBinding = Context.Reference<Pick<
   },
 });
 
-/**
- * Each process's NUL-separated arguments and launch environment, as `ps -E` reads them. Setting
- * Node's `process.title` pads the arguments with NULs, where `ps` stops before the environment.
- * Processes that cannot be read are left out.
- */
-export const readMacProcessArguments = Effect.fn("process.readMacProcessArguments")(function* (
-  pids: ReadonlyArray<number>,
-) {
-  const processes = new Map<number, string>();
+const readProcessArguments = Effect.fnUntraced(function* (pids: ReadonlyArray<number>) {
+  const processes = new Map<number, { readonly count: number; readonly text: string }>();
   if (pids.length === 0) return processes;
   const binding = yield* NativeBinding;
   if (binding === null) return processes;
@@ -68,7 +61,10 @@ export const readMacProcessArguments = Effect.fn("process.readMacProcessArgument
         });
         // The buffer starts with the 32-bit argument count.
         if (result === 0) {
-          processes.set(pid, output.toString("utf8", 4, Number(size.readBigUInt64LE())));
+          processes.set(pid, {
+            count: output.readInt32LE(0),
+            text: output.toString("utf8", 4, Number(size.readBigUInt64LE())),
+          });
         }
       }
     } catch {
@@ -77,3 +73,40 @@ export const readMacProcessArguments = Effect.fn("process.readMacProcessArgument
   });
   return processes;
 });
+
+/**
+ * Each process's NUL-separated arguments and launch environment, as `ps -E` reads them. Setting
+ * Node's `process.title` pads the arguments with NULs, where `ps` stops before the environment.
+ * Processes that cannot be read are left out.
+ */
+export const readMacProcessArguments = Effect.fn("process.readMacProcessArguments")(function* (
+  pids: ReadonlyArray<number>,
+) {
+  const read = yield* readProcessArguments(pids);
+  return new Map([...read].map(([pid, { text }]) => [pid, text]));
+});
+
+/**
+ * Each process's launch environment, without its arguments, which may only look like one. macOS
+ * hides that of its own programs, such as `/bin/sh`: those are left out.
+ */
+export const readMacProcessEnvironments = Effect.fn("process.readMacProcessEnvironments")(
+  function* (pids: ReadonlyArray<number>) {
+    const environments = new Map<number, ReadonlyArray<string>>();
+    for (const [pid, { count, text }] of yield* readProcessArguments(pids)) {
+      // The path of the program, padding, `count` arguments, then the environment.
+      const program = text.indexOf("\0");
+      let at = program;
+      while (text[at] === "\0") at++;
+      for (let argument = 0; argument < count && at > 0; argument++)
+        at = text.indexOf("\0", at) + 1;
+      if (program < 0 || at <= 0) continue;
+      const entries = text
+        .slice(at)
+        .split("\0")
+        .filter((entry) => entry.includes("="));
+      if (entries.length > 0) environments.set(pid, entries);
+    }
+    return environments;
+  },
+);
