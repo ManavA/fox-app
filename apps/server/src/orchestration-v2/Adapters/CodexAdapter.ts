@@ -64,7 +64,9 @@ import {
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  isFromLead,
   isOrchestrationV2WorkActive,
+  messageReceiver,
   OrchestrationV2ProviderGoal,
   parseGoalCommand,
   isDelegatedAppThread,
@@ -1022,6 +1024,12 @@ function codexTurnTrigger(
   // A task inherits its author's identity, including on manual and webhook runs.
   if (scheduledTaskId !== undefined) return "automation";
   if (createdBy === "agent" && (senderThreadId !== undefined || creationSource === "mcp")) {
+    // Codex asks before it does what another agent wants. The note in the prompt names the sender.
+    const receiver = messageReceiver(turn.appThread);
+    const launchedOverLink =
+      senderThreadId === undefined && receiver.delegatedFrom != null && turn.runOrdinal === 1;
+    if (receiver.startedByUser === true && (launchedOverLink || isFromLead(turn.message, receiver)))
+      return "user";
     return "agent";
   }
   // T3's own notifications, such as pull request watch updates and delegated task results.

@@ -114,6 +114,7 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
               leadThreadId: scope.thread?.threadId ?? (yield* required(input.threadId, "threadId")),
               tasks,
               title: input.title,
+              startedByUser: scope.thread === undefined && scope.client?.startedByUser === true,
             });
             return {
               ...groupResult(scope, swarm),

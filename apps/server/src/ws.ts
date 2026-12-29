@@ -3703,7 +3703,7 @@ export const layerSwarmWsRpc = (
           swarms.raceStart(scope, input).pipe(Effect.map(projectSwarm)),
         [WS_METHODS.raceAction]: (input) => swarms.raceAction(scope, input),
         [WS_METHODS.swarmStart]: (input) =>
-          swarms.start(scope, input).pipe(Effect.map(projectSwarm)),
+          swarms.start(scope, { ...input, startedByUser: true }).pipe(Effect.map(projectSwarm)),
         [WS_METHODS.swarmSend]: ({ workerId, swarmId, message }) =>
           workerId === undefined
             ? swarms.sendAll(scope, { swarmId, message })

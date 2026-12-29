@@ -123,6 +123,7 @@ export class RemoteDelegation extends Context.Service<
           readonly environmentId: EnvironmentId;
         };
         readonly afterParentRun?: true;
+        readonly startedByUser?: true;
         readonly swarmWorker?: true;
         readonly swarmDepth?: number;
         readonly swarmBase?: { readonly cwd: string; readonly commit: string };
@@ -419,9 +420,11 @@ const make = Effect.gen(function* () {
       const task = taskPrompt(input);
       const title = input.title ?? parent.thread.title;
       // A failed lookup only leaves the note out.
-      const byUser = yield* startedByUser(projections, parent.thread, parentRun).pipe(
-        Effect.orElseSucceed(() => false),
-      );
+      const byUser =
+        input.startedByUser === true ||
+        (yield* startedByUser(projections, parent.thread, parentRun).pipe(
+          Effect.orElseSucceed(() => false),
+        ));
       const launch = Effect.fn("RemoteDelegation.launch")((swarmBundle?: string) =>
         forwarding.call(
           scope,

@@ -1435,6 +1435,16 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       expected: "agent",
     },
     {
+      name: "the lead's task that the user asked for",
+      options: {
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: ThreadId.make("sender"),
+        lineage: { parentThreadId: ThreadId.make("sender"), startedByUser: true },
+      },
+      expected: "user",
+    },
+    {
       name: "provider continuation",
       options: { createdBy: "agent", creationSource: "provider" },
       expected: undefined,

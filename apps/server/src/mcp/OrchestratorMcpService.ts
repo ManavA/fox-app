@@ -261,6 +261,8 @@ export interface OrchestratorMcpServiceShape {
     input: OrchestratorMcpDelegateTaskInput & {
       /** The task waited in a queue, so the run that asked for it may have ended. */
       readonly afterParentRun?: true;
+      /** The person asked for it without the parent's agent. */
+      readonly startedByUser?: true;
       readonly quiet?: true;
       readonly raceMessageId?: MessageId | undefined;
       readonly worktreeBase?: string;
@@ -3874,6 +3876,7 @@ const make = Effect.gen(function* () {
                   ? "settled_only"
                   : "always",
               ...(input.afterParentRun === true ? { afterParentRun: true as const } : {}),
+              ...(input.startedByUser === true ? { startedByUser: true as const } : {}),
             })
             .pipe(
               Effect.provideService(

@@ -4321,6 +4321,8 @@ export const OrchestrationV2Command = Schema.Union([
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only", "never"])),
     /** A task that waited in a queue may start after the run that asked for it has ended. */
     afterParentRun: Schema.optional(Schema.Literal(true)),
+    /** The person asked for this task without the parent's agent. */
+    startedByUser: Schema.optional(Schema.Literal(true)),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({

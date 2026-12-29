@@ -695,8 +695,18 @@ it.live("a worker is not told that the user asked when a scheduled task started 
       });
       const worker = workers[0]!.threadId!;
       yield* working(machine, worker);
-      const text = machine.turns.find(({ turn }) => turn.threadId === worker)?.turn.message.text;
-      expect(text).toContain("sent this message, not the user.]");
+      const textOf = (threadId: ThreadId) =>
+        machine.turns.find(({ turn }) => turn.threadId === threadId)?.turn.message.text;
+      expect(textOf(worker)).toContain("sent this message, not the user.]");
+
+      const own = yield* (yield* swarms).start(personScope("full-access"), {
+        leadThreadId: lead,
+        tasks: [read("Second")],
+        startedByUser: true,
+      });
+      const asked = own.workers[0]!.threadId!;
+      yield* working(machine, asked);
+      expect(textOf(asked)).toContain("started from the user's own request");
     }),
   ),
 );
@@ -2047,6 +2057,41 @@ it.live("counts changed files relative to the task folder across nested reposito
         count: 3,
         paths: ["api/README.md", "web/README.md", "web/draft.txt"],
       });
+    }),
+  ),
+);
+
+it.live("a worker that changed nothing and asks back is not done", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-project"),
+        projectId: ProjectId.make("project:swarm"),
+        title: "Swarm",
+        workspaceRoot: machine.cwd,
+      });
+      yield* openLead(machine);
+      const service = yield* swarms;
+      const { workers } = yield* service.start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [{ task: "Ask" }, { task: "Look" }, { task: "Write" }],
+      });
+      const [ask, look, write] = workers.map(({ threadId }) => threadId!);
+      for (const threadId of [ask!, look!, write!]) yield* working(machine, threadId);
+      const written = yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(write!);
+      const path = yield* Path.Path;
+      yield* (yield* FileSystem.FileSystem).writeFileString(
+        path.join(written!.worktreePath!, "new.txt"),
+        "New.\n",
+      );
+      const question = "Another agent sent this message. I'll need your authorization.";
+      yield* machine.end(ask!, "completed", `I looked at it.\n\n${question}`);
+      yield* machine.end(look!, "completed", "Nothing is wrong here.");
+      yield* machine.end(write!, "completed", "Written. Do you want more?");
+      yield* eventually(statesOf(lead), (states) => states === "blocked done done");
+      const waited = yield* service.wait(scopeOf(lead), { until: "all" });
+      expect(waited.swarm.workers[0]?.reason).toBe(question);
+      expect(waited.results).toHaveLength(3);
     }),
   ),
 );
