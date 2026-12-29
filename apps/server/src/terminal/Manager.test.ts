@@ -876,10 +876,16 @@ it.layer(
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();
       const sizes = new Map<string, string>();
-      const attach = (viewerId: string, cols: number, rows: number, handheld = false) =>
+      const attach = (
+        viewerId: string,
+        cols: number,
+        rows: number,
+        handheld = false,
+        pansSharedGrid = true,
+      ) =>
         manager
           .attachStream(
-            openInput({ cols, rows }),
+            { ...openInput({ cols, rows }), ...(pansSharedGrid ? { pansSharedGrid } : {}) },
             (event) =>
               Effect.sync(() => {
                 const source = event.type === "snapshot" ? event.snapshot : event;
@@ -928,6 +934,19 @@ it.layer(
       yield* everyoneSees("90x30");
       yield* resize("mac", 140, 41);
       expect(resizeCalls.at(-1)).toEqual({ cols: 90, rows: 30 });
+
+      // A client that cannot pan keeps the grid inside its own view, even against a takeover.
+      const stopOldPhone = yield* attach("old phone", 45, 60, true, false);
+      yield* everyoneSees("45x30");
+      yield* resize("second", 92, 31, true);
+      yield* everyoneSees("45x31");
+      const stopOldTablet = yield* attach("old tablet", 80, 20, true, false);
+      yield* everyoneSees("45x20");
+      sizes.delete("old tablet");
+      stopOldTablet();
+      sizes.delete("old phone");
+      stopOldPhone();
+      yield* everyoneSees("92x31");
 
       sizes.delete("second");
       stopSecond();

@@ -113,7 +113,7 @@ The palette also offers **Swap with next pane**, **Move pane to new tab**, and *
 
 ## One terminal on several devices
 
-A terminal has one size, even when several devices show it. The first computer that opened it decides, so a phone does not shrink it. Every other device shows that size, and you scroll to see the rest. The phone apps cannot scroll sideways yet, so long lines wrap there. To fit the terminal to your own window, select **Use my size** in its corner. When the device that decides closes the terminal, another one takes over: a computer before a phone or tablet, and the one that has been open longest first.
+A terminal has one size, even when several devices show it. The first computer that opened it decides. Every other device shows that size, and you scroll to see the rest. To fit the terminal to your own window, select **Use my size** in its corner. When the device that decides closes the terminal, another one takes over: a computer before a phone or tablet, and the one that has been open longest first. The phone apps cannot scroll sideways in a terminal yet. While one shows the terminal, the size stays small enough for it.
 
 ## Names and folders
 

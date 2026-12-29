@@ -7840,6 +7840,8 @@
   "8b89c0dbe806dc05": ["No se pudo mover a ", ["machine"]],
   "8b9207fb5f694c45": [["message"], ". Cierra y vuelve a abrir la terminal para reintentarlo."],
   "29a31520331dd309": "No se pudieron leer algunas imágenes.",
+  "5d43525e26611402": "Otro dispositivo limita el tamaño de esta terminal.",
+  "6a7de3a1219b3bd1": "No puede mostrar una más grande, por ejemplo una app de teléfono.",
   "c7ba936643acfbb6": "Progreso de la subida",
   "8b94317e9609dcb6": "Volver a un clic",
   "8b9b279bf2affa77": ["Cambiar el destino de la comparación. Actualmente ", ["base"]],

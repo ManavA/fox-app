@@ -1185,9 +1185,22 @@ function TerminalSessionViewport({
     const terminal = terminalRef.current;
     if (!terminal) return;
     terminal.focus();
+    const { cols, rows } = terminal.fittingGrid;
     void runTerminalResize({
       environmentId,
-      input: { threadId, terminalId, ...terminal.fittingGrid, takeOver: true },
+      input: { threadId, terminalId, cols, rows, takeOver: true },
+    }).then((result) => {
+      if (result._tag === "Failure") return;
+      window.setTimeout(() => {
+        const { grid } = appAtomRegistry.get(terminalSessionAtom);
+        if (terminalRef.current !== terminal || !grid) return;
+        if (grid.cols >= cols && grid.rows >= rows) return;
+        toastManager.add({
+          type: "info",
+          title: gt`Another device limits the size of this terminal.`,
+          description: gt`It cannot show a larger one, for example a phone app.`,
+        });
+      }, 1_000);
     });
   };
   const outputCursorRef = useRef<TerminalOutputCursor>(INITIAL_TERMINAL_OUTPUT_CURSOR);
@@ -2449,7 +2462,7 @@ function TerminalPanes({
             }}
           >
             {showHeaders ? (
-              <div className="@container flex h-7 shrink-0 items-center gap-0.5 ps-2 pe-1 group-data-active-terminal/pane:bg-accent/40 group-focus-within/pane:bg-accent! forced-colors:group-focus-within/pane:outline-2 forced-colors:group-focus-within/pane:-outline-offset-2">
+              <div className="@container flex h-7 shrink-0 items-center gap-0.5 ps-2 pe-1 group-data-active-terminal/pane:bg-sidebar-row-active border-t-2 border-transparent group-focus-within/pane:border-ring forced-colors:group-focus-within/pane:outline-2 forced-colors:group-focus-within/pane:-outline-offset-2">
                 <TerminalName
                   names={names}
                   terminalId={terminalId}

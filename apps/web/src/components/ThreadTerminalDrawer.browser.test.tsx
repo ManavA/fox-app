@@ -24,6 +24,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import type { TerminalContextSelection } from "../lib/terminalContext";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
+import { toastManager } from "./ui/toast";
 
 const fixture = vi.hoisted(() => ({
   statusByThreadId: new Map<string, "starting" | "running" | "exited">(),
@@ -909,6 +910,7 @@ it.each([false, true])(
     const { other: threadRef } = setup();
     fixture.readOnly = readOnly;
     const resizes: unknown[] = [];
+    const toasts = vi.spyOn(toastManager, "add");
     fixture.runResize = async (args) => {
       resizes.push(args);
       return AsyncResult.success(undefined);
@@ -935,6 +937,16 @@ it.each([false, true])(
         takeOver: true,
       },
     });
+    await act(async () => {
+      fixture.sessionEvent(threadRef, "snapshot", 123, { cols: 45, rows: 20 });
+    });
+    await vi.waitFor(
+      () =>
+        expect(toasts).toHaveBeenCalledWith(
+          expect.objectContaining({ title: "Another device limits the size of this terminal." }),
+        ),
+      2_000,
+    );
   },
 );
 

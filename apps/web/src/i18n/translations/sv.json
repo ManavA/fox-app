@@ -7719,6 +7719,8 @@
   "8b89c0dbe806dc05": ["Det gick inte att flytta till ", ["machine"]],
   "8b9207fb5f694c45": [["message"], ". Stäng och öppna terminalen igen för att försöka igen."],
   "29a31520331dd309": "Det gick inte att läsa vissa bilder.",
+  "5d43525e26611402": "En annan enhet begränsar terminalens storlek.",
+  "6a7de3a1219b3bd1": "Den kan inte visa en större, till exempel en telefonapp.",
   "c7ba936643acfbb6": "Uppladdningsförlopp",
   "8b94317e9609dcb6": "Tillbaka till ett klick",
   "8b9b279bf2affa77": ["Ändra jämförelsemål. Just nu ", ["base"]],

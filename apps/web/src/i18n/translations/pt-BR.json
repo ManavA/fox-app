@@ -7832,6 +7832,8 @@
   "8b89c0dbe806dc05": ["Não foi possível mover para ", ["machine"]],
   "8b9207fb5f694c45": [["message"], ". Feche e reabra o terminal para tentar novamente."],
   "29a31520331dd309": "Não foi possível ler algumas imagens.",
+  "5d43525e26611402": "Outro dispositivo limita o tamanho deste terminal.",
+  "6a7de3a1219b3bd1": "Ele não consegue mostrar um maior, por exemplo um app de celular.",
   "c7ba936643acfbb6": "Progresso do envio",
   "8b94317e9609dcb6": "Voltar ao clique único",
   "8b9b279bf2affa77": ["Mudar o alvo da comparação. Atual: ", ["base"]],

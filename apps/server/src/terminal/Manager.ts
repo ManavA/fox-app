@@ -312,10 +312,10 @@ export class TerminalManager extends Context.Service<
     readonly getShell: (input: TerminalObserveInput) => Effect.Effect<string, TerminalError>;
 
     /**
-     * Attached viewers share one PTY, and one of them decides its size: whoever took it over
-     * last, or else the one attached longest, computers before handhelds. Streams and resizes
-     * with the same `viewerId` (one client connection) count as one viewer; streams without
-     * one are each their own viewer.
+     * One viewer that sends `pansSharedGrid` decides the shared PTY's size: the last to take
+     * over, or else the one attached longest, computers before handhelds. Every viewer without
+     * it still limits the size. Streams and resizes with the same `viewerId` (one connection)
+     * count as one viewer; streams without one are each their own viewer.
      */
     readonly attachStream: (
       input: TerminalAttachInput,
@@ -558,6 +558,7 @@ interface TerminalViewer {
   streams: number;
   grid: TerminalGrid | null;
   readonly handheld: boolean;
+  readonly pans: boolean;
   tookOver: boolean;
   answersQueries: boolean;
   /** Output streams that overflowed and have not resumed; such a viewer misses queries. */
@@ -3172,6 +3173,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     viewerId: string,
     grid: TerminalGrid | null,
     handheld: boolean,
+    pans: boolean,
   ) => {
     let viewers = terminalViewers.get(sessionKey);
     if (!viewers) {
@@ -3188,6 +3190,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         streams: 1,
         grid,
         handheld,
+        pans,
         tookOver: false,
         answersQueries: false,
         behindStreams: 0,
@@ -3223,9 +3226,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const sharedViewerGrid = (sessionKey: string): TerminalGrid | null => {
     const sized = [...(terminalViewers.get(sessionKey)?.values() ?? [])].filter(({ grid }) => grid);
+    const panning = sized.filter(({ pans }) => pans);
     const decides =
-      sized.find(({ tookOver }) => tookOver) ?? sized.find(({ handheld }) => !handheld) ?? sized[0];
-    return decides?.grid ?? null;
+      panning.find(({ tookOver }) => tookOver) ??
+      panning.find(({ handheld }) => !handheld) ??
+      panning[0];
+    return sized
+      .filter((viewer) => viewer === decides || !viewer.pans)
+      .reduce<TerminalGrid | null>(
+        (shared, { grid }) => ({
+          cols: Math.min(shared?.cols ?? Infinity, grid!.cols),
+          rows: Math.min(shared?.rows ?? Infinity, grid!.rows),
+        }),
+        null,
+      );
   };
 
   /** Attached viewers own the size; a caller's own size only applies when none has reported one. */
@@ -6092,13 +6106,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   /** Retains `viewer` and returns its release, which runs at most once. */
   const retainViewerOnce = (
-    input: TerminalObserveInput,
+    input: TerminalAttachInput,
     viewer: string,
     grid: TerminalGrid | null,
     handheld: boolean,
   ) => {
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
-    retainViewer(sessionKey, viewer, grid, handheld);
+    retainViewer(sessionKey, viewer, grid, handheld, input.pansSharedGrid === true);
     let retained = true;
     return () => {
       if (!retained) return;

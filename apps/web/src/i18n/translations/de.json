@@ -7952,6 +7952,8 @@
   "8b89c0dbe806dc05": ["Verschieben nach ", ["machine"], " fehlgeschlagen"],
   "8b9207fb5f694c45": [["message"], ". Schließe das Terminal und öffne es erneut, um es noch einmal zu versuchen."],
   "29a31520331dd309": "Einige Bilder konnten nicht gelesen werden.",
+  "5d43525e26611402": "Ein anderes Gerät begrenzt die Größe dieses Terminals.",
+  "6a7de3a1219b3bd1": "Es kann kein größeres anzeigen, zum Beispiel eine Telefon-App.",
   "c7ba936643acfbb6": "Uploadfortschritt",
   "8b94317e9609dcb6": "Zurück zu „Ein Klick“",
   "8b9b279bf2affa77": ["Vergleichsziel ändern. Aktuell ", ["base"]],

@@ -7598,6 +7598,8 @@
   "8b89c0dbe806dc05": ["Could not move to ", ["machine"]],
   "8b9207fb5f694c45": [["message"], ". Close and reopen the terminal to retry."],
   "29a31520331dd309": "Some images could not be read.",
+  "5d43525e26611402": "Another device limits the size of this terminal.",
+  "6a7de3a1219b3bd1": "It cannot show a larger one, for example a phone app.",
   "c7ba936643acfbb6": "Upload progress",
   "8b94317e9609dcb6": "Back to one click",
   "8b9b279bf2affa77": ["Change comparison target. Currently ", ["base"]],

@@ -8312,6 +8312,8 @@
   "8b89c0dbe806dc05": ["Nie udało się przenieść na ", ["machine"]],
   "8b9207fb5f694c45": [["message"], ". Zamknij i otwórz ponownie terminal, aby ponowić."],
   "29a31520331dd309": "Nie udało się odczytać niektórych obrazów.",
+  "5d43525e26611402": "Inne urządzenie ogranicza rozmiar tego terminala.",
+  "6a7de3a1219b3bd1": "Nie może pokazać większego, na przykład aplikacja na telefonie.",
   "c7ba936643acfbb6": "Postęp przesyłania",
   "8b94317e9609dcb6": "Powrót do jednego kliknięcia",
   "8b9b279bf2affa77": ["Zmień cel porównania. Obecnie ", ["base"]],

@@ -7883,6 +7883,8 @@
   "8b89c0dbe806dc05": ["Impossible de déplacer vers ", ["machine"]],
   "8b9207fb5f694c45": [["message"], ". Fermez et rouvrez le terminal pour réessayer."],
   "29a31520331dd309": "Certaines images n’ont pas pu être lues.",
+  "5d43525e26611402": "Un autre appareil limite la taille de ce terminal.",
+  "6a7de3a1219b3bd1": "Il ne peut pas en afficher un plus grand, par exemple une application de téléphone.",
   "c7ba936643acfbb6": "Progression du téléversement",
   "8b94317e9609dcb6": "Retour à la configuration en un clic",
   "8b9b279bf2affa77": ["Changer la cible de comparaison. Actuellement ", ["base"]],
