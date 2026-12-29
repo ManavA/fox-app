@@ -30,7 +30,7 @@ import { linkedSnapshotHash } from "./linkedSnapshotHash.ts";
 
 /** How soon an open stream ends after its link is revoked here. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
-const NO_STORE = { "cache-control": "no-store" };
+export const NO_STORE = { "cache-control": "no-store" };
 
 // The owner's thread types hold DateTime values; the JSON codec writes them as strings.
 const encodeStreamItem = Schema.encodeEffect(
@@ -39,14 +39,14 @@ const encodeStreamItem = Schema.encodeEffect(
 const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
 const encodeItem = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 
-const refusal = (status: number, error: string) =>
+export const refusal = (status: number, error: string) =>
   HttpServerResponse.jsonUnsafe({ error }, { status, headers: NO_STORE });
 
 /**
  * Admits a peer link's session, as `/mcp` does: no browser origin, the link's own bearer, and no
  * managed policy turning links off here. Every access level may read, as each reads through `/mcp`.
  */
-const admitLink = Effect.gen(function* () {
+export const admitLink = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.headers.origin !== undefined) return refusal(403, "origin_not_allowed");
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -70,6 +70,8 @@ const admitLink = Effect.gen(function* () {
   }
   return {
     threadId: shell.value.id,
+    thread: shell.value,
+    client: client.value,
     params,
     linkExpiresAt: client.value.linkExpiresAt,
     /** Completes once the link's session no longer admits it. */

@@ -1184,7 +1184,9 @@ const make = Effect.gen(function* () {
     parentThreadId: ThreadId,
     taskId: NodeId,
     shown: ShownThere,
-    now: Pick<ShownThere, "needsApprovalAt" | "unreachable">,
+    now: Pick<ShownThere, "needsApprovalAt" | "unreachable"> & {
+      readonly needsApprovalFor?: string | undefined;
+    },
   ) {
     if (now.needsApprovalAt === shown.needsApprovalAt && now.unreachable === shown.unreachable)
       return;
@@ -1194,6 +1196,7 @@ const make = Effect.gen(function* () {
       parentThreadId,
       taskId,
       needsApprovalAt: now.needsApprovalAt,
+      needsApprovalFor: now.needsApprovalFor?.slice(0, 500),
       unreachable: now.unreachable,
     });
     shown.needsApprovalAt = now.needsApprovalAt;
@@ -1237,6 +1240,7 @@ const make = Effect.gen(function* () {
           request === undefined || request.kind === "user_input" || request.kind === "auth_refresh"
             ? null
             : DateTime.formatIso(request.createdAt),
+        needsApprovalFor: request?.summary,
         unreachable: false,
       });
     });

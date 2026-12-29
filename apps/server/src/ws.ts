@@ -217,7 +217,7 @@ import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManag
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import { LinkedWork } from "./auth/WorkOrigin.ts";
 import { dispatchFor } from "./pairing/clientWork.ts";
-import { ThreadHandoffError } from "@t3tools/contracts/peerLink";
+import { PeerLinkAnswerError, ThreadHandoffError } from "@t3tools/contracts/peerLink";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
@@ -3919,6 +3919,12 @@ const layerWsRpc = (
                 ...result,
                 tasks: result.tasks.map(({ webhook: _webhook, ...task }) => task),
               };
+        const currentClientLabel = serverAuth.listClientSessions(currentSessionId).pipe(
+          Effect.map((sessions) =>
+            EnvironmentAuth.clientSessionLabel(sessions.find((session) => session.current)?.client),
+          ),
+          Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
+        );
         const projectCommands = projectCommandsForScopes(currentSession.scopes);
         const authorizeEffect = <A, E, R>(
           requiredScope: AuthEnvironmentScope,
@@ -4384,13 +4390,7 @@ const layerWsRpc = (
                   choice: input.choice,
                   ...(input.reason === undefined ? {} : { reason: input.reason }),
                 },
-                serverAuth.listClientSessions(currentSessionId).pipe(
-                  Effect.map((sessions) =>
-                    EnvironmentAuth.clientSessionLabel(
-                      sessions.find((session) => session.current)?.client,
-                    ),
-                  ),
-                  Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
+                currentClientLabel.pipe(
                   // The label names it to others; the session tells its own client the answer is its own.
                   Effect.map((label) => ({ label, sessionId: currentSessionId })),
                 ),
@@ -4735,6 +4735,8 @@ const layerWsRpc = (
             pairedComputers.setAccess(environmentId, access),
           [WS_METHODS.pairingSetSendsWork]: ({ environmentId, sendsWork }) =>
             pairedComputers.setSendsWork(environmentId, sendsWork),
+          [WS_METHODS.pairingSetAnswersWork]: ({ environmentId, answersWork }) =>
+            pairedComputers.setAnswersWork(environmentId, answersWork),
           [WS_METHODS.pairingRemove]: ({ environmentId }) => pairedComputers.remove(environmentId),
           [WS_METHODS.pairingSetRelay]: (input) => pairedComputers.setRelay(input),
           [WS_METHODS.pairingMemorySubscribe]: (_input) => memorySync.subscribe,
@@ -4758,6 +4760,15 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(peerThreadRelay.item(input)),
             ),
+          [WS_METHODS.peerLinksThreadAnswering]: (input) => peerThreadRelay.answering(input),
+          // The one way to answer there: a session of an app that the person here uses.
+          [WS_METHODS.peerLinksAnswerThread]: Effect.fnUntraced(function* (input) {
+            yield* Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId });
+            if (!EnvironmentAuth.isPersonsClient(currentSession)) {
+              return yield* new PeerLinkAnswerError({ reason: "not_a_person", label: "" });
+            }
+            yield* peerThreadRelay.answer(input, (yield* currentClientLabel).slice(0, 100));
+          }),
           [WS_METHODS.peerLinksPairClient]: (input) =>
             peerClientPairing.request(input, currentSession),
           [WS_METHODS.peerLinksPairLink]: (input) =>

@@ -84,6 +84,7 @@ export function PairedComputersSettings({
   useLinksFollowPairing(environmentId, state.data?.computers);
   const setAccess = useAtomCommand(pairingEnvironment.setAccess);
   const setSendsWork = useAtomCommand(pairingEnvironment.setSendsWork);
+  const setAnswersWork = useAtomCommand(pairingEnvironment.setAnswersWork);
   const remove = useAtomCommand(pairingEnvironment.remove);
   const cancel = useAtomCommand(pairingEnvironment.cancel);
   const computers = state.data?.computers ?? [];
@@ -160,6 +161,12 @@ export function PairedComputersSettings({
                 input: { environmentId: computer.environmentId, sendsWork },
               })
             }
+            onAnswersWork={(answersWork) =>
+              void setAnswersWork({
+                environmentId,
+                input: { environmentId: computer.environmentId, answersWork },
+              })
+            }
             onRemove={() => void removeComputer(computer)}
           />
         ))
@@ -186,18 +193,20 @@ export function PairedComputerRow({
   busy,
   onAccess,
   onSendsWork,
+  onAnswersWork,
   onRemove,
 }: {
   readonly computer: PairedComputer;
   readonly busy: boolean;
   readonly onAccess: (access: PairAccess) => void;
   readonly onSendsWork: (sendsWork: boolean) => void;
+  readonly onAnswersWork: (answersWork: boolean) => void;
   readonly onRemove: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const status = pairedComputerStatus(computer, m, useNowMinute());
-  const { label, access, pairedAs, theirAccess, sendsWork } = computer;
+  const { label, access, pairedAs, theirAccess, sendsWork, answersWork } = computer;
   return (
     <div className={ITEM_ROW_CLASSNAME}>
       <div className={ITEM_ROW_INNER_CLASSNAME}>
@@ -231,6 +240,13 @@ export function PairedComputerRow({
             <Switch checked={sendsWork} disabled={busy} onCheckedChange={onSendsWork} />
             <T>My work may go there</T>
           </label>
+          {/* It can start no workers here with memory alone. An older server has no such switch. */}
+          {access === "memory" || answersWork === undefined ? null : (
+            <label className="flex w-fit items-center gap-2 text-xs">
+              <Switch checked={answersWork} disabled={busy} onCheckedChange={onAnswersWork} />
+              <T>Let this computer answer for its workers</T>
+            </label>
+          )}
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
           <Select
@@ -616,7 +632,8 @@ function ConfirmPair({
       )}
       {!waiting && access !== "memory" ? (
         <p className="text-xs text-muted-foreground">
-          <T>Groups then use both computers. Code and task text go to the other one.</T>
+          <T>Groups then use both computers. Code and task text go to the other one.</T>{" "}
+          {gt`${{ label }} can also answer what its own workers here ask for. You can turn that off later.`}
         </p>
       ) : null}
       {step.linked ? (

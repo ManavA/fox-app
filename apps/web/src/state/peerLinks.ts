@@ -95,6 +95,21 @@ export function useLinkedEnvironments(
   });
 }
 
+/** Whether the person paired `environmentId` with `targetEnvironmentId`. */
+export function useIsPairedComputer(
+  environmentId: EnvironmentId,
+  targetEnvironmentId: EnvironmentId,
+): boolean {
+  const offered = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
+  const names = useEnvironmentQuery(
+    offered ? peerLinkEnvironment.names({ environmentId, input: {} }) : null,
+  );
+  return (
+    names.data?.links.some((link) => link.environmentId === targetEnvironmentId && link.paired) ??
+    false
+  );
+}
+
 /**
  * The display name for `targetEnvironmentId` when `environmentId` links to it, or `undefined`.
  * Subscribes only to `targetEnvironmentId`'s catalog label so unrelated environment changes do not re-render.

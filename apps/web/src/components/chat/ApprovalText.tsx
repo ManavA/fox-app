@@ -104,6 +104,7 @@ export function ApprovalText({
   command = false,
   context,
   showAll = false,
+  plain = false,
 }: {
   text: string;
   label?: string | undefined;
@@ -112,6 +113,8 @@ export function ApprovalText({
   command?: boolean;
   context?: CommandCheckContext | undefined;
   showAll?: boolean;
+  /** Draws no Markdown: the words of another computer stay words. */
+  plain?: boolean;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
@@ -130,6 +133,7 @@ export function ApprovalText({
         label={label}
         className={className}
         detail={cut ? "cut" : "complete"}
+        plain={plain}
         onClipped={setClipped}
       />
       {cut ? (
@@ -174,6 +178,7 @@ function ApprovalTextBox({
   context,
   detail,
   fromEnd = false,
+  plain = false,
   onClipped,
 }: {
   parts: ReadonlyArray<ApprovalTextPart>;
@@ -184,6 +189,7 @@ function ApprovalTextBox({
   detail: "complete" | "cut" | "end";
   /** Opens scrolled to its last line: the end of the text is what this box is for. */
   fromEnd?: boolean;
+  plain?: boolean;
   onClipped: (clipped: boolean) => void;
 }) {
   const watch = (box: HTMLElement | null) => {
@@ -193,7 +199,7 @@ function ApprovalTextBox({
     measure();
     return observeResize(box, measure);
   };
-  const renderMarkdown = !command && parts.length === 1 && !parts[0]?.named;
+  const renderMarkdown = !plain && !command && parts.length === 1 && !parts[0]?.named;
   const Container = renderMarkdown ? "div" : "code";
   return (
     <Container
