@@ -5,6 +5,7 @@ struct WireEvent: Codable, Sendable {
   let type: String
   let message: WireMessage?
   let item: WireItem?
+  let run: WireRun?
   let removed: String?
   private struct Removal: Codable { let messageId: String }
   init(from decoder: Decoder) throws {
@@ -12,6 +13,7 @@ struct WireEvent: Codable, Sendable {
     type = try c.decode(String.self, forKey: .type)
     message = type == "message.updated" ? try c.decode(WireMessage.self, forKey: .payload) : nil
     item = type == "turn-item.updated" ? try c.decode(WireItem.self, forKey: .payload) : nil
+    run = type == "run.updated" ? try c.decode(WireRun.self, forKey: .payload) : nil
     removed =
       type == "imported-message.removed"
       ? try c.decode(Removal.self, forKey: .payload).messageId : nil
@@ -19,6 +21,7 @@ struct WireEvent: Codable, Sendable {
   func encode(to encoder: Encoder) throws {
     var c = encoder.container(keyedBy: Keys.self)
     try c.encode(type, forKey: .type)
+    try c.encodeIfPresent(run, forKey: .payload)
     try c.encodeIfPresent(message, forKey: .payload)
     try c.encodeIfPresent(item, forKey: .payload)
     if let removed { try c.encode(Removal(messageId: removed), forKey: .payload) }
@@ -113,6 +116,8 @@ extension WireProject {
 }
 
 struct Cursor {
+  private(set) var queued: Set<String> = []
+  private(set) var userRows: [String: ChatMessage] = [:]
   var sequence: Int?
   var log: String?
   var after: Int? { log == nil ? nil : sequence }
@@ -181,12 +186,35 @@ extension Cursor {
     }
     if let p = item.projection {
       self = Cursor(sequence: item.snapshotSequence)
-      let rows = p.messages.map(\.row) + p.turnItems.compactMap(\.row)
+      queued = Set((p.runs ?? []).filter { $0.status == "queued" }.map(\.userMessageId))
+      let rows = p.messages.map { project($0) } + p.turnItems.compactMap(\.row)
       return .snapshot(rows.sorted { $0.createdAt < $1.createdAt })
     }
     guard advance(item.sequence), let event = item.event else { return nil }
     if let id = event.removed { return .remove(id) }
-    if let row = event.message?.row ?? event.item?.row { return .upsert(row) }
+    if let run = event.run {
+      let id = run.userMessageId
+      if run.status == "queued" {
+        queued.insert(id)
+      } else if queued.remove(id) == nil {
+        return nil
+      }
+      if var row = userRows[id] {
+        row.state = RowState(rawValue: run.status) ?? .completed
+        return .upsert(row)
+      }
+    }
+    if let message = event.message { return .upsert(project(message)) }
+    if let row = event.item?.row { return .upsert(row) }
     return nil
+  }
+
+  private mutating func project(_ message: WireMessage) -> ChatMessage {
+    var row = message.row
+    if row.role == .user {
+      if queued.contains(row.id) { row.state = .queued }
+      userRows[row.id] = row
+    }
+    return row
   }
 }

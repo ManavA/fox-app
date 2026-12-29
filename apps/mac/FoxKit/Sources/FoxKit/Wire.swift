@@ -178,9 +178,16 @@ struct WireChat: Codable, Sendable {
   let eventLogId: String?
 }
 
+struct WireRun: Codable, Sendable {
+  let id: String
+  let status: String
+  let userMessageId: String
+}
+
 struct WireProjection: Codable, Sendable {
   let messages: [WireMessage]
   let turnItems: [WireItem]
+  let runs: [WireRun]?
 }
 
 struct WireMessage: Codable, Sendable {

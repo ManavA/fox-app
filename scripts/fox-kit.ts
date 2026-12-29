@@ -212,10 +212,19 @@ export const generate = Effect.gen(function* () {
         projection: "WireProjection",
         event: "WireEvent",
       }),
-      record("Projection", shapes.Projection, "messages turnItems", {
-        messages: "[WireMessage]",
-        turnItems: "[WireItem]",
+      record("Run", document(o.OrchestrationV2Run), "id status userMessageId", {
+        status: "String",
       }),
+      record(
+        "Projection",
+        { ...shapes.Projection, required: ["messages", "turnItems"] },
+        "messages turnItems runs",
+        {
+          runs: "[WireRun]",
+          messages: "[WireMessage]",
+          turnItems: "[WireItem]",
+        },
+      ),
       record(
         "Message",
         {

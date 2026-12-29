@@ -108,3 +108,25 @@ private let frames = #"""
       ).path == "/sample/work/userdata")
   }
 #endif
+
+@Test func queuedDelivery() throws {
+  let data = Data(
+    #"{"kind":"snapshot","snapshotSequence":10,"projection":{"runs":[{"id":"r","status":"queued","userMessageId":"m"}],"messages":[{"id":"m","role":"user","text":"Wait","streaming":false,"runId":"r","createdAt":"2026-01-01T00:00:00.000Z"}],"turnItems":[]}}"#
+      .utf8)
+  var cursor = Cursor()
+  guard case .snapshot(let rows) = cursor.apply(try JSONDecoder().decode(WireChat.self, from: data))
+  else {
+    Issue.record("No snapshot")
+    return
+  }
+  #expect(rows.first?.state == .queued)
+  let change = Data(
+    #"{"kind":"event","sequence":11,"event":{"type":"run.updated","payload":{"id":"r","status":"running","userMessageId":"m"}}}"#
+      .utf8)
+  guard case .upsert(let row) = cursor.apply(try JSONDecoder().decode(WireChat.self, from: change))
+  else {
+    Issue.record("No promotion")
+    return
+  }
+  #expect(row.state == .running)
+}
