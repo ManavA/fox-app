@@ -1,0 +1,139 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PairedComputer, PairingStep } from "@t3tools/contracts/pairing";
+import * as DateTime from "effect/DateTime";
+import { expect, it } from "vite-plus/test";
+
+import "../../index.css";
+import { render } from "../../../test/render";
+import { PairedComputerRow, PairingSteps } from "./PairedComputersSettings";
+
+const mini = {
+  environmentId: EnvironmentId.make("mini"),
+  label: "Mac mini",
+  os: "darwin",
+  version: "0.4.0",
+} as const;
+const later = DateTime.makeUnsafe("2099-01-01T00:00:00Z");
+const confirming = {
+  step: "confirm",
+  other: mini,
+  digits: "0417",
+  showedCode: false,
+  asked: null,
+  confirmed: false,
+  replaces: false,
+  expiresAt: later,
+} as const;
+
+const steps = (step: PairingStep, done: Array<unknown> = []) => (
+  <PairingSteps
+    step={step}
+    nearby={[{ computer: mini, address: "192.168.1.5:37730" }]}
+    problem={null}
+    busy={false}
+    onShowCode={() => done.push("show")}
+    onJoin={(input) => done.push(input)}
+    onConfirm={(access) => done.push(access)}
+    onCancel={() => done.push("cancel")}
+    onClose={() => done.push("close")}
+  />
+);
+
+it("shows a code, or takes one for a computer it found", async () => {
+  const done: Array<unknown> = [];
+  await using screen = await render(steps({ step: "idle" }, done));
+  await screen.getByRole("button", { name: "Show a code" }).click();
+  await screen.getByRole("button", { name: "Enter a code" }).click();
+  await expect.element(screen.getByRole("radio", { name: /Mac mini/ })).toBeChecked();
+  await screen.getByRole("textbox", { name: "Code" }).fill("k7qf-2m9x-r4td");
+  await screen.getByRole("button", { name: "Next" }).click();
+  expect(done).toEqual(["show", { code: "k7qf-2m9x-r4td", address: "192.168.1.5:37730" }]);
+
+  await screen.rerender(
+    steps({
+      step: "code",
+      code: "K7QF2M9XR4TD",
+      addresses: ["192.168.1.2:37730"],
+      expiresAt: later,
+    }),
+  );
+  await expect.element(screen.getByText("K7QF-2M9X-R4TD")).toBeVisible();
+  await expect.element(screen.getByText("192.168.1.2:37730")).toBeVisible();
+});
+
+it("takes a typed address when no computer was found", async () => {
+  const done: Array<unknown> = [];
+  await using screen = await render(
+    <PairingSteps
+      step={{ step: "idle" }}
+      nearby={[]}
+      problem="The code is wrong."
+      busy={false}
+      onShowCode={() => {}}
+      onJoin={(input) => done.push(input)}
+      onConfirm={() => {}}
+      onCancel={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  await screen.getByRole("button", { name: "Enter a code" }).click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("The code is wrong.");
+  await screen.getByRole("textbox", { name: "Code" }).fill("K7QF2M9XR4TD");
+  await screen.getByRole("textbox", { name: "Address" }).fill("100.64.0.2");
+  await screen.getByRole("button", { name: "Next" }).click();
+  expect(done).toEqual([{ code: "K7QF2M9XR4TD", address: "100.64.0.2" }]);
+});
+
+it("asks for memory only unless the person picks more, and says what workers send", async () => {
+  const done: Array<unknown> = [];
+  await using screen = await render(steps(confirming, done));
+  await expect.element(screen.getByText("0417")).toBeVisible();
+  await expect.element(screen.getByText("macOS · Fox 0.4.0")).toBeVisible();
+  await expect.element(screen.getByRole("radio", { name: /Memory only/ })).toBeChecked();
+  await expect.element(screen.getByText(/code and task text/i)).not.toBeInTheDocument();
+  await screen.getByRole("radio", { name: /Memory and workers/ }).click();
+  await expect.element(screen.getByText(/code and task text/i)).toBeVisible();
+  await screen.getByRole("button", { name: "Pair", exact: true }).click();
+  expect(done).toEqual(["workers"]);
+});
+
+it("lets the computer with the code allow less, not more, once the other one asked", async () => {
+  const done: Array<unknown> = [];
+  const host = { ...confirming, showedCode: true };
+  await using screen = await render(steps(host, done));
+  await expect.element(screen.getByRole("button", { name: "Pair", exact: true })).toBeDisabled();
+  await screen.rerender(steps({ ...host, asked: "workers" }, done));
+  await expect.element(screen.getByRole("radio", { name: /Memory and workers/ })).toBeChecked();
+  await expect.element(screen.getByRole("radio", { name: /Full access/ })).not.toBeInTheDocument();
+  await screen.getByRole("radio", { name: /Memory only/ }).click();
+  await screen.getByRole("button", { name: "Pair", exact: true }).click();
+  expect(done).toEqual(["memory"]);
+});
+
+it("lists a paired computer with its state, rights and removal", async () => {
+  const done: Array<unknown> = [];
+  const computer: PairedComputer = {
+    ...mini,
+    access: "memory",
+    theirAccess: "memory",
+    status: "on",
+    pairedAt: later,
+    lastSeenAt: null,
+  };
+  const row = (next: PairedComputer) => (
+    <PairedComputerRow
+      computer={next}
+      busy={false}
+      onAccess={(access) => done.push(access)}
+      onRemove={() => done.push("remove")}
+    />
+  );
+  await using screen = await render(row(computer));
+  await expect.element(screen.getByText(/On · macOS · Fox 0.4.0/)).toBeVisible();
+  await screen.getByRole("combobox").click();
+  await screen.getByRole("option", { name: "Full access" }).click();
+  await screen.getByRole("button", { name: "Remove" }).click();
+  expect(done).toEqual(["full-access", "remove"]);
+  await screen.rerender(row({ ...computer, status: "removed" }));
+  await expect.element(screen.getByText(/no longer knows this computer/)).toBeVisible();
+});

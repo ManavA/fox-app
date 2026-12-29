@@ -137,6 +137,7 @@ import * as HandoffImport from "./peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 import * as PairDoor from "./pairing/PairDoor.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
+import * as PairFinder from "./pairing/PairFinder.ts";
 import * as PairKeys from "./pairing/PairKeys.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
@@ -1272,7 +1273,9 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provideMerge(PeerMcpClient.layer),
       Layer.provideMerge(PeerLinks.layer),
       Layer.provideMerge(PairedComputers.layer),
-      Layer.provideMerge(Layer.mergeAll(PairKeys.layer, PairDoor.layer)),
+      Layer.provideMerge(
+        PairFinder.layer.pipe(Layer.provideMerge(Layer.mergeAll(PairKeys.layer, PairDoor.layer))),
+      ),
     ),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.

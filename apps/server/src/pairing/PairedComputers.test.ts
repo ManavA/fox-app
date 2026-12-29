@@ -1,18 +1,30 @@
 import { expect, it } from "@effect/vitest";
+import * as NodeDgram from "node:dgram";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
+import type { NearbyComputer } from "@t3tools/contracts/pairing";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as PairClient from "./PairClient.ts";
+import * as PairDoor from "./PairDoor.ts";
 import { makeCertificate } from "./pairCertificate.ts";
 import { codeKey, proofOf } from "./pairProof.ts";
-import { makeComputer, pairComputers, type TestComputer } from "./PairedComputers.testkit.ts";
+import {
+  layerPairNetwork,
+  makeComputer,
+  pairComputers,
+  type TestComputer,
+} from "./PairedComputers.testkit.ts";
 
 const wrongCode = "222222222222";
 const portOf = (address: string) => Number(address.split(":")[1]);
@@ -290,5 +302,56 @@ it.live("keeps its key in a file only the owner can read", () =>
     const { mode } = yield* Context.get(a.context, FileSystem.FileSystem).stat(file);
     expect(mode & 0o777).toBe(0o600);
     expect((yield* a.keys.identity).fingerprint).toBe(first.fingerprint);
+  }),
+);
+
+it.live("finds a computer on the same network while it shows a code, and only then", () =>
+  Effect.gen(function* () {
+    const a = yield* makeComputer("a");
+    const b = yield* makeComputer("b");
+    const seen = yield* SubscriptionRef.make<ReadonlyArray<NearbyComputer>>([]);
+    const looking = yield* b.pairs.nearby.pipe(
+      Stream.runForEach((computers) => SubscriptionRef.set(seen, computers)),
+      Effect.forkScoped,
+    );
+    const until = (matches: (computers: ReadonlyArray<NearbyComputer>) => boolean) =>
+      SubscriptionRef.changes(seen).pipe(Stream.filter(matches), Stream.runHead);
+    const shown = yield* showCode(a);
+    yield* until((computers) => computers.length === 1);
+    expect(yield* SubscriptionRef.get(seen)).toMatchObject([
+      { computer: { label: "Computer a" }, address: shown.addresses[0] },
+    ]);
+    expect(JSON.stringify(yield* SubscriptionRef.get(seen))).not.toContain(shown.code);
+    yield* a.pairs.cancel;
+    yield* until((computers) => computers.length === 0);
+    yield* Fiber.interrupt(looking);
+  }),
+);
+
+it.live("ignores messages that are not from a computer that shows a code", () =>
+  Effect.gen(function* () {
+    const a = yield* makeComputer("a");
+    const b = yield* makeComputer("b");
+    const looking = yield* b.pairs.nearby.pipe(
+      Stream.filter((computers) => computers.length > 0),
+      Stream.runHead,
+      Effect.forkScoped,
+    );
+    const { computer } = (yield* showCode(a), { computer: { environmentId: "x", os: "linux" } });
+    const socket = NodeDgram.createSocket({ type: "udp4", reuseAddr: true });
+    yield* Effect.addFinalizer(() => Effect.sync(() => socket.close()));
+    const { group } = yield* Effect.map(PairDoor.PairNetwork, (network) => network).pipe(
+      Effect.provide(layerPairNetwork),
+    );
+    for (const message of [
+      "{",
+      JSON.stringify({ pairing: 1, computer, port: 1 }),
+      JSON.stringify({ pairing: 1, computer: { ...computer, label: "L", version: "1" }, port: 0 }),
+      "x".repeat(3000),
+    ]) {
+      socket.send(message, group.port, group.address);
+    }
+    const first = Option.getOrThrow(yield* Fiber.join(looking));
+    expect(first.map(({ computer }) => computer.label)).toEqual(["Computer a"]);
   }),
 );

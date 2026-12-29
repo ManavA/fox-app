@@ -104,6 +104,27 @@ sudo fox-app browser setup
 
 This installs an AppArmor profile for Chrome's sandbox plus missing libraries and fonts. Never run the T3 server as root (Chrome's sandbox rejects root); if sandboxing is impossible on your host, set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the server environment and restart.
 
+## Pair your own computers
+
+Pair two of your computers so they can share memory and start workers on each other. Pair only computers that are yours: a paired computer is trusted.
+
+1. On the first computer, open **Settings → Environments → Pair a computer** and choose **Show a code**.
+2. On the second one, open the same place, choose **Enter a code**, pick the first computer and type its code. If it is not listed, choose **Another address** and type the address under the code.
+3. Check that both show the same number. On the second computer choose what the two may do, then **Pair**. Then choose **Pair** on the first one, which can also allow less.
+
+| Choice                 | What it allows on each computer                                                              |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| **Memory only**        | Shares project notes once memory sync is on. No chats, no agents.                            |
+| **Memory and workers** | Agents on the other computer also start workers here. Code and task text go between the two. |
+| **Full access**        | Agents on the other computer also act as you here.                                           |
+
+You can change this for each computer later in the same place. **Remove** ends it on both. If the other computer is off, it can no longer connect, and still lists this one until you remove it there.
+
+- **Connection**: everything between the two is encrypted, and each accepts only the key it saved when you paired. Fox listens on the network for this only while a code is shown or a computer is paired. It uses the first free port from 37730 to 37739; a firewall must let it in.
+- **The code** works once, for five minutes, and ends after five wrong tries.
+- **No computer found**: both must be on the same Wi-Fi or on Tailscale. On a Mac, allow Fox under **System Settings → Privacy & Security → Local Network**. Guest and office Wi-Fi often keeps computers apart; Tailscale works there.
+- **Phones** list and remove paired computers. Pairing needs the two computers.
+
 ## Link another environment
 
 Link two Fox machines so agents on one can launch, message, delegate to, and manage threads on the other.

@@ -19,6 +19,24 @@ execution model.
 - Pull request routing trust covers the saved route set: adding or changing a route revokes trust;
   reordering does not.
 
+## Paired computers
+
+[`PairedComputers`](../../apps/server/src/pairing/PairedComputers.ts) pairs two computers of one person.
+Pairing exchanges keys; it uses neither the server's own port nor its sessions.
+
+- **A separate door.** [`PairDoor`](../../apps/server/src/pairing/PairDoor.ts) is a TLS 1.3 listener on
+  private addresses. It is open only while a code is shown, two people decide, or a pair exists. Both
+  sides show a self-signed certificate and check the other's SHA-256 against the saved one. The key is
+  in `ServerSecretStore`; a file mode of 0600 is its only protection from other users of the machine.
+- **The code never travels.** Each side proves it with an HMAC over both certificates and two nonces, so
+  a device that relays the messages has the wrong certificates. scrypt makes guessing slow. Five wrong
+  tries, one use or five minutes end it.
+- **Both people agree.** Nothing is saved before. The joining computer asks for an access, the one with
+  the code decides last and can only allow less.
+- **Beacons are hints.** While a code is shown, [`PairFinder`](../../apps/server/src/pairing/PairFinder.ts)
+  sends the name and port by multicast. Anyone can fake one; the proof then fails.
+- **No tool and no command pairs.** Only a client with `access:write` can, as its state holds the code.
+
 ## Peer links
 
 A [peer link](../../apps/server/src/peer/PeerLinks.ts) lets one environment's agents work in another

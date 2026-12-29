@@ -17,14 +17,17 @@ import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PairDoor from "./PairDoor.ts";
+import * as PairFinder from "./PairFinder.ts";
 import * as PairKeys from "./PairKeys.ts";
 import * as PairedComputers from "./PairedComputers.ts";
 
-const layerPairNetwork = Layer.mergeAll(
+export const layerPairNetwork = Layer.mergeAll(
   Layer.succeed(PairDoor.PairNetwork, {
     host: "127.0.0.1",
     ports: [0],
     addresses: () => ["127.0.0.1"],
+    group: { address: "239.255.70.79", port: 20_000 + (process.pid % 10_000) },
+    beacon: Duration.millis(20),
   }),
   Layer.succeed(PairedComputers.PairTiming, {
     code: Duration.minutes(5),
@@ -41,6 +44,7 @@ export const makeComputer = Effect.fn("makeComputer")(function* (
   const descriptor = descriptorOf(id, `Computer ${id}`);
   const context = yield* PairedComputers.layer.pipe(
     Layer.provideMerge(PairKeys.layer),
+    Layer.provideMerge(PairFinder.layer),
     Layer.provideMerge(PairDoor.layer),
     Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provideMerge(Sqlite.layerMemory),

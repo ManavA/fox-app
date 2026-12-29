@@ -1,0 +1,164 @@
+import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
+import type {
+  PairAccess,
+  PairComputer,
+  PairedComputer,
+  PairingFailureReason,
+} from "@t3tools/contracts/pairing";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import * as DateTime from "effect/DateTime";
+import type * as Atom from "effect/reactivity/Atom";
+import { msg, part, plural, type M } from "gt-i18n";
+
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { offersLinkedEnvironments } from "../linkRequest.ts";
+import { formatRelativeTimeLabel } from "../relativeTime.ts";
+import {
+  createAtomCommandScheduler,
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
+} from "./runtime.ts";
+
+export function createPairingEnvironmentAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+) {
+  // One pairing is under way per computer, so its steps go one after the other.
+  const inOrder = {
+    scheduler: createAtomCommandScheduler(),
+    concurrency: {
+      mode: "serial" as const,
+      key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
+    },
+  };
+  return {
+    state: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:pairing:state",
+      tag: WS_METHODS.pairingSubscribe,
+    }),
+    nearby: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:pairing:nearby",
+      tag: WS_METHODS.pairingNearby,
+      idleTtlMs: 0,
+    }),
+    showCode: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:show-code",
+      tag: WS_METHODS.pairingShowCode,
+      ...inOrder,
+    }),
+    join: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:join",
+      tag: WS_METHODS.pairingJoin,
+      ...inOrder,
+    }),
+    confirm: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:confirm",
+      tag: WS_METHODS.pairingConfirm,
+      ...inOrder,
+    }),
+    cancel: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:cancel",
+      tag: WS_METHODS.pairingCancel,
+      ...inOrder,
+    }),
+    setAccess: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:set-access",
+      tag: WS_METHODS.pairingSetAccess,
+    }),
+    remove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:remove",
+      tag: WS_METHODS.pairingRemove,
+    }),
+  };
+}
+
+export const offersPairing = (
+  config: Pick<ServerConfig, "environment" | "managedPolicy"> | null | undefined,
+): boolean =>
+  config?.environment.capabilities.pairing !== undefined && offersLinkedEnvironments(config);
+
+export const pairAccessLabels = {
+  memory: msg("Memory only"),
+  workers: msg("Memory and workers"),
+  "full-access": msg("Full access"),
+} satisfies Record<PairAccess, string>;
+
+const systemName = (os: ExecutionEnvironmentPlatformOs) =>
+  ({ darwin: "macOS", linux: "Linux", windows: "Windows", unknown: null })[os];
+
+export const pairComputerDetails = ({ os, version }: PairComputer) =>
+  [systemName(os), `Fox ${version}`].filter((part) => part !== null).join(" · ");
+
+/** `now` is `minuteTick`'s snapshot. */
+export function pairedComputerStatus(computer: PairedComputer, m: M, now: string): string {
+  if (computer.status === "on") return m(msg({ context: "a computer is reachable" })`On`);
+  if (computer.status === "removed") {
+    return m(msg("It no longer knows this computer. Pair again."));
+  }
+  if (computer.lastSeenAt === null) return m(msg({ context: "a computer is unreachable" })`Off`);
+  const time = formatRelativeTimeLabel(
+    DateTime.formatIso(computer.lastSeenAt),
+    m,
+    Date.parse(`${now}:00Z`),
+  );
+  return m(msg`Off. Last seen ${{ time }}`);
+}
+
+/** Shown after a removal the other computer could not be told of. */
+export const removedWhileOffText = (label: string) =>
+  msg`${{ label }} is off. It still lists this computer, but can no longer connect.`;
+
+export function pairingFailureText(
+  failure: {
+    readonly reason: PairingFailureReason;
+    readonly triesLeft?: number;
+    readonly older?: string;
+  },
+  m: M,
+): string {
+  const { triesLeft, older } = failure;
+  switch (failure.reason) {
+    case "wrong_code":
+      return triesLeft === undefined
+        ? m(msg("The code is wrong."))
+        : m(
+            msg`${plural(
+              { count: triesLeft },
+              {
+                one: "The code is wrong. One try left.",
+                other: part`The code is wrong. ${{ count: triesLeft }} tries left.`,
+              },
+            )}`,
+          );
+    case "code_ended":
+      return m(msg("The code no longer works. Show a new one."));
+    case "no_code":
+      return m(msg("That computer shows no code. Choose Show a code there first."));
+    case "address":
+      return m(msg("Enter the address that the other computer shows."));
+    case "unreachable":
+      return m(
+        msg(
+          "The other computer does not answer. Both must be on the same Wi-Fi or Tailscale. On a Mac, allow Fox under Local Network. Guest Wi-Fi can block this.",
+        ),
+      );
+    case "declined":
+      return m(msg("The other computer said no."));
+    case "self":
+      return m(msg("That is this computer."));
+    case "needs_update":
+      return older === undefined
+        ? m(msg("Update Fox on this computer, then pair again."))
+        : m(msg`Update Fox on ${{ older }}, then pair again.`);
+    case "busy":
+      return m(msg("Another pairing is under way here."));
+    case "disabled":
+      return m(msg("Your administrator turned this off."));
+    case "network":
+      return m(msg("This computer is not on a private network."));
+    case "unknown_computer":
+      return m(msg("This computer is no longer paired."));
+    case "storage":
+      return m(msg("Fox could not save this. Check free disk space, then try again."));
+  }
+}

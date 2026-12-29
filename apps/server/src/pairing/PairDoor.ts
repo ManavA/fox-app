@@ -39,8 +39,17 @@ export class PairNetwork extends Context.Reference<{
   readonly ports: ReadonlyArray<number>;
   /** This computer's own addresses; null reads the network interfaces. */
   readonly addresses: (() => ReadonlyArray<string>) | null;
+  /** Where a computer that shows a code says so. */
+  readonly group: { readonly address: string; readonly port: number };
+  readonly beacon: Duration.Duration;
 }>("t3/pairing/PairNetwork", {
-  defaultValue: () => ({ host: "0.0.0.0", ports: [...PAIR_PORTS, 0], addresses: null }),
+  defaultValue: () => ({
+    host: "0.0.0.0",
+    ports: [...PAIR_PORTS, 0],
+    addresses: null,
+    group: { address: "239.255.70.79", port: 37_729 },
+    beacon: Duration.seconds(1),
+  }),
 }) {}
 
 export interface PairDoorRequest {

@@ -460,6 +460,47 @@ export const readTailscaleExitNode = readTailscaleOutput("status", ["status", "-
   Effect.flatMap(parseTailscaleExitNode),
 );
 
+const TailscalePeersJson = Schema.Struct({
+  Self: Schema.optional(Schema.Struct({ UserID: Schema.optional(Schema.Unknown) })),
+  Peer: Schema.optional(
+    Schema.NullOr(
+      Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          Online: Schema.optional(Schema.Unknown),
+          UserID: Schema.optional(Schema.Unknown),
+          OS: Schema.optional(Schema.Unknown),
+          TailscaleIPs: Schema.optional(Schema.Unknown),
+        }),
+      ),
+    ),
+  ),
+});
+const decodeTailscalePeersJson = Schema.decodeEffect(Schema.fromJsonString(TailscalePeersJson));
+const COMPUTER_SYSTEMS = new Set<unknown>(["macOS", "linux", "windows"]);
+
+/** The online computers of the same tailnet user. A device another user shares is not one. */
+export const parseOwnTailscaleComputers = (
+  rawStatusJson: string,
+): Effect.Effect<ReadonlyArray<string>, TailscaleStatusParseError> =>
+  decodeTailscalePeersJson(rawStatusJson).pipe(
+    Effect.mapError((cause) => new TailscaleStatusParseError({ cause })),
+    Effect.map(({ Self, Peer }) =>
+      Object.values(Peer ?? {}).flatMap(({ Online, UserID, OS, TailscaleIPs }) => {
+        if (Online !== true || UserID === undefined || UserID !== Self?.UserID) return [];
+        if (!COMPUTER_SYSTEMS.has(OS) || !Array.isArray(TailscaleIPs)) return [];
+        const address = TailscaleIPs.find(
+          (entry): entry is string => typeof entry === "string" && isTailscaleIpv4Address(entry),
+        );
+        return address === undefined ? [] : [address];
+      }),
+    ),
+  );
+
+export const readOwnTailscaleComputers = readTailscaleOutput("status", ["status", "--json"]).pipe(
+  Effect.flatMap(parseOwnTailscaleComputers),
+);
+
 const TailscalePrefsJson = Schema.Struct({
   RunSSH: Schema.optional(Schema.Unknown),
   WantRunning: Schema.optional(Schema.Unknown),

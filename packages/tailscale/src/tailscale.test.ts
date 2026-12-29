@@ -18,6 +18,7 @@ import * as NetService from "@t3tools/shared/Net";
 import {
   ensureTailscaleServe,
   manageTailscaleServe,
+  parseOwnTailscaleComputers,
   parseTailscaleServeRootHolders,
   parseTailscaleServeRoutesTo,
   parseTailscaleStatus,
@@ -706,3 +707,22 @@ describe("tailscale", () => {
     }),
   );
 });
+
+it.effect("lists only the person's own computers that are on", () =>
+  Effect.gen(function* () {
+    const peer = { Online: true, UserID: 1, OS: "macOS", TailscaleIPs: ["fd7a::1", "100.64.0.2"] };
+    const own = (peers: object) =>
+      parseOwnTailscaleComputers(JSON.stringify({ Self: { UserID: 1 }, Peer: peers }));
+    assert.deepStrictEqual(
+      yield* own({
+        mini: peer,
+        off: { ...peer, Online: false },
+        colleague: { ...peer, UserID: 2 },
+        phone: { ...peer, OS: "iOS" },
+        odd: { ...peer, TailscaleIPs: ["192.168.1.2"] },
+      }),
+      ["100.64.0.2"],
+    );
+    assert.deepStrictEqual(yield* parseOwnTailscaleComputers(`{"Peer":null}`), []);
+  }),
+);

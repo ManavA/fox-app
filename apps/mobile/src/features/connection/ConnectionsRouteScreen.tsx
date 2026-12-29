@@ -12,6 +12,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { LocalEnvironmentList } from "./LocalEnvironmentList";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
+import { PairedComputersSection } from "./PairedComputersSection";
 import { LinkedEnvironmentsSection } from "./LinkedEnvironmentsSection";
 import { LinkSeveralEnvironmentsAction } from "./LinkSeveralEnvironments";
 
@@ -125,6 +126,10 @@ export function ConnectionsRouteScreen() {
           .filter((environment) => environment.connectionState === "connected")
           .map((environment) => (
             <Fragment key={environment.environmentId}>
+              <PairedComputersSection
+                environmentId={environment.environmentId}
+                environmentLabel={environment.environmentLabel}
+              />
               <LinkedEnvironmentsSection
                 environmentId={environment.environmentId}
                 environmentLabel={environment.environmentLabel}

@@ -7,6 +7,7 @@ import {
   pairAccessRank,
   PairComputer,
   PAIRING_PROTOCOL,
+  type NearbyComputer,
   type PairedComputer,
   PairingError,
   type PairingFailureReason,
@@ -32,6 +33,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { isPrivateNetworkAddress } from "../startupAccess.ts";
 import * as PairClient from "./PairClient.ts";
 import * as PairDoor from "./PairDoor.ts";
+import * as PairFinder from "./PairFinder.ts";
 import * as PairKeys from "./PairKeys.ts";
 import {
   codeKey,
@@ -180,6 +182,8 @@ export class PairedComputers extends Context.Service<
     /** `changes`, after asking every computer again whether it is on. */
     readonly subscribe: Stream.Stream<PairingSnapshot>;
     readonly refresh: Effect.Effect<void>;
+    /** Computers that show a code. It looks only while someone listens. */
+    readonly nearby: Stream.Stream<ReadonlyArray<NearbyComputer>, PairingError>;
     readonly showCode: Effect.Effect<void, PairingError>;
     readonly join: (input: PairingJoinInput) => Effect.Effect<void, PairingError>;
     /** This person agrees. The computer with the code decides last and can only allow less. */
@@ -198,6 +202,7 @@ export class PairedComputers extends Context.Service<
 const make = Effect.gen(function* () {
   const keys = yield* PairKeys.PairKeys;
   const door = yield* PairDoor.PairDoor;
+  const finder = yield* PairFinder.PairFinder;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
   const timing = yield* PairTiming;
@@ -520,7 +525,19 @@ const make = Effect.gen(function* () {
         yield* end({ step: "idle" });
         return yield* failed("network");
       }
-      yield* begin({ ...next, addresses });
+      const shown = { ...next, addresses };
+      yield* begin(shown);
+      const port = yield* door.port;
+      if (port === null) return;
+      yield* finder.announce(yield* own, port).pipe(
+        Effect.raceFirst(
+          SubscriptionRef.changes(snapshot).pipe(
+            Stream.takeUntil(() => session !== shown),
+            Stream.runDrain,
+          ),
+        ),
+        Effect.forkIn(scope),
+      );
     }).pipe(Effect.ensuring(releaseStart));
   }).pipe(Effect.withSpan("PairedComputers.showCode"));
 
@@ -714,6 +731,12 @@ const make = Effect.gen(function* () {
       refresh.pipe(Effect.forkIn(scope), Effect.as(SubscriptionRef.changes(snapshot))),
     ),
     refresh,
+    nearby: Stream.unwrap(
+      Effect.gen(function* () {
+        if (disabled) return yield* failed("disabled");
+        return finder.nearby(yield* stored(keys.identity), yield* own);
+      }),
+    ),
     showCode,
     join: Effect.fn("PairedComputers.join")(function* ({ code, address }) {
       const at = parseAddress(address);

@@ -57,6 +57,7 @@ import {
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
 import {
+  NearbyComputer,
   PairedComputerAccessInput,
   PairedComputerInput,
   PairedComputerRemoveResult,
@@ -827,6 +828,7 @@ export const WS_METHODS = {
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
   pairingSubscribe: "pairing.subscribe",
+  pairingNearby: "pairing.nearby",
   pairingShowCode: "pairing.showCode",
   pairingJoin: "pairing.join",
   pairingConfirm: "pairing.confirm",
@@ -1350,6 +1352,13 @@ const pairingErrors = Schema.Union([PairingError, EnvironmentAuthorizationError]
 const WsPairingSubscribeRpc = Rpc.make(WS_METHODS.pairingSubscribe, {
   payload: Schema.Struct({}),
   success: PairingSnapshot,
+  error: pairingErrors,
+  stream: true,
+});
+/** Looks for computers that show a code, for as long as the client listens. */
+const WsPairingNearbyRpc = Rpc.make(WS_METHODS.pairingNearby, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(NearbyComputer),
   error: pairingErrors,
   stream: true,
 });
@@ -3499,6 +3508,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksPairClientRpc,
   WsPeerLinksPairLinkRpc,
   WsPairingSubscribeRpc,
+  WsPairingNearbyRpc,
   WsPairingShowCodeRpc,
   WsPairingJoinRpc,
   WsPairingConfirmRpc,

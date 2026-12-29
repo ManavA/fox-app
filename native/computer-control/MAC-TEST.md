@@ -103,3 +103,17 @@ Needs a signed Fox in `/Applications`, at the Mac, with Super agent mode off.
 ## 9. Remove it
 
 Take `Fox Computer Test.app` out of both permission lists, then delete the folder.
+
+# Testing paired computers on two Macs
+
+This needs two Macs on one Wi-Fi and a third device. Give each Fox its own data folder. Do not use one that you work with.
+
+1. Turn Tailscale off. On Mac A choose **Settings → Environments → Pair a computer → Show a code**. On Mac B choose **Enter a code**. A must be in the list. macOS asks for Local Network at most once.
+2. Type the code, choose **Memory only** and pair. Both show the same number, and then each other as **On**.
+3. Show a new code on A. Type a wrong one on B five times. The right code no longer works.
+4. Show a code, pair, and use the same code again. It is refused.
+5. On a third device, run `curl -k https://<address of A>:37730/mcp -d '{}'`. It says `not_paired`. Remove the pair on both Macs and run it again. Nothing listens.
+6. Say no once on A and once on B. Neither lists the other.
+7. Turn Wi-Fi off on B, and Tailscale on for both. A shows B as **On** again within a minute, without a new code.
+8. Quit Fox on B, then choose **Remove** on A. A says that B is off. Start B. It says that A no longer knows it.
+9. With the background service on, restart both Macs and open no window. The other Mac must show each as **On**. If not, note whether Local Network lists the service.

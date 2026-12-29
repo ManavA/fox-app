@@ -135,6 +135,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
   // Pairing lets another computer in, and its code does so by itself.
   [WS_METHODS.pairingSubscribe]: AuthAccessWriteScope,
+  [WS_METHODS.pairingNearby]: AuthAccessWriteScope,
   [WS_METHODS.pairingShowCode]: AuthAccessWriteScope,
   [WS_METHODS.pairingJoin]: AuthAccessWriteScope,
   [WS_METHODS.pairingConfirm]: AuthAccessWriteScope,

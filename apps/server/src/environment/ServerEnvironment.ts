@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts/environment";
 import { findVoiceDecoder } from "@t3tools/shared/m4a";
 import { FoxReleasesPublished } from "@t3tools/shared/foxReleases";
+import { PAIRING_PROTOCOL } from "@t3tools/contracts/pairing";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { MAX_SOCKET_ACK_WINDOW } from "@t3tools/shared/socketFrameParts";
 import * as Context from "effect/Context";
@@ -381,6 +382,7 @@ export const make = Effect.gen(function* () {
       ...(desktopAppUpdate ? { desktopAppUpdate: true, desktopAppChannelSwitch: true } : {}),
       serverBrowser: true,
       peerLinks: true,
+      pairing: PAIRING_PROTOCOL,
       threadHandoffBlocked: true,
       threadGroups: true,
       mcpModeLimitHeader: true,

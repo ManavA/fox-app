@@ -101,6 +101,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.peerLinksPairClient]: "peerLinks",
   [WS_METHODS.peerLinksPairLink]: "peerLinks",
   [WS_METHODS.pairingSubscribe]: "pairing",
+  [WS_METHODS.pairingNearby]: "pairing",
   [WS_METHODS.pairingShowCode]: "pairing",
   [WS_METHODS.pairingJoin]: "pairing",
   [WS_METHODS.pairingConfirm]: "pairing",

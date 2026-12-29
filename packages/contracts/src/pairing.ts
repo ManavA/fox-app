@@ -108,6 +108,10 @@ export const PairingSnapshot = Schema.Struct({
 });
 export type PairingSnapshot = typeof PairingSnapshot.Type;
 
+/** Computers that show a code now. Any device can claim a name here; the code proves which it is. */
+export const NearbyComputer = Schema.Struct({ computer: PairComputer, address: Schema.String });
+export type NearbyComputer = typeof NearbyComputer.Type;
+
 export const PairingJoinInput = Schema.Struct({
   code: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
   /** `address` or `address:port` of the computer that shows the code. */
