@@ -1,220 +1,172 @@
-<p align="center"><img src="./docs/images/fox-logo.png" alt="Fox logo" width="128" /></p>
-
 # Fox
 
-Fox is a Mac app for running coding agents, terminals, and previews in one workspace. Run Claude Code, Codex, and OpenCode with their own sign-in and settings. Ask different agents to work together, give them separate Git worktrees, and let them share a code map, project decisions, and skills.
+**Run Claude Code, Codex and OpenCode side by side on your Mac.** Give each agent a branch, watch the tests in a terminal and try the result in a browser beside the chat. Agents can share a map of your code and remember decisions across chats.
 
-![Native Codex in Fox gives two workers separate Git worktrees, merges the pickup changes and checks the tests.](./docs/images/fox-group.gif)
+[Install beta 2](#install-beta-2) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
 
-_Native Codex in Fox gives two workers separate Git worktrees, merges the pickup changes and checks the tests. Sped up._
-
-[Features](#features) · [Start in five minutes](#start-in-five-minutes) · [Supported agents](#supported-agents) · [Beta limits](#beta-limits) · [Guides](#guides)
+![Illustration of a lead agent dividing Saturday pickup among four workers, running tests and opening the shop preview](./docs/images/scene-hero.gif)
 
 **Using an agent to set up or learn Fox?** Send it to [FOR-AGENTS.md](./FOR-AGENTS.md).
 
+## Contents
+
+- **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Terminals](#terminals-and-panes)
+- **Try it out** · [Computer control](#computer-control) · [Preview](#preview) · [Data](#data-work) · [Learning](#recursive-learning-and-self-improvement) · [Race](#race)
+- **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-2) · [Agents](#supported-agents) · [Local models](#local-models)
+- **Reference** · [Tokens](#how-fox-uses-tokens) · [Keys](#keys) · [Commands](#commands) · [Settings](#settings) · [Privacy](#privacy) · [Limits](#beta-limits)
+- **Project** · [Architecture](#how-fox-is-built) · [Development](#development) · [FAQ](#questions-and-answers) · [Credits](#credits) · [Licence](#licence)
+
 ## Features
 
-### Run different agents together
+The scenes below illustrate how Fox works. The chess match, shopping trip, form, games and theme changes are recordings.
 
-Give a lead agent a task it can split up. Claude and Codex workers can run in the same group, with a Git branch and worktree for each worker editing code. Open a worker's chat to read its progress or redirect it. The default is 16 concurrent workers, configurable from 1 to 64.
+### Agent groups
 
-Start a group from chat or use [`fox-app swarm`](./docs/user/subagents.md#agent-groups) from a terminal. Use **Map** to see what each branch touches and **Ready** to check for conflicts before merging. Give up to four agents the same task, compare their test results, and choose one. You can also change the agent or model mid-chat to hand off work.
+Give one agent the lead. Each worker editing code gets a Git branch and a separate working copy, called a worktree. Open any worker’s chat to read its progress or change its task. A [group](./docs/user/subagents.md) can run 16 workers at once by default. You can set the limit from 1 to 64.
 
-> Start a group. Have Codex trace how the settings API saves changes and Claude check which tests cover that path. Keep both workers read-only and report what each found.
+> Add Saturday pickup. Have Codex change the API and write tests. Ask Claude to update the order form and the guide. Show me the four diffs before merging.
 
-### Compare two solutions
+![Illustration of Codex assigning the API, page, tests and guide to four Codex and Claude workers](./docs/images/scene-group.gif)
 
-Use a race when you want alternatives. Give each agent the same task and the same test command. Compare the results and the diffs before keeping one. A group works better when you need pieces of several answers.
+<details>
+<summary>Watch two workers play chess</summary>
 
-> Have two workers write a six-word label for basil. Give each its own branch. Compare the labels, check the word counts and keep one.
+![Codex plays White and Claude plays Black as the workers trade jokes and Claude wins by checkmate](./docs/images/fox-demo-chess.gif)
 
-![Two Sol workers compete in native Codex. The lead compares the labels and keeps one commit.](./docs/images/fox-race.gif)
+_Recording at about three times normal speed. A script checks each move._
 
-_Two Sol workers compete in native Codex. The lead compares the labels and keeps one commit. Sped up._
+</details>
 
-### Keep agents and terminals in one workspace
+### Code graph and memory
 
-Open the native Codex, Claude Code, or OpenCode terminal program beside Fox chat. Split a tab into up to four panes, drag panes to move or swap them, and zoom a pane while the others keep running. Search up to 50,000 lines per terminal, navigate by command marks, or send a command and its output to chat. Undo a tab close within 10 seconds.
+[FoxDB](https://github.com/ManavA/fox-db) indexes the project on the machine running your agents. Ask who calls a function and which tests reach it. FoxDB gives file names and line numbers. It marks calls it can prove **certain**. Check the guesses in the code.
 
-The sidebar sorts agents into **Needs you**, **Done**, **Working**, and **Idle**. It shows the latest line from each working agent. The menu bar counts agents that need you, and you can set separate alerts for questions, completions, and failures.
+> Trace parseInvoice through billing and printing. Which tests would catch a rounding error?
 
-With **Keep working** selected, the background service keeps agents and terminals going when you quit the window. On restart, Fox restores the layout and resumes sessions the agent programs saved. Keeping terminals alive across a restart is planned for the next beta.
+![Illustration of the paths from parseInvoice to the billing and printing functions and their tests](./docs/images/scene-impact.gif)
 
-> Open a pane to the right, run the test watcher there, and tell me when the first run finishes.
+Save a decision with its reason so another agent can find it later. Leave unfinished work on the handoff board. Try this in a new chat after saving the pricing decision.
 
-![Native Codex, a test watcher and Git share one tab. Drag to swap panes and use the prefix key followed by Z to zoom.](./docs/images/fox-panes.gif)
+> Why do we store prices in cents? Find the decision in FoxDB and check that the receipt code follows it.
 
-_Native Codex, a test watcher and Git share one tab. Drag to swap panes and use the prefix key followed by Z to zoom. Sped up._
+### Ready and Map
 
-An agent with **Full access** can open, send to, read, and wait on a terminal. Scripts can use the same commands:
+**Map** shows which branches touch the same modules. **Ready** can flag a call to a function another branch renamed, even when Git can merge the files cleanly. Inspect the diff and run the tests too. Changes to markup can slip through.
 
-```sh
-reviewer=$(fox-app terminal open --split right --name Review -- codex)
-fox-app terminal send "$reviewer" "Review the current diff. List only real bugs." --enter
-fox-app terminal wait "$reviewer" --for needs-you,done,failed --timeout 10m
-fox-app terminal read "$reviewer" --lines 40
-```
+> Check the reports branch against the API rename. Show me any calls that still use the old name.
 
-Wait for the program to show its prompt before sending input. See the [terminal CLI guide](./docs/user/cli.md#terminal-commands).
+![Illustration of Ready flagging an old call in reports after an API rename on another branch](./docs/images/scene-ready.gif)
 
-You can also drop a file into a terminal to insert its path, paste a picture, or use the message box to send a multi-line prompt as one block. The quick terminal opens over other apps. See the [terminal guide](./docs/user/terminal.md) for search, history and command marks.
+### Terminals and panes
 
-### Find the tab that needs you
+Split a tab into up to four panes. Drag a pane to move it or drop it in the middle of another to swap them. Zoom in on a failure while the other programs keep running. Search up to 50,000 lines per [terminal](./docs/user/terminal.md).
 
-Click **Needs you** to find a blocked task. Check what the agent wants to run and where it will run before approving. Right-click a tab to rename it, mute it or mark it unread. Search by project or program when several tabs have similar names.
+> Open a pane to the right and start the test watcher. Send me the first failure with the command that produced it.
 
-> Start the test watcher. If a test fails, ask me before changing its expected output.
+![Illustration of a shell, a test run and Git sharing a tab before the test pane zooms in](./docs/images/scene-terminal.gif)
 
-![The gnome has an alibi. Rename the test watcher so you can find it later.](./docs/images/fox-funny.gif)
+### Computer control
 
-_The gnome has an alibi. Rename the test watcher so you can find it later. Sped up._
+On macOS 14 or later, open **Settings → Computer control** and grant the requested permissions. When an app exposes its accessibility controls, Fox can read fields and press buttons directly. Move the pointer to pause or click **Stop**. [Setup guide](./docs/user/computer-control.md)
 
-### Check work in the browser and on your Mac
+> Put the parts for a studio PC in the cart. Check that they fit the case, show me the total and stop before checkout.
 
-Fox's built-in browser lets you and the agent use the same page. Open a preview beside chat, select an element to send it to the agent, or check the page at phone width. The side panel also opens diffs, files, notebooks, spreadsheets, PDFs, and Word or PowerPoint documents. Agents can put a filterable chart or an interactive HTML answer in chat.
+![Illustration of an agent filling a form and adding computer parts to a cart without placing the order](./docs/images/scene-computer.gif)
 
-Computer control requires macOS 14 or later. Go to **Settings → Computer control** and grant the requested macOS permissions. Where the app exposes accessibility controls, Fox can read and operate them directly. The pointer stays available to you. Use **Stop** or move the pointer to interrupt.
+<details>
+<summary>Watch Fox shop for parts and fill a Mac form</summary>
 
-> Open the local preview at phone width. Use test data to go through checkout, stop before submitting, and tell me which steps break.
+![An agent finds eight PC parts in the built-in browser and stops at the Amazon cart](./docs/images/fox-demo-shopping.gif)
 
-![A website open beside the chat that built it](./docs/images/fox-preview.webp)
+_Recording sped up from about three minutes. The cart came to $2,026.86. The agent stayed signed out and bought nothing._
 
-On the Mac, setup opens the relevant System Settings pane. Drag the Fox icon from the setup card into the list. macOS may ask you to authenticate before it enables access.
+<img src="./docs/images/fox-demo-form.gif" alt="Fox fills ten fields, selects three options and a seat, then submits a sample trip request" width="480">
 
-![Illustration of dragging the Fox icon into System Settings](./docs/images/fox-demo-permission.gif)
+_Real-time recording in our sample Mac app. Filling the form took one second._
 
-### Explore a spreadsheet or CSV
+</details>
 
-Open a file beside chat and ask a question about the data. Give the agent a way to check its answer. For example, compare the values on the chart with the original CSV before sharing the page.
+### Preview
 
-> Read harvest.csv and build a weekly bar chart with a filter for each crop. Keep the scale fixed when I switch crops and label every bar.
+Open the [browser](./docs/user/browser.md) beside the chat. Pick an element on the page and send it with your message so the agent knows which button you mean.
 
-![Codex built a page from four weeks of harvest data. Switch between basil, mint and sage in Fox Preview.](./docs/images/fox-data.gif)
+> Make this button easier to tap on a phone. Check the page at 390 pixels wide and again on desktop.
 
-_Codex built a page from four weeks of harvest data. Switch between basil, mint and sage in Fox Preview. Sped up._
+![Illustration of selecting the Visit us button on a greenhouse page and checking the larger button in Preview](./docs/images/scene-preview.gif)
 
-### Find code and carry decisions across chats
+### Data work
 
-[FoxDB](https://github.com/ManavA/fox-db) keeps an index of your project on the host. Agents can look up callers, tests, and the likely impact of a change and jump to the relevant files and lines. FoxDB labels calls it can prove **certain** and marks inferred results so agents know where to verify.
+Open a spreadsheet or notebook beside the conversation. Ask for an interactive chart in chat, then check a few points against the original file.
 
-A scripted comparison showed large savings against reading whole files, but our earlier tests with real agents showed no clear saving, and new tests are running. See the [code lookup benchmarks](https://github.com/ManavA/fox-db/blob/main/docs/benchmarks.md#versus-grepread-and-caller-recall-021).
+> Chart the tomato harvest by day from harvest.csv. Highlight the busiest day and show the rows behind that bar.
 
-> What breaks if I change parseInvoice? Find the callers with FoxDB, trim whitespace from crop names and run the tests.
-
-![FoxDB finds two callers. The receipt changes, the total stays the same and the regression test passes.](./docs/images/fox-impact.gif)
-
-_FoxDB finds two callers. The receipt changes, the total stays the same and the regression test passes. Sped up._
-
-### Save a decision for the next chat
-
-Agents can also save decisions with their reasons and leave unfinished work on a handoff board. A later agent can pick it up in a new chat, even if it uses a different provider. Fox includes FoxDB. You can also run FoxDB on its own on macOS or Linux.
-
-Try this pair of prompts in separate chats in the same project.
-
-> Save a decision in FoxDB. Store prices in integer cents to avoid rounding errors on receipts.
-
-> Look up the pricing decision in FoxDB. Why did we choose this representation?
-
-![A new Codex chat retrieves the reason the shop stores prices in cents.](./docs/images/fox-memory.gif)
-
-_A new Codex chat retrieves the reason the shop stores prices in cents. Sped up._
-
-### Check branches before merging
-
-Open **Map** to see which branches touch the same modules. Open **Ready** and expand the findings under **Other work**. Check the named functions on both branches. Run the related tests and inspect the Git diff too. A clean code check can miss changes to markup.
-
-> Compare the pickup times on both branches. Show me the conflict in the receipt and the shop page before merging anything.
-
-![Ready flags conflicting pickup times in two other checkouts.](./docs/images/fox-ready.gif)
-
-_Ready flags conflicting pickup times in two other checkouts. Sped up._
-
-### Use skills from idea to pull request
-
-[fox-dev](https://github.com/ManavA/fox-dev) gives agents steps for shaping, planning, building, debugging, reviewing, verifying, and shipping work. The skills use FoxDB for code context and ask for evidence before calling a change done. Start an idea with `/fox-dev:shape` in Claude Code or `$fox-dev:shape` in Codex. You can keep your existing skills and choose which pack takes precedence. Save a workflow that went well as a skill to use it again.
-
-> Use fox-dev to shape a CSV export for this project. Ask me about the output format and write acceptance criteria before changing files.
-
-![Illustration of the fox-dev workflow and the code context each step uses](./docs/images/fox-info-skills.webp)
+![Illustration of a five-day harvest chart with Thursday selected at 42 kilograms](./docs/images/scene-data.gif)
 
 ### Recursive learning and self-improvement
 
-In beta 2, Fox can turn a failed check into a short rule for future chats that name the check. Enable it in **Settings → Providers → Fox in your agents**. Fox learns while the Mac is idle and plugged in. Open **What Fox learned** to see the rules. **Undo** stops a rule, and **Forget** also removes its copy from FoxDB. If the check fails more often with a rule, Fox can turn it off.
+Turn on learning in **Settings → Providers → Fox in your agents**. While your Mac is idle and plugged in, Fox can turn a failed check into a short rule for later chats that name the check.
 
-An optional local model can suggest changes to skills you saved. With testing enabled, Codex can try changes against suitable past work. Most projects have too few suitable commits for this and keep their existing skill.
+**Beta 2 gives agents the rule before you review it.** Open **What Fox learned**. **Undo** stops the rule. **Forget** also removes its copy from FoxDB. Fox can disable a rule if the check fails more often with it.
 
-In the next beta, suggested rules wait for your approval before agents receive them. Fox labels new rules **Not tested** and leaves a rule out of roughly one in four matching chats to compare results. **Undo** will also remove its copy from FoxDB.
+> Run the web tests. If the command can’t find any tests, check which directory the project expects and try again there.
 
-The next beta also shows the old and proposed skill text before you accept a change. If you allow testing, Codex can replay past work or try deliberately introduced faults in tested code. These checks use your subscription, up to 40 runs a week. The [beta 2 release notes](./docs/releases/2.0.0-beta.2.md) describe what ships now.
+![Illustration of next beta’s approval step for a rule about running web tests from the app directory](./docs/images/scene-learn.gif)
 
-> Run the project checks. If one fails, fix the first reported error and rerun that check before the full suite.
+_In the next beta, rules will wait for your approval. Fox will mark new rules **Not tested** and leave them out of roughly one in four matching chats to compare results._
 
-### Use local models for small jobs
+### Race
 
-Connect Ollama or LM Studio for tasks such as naming chats and drafting commit messages. A local model can also suggest edits to saved skills. Fox supports dictation and spoken replies. See [text generation](./docs/user/text-generation.md) and [voice input](./docs/user/voice-input.md).
+Type `/race` to give up to four agents the same job on separate branches. Compare their tests and diffs, try each result and keep one.
 
-> Draft a commit message from this diff. Name the behavior that changed and the test that covers it.
+> Build a game where a fox jumps through gaps. Use one key to jump. Include an autoplay mode so I can watch the games side by side.
 
-![Illustration of local model tasks and a small model benchmark](./docs/images/fox-info-local.webp)
+![Three fox games playing side by side in the browser next to the race results](./docs/images/fox-demo-race.gif)
 
-### Choose a look for the workspace
+_Recording of the finished games playing themselves. In this race Codex finished in 2 minutes, Claude in 3 and DeepSeek in 7. All three passed the tests._
 
-Open **Settings → Appearance**. Pick a color theme and try Standard, Monospace or Terminal. Use chat details to inspect the commands behind a short answer.
+### Phone
 
-> Summarize the last change in two lines and show the command that verified it.
+Open a [pairing link](./docs/user/remote-access.md#pair-over-a-lan-or-private-network) in your phone browser over a LAN or private network. Keep the Mac awake. It runs the agent while you read, reply or start another task.
 
-![The same chat in Fox, Tokyo Night, Synthwave, Paper and Hacker. The last view uses the Terminal look.](./docs/images/fox-looks.gif)
+> Run the pickup tests and ask me before merging. Include the test count in your message.
 
-_The same chat in Fox, Tokyo Night, Synthwave, Paper and Hacker. The last view uses the Terminal look. Sped up._
+![Illustration of a pickup change awaiting approval on the Mac and the reply arriving from a phone browser](./docs/images/scene-phone.gif)
 
-### Continue from another device
+### Looks
 
-Pair a phone browser over a [LAN or private network](./docs/user/remote-access.md#pair-over-a-lan-or-private-network). Keep the Mac awake and use the browser to read an answer, reply, or start the next task. You can also pair other machines and start work on their environments. Answering agents across Macs from one list is planned for the next beta. A native iPhone app is planned for later.
+Pick Standard, Monospace or Terminal in **Settings → Appearance**. Choose a theme and [how much detail to show](./docs/user/appearance.md). Try the same request in each look.
 
-> Run the tests, then ask me which failing case to investigate first.
+> Summarize the last change in two lines. Include the command you ran to verify it.
 
-![Illustration of the same real Fox chat at desktop and phone widths.](./docs/images/fox-phone.gif)
+![One chat shown in Fox, Tokyo Night, Synthwave, Paper and Hacker themes, ending in the Terminal look](./docs/images/fox-looks.gif)
 
-_Illustration of the same real Fox chat at desktop and phone widths. Sped up._
+_Recording, sped up._
 
-### Schedule a recurring check
+### Fox for companies
 
-Use a scheduled task for one prompt on a timer. For a sequence of steps with approvals, enable **Settings → Labs → Workflows** and follow the [workflow guide](./docs/user/workflows.md). Start with a read-only task and check the first result before letting it run unattended.
+Use a [managed policy](./docs/user/managed-policy.md) to set defaults, lock settings and limit providers, permissions or remote access. The server applies the policy to all connected clients. Keep secrets out of the policy file. Local users can read it.
 
-> Every Monday morning, summarize the failing checks on open pull requests. Group them by failing test and leave the branches untouched.
+> Draft a desktop-only policy for our Macs. Show me how to validate it and check which settings it locks. Leave the installed policy alone.
 
-## Start in five minutes
+![Illustration of a desktop-only policy taking effect on three Macs](./docs/images/scene-policy.gif)
 
-### Requirements and download
+## Install beta 2
 
-Fox 2.0.0 beta 2 is free. The Mac app requires Apple silicon and macOS 13 or later. Computer control requires macOS 14 or later.
+Fox 2.0.0 beta 2 is free. The signed, Apple-notarized download is 264 MB and requires an Apple silicon Mac with macOS 13 or later.
 
-1. Download `Fox-2.0.0-beta.2-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases). The app is signed and notarized by Apple.
-2. Open the DMG, drag Fox into **Applications**, and open Fox.
-3. Follow setup. Fox detects installed agents and lets you choose the interface appearance. For Codex or Claude Code, **Set up** can install the CLI and open its sign-in. Both support their own subscriptions without an API key.
-4. Click **Add project**, choose a folder, and start a chat with an agent.
+1. Download `Fox-2.0.0-beta.2-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases).
+2. If you’re updating, let agents and terminals finish, then quit Fox. Open the DMG and drag Fox to **Applications**. Replace the old copy. Your chats, settings and memory stay.
+3. Open Fox. Setup finds installed agents. For Codex or Claude Code, choose **Set up** to install the CLI and sign in with your existing subscription. Neither requires an API key for this.
+4. Click **Add project**, select a folder and start a chat. Try “Where does this app start, and how do I run its tests? Leave the files unchanged.”
 
-> Give me a short tour of this project. Identify the entry point and tell me how to run the tests. Leave the files as they are.
-
-If you're updating, let active work finish before replacing Fox. See the [beta 2 release notes](./docs/releases/2.0.0-beta.2.md) and the [installation guide](./docs/user/install.md).
-
-### Where a request goes
-
-```mermaid
-flowchart LR
-    A["You send a request in Fox"] --> B["Selected agent runs on the project host"]
-    B <--> C["Agent's model provider"]
-    B --> D["Available Fox tools"]
-    D --> E["Code index, memory, or skills"]
-    D --> F["Terminal, preview, or computer control"]
-    B --> G["Progress and results appear in Fox"]
-```
-
-Tool access depends on the provider, the chat's permission mode, and the permissions you grant.
+[Release notes and SHA-256](./docs/releases/2.0.0-beta.2.md) · [Installation guide](./docs/user/install.md)
 
 ## Supported agents
 
-Enable providers on the machine that runs the agent in **Settings → Providers**. The provider guides cover sign-in, models, and other configuration.
+Choose providers on the machine running the agent in **Settings → Providers**. You can change model or provider mid-chat. Each provider has its own account requirements and charges.
+
+<details>
+<summary>Setup and capabilities for Codex, Claude Code, OpenCode and other agents</summary>
 
 | Agent | Setup | What works | Guide |
 | --- | --- | --- | --- |
@@ -230,24 +182,26 @@ Enable providers on the machine that runs the agent in **Settings → Providers*
 | fx | Install fx and run `fx login` | Multiple model backends, skills and MCP | [fx](./docs/user/providers-fx.md) |
 | DeepSeek Harness and other ACP agents | **Add provider → More agents** | ACP v2 preview where supported, with v1 fallback | [ACP providers](./docs/user/providers-acp.md) |
 
-## Privacy and permissions
+</details>
 
-Fox keeps local app data and the FoxDB index on the host. Hosted agents can send prompts and project context to their model providers as they work. Fox has no bundled product telemetry collector. Usage events, automatic error reports, and feedback stay local unless a host administrator configures a collector and the telemetry settings allow it. See [product usage data](./docs/user/telemetry.md).
+## Local models
 
-Choose the access each chat gets in [permission modes](./docs/user/permission-modes.md). Computer control requires macOS permissions. Manage those in **Settings → Computer control**.
+Connect Ollama or LM Studio as a [text generator](./docs/user/text-generation.md) for chat titles and commit messages. You can also use [dictation](./docs/user/voice-input.md) and have replies read aloud.
 
-## Beta limits
+A local model can suggest edits to skills you’ve saved. If you enable testing, Codex can replay past work and keep a change only if the result improves. Most projects have too few suitable commits for this to work. Learning rules from failed checks requires no local model.
 
-- The Mac app is Apple silicon only. Updates are manual.
-- Computer control is unavailable while agents run in the background after you quit Fox.
-- Native resume and handoffs back to Fox chat depend on what each agent program saves. Imported chats can resume a session without loading its previous messages.
-- Phone pairing was untested on a real phone for beta 2. Mobile shows one terminal at a time and does not accept pasted files in the terminal.
-- In beta 2, agents can receive an enabled learning rule before you review it. To remove its saved copy from FoxDB, use **Forget**.
-- **Super agent mode gives agents every permission you gave Fox and accepts their requests without asking again.** It starts off. Use it only with projects and webpages you trust. See [Super agent mode](./docs/user/super-agent-mode.md).
+## How Fox uses tokens
 
-## Shortcuts
+A caller lookup can return a handful of file names and lines. An agent can read those sections instead of sending every matching file to its model. Fox can also read accessible controls without asking the model to inspect a screenshot at every step.
 
-Set a terminal prefix of `Ctrl+B` or `Ctrl+Space` in **Settings → Keybindings**. The prefix starts off. In a terminal, press the prefix and then one of these keys.
+**In our tests with real agents, we haven’t seen a clear token saving yet.** The large savings in the [FoxDB comparison](https://github.com/ManavA/fox-db/blob/main/docs/benchmarks.md#versus-grepread-and-caller-recall-021) are estimates for single lookups compared with reading whole files. An agent may still open those files, run tests and read the output.
+
+## Keys
+
+In **Settings → Keybindings**, choose `Ctrl+B` or `Ctrl+Space` as the terminal prefix. It starts off. Press the prefix and pause for hints, or press it twice to send it through to the running program.
+
+<details>
+<summary>Keys to press after the terminal prefix</summary>
 
 | Key | Action |
 | --- | --- |
@@ -259,42 +213,94 @@ Set a terminal prefix of `Ctrl+B` or `Ctrl+Space` in **Settings → Keybindings*
 | `1` through `9` | Jump to a tab |
 | `?` | Show available keys |
 
-Pause after pressing the prefix to see hints. Press it twice to pass it through to the terminal program. See the [full keybindings guide](./docs/user/keybindings.md).
+[All keybindings](./docs/user/keybindings.md)
 
-## FAQ
+</details>
 
-**Do I need another subscription?** Fox is free in beta. Codex and Claude Code use your existing subscriptions when you sign in through their CLIs. Other providers have their own account and billing setup.
+## Commands
 
-**Will my agents stop when I quit?** Choose **Keep working** when prompted or in **Settings → General → When you quit Fox**. If computer control is active, Fox stops everything unless you have already selected **Keep working**. See the [background service guide](./docs/user/background-service.md).
+Run these in a Fox terminal in a **Full access** chat. The first command opens a second pane and prints its ID into a shell variable. Wait for Codex to show its prompt before sending the review.
 
-**Can I use Fox tools outside Fox chat?** Yes. Connect an agent [over MCP](./docs/user/outside-agents.md), or use the [`fox-app` command](./docs/user/cli.md). FoxDB and fox-dev can also be installed separately.
+```sh
+reviewer=$(fox-app terminal open --split right --name Review -- codex)
+```
 
-**Can I change the way Fox looks?** Choose the normal, monospace, or terminal look. You can also choose how much agent output and thinking to show. See the [appearance guide](./docs/user/appearance.md).
+```sh
+fox-app terminal send "$reviewer" "Review the diff. Report regressions only." --enter
+fox-app terminal wait "$reviewer" --for needs-you,done,failed,exit --timeout 10m
+fox-app terminal read "$reviewer" --lines 40
+```
 
-**Where do I report a problem?** Check the [diagnostics guide](./docs/user/diagnostics.md) and search or open a [GitHub issue](https://github.com/ManavA/fox-app/issues).
+Use `fox-app terminal list` to find existing panes, `fox-app swarm` to coordinate a group and `fox-app status` to check how devices can reach the host. See the [CLI reference](./docs/user/cli.md) and [examples for agents](./FOR-AGENTS.md).
 
-## Guides
+## Settings
 
-- [User guide](./docs/user/README.md) and [agent setup and usage](./FOR-AGENTS.md)
-- [Agent groups](./docs/user/subagents.md), [terminals](./docs/user/terminal.md), and [command-line reference](./docs/user/cli.md)
-- [Browser](./docs/user/browser.md), [computer control](./docs/user/computer-control.md), and [remote access](./docs/user/remote-access.md)
-- [Workflows and scheduled tasks](./docs/user/workflows.md), [FoxDB](https://github.com/ManavA/fox-db), and [fox-dev](https://github.com/ManavA/fox-dev)
+- **Providers** controls which agents are available. [fox-dev](https://github.com/ManavA/fox-dev) gives them a shared process for planning, testing, review and verification. Start with `/fox-dev:shape` in Claude Code or `$fox-dev:shape` in Codex.
+- **General → When you quit Fox → Keep working** leaves the [background service](./docs/user/background-service.md) running so agents and terminals can continue.
+- **Labs → Workflows** enables [workflows](./docs/user/workflows.md) with steps and approvals. For one recurring prompt, use a scheduled task.
+- [Project settings](./docs/user/project-settings.md) let you override defaults for one project.
 
-## Build from source
+## Privacy
 
-Install [Vite+](https://viteplus.dev/guide/), clone this repository, and run `vp i`. Use `vp run dev:desktop` to run Fox or `vp run build:desktop` to build it. See the [development runbook](./docs/operations/00_development.md) and [Mac packaging guide](./docs/operations/03_release.md#fox-for-mac).
+Fox stores app data and the FoxDB index on the host. Hosted agents send prompts and project context to their model providers. Connecting a local model for titles leaves your coding agent’s provider unchanged.
 
-## What comes from T3 Code
+Fox ships without a product telemetry collector. Usage events, automatic error reports and feedback stay local unless an administrator configures a collector and the [telemetry settings](./docs/user/telemetry.md) allow sending.
 
-Fox builds on [T3 Code](https://github.com/pingdotgg/t3code), which provides these parts:
+Choose [Supervised](./docs/user/permission-modes.md) to review commands and file changes. **[Super agent mode](./docs/user/super-agent-mode.md) gives agents every permission you gave Fox and approves requests without asking again.** It starts off. Use it only with projects and pages you trust.
 
-- **Many agents in one app.** Run Codex, Claude Code, OpenCode, Antigravity, Copilot, Grok, Kiro, Pi, and other agents. Change models or providers mid-chat.
-- **Parallel work with Git.** Give chats their own worktrees and handle diffs, commits, and pull requests in the app.
-- **A built-in browser.** Use the same browser as the agent, annotate pages, and record.
-- **Interactive answers.** Open HTML pages, diagrams, and MCP apps in chat.
-- **Remote work.** Connect to remote computers and use the web interface.
-- **Automation.** Run scheduled tasks and workflows.
+## Beta limits
 
-## License and origin
+- Updates are manual. Computer control stops when you quit the window, even if agents keep working.
+- Session resume and handoff depend on what each agent saves. Some imported chats can continue without showing their history.
+- Phone pairing hasn’t been tested on a physical phone in beta 2. The mobile view shows one terminal at a time and doesn’t accept pasted files in a terminal.
+- Approval before using learned rules, one list for answering agents across Macs and keeping terminals alive across a Fox restart are planned for the next beta. A native iPhone app is planned for later.
 
-Fox is open source under the [MIT license](./LICENSE). It started as a fork of [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools, Inc. Fox is not an official T3 product. See the [notices](./NOTICE) and the [upstream trademark policy](./TRADEMARK.md).
+## How Fox is built
+
+The Mac app bundles a Node.js server. The desktop and browser clients connect to it over WebSocket. The server runs agents and tools on the project host. A paired phone can disconnect without interrupting a job.
+
+```text
+ Mac app          Phone browser
+    |                   |
+    +---------+---------+
+              |
+       Fox server on host
+              |
+              +-- Agent CLI
+              |     └─ Model provider
+              +-- Git and worktrees
+              +-- FoxDB graph and memory
+              +-- Terminals and preview
+              └-- Mac controls
+```
+
+## Development
+
+Install [Vite+](https://viteplus.dev/guide/) for the project’s pinned Node.js version. Clone the [Fox repository](https://github.com/ManavA/fox-app) and start the desktop app.
+
+```sh
+git clone https://github.com/ManavA/fox-app.git
+cd fox-app
+vp i
+vp run dev:desktop
+```
+
+Use `vp run build:desktop` to build it. See the [development runbook](./docs/operations/00_development.md) and [Mac packaging guide](./docs/operations/03_release.md#fox-for-mac).
+
+## Questions and answers
+
+**How do I find an agent waiting for me?** Open **Needs you** in the sidebar. The menu bar counts waiting agents even while you use another app.
+
+**Can I use Fox tools from another agent?** Yes. [Connect over MCP](./docs/user/outside-agents.md) or use the CLI. FoxDB and fox-dev also work independently. FoxDB runs on macOS and Linux.
+
+**What happens if I quit during computer control?** Fox stops everything unless you already chose **Keep working**. Even then, agents lose computer control until you reopen Fox.
+
+**Where do I report a problem?** Check [diagnostics](./docs/user/diagnostics.md) and [search or open an issue](https://github.com/ManavA/fox-app/issues). Remove private project details before posting.
+
+## Credits
+
+Fox began as a fork of [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools, Inc. T3 Code supplies the multi-provider chat, Git worktrees and review tools, built-in browser, interactive replies, remote access, scheduled tasks and workflows. Fox is an independent project.
+
+## Licence
+
+Fox is open source under the [MIT licence](./LICENSE). See the [notices](./NOTICE) and [upstream trademark policy](./TRADEMARK.md).
