@@ -34,6 +34,8 @@ import {
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveMirrorVersion, resolveNewestVersion } from "../cli/update.ts";
+import { describeRunningWork } from "../background/describeRunningWork.ts";
+import { IdleSwitch, RunningWorkError } from "../background/IdleSwitch.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
@@ -60,14 +62,6 @@ import {
 } from "./serviceProtocol.ts";
 
 const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
-
-export function resolveServerSelfUpdateCapability(input: {
-  readonly desktopManaged: boolean;
-  readonly launcherManaged: boolean;
-}): ServerSelfUpdateCapability | null {
-  if (input.desktopManaged) return "desktop-managed" as const;
-  return input.launcherManaged ? ("boot-service" as const) : null;
-}
 
 export class ServerSelfUpdate extends Context.Service<
   ServerSelfUpdate,
@@ -192,6 +186,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* (
   const installing = yield* Ref.make(false);
   const published = yield* FoxReleasesPublished;
   const refusedUpdates = yield* RefusedUpdates;
+  const idleSwitch = yield* IdleSwitch;
 
   yield* pruneRuntimes({
     baseDir: serverConfig.baseDir,
@@ -214,6 +209,70 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* (
       databaseMigration: () => databaseMigrationHead(serverConfig.dbPath),
     });
 
+  // Installing the desktop app stops this server. A client commits a prepared update later, so what
+  // it asked for is kept with the token.
+  const committable = new Map<string, ServerSelfUpdateInput>();
+  const commitWhenIdle = (
+    requestId: string,
+    input: ServerSelfUpdateInput,
+    onHandoffAccepted?: () => Effect.Effect<void>,
+  ) =>
+    idleSwitch
+      .request({
+        targetVersion: input.targetVersion,
+        when: input.when === "now" ? "now" : undefined,
+        switchOver: desktopAppUpdate.commit(requestId, onHandoffAccepted),
+      })
+      .pipe(
+        Effect.catchTags({ RunningWorkError: (error) => failWith(error.message) }),
+        Effect.andThen(failWith("The desktop app did not install the update.")),
+      );
+
+  const updateDesktopApp = Effect.fn("cloud.server_self_update.update_desktop_app")(function* (
+    input: ServerSelfUpdateInput,
+    reportProgress: (
+      stage: ServerSelfUpdateProgressStage,
+    ) => Effect.Effect<void, ServerSelfUpdateError>,
+  ) {
+    const target = {
+      targetVersion: input.targetVersion,
+      ...(input.channel === undefined ? {} : { channel: input.channel }),
+    };
+    const prepared = yield* desktopAppUpdate.run(reportProgress, target);
+    const token = prepared.desktopUpdateToken;
+    if (token === undefined) return prepared;
+    if (input.when !== "now") {
+      const blockers = yield* idleSwitch.blockers;
+      if (blockers.length > 0) {
+        if (input.when === undefined) {
+          return yield* failWith(
+            new RunningWorkError({ description: describeRunningWork(blockers) }).message,
+          );
+        }
+        let next = token;
+        const waiting = idleSwitch.request({
+          targetVersion: prepared.targetVersion,
+          when: "idle",
+          // A prepared desktop update expires after minutes; the download itself is kept.
+          beforeReserve: desktopAppUpdate
+            .run(() => Effect.void, target)
+            .pipe(
+              Effect.map((result) => {
+                next = result.desktopUpdateToken ?? next;
+              }),
+            ),
+          switchOver: Effect.suspend(() => desktopAppUpdate.commit(next)),
+        });
+        yield* waiting.pipe(
+          Effect.catchTags({ RunningWorkError: (error) => failWith(error.message) }),
+        );
+        return { targetVersion: prepared.targetVersion, method: prepared.method, waiting: true };
+      }
+    }
+    committable.set(token, input);
+    return prepared;
+  });
+
   const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
     "cloud.server_self_update.update",
   )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
@@ -225,15 +284,24 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* (
     if (policyRefusal !== undefined) {
       return yield* failWith(policyRefusal);
     }
+    // The waiting request has passed the checks below and knows its track.
+    if (input.when === "now") {
+      const targetVersion = input.targetVersion.trim();
+      const hurried = yield* idleSwitch
+        .hurry(targetVersion)
+        .pipe(Effect.mapError((error) => failWith(error.message)));
+      if (Option.isSome(hurried)) {
+        return {
+          targetVersion,
+          method: capability === "desktop-managed" ? "desktop-app" : "boot-service",
+          ...(hurried.value ? { updateId: hurried.value } : {}),
+        };
+      }
+    }
     if (capability === "desktop-managed") {
       const unsafeCrossing = input.channel === undefined ? null : crossesTrackUnsafely(input);
       if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
-      if (desktopAppUpdate.available) {
-        return yield* desktopAppUpdate.run(reportProgress, {
-          targetVersion: input.targetVersion,
-          ...(input.channel === undefined ? {} : { channel: input.channel }),
-        });
-      }
+      if (desktopAppUpdate.available) return yield* updateDesktopApp(input, reportProgress);
       return yield* failWith(
         "This server is managed by the Fox desktop app on its machine; update the desktop app to update it.",
       );
@@ -307,8 +375,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* (
       if (stageOnly) {
         return { targetVersion, method: "boot-service" as const };
       }
-      yield* reportProgress("installing");
-      const updateId = yield* Effect.uninterruptible(
+      let updateId: string | undefined;
+      const switchOver = Effect.uninterruptible(
         launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
           Effect.mapError((error) =>
             failWith(
@@ -326,16 +394,40 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* (
             ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore({ log: true })),
           ),
           Effect.tap(() => onHandoffAccepted()),
+          Effect.tap((id) =>
+            Effect.logInfo("Server update prepared; handing off to the service launcher.", {
+              updateId: id,
+              targetVersion,
+              runtimePath: paths.entryPath,
+            }),
+          ),
+          Effect.flatMap((id) =>
+            Effect.sync(() => {
+              updateId = id;
+              return id;
+            }),
+          ),
         ),
       );
-
-      yield* Effect.logInfo("Server update prepared; handing off to the service launcher.", {
-        updateId,
+      const outcome = yield* idleSwitch.request({
         targetVersion,
-        runtimePath: paths.entryPath,
+        when: input.when,
+        beforeReserve: reportProgress("installing"),
+        switchOver,
       });
-      return { targetVersion, method: "boot-service" as const, updateId };
-    }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
+      if (outcome === "waiting") {
+        yield* Ref.set(installing, false);
+        return { targetVersion, method: "boot-service" as const, waiting: true };
+      }
+      return {
+        targetVersion,
+        method: "boot-service" as const,
+        ...(updateId === undefined ? {} : { updateId }),
+      };
+    }).pipe(
+      Effect.catchTags({ RunningWorkError: (error) => failWith(error.message) }),
+      Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))),
+    );
   });
 
   const channel = cliReleaseChannelOf(currentVersion);
@@ -415,7 +507,10 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* (
     update,
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
-        return desktopAppUpdate.commit(requestId, onHandoffAccepted);
+        const input = committable.get(requestId);
+        // Without a record, the commit is unknown here and the desktop app refuses it.
+        if (input === undefined) return desktopAppUpdate.commit(requestId, onHandoffAccepted);
+        return commitWhenIdle(requestId, input, onHandoffAccepted);
       },
     ),
   });

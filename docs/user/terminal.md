@@ -119,6 +119,16 @@ Fox asks before closing only when a program runs in the terminal, or when it can
 
 A new terminal or split starts in the folder that the active terminal is in. This works in `zsh`, `bash` and `fish` with [command marks](#command-marks) on, and in any shell that reports its folder (OSC 7). In other cases, and if the folder is gone, it starts in the thread's folder. While the active terminal is on another computer through `ssh`, the new one starts in the folder where you ran `ssh`.
 
+## After a restart
+
+When Fox restarts, each terminal opens again with its text, in the folder it was last in. If that folder is gone, it starts in the thread's folder and says so.
+
+If a command was running, a line above the terminal names it, such as "`pnpm dev` was running". Select **Run again** to start it, or close the line. Fox never starts it by itself. The line also goes when you type or run something else. It needs [command marks](#command-marks). Agents, commands typed with a leading space, and commands that take several lines or are very long are not offered.
+
+A Codex, Claude Code or other agent that you opened from **New tab** comes back as that agent, with the same conversation. One without a message starts afresh. If Fox cannot find the conversation, the tab says so and offers **Start again**, which begins a new one. An agent that you started by typing its name does not come back; the terminal says that it was running.
+
+Fox keeps the folder and the command next to the terminal's history on the server and deletes them with it.
+
 ## Paste, drop and the Option key
 
 On web and desktop, Fox asks before it pastes text with line breaks or control characters, because the program could run each line as it arrives. It shows the text first. It does not ask when the program takes a paste as one block, as most shells and agents do. To turn the question off, use **Settings → Threads → Paste confirmation**.

@@ -19,6 +19,7 @@ import {
   macPermissionCount,
   openMacPermissionCard,
   useMacPermissionCard,
+  useServiceRuns,
   useTurnOnComputerControlHere,
 } from "../onboarding/useMacPermissions";
 import { Button } from "../ui/button";
@@ -55,6 +56,7 @@ export function ComputerControlSettingsPanel() {
     void navigate({ to: "/setup/computer", search: { machine, from: "settings" } });
   const [answer, setAnswer] = useState<ComputerControlStatus | null>(null);
   const superAgentOn = useSuperAgentOn(environmentId);
+  const serviceRuns = useServiceRuns(isHere);
   const ask =
     environmentId && canChange
       ? () => {
@@ -62,7 +64,7 @@ export function ComputerControlSettingsPanel() {
           void (isHere ? turnOnHere(environmentId) : turnOn({ environmentId, input: {} }))
             .then((result) => {
               const status = result._tag === "Success" ? result.value : null;
-              setAnswer(status);
+              setAnswer(serviceRuns ? null : status);
               if (
                 isHere &&
                 status?.platform === "linux" &&
@@ -105,6 +107,7 @@ export function ComputerControlSettingsPanel() {
           environmentId={environmentId}
           macCard={macCard}
           isHere={isHere}
+          waits={serviceRuns}
           onSetUp={() => openSetup(environmentId)}
           onApprove={asking ? null : ask}
         />
@@ -136,12 +139,14 @@ export function ComputerControlAnswer({
 function ComputerControlState({
   environmentId,
   isHere,
+  waits,
   macCard,
   onSetUp,
   onApprove,
 }: {
   environmentId: EnvironmentId;
   isHere: boolean;
+  waits: boolean;
   macCard: MacCard | null;
   onSetUp: () => void;
   onApprove: (() => void) | null;
@@ -166,6 +171,7 @@ function ComputerControlState({
   return (
     <ComputerControlStatusSections
       status={status.data}
+      waits={waits}
       macCard={macCard}
       error={status.error}
       onSetUp={
@@ -196,6 +202,7 @@ function ComputerControlState({
 
 export function ComputerControlStatusSections({
   status,
+  waits = false,
   macCard = null,
   error,
   onSetUp,
@@ -206,6 +213,8 @@ export function ComputerControlStatusSections({
   onStop,
 }: {
   status: ComputerControlStatus | null;
+  /** The background service still runs on this computer, and ends once nothing runs in it. */
+  waits?: boolean;
   macCard?: MacCard | null;
   error: string | null;
   /** Opens the guided setup. Null on another device, where the system asks nothing. */
@@ -241,7 +250,7 @@ export function ComputerControlStatusSections({
     );
   }
   if (status.availability !== "ready") {
-    return <PermissionList status={status} onSetUp={null} macCard={macCard} />;
+    return <PermissionList status={status} waits={waits} onSetUp={null} macCard={macCard} />;
   }
   return (
     <>
@@ -325,10 +334,12 @@ export function ComputerControlStatusSections({
 
 function PermissionList({
   status,
+  waits = false,
   onSetUp,
   macCard,
 }: {
   status: ComputerControlStatus | null;
+  waits?: boolean;
   onSetUp: (() => void) | null;
   macCard: MacCard | null;
 }) {
@@ -356,7 +367,9 @@ function PermissionList({
       <SettingsRow
         title={
           unavailable
-            ? gt`Not available on this environment`
+            ? waits
+              ? gt`Waiting for running work`
+              : gt`Not available on this environment`
             : !isComplete
               ? gt`Something is missing`
               : platform === "darwin"
@@ -365,9 +378,11 @@ function PermissionList({
         }
         description={
           unavailable
-            ? status.availability === "no-desktop-app"
-              ? gt`Computer control needs the desktop app running on the computer that agents control.`
-              : gt`This version cannot control this computer. It works on macOS and Linux.`
+            ? waits
+              ? gt`Computer control starts once no agent or terminal is running.`
+              : status.availability === "no-desktop-app"
+                ? gt`Computer control needs the desktop app running on the computer that agents control.`
+                : gt`This version cannot control this computer. It works on macOS and Linux.`
             : isComplete
               ? status?.untilQuit
                 ? gt`It turns off when Fox closes, because this computer has no keyring where Fox can keep your permission safely.`

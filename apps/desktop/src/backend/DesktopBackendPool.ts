@@ -106,6 +106,8 @@ export class DesktopBackendPool extends Context.Service<
     readonly list: Effect.Effect<readonly DesktopBackendInstance[]>;
     readonly primary: Effect.Effect<DesktopBackendInstance>;
     readonly handoffPrimary: Effect.Effect<void>;
+    /** Ends the background service and runs this app's own server in its place. */
+    readonly reclaimPrimary: Effect.Effect<void>;
     readonly register: (
       spec: BackendInstanceSpec,
     ) => Effect.Effect<DesktopBackendInstance, DesktopBackendPoolInstanceAlreadyRegisteredError>;
@@ -362,6 +364,32 @@ export const layer = Layer.effect(
       yield* service.start;
     }).pipe(Effect.uninterruptible);
 
+    // Trying again every few seconds would disconnect the window each time.
+    let canReclaim = true;
+    const reclaimPrimary = Effect.gen(function* () {
+      if (!canReclaim || (yield* chosen) !== service) return;
+      yield* service.stop();
+      const removed = yield* backgroundService.remove.pipe(
+        Effect.as(true),
+        Effect.catch((error) =>
+          logBackendPoolWarning("could not end the background service for computer control", {
+            error: error.message,
+          }).pipe(Effect.as(false)),
+        ),
+      );
+      if (!removed) {
+        canReclaim = false;
+        yield* service.start;
+        return;
+      }
+      yield* DesktopHomeOwner.awaitHomeOwnershipRelease().pipe(
+        Effect.provideContext(homeOwnerContext),
+      );
+      yield* Ref.set(backgroundService.joined, false);
+      yield* Ref.set(primaryRef, Option.some(ownServer));
+      yield* ownServer.start;
+    }).pipe(Effect.uninterruptible);
+
     const instancesRef = yield* SynchronizedRef.make<
       ReadonlyMap<BackendInstanceId, RegisteredInstance>
     >(
@@ -495,6 +523,7 @@ export const layer = Layer.effect(
       ),
       primary: Effect.succeed(primary),
       handoffPrimary,
+      reclaimPrimary,
       register,
       unregister,
     });
@@ -521,6 +550,7 @@ export const layerTest = (
         list: Effect.succeed(Array.from(byId.values())),
         primary: Effect.succeed(primary),
         handoffPrimary: Effect.void,
+        reclaimPrimary: Effect.void,
         register: Effect.fn("DesktopBackendPool.register")(function () {
           return Effect.die("DesktopBackendPool.layerTest does not support register");
         }),

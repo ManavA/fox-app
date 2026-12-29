@@ -6,6 +6,8 @@ import {
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
   type OrchestrationV2Run,
+  RESTART_CONTINUED_SUMMARY,
+  RESTART_STOPPED_WORK_SUMMARY,
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -36,7 +38,7 @@ import {
   restartContinuationNote,
 } from "./RestartBackgroundNote.ts";
 
-const CONTINUE_PROMPT =
+export const CONTINUE_PROMPT =
   "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
 
 const MAX_CONTINUATION_CHAIN = 3;
@@ -327,8 +329,8 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
                 input.cause === "provider_exit"
                   ? "The agent runtime exited and stopped background work"
                   : note.settled
-                    ? "Fox restarted and stopped background work"
-                    : "Fox restarted and resumed this turn",
+                    ? RESTART_STOPPED_WORK_SUMMARY
+                    : RESTART_CONTINUED_SUMMARY,
               detail: text,
             },
         attachments: [],

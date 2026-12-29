@@ -12,6 +12,8 @@ import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import {
   canResumeThread,
   deriveResumableRunId,
+  deriveRestartStop,
+  type RestartStop,
   deriveThreadRuntime,
   deriveThreadStructureRuntime,
   threadRuntimeHasInterruptibleRun,
@@ -97,6 +99,7 @@ export interface ThreadRunControls {
   readonly interruptibleRunId: RunId | null;
   readonly canSteer: boolean;
   readonly canResume: boolean;
+  readonly restartStop: RestartStop | null;
   readonly queuedCount: number;
 }
 
@@ -105,6 +108,7 @@ const IDLE: ThreadRunControls = {
   interruptibleRunId: null,
   canSteer: false,
   canResume: false,
+  restartStop: null,
   queuedCount: 0,
 };
 
@@ -131,6 +135,7 @@ export function useThreadRunControls(ref: ThreadRef): ThreadRunControls {
           deriveResumableRunId(projection, runtime),
           queueHeld,
         ),
+        restartStop: deriveRestartStop(projection),
       };
     },
     [canPromoteToSteer, queueHeld],

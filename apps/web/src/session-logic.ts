@@ -22,7 +22,7 @@ import type {
   ToolActivityIcon,
   ToolActivitySource,
 } from "@t3tools/contracts/providerRuntime";
-import { systemNoticeLabel } from "@t3tools/client-runtime/contract-labels";
+import { notificationLabel, systemNoticeLabel } from "@t3tools/client-runtime/contract-labels";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
@@ -51,6 +51,7 @@ import type { ThreadRunSummary, ThreadRuntimeSummary } from "@t3tools/client-run
 import { threadRuntimeHasInterruptibleRun } from "@t3tools/client-runtime/state/thread-execution";
 import {
   turnItemIsWithdrawnReply,
+  withOneLinePerRestart,
   turnItemIsWorkspacePreparation,
 } from "@t3tools/client-runtime/state/turn-item-presentation";
 
@@ -634,7 +635,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
           id: item.id,
           createdAt,
           runId: item.runId,
-          label: item.summary,
+          label: notificationLabel(item.summary, input.resolve),
           tone: "info",
           itemType: item.type,
           structuredPayload: item,
@@ -1137,7 +1138,7 @@ export function deriveTimelineEntriesFromVisibleTurnItemsWithState(
   input: TimelineEntriesInput,
   previous: TimelineEntriesProjection | null = null,
 ): TimelineEntriesProjection {
-  const folded = foldCommandApprovals(input.visibleTurnItems);
+  const folded = withOneLinePerRestart(foldCommandApprovals(input.visibleTurnItems));
   if (folded !== input.visibleTurnItems) input = { ...input, visibleTurnItems: folded };
   const reused = previous === null ? null : reuseTimelineEntries(input, previous);
   if (reused !== null) return { input, entries: reused };

@@ -52,6 +52,7 @@ import {
   shouldContinueDesktopUpdateCheckAnimation,
   shouldShowDesktopUpdateCheckIcon,
 } from "./DesktopUpdateStatusIcon";
+import { switchDesktopNow } from "../WaitingUpdate";
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
@@ -191,6 +192,7 @@ export async function installLocalUpdate(
   try {
     const result = await installDesktopUpdate(bridge, expectedVersion);
     if (result.completed && result.accepted) return true;
+    if (result.state.waiting?.target === "app") return false;
     const m = await getMessages();
     const actionError = getDesktopUpdateActionError(result, expectedVersion, m);
     if (actionError) {
@@ -212,6 +214,7 @@ export async function confirmAndInstallLocalUpdate(
   bridge: DesktopBridge,
   state: DesktopUpdateState,
 ) {
+  if (state.waiting?.target === "app") return switchDesktopNow(bridge, state.waiting.blockers);
   const version = state.downloadedVersion;
   if (!version) return;
   const m = await getMessages();

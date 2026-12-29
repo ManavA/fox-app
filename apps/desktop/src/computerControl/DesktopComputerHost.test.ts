@@ -69,6 +69,7 @@ it.effect("reports the indicator only once it is on the screen, and passes Stop 
     yield* host.handleCommandLine('{"type":"showIndicator","title":"Fix the menu"}');
     expect(calls).toEqual(["show Fix the menu"]);
     expect(lines).toEqual(['{"type":"indicatorShown"}\n']);
+    expect(yield* host.inUse).toBe(true);
     yield* host.handleCommandLine('{"type":"nameApp","app":"Notes"}');
     expect(calls.at(-1)).toBe("name Notes");
     yield* host.handleCommandLine('{"type":"setPaused","paused":true}');
@@ -77,6 +78,7 @@ it.effect("reports the indicator only once it is on the screen, and passes Stop 
     pressStop();
     yield* Effect.yieldNow;
     expect(calls.at(-1)).toBe("hide");
+    expect(yield* host.inUse).toBe(false);
     expect(lines.at(-1)).toBe('{"type":"stop"}\n');
   }).pipe(Effect.scoped),
 );

@@ -66,6 +66,19 @@ restarts never depend on npm cache eviction or a moving tag.
    only after recording the outcome.
    The next valid update request reclaims it even if a reinstall cleared the update record.
 
+## Waiting for running work
+
+`background/IdleSwitch.ts` owns every restart that a person did not force. It lists the running work
+(`background/RunningWork.ts`), takes the `DesktopHandoff` lease so nothing new starts, and only then
+switches. A waiting request lives in the server, outlives the client that asked, and is published as
+`ServerConfig.waitingUpdate`.
+
+- `ServerSelfUpdateInput.when` is `idle` or `now`. A client that sends neither is older: with running
+  work the server refuses, because that client would report a waiting update as finished.
+- What cannot be read counts as work. Never treat an unknown state as idle.
+- The desktop app gates its own servers with the same lease (`backend/DesktopWaitingSwitch.ts`). A
+  server too old for the lease waits for the person, never for a timer.
+
 ## Client acknowledgement
 
 An accepted update RPC is only pending. Clients correlate the launcher's update ID with the

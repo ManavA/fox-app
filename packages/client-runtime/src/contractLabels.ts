@@ -10,6 +10,9 @@ import {
 } from "@t3tools/contracts/managedPolicy";
 import {
   CHECKPOINT_TOO_LARGE_NOTICE,
+  RESTART_CONTINUED_SUMMARY,
+  RESTART_CUT_NOTICE,
+  RESTART_STOPPED_WORK_SUMMARY,
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
 } from "@t3tools/contracts/orchestrationV2";
@@ -53,6 +56,7 @@ export function runStopReasonLabel(reason: string, resolve: M = mSource): string
 
 /** Other notices are the server's or an agent's own words and show as written. */
 export function systemNoticeLabel(message: string, resolve: M = mSource): string {
+  if (message === RESTART_CUT_NOTICE) return resolve(msg("Fox restarted while this was running."));
   return message === CHECKPOINT_TOO_LARGE_NOTICE
     ? resolve(
         msg(
@@ -60,6 +64,17 @@ export function systemNoticeLabel(message: string, resolve: M = mSource): string
         ),
       )
     : message;
+}
+
+const NOTIFICATION_LABELS: Readonly<Record<string, string>> = {
+  [RESTART_CONTINUED_SUMMARY]: msg("Fox restarted and continued."),
+  [RESTART_STOPPED_WORK_SUMMARY]: msg("Fox restarted and stopped background work"),
+};
+
+/** Other notifications are the server's or an agent's own words and show as written. */
+export function notificationLabel(summary: string, resolve: M = mSource): string {
+  const label = NOTIFICATION_LABELS[summary];
+  return label === undefined ? summary : resolve(label);
 }
 
 const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string | Msg> = {

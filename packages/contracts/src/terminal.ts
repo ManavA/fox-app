@@ -452,6 +452,12 @@ export const TerminalRenameInput = Schema.Struct({
 });
 export type TerminalRenameInput = typeof TerminalRenameInput.Encoded;
 
+export const TerminalInterruptedCommandInput = Schema.Struct({
+  ...TerminalSessionInput.fields,
+  action: Schema.Literals(["run", "dismiss"]),
+});
+export type TerminalInterruptedCommandInput = typeof TerminalInterruptedCommandInput.Encoded;
+
 export const TerminalCloseInput = Schema.Struct({
   ...TerminalThreadInput.fields,
   terminalId: Schema.optional(TerminalIdSchema),
@@ -563,11 +569,15 @@ export const TerminalSummary = Schema.Struct({
   updatedAt: Schema.String,
   /** The last command that ran for ten seconds or more. Absent from older servers. */
   finishedCommand: Schema.optionalKey(TerminalFinishedCommand),
+  /** The typed command that ran when Fox stopped. Gone once it is run, dropped or typed over. */
+  interruptedCommand: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
   /** Absent while the program reports nothing, and from older servers. */
   programStatus: Schema.optionalKey(TerminalProgramStatus),
   nativeSessionAvailable: Schema.optionalKey(Schema.Boolean),
   nativeModelSelection: Schema.optionalKey(ModelSelection),
   nativeSessionHandoffPending: Schema.optionalKey(Schema.Boolean),
+  /** The agent stopped with the server, which cannot tell what conversation to resume. */
+  nativeConversationMissing: Schema.optionalKey(Schema.Boolean),
   notice: Schema.optionalKey(TerminalNotice),
 });
 export type TerminalSummary = typeof TerminalSummary.Type;

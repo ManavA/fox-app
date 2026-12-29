@@ -8,6 +8,7 @@ import { enableNeedsYouAlerts } from "../../alertSettings";
 import { markMacPermissionsSeen } from "../../onboarding/firstRun";
 import { computerControlEnvironment } from "../../state/computerControl";
 import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toastManager } from "../ui/toast";
 import { mustMoveFox } from "./computerSetup.logic";
@@ -65,11 +66,50 @@ export async function openMacPermissionCard(start: MacPermissionId | null) {
 
 /** Turns computer control on for this computer. The page with the button says what agents can do. */
 export function useTurnOnComputerControlHere() {
+  const gt = useGT();
   const turnOn = useAtomCommand(computerControlEnvironment.turnOn);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings);
   return async (environmentId: EnvironmentId) => {
     await window.desktopBridge?.allowComputerControl?.();
-    return turnOn({ environmentId, input: {} });
+    const result = await turnOn({ environmentId, input: {} });
+    if (
+      result._tag === "Success" &&
+      result.value.availability === "no-desktop-app" &&
+      (await readServiceRuns())
+    ) {
+      // The desktop app reads the setting and ends the service when nothing runs in it.
+      const saved = await updateSettings({
+        environmentId,
+        input: { patch: { enableComputerControl: true } },
+      });
+      if (saved._tag === "Failure") return saved;
+      toastManager.add({
+        type: "info",
+        title: gt`Computer control starts once no agent or terminal is running`,
+      });
+    }
+    return result;
   };
+}
+
+const readServiceRuns = async () =>
+  (await window.desktopBridge?.getQuitSetting?.().catch(() => null))?.background === true;
+
+/** Whether this app uses the background service, where agents cannot control the computer yet. */
+export function useServiceRuns(enabled: boolean) {
+  const [runs, setRuns] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the desktop app, which moves off the service while the page is open
+  useEffect(() => {
+    if (!enabled) return;
+    let disposed = false;
+    void readServiceRuns().then((next) => {
+      if (!disposed) setRuns(next);
+    });
+    return () => {
+      disposed = true;
+    };
+  }, [enabled]);
+  return enabled && runs;
 }
 
 /** The count and the one button that Setup and Settings show for this Mac. Null elsewhere. */
@@ -98,11 +138,15 @@ export function useMacPermissionCard(environmentId: EnvironmentId | null) {
       return;
     }
     if (!approved) {
-      const isOn = await turnOn(environmentId).then(
-        (result) => result._tag === "Success" && result.value.approved,
-        () => false,
-      );
+      const result = await turnOn(environmentId).catch(() => null);
+      const isOn = result?._tag === "Success" && result.value.approved;
       computer.refresh();
+      if (
+        result?._tag === "Success" &&
+        result.value.availability === "no-desktop-app" &&
+        (await readServiceRuns())
+      )
+        return;
       // A card full of permissions would hide that agents still cannot use them.
       if (!isOn) {
         toastManager.add({

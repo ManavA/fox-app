@@ -3,6 +3,7 @@ import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
 import { SnapShotSource } from "./chatAttachment.ts";
+import { RunningWork } from "./desktopBootstrap.ts";
 import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
 import type {
@@ -297,6 +298,8 @@ export interface DesktopUpdateState {
   channelBlockedByPolicy?: true;
   /** The check failed only because this build's track differs from the saved `channel`. */
   trackMismatch?: { readonly buildChannel: DesktopUpdateChannel };
+  /** A restart that waits until nothing runs. Absent when nothing waits. */
+  waiting?: DesktopWaitingSwitchState;
 }
 
 export interface DesktopUpdateReleaseNote {
@@ -322,6 +325,16 @@ export const DesktopUpdateReleaseNoteSchema = Schema.Struct({
   footer: Schema.optionalKey(Schema.String),
 });
 
+export const DesktopWaitingSwitchStateSchema = Schema.Struct({
+  /** The app with its own server, or the background service that keeps an older version. */
+  target: Schema.Literals(["app", "service"]),
+  since: Schema.String,
+  blockers: Schema.Array(RunningWork),
+  /** The running version cannot say when it is idle, so it switches only when told to. */
+  needsPerson: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopWaitingSwitchState = typeof DesktopWaitingSwitchStateSchema.Type;
+
 export const DesktopUpdateStateSchema = Schema.Struct({
   enabled: Schema.Boolean,
   status: DesktopUpdateStatusSchema,
@@ -342,6 +355,7 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   notAppliedVersion: Schema.optionalKey(Schema.String),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
+  waiting: Schema.optionalKey(DesktopWaitingSwitchStateSchema),
 });
 
 export const DesktopCliCommandStateSchema = Schema.Struct({
@@ -1375,6 +1389,8 @@ export interface DesktopBridge {
   downloadUpdate: () => Promise<DesktopUpdateActionResult>;
   /** With a version, installs only that downloaded build. */
   installUpdate: (expectedVersion?: string) => Promise<DesktopUpdateActionResult>;
+  /** Makes the waiting restart now, which stops running agents and terminals. */
+  switchNow?: () => Promise<void>;
   onUpdateState: (listener: (state: DesktopUpdateState) => void) => () => void;
   cliCommand: {
     getState: () => Promise<DesktopCliCommandState>;

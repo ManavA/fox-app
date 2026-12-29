@@ -273,6 +273,8 @@ export interface FakeThread {
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
   /** What the thread list says about it, over the defaults. */
   readonly shell?: Partial<OrchestrationV2ThreadShell>;
+  /** What the opened thread holds, over the defaults. */
+  readonly projection?: Partial<OrchestrationV2ThreadProjection>;
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -410,6 +412,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     contextTransfers: [],
     visibleTurnItems,
     updatedAt: AT,
+    ...thread.projection,
   };
 }
 

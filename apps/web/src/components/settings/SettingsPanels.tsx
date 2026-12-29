@@ -147,6 +147,7 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
+import { switchDesktopNow, WaitingUpdateText } from "../WaitingUpdate";
 import { confirmAndInstallLocalUpdate, downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
@@ -237,9 +238,20 @@ function AboutVersionSection() {
         ),
     ).length;
 
+  // A new app version comes before a service that still waits for this one.
+  const waiting =
+    updateState?.waiting?.target === "app" ||
+    (updateState && resolveDesktopUpdateButtonAction(updateState) === "none")
+      ? updateState.waiting
+      : undefined;
+
   const handleButtonClick = async () => {
     const bridge = window.desktopBridge;
     if (!bridge) return;
+    if (waiting !== undefined) {
+      void switchDesktopNow(bridge, waiting.blockers);
+      return;
+    }
 
     const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
 
@@ -292,15 +304,17 @@ function AboutVersionSection() {
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
   const disabledReason = getDesktopUpdateDisabledReason(updateState, updatesDenial, messages);
   const buttonTooltip =
-    action === "none" && disabledReason !== null
+    waiting !== undefined || (action === "none" && disabledReason !== null)
       ? null
       : updateState
         ? getDesktopUpdateButtonTooltip(updateState, messages)
         : null;
   const buttonDisabled =
-    action === "none"
-      ? !canCheckForUpdate(updateState)
-      : isDesktopUpdateButtonDisabled(updateState);
+    waiting !== undefined
+      ? false
+      : action === "none"
+        ? !canCheckForUpdate(updateState)
+        : isDesktopUpdateButtonDisabled(updateState);
 
   const actionLabel: Record<string, string> = { download: gt`Download`, install: gt`Install` };
   const statusLabel: Record<string, string> = {
@@ -310,9 +324,14 @@ function AboutVersionSection() {
     ...(appOffTrack ? {} : { "up-to-date": gt`Up to Date` }),
   };
   const buttonLabel =
-    actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? gt`Check for Updates`;
+    (waiting === undefined ? undefined : gt`Update now`) ??
+    actionLabel[action] ??
+    statusLabel[updateState?.status ?? ""] ??
+    gt`Check for Updates`;
   const description =
-    updateState?.status === "manual" && updateState.availableVersion && !updatesDenial ? (
+    waiting !== undefined ? (
+      <WaitingUpdateText waiting={waiting} />
+    ) : updateState?.status === "manual" && updateState.availableVersion && !updatesDenial ? (
       <>
         {gt`Update ${{ version: updateState.availableVersion }} available`}.{" "}
         {messages(manualUpdateGuidance)}{" "}

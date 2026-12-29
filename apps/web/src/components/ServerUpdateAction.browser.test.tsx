@@ -1,12 +1,14 @@
 import { RegistryContext } from "@effect/atom-react";
 import { AuthSessionState } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerWaitingUpdate } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import { act, render, type Screen } from "../../test/render";
 
@@ -16,6 +18,7 @@ const testState = vi.hoisted(() => ({
   toast: vi.fn(),
   sessionAtom: null as unknown,
   serverVersions: new Map<string, string>(),
+  waitingUpdate: undefined as ServerWaitingUpdate | undefined,
 }));
 
 vi.mock(import("~/state/session"), async (original) => {
@@ -34,7 +37,10 @@ vi.mock(import("~/state/entities"), async (original) => ({
     new Map(
       [...testState.serverVersions].map(([id, serverVersion]) => [
         id,
-        { environment: { serverVersion } },
+        {
+          environment: { serverVersion, label: "Studio", capabilities: {} },
+          waitingUpdate: testState.waitingUpdate,
+        },
       ]),
     )) as never,
 }));
@@ -48,6 +54,8 @@ vi.mock(import("./ui/toast"), async (original) => {
 });
 
 import { resetConfirmDialogForTests } from "~/confirmDialog";
+import { ConfirmDialogHost } from "./ConfirmDialogHost";
+import { SidebarWaitingUpdate } from "./sidebar/SidebarWaitingUpdate";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   ServerUpdateAction,
@@ -86,6 +94,7 @@ function setup(): Disposable {
   testState.updateServer.mockReset();
   testState.toast.mockReset();
   testState.serverVersions.clear();
+  testState.waitingUpdate = undefined;
   sessionAtom = Atom.make<SessionResult>(AsyncResult.success(currentSession));
   testState.sessionAtom = sessionAtom;
   resetConfirmDialogForTests();
@@ -154,6 +163,62 @@ describe("ServerUpdateAction", () => {
       expect(testState.updateServer).toHaveBeenCalledTimes(allowed ? 1 : 0);
     },
   );
+});
+
+describe("an update that waits for running work", () => {
+  const since = "2026-01-01T00:00:00.000Z";
+  const day = 24 * 60 * 60 * 1000;
+
+  it("stays out of the sidebar for a day, then stops work only after a confirmation", async () => {
+    using _state = setup();
+    testState.serverVersions.set("env-test", "0.0.30");
+    testState.waitingUpdate = {
+      targetVersion: "0.0.31",
+      since,
+      blockers: [{ kind: "terminal", title: "pnpm dev" }],
+    };
+    testState.updateServer.mockResolvedValue(success());
+    const ui = (
+      <>
+        <SidebarWaitingUpdate />
+        <ConfirmDialogHost />
+      </>
+    );
+    using clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(since) + day - 60_000);
+    {
+      await using early = await renderUpdate(ui);
+      expect(early.container.textContent).toBe("");
+    }
+    clock.mockReturnValue(Date.parse(since) + day);
+    await using screen = await renderUpdate(ui);
+    expect(screen.container.textContent).toContain("Update ready. Waits for pnpm dev.");
+    clock.mockRestore();
+    await click(screen, "Update now");
+    await expect
+      .element(page.getByRole("alertdialog").getByText("This stops pnpm dev."))
+      .toBeVisible();
+    expect(testState.updateServer).not.toHaveBeenCalled();
+    const confirm = page.getByRole("alertdialog").getByRole("button", { name: "Update now" });
+    await act(async () => (confirm.element() as HTMLElement).click());
+    await vi.waitFor(() =>
+      expect(testState.updateServer).toHaveBeenCalledWith({
+        environmentId: "env-test",
+        input: { targetVersion: "0.0.31", when: "now" },
+      }),
+    );
+  });
+
+  it("does not report a waiting update as done", async () => {
+    using _state = setup();
+    testState.updateServer.mockResolvedValue(
+      AsyncResult.success({ targetVersion: "0.0.31", method: "boot-service", waiting: true }),
+    );
+    await using screen = await renderAction();
+    await click(screen, "Update");
+    expect(testState.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "info", title: "Update ready for Test server" }),
+    );
+  });
 });
 
 describe("ServerUpdatesAction", () => {

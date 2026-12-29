@@ -37,9 +37,10 @@ import {
   hostRequestFlags,
   requestHostEnrollment,
 } from "./connectRequest.ts";
-import { resolveHostCliCommand } from "./invocation.ts";
+import { resolveHostCliCommand, resolveHostCliHint } from "./invocation.ts";
 import * as CliService from "./service.ts";
 import * as CliServiceEnv from "./serviceEnv.ts";
+import { describeWaitingSwitch } from "./serviceSwitch.ts";
 import { createUpdateProgress } from "./updateProgress.ts";
 
 export const UpConnectHooks = Context.Reference<{
@@ -415,6 +416,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     }
   });
   let started = false;
+  const restartHint = yield* resolveHostCliHint("service restart", flags.baseDir);
   if (!before.service.supported) {
     yield* printServeCommand("Background service unavailable.");
   } else {
@@ -422,12 +424,16 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       yield* Console.log(`Keeping installed service version t3@${installedVersion}.`);
     }
     if (update && !interactive) {
-      yield* Console.log("Updating Fox. Running agent turns will stop.");
+      yield* Console.log("Updating Fox.");
     }
     const progress = createUpdateProgress();
     const result = newer
       ? ({ changed: false } as const)
-      : yield* CliService.reconcileService({ onProgress: progress.report }).pipe(
+      : yield* CliService.reconcileService({
+          onProgress: progress.report,
+          // The question above said that running work stops.
+          now: interactive,
+        }).pipe(
           Effect.ensuring(Effect.sync(progress.finish)),
           Effect.catchTags({
             BootServicePrerequisiteError: (error) => Effect.succeed({ failed: error.message }),
@@ -445,8 +451,8 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     } else if ("failed" in result) {
       yield* printServeCommand(`Service setup failed: ${result.failed}`);
     } else if (result.changed) {
-      yield* Console.log(CliService.formatServiceChange(result));
-      started = true;
+      yield* Console.log(CliService.formatServiceChange(result, `${restartHint} --now`));
+      started = result.waiting === undefined;
     } else if (restart || (unlinkFailed && before.service.installed)) {
       const confirmed =
         restart ||
@@ -463,9 +469,21 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
         yield* Console.log(`Run \`${command}\` to turn Fox Connect off.`);
       } else {
         if (!interactive && !stopped) {
-          yield* Console.log("Restarting Fox. Running agent turns will stop.");
+          yield* Console.log("Restarting Fox.");
         }
-        const outcome = yield* service.restart.pipe(Effect.tapError(() => rollBack));
+        const result = yield* CliService.restartService(interactive || stopped).pipe(
+          Effect.tapError(() => rollBack),
+        );
+        const outcome = result._tag === "Restarted" ? result.outcome : undefined;
+        if (result._tag === "Waiting") {
+          yield* Console.log(
+            describeWaitingSwitch({
+              ...result,
+              targetVersion: undefined,
+              nowCommand: `${restartHint} --now`,
+            }),
+          );
+        }
         if (outcome === "queued") {
           yield* Console.log("Restart queued. This session will disconnect.");
         }
@@ -507,7 +525,7 @@ export const upCommand = Command.make("up", {
   ),
   yes: Flag.Boolean("yes").pipe(
     Flag.withDescription(
-      "Ask nothing. Keep the access settings; a new machine gets Fox Connect. A restart stops running agent turns.",
+      "Ask nothing. Keep the access settings; a new machine gets Fox Connect. A needed restart waits for running agents and terminals.",
     ),
     Flag.withDefault(false),
   ),
@@ -515,7 +533,7 @@ export const upCommand = Command.make("up", {
 }).pipe(
   Command.withShortDescription("Set up remote access and the Fox background service."),
   Command.withDescription(
-    "Set up remote access and the Fox background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart runs without asking and stops running agent turns.",
+    "Set up remote access and the Fox background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart waits until no agent or terminal runs.",
   ),
   Command.withExamples([
     { command: "fox-app up", description: "Choose remote access." },

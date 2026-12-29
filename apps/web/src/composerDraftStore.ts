@@ -329,6 +329,11 @@ const composerPersistStorage: PersistStorage<ComposerPersistState> = {
   removeItem: (name) => composerDebouncedStorage.removeItem(name),
 };
 
+/** Saves drafts now, for a change that a hard stop must not lose. */
+export function flushComposerDrafts(): void {
+  composerDebouncedStorage.flush();
+}
+
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("beforeunload", () => {
     composerDebouncedStorage.flush();

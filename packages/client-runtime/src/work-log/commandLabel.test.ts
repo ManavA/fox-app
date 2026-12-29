@@ -238,6 +238,29 @@ describe("commandHighlightLanguage", () => {
   });
 });
 
+it.each([
+  [
+    "for i in $(seq 1 90); do echo step $i; sleep 1; done",
+    "for i in $(seq 1 90); do echo step $i; sleep 1; done",
+  ],
+  ["bash -lc 'while true; do date; sleep 5; done'", "while true; do date; sleep 5; done"],
+  [
+    "# wait\nuntil curl -s localhost\ndo\n  sleep 1\ndone",
+    "until curl -s localhost do sleep 1 done",
+  ],
+  ["cd app && if [ -f a ]; then npm test; fi", "if [ -f a ]; then npm test; fi"],
+  ["case $x in a) npm test;; esac", "case $x in a) npm test;; esac"],
+  ["{ npm test; npm run lint; } > log", "{ npm test; npm run lint; } > log"],
+  ["(cd app; npm test)", "(cd app; npm test)"],
+  ["greet() { echo hi; }; greet", "greet() { echo hi; }; greet"],
+  [
+    `for f in ${"file ".repeat(30)}; do wc $f; done`,
+    `for f in ${"file ".repeat(14)}`.trimEnd() + "…",
+  ],
+])("titles the compound command %s by its start", (command, title) => {
+  expect(commandPreview(command)).toBe(title);
+});
+
 it("skips banners and setup in the command title without splitting quoted arguments", () => {
   expect(commandPreview("echo '--- Tests'; cd src; npm test -- 'one;two'; git status")).toBe(
     "npm test -- 'one;two' +1",

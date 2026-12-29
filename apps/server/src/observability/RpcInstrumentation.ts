@@ -307,6 +307,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.terminalResize]: "terminal",
   [WS_METHODS.terminalClear]: "terminal",
   [WS_METHODS.terminalRename]: "terminal",
+  [WS_METHODS.terminalInterruptedCommand]: "terminal",
   [WS_METHODS.terminalClose]: "terminal",
   [WS_METHODS.terminalContinueThread]: "terminal",
   [WS_METHODS.terminalReturnThread]: "terminal",

@@ -775,6 +775,11 @@ export const IDLE_COMPACTION_TEXT = "/compact";
 export const RUN_STOPPED_BY_USER_REASON = "Stopped by user";
 export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
+/** The notice of a run that offers to go on after a restart. Clients show these translated. */
+export const RESTART_CUT_NOTICE = "Fox restarted while this was running.";
+export const RESTART_CONTINUED_SUMMARY = "Fox restarted and continued.";
+export const RESTART_STOPPED_WORK_SUMMARY = "Fox restarted and stopped background work";
+
 /** The notice of a turn whose start or end was over the checkpoint size limit. Clients show it translated. */
 export const CHECKPOINT_TOO_LARGE_NOTICE =
   "Checkpoint skipped: over 256 MB of new data in a project folder. Its changes in this turn can't be shown as a diff, and a rewind may not restore it. To save checkpoints again, add large build or cache folders to .gitignore.";
@@ -1075,6 +1080,8 @@ export const OrchestrationV2Run = Schema.Struct({
   output: Schema.optional(OrchestrationV2RunOutput),
   /** The run ended on tool calls the provider blocked without asking the user. */
   permissionDenied: Schema.optional(Schema.Literal(true)),
+  /** The server stopped while this run worked, and nobody had asked the run to stop. */
+  cutByRestart: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2Run = typeof OrchestrationV2Run.Type;
 

@@ -98,7 +98,7 @@ function UpdateEverythingDialogContent({
   const stopped = useAtomValue(
     runningThreadCountAtom(
       restarts
-        .filter((machine) => !machine.continuesThreads)
+        .filter((machine) => !machine.waitsForThreads && !machine.continuesThreads)
         .map((machine) => machine.environmentId)
         .join("\n"),
     ),
@@ -106,12 +106,20 @@ function UpdateEverythingDialogContent({
   const continuing = useAtomValue(
     runningThreadCountAtom(
       restarts
-        .filter((machine) => machine.continuesThreads)
+        .filter((machine) => !machine.waitsForThreads && machine.continuesThreads)
         .map((machine) => machine.environmentId)
         .join("\n"),
     ),
   );
   const running = stopped + continuing;
+  const awaited = useAtomValue(
+    runningThreadCountAtom(
+      restarts
+        .filter((machine) => machine.waitsForThreads)
+        .map((machine) => machine.environmentId)
+        .join("\n"),
+    ),
+  );
   const restarting = new Set(restarts.map((machine) => machine.environmentId));
   const updating = rows.filter((row) => row.app !== null || row.providers.length > 0);
   const skipped = rows.filter((row) => row.skipped !== null);
@@ -308,6 +316,16 @@ function UpdateEverythingDialogContent({
                       other: part`${{ count: continuing }} can resume after the restart.`,
                     },
                   )}`}`}
+          </p>
+        ) : awaited > 0 ? (
+          <p className="self-center text-muted-foreground text-sm max-sm:order-1 max-sm:text-center sm:flex-1">
+            {gt`${plural(
+              { count: awaited },
+              {
+                one: part`The restart waits for ${{ count: awaited }} running chat.`,
+                other: part`The restart waits for ${{ count: awaited }} running chats.`,
+              },
+            )}`}
           </p>
         ) : null}
         <AlertDialogClose ref={cancelRef} render={<Button variant="outline" disabled={busy} />}>

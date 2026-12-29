@@ -545,7 +545,11 @@ export const listen: Effect.Effect<
         }
         return;
       }
-      const result = yield* updates.installPrepared(claim.prepared.downloadedVersion);
+      const result = yield* updates.installPrepared(
+        claim.prepared.downloadedVersion,
+        // The server checked for running work before it sent the commit.
+        { now: true },
+      );
       if (
         !result.accepted &&
         result.state.downloadedVersion === claim.prepared.downloadedVersion &&

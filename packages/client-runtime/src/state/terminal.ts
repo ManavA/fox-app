@@ -398,6 +398,12 @@ export function createTerminalEnvironmentAtoms<R, E>(
       scheduler: lifecycleScheduler,
       concurrency: lifecycleConcurrency,
     }),
+    interruptedCommand: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:terminal:interrupted-command",
+      tag: WS_METHODS.terminalInterruptedCommand,
+      scheduler: lifecycleScheduler,
+      concurrency: lifecycleConcurrency,
+    }),
     continueThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:terminal:continue-thread",
       tag: WS_METHODS.terminalContinueThread,

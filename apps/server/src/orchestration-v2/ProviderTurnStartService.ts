@@ -132,6 +132,7 @@ import {
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
 } from "./RestartBackgroundNote.ts";
+import { CONTINUE_PROMPT } from "./RestartContinuation.ts";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
@@ -3328,7 +3329,12 @@ export const layer: Layer.Layer<
             (hasFullSummary || isForkHistoryOfRewoundRun(handoff)) && !deliveredToTarget(handoff),
         );
       };
+      // A command the restart cut off may have finished, so the agent is told to check first.
+      const continuesCutRun = projection.runs.some(
+        (source) => source.id === run.manualContinuationOfRunId && source.cutByRestart,
+      );
       const carriesPendingContext =
+        continuesCutRun ||
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
         pendingAttachments(retryHandoff).length > 0 ||
@@ -3673,12 +3679,19 @@ export const layer: Layer.Layer<
                     !turnInput.message.attachments.some((current) => current.id === missed.id),
                 );
           // Like pending history, pending images need a prompt; native resume carries none.
-          const prompted = context !== "" || missedAttachments.length > 0;
+          const prompted =
+            context !== "" ||
+            missedAttachments.length > 0 ||
+            (turnInput.resume === true && continuesCutRun);
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           // A resume has no text of its own; any other start may have steers joined to it.
           const ownText = turnInput.resume ? userText : turnInput.message.text;
           const requestText =
-            turnInput.resume && prompted && ownText === "" ? RESUME_PROMPT : ownText;
+            turnInput.resume && prompted && ownText === ""
+              ? continuesCutRun
+                ? CONTINUE_PROMPT
+                : RESUME_PROMPT
+              : ownText;
           const text = slashCommand ? ownText : withInlineContext(context, requestText);
           let ranBareCommand = false;
           // A command may ignore its arguments, so anything added to the user's words (a file, a

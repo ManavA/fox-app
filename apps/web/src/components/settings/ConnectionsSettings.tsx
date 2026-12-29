@@ -139,6 +139,7 @@ import {
   ServerUpdatesAction,
   type ServerUpdateTarget,
 } from "../ServerUpdateAction";
+import { WaitingUpdateText } from "../WaitingUpdate";
 import {
   AdvertisedEndpointListRow,
   CreatePairingLink,
@@ -458,6 +459,8 @@ function ConnectionsSettingsContent({
     m,
   );
   const primaryVersionMismatch = resolveServerConfigVersionMismatch(primaryServerConfig, m);
+  const primaryUpdateVersion =
+    primaryServerConfig?.waitingUpdate?.targetVersion ?? primaryVersionMismatch?.clientVersion;
   const primaryServerUpdateState = useAtomValue(
     serverEnvironment.updateStateAtom(primaryEnvironmentId),
   );
@@ -1254,6 +1257,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 description={
                   primaryServerUpdateState.status !== "idle" ? (
                     <ServerUpdateProgress state={primaryServerUpdateState} />
+                  ) : primaryServerConfig?.waitingUpdate ? (
+                    <WaitingUpdateText waiting={primaryServerConfig.waitingUpdate} />
                   ) : (
                     [
                       primaryServerConfig === null
@@ -1268,7 +1273,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   )
                 }
                 control={
-                  primaryVersionMismatch &&
+                  primaryUpdateVersion !== undefined &&
                   primaryEnvironmentId !== null &&
                   primaryServerUpdateState.status !== "running" ? (
                     <ServerUpdateAction
@@ -1281,11 +1286,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                       }
                       selfUpdate={resolveServerSelfUpdateCapability(primaryServerConfig)}
                       desktopAppUpdate={supportsDesktopAppUpdate(primaryServerConfig)}
-                      targetVersion={primaryVersionMismatch.clientVersion}
+                      targetVersion={primaryUpdateVersion}
                       label={
                         primaryServerUpdateState.status === "failed"
                           ? gt`Retry update`
-                          : gt`Update to ${{ version: primaryVersionMismatch.clientVersion }}`
+                          : gt`Update to ${{ version: primaryUpdateVersion }}`
                       }
                     />
                   ) : primaryServerUpdateState.status === "idle" && primaryServerConfig ? (

@@ -158,24 +158,28 @@ __fox_after() {
   local __fox_encoded
   __fox_encode "$PWD"
   builtin printf '\e]7;file://%s%s\a' "$HOSTNAME" "$__fox_encoded"
-  local number='\!'
-  __fox_history=\${number@P}
+  __fox_history=$(__fox_last_entry)
   # bash-preexec takes the next command for the typed one once this has run, and the first time it
   # is set up before this runs. It must see the typed command and not this function.
   if declare -F __bp_interactive_mode >/dev/null; then __bp_interactive_mode force; fi
 }
 
+# Prints the last history entry with its number. The prompt's own number differs between versions.
+__fox_last_entry() { HISTTIMEFORMAT= builtin history 1; }
+
 # Prints the command that is about to run, unless history left it out.
 __fox_command() {
-  [[ $1 != "$__fox_history" ]] || return
   local LC_ALL=C text __fox_encoded
-  text=$(HISTTIMEFORMAT= builtin history 1)
-  [[ $text =~ ^[[:space:]]*[0-9]+[*]?[[:space:]]+(.*)$ ]] || return
-  __fox_encode "\${BASH_REMATCH[1]:0:512}"
+  text=$(__fox_last_entry)
+  # One character marks an edited entry and one separates it, so typed spaces in front stay.
+  [[ $text =~ ^[[:space:]]*([0-9]+)[*[:space:]][[:space:]](.*)$ ]] || return
+  local number=\${BASH_REMATCH[1]} typed=\${BASH_REMATCH[2]}
+  [[ ! $__fox_history =~ ^[[:space:]]*([0-9]+) || \${BASH_REMATCH[1]} != "$number" ]] || return
+  __fox_encode "\${typed:0:512}"
   builtin printf ';cmdline_url=%s' "$__fox_encoded"
 }
 
-PS0=$PS0'\${__fox_none:$((__fox_ran=1,0)):0}\e]133;C$(__fox_command \!)\a'
+PS0=$PS0'\${__fox_none:$((__fox_ran=1,0)):0}\e]133;C$(__fox_command)\a'
 # bash-preexec rewrites the first element at the first prompt and puts its own hooks around what it
 # finds there, so ours go inside the elements that exist and add none.
 if ((\${#PROMPT_COMMAND[@]} > 1)); then

@@ -42,6 +42,7 @@ const state = vi.hoisted(() => ({
   openExternal: vi.fn(),
   computer: null as unknown,
   turnOnComputerControl: vi.fn(),
+  updateServerSettings: vi.fn(),
 }));
 
 vi.mock(import("../../env"), () => ({ isElectron: true }));
@@ -94,6 +95,7 @@ vi.mock(import("../../state/server"), async (original) => {
         liveAtom(state.auths, target.input.instanceId)) as never,
       refreshProviders: "refreshProviders" as never,
       mutateProviderInstance: "mutateProviderInstance" as never,
+      updateSettings: "updateServerSettings" as never,
       startProviderInstall: "startProviderInstall" as never,
       cancelProviderInstall: "cancelProviderInstall" as never,
       startProviderAuth: "startProviderAuth" as never,
@@ -1018,3 +1020,37 @@ it.each([
     expect(order).toEqual(["allow", "turn on"]);
   },
 );
+
+it("turns computer control on for later while the background service still runs", async () => {
+  state.computer = Atom.make(AsyncResult.success({ approved: false }));
+  state.turnOnComputerControl
+    .mockReset()
+    .mockResolvedValue(AsyncResult.success({ approved: false, availability: "no-desktop-app" }));
+  state.updateServerSettings.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  using addToast = vi.spyOn(toastManager, "add");
+  vi.stubGlobal("desktopBridge", {
+    readMacPermissions: async () => ({
+      permissions: [{ id: "accessibility", granted: false, optional: false }],
+      needsRestart: false,
+    }),
+    readComputerSetup: async () => null,
+    allowComputerControl: async () => {},
+    getQuitSetting: async () => ({ supported: true, action: "keep", background: true }),
+  });
+  using _bridge = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <MacPermissionsTile environmentId={primaryId} />
+    </RegistryContext.Provider>,
+  );
+  await screen.getByRole("button", { name: /^Turn on computer control/ }).click();
+  await vi.waitFor(() =>
+    expect(addToast.mock.calls.map(([toast]) => toast.title)).toEqual([
+      "Computer control starts once no agent or terminal is running",
+    ]),
+  );
+  expect(state.updateServerSettings).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    input: { patch: { enableComputerControl: true } },
+  });
+});

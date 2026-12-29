@@ -218,7 +218,9 @@ export const Thread = {
     build: Effect.fn("Story.Thread.continue")(function* (ctx, tid) {
       const { runs } = yield* projectionOf(ctx.orchestrator, tid);
       const source = yield* orFail(
-        runs.findLast((run) => run.status === "interrupted" || run.status === "failed"),
+        runs.findLast(
+          (run) => run.status === "interrupted" || run.status === "failed" || run.cutByRestart,
+        ),
         `Thread.continue: ${tid} has no interrupted or failed run`,
       );
       return {

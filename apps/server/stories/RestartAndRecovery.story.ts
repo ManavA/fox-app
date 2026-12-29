@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { RESTART_CUT_NOTICE } from "@t3tools/contracts/orchestrationV2";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
 describe("Spec: Server Restart Continuation & Recovery", () => {
@@ -182,6 +183,7 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
       Story.projection(t1, (p) => {
         assert.equal(p.runs.length, 1);
         assert.notEqual(p.runs[0]?.status, "running");
+        assert.isUndefined(p.runs[0]?.cutByRestart);
       }),
     );
   });
@@ -250,6 +252,31 @@ describe("Spec: Provider Runtime Recovery", () => {
       );
     },
   );
+
+  it.effect("continues a cut run once when asked, and tells the agent to check first", () => {
+    const t1 = Thread.ref("recovery-continue");
+    return Story.make({
+      name: "runtime-recovery-continue",
+      providers: { codex: { supportsResumeTurn: true } },
+      continueThreadsAfterServerUpdate: false,
+    })(
+      Story.runningTurn(t1, "run migration"),
+      Story.emit(Provider.approvalRequest(t1, { id: "approval-lost" })),
+      Story.reconcile("startup"),
+      Story.projection(t1, (p) => {
+        assert.isTrue(p.runs[0]?.cutByRestart);
+        const notice = p.turnItems.find((item) => item.type === "system_notice");
+        assert.equal(notice?.message, RESTART_CUT_NOTICE);
+      }),
+
+      // Two devices show the button.
+      Story.when(Thread.continue(t1), Thread.continue(t1)),
+      Story.rejected("OrchestratorDispatchError", /can no longer be resumed/),
+      Story.turnStarts(t1, /confirm it did not take effect/),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.runs(t1, ["cancelled", "completed"]),
+    );
+  });
 
   it.effect("shows a background approval where it was asked and closes it on restart", () => {
     const t1 = Thread.ref("recovery-background-approval");

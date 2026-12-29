@@ -31,7 +31,7 @@ import {
   readComputerSetupInProgress,
   saveComputerSetupInProgress,
 } from "./computerSetupProgress";
-import { useTurnOnComputerControlHere } from "./useMacPermissions";
+import { useServiceRuns, useTurnOnComputerControlHere } from "./useMacPermissions";
 
 interface PageProps {
   readonly environmentId: EnvironmentId;
@@ -138,6 +138,7 @@ function SetupHere({ environmentId, step, from, onTryPrompt, onClose }: PageProp
   const choice = useAudioChoice();
   const runningChats = useAtomValue(runningThreadCountAtom(environmentId));
   const turnOn = useTurnOnComputerControlHere();
+  const serviceRuns = useServiceRuns(true);
   const request = useAtomCommand(computerControlEnvironment.requestPermission);
   const test = useAtomCommand(computerControlEnvironment.test);
   const [resumed] = useState(readComputerSetupInProgress);
@@ -163,7 +164,9 @@ function SetupHere({ environmentId, step, from, onTryPrompt, onClose }: PageProp
     return (
       <Message title={gt`Not available on this computer`} onClose={onClose}>
         {status.data.availability === "no-desktop-app"
-          ? gt`Computer control needs the desktop app running on the computer that agents control.`
+          ? serviceRuns
+            ? gt`Turn on computer control in Settings. It starts once no agent or terminal is running.`
+            : gt`Computer control needs the desktop app running on the computer that agents control.`
           : gt`This version cannot control this computer. It works on macOS and Linux.`}
       </Message>
     );

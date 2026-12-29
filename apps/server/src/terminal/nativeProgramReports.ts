@@ -1,5 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Verifies a bounded PTY control sequence synchronously.
 import * as NodeCrypto from "node:crypto";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -58,18 +59,24 @@ const decodeCodexSessionMeta = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       type: Schema.Literal("session_meta"),
-      payload: Schema.Struct({ id: Schema.String, cwd: Schema.String }),
+      payload: Schema.Struct({
+        id: Schema.String,
+        cwd: Schema.String,
+        timestamp: Schema.optionalKey(Schema.String),
+      }),
     }),
   ),
 );
-export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSession")(function* (
+const readCodexRollouts = Effect.fn("terminal.readCodexRollouts")(function* (
   files: readonly string[],
   cwd: string,
   knownId: string | null,
+  accepts: (session: { readonly id: string; readonly startedAt: number }) => boolean = () => true,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const rollouts = new Map<string, string>();
+  const rollouts = new Map<string, { id: string; file: string; startedAt: number }>();
+  let unreadable = false;
   for (const file of new Set(files)) {
     const match = /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-([a-f0-9-]{36})\.jsonl$/u.exec(
       path.basename(file),
@@ -84,13 +91,18 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
         return Option.getOrUndefined(yield* handle.readAlloc(1024 * 1024));
       }),
     ).pipe(Effect.orElseSucceed(() => undefined));
-    if (!record) continue;
+    if (!record) {
+      unreadable = true;
+      continue;
+    }
     const line = new TextDecoder().decode(record).split("\n", 1)[0]!;
     const meta = decodeCodexSessionMeta(line);
     if (Option.isNone(meta) || meta.value.payload.id !== id) continue;
+    const rollout = { id, file, startedAt: Date.parse(meta.value.payload.timestamp ?? "") };
+    if (!accepts(rollout)) continue;
     const reportedCwd = path.resolve(meta.value.payload.cwd);
     if (reportedCwd === cwd) {
-      rollouts.set(id, file);
+      rollouts.set(id, rollout);
       continue;
     }
     const canonical = yield* fs.realPath(reportedCwd).pipe(Effect.option);
@@ -100,13 +112,81 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
       Option.isSome(canonicalCwd) &&
       canonical.value === canonicalCwd.value
     ) {
-      rollouts.set(id, file);
+      rollouts.set(id, rollout);
     }
   }
-  if (rollouts.size !== 1) return null;
-  const [id, file] = [...rollouts][0]!;
-  return { id, file };
+  return { rollouts: [...rollouts.values()], unreadable };
 });
+/** The one conversation of this folder among these files, unless there are several. */
+export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSession")(function* (
+  files: readonly string[],
+  cwd: string,
+  knownId: string | null,
+) {
+  const { rollouts } = yield* readCodexRollouts(files, cwd, knownId);
+  return rollouts.length === 1 ? rollouts[0]! : null;
+});
+const DAY_MS = 86_400_000;
+const CLAUDE_START_BYTES = 1024 * 1024;
+
+/** The conversations that Codex began in this folder since `from`. */
+export const findCodexSessions = Effect.fn("terminal.findCodexSessions")(function* (input: {
+  readonly home: string;
+  readonly cwd: string;
+  readonly from: number;
+  readonly until: number;
+  readonly taken: ReadonlySet<string>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const files: string[] = [];
+  // Codex files a conversation under its local start day.
+  for (let day = input.from - DAY_MS; day <= input.until + DAY_MS; day += DAY_MS) {
+    const [year, month, date] = DateTime.formatIso(DateTime.makeUnsafe(day))
+      .slice(0, 10)
+      .split("-");
+    const folder = path.join(input.home, "sessions", year!, month!, date!);
+    const names = yield* fs.readDirectory(folder).pipe(
+      Effect.catchTags({
+        PlatformError: (error) =>
+          error.reason._tag === "NotFound" ? Effect.succeed([]) : Effect.fail(error),
+      }),
+    );
+    files.push(...names.map((name) => path.join(folder, name)));
+  }
+  return yield* readCodexRollouts(
+    files,
+    input.cwd,
+    null,
+    ({ id, startedAt }) =>
+      startedAt >= input.from && startedAt <= input.until && !input.taken.has(id),
+  );
+});
+
+/** Whether Claude Code keeps a conversation with this id. It cannot resume one without a message. */
+export const hasClaudeConversation = Effect.fn("terminal.hasClaudeConversation")(function* (
+  configDirectory: string,
+  id: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const projects = path.join(configDirectory, "projects");
+  if (!(yield* fs.exists(projects))) return false;
+  for (const project of yield* fs.readDirectory(projects)) {
+    const file = path.join(projects, project, `${id}.jsonl`);
+    if (!(yield* fs.exists(file))) continue;
+    const start = yield* Effect.scoped(
+      fs
+        .open(file, { flag: "r" })
+        .pipe(Effect.flatMap((handle) => handle.readAlloc(CLAUDE_START_BYTES))),
+    );
+    if (Option.isNone(start)) continue;
+    if (start.value.length >= CLAUDE_START_BYTES) return true;
+    if (/"type":\s*"user"/u.test(new TextDecoder().decode(start.value))) return true;
+  }
+  return false;
+});
+
 const decodeCodexPrompt = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({

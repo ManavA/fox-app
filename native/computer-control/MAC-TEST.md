@@ -100,7 +100,23 @@ Needs a signed Fox in `/Applications`, at the Mac, with Super agent mode off.
 5. Repeat 3 and 4 with computer control. macOS must not ask there.
 6. Install a newer build with the same certificate. Both must still be on.
 
-## 9. Remove it
+## 9. Agents survive updates and restarts
+
+Needs two signed test builds, an older and a newer one, with a data folder of their own. Never use the Fox that the person works in.
+
+1. Install the older build, set **When you quit Fox** to **Keep working**, quit and open it. In a terminal run `while true; do date; sleep 1; done`. Open a Codex pane and a Claude pane from **New tab** and send each a message. Start a chat with a long task.
+2. Install the newer build. The counter and all agents must go on, and **Settings → About** must say what the update waits for. Stop the counter and let the agents finish. The switch must happen by itself.
+3. Repeat, and press **Update now** while they work. Fox must first list what stops. Afterwards both panes must resume and the chat must continue.
+4. Repeat 2 with **Stop everything**, so that the app runs its own server.
+5. In a terminal, `cd` to a folder with a space in its name and run `pnpm dev`. Type `codex` in a second terminal. Open Codex and Claude panes from the menu and send each a message. End the server and Fox with `kill -9` and the process ids from Activity Monitor, then open Fox. The terminal must be in the same folder and say that `pnpm dev` was running, and nothing may have started. Both panes must show the same conversation as before. The second terminal must be a shell that says that `codex` was running.
+6. Repeat 5 within a second of opening the Codex pane, before it has a message. Codex must simply start afresh in the pane, without a question. It must never be a shell. Do the same with a Claude pane, and once in a window about 900 pixels wide: the agent must fill the tab there too.
+7. In 5, a chat that worked must continue or say "Fox restarted while this was running." with one button.
+8. Repeat 5 with a restart of the Mac.
+9. Turn computer control on, start a task and close the window with the red button. The task must go on, and **Stop** must work. Start another task, close the window and quit. Fox must open its window and ask. Cancel: the task must go on. Quit, then open Fox: computer control must still be allowed, without a question from macOS.
+10. With **Keep working** and computer control on, quit while a chat works, then open Fox. **Settings → Computer control** must say that it waits, and be ready once the chat has ended.
+11. After each step, look in Activity Monitor for `codex`, `claude` and `node` processes that stayed behind.
+
+## 10. Remove it
 
 Take `Fox Computer Test.app` out of both permission lists, then delete the folder.
 

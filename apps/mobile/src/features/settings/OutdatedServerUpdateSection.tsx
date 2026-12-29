@@ -46,6 +46,7 @@ export function OutdatedServerUpdateSection({
     error ?? (state.status === "failed" ? serverUpdateFailureText(state, messages) : null);
   const failure = failureMessage === null ? null : splitMoreInfoLink(failureMessage);
   const busy = checking || state.status === "running";
+  const [waiting, setWaiting] = useState(false);
 
   function check() {
     if (busy) return;
@@ -73,7 +74,7 @@ export function OutdatedServerUpdateSection({
               environmentId,
               input: { targetVersion },
               fromVersion: release.fromVersion,
-            });
+            }).then((result) => setWaiting(AsyncResult.isSuccess(result) && result.value.waiting));
           },
         },
       ],
@@ -93,11 +94,13 @@ export function OutdatedServerUpdateSection({
               : state.stage === "installing"
                 ? gt`Installing update…`
                 : gt`Downloading update…`
-            : release
-              ? release.targetVersion
-                ? gt`Version ${{ version: release.targetVersion }} is available.`
-                : gt`No newer version is available yet.`
-              : gt`This app needs a newer version of ${{ product: "T3 Code" }} on this machine.`}
+            : waiting
+              ? gt`Update ready. Waits for agents and terminals to end.`
+              : release
+                ? release.targetVersion
+                  ? gt`Version ${{ version: release.targetVersion }} is available.`
+                  : gt`No newer version is available yet.`
+                : gt`This app needs a newer version of ${{ product: "T3 Code" }} on this machine.`}
         </Text>
         {failure ? (
           <Text selectable accessibilityRole="alert" className="text-sm text-danger-foreground">

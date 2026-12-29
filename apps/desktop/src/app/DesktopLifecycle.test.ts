@@ -169,6 +169,47 @@ describe("DesktopLifecycle", () => {
     },
   );
 
+  it.effect.each([
+    { platform: "darwin" as const, quits: false },
+    { platform: "linux" as const, quits: true },
+  ])("quits after the last window closes on $platform: $quits", ({ platform, quits }) =>
+    Effect.gen(function* () {
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      let quit = false;
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            appListeners,
+            Effect.sync(() => {
+              quit = true;
+            }),
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform,
+            isDevelopment: false,
+            appImagePath: Option.none(),
+          } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        ),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          yield* lifecycle.register(Effect.succeed(false), Effect.succeed(true));
+          appListeners.get("window-all-closed")!();
+          yield* Effect.yieldNow;
+          assert.equal(quit, quits);
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("destroys windows before waiting for backend shutdown", () =>
     Effect.gen(function* () {
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();

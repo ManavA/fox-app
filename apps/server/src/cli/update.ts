@@ -63,6 +63,12 @@ import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { followLauncherSymlinks, hostShellWord } from "./invocation.ts";
 import { createUpdateProgress } from "./updateProgress.ts";
 import * as CliService from "./service.ts";
+import {
+  describeWaitingSwitch,
+  makeServiceSwitch,
+  ServiceSwitchRef,
+  type SwitchReadiness,
+} from "./serviceSwitch.ts";
 
 export class CliUpdateError extends Schema.TaggedError<CliUpdateError>()("CliUpdateError", {
   reason: Schema.String,
@@ -382,7 +388,13 @@ const updateFlags = {
   yes: Flag.Boolean("yes").pipe(
     Flag.withAlias("y"),
     Flag.withDescription(
-      "Restart the background service without asking. Required to restart it from a script, where there is no prompt.",
+      "Switch the background service without asking, once nothing runs in it. Needed in a script, where there is no prompt.",
+    ),
+    Flag.withDefault(false),
+  ),
+  now: Flag.Boolean("now").pipe(
+    Flag.withDescription(
+      "Switch the background service at once and stop running agents and terminals.",
     ),
     Flag.withDefault(false),
   ),
@@ -421,11 +433,13 @@ export const updateCommand = Command.make("update", {
         requestedVersion: Option.getOrUndefined(flags.version),
         allowDowngrade: flags.allowDowngrade,
         assumeYes: flags.yes,
+        now: flags.now,
         githubToken: Option.getOrUndefined(flags.githubToken),
       }).pipe(
         Effect.provide(
           Layer.mergeAll(CliService.layer(config), ProcessRunner.layer, ManagedPolicy.layer),
         ),
+        Effect.provideService(ServiceSwitchRef, makeServiceSwitch(config)),
         // Without a cause, the message is the whole story: print it, not a stack.
         Effect.catchIf(
           (error) => error._tag === "CliUpdateError" && error.cause === undefined,
@@ -489,6 +503,8 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   readonly requestedVersion: string | undefined;
   readonly allowDowngrade: boolean;
   readonly assumeYes: boolean;
+  /** Stops running agents and terminals instead of waiting for them. */
+  readonly now?: boolean;
   readonly githubToken?: string | undefined;
 }) {
   if (!(yield* FoxReleasesPublished)) return yield* new CliUpdateError({ reason: FOX_UPDATES_OFF });
@@ -616,20 +632,22 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   let restartService = false;
   if (serviceInstalled && !serviceCurrent) {
     yield* Console.log(
-      "  A background service is installed for this T3 home. Restarting it interrupts anything running in it: agent turns, terminals, remote clients.",
+      input.now === true
+        ? "  A background service is installed for this T3 home. Switching it now stops running agents and terminals."
+        : "  A background service is installed for this T3 home. It switches once no agent or terminal runs in it.",
     );
-    if (input.assumeYes) {
+    if (input.assumeYes || input.now === true) {
       restartService = true;
     } else if (process.stdin.isTTY && process.stdout.isTTY) {
       restartService = yield* Prompt.run(
         Prompt.Confirm({
-          message: "Restart the background service once the download is verified?",
+          message: "Switch the background service too?",
           initial: true,
         }),
       ).pipe(Effect.catchTags({ QuitError: () => Effect.succeed(false) }));
     } else {
       yield* Console.log(
-        "  Not a terminal, so the service keeps running its current version. Rerun with --yes to restart it now, or run `fox-app service restart` later.",
+        "  Not a terminal, so the service keeps running its current version. Rerun with --yes to switch it once nothing runs in it, or run `fox-app service restart` later.",
       );
     }
   }
@@ -723,16 +741,24 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   // Use today's service manager for the target version. Inside the service it hands off to
   // the target CLI, so stopping this process cannot interrupt the switch.
   let servicePlan: BootService.BootServicePlan | undefined;
+  let waitingSwitch: string | undefined;
   if (serviceInstalled && !serviceCurrent) {
+    const serviceSwitch = yield* ServiceSwitchRef;
+    const readiness: SwitchReadiness | undefined =
+      restartService && input.now !== true
+        ? serviceSwitch === undefined
+          ? { _tag: "Unknown" }
+          : yield* serviceSwitch.prepare
+        : undefined;
+    const switchNow = restartService && (readiness === undefined || readiness._tag === "Ready");
     yield* Console.log(
-      restartService
-        ? "Restarting the background service..."
-        : "Updating the background service...",
+      switchNow ? "Restarting the background service..." : "Updating the background service...",
     );
     servicePlan = yield* BootService.BootService.pipe(
       Effect.flatMap((target) =>
-        target.install({ allowDowngrade: input.allowDowngrade, start: restartService }),
+        target.install({ allowDowngrade: input.allowDowngrade, start: switchNow }),
       ),
+      Effect.onError(() => (readiness?._tag === "Ready" ? readiness.release : Effect.void)),
       Effect.provide(
         BootService.layer({
           baseDir: input.baseDir,
@@ -743,11 +769,19 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       Effect.mapError(
         (error) =>
           new CliUpdateError({
-            reason: `t3@${targetVersion} is installed but the background service could not be ${restartService ? "updated" : "pointed at it"}: ${error.message}`,
+            reason: `t3@${targetVersion} is installed but the background service could not be ${switchNow ? "updated" : "pointed at it"}: ${error.message}`,
             cause: error,
           }),
       ),
     );
+    if (readiness !== undefined && readiness._tag !== "Ready") {
+      waitingSwitch = describeWaitingSwitch({
+        readiness,
+        scheduled: yield* serviceSwitch?.restartWhenIdle(targetVersion) ?? Effect.succeed(false),
+        targetVersion,
+        nowCommand: `${FOX_COMMAND} service restart --now`,
+      });
+    }
   }
 
   // A handed-off service install rewrites the unit later, while the old launcher may be stopped.
@@ -776,6 +810,8 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     yield* Console.log(
       `  Background service switching to ${targetVersion} outside this session, since this session runs inside it and disconnects when it restarts. Result: ${servicePlan.logPath}`,
     );
+  } else if (waitingSwitch !== undefined) {
+    yield* Console.log(waitingSwitch);
   } else if (servicePlan !== undefined && restartService) {
     yield* Console.log(`  Background service restarted on ${targetVersion}`);
   } else if (serviceInstalled && serviceCurrent) {

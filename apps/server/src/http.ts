@@ -4,6 +4,7 @@ import * as NodeZlib from "node:zlib";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as Mime from "effect/http/Mime";
 import {
+  AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
@@ -13,6 +14,8 @@ import {
   DESKTOP_HANDOFF_HEADER,
   DESKTOP_SERVICE_ACTIVITY_PATH,
   DesktopServiceActivity,
+  SERVICE_RESTART_PATH,
+  ServiceRestartInput,
 } from "@t3tools/contracts/desktopBootstrap";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
@@ -49,6 +52,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -69,6 +73,8 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as OtlpTracer from "effect/observability/OtlpTracer";
 import * as OtlpSerialization from "effect/observability/OtlpSerialization";
 
+import packageJson from "../package.json" with { type: "json" };
+import * as BootService from "./cloud/bootService.ts";
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
@@ -78,7 +84,9 @@ import {
   storeAttachmentUpload,
   validateAttachmentUploadToken,
 } from "./assets/AttachmentUpload.ts";
+import * as IdleSwitch from "./background/IdleSwitch.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
+import * as RunningWork from "./background/RunningWork.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { isDirectRouteRequest } from "./auth/utils.ts";
@@ -715,6 +723,7 @@ const authenticateRawRouteWithScope =
   /* Request instrumentation already owns the span; keep this helper in that context. */
   Effect.fnUntraced(function* (
     scope:
+      | typeof AuthEnvironmentMaintainScope
       | typeof AuthOrchestrationReadScope
       | typeof AuthOrchestrationOperateScope
       | typeof AuthSettingsWriteScope,
@@ -777,20 +786,15 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
 );
 
 const encodeDesktopServiceActivity = HttpServerResponse.schemaJson(DesktopServiceActivity);
-const readDesktopServiceActivity = Effect.fn("desktop.activity")(function* (forHandoff: boolean) {
+const readDesktopServiceActivity = Effect.fn("desktop.activity")(function* () {
   const terminals = yield* TerminalManager.TerminalManager;
   const metadata = yield* terminals.listMetadata;
   const terminalRunning = metadata.some((terminal) => terminal.hasRunningSubprocess);
   const commandRunning =
     terminalRunning ||
     (yield* KeepAwake.hasRunningAgentCommand.pipe(Effect.orElseSucceed(() => false)));
-  // The subprocess sample can lag behind PTY input. Wait for live shells to close.
-  const terminalOpen =
-    forHandoff && metadata.some(({ status }) => status === "starting" || status === "running");
   const working =
-    terminalOpen ||
-    commandRunning ||
-    (yield* KeepAwake.hasProviderWork.pipe(Effect.orElseSucceed(() => true)));
+    commandRunning || (yield* KeepAwake.hasProviderWork.pipe(Effect.orElseSucceed(() => true)));
   return { working, commandRunning };
 });
 
@@ -799,7 +803,7 @@ export const layerDesktopServiceActivityRoute = HttpRouter.add(
   DESKTOP_SERVICE_ACTIVITY_PATH,
   Effect.gen(function* () {
     yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
-    return yield* encodeDesktopServiceActivity(yield* readDesktopServiceActivity(false));
+    return yield* encodeDesktopServiceActivity(yield* readDesktopServiceActivity());
   }),
 );
 
@@ -812,15 +816,20 @@ export const layerPrepareDesktopHandoffRoute = HttpRouter.add(
     const id = request.headers[DESKTOP_HANDOFF_HEADER];
     const gate = yield* DesktopHandoff;
     if (!gate || !id || id.length > 64) return HttpServerResponse.empty({ status: 400 });
+    let blockers: ReadonlyArray<RunningWork.RunningWork> = RunningWork.UNKNOWN_WORK;
     const ready = yield* gate.prepare(
       id,
-      readDesktopServiceActivity(true).pipe(
-        Effect.map(({ working }) => !working),
+      RunningWork.list.pipe(
         Effect.timeout("1 second"),
+        Effect.map((work) => {
+          blockers = work;
+          return work.length === 0;
+        }),
         Effect.orElseSucceed(() => false),
       ),
     );
-    return HttpServerResponse.empty({ status: ready ? 204 : 409 });
+    if (ready) return HttpServerResponse.empty({ status: 204 });
+    return yield* encodeDesktopServiceActivity({ working: true, blockers }, { status: 409 });
   }),
 );
 
@@ -836,6 +845,49 @@ export const layerReleaseDesktopHandoffRoute = HttpRouter.add(
     return HttpServerResponse.empty({ status: 204 });
   }),
 );
+
+/** Restarts the background service into the version its files name, once nothing runs in it. */
+export const layerServiceRestartRoute = HttpRouter.add(
+  "POST",
+  SERVICE_RESTART_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthEnvironmentMaintainScope);
+    const { targetVersion } = yield* HttpServerRequest.schemaBodyJson(ServiceRestartInput);
+    const { baseDir, logsDir } = yield* ServerConfig.ServerConfig;
+    const switcher = yield* IdleSwitch.IdleSwitch;
+    const context = yield* Effect.context<
+      Layer.Services<ReturnType<typeof BootService.layer>> | Scope.Scope
+    >();
+    const outcome = yield* switcher
+      .request({
+        targetVersion,
+        when: "idle",
+        switchOver: BootService.BootService.pipe(
+          Effect.flatMap((service) => service.restart),
+          Effect.flatMap((result) =>
+            result === "skipped" ? new ServiceNotRestartedError({}) : Effect.void,
+          ),
+          Effect.provide(BootService.layer({ baseDir, logsDir, cliVersion: packageJson.version })),
+          Effect.provideContext(context),
+        ),
+      })
+      .pipe(Effect.result);
+    if (Result.isFailure(outcome)) return HttpServerResponse.empty({ status: 409 });
+    return yield* encodeDesktopServiceActivity({
+      working: outcome.success === "waiting",
+      blockers: yield* switcher.blockers,
+    });
+  }),
+);
+
+class ServiceNotRestartedError extends Schema.TaggedError<ServiceNotRestartedError>()(
+  "ServiceNotRestartedError",
+  {},
+) {
+  override get message(): string {
+    return "The background service could not be restarted.";
+  }
+}
 
 class DecodeOtlpTraceRecordsError extends Schema.TaggedError<DecodeOtlpTraceRecordsError>()(
   "DecodeOtlpTraceRecordsError",
