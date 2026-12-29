@@ -366,23 +366,21 @@ it.live.skipIf(noBubblewrap)(
         yield* fs.writeFileString(path.join(repo, "project-notes.txt"), "Later notes");
         yield* git(["add", "."]);
         yield* commit("Record later notes");
-        const tasks = yield* codex.exam(repo);
-        expect(tasks).toHaveLength(1);
+        const tasks = yield* codex.workTasks(repo, "");
+        expect(tasks.map(({ source }) => source)).toEqual(["past"]);
         const task = tasks[0]!;
-        expect(task.hidden).toBe(true);
+        expect(yield* codex.workTasks(repo, "", [task.id])).toEqual([task]);
+        expect(yield* codex.countTasks).toEqual({ pastTasks: 1, madeUpTasks: 0 });
         expect(yield* codex.prepareTrial(true)).toBe(true);
-        expect(yield* codex.replayExam(task, skill)).toEqual({ "feature.test.mjs": "failed" });
-        expect(yield* codex.replayExam(task, { ...skill, instructions: "Edit the test." })).toEqual(
-          {},
-        );
+        expect(yield* codex.playWork(task, skill)).toEqual({ task: "failed" });
+        const cheat = { ...skill, instructions: "Edit the test." };
+        expect(yield* codex.playWork(task, cheat)).toEqual({ task: "failed" });
 
         const signedIn = launches.at(-1)!;
         expect(signedIn).toContain('model_provider="openai"');
         yield* fs.remove(auth);
         const model = { id: "small:1b", endpoint: new URL("http://127.0.0.1:11434/v1") };
-        expect(yield* codex.replayExam(task, skill, model)).toEqual({
-          "feature.test.mjs": "failed",
-        });
+        expect(yield* codex.playWork(task, skill, model)).toEqual({ task: "failed" });
         const local = launches.at(-1)!;
         expect(local[local.indexOf("--model") + 1]).toBe("small:1b");
         expect(local).toContain('model_providers.fox-local.base_url="http://127.0.0.1:11434/v1"');

@@ -42,13 +42,8 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
     await runAtomCommand(appAtomRegistry, learning.act, { environmentId, input });
     refresh();
   };
-  const section = ({ id, title, note, rows }: LearningGroup) => (
-    <GroupedSection
-      key={id}
-      title={title}
-      separated
-      {...(note === undefined ? {} : { footer: note })}
-    >
+  const section = ({ id, title, rows }: LearningGroup) => (
+    <GroupedSection key={id} title={title} separated>
       {rows.map(({ threadId, ...row }) => (
         <View key={row.id} layout={{ paddingLeft: Math.min(row.depth, 8) * 12 }}>
           <MatrixListRow title={row.text} note={{ tone: "muted", text: row.lines.join("\n") }} />

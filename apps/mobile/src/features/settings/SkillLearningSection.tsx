@@ -43,13 +43,8 @@ export function SkillLearningSection({ environmentId }: { readonly environmentId
     await act({ environmentId, input });
     query.refresh();
   };
-  const section = ({ id, title, note, rows }: LearningGroup) => (
-    <SettingsSection
-      key={id}
-      title={title}
-      separated
-      {...(note === undefined ? {} : { footer: note })}
-    >
+  const section = ({ id, title, rows }: LearningGroup) => (
+    <SettingsSection key={id} title={title} separated>
       {rows.map(({ threadId, ...row }) => (
         <View key={row.id} style={{ paddingStart: Math.min(row.depth, 8) * 12 }}>
           <MatrixListRow title={row.text} note={{ tone: "muted", text: row.lines.join("\n") }} />

@@ -107,6 +107,8 @@ export const SkillImprovementEntry = Schema.Struct({
   candidate: Schema.Number,
   total: Schema.optionalKey(Schema.Number),
   examSize: Schema.optionalKey(Schema.Number),
+  /** Results on made-up faults never count as proof for real work. */
+  testedOn: Schema.optionalKey(Schema.Literals(["past", "made-up"])),
   parentId: Schema.optionalKey(Schema.String),
   depth: Schema.optionalKey(Schema.Number),
   writer: Schema.optionalKey(Schema.Boolean),

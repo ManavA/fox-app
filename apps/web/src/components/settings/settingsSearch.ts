@@ -967,7 +967,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "learning-tests",
-    title: msg("Test changes on past tasks"),
+    title: msg("Test skill changes"),
     to: "/settings/learning",
     scope: "environment-defaults",
     searchTerms: [msg("learning local model codex runs automatic writer")],

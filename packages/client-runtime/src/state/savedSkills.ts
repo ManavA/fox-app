@@ -90,7 +90,6 @@ export interface LearningRow {
 export interface LearningGroup {
   readonly id: string;
   readonly title: string;
-  readonly note?: string;
   readonly rows: ReadonlyArray<LearningRow>;
 }
 
@@ -167,7 +166,7 @@ function advancedToggles(
   const { allowed, improveWriter, local, minutesPerRun, runsPerWeek, usedThisWeek } = tests;
   return [
     {
-      title: m(msg("Test changes on past tasks")),
+      title: m(msg("Test skill changes")),
       description: allowed
         ? m(
             msg`${{ usedThisWeek }} of ${{ runsPerWeek }} runs used this week, ${{ minutesPerRun }} minutes each at most.`,
@@ -198,7 +197,7 @@ function advancedToggles(
         ]),
     {
       title: m(msg("Start tests without asking")),
-      description: m(msg("A change that passes still waits for you.")),
+      description: m(msg("Every change still waits for you.")),
       on: mode === "automatic",
       disabled: !allowed && mode !== "automatic",
       input: { mode: mode === "automatic" ? "ask" : "automatic" },
@@ -304,6 +303,7 @@ function useLines({ uses, effect }: Rule, m: M): ReadonlyArray<string> {
 }
 
 function skillGroups(view: SkillImprovementView, m: M) {
+  const { tests } = view;
   const shown = view.entries.filter(({ status }) => status !== "dismissed");
   const undoable = new Set<string>();
   const seen = new Set<string>();
@@ -313,17 +313,26 @@ function skillGroups(view: SkillImprovementView, m: M) {
     seen.add(key);
     undoable.add(id);
   }
-  const suggested = shown.filter(({ writer, status }) => !writer && status === "ready");
+  const suggested = shown.filter(
+    ({ writer, status }) => !writer && (status === "ready" || status === "waiting"),
+  );
   const kept = shown.filter(({ id, writer }) => !writer && undoable.has(id));
-  const waiting = shown.filter(({ writer, status }) => !writer && status === "waiting");
-  const front = new Set([...suggested, ...kept, ...waiting].map(({ id }) => id));
+  const front = new Set([...suggested, ...kept].map(({ id }) => id));
   const leave = {
     action: "dismiss",
     label: m(msg({ context: "Leave a saved skill as it is" })`Leave`),
     disabled: false,
   } as const;
   const undo = { action: "undo", label: m(msg("Undo")), disabled: false } as const;
-  const keep = { action: "keep", label: m(msg("Keep")), disabled: false } as const;
+  const keep = { action: "keep", label: m(msg("Use it")), disabled: false } as const;
+  const test = (entry: Entry) => ({
+    action: "try" as const,
+    label: m(msg("Try it")),
+    disabled:
+      view.requestedId === entry.id ||
+      view.unavailable !== undefined ||
+      (tests?.local === true && !view.localModel),
+  });
   const row = (entry: Entry, acts: LearningRow["acts"], depth = 0): LearningRow => ({
     id: entry.id,
     depth,
@@ -332,6 +341,9 @@ function skillGroups(view: SkillImprovementView, m: M) {
       ...(entry.removed ? [m(msg`Before: ${{ text: entry.removed }}`)] : []),
       ...(entry.added ? [m(msg`After: ${{ text: entry.added }}`)] : []),
       ...proofLines(entry, m),
+      ...(entry.status === "waiting" && tests?.allowed && view.unavailable !== undefined
+        ? [m(unavailableReasons[view.unavailable])]
+        : []),
     ],
     acts,
     threadId: undefined,
@@ -341,7 +353,13 @@ function skillGroups(view: SkillImprovementView, m: M) {
       {
         id: "suggested-skills",
         title: m(msg("Suggested skill changes")),
-        rows: suggested.map((entry) => row(entry, [keep, leave])),
+        rows: suggested.map((entry) =>
+          row(entry, [
+            keep,
+            ...(tests?.allowed && entry.status === "waiting" ? [test(entry)] : []),
+            leave,
+          ]),
+        ),
       },
       {
         id: "changed-skills",
@@ -350,27 +368,6 @@ function skillGroups(view: SkillImprovementView, m: M) {
       },
     ],
     advanced: [
-      {
-        id: "untested-skills",
-        title: m(msg("Skill changes to test")),
-        ...(view.unavailable === undefined
-          ? {}
-          : { note: m(unavailableReasons[view.unavailable]) }),
-        rows: waiting.map((entry) =>
-          row(entry, [
-            {
-              action: "try",
-              label: m(msg("Try it")),
-              disabled:
-                view.requestedId === entry.id ||
-                view.unavailable !== undefined ||
-                (view.tests?.local === true && !view.localModel) ||
-                view.tests?.allowed === false,
-            },
-            leave,
-          ]),
-        ),
-      },
       {
         id: "past-tests",
         title: m(msg("Past tests")),
@@ -402,32 +399,46 @@ function inFamilyOrder(entries: ReadonlyArray<Entry>): ReadonlyArray<Entry> {
     .flatMap(branch);
 }
 
+/** The fewest tasks that can show a gain. */
+const MIN_TASKS = 8;
+
 function proofLines(entry: Entry, m: M): ReadonlyArray<string> {
-  const { status, verdict, examSize, writer, candidate, baseline, total } = entry;
+  const { status, verdict, examSize, writer, candidate, baseline, total, testedOn } = entry;
   const result =
     status === "undone" || status === "reverted" || status === "reverting"
       ? m(msg("Undone"))
       : status === "superseded"
         ? m(msg("Superseded"))
-        : status === "dropped"
-          ? !writer && examSize !== undefined && examSize < 12
-            ? m(msg`Not enough past tasks to tell: ${{ examSize }} of 12`)
-            : verdict === "refused"
-              ? m(msg("Refused"))
-              : m(msg("No clear gain"))
-          : status === "ready" || status === "tested"
-            ? m(msg("Passed"))
-            : status === "kept" || status === "applying"
-              ? undefined
-              : m(msg("Not tested"));
-  const count = !total
-    ? undefined
+        : verdict === "refused"
+          ? m(msg("Refused"))
+          : verdict === "not-proven"
+            ? m(msg("No clear gain"))
+            : status === "ready" || status === "tested"
+              ? m(msg("Passed"))
+              : verdict === "kept"
+                ? undefined
+                : m(msg("Not tested"));
+  const few =
+    status === "waiting" && !writer && examSize !== undefined && examSize < MIN_TASKS
+      ? m(msg`Tasks to test with: ${{ found: examSize }}. A test needs ${{ needed: MIN_TASKS }}.`)
+      : undefined;
+  const counts = !total
+    ? []
     : writer
-      ? m(msg`${{ candidate }} of ${{ total }} children passed`)
-      : m(
-          msg`${{ baseline }} of ${{ total }} checks before, ${{ candidate }} of ${{ total }} after`,
-        );
-  return [result, count].filter((line) => line !== undefined);
+      ? [m(msg`${{ candidate }} of ${{ total }} children passed`)]
+      : testedOn === undefined
+        ? [
+            m(
+              msg`${{ baseline }} of ${{ total }} checks before, ${{ candidate }} of ${{ total }} after`,
+            ),
+          ]
+        : [
+            testedOn === "past"
+              ? m(msg`Tested on past work: ${{ candidate }} of ${{ total }}`)
+              : m(msg`Tested on made-up faults: ${{ candidate }} of ${{ total }}`),
+            m(msg`Without it: ${{ baseline }} of ${{ total }}`),
+          ];
+  return [result, few, ...counts].filter((line) => line !== undefined);
 }
 
 export const skillLearningSuggestionLabel = msg("Did best on tests in this project");

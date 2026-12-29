@@ -186,9 +186,6 @@ export function SkillLearningSections({
             {advanced.groups.map((group) => (
               <div key={group.id} role="group" aria-label={group.title}>
                 <h3 className="px-3 pt-3 text-sm font-medium sm:px-4">{group.title}</h3>
-                {group.note !== undefined && (
-                  <p className="px-3 text-xs text-muted-foreground sm:px-4">{group.note}</p>
-                )}
                 {rows(group)}
               </div>
             ))}

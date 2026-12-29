@@ -283,7 +283,7 @@ it.live(
               Array.from({ length: 12 }, (_, index) => ({
                 id: String(index),
                 hidden: index >= 8,
-                exam: true,
+                source: "past" as const,
               })),
             ),
           prepareTrial: () => Effect.succeed(true),
@@ -363,19 +363,19 @@ it.live(
         yield* loop.setTests(true);
         const stateFile = path.join(stateDir, "skill-improvement.json");
         const settings = JSON.parse(yield* fs.readFileString(stateFile));
-        yield* fs.writeFileString(stateFile, JSON.stringify({ ...settings, runsPerWeek: 18 }));
+        yield* fs.writeFileString(stateFile, JSON.stringify({ ...settings, runsPerWeek: 8 }));
         expect(yield* loop.round(projectId, skill.name)).toMatchObject({ status: "waiting" });
         const stored = JSON.parse(yield* fs.readFileString(stateFile));
         yield* fs.writeFileString(stateFile, JSON.stringify({ ...stored, launches: [] }));
         const restarted = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
         expect(yield* restarted.tryProposal("1")).toMatchObject({
           baseline: 0,
-          candidate: 12,
+          candidate: 4,
           status: "ready",
         });
         expect(yield* fs.readFileString(file)).toBe(original);
         expect(yield* restarted.keep("1")).toBe(true);
-        expect(directories.size).toBe(24);
+        expect(directories.size).toBe(12);
         expect((yield* skills.list)[0]?.instructions).toContain(
           "Include the version and every fix.",
         );

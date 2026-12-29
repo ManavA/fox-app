@@ -101,19 +101,20 @@ it("shows the right row for a rule that is turned on, used and undone", async ()
   expect(screen.onAction).toHaveBeenLastCalledWith({ id: rule.id, action: "forget-lesson" });
 });
 
-it("offers Keep and Leave for a tested skill change, and Undo for a kept one", async () => {
+it("offers a tested skill change with its source, and Undo for one in use", async () => {
   const change = { ...proposal, removed: "Run the smoke test.", added: "Run every test." };
   await using screen = await renderPage({
     mode: "ask",
     entries: [
-      { ...change, status: "ready", baseline: 4, candidate: 8, total: 8 },
+      { ...change, status: "ready", baseline: 0, candidate: 4, total: 4, testedOn: "made-up" },
       { ...proposal, id: "2", name: "release-notes", status: "kept" },
     ],
   });
   await expect.element(screen.getByText("Before: Run the smoke test.")).toBeVisible();
   await expect.element(screen.getByText("After: Run every test.")).toBeVisible();
-  await expect.element(screen.getByText("4 of 8 checks before, 8 of 8 after")).toBeVisible();
-  await screen.getByRole("button", { name: "Keep", exact: false }).click();
+  await expect.element(screen.getByText("Tested on made-up faults: 4 of 4")).toBeVisible();
+  await expect.element(screen.getByText("Without it: 0 of 4")).toBeVisible();
+  await screen.getByRole("button", { name: "Use it", exact: false }).click();
   await screen.getByRole("button", { name: "Leave", exact: false }).click();
   await screen.getByRole("button", { name: "Undo", exact: false }).click();
   expect(screen.onAction.mock.calls).toEqual([
@@ -123,7 +124,7 @@ it("offers Keep and Leave for a tested skill change, and Undo for a kept one", a
   ]);
 });
 
-it("keeps everything about tests in Advanced", async () => {
+it("offers an untested skill change, and a test only once tests are allowed", async () => {
   await using screen = await renderPage({
     mode: "ask",
     entries: [proposal],
@@ -131,13 +132,16 @@ it("keeps everything about tests in Advanced", async () => {
     localModel: "small:1b",
     unavailable: "bubblewrap",
   });
-  await expect.element(screen.getByText("Skill changes to test")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Not tested", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Try it", exact: false }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Use it", exact: false }).click();
+  expect(screen.onAction).toHaveBeenLastCalledWith({ id: "1", action: "keep" });
   await screen.getByRole("button", { name: "Advanced" }).click();
   await expect
     .element(screen.getByText("Tasks to test with: 3 from past work, 0 with made-up faults."))
     .toBeVisible();
-  await expect.element(screen.getByText("Bubblewrap is unavailable.")).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Try it", exact: false })).toBeDisabled();
   await expect
     .element(
       screen.getByText("Uses your Codex subscription: at most 40 runs a week, 5 minutes each."),
@@ -146,10 +150,19 @@ it("keeps everything about tests in Advanced", async () => {
   await expect
     .element(screen.getByRole("switch", { name: "Improve how Fox writes changes" }))
     .toHaveAttribute("aria-disabled", "true");
-  await screen.getByRole("switch", { name: "Test changes on past tasks" }).click();
+  await screen.getByRole("switch", { name: "Test skill changes" }).click();
   expect(screen.onAction).toHaveBeenLastCalledWith({ id: "0", action: "allow-tests" });
   await screen.getByRole("switch", { name: "Test with the local model" }).click();
   expect(screen.onAction).toHaveBeenLastCalledWith({ id: "0", action: "test-locally" });
+
+  await screen.show({
+    mode: "ask",
+    entries: [proposal],
+    tests: { ...tests, allowed: true },
+    unavailable: "bubblewrap",
+  });
+  await expect.element(screen.getByText("Bubblewrap is unavailable.")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Try it", exact: false })).toBeDisabled();
 });
 
 it("shows writer versions in family order and undoes the active one", async () => {
