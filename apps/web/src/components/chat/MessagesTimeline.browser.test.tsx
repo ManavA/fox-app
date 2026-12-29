@@ -43,6 +43,8 @@ import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { observeResize } from "~/lib/observeResize";
 import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
+import { askToStopPrograms } from "../../lib/programsQuestion";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { toggleTerminalView } from "../../terminalViewStore";
@@ -269,7 +271,10 @@ function v2Item(type: string, fields: Record<string, unknown>) {
   } as never;
 }
 
-async function renderElement(element: ReactElement, options: { router?: false } = {}) {
+async function renderElement(
+  element: ReactElement,
+  options: { router?: false; locale?: string } = {},
+) {
   const container = document.createElement("div");
   container.style.cssText = "height: 1200px; width: 900px; display: flex; flex-direction: column;";
   const screen = await render(element, { container, ...options });
@@ -358,6 +363,7 @@ it("opens Edit on the first destination prompt and only offers a conversation re
       <RevertConfirmHost
         threadKey={props.routeThreadKey}
         environmentId={ENVIRONMENT_ID}
+        threadId={ThreadId.make("thread")}
         projection={projection}
         worktreePath="/worktree"
         taskFolderPath={null}
@@ -373,41 +379,128 @@ it("opens Edit on the first destination prompt and only offers a conversation re
   expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false, undefined);
 });
 
+const startCheckpoint = {
+  id: CheckpointId.make("start"),
+  scopeId: CheckpointScopeId.make("root"),
+  threadId: ThreadId.make("thread"),
+  runId: null,
+  nodeId: NodeId.make("node"),
+  parentCheckpointId: null,
+  ordinalWithinScope: 1,
+  appRunOrdinal: 1,
+  ref: CheckpointRef.make("refs/t3/start"),
+  status: "ready" as const,
+  files: [],
+  capturedAt: DateTime.makeUnsafe(CREATED_AT),
+};
+
+const watchPrograms = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    pid: index,
+    startedAt: "1",
+    name: `watch ${index}`,
+    command: `/usr/bin/watch ${index} --all`,
+    chat: "Shop",
+    since: CREATED_AT,
+  }));
+
+const revertConfirm = (
+  props: Partial<React.ComponentProps<typeof RevertConfirmHost>>,
+  threadKey: string,
+) => (
+  <RegistryContext value={appAtomRegistry}>
+    <RevertConfirmHost
+      threadKey={threadKey}
+      environmentId={ENVIRONMENT_ID}
+      threadId={ThreadId.make("thread")}
+      projection={{ checkpointScopes: [], checkpoints: [startCheckpoint] }}
+      worktreePath="/worktree"
+      taskFolderPath="/worktree"
+      onConfirm={() => {}}
+      {...props}
+    />
+    <ConfirmDialogHost />
+  </RegistryContext>
+);
+
+/** Only the list may scroll, and it takes no more height than its programs need. */
+const expectReadableDialog = async (last: string) => {
+  const slot = (name: string) => [
+    ...document.querySelectorAll<HTMLElement>(`[role=alertdialog] [data-slot=${name}]`),
+  ];
+  await expect.poll(() => slot("alert-dialog-details").length).toBe(1);
+  for (const text of [...slot("alert-dialog-title"), ...slot("alert-dialog-description")]) {
+    expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
+    await expect.element(page.elementLocator(text)).toBeInViewport({ ratio: 1 });
+  }
+  const [list] = slot("scroll-area-viewport");
+  const [footer] = slot("alert-dialog-footer");
+  await expect.element(page.elementLocator(footer!)).toBeInViewport({ ratio: 1 });
+  expect(list!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    footer!.getBoundingClientRect().top + 1,
+  );
+  expect(list!.clientHeight).toBeGreaterThan(60);
+  expect(list!.clientHeight).toBeLessThanOrEqual(list!.firstElementChild!.clientHeight + 1);
+  page.getByText(last).element().scrollIntoView();
+  await expect.element(page.getByText(last)).toBeInViewport({ ratio: 1 });
+};
+
+describe.each([
+  { width: 1280, height: 860, locale: "en" },
+  { width: 700, height: 500, locale: "de" },
+])("dialogs with programs at $width x $height", ({ width, height, locale }) => {
+  it.each([1, 12])("keep the text whole and scroll only %i programs", async (count) => {
+    await page.viewport(width, height);
+    const programs = watchPrograms(count);
+    const last = programs.at(-1)!.command;
+    environmentQuery.data = { taskFolder: null, programsARewindStops: programs } as never;
+    const { routeThreadKey } = baseProps();
+    await using _screen = await renderElement(revertConfirm({}, routeThreadKey), { locale });
+    openRevertConfirm(routeThreadKey, { turnCount: 1, messageId: MessageId.make("prompt") });
+    await expectReadableDialog(last);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+
+    const answer = askToStopPrograms(programs);
+    await expectReadableDialog(last);
+    await userEvent.keyboard("{Escape}");
+    expect(await answer).toBe(false);
+  });
+});
+
+it.each([
+  { why: "the project folder", props: { worktreePath: null }, text: /works directly in the/ },
+  { why: "a shared folder", shared: true, text: /Another chat may have changed files/ },
+  {
+    why: "no checkpoint",
+    props: { projection: { checkpointScopes: [], checkpoints: [] } },
+    text: /no saved copy of the files/,
+  },
+])("says why files cannot be undone: $why", async ({ props, shared, text }) => {
+  environmentQuery.data = { taskFolder: null, sharedWithAnotherChat: shared === true } as never;
+  const { routeThreadKey } = baseProps();
+  await using _screen = await renderElement(revertConfirm(props ?? {}, routeThreadKey));
+  openRevertConfirm(routeThreadKey, { turnCount: 1, messageId: MessageId.make("prompt") });
+  await expect.element(page.getByText(text)).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Revert files too" })).toBeDisabled();
+  await expect.element(page.getByText(/undoes your own edits/)).not.toBeInTheDocument();
+});
+
 it("names the submodules a rewind leaves alone and the programs it stops", async () => {
   const props = baseProps();
   const onConfirm = vi.fn();
   environmentQuery.data = {
     taskFolder: null,
     submodulesARewindLeaves: ["libs/core"],
-    programsARewindStops: Array.from({ length: 30 }, (_, index) => ({
-      pid: index,
-      startedAt: "1",
-      name: `watch ${index}`,
-      command: `/usr/bin/watch ${index} --all`,
-      chat: "Shop",
-      since: CREATED_AT,
-    })),
+    programsARewindStops: watchPrograms(30),
   } as never;
-  const checkpoint = {
-    id: CheckpointId.make("start"),
-    scopeId: CheckpointScopeId.make("root"),
-    threadId: ThreadId.make("thread"),
-    runId: null,
-    nodeId: NodeId.make("node"),
-    parentCheckpointId: null,
-    ordinalWithinScope: 1,
-    appRunOrdinal: 1,
-    ref: CheckpointRef.make("refs/t3/start"),
-    status: "ready" as const,
-    files: [],
-    capturedAt: DateTime.makeUnsafe(CREATED_AT),
-  };
   await using _screen = await renderElement(
     <RegistryContext value={appAtomRegistry}>
       <RevertConfirmHost
         threadKey={props.routeThreadKey}
         environmentId={ENVIRONMENT_ID}
-        projection={{ checkpointScopes: [], checkpoints: [checkpoint] }}
+        threadId={ThreadId.make("thread")}
+        projection={{ checkpointScopes: [], checkpoints: [startCheckpoint] }}
         worktreePath="/worktree"
         taskFolderPath="/worktree"
         onConfirm={onConfirm}
@@ -1560,6 +1653,43 @@ describe("MessagesTimeline work rows", () => {
 
     expect(screen.text()).toContain("Provider unreachable.");
     expect(screen.text()).not.toContain("Retrying in 30s");
+  });
+
+  it("offers the copy on this computer when a new worktree could not fetch", async () => {
+    setup();
+    const at = DateTime.makeUnsafe(CREATED_AT);
+    const onRetry = vi.fn();
+    const runId = RunId.make("run-1");
+    await using screen = await renderTimeline(
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          v2Item("error", {
+            status: "failed",
+            title: "Workspace preparation failed",
+            startedAt: at,
+            updatedAt: at,
+            failure: {
+              class: "validation_error",
+              message: "Workspace preparation failed: Git could not reach the remote.",
+              code: "workspace_preparation_failed",
+              retryable: true,
+              localBaseRef: "refs/remotes/origin/main",
+            },
+          }),
+        ],
+        optimisticMessages: [],
+      }),
+      {
+        retryableWorkspacePreparationRunIds: new Set([runId]),
+        onRetryWorkspacePreparation: onRetry,
+      },
+    );
+    await expect
+      .element(screen.getByText(/This computer has a copy of origin\/main\./))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Use the copy on this computer" }).click();
+    await screen.getByRole("button", { name: "Retry" }).click();
+    expect(onRetry.mock.calls).toEqual([[runId, true], [runId]]);
   });
 
   it("shows where a feedback report goes before asking the user to save it", async () => {

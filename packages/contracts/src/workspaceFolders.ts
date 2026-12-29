@@ -98,6 +98,8 @@ export type TaskFolder = typeof TaskFolder.Type;
 export const WorkspaceTaskFolderInput = Schema.Struct({
   /** A thread's `worktreePath`, or any path inside its task folder. */
   worktreePath: TrimmedNonEmptyString,
+  /** Answers `sharedWithAnotherChat` for this thread. */
+  threadId: Schema.optional(ThreadId),
 });
 export type WorkspaceTaskFolderInput = typeof WorkspaceTaskFolderInput.Type;
 
@@ -108,6 +110,8 @@ export const WorkspaceTaskFolderResult = Schema.Struct({
   submodulesARewindLeaves: Schema.optional(Schema.Array(Schema.String)),
   /** Programs of agents that a rewind with files would have to stop first. */
   programsARewindStops: Schema.optional(Schema.Array(AgentProgram)),
+  /** The server refuses a rewind with files, because another chat may have worked here. */
+  sharedWithAnotherChat: Schema.optional(Schema.Boolean),
 });
 export type WorkspaceTaskFolderResult = typeof WorkspaceTaskFolderResult.Type;
 

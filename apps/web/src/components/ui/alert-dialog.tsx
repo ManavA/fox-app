@@ -13,6 +13,7 @@ import {
   renderRetainedPopup,
   useDialogActionInitialFocus,
 } from "~/components/ui/dialog";
+import { ScrollArea } from "./scroll-area";
 import { PopupActionsProvider, usePopupActionsRef } from "./open-popups";
 import { usePortalContainer } from "./portal-container";
 
@@ -151,6 +152,15 @@ function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.De
   );
 }
 
+/** The only part that scrolls when a dialog is too tall. Give its header `shrink-0`. */
+function AlertDialogDetails({ children }: { readonly children: React.ReactNode }) {
+  return (
+    <ScrollArea scrollFade className="flex h-auto flex-col" data-slot="alert-dialog-details">
+      <div className="px-6 pb-4">{children}</div>
+    </ScrollArea>
+  );
+}
+
 function AlertDialogClose(props: AlertDialogPrimitive.Close.Props) {
   return <AlertDialogPrimitive.Close data-slot="alert-dialog-close" {...props} />;
 }
@@ -166,6 +176,7 @@ export {
   AlertDialogFooter,
   AlertDialogTitle,
   AlertDialogDescription,
+  AlertDialogDetails,
   AlertDialogClose,
   DialogAction as AlertDialogAction,
   AlertDialogViewport,

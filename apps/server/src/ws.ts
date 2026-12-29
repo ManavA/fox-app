@@ -283,6 +283,8 @@ import {
 } from "./orchestration-v2/WireProjection.ts";
 import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
+import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
+import { isCheckpointRestoreIsolated } from "./orchestration-v2/CheckpointRestoreSafety.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import {
@@ -3837,6 +3839,9 @@ const layerWsRpc = (
         >();
         const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
         const projectStore = yield* ProjectStore.ProjectStoreV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const projectService = yield* ProjectService.ProjectService;
         const foxdb = yield* Foxdb.Foxdb;
         const foxdbInstall = yield* FoxdbInstall.FoxdbInstall;
@@ -5333,6 +5338,24 @@ const layerWsRpc = (
                   Effect.zipWith(
                     folderPrograms.running(rewindFolders(input.worktreePath, taskFolder)),
                     (result, programsARewindStops) => ({ ...result, programsARewindStops }),
+                  ),
+                  Effect.zipWith(
+                    input.threadId === undefined
+                      ? Effect.undefined
+                      : isCheckpointRestoreIsolated(
+                          { id: input.threadId, worktreePath: input.worktreePath },
+                          { cwd: input.worktreePath },
+                          taskFolder,
+                          { fileSystem, path, projects: projectStore, projections },
+                        ).pipe(
+                          Effect.map((isolated) => !isolated),
+                          // The rewind checks again and says what is wrong.
+                          Effect.orElseSucceed(() => undefined),
+                        ),
+                    (result, sharedWithAnotherChat) => ({
+                      ...result,
+                      ...(sharedWithAnotherChat === undefined ? {} : { sharedWithAnotherChat }),
+                    }),
                   ),
                 ),
               ),

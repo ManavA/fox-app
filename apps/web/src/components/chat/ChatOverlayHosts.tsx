@@ -16,6 +16,7 @@ import {
   AlertDialog,
   AlertDialogClose,
   AlertDialogDescription,
+  AlertDialogDetails,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogPopup,
@@ -23,7 +24,6 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
-import { ScrollArea } from "../ui/scroll-area";
 import { WizardPopup } from "../ui/wizard";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { useDeviceState } from "../../state/device";
@@ -219,6 +219,7 @@ export function openRevertConfirm(threadKey: string, pending: PendingRevert): vo
 export function RevertConfirmHost(props: {
   readonly threadKey: string;
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   /** The thread's worktree, which may be a task folder. */
   readonly taskFolderPath: string | null;
   readonly projection: Pick<
@@ -242,13 +243,14 @@ export function RevertConfirmHost(props: {
     checkpoint !== undefined && props.taskFolderPath !== null
       ? filesystemEnvironment.taskFolder({
           environmentId: props.environmentId,
-          input: { worktreePath: props.taskFolderPath },
+          input: { worktreePath: props.taskFolderPath, threadId: props.threadId },
         })
       : null,
   );
+  const shared = taskFolderQuery.data?.sharedWithAnotherChat === true;
   const fileRestore =
     // The server refuses file restore outside an isolated worktree.
-    props.projection === null || props.worktreePath === null
+    props.projection === null || props.worktreePath === null || shared
       ? null
       : rewindFileRestore({
           projection: props.projection,
@@ -275,7 +277,7 @@ export function RevertConfirmHost(props: {
       }}
     >
       <AlertDialogPopup>
-        <AlertDialogHeader>
+        <AlertDialogHeader className="shrink-0">
           <AlertDialogTitle>
             <T>Edit from here?</T>
           </AlertDialogTitle>
@@ -286,13 +288,38 @@ export function RevertConfirmHost(props: {
                 composer. “Revert repositories too” also undoes your own edits in this chat’s
                 repository worktrees. Files in the project folder itself stay as they are.
               </T>
-            ) : (
+            ) : fileRestore === "files" ? (
               <T>
                 Rewind chat to before this message. Your prompt and attachments return to the
                 composer. “Revert files too” also undoes your own edits.
               </T>
+            ) : (
+              <T>
+                Rewind chat to before this message. Your prompt and attachments return to the
+                composer.
+              </T>
             )}
           </AlertDialogDescription>
+          {fileRestore !== null ? null : (
+            <AlertDialogDescription>
+              {props.worktreePath === null ? (
+                <T>
+                  This chat works directly in the project folder, so Fox can only rewind the
+                  conversation. To undo files too, start chats in a new worktree.
+                </T>
+              ) : shared ? (
+                <T>
+                  Another chat may have changed files in this folder, so Fox can only rewind the
+                  conversation.
+                </T>
+              ) : (
+                <T>
+                  Fox has no saved copy of the files from this point, so it can only rewind the
+                  conversation.
+                </T>
+              )}
+            </AlertDialogDescription>
+          )}
           {fileRestore === null || submodulesLeft.length === 0 ? null : (
             <AlertDialogDescription>
               <T>
@@ -312,11 +339,9 @@ export function RevertConfirmHost(props: {
           )}
         </AlertDialogHeader>
         {fileRestore === null || programs.length === 0 ? null : (
-          <ScrollArea scrollFade>
-            <div className="px-6 pb-4">
-              <AgentProgramList programs={programs} />
-            </div>
-          </ScrollArea>
+          <AlertDialogDetails>
+            <AgentProgramList programs={programs} />
+          </AlertDialogDetails>
         )}
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>

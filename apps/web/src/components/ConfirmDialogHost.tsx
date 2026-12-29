@@ -8,13 +8,13 @@ import {
   AlertDialogClose,
   AlertDialogAction,
   AlertDialogDescription,
+  AlertDialogDetails,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogPopup,
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
-import { ScrollArea } from "./ui/scroll-area";
 import type { MessageResolver } from "../i18n/messages";
 
 type ConfirmationCopy = {
@@ -90,11 +90,7 @@ export function ConfirmDialogHost() {
             </AlertDialogDescription>
           ) : null}
         </AlertDialogHeader>
-        {details ? (
-          <ScrollArea scrollFade>
-            <div className="px-6 pb-4">{details}</div>
-          </ScrollArea>
-        ) : null}
+        {details ? <AlertDialogDetails>{details}</AlertDialogDetails> : null}
         <AlertDialogFooter>
           {state.status !== "idle" && state.alternate ? (
             <Button variant="outline" onClick={() => queue.respondAlternate(state)}>
