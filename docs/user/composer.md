@@ -99,7 +99,7 @@ On web and desktop, select **Edit from here** under a sent message to rewind the
 - **Revert and keep changes**: Rewinds the conversation only.
 - **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Only available for worktree chats when no other chat or active session shares that directory.
 
-If an agent left a program running that can change these files, such as a dev server, Fox shows you every such program with its command, its chat and when it started. Fox stops them only after you agree, and never stops a program it did not show you. Switching branches, pulling, checking out a pull request in the project folder, and keeping or undoing a race work the same way. Fox also waits while another chat works in the same folder.
+If an agent left a program running that can change these files, such as a dev server, Fox shows you every such program with its command, its chat and when it started. Fox stops them only after you agree, and never stops a program it did not show you. You may be using one of them yourself, such as a terminal that the agent opened, so read the list first. Fox leaves out programs that everything on your computer shares, such as `ssh-agent`. Switching branches, pulling, checking out a pull request in the project folder, and keeping or undoing a race work the same way. Fox also waits while another chat works in the same folder.
 
 Fox cannot find every program. It misses one that left Fox's control, such as a browser or a service that the agent started, one that hides where it came from, and all programs on Windows. If you are not sure, stop them yourself before you rewind.
 
