@@ -505,6 +505,12 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("ansi palette theme ghostty iterm")],
   },
   {
+    id: "terminal-readable-colors",
+    title: msg("Readable terminal colors"),
+    to: "/settings/appearance",
+    searchTerms: [msg("contrast ansi imported theme hard to read dim")],
+  },
+  {
     id: "terminal-cursor",
     title: msg("Terminal cursor"),
     to: "/settings/appearance",
@@ -2269,6 +2275,7 @@ const SETTINGS_SUBSECTIONS = {
     rows: [
       "terminal-font",
       "terminal-colors",
+      "terminal-readable-colors",
       "terminal-cursor",
       "terminal-look",
       "terminal-input-highlighting",

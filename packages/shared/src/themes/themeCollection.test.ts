@@ -19,7 +19,8 @@ import {
   type ThemeDefinition,
   type ThemeStates,
 } from "../themePalettes.ts";
-import { APP_THEMES, THEME_GROUPS } from "./themeCollection.ts";
+import { readableTerminalColors } from "../themeColors.ts";
+import { APP_THEMES, STOCK_TERMINAL_PALETTES, THEME_GROUPS } from "./themeCollection.ts";
 import { themeContrast } from "./themeSeed.ts";
 
 const OWN = [
@@ -179,6 +180,42 @@ it("keeps workspace text, outlines and state marks readable in every bundled the
   expect(failures.join("\n")).toBe("");
 });
 
+it("keeps terminal text readable in every bundled theme, light and dark", () => {
+  const sides = APP_THEMES.flatMap((theme) =>
+    (["light", "dark"] as const).flatMap((mode) => {
+      const colors = getThemeColorsForAppearance(theme, mode);
+      if (!colors) return [];
+      return [
+        {
+          name: `${theme.id} ${mode}`,
+          ...readableTerminalColors({
+            background: colors.terminalBackground,
+            foreground: colors.terminalForeground,
+            selection: colors.terminalSelection,
+            palette: STOCK_TERMINAL_PALETTES[mode],
+          }),
+          // A theme with its own colours is stored readable; the others take the stock ones.
+          foreground: colors.terminalForeground,
+          selection: colors.terminalSelection,
+          ...(theme.terminalPalette?.[mode] && { palette: theme.terminalPalette[mode] }),
+        },
+      ];
+    }),
+  );
+  expect(sides.length).toBeGreaterThan(40);
+  const failures = sides.flatMap(({ name, background, foreground, selection, palette }) => [
+    ...[foreground, ...palette].flatMap((color, index) =>
+      [background, selection].flatMap((surface) => {
+        const contrast = themeContrast(color, surface);
+        const what = `${index === 0 ? "text" : `colour ${index - 1}`} on ${surface}`;
+        return contrast < 4.5 ? [`${name}: ${what} ${contrast.toFixed(2)}`] : [];
+      }),
+    ),
+    ...(themeContrast(selection, background) < 1.1 ? [`${name}: selection cannot be seen`] : []),
+  ]);
+  expect(failures).toEqual([]);
+});
+
 it("sets the selected chat, tab and pane apart in every bundled theme", () => {
   const failures = APP_THEMES.flatMap((theme) =>
     (["light", "dark"] as const).flatMap((mode) => {
@@ -258,7 +295,7 @@ describe("contrast", () => {
   );
 });
 
-describe("published themes keep their own colours", () => {
+describe("published themes keep their own colours outside the terminal", () => {
   const missed = (pairs: ReadonlyArray<Pair>, limit: number) => [
     ...new Set(
       pairs
@@ -267,7 +304,7 @@ describe("published themes keep their own colours", () => {
     ),
   ];
 
-  it("lists the terminal and code colours, marks and buttons under the limits of our own", () => {
+  it("lists the code colours, marks and buttons under the limits of our own", () => {
     const exceptions = Object.fromEntries(
       THEME_GROUPS.classics.flatMap(sidesOf).map((side) => [
         side.name,
@@ -275,7 +312,6 @@ describe("published themes keep their own colours", () => {
           marks: missed(marks(side), 3),
           buttons: missed(buttons(side), 4.5),
           code: missed(code(side), 4.5),
-          terminal: missed(terminal(side, false), 4.5),
         })
           .filter(([, colors]) => colors.length > 0)
           .map(([kind, colors]) => `${kind}: ${colors.join(" ")}`),
@@ -286,53 +322,34 @@ describe("published themes keep their own colours", () => {
         "fox-catppuccin dark": [],
         "fox-catppuccin light": [
           "marks: #df8e1d #40a02b",
-          "terminal: #40a02b #df8e1d #1e66f5 #ea76cb #179299 #de293e #49af3d #eea02d #456eff #fe85d8 #2d9fa8",
         ],
         "fox-dracula dark": [],
-        "fox-gruvbox dark": [
-          "terminal: #cc241d #458588 #b16286 #fb4934",
-        ],
-        "fox-gruvbox light": [
-          "terminal: #fbf1c7 #98971a #d79921 #458588 #b16286 #689d6a #79740e #b57614 #427b58",
-        ],
-        "fox-kanagawa dark": [
-          "terminal: #c34043 #e82424",
-        ],
-        "fox-kanagawa light": [
-          "terminal: #c84053 #6f894e #77713f #b35b79 #597b75 #d7474b #6e915f #836f4a #6693bf #5e857a",
-        ],
+        "fox-gruvbox dark": [],
+        "fox-gruvbox light": [],
+        "fox-kanagawa dark": [],
+        "fox-kanagawa light": [],
         "fox-nord dark": [
           "marks: #bf616a",
-          "terminal: #bf616a #b48ead",
         ],
-        "fox-one dark": [
-          "terminal: #e06c75 #be5046",
-        ],
+        "fox-one dark": [],
         "fox-one light": [
           "buttons: #ffffff",
-          "terminal: #e45649 #50a14f #c18401 #4078f2 #0184bc",
         ],
-        "fox-rose-pine dark": [
-          "terminal: #31748f",
-        ],
+        "fox-rose-pine dark": [],
         "fox-rose-pine light": [
           "marks: #ea9d34",
           "buttons: #ffffff",
-          "terminal: #f2e9e1 #b4637a #ea9d34 #56949f #907aa9 #d7827e",
         ],
         "fox-solarized dark": [
           "marks: #dc322f",
-          "terminal: #dc322f #268bd2 #d33682 #cb4b16 #586e75 #657b83 #6c71c4",
         ],
         "fox-solarized light": [
           "marks: #b58900 #859900",
           "buttons: #ffffff",
-          "terminal: #657b83 #dc322f #859900 #b58900 #268bd2 #d33682 #2aa198 #cb4b16 #839496 #6c71c4 #93a1a1",
         ],
         "fox-tokyo-night dark": [],
         "fox-tokyo-night light": [
           "buttons: #ffffff",
-          "terminal: #b4b5b9 #f52a65 #587539 #8c6c3e #2e7de9 #9854f1 #007197 #ff4774 #5c8524 #a27629 #358aff #a463ff #007ea8",
         ],
         "fox-vesper dark": [],
       }

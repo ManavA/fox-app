@@ -124,7 +124,7 @@ function startClientAppearance(): void {
       }
     }
     setCodeTheme(settings.codeTheme);
-    setTerminalColors(settings.terminalColors);
+    setTerminalColors(settings.terminalColors, settings.terminalReadableColors);
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||
       previous.fontFamilyCode !== settings.fontFamilyCode ||

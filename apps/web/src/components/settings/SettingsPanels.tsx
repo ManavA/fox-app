@@ -867,6 +867,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       terminalLook: DEFAULT_UNIFIED_SETTINGS.terminalLook,
       look: DEFAULT_UNIFIED_SETTINGS.look,
       terminalColors: DEFAULT_UNIFIED_SETTINGS.terminalColors,
+      terminalReadableColors: DEFAULT_UNIFIED_SETTINGS.terminalReadableColors,
       fontSmoothing: DEFAULT_UNIFIED_SETTINGS.fontSmoothing,
       browserDefaultViewport: DEFAULT_UNIFIED_SETTINGS.browserDefaultViewport,
       browserDefaultZoomFactor: DEFAULT_UNIFIED_SETTINGS.browserDefaultZoomFactor,

@@ -3,7 +3,12 @@ import { terminalThemeFromApp } from "./components/ThreadTerminalDrawer";
 import { APP_THEMES } from "@t3tools/shared/themeCollection";
 import { themeContrastRatio } from "@t3tools/shared/themeColors";
 import { BASIC_THEME_ID, FOX_THEME_ID } from "@t3tools/shared/themePalettes";
-import { getThemeModes, previewThemePalette } from "./themePalette";
+import {
+  applyThemeColorPreview,
+  getThemeModes,
+  previewThemePalette,
+  setTerminalColors,
+} from "./themePalette";
 import { expect, it } from "vite-plus/test";
 
 import { applyThemeCss } from "./themeCss";
@@ -131,4 +136,34 @@ it("matches the Fox terminal to its pane and keeps OLED black with readable ANSI
       }
     }
   }
+});
+
+it("keeps the terminal colours of an imported theme, unless the person asks for readable ones", () => {
+  const palette = Array.from({ length: 16 }, () => "#222222");
+  const colors = {
+    ...APP_THEMES[0]!.colors,
+    terminalBackground: "#101010",
+    terminalForeground: "#333333",
+    terminalSelection: "#ffffff",
+  };
+  const shown = () => {
+    applyThemeColorPreview(colors, "dark", undefined, undefined, palette);
+    return terminalThemeFromApp(document.body);
+  };
+  using _theme = {
+    [Symbol.dispose]: () => {
+      setTerminalColors("match");
+      previewThemePalette("system", "light");
+    },
+  };
+  expect(shown().palette).toEqual(palette.map(() => ({ r: 0x22, g: 0x22, b: 0x22 })));
+  expect(shown().foreground).toEqual({ r: 0x33, g: 0x33, b: 0x33 });
+
+  setTerminalColors("match", true);
+  const readable = shown();
+  for (const color of [readable.foreground, ...readable.palette!]) {
+    expect(themeContrastRatio(color, readable.background)).toBeGreaterThanOrEqual(4.5);
+  }
+  setTerminalColors("match", false);
+  expect(shown().palette![0]).toEqual({ r: 0x22, g: 0x22, b: 0x22 });
 });

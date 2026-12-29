@@ -93,7 +93,7 @@ const BLUE_YELLOW_LIGHT: ThemeSeed = {
   terminal: {
     cursor: "#1a1616",
     selection: "#cfe9e5",
-    ansi: "#1a1616 #a80c2c #008074 #5a3434 #2f5a78 #8f2f5f #00695f #6b6161 #5c5353 #bd1b3c #008378 #724848 #41708f #a8467a #117c70 #918686",
+    ansi: "#1a1616 #a80c2c #008074 #5a3434 #2f5a78 #8f2f5f #00695f #6b6161 #5c5353 #b3261e #008378 #724848 #41708f #a8467a #117c70 #918686",
   },
   code: {
     text: "#1a1616",
