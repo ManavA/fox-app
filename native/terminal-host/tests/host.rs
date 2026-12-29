@@ -44,6 +44,10 @@ impl Host {
         let mut said = String::new();
         let mut stdout = process.stdout.take().unwrap();
         stdout.read_to_string(&mut said).unwrap();
+        if said.is_empty() {
+            let mut stderr = process.stderr.take().unwrap();
+            stderr.read_to_string(&mut said).unwrap();
+        }
         Self {
             directory,
             process,
@@ -59,7 +63,8 @@ impl Host {
     }
 
     fn connect_raw(&self) -> Client {
-        let stream = UnixStream::connect(self.directory.join("v1.sock")).unwrap();
+        let stream = UnixStream::connect(self.directory.join("v1.sock"))
+            .unwrap_or_else(|error| panic!("{error}; the host said {:?}", self.said));
         stream.set_read_timeout(Some(WAIT)).unwrap();
         Client {
             stream,
@@ -67,6 +72,8 @@ impl Host {
         }
     }
 
+    /// KiB that the host alone occupies.
+    #[cfg(target_os = "linux")]
     fn memory(&self) -> u64 {
         let status = fs::read_to_string(format!("/proc/{}/status", self.process.id())).unwrap();
         let line = status
@@ -74,6 +81,21 @@ impl Host {
             .find(|line| line.starts_with("VmRSS"))
             .unwrap();
         line.split_whitespace().nth(1).unwrap().parse().unwrap()
+    }
+
+    /// KiB that the host alone occupies, as Activity Monitor counts it.
+    #[cfg(target_os = "macos")]
+    fn memory(&self) -> u64 {
+        unsafe {
+            let mut usage: libc::rusage_info_v4 = std::mem::zeroed();
+            let result = libc::proc_pid_rusage(
+                self.process.id() as i32,
+                libc::RUSAGE_INFO_V4,
+                (&raw mut usage).cast(),
+            );
+            assert_eq!(result, 0);
+            usage.ri_phys_footprint / 1024
+        }
     }
 }
 
@@ -221,11 +243,29 @@ fn is_alive(pid: u64) -> bool {
     unsafe { libc::kill(pid as i32, 0) == 0 }
 }
 
-/// Lines `1..=count` as a terminal shows them.
+/// Lines `1..=count`. Programs print them with `stty -opost`: macOS itself repeats a carriage return
+/// now and then when it adds them to a flood.
 fn lines(count: u32) -> Vec<u8> {
     (1..=count)
-        .flat_map(|n| format!("{n}\r\n").into_bytes())
+        .flat_map(|n| format!("{n}\n").into_bytes())
         .collect()
+}
+
+/// Compares the ends of both, and says where they part instead of printing megabytes.
+fn assert_ends_with(whole: &[u8], end: &[u8]) {
+    let from = whole.len().saturating_sub(end.len());
+    let end = &end[end.len() - (whole.len() - from)..];
+    if let Some(at) = whole[from..].iter().zip(end).rposition(|(a, b)| a != b) {
+        let near = |bytes: &[u8]| {
+            String::from_utf8_lossy(&bytes[at.saturating_sub(40)..bytes.len().min(at + 40)])
+                .into_owned()
+        };
+        panic!(
+            "byte {at}: {:?} is not {:?}",
+            near(&whole[from..]),
+            near(end)
+        );
+    }
 }
 
 #[test]
@@ -303,9 +343,10 @@ fn passes_split_characters_and_raw_bytes_through() {
 fn a_large_burst_and_large_input_arrive_whole() {
     let host = Host::start();
     let mut client = host.connect();
-    let id = client.spawn("seq 1 1000000", None);
+    let id = client.spawn("stty -opost; seq -f %.0f 1 1000000 | cat", None);
     let (output, _) = client.read_all(id, 0);
-    assert!(output == lines(1_000_000));
+    assert_ends_with(&output, &lines(1_000_000));
+    assert_eq!(output.len(), lines(1_000_000).len());
 
     let id = client.spawn("stty raw -echo; echo ready; head -c 2000000 | cksum", None);
     let start = client.read_until(id, 0, "ready\n").len() as u64;
@@ -318,15 +359,16 @@ fn a_large_burst_and_large_input_arrive_whole() {
 fn a_slow_reader_holds_back_neither_the_program_nor_another_reader() {
     let host = Host::start();
     let mut fast = host.connect();
-    let id = fast.spawn("read go; seq 1 6000000", Some("kept"));
+    let id = fast.spawn(
+        "read go; stty -opost; seq -f %.0f 1 6000000 | cat",
+        Some("kept"),
+    );
     let mut slow = host.connect();
     assert_eq!(slow.attach(id, Some(0))["type"], "attached");
     fast.input(id, b"go\n");
     let (output, _) = fast.read_all(id, 0);
-    assert!(output.ends_with(&lines(6_000_000)));
-    if cfg!(target_os = "linux") {
-        assert!(host.memory() < 40 * 1024, "{} KiB", host.memory());
-    }
+    assert_ends_with(&output, &lines(6_000_000));
+    assert!(host.memory() < 16 * 1024, "{} KiB", host.memory());
 
     // The slow one learns which part it missed and gets the rest.
     let (mut at, mut rest) = (0, Vec::new());
@@ -356,10 +398,42 @@ fn a_slow_reader_holds_back_neither_the_program_nor_another_reader() {
 fn the_only_reader_slows_the_program_down_instead_of_losing_output() {
     let host = Host::start();
     let mut client = host.connect();
-    let id = client.spawn("seq 1 3000000", None);
+    let id = client.spawn("stty -opost; seq -f %.0f 1 3000000 | cat", None);
     std::thread::sleep(Duration::from_secs(1));
     let (output, _) = client.read_all(id, 0);
-    assert!(output == lines(3_000_000));
+    assert_ends_with(&output, &lines(3_000_000));
+    assert_eq!(output.len(), lines(3_000_000).len());
+}
+
+#[test]
+fn memory_stays_bounded_while_a_server_reads_and_saves() {
+    let host = Host::start();
+    let mut client = host.connect();
+    let id = client.spawn(
+        "yes 0123456789012345678901234567890123456789 | head -c 100000000",
+        Some("kept"),
+    );
+    let (mut end, mut saved, mut most) = (0, 0, 0);
+    loop {
+        match client.next() {
+            Frame::Output { offset, data, .. } => {
+                end = offset + data.len() as u64;
+                if end > saved + 6 * 1024 * 1024 {
+                    saved = end;
+                    client.request(json!({"type": "saved", "id": id, "offset": saved}));
+                    most = most.max(host.memory());
+                }
+            }
+            Frame::Control(value) => {
+                assert_eq!(value["type"], "exited");
+                break;
+            }
+        }
+    }
+    assert!(end > 100_000_000);
+    assert!(most < 16 * 1024, "{most} KiB");
+    client.request(json!({"type": "saved", "id": id, "offset": end}));
+    eventually("saved output is given back", || host.memory() < 6 * 1024);
 }
 
 #[test]
@@ -368,7 +442,10 @@ fn a_reader_that_never_reads_stops_the_program_only_for_a_while() {
     let mut stuck = host.connect();
     let marker = host.directory.join("done");
     stuck.spawn(
-        &format!("seq 1 2000000; touch {}", marker.display()),
+        &format!(
+            "stty -opost; seq -f %.0f 1 2000000 | cat; touch {}",
+            marker.display()
+        ),
         Some("kept"),
     );
     eventually("the program finished", || marker.exists());
@@ -421,12 +498,12 @@ fn a_program_runs_on_without_a_server_and_says_what_was_lost() {
     let mut first = host.connect();
     let marker = host.directory.join("done");
     let script = format!(
-        "read go; seq 1 3000000; touch {}; exec sleep 100",
+        "read go; stty -opost; seq -f %.0f 1 3000000 | cat; touch {}; exec sleep 100",
         marker.display()
     );
     let id = first.spawn(&script, Some("kept"));
     first.input(id, b"\n");
-    first.read_until(id, 0, "10\r\n");
+    first.read_until(id, 0, "10\n");
     drop(first);
     eventually("the program finished", || marker.exists());
 
@@ -442,16 +519,10 @@ fn a_program_runs_on_without_a_server_and_says_what_was_lost() {
         assert!(attached["screen"].as_str().unwrap().contains("\r\n"));
     }
     let (rest, _) = second.read(id, from, |all| all.len() as u64 == end - from);
-    assert!(
-        [b"\r\n".to_vec(), lines(3_000_000)]
-            .concat()
-            .ends_with(&rest)
-    );
+    assert_ends_with(&lines(3_000_000), &rest);
 
-    if cfg!(target_os = "linux") {
-        second.request(json!({"type": "saved", "id": id, "offset": end}));
-        eventually("saved output is given back", || host.memory() < 8 * 1024);
-    }
+    second.request(json!({"type": "saved", "id": id, "offset": end}));
+    eventually("saved output is given back", || host.memory() < 6 * 1024);
 }
 
 #[test]
@@ -489,7 +560,7 @@ fn a_server_killed_with_sigkill_leaves_its_terminal_running() {
 
     let attached = observer.attach(1, Some(0));
     assert_eq!(attached["type"], "attached");
-    let output = observer.read_until(1, 0, "40\r\n");
+    let output = observer.read_until(1, 0, "40\n");
     assert_eq!(output, lines(40));
 }
 
@@ -517,7 +588,7 @@ fn server_for_sigkill() {
     client.request(json!({"type": "hello", "protocol": 1}));
     client.control();
     client.spawn(
-        "for n in $(seq 1 40); do echo $n; sleep 0.02; done; exec sleep 100",
+        "stty -opost; for n in $(seq 1 40); do echo $n; sleep 0.02; done; exec sleep 100",
         Some("kept"),
     );
     client.stream.set_read_timeout(None).unwrap();

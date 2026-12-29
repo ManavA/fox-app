@@ -1,3 +1,4 @@
+use crate::block::{BLOCK, Block};
 use crate::screen::Screen;
 use std::collections::VecDeque;
 
@@ -8,7 +9,10 @@ const TAIL: u64 = 64 * 1024;
 
 /// The output no server has saved yet, addressed by its offset from the terminal's start.
 pub struct Output {
-    bytes: VecDeque<u8>,
+    blocks: VecDeque<Block>,
+    /// Where the first block's kept bytes begin.
+    skipped: usize,
+    length: usize,
     start: u64,
     saved: u64,
     capacity: usize,
@@ -18,7 +22,9 @@ pub struct Output {
 impl Output {
     pub fn new(capacity: usize) -> Self {
         Self {
-            bytes: VecDeque::new(),
+            blocks: VecDeque::new(),
+            skipped: 0,
+            length: 0,
             start: 0,
             saved: 0,
             capacity,
@@ -31,22 +37,32 @@ impl Output {
     }
 
     pub fn end(&self) -> u64 {
-        self.start + self.bytes.len() as u64
+        self.start + self.length as u64
     }
 
-    pub fn push(&mut self, data: &[u8], cols: u16, rows: u16) {
-        self.bytes.extend(data);
-        let excess = self.bytes.len().saturating_sub(self.capacity);
+    pub fn push(&mut self, mut data: &[u8], cols: u16, rows: u16) {
+        while !data.is_empty() {
+            let used = self.skipped + self.length;
+            if used == self.blocks.len() * BLOCK {
+                self.blocks.push_back(Block::new());
+            }
+            let count = data.len().min(BLOCK - used % BLOCK);
+            let (now, later) = data.split_at(count);
+            self.blocks[used / BLOCK][used % BLOCK..][..count].copy_from_slice(now);
+            self.length += count;
+            data = later;
+        }
+        let excess = self.length.saturating_sub(self.capacity);
         if excess == 0 {
             return;
         }
         let unsaved = (self.saved.saturating_sub(self.start) as usize).min(excess);
         if unsaved < excess {
-            let screen = self.lost.get_or_insert_with(|| Screen::new(cols, rows));
-            let (front, back) = self.bytes.as_slices();
-            let split = front.len();
-            screen.write(&front[unsaved.min(split)..excess.min(split)]);
-            screen.write(&back[unsaved.max(split) - split..excess.max(split) - split]);
+            let mut screen = self.lost.take().unwrap_or_else(|| Screen::new(cols, rows));
+            for part in self.parts(unsaved, excess) {
+                screen.write(part);
+            }
+            self.lost = Some(screen);
         }
         self.drop_front(excess);
     }
@@ -60,9 +76,6 @@ impl Output {
         let keep_from = self.saved.min(needed).min(self.end().saturating_sub(TAIL));
         if keep_from > self.start {
             self.drop_front((keep_from - self.start) as usize);
-        }
-        if self.bytes.capacity() > 4 * self.bytes.len().max(TAIL as usize) {
-            self.bytes.shrink_to(2 * self.bytes.len());
         }
     }
 
@@ -80,16 +93,28 @@ impl Output {
     /// Appends up to `limit` bytes from `offset` to `out`.
     pub fn copy(&self, offset: u64, limit: usize, out: &mut Vec<u8>) {
         let from = (offset - self.start) as usize;
-        let to = self.bytes.len().min(from + limit);
-        let (front, back) = self.bytes.as_slices();
-        let split = front.len();
-        out.extend_from_slice(&front[from.min(split)..to.min(split)]);
-        out.extend_from_slice(&back[from.max(split) - split..to.max(split) - split]);
+        for part in self.parts(from, self.length.min(from + limit)) {
+            out.extend_from_slice(part);
+        }
+    }
+
+    /// The kept bytes `from..to`, counted from `start`, block by block.
+    fn parts(&self, from: usize, to: usize) -> impl Iterator<Item = &[u8]> {
+        let (mut at, end) = (self.skipped + from, self.skipped + to);
+        std::iter::from_fn(move || {
+            let count = end.saturating_sub(at).min(BLOCK - at % BLOCK);
+            let part = (count > 0).then(|| &self.blocks[at / BLOCK][at % BLOCK..][..count]);
+            at += count;
+            part
+        })
     }
 
     fn drop_front(&mut self, count: usize) {
-        self.bytes.drain(..count);
         self.start += count as u64;
+        self.length -= count;
+        self.skipped += count;
+        self.blocks.drain(..self.skipped / BLOCK);
+        self.skipped %= BLOCK;
     }
 }
 
@@ -122,7 +147,21 @@ mod tests {
         assert_eq!(output.start(), 100);
         output.save(size, u64::MAX);
         assert_eq!(output.start(), size - TAIL);
-        assert!(output.bytes.capacity() <= 4 * TAIL as usize);
+    }
+
+    #[test]
+    fn output_reads_the_same_across_blocks() {
+        let mut output = Output::new(3 * BLOCK);
+        let all: Vec<u8> = (0..5 * BLOCK as u32).map(|n| (n % 251) as u8).collect();
+        for part in all.chunks(70_001) {
+            output.push(part, 80, 24);
+        }
+        assert_eq!(output.start(), 2 * BLOCK as u64);
+        let mut out = Vec::new();
+        output.copy(output.start() + 9, 2 * BLOCK, &mut out);
+        assert!(out == all[2 * BLOCK + 9..4 * BLOCK + 9]);
+        output.save(output.end(), u64::MAX);
+        assert_eq!(output.blocks.len(), 1);
     }
 
     #[cfg(feature = "screen")]

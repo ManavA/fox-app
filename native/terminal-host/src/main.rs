@@ -1,3 +1,4 @@
+mod block;
 mod client;
 mod host;
 mod output;
