@@ -45,6 +45,7 @@ import { Radio, RadioGroup } from "../ui/radio-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
+import { MemorySyncSettings } from "./MemorySyncSettings";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -143,6 +144,9 @@ export function PairedComputersSettings({
             onRemove={() => void removeComputer(computer)}
           />
         ))
+      )}
+      {computers.length === 0 ? null : (
+        <MemorySyncSettings environmentId={environmentId} computers={computers} />
       )}
       {open ? (
         <PairingDialog

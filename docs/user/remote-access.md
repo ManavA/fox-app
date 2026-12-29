@@ -125,7 +125,21 @@ You can change this for each computer later in the same place. **Remove** ends i
 - **No computer found**: both must be on the same Wi-Fi or on Tailscale. On a Mac, allow Fox under **System Settings → Privacy & Security → Local Network**. Guest and office Wi-Fi often keeps computers apart; Tailscale works there.
 - **Groups** use a paired computer by themselves once it allows workers. It needs a project with the same Git repository. Fox picks the computer with the most free places. Tell the agent to work on this computer only if you want that.
 - **Links**: a paired computer with workers also appears under **Linked environments**. Change or remove it under **Paired computers**. An encrypted link that you made yourself and that allows as much stays in use.
-- **Phones** list and remove paired computers. Pairing needs the two computers.
+- **Phones** list and remove paired computers. Pairing and shared memory need the two computers.
+
+### Share memory between paired computers
+
+fox-db keeps notes per project. Paired computers can keep the notes of the projects you choose the same.
+
+1. On both computers open **Settings → Environments → Paired computers → Choose projects** and turn on the project. Everything is off at first.
+2. Projects match by their Git history. If one does not, the other computer appears with **Connect to**; choose the project it belongs to.
+
+Fox syncs when the computers meet, within about a minute after an agent finishes, every 15 minutes, and on **Sync now**. A computer that is off catches up later. Deleting a note on one computer deletes it on the other.
+
+- **Whose words**: a note keeps the author that the other computer names. If it says that you wrote or confirmed a note, that counts here too. This is one more reason to pair only computers you control.
+- **What stays here**: notes that look private, chats, file paths and the rules that Fox learned. A learned rule's note can travel with its project, but no agent on the other computer gets it as a rule.
+- **Old fox-db**: Fox says so when fox-db on either computer cannot sync yet.
+- Only you can turn this on. Agents cannot, and fox-db refuses if an agent started Fox.
 
 ## Link another environment
 

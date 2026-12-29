@@ -7986,5 +7986,20 @@
   "88af032db0be2663": "Fox could not save this. Check free disk space, then try again.",
   "a23c98131d151e78": ["Computers paired with ", ["environment"]],
   "5ebe314e22785fb0": "Neither computer can use the other one afterwards.",
-  "c403754d0b2eaf5d": "Paired computers"
+  "c403754d0b2eaf5d": "Paired computers",
+  "6be854d56b3b316f": "Install fox-db on this computer first.",
+  "f8fa3096e3d0a457": "fox-db on this computer cannot sync memory yet. It needs a newer version.",
+  "d1386fa78481e94e": "Fox was started by an agent. Quit it and open it yourself.",
+  "30140f2339ff4833": "Another project already goes with that one. Turn it off first.",
+  "1e3b2478e6183eb0": "The two fox-db versions do not match. Update both.",
+  "f6ce16aa83a5c5ec": "The project is no longer here.",
+  "8535585407361b7a": "fox-db could not do this. Try again.",
+  "f5eb7b598b14912a": "It is off.",
+  "6bf995ce9ebf869c": "No project is turned on there yet.",
+  "f95cc98b2608aafa": "Update Fox there.",
+  "8f11b562e1835cbc": "fox-db there cannot sync memory yet.",
+  "ed84eb60dd26c222": "The last sync failed. Fox tries again.",
+  "8f761dd2e82d6d3d": "Syncing…",
+  "3e7ff6d870850f7b": "Not synced yet.",
+  "34ff6eba9492ef25": ["Last sync ", ["time"], "."]
 }

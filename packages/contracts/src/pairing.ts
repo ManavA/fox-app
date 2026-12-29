@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { EnvironmentId, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
 
 /** Raised only when an older partner would do the wrong thing. */
@@ -135,4 +135,84 @@ export const PairedComputerAccessInput = Schema.Struct({
 export const PairedComputerRemoveResult = Schema.Struct({
   /** Whether the other computer heard of it. */
   toldThere: Schema.Boolean,
+});
+
+/** Why fox-db on this computer cannot share notes. */
+export const MemorySyncFailureReason = Schema.Literals([
+  "missing",
+  /** It has no such command yet. */
+  "old",
+  /** An agent started Fox, and fox-db takes this from a person only. */
+  "agent",
+  /** Another project here already goes with that one. */
+  "matched",
+  /** The two fox-db versions write different packets. */
+  "versions",
+  "unknown_project",
+  "failed",
+]);
+export type MemorySyncFailureReason = typeof MemorySyncFailureReason.Type;
+
+export class MemorySyncError extends Schema.TaggedError<MemorySyncError>()("MemorySyncError", {
+  reason: MemorySyncFailureReason,
+}) {
+  override get message(): string {
+    return `Memory sync failed (${this.reason}).`;
+  }
+}
+
+export const MemorySyncProblem = Schema.Literals([
+  "unreachable",
+  /** No project shares its notes there. */
+  "off_there",
+  /** Fox there cannot do this yet. */
+  "old_fox_there",
+  /** fox-db there is missing, too old or was refused. */
+  "fox_db_there",
+  "versions",
+  "failed",
+]);
+export type MemorySyncProblem = typeof MemorySyncProblem.Type;
+
+/** What another computer calls a project that matches none here. */
+export const MemorySyncOffer = Schema.Struct({
+  key: Schema.String.check(Schema.isPattern(/^k[\da-f]{32}$/)),
+  label: Schema.String,
+});
+
+export const MemorySyncComputer = Schema.Struct({
+  environmentId: EnvironmentId,
+  syncing: Schema.Boolean,
+  lastSyncAt: Schema.NullOr(Schema.DateTimeUtc),
+  problem: Schema.NullOr(MemorySyncProblem),
+  offers: Schema.Array(MemorySyncOffer),
+});
+export type MemorySyncComputer = typeof MemorySyncComputer.Type;
+
+export const MemorySyncSnapshot = Schema.Struct({
+  /** Null when fox-db here can share notes. */
+  problem: Schema.NullOr(MemorySyncFailureReason),
+  projects: Schema.Array(
+    Schema.Struct({
+      projectId: ProjectId,
+      title: Schema.String,
+      on: Schema.Boolean,
+      /** Notes that stay here because they look private. */
+      heldBack: Schema.Int,
+    }),
+  ),
+  /** Whether notes that belong to no single project are shared too. */
+  allProjects: Schema.Boolean,
+  computers: Schema.Array(MemorySyncComputer),
+});
+export type MemorySyncSnapshot = typeof MemorySyncSnapshot.Type;
+
+export const MemorySyncSetInput = Schema.Struct({
+  /** Null for the notes that belong to no single project. */
+  projectId: Schema.NullOr(ProjectId),
+  on: Schema.Boolean,
+});
+export const MemorySyncConnectInput = Schema.Struct({
+  key: MemorySyncOffer.fields.key,
+  projectId: ProjectId,
 });

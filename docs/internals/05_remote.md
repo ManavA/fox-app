@@ -48,6 +48,12 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
 - **The door forwards a fixed list.** `LINK_ROUTES` in `PairDoor` names what a link needs. The main server
   still checks the token. Lowering the access or removing the pair revokes the session, so the token is
   dead at the server's own port too.
+- **fox-db owns memory sync.** [`MemorySync`](../../apps/server/src/pairing/MemorySync.ts) only carries the
+  packets of `fox mem sync` over `/api/pair/memory`, up to 20 rounds at a time. `fox mem sync status` is the
+  only record of what is shared. Each contact asks whether a sync is due, so there is no second timer.
+- **Fox runs fox-db as the person.** [`FoxPerson`](../../apps/server/src/pairing/FoxPerson.ts) clears the
+  variables that name an agent. fox-db still looks at the parent processes; do not work around that. It
+  looks for `mem sync` in `fox --help`, which opens no store, and never at the version.
 - **No tool and no command pairs.** Only a client with `access:write` can, as its state holds the code.
 
 ## Peer links

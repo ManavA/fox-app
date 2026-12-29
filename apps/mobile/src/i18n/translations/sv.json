@@ -8238,5 +8238,20 @@
   "88af032db0be2663": "Fox kunde inte spara detta. Kontrollera ledigt diskutrymme och försök igen.",
   "a23c98131d151e78": ["Datorer parkopplade med ", ["environment"]],
   "5ebe314e22785fb0": "Efteråt kan ingen av datorerna använda den andra.",
-  "c403754d0b2eaf5d": "Parkopplade datorer"
+  "c403754d0b2eaf5d": "Parkopplade datorer",
+  "6be854d56b3b316f": "Installera fox-db på den här datorn först.",
+  "f8fa3096e3d0a457": "fox-db på den här datorn kan inte synka minnet än. Det krävs en nyare version.",
+  "d1386fa78481e94e": "En agent startade Fox. Avsluta och öppna det själv.",
+  "30140f2339ff4833": "Ett annat projekt hör redan ihop med det. Stäng av det först.",
+  "1e3b2478e6183eb0": "De två fox-db-versionerna passar inte ihop. Uppdatera båda.",
+  "f6ce16aa83a5c5ec": "Projektet finns inte längre här.",
+  "8535585407361b7a": "fox-db kunde inte göra detta. Försök igen.",
+  "f5eb7b598b14912a": "Den är av.",
+  "6bf995ce9ebf869c": "Inget projekt är påslaget där än.",
+  "f95cc98b2608aafa": "Uppdatera Fox där.",
+  "8f11b562e1835cbc": "fox-db där kan inte synka minnet än.",
+  "ed84eb60dd26c222": "Den senaste synken misslyckades. Fox försöker igen.",
+  "8f761dd2e82d6d3d": "Synkar …",
+  "3e7ff6d870850f7b": "Inte synkad än.",
+  "34ff6eba9492ef25": ["Senaste synk: ", ["time"], "."]
 }

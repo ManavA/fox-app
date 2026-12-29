@@ -25,7 +25,7 @@ import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "../assets/AttachmentUpload.ts";
 import { acceptsPrivateNetworkConnection } from "../startupAccess.ts";
 import type { PairIdentity } from "./pairCertificate.ts";
 import { pairOrigin } from "./PairRoutes.ts";
-import { type PeerProof, pairTlsOptions, peerProof } from "./PairClient.ts";
+import { type PairLimits, type PeerProof, pairTlsOptions, peerProof } from "./PairClient.ts";
 
 /** The first free one is used. The other computer learns it with the address. */
 export const PAIR_PORTS = Array.from({ length: 10 }, (_, index) => 37_730 + index);
@@ -36,6 +36,11 @@ const MAX_BODY_BYTES = 16 * 1024;
 const MAX_CONNECTIONS = 64;
 const MAX_CONNECTIONS_PER_SOURCE = 16;
 const PAIR_BODY_TIMEOUT = Duration.seconds(10);
+/** Notes, which only a paired computer may send. */
+export const MEMORY_ROUTE = "memory";
+/** A packet of fox-db has at most 4 MiB, and grows inside JSON. */
+export const MEMORY_LIMITS: PairLimits = { bytes: 6 * 1024 * 1024, time: Duration.seconds(100) };
+const MEMORY_BODY_TIMEOUT = Duration.seconds(40);
 /** Of one computer that may start workers here, which reads a stream per chat it follows. */
 const MAX_WORKER_CONNECTIONS = 128;
 const CLOSE_GRACE = Duration.seconds(1);
@@ -116,6 +121,7 @@ export interface PairDoorHandler {
   readonly answer: (request: PairDoorRequest) => Effect.Effect<PairDoorAnswer>;
   /** Whether this computer lets the one with that key start workers. */
   readonly letsWork: (fingerprint: string) => Effect.Effect<boolean>;
+  readonly knows: (fingerprint: string) => Effect.Effect<boolean>;
 }
 
 /**
@@ -156,27 +162,33 @@ const answer = (response: NodeHttp.ServerResponse, { status, body }: PairDoorAns
 const refused: PairDoorAnswer = { status: 403, body: { error: "not_paired" } };
 
 /** Null when it is too large or too slow. */
-const readBody = (request: NodeHttp.IncomingMessage) =>
+const readBody = (
+  request: NodeHttp.IncomingMessage,
+  { bytes, time }: PairLimits = { bytes: MAX_BODY_BYTES, time: PAIR_BODY_TIMEOUT },
+) =>
   Effect.callback<Buffer | null>((resume) => {
     const chunks: Array<Buffer> = [];
     let size = 0;
     request.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+      if (size <= bytes) chunks.push(chunk);
       else resume(Effect.succeed(null));
     });
     request.on("end", () => resume(Effect.succeed(Buffer.concat(chunks))));
     request.on("error", () => resume(Effect.succeed(null)));
-  }).pipe(
-    Effect.timeoutOrElse({ duration: PAIR_BODY_TIMEOUT, orElse: () => Effect.succeed(null) }),
-  );
+  }).pipe(Effect.timeoutOrElse({ duration: time, orElse: () => Effect.succeed(null) }));
 
 const answerPairRequest = Effect.fnUntraced(function* (
   request: NodeHttp.IncomingMessage,
   proof: PeerProof,
   handler: PairDoorHandler,
 ) {
-  const bytes = yield* readBody(request);
+  const large =
+    request.url === `${PAIR_PATH}${MEMORY_ROUTE}` && (yield* handler.knows(proof.fingerprint));
+  const bytes = yield* readBody(
+    request,
+    large ? { bytes: MEMORY_LIMITS.bytes, time: MEMORY_BODY_TIMEOUT } : undefined,
+  );
   if (bytes === null) return { status: 413, body: { error: "too_large" } };
   const body = decodeBody(bytes.toString("utf8"));
   if (Option.isNone(body)) return { status: 400, body: { error: "bad_request" } };

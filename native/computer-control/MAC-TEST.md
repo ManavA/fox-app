@@ -136,3 +136,6 @@ This needs two Macs on one Wi-Fi and a third device. Give each Fox its own data 
 10. Pair with **Memory and workers**. Open the same Git project on both. On A ask for a group of four workers. Some run on B, and their results come back to A. The other way round works too.
 11. Start a long worker on B from A, then set A to **Memory only** on B. B appears on A as unlinked within a minute, and new workers stay on A.
 12. Set it back to **Memory and workers**. A links again without a code.
+13. Turn one Git project on under **Choose projects** on both. Save a note on A as a person, then choose **Sync now**. B has it. Delete it on B and sync: it is gone on A.
+14. Quit Fox on B and choose **Sync now** on A. A says that B is off. Start B. The next note arrives without a click.
+15. Start Fox from an agent's terminal and turn a project on. Fox says that an agent started it.

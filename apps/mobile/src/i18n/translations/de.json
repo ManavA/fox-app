@@ -8632,5 +8632,20 @@
   "88af032db0be2663": "Fox konnte das nicht speichern. Prüfe den freien Speicherplatz und versuche es erneut.",
   "a23c98131d151e78": ["Mit ", ["environment"], " gekoppelte Computer"],
   "5ebe314e22785fb0": "Danach kann keiner der beiden Computer den anderen nutzen.",
-  "c403754d0b2eaf5d": "Gekoppelte Computer"
+  "c403754d0b2eaf5d": "Gekoppelte Computer",
+  "6be854d56b3b316f": "Installiere zuerst fox-db auf diesem Computer.",
+  "f8fa3096e3d0a457": "fox-db auf diesem Computer kann Notizen noch nicht synchronisieren. Dafür braucht es eine neuere Version.",
+  "d1386fa78481e94e": "Ein Agent hat Fox gestartet. Beende Fox und öffne es selbst.",
+  "30140f2339ff4833": "Ein anderes Projekt gehört bereits dazu. Schalte es zuerst aus.",
+  "1e3b2478e6183eb0": "Die beiden fox-db-Versionen passen nicht zusammen. Aktualisiere beide.",
+  "f6ce16aa83a5c5ec": "Das Projekt ist nicht mehr hier.",
+  "8535585407361b7a": "fox-db konnte das nicht ausführen. Versuche es erneut.",
+  "f5eb7b598b14912a": "Er ist aus.",
+  "6bf995ce9ebf869c": "Dort ist noch kein Projekt eingeschaltet.",
+  "f95cc98b2608aafa": "Aktualisiere Fox dort.",
+  "8f11b562e1835cbc": "fox-db dort kann Notizen noch nicht synchronisieren.",
+  "ed84eb60dd26c222": "Die letzte Synchronisierung ist fehlgeschlagen. Fox versucht es erneut.",
+  "8f761dd2e82d6d3d": "Synchronisiert …",
+  "3e7ff6d870850f7b": "Noch nicht synchronisiert.",
+  "34ff6eba9492ef25": ["Letzte Synchronisierung: ", ["time"], "."]
 }

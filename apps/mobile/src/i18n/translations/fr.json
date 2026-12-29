@@ -8498,5 +8498,20 @@
   "88af032db0be2663": "Fox n’a pas pu enregistrer. Vérifiez l’espace disque libre, puis réessayez.",
   "a23c98131d151e78": ["Ordinateurs associés à ", ["environment"]],
   "5ebe314e22785fb0": "Aucun des deux ordinateurs ne pourra ensuite utiliser l’autre.",
-  "c403754d0b2eaf5d": "Ordinateurs associés"
+  "c403754d0b2eaf5d": "Ordinateurs associés",
+  "6be854d56b3b316f": "Installez d’abord fox-db sur cet ordinateur.",
+  "f8fa3096e3d0a457": "Le fox-db de cet ordinateur ne peut pas encore synchroniser la mémoire. Il faut une version plus récente.",
+  "d1386fa78481e94e": "Un agent a lancé Fox. Quittez Fox et ouvrez-le vous-même.",
+  "30140f2339ff4833": "Un autre projet y est déjà relié. Désactivez-le d’abord.",
+  "1e3b2478e6183eb0": "Les deux versions de fox-db ne correspondent pas. Mettez-les à jour.",
+  "f6ce16aa83a5c5ec": "Le projet n’est plus ici.",
+  "8535585407361b7a": "fox-db n’a pas pu le faire. Réessayez.",
+  "f5eb7b598b14912a": "Il est éteint.",
+  "6bf995ce9ebf869c": "Aucun projet n’y est encore activé.",
+  "f95cc98b2608aafa": "Mettez Fox à jour sur cet ordinateur.",
+  "8f11b562e1835cbc": "Le fox-db de cet ordinateur ne peut pas encore synchroniser la mémoire.",
+  "ed84eb60dd26c222": "La dernière synchronisation a échoué. Fox va réessayer.",
+  "8f761dd2e82d6d3d": "Synchronisation…",
+  "3e7ff6d870850f7b": "Pas encore synchronisé.",
+  "34ff6eba9492ef25": ["Dernière synchronisation : ", ["time"], "."]
 }

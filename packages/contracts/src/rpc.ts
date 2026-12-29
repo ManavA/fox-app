@@ -61,6 +61,10 @@ import {
   PairedComputerAccessInput,
   PairedComputerInput,
   PairedComputerRemoveResult,
+  MemorySyncConnectInput,
+  MemorySyncError,
+  MemorySyncSetInput,
+  MemorySyncSnapshot,
   PairingConfirmInput,
   PairingError,
   PairingJoinInput,
@@ -837,6 +841,10 @@ export const WS_METHODS = {
   pairingCancel: "pairing.cancel",
   pairingSetAccess: "pairing.setAccess",
   pairingRemove: "pairing.remove",
+  pairingMemorySubscribe: "pairing.memory.subscribe",
+  pairingMemorySet: "pairing.memory.set",
+  pairingMemoryConnect: "pairing.memory.connect",
+  pairingMemorySyncNow: "pairing.memory.syncNow",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
@@ -1388,6 +1396,27 @@ const WsPairingRemoveRpc = Rpc.make(WS_METHODS.pairingRemove, {
   payload: PairedComputerInput,
   success: PairedComputerRemoveResult,
   error: pairingErrors,
+});
+
+const memorySyncErrors = Schema.Union([MemorySyncError, EnvironmentAuthorizationError]);
+/** Which projects share their notes with paired computers, and how the last sync went. */
+const WsPairingMemorySubscribeRpc = Rpc.make(WS_METHODS.pairingMemorySubscribe, {
+  payload: Schema.Struct({}),
+  success: MemorySyncSnapshot,
+  error: memorySyncErrors,
+  stream: true,
+});
+const WsPairingMemorySetRpc = Rpc.make(WS_METHODS.pairingMemorySet, {
+  payload: MemorySyncSetInput,
+  error: memorySyncErrors,
+});
+const WsPairingMemoryConnectRpc = Rpc.make(WS_METHODS.pairingMemoryConnect, {
+  payload: MemorySyncConnectInput,
+  error: memorySyncErrors,
+});
+const WsPairingMemorySyncNowRpc = Rpc.make(WS_METHODS.pairingMemorySyncNow, {
+  payload: PairedComputerInput,
+  error: memorySyncErrors,
 });
 
 const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, {
@@ -3522,6 +3551,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsPairingCancelRpc,
   WsPairingSetAccessRpc,
   WsPairingRemoveRpc,
+  WsPairingMemorySubscribeRpc,
+  WsPairingMemorySetRpc,
+  WsPairingMemoryConnectRpc,
+  WsPairingMemorySyncNowRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
   WsServerSearchAcpRegistryRpc,

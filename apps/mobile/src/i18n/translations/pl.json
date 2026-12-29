@@ -9118,5 +9118,20 @@
   "88af032db0be2663": "Fox nie mógł tego zapisać. Sprawdź wolne miejsce na dysku i spróbuj ponownie.",
   "a23c98131d151e78": ["Komputery sparowane z ", ["environment"]],
   "5ebe314e22785fb0": "Potem żaden z komputerów nie będzie mógł używać drugiego.",
-  "c403754d0b2eaf5d": "Sparowane komputery"
+  "c403754d0b2eaf5d": "Sparowane komputery",
+  "6be854d56b3b316f": "Najpierw zainstaluj fox-db na tym komputerze.",
+  "f8fa3096e3d0a457": "fox-db na tym komputerze nie umie jeszcze synchronizować pamięci. Potrzebna jest nowsza wersja.",
+  "d1386fa78481e94e": "Fox został uruchomiony przez agenta. Zamknij go i otwórz samodzielnie.",
+  "30140f2339ff4833": "Inny projekt jest już z nim połączony. Najpierw go wyłącz.",
+  "1e3b2478e6183eb0": "Wersje fox-db nie pasują do siebie. Zaktualizuj obie.",
+  "f6ce16aa83a5c5ec": "Projektu już tu nie ma.",
+  "8535585407361b7a": "fox-db nie mógł tego zrobić. Spróbuj ponownie.",
+  "f5eb7b598b14912a": "Jest wyłączony.",
+  "6bf995ce9ebf869c": "Nie włączono tam jeszcze żadnego projektu.",
+  "f95cc98b2608aafa": "Zaktualizuj tam Fox.",
+  "8f11b562e1835cbc": "Tamtejszy fox-db nie umie jeszcze synchronizować pamięci.",
+  "ed84eb60dd26c222": "Ostatnia synchronizacja się nie udała. Fox spróbuje ponownie.",
+  "8f761dd2e82d6d3d": "Synchronizowanie…",
+  "3e7ff6d870850f7b": "Jeszcze nie zsynchronizowano.",
+  "34ff6eba9492ef25": ["Ostatnia synchronizacja: ", ["time"], "."]
 }

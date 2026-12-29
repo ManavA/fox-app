@@ -16,6 +16,12 @@ const CONNECT_TIMEOUT_MS = 5_000;
 const WHOLE_TIMEOUT = Duration.seconds(20);
 const MAX_ANSWER_BYTES = 64 * 1024;
 
+/** For a request that carries more than a few words. */
+export interface PairLimits {
+  readonly bytes: number;
+  readonly time: Duration.Duration;
+}
+
 export class PairRequestError extends Schema.TaggedError<PairRequestError>()("PairRequestError", {
   reason: Schema.Literals(["unreachable", "other_key", "bad_answer"]),
 }) {
@@ -114,6 +120,7 @@ export const request = Effect.fn("PairClient.request")(
       readonly path: string;
       readonly body: unknown;
       readonly method?: string;
+      readonly limits?: PairLimits;
     },
   ) {
     const payload = Buffer.from(encodeBody(input.body));
@@ -140,7 +147,7 @@ export const request = Effect.fn("PairClient.request")(
           let size = 0;
           response.on("data", (chunk: Buffer) => {
             size += chunk.length;
-            if (size > MAX_ANSWER_BYTES) return fail("bad_answer");
+            if (size > (input.limits?.bytes ?? MAX_ANSWER_BYTES)) return fail("bad_answer");
             chunks.push(chunk);
           });
           response.on("error", () => fail("unreachable"));
@@ -160,8 +167,11 @@ export const request = Effect.fn("PairClient.request")(
       return Effect.sync(() => socket.destroy());
     });
   },
-  Effect.timeoutOrElse({
-    duration: WHOLE_TIMEOUT,
-    orElse: () => Effect.fail(new PairRequestError({ reason: "unreachable" })),
-  }),
+  (answer, { limits }) =>
+    answer.pipe(
+      Effect.timeoutOrElse({
+        duration: limits?.time ?? WHOLE_TIMEOUT,
+        orElse: () => Effect.fail(new PairRequestError({ reason: "unreachable" })),
+      }),
+    ),
 );

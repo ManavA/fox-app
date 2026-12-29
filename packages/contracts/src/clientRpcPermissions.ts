@@ -142,6 +142,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pairingCancel]: AuthAccessWriteScope,
   [WS_METHODS.pairingSetAccess]: AuthAccessWriteScope,
   [WS_METHODS.pairingRemove]: AuthAccessWriteScope,
+  [WS_METHODS.pairingMemorySubscribe]: AuthAccessWriteScope,
+  [WS_METHODS.pairingMemorySet]: AuthAccessWriteScope,
+  [WS_METHODS.pairingMemoryConnect]: AuthAccessWriteScope,
+  [WS_METHODS.pairingMemorySyncNow]: AuthAccessWriteScope,
   // Moving a thread ends its work here and starts it on the linked environment.
   [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,

@@ -2,7 +2,11 @@
 import * as NodeHttp from "node:http";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { PairingSnapshot, PairingStep } from "@t3tools/contracts/pairing";
+import type { Project } from "@t3tools/contracts/project";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -14,11 +18,16 @@ import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import type * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf, layerEnvironmentAuth, servePeer } from "../peer/PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as FoxPerson from "./FoxPerson.ts";
+import * as MemorySync from "./MemorySync.ts";
 import * as PairDoor from "./PairDoor.ts";
 import * as PairFinder from "./PairFinder.ts";
 import * as PairKeys from "./PairKeys.ts";
@@ -42,15 +51,60 @@ export const layerPairNetwork = Layer.mergeAll(
   }),
 );
 
+type MemoryLayer = Layer.Layer<
+  MemorySync.MemorySync,
+  never,
+  PairKeys.PairKeys | ServerConfig.ServerConfig
+>;
+const time = "2026-01-01T00:00:00.000Z";
+
+/** Memory sync over these projects; `run` stands in for the fox and git processes. */
+export const layerMemory = (
+  projects: ReadonlyArray<Pick<Project, "id" | "title" | "workspaceRoot">>,
+  run: ProcessRunner.ProcessRunner["Service"]["run"],
+  storeHome: string,
+  executable: string | null = "/usr/bin/fox",
+): MemoryLayer =>
+  MemorySync.layer.pipe(
+    Layer.provide(FoxPerson.layer),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(ProcessRunner.ProcessRunner, { run }),
+        Layer.succeed(SpawnExecutableResolution, (name) =>
+          name === "fox" ? (executable ?? undefined) : undefined,
+        ),
+        Layer.succeed(HostProcess.Environment, { FOXDB_HOME: storeHome }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The list of projects is the input here; the real service needs the whole orchestrator.
+        Layer.mock(ProjectService.ProjectService)({
+          snapshot: Effect.succeed({
+            projects: projects.map((project) => ({
+              ...project,
+              defaultModelSelection: null,
+              scripts: [],
+              createdAt: time,
+              updatedAt: time,
+              deletedAt: null,
+            })),
+            updatedAt: time,
+          }),
+        }),
+      ),
+    ),
+    Layer.provide(NodeServices.layer),
+  );
+const layerNoFox = layerMemory([], () => Effect.die("no fox"), "/nonexistent", null);
+
 /** One computer with its own store, key and door on loopback. */
 export const makeComputer = Effect.fn("makeComputer")(function* (
   id: string,
   timing?: Partial<PairedComputers.PairTimings>,
+  memory: MemoryLayer = layerNoFox,
 ) {
   const descriptor = descriptorOf(id, `Computer ${id}`);
   let main: NodeHttp.Server | undefined;
   const context = yield* PairedComputers.layer.pipe(
     Layer.provideMerge(PairedWorkers.layer),
+    Layer.provideMerge(memory),
     Layer.provideMerge(PeerMcpClient.layer),
     Layer.provideMerge(PeerLinks.layer),
     Layer.provideMerge(PairKeys.layer),
@@ -99,6 +153,7 @@ export const makeComputer = Effect.fn("makeComputer")(function* (
     id: descriptor.environmentId,
     context,
     pairs,
+    memory: Context.get(context, MemorySync.MemorySync),
     until,
     step,
     keys: Context.get(context, PairKeys.PairKeys),

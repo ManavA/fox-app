@@ -31,6 +31,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isPrivateNetworkAddress } from "../startupAccess.ts";
+import * as MemorySync from "./MemorySync.ts";
 import * as PairClient from "./PairClient.ts";
 import * as PairDoor from "./PairDoor.ts";
 import * as PairFinder from "./PairFinder.ts";
@@ -210,6 +211,7 @@ const make = Effect.gen(function* () {
   const door = yield* PairDoor.PairDoor;
   const finder = yield* PairFinder.PairFinder;
   const workers = yield* PairedWorkers.PairedWorkers;
+  const memory = yield* MemorySync.MemorySync;
   const routes = yield* PairRoutes;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
@@ -291,6 +293,7 @@ const make = Effect.gen(function* () {
     { addresses, fingerprint }: Pick<PairKeys.PairRow, "addresses" | "fingerprint">,
     path: string,
     body: unknown,
+    limits?: PairClient.PairLimits,
   ) {
     const identity = yield* keys.identity.pipe(Effect.option);
     if (Option.isNone(identity)) return null;
@@ -303,6 +306,7 @@ const make = Effect.gen(function* () {
         path: `${PairDoor.PAIR_PATH}${path}`,
         body,
         expected: fingerprint,
+        ...(limits === undefined ? {} : { limits }),
       }).pipe(Effect.option);
       if (Option.isSome(answer)) return answer.value;
     }
@@ -348,6 +352,7 @@ const make = Effect.gen(function* () {
         signIn: Effect.map(ask(now, "link", {}), (answer) => answer?.body),
       })
       .pipe(Effect.forkIn(scope));
+    yield* memory.met(row.environmentId).pipe(Effect.forkIn(scope));
   });
 
   const contact = Effect.fn("PairedComputers.contact")(
@@ -413,6 +418,7 @@ const make = Effect.gen(function* () {
     yield* routes.drop(row.fingerprint);
     yield* workers.leave(row.environmentId).pipe(Effect.forkIn(scope));
     status.delete(row.environmentId);
+    yield* memory.refresh.pipe(Effect.forkIn(scope));
     yield* syncDoor;
     yield* publish;
   });
@@ -518,6 +524,10 @@ const make = Effect.gen(function* () {
           const session = row === undefined ? null : yield* workers.admit(fingerprint);
           return session === null ? refuse("not_allowed") : ok(session);
         }
+        case PairDoor.MEMORY_ROUTE:
+          return row === undefined
+            ? refuse("not_paired")
+            : yield* memory.answer(row.environmentId, body);
         case "remove": {
           if (row === undefined) return refuse("not_paired");
           yield* forget(row);
@@ -540,7 +550,10 @@ const make = Effect.gen(function* () {
       Effect.map(rows, (known) =>
         known.some((row) => row.fingerprint === fingerprint && PairKeys.allowsWorkers(row.access)),
       ),
+    knows: (fingerprint) =>
+      Effect.map(rows, (known) => known.some((row) => row.fingerprint === fingerprint)),
   };
+  yield* memory.serve((row, body) => ask(row, PairDoor.MEMORY_ROUTE, body, PairDoor.MEMORY_LIMITS));
   yield* routes.serve((origin) =>
     runPromise(
       Effect.gen(function* () {
@@ -704,6 +717,7 @@ const make = Effect.gen(function* () {
       }
     }
     status.delete(environmentId);
+    yield* memory.refresh.pipe(Effect.forkIn(scope));
     yield* end({ step: "paired", environmentId });
   });
 

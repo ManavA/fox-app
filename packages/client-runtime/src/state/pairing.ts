@@ -1,5 +1,8 @@
 import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts/environment";
 import type {
+  MemorySyncComputer,
+  MemorySyncFailureReason,
+  MemorySyncProblem,
   PairAccess,
   PairComputer,
   PairedComputer,
@@ -68,6 +71,22 @@ export function createPairingEnvironmentAtoms<R, E>(
     remove: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pairing:remove",
       tag: WS_METHODS.pairingRemove,
+    }),
+    memory: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:pairing:memory",
+      tag: WS_METHODS.pairingMemorySubscribe,
+    }),
+    setMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:set-memory",
+      tag: WS_METHODS.pairingMemorySet,
+    }),
+    connectMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:connect-memory",
+      tag: WS_METHODS.pairingMemoryConnect,
+    }),
+    syncMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:sync-memory",
+      tag: WS_METHODS.pairingMemorySyncNow,
     }),
   };
 }
@@ -161,4 +180,47 @@ export function pairingFailureText(
     case "storage":
       return m(msg("Fox could not save this. Check free disk space, then try again."));
   }
+}
+
+/** Why this computer cannot share notes. */
+export const memorySyncFailureText = (reason: MemorySyncFailureReason) =>
+  ({
+    missing: msg("Install fox-db on this computer first."),
+    old: msg("fox-db on this computer cannot sync memory yet. It needs a newer version."),
+    agent: msg("Fox was started by an agent. Quit it and open it yourself."),
+    matched: msg("Another project already goes with that one. Turn it off first."),
+    versions: msg("The two fox-db versions do not match. Update both."),
+    unknown_project: msg("The project is no longer here."),
+    failed: msg("fox-db could not do this. Try again."),
+  })[reason];
+
+const memorySyncProblems = {
+  unreachable: msg("It is off."),
+  off_there: msg("No project is turned on there yet."),
+  old_fox_there: msg("Update Fox there."),
+  fox_db_there: msg("fox-db there cannot sync memory yet."),
+  versions: msg("The two fox-db versions do not match. Update both."),
+  failed: msg("The last sync failed. Fox tries again."),
+} satisfies Record<MemorySyncProblem, string>;
+
+/** `now` is `minuteTick`'s snapshot. */
+export function memorySyncStatus(
+  { syncing, lastSyncAt, problem }: MemorySyncComputer,
+  m: M,
+  now: string,
+): string {
+  if (syncing) return m(msg("Syncing…"));
+  const last =
+    lastSyncAt === null
+      ? m(msg("Not synced yet."))
+      : m(
+          msg`Last sync ${{
+            time: formatRelativeTimeLabel(
+              DateTime.formatIso(lastSyncAt),
+              m,
+              Date.parse(`${now}:00Z`),
+            ),
+          }}.`,
+        );
+  return problem === null ? last : `${m(memorySyncProblems[problem])} ${last}`;
 }
