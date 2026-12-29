@@ -570,13 +570,16 @@ impl Host {
             });
             return Ok(());
         }
+        if matches!(request, Request::Bye) {
+            return Err(ErrorKind::ConnectionAborted.into());
+        }
         self.answer(id, client, request);
         Ok(())
     }
 
     fn answer(&mut self, from: u64, client: &mut Client, request: Request) {
         match request {
-            Request::Hello { .. } => {}
+            Request::Hello { .. } | Request::Bye => {}
             Request::Spawn {
                 request,
                 command,

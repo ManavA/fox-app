@@ -44,6 +44,8 @@ pub enum Request {
         key: String,
         from: Option<u64>,
     },
+    /// The server closes the connection once the host has, and nothing it said is lost.
+    Bye,
     /// Asks for the text that a server left with the terminal.
     Keep {
         request: u64,

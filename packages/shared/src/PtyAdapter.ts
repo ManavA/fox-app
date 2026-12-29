@@ -18,6 +18,16 @@ export class PtySpawnError extends Schema.TaggedError<PtySpawnError>()("PtySpawn
   }
 }
 
+/** The program that keeps terminals serves one caller, and that is not this server. */
+export class PtyHostBusyError extends Schema.TaggedError<PtyHostBusyError>()(
+  "PtyHostBusyError",
+  {},
+) {
+  override get message(): string {
+    return "This terminal did not open. Another program is using Fox's terminal host.";
+  }
+}
+
 export interface PtyExitEvent {
   exitCode: number;
   signal: number | null;
@@ -85,8 +95,10 @@ export interface AdoptedPty {
 export class PtyAdapter extends Context.Service<
   PtyAdapter,
   {
-    readonly spawn: (input: PtySpawnInput) => Effect.Effect<PtyProcess, PtySpawnError>;
-    /** Terminals of an earlier server that still run. */
-    readonly survivors?: Effect.Effect<ReadonlyArray<PtySurvivor>>;
+    readonly spawn: (
+      input: PtySpawnInput,
+    ) => Effect.Effect<PtyProcess, PtySpawnError | PtyHostBusyError>;
+    /** Terminals of an earlier server that still run and are not open here. */
+    readonly survivors?: Effect.Effect<ReadonlyArray<PtySurvivor>, PtyHostBusyError>;
   }
 >()("@t3tools/shared/PtyAdapter") {}

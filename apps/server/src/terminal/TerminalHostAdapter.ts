@@ -42,6 +42,7 @@ const TerminalRecord = Schema.fromJsonString(
   Schema.Struct({ key: Schema.String, digest: Schema.String }),
 );
 const decodeRecord = Schema.decodeUnknownOption(TerminalRecord);
+const isHostBusyError = Schema.is(PtyAdapter.PtyHostBusyError);
 const encodeRecord = Schema.encodeSync(TerminalRecord);
 
 class TerminalHostError extends Schema.TaggedError<TerminalHostError>()("TerminalHostError", {
@@ -56,7 +57,8 @@ class TerminalHostError extends Schema.TaggedError<TerminalHostError>()("Termina
 const openConnection = (socket: string) =>
   Effect.tryPromise({
     try: (signal) => TerminalHostConnection.open(socket, signal),
-    catch: (cause) => new TerminalHostError({ operation: "connect", cause }),
+    catch: (cause) =>
+      isHostBusyError(cause) ? cause : new TerminalHostError({ operation: "connect", cause }),
   }).pipe(
     Effect.timeoutOrElse({
       duration: ANSWER_TIMEOUT,
@@ -119,7 +121,11 @@ const make = Effect.gen(function* () {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
 
   let connection: TerminalHostConnection | undefined;
-  yield* Effect.addFinalizer(() => Effect.sync(() => connection?.close()));
+  /** Terminals of the server before can wait in a host that was busy when they were looked for. */
+  let hasMissed = false;
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(async () => connection?.close()).pipe(Effect.timeoutOption("2 seconds")),
+  );
 
   const findBinary = Effect.gen(function* () {
     const candidates = [
@@ -167,14 +173,16 @@ const make = Effect.gen(function* () {
         ),
         detached: true,
         stdin: "ignore",
-        stderr: "ignore",
       }),
     );
     yield* Effect.asVoid(child.unref);
     // It says one word once it can be reached. The end of its output can take longer: on macOS a
     // program that starts at the same time can hold the pipe open too.
     const said = yield* Stream.runHead(child.stdout);
-    if (Option.isNone(said)) return yield* new TerminalHostError({ operation: "start" });
+    if (Option.isNone(said)) {
+      const cause = yield* child.stderr.pipe(Stream.decodeText(), Stream.mkString);
+      return yield* new TerminalHostError({ operation: "start", cause: cause.trim() });
+    }
   }).pipe(
     Effect.scoped,
     Effect.timeout(ANSWER_TIMEOUT),
@@ -188,11 +196,15 @@ const make = Effect.gen(function* () {
   const open = openConnection(socket);
 
   const connecting = yield* Semaphore.make(1);
-  const connect = (begin: Effect.Effect<TerminalHostConnection, TerminalHostError>) =>
+  const connect = (
+    begin: Effect.Effect<TerminalHostConnection, TerminalHostError | PtyAdapter.PtyHostBusyError>,
+  ) =>
     connecting.withPermits(1)(
       Effect.gen(function* () {
         if (connection) return connection;
-        const opened = yield* begin;
+        const opened = yield* begin.pipe(
+          Effect.tapErrorTag("PtyHostBusyError", () => Effect.sync(() => (hasMissed = true))),
+        );
         connection = opened;
         opened.onEnded = (label) => void runFork(forget(label));
         void opened.closed.then(() => {
@@ -202,10 +214,10 @@ const make = Effect.gen(function* () {
       }),
     );
   const openOrStart = open.pipe(
-    Effect.catch(() =>
+    Effect.catchTags({
       // A host that is just ending can still hold the lock.
-      start.pipe(Effect.andThen(open), Effect.retry({ times: 1 })),
-    ),
+      TerminalHostError: () => start.pipe(Effect.andThen(open), Effect.retry({ times: 1 })),
+    }),
   );
 
   const sha256 = (text: string) =>
@@ -285,11 +297,16 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => false),
       );
       if (!enabled) return yield* inProcess.spawn(input);
+      const isLasting = input.keep !== undefined;
+      if (isLasting && hasMissed) return yield* new PtyAdapter.PtyHostBusyError();
       const host = yield* connect(openOrStart).pipe(
         Effect.tapError((error) =>
           Effect.logWarning("terminals run in the server, not in the terminal host", { error }),
         ),
-        Effect.orElseSucceed(() => undefined),
+        Effect.catchTags({
+          TerminalHostError: () => Effect.undefined,
+          PtyHostBusyError: (error) => (isLasting ? Effect.fail(error) : Effect.undefined),
+        }),
       );
       if (host === undefined) return yield* inProcess.spawn(input);
       const env: Record<string, string> = {};
@@ -339,6 +356,7 @@ const make = Effect.gen(function* () {
         return [];
       }
       const host = yield* connect(open);
+      hasMissed = false;
       const terminals = yield* Effect.tryPromise({
         try: () => host.list(),
         catch: (cause) => new TerminalHostError({ operation: "list", cause }),
@@ -364,9 +382,11 @@ const make = Effect.gen(function* () {
       );
       return found.flatMap(Option.toArray);
     }).pipe(
-      Effect.catch((error) =>
-        // Nothing listens on the socket that a killed host leaves behind.
-        Effect.logDebug("no terminals to adopt", { error }).pipe(Effect.as([])),
+      Effect.catchIf(
+        (error) => error._tag !== "PtyHostBusyError",
+        (error) =>
+          // Nothing listens on the socket that a killed host leaves behind.
+          Effect.logDebug("no terminals to adopt", { error }).pipe(Effect.as([])),
       ),
     ),
   });

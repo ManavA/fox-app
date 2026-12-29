@@ -12,6 +12,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Scope from "effect/Scope";
 
 import { expect } from "vite-plus/test";
@@ -19,6 +20,7 @@ import { expect } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalHostAdapter from "./TerminalHostAdapter.ts";
+import { TerminalHostConnection } from "./terminalHostClient.ts";
 
 const isBuilt = NodeFS.existsSync(
   process.env.FOX_TERMINAL_HOST_PATH ??
@@ -90,7 +92,7 @@ it.live("leaves terminals to the server while the setting is off", () =>
     const home = yield* fs.makeTempDirectoryScoped({ prefix: "fox-term-" });
     const { adapter, stop } = yield* startServer(home, false);
     const error = yield* Effect.flip(adapter.spawn(shell("true")));
-    assert.strictEqual(error.adapter, "in-process");
+    assert.deepInclude(error, { _tag: "PtySpawnError", adapter: "in-process" });
     yield* stop;
   }).pipe(Effect.scoped, Effect.provide(node)),
 );
@@ -119,7 +121,7 @@ it.live.skipIf(!isBuilt)("runs a program and reports output, size and exit", () 
     assert.deepEqual((yield* outputUntilExit(killed)).exit, { exitCode: 0, signal: 9 });
 
     const missing = yield* Effect.flip(adapter.spawn({ ...shell(""), shell: "/no/such/shell" }));
-    assert.strictEqual(missing.adapter, "terminal-host");
+    assert.deepInclude(missing, { _tag: "PtySpawnError", adapter: "terminal-host" });
     yield* stop;
   }).pipe(Effect.scoped, Effect.provide(node)),
 );
@@ -153,6 +155,73 @@ it.live.skipIf(!isBuilt)("hands a running terminal to the next server", () =>
     assert.strictEqual((yield* outputUntilExit(process)).exit.exitCode, 0);
     assert.deepEqual(yield* third.adapter.survivors!, []);
     yield* third.stop;
+  }).pipe(Effect.scoped, Effect.provide(node)),
+);
+
+it.live.skipIf(!isBuilt)("opens nothing in secret while another program holds the host", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "fox-term-" });
+    const first = yield* startServer(home, true);
+    yield* first.adapter.spawn(shell("exec sleep 100", "kept"));
+    yield* first.stop;
+    const holder = yield* Effect.promise(() =>
+      TerminalHostConnection.open(`${first.stateDir}/terminal-host/v1.sock`),
+    );
+
+    const next = yield* startServer(home, true);
+    const refused = yield* Effect.flip(next.adapter.survivors!);
+    assert.strictEqual(refused._tag, "PtyHostBusyError");
+    assert.strictEqual(
+      (yield* Effect.flip(next.adapter.spawn(shell("true", "kept"))))._tag,
+      "PtyHostBusyError",
+    );
+    // What ends with the server anyway loses nothing there.
+    assert.strictEqual(
+      (yield* Effect.flip(next.adapter.spawn(shell("true"))))._tag,
+      "PtySpawnError",
+    );
+    yield* Effect.promise(() => holder.close());
+    // The terminals of the server before come first.
+    assert.strictEqual(
+      (yield* Effect.flip(next.adapter.spawn(shell("true", "kept"))))._tag,
+      "PtyHostBusyError",
+    );
+    const [survivor] = yield* next.adapter.survivors!;
+    yield* survivor!.discard;
+    const pty = yield* next.adapter.spawn(shell("exit 3", "kept"));
+    assert.strictEqual((yield* outputUntilExit(pty)).exit.exitCode, 3);
+    yield* next.stop;
+  }).pipe(Effect.scoped, Effect.provide(node)),
+);
+
+it.live("says why the host does not start", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "fox-term-" });
+    const binary = `${home}/host`;
+    yield* fs.writeFileString(
+      binary,
+      "#!/bin/sh\necho 'Fox itself runs restricted' >&2\nexit 1\n",
+      {
+        mode: 0o700,
+      },
+    );
+    const messages: unknown[] = [];
+    const logger = Logger.make(({ message }) => void messages.push(message));
+    yield* Effect.gen(function* () {
+      const { adapter, stop } = yield* startServer(home, true);
+      const error = yield* Effect.flip(adapter.spawn(shell("true", "kept")));
+      assert.deepInclude(error, { _tag: "PtySpawnError", adapter: "in-process" });
+      yield* stop;
+    }).pipe(
+      Effect.provide(Logger.layer([logger])),
+      Effect.provideService(HostProcess.Environment, {
+        ...process.env,
+        FOX_TERMINAL_HOST_PATH: binary,
+      }),
+    );
+    assert.include(JSON.stringify(messages), "Fox itself runs restricted");
   }).pipe(Effect.scoped, Effect.provide(node)),
 );
 

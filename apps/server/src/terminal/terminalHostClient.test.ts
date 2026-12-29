@@ -61,6 +61,8 @@ async function startHost(answer: Answer) {
         messages.push(message);
         if (message.type === "hello") {
           socket.write(control({ type: "welcome", protocol: 1, host: "host", pid: 1 }));
+        } else if (message.type === "bye") {
+          socket.end();
         } else {
           answer(message, socket, connection);
         }
@@ -156,8 +158,10 @@ describe("a connection to the terminal host", () => {
     // The character that the break cut in two is whole again.
     expect(seen).toBe("one \u00e9two");
     expect(exits).toBe(0);
-    connection.close();
-    await connection.closed;
+    pty.write("last");
+    await connection.close();
+    expect(host.typed.at(-1)).toBe("last");
+    expect(host.messages.at(-1)).toEqual({ type: "bye" });
   });
 
   it("speaks to nobody in a folder that others can enter", async () => {

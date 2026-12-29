@@ -77,10 +77,43 @@ mod system {
         Ok((peer.uid == unsafe { libc::geteuid() } && same && lives).then_some(Peer))
     }
 
-    /// Before Linux 6.5 there is no way to name the peer that a new process cannot take over.
+    /// What makes a sandbox look like this process itself. One that uses only Landlock shows in
+    /// nothing but `NoNewPrivs`.
+    fn own_restriction(status: &str) -> Option<&str> {
+        status.lines().find(|line| {
+            line.split_once(':').is_some_and(|(name, value)| {
+                matches!(name, "NoNewPrivs" | "Seccomp") && value.trim() != "0"
+            })
+        })
+    }
+
     pub fn is_supported() -> io::Result<()> {
+        let status = fs::read_to_string("/proc/self/status")?;
+        if let Some(line) = own_restriction(&status) {
+            return Err(io::Error::other(format!(
+                "Fox itself runs restricted ({}), so a program in a sandbox could not be told \
+                 from it",
+                line.replace('\t', " ")
+            )));
+        }
         let (one, _other) = UnixStream::pair()?;
-        process(one.as_raw_fd()).map(drop)
+        process(one.as_raw_fd()).map(drop).map_err(|error| {
+            io::Error::other(format!("needs Linux 6.5 to recognise its callers: {error}"))
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn knows_when_it_is_restricted_itself() {
+            let free = "Name:\tfox\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\n";
+            assert_eq!(own_restriction(free), None);
+            for (from, to) in [("Privs:\t0", "Privs:\t1"), ("Seccomp:\t0", "Seccomp:\t2")] {
+                assert!(own_restriction(&free.replace(from, to)).is_some());
+            }
+        }
     }
 }
 
@@ -125,8 +158,9 @@ pub fn admit(fd: RawFd) -> Option<Peer> {
 }
 
 /// Whether what just arrived came from `peer`. macOS names the process that used the connection
-/// last, not the one that opened it, and nobody once the connection is closed.
+/// last, not the one that opened it, and nobody once the connection is closed. Then it could have
+/// been anyone, so a server says goodbye before it closes.
 pub fn sent_by(peer: &Peer, fd: RawFd) -> bool {
     !cfg!(target_os = "macos")
-        || system::identify(fd).map_or(true, |sender| sender.as_ref() == Some(peer))
+        || system::identify(fd).is_ok_and(|sender| sender.as_ref() == Some(peer))
 }

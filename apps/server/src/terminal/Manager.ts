@@ -539,6 +539,8 @@ interface TerminalSessionState {
   runtimeUnsetEnv: ReadonlyArray<string>;
   stopOnSettle: boolean;
   startupError: string | null;
+  /** Another program held the terminal host. The next opening starts from what is saved. */
+  isHostBusy: boolean;
   command: TerminalCommand | null;
   /** Null while the shell is not asked to report its commands. */
   commandTimer: CommandTimer | null;
@@ -2965,6 +2967,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
   // Keep close markers in memory so unknown IDs recover after a server restart.
   const closedSessionKeys = new Set<string>();
+  /** Terminals of the server before are not here, or not all, as far as this one knows. */
+  let mayMissSurvivors = true;
+  let adoptSurvivors: Effect.Effect<void> = Effect.void;
   const reservedSessions = new Set<TerminalSessionState>();
   const threadLocks = yield* KeyedLock.make<string>();
   const terminalEventListeners = new Set<(event: TerminalEvent) => Effect.Effect<void>>();
@@ -3679,7 +3684,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         historyByteLimit,
       );
       const capped = history.value();
-      if (migrating || truncated || capped !== raw) {
+      // The marks tell where a shell that is still to be adopted goes on.
+      if (migrating || (!mayMissSurvivors && (truncated || capped !== raw))) {
         const write = Effect.gen(function* () {
           const temporaryPath = yield* fileSystem.makeTempFileScoped({
             directory: logsDir,
@@ -4556,7 +4562,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     lastError: PtyAdapter.PtySpawnError | Cause.TimeoutError | null = null,
   ): Effect.fn.Return<
     { process: PtyAdapter.PtyProcess; shell: string; shellLabel: string },
-    PtyAdapter.PtySpawnError | Cause.TimeoutError
+    PtyAdapter.PtySpawnError | PtyAdapter.PtyHostBusyError | Cause.TimeoutError
   > {
     const candidate = shellCandidates[index];
     if (!candidate) {
@@ -4663,7 +4669,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
 
     const spawnError = attempt.failure;
-    if (!isRetryableShellSpawnError(spawnError)) {
+    if (spawnError._tag === "PtyHostBusyError" || !isRetryableShellSpawnError(spawnError)) {
       return yield* spawnError;
     }
 
@@ -4957,6 +4963,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     {
       const error = startResult.failure;
       const message = error.message;
+      const isHostBusy = error._tag === "PtyHostBusyError";
+      if (isHostBusy) mayMissSurvivors = true;
       if (ptyProcess) {
         yield* startKillEscalation(ptyProcess, session.threadId, session.terminalId);
       } else {
@@ -4967,6 +4975,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         cleanupProcessHandles(session);
         session.status = "error";
         session.startupError = message;
+        session.isHostBusy = isHostBusy;
         session.pid = null;
         session.process = null;
         session.hasRunningSubprocess = false;
@@ -5362,6 +5371,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     childCommandLabel: null,
     foregroundPid: null,
     startupError: null,
+    isHostBusy: false,
     command: null,
     commandTimer: null,
     position: makeShellPosition(),
@@ -5389,8 +5399,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const sessionKey = toSessionKey(requestedInput.threadId, terminalId);
     const input = withSharedGrid(sessionKey, requestedInput);
+    if (mayMissSurvivors) yield* adoptSurvivors;
     // A reopen can await history writes while its session still appears inactive.
-    const existing = yield* Effect.acquireRelease(
+    const found = yield* Effect.acquireRelease(
       modifyManagerState((state) => {
         const session = state.sessions.get(sessionKey);
         if (session) reservedSessions.add(session);
@@ -5403,6 +5414,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           if (canEvictSession(session)) yield* evictInactiveSessionsIfNeeded();
         }),
     );
+    const existing = found?.isHostBusy ? undefined : found;
     if (!existing) {
       yield* flushPersist(input.threadId, terminalId);
       const historyLineLimit = yield* readHistoryLineLimit;
@@ -5416,9 +5428,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ),
         historyByteLimit,
       );
-      const cols = input.cols ?? DEFAULT_OPEN_COLS;
-      const rows = input.rows ?? DEFAULT_OPEN_ROWS;
+      const cols = input.cols ?? found?.cols ?? DEFAULT_OPEN_COLS;
+      const rows = input.rows ?? found?.rows ?? DEFAULT_OPEN_ROWS;
       const session = newSession({
+        eventSequence: found?.eventSequence ?? 0,
         threadId: input.threadId,
         terminalId,
         cwd: input.cwd,
@@ -7209,9 +7222,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return Option.isSome(yield* Effect.findFirst(running, isActive));
   });
 
-  const adoptedKeys = new Set<string>();
   const adoptSurvivor = Effect.fn("terminal.adoptSurvivor")(function* (
     survivor: PtyAdapter.PtySurvivor,
+    adoptedKeys: Set<string>,
   ) {
     const kept = decodeKeptTerminal(survivor.keep);
     if (Option.isNone(kept)) {
@@ -7221,7 +7234,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
     const { threadId, terminalId, cwd } = kept.value;
     const key = toSessionKey(threadId, terminalId);
-    if (adoptedKeys.has(key)) {
+    const shown = Option.getOrUndefined(yield* getSession(threadId, terminalId));
+    if (adoptedKeys.has(key) || shown?.process) {
       yield* Effect.logWarning("ended an older terminal in the same place", { id: survivor.id });
       yield* survivor.discard;
       return;
@@ -7239,6 +7253,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const session = newSession({
       threadId,
       terminalId,
+      eventSequence: shown?.eventSequence ?? 0,
       cwd,
       startDirectory: kept.value.startDirectory,
       worktreePath: kept.value.worktreePath,
@@ -7307,20 +7322,41 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     });
     yield* queuePersist(threadId, terminalId, session.history);
     sessionStarted.openUnsafe();
+    if (shown) {
+      const { sequence } = advanceEventSequence(session);
+      yield* publishEvent({
+        type: "started",
+        threadId,
+        terminalId,
+        sequence,
+        snapshot: snapshot(session),
+      });
+    }
   });
 
-  if (options.ptyAdapter.survivors !== undefined) {
+  adoptSurvivors = Effect.gen(function* () {
+    if (!mayMissSurvivors) return;
+    const survivors = yield* options.ptyAdapter.survivors ?? Effect.succeed([]);
+    const adoptedKeys = new Set<string>();
     yield* Effect.forEach(
-      yield* options.ptyAdapter.survivors,
+      survivors,
       (survivor) =>
-        adoptSurvivor(survivor).pipe(
+        adoptSurvivor(survivor, adoptedKeys).pipe(
           Effect.catch((error) =>
             Effect.logWarning("could not adopt a terminal", { id: survivor.id, error }),
           ),
         ),
       { concurrency: 4, discard: true },
     );
-  }
+    mayMissSurvivors = false;
+  }).pipe(
+    Effect.catchTags({
+      PtyHostBusyError: (error) =>
+        Effect.logWarning("cannot look for running terminals", { error }),
+    }),
+    (yield* Semaphore.make(1)).withPermits(1),
+  );
+  yield* adoptSurvivors;
 
   return TerminalManager.of({
     open,

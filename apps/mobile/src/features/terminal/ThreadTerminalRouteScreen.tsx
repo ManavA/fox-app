@@ -10,6 +10,7 @@ import {
   AGENT_TERMINAL_ID,
   type TerminalWriteInput,
   DEFAULT_TERMINAL_ID,
+  readNativeTerminalId,
 } from "@t3tools/contracts/terminal";
 import {
   createTerminalPasteSession,
@@ -507,6 +508,7 @@ function ThreadTerminal(props: {
   const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
   const clearTerminal = useAtomCommand(terminalEnvironment.clear, "terminal clear");
   const closeTerminal = useAtomCommand(terminalEnvironment.close, "terminal close");
+  const openTerminal = useAtomCommand(terminalEnvironment.open, "terminal open");
   const answerInterruptedCommand = useAtomCommand(
     terminalEnvironment.interruptedCommand,
     "interrupted command",
@@ -1175,7 +1177,26 @@ function ThreadTerminal(props: {
               detail={gt`Existing terminals will appear here when another client opens one.`}
             />
           ) : terminal.error !== null && (!canOperateTerminal || terminal.status === "error") ? (
-            <EmptyState title={gt`Terminal unavailable`} detail={terminal.error} />
+            <EmptyState
+              title={gt`Terminal unavailable`}
+              detail={terminal.error}
+              {...(terminalAttachInput &&
+              canOperateTerminal &&
+              terminal.summary?.status === "error" &&
+              terminal.summary.programName === undefined &&
+              readNativeTerminalId(terminalId) === null
+                ? {
+                    actionLabel: gt`Try again`,
+                    onAction: () => {
+                      const { threadId, cwd, worktreePath, cols, rows } = terminalAttachInput;
+                      void openTerminal({
+                        environmentId: selectedThread.environmentId,
+                        input: { threadId, terminalId, cwd, worktreePath, cols, rows },
+                      });
+                    },
+                  }
+                : {})}
+            />
           ) : (
             <>
               {interruptedCommand !== undefined && canOperateTerminal ? (

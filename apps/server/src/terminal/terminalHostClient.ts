@@ -4,11 +4,13 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import type { PtyExitEvent, PtyProcess } from "@t3tools/shared/PtyAdapter";
+import { type PtyExitEvent, PtyHostBusyError, type PtyProcess } from "@t3tools/shared/PtyAdapter";
+import * as Schema from "effect/Schema";
 
 /** Part of the socket's name; see docs/internals/20_terminal-host.md before raising it. */
 export const TERMINAL_HOST_PROTOCOL = 1;
 
+const isBusyError = Schema.is(PtyHostBusyError);
 const CONTROL = 0;
 const DATA = 1;
 const HEADER_BYTES = 5;
@@ -254,8 +256,6 @@ export class TerminalHostConnection {
   private heldBytes = 0;
   private breaks: number[] = [];
   private isClosed = false;
-  /** The host refused the last hello because another server is connected. */
-  private isBusy = false;
 
   private constructor(path: string) {
     this.path = path;
@@ -276,7 +276,8 @@ export class TerminalHostConnection {
         await this.greet(signal);
         return;
       } catch (error) {
-        if (!this.isBusy || attempt >= BUSY_RETRIES || signal?.aborted) throw error;
+        if (!isBusyError(error)) throw error;
+        if (attempt >= BUSY_RETRIES || signal?.aborted) throw error;
         await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
       }
     }
@@ -285,7 +286,6 @@ export class TerminalHostConnection {
   private async greet(signal?: AbortSignal): Promise<void> {
     const socket = NodeNet.createConnection({ path: this.path, ...(signal ? { signal } : {}) });
     this.socket = socket;
-    this.isBusy = false;
     this.chunks = [];
     this.chunkBytes = 0;
     this.wanted = HEADER_BYTES;
@@ -370,9 +370,12 @@ export class TerminalHostConnection {
     this.end();
   }
 
-  close(): void {
+  /** The host closes the connection once it has read all that came before. */
+  close(): Promise<void> {
     this.isClosed = true;
-    this.socket?.end();
+    if (this.held) this.socket?.destroy();
+    else this.transmit({ type: "bye" });
+    return this.closed;
   }
 
   isOpen(id: number): boolean {
@@ -547,13 +550,10 @@ export class TerminalHostConnection {
         this.welcome = undefined;
         return;
       case "refused":
-        this.isBusy = message.busy;
         this.welcome?.reject(
-          new Error(
-            message.busy
-              ? "The terminal host serves another server."
-              : `The terminal host speaks protocol ${message.protocol}.`,
-          ),
+          message.busy
+            ? new PtyHostBusyError({})
+            : new Error(`The terminal host speaks protocol ${message.protocol}.`),
         );
         return;
       case "gap":

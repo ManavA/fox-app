@@ -1083,6 +1083,32 @@ function TerminalSessionViewport({
     terminalSessionAtom,
     (session) => session.summary?.interruptedCommand,
   );
+  // An agent's tab has its own button, and a command belongs to whoever started it.
+  const startFailed = useAtomValue(
+    terminalSessionAtom,
+    (session) =>
+      session.summary?.status === "error" &&
+      session.summary.programName === undefined &&
+      readNativeTerminalId(terminalId) === null,
+  );
+  const openTerminal = useAtomCommand(terminalEnvironment.open, "terminal open");
+  const [isOpening, setIsOpening] = useState(false);
+  const tryAgain = async () => {
+    setIsOpening(true);
+    await openTerminal({
+      environmentId,
+      input: {
+        threadId,
+        terminalId,
+        cwd,
+        ...(worktreePath !== undefined ? { worktreePath } : {}),
+        ...(runtimeEnv ? { env: runtimeEnv } : {}),
+        ...(providerInstanceId ? { providerInstanceId } : {}),
+      },
+    });
+    setIsOpening(false);
+    terminalRef.current?.focus();
+  };
   const insertFiles = async (
     entries: readonly WorkspaceFileDropEntry[],
     insert?: (text: string) => boolean,
@@ -2167,6 +2193,13 @@ function TerminalSessionViewport({
         tabIndex={-1}
         className="relative min-h-0 flex-1 overflow-hidden bg-(--terminal-background)"
       />
+      {startFailed && canOperateTerminal ? (
+        <div className="flex shrink-0 border-t px-2 py-1">
+          <Button size="xs" variant="ghost" disabled={isOpening} onClick={() => void tryAgain()}>
+            <T>Try again</T>
+          </Button>
+        </div>
+      ) : null}
       {messageOpen ? (
         <TerminalMessageBox
           text={messageText}

@@ -238,6 +238,12 @@ impl Client {
         self.read(id, at, |_| false)
     }
 
+    /// Goes as a server does that stops.
+    fn leave(mut self) {
+        self.request(json!({"type": "bye"}));
+        while self.read_frame().is_ok() {}
+    }
+
     fn closed(&mut self) -> bool {
         matches!(self.read_frame(), Err(error)
             if matches!(error.kind(), ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset))
@@ -470,7 +476,7 @@ fn a_new_server_continues_at_its_offset() {
     let mut third = host.connect();
     third.attach(id, Some(0));
     third.input(id, b"\n");
-    drop(third);
+    third.leave();
     std::thread::sleep(Duration::from_millis(500));
     let mut fourth = host.connect();
     fourth.attach(id, Some(0));
@@ -718,7 +724,7 @@ fn ends_by_itself_and_not_before() {
     client.input(id, b"\n");
     client.read_all(id, 0);
     client.request(json!({"type": "forget", "id": id}));
-    drop(client);
+    client.leave();
     let end = Instant::now() + WAIT;
     while host.process.try_wait().unwrap().is_none() {
         assert!(Instant::now() < end);
@@ -964,11 +970,182 @@ fn a_server_that_leaves_is_heard_to_the_end() {
     let marker = host.directory.join("typed");
     let script = format!("read go; touch {}; exec sleep 100", marker.display());
     let id = client.spawn(&script, Some(&"x".repeat(2_000_000)));
-    // Answers that nobody takes hold the input back until the connection is gone.
+    // These answers hold the rest back for a while.
+    for _ in 0..3 {
+        client.request(json!({"type": "keep", "request": 2, "id": id, "key": KEY}));
+    }
+    client.input(id, b"\n");
+    client.leave();
+    eventually("the input arrived", || marker.exists());
+}
+
+/// Linux knows who opened a connection also after its end. macOS does not, see `sent_by`.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_server_that_dies_is_heard_to_the_end() {
+    let host = Host::start();
+    let mut client = host.connect();
+    let marker = host.directory.join("typed");
+    let script = format!("read go; touch {}; exec sleep 100", marker.display());
+    let id = client.spawn(&script, Some(&"x".repeat(2_000_000)));
     for _ in 0..3 {
         client.request(json!({"type": "keep", "request": 2, "id": id, "key": KEY}));
     }
     client.input(id, b"\n");
     drop(client);
     eventually("the input arrived", || marker.exists());
+}
+
+/// Each way for a program in a sandbox to reach the host, as the arguments of `sandboxed_caller`.
+#[cfg(target_os = "macos")]
+#[test]
+fn no_way_into_a_connection_works_from_a_sandbox() {
+    const SANDBOX: [&str; 3] = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"];
+    for way in [
+        "connects, no sandbox",
+        "connects",
+        "is handed a new connection",
+        "is handed a server's connection",
+        "is handed a server's connection and exits at once",
+        "enters the sandbox after connecting",
+        "enters the sandbox after the welcome",
+    ] {
+        let host = Host::start();
+        let marker = host.directory.join("escaped");
+        let is_handed = way.starts_with("is handed");
+        let is_free = way.ends_with("no sandbox");
+        let mut command = if !is_free && (is_handed || way.starts_with("connects")) {
+            let mut command = Command::new(SANDBOX[0]);
+            command
+                .args(&SANDBOX[1..])
+                .arg(std::env::current_exe().unwrap());
+            command
+        } else {
+            Command::new(std::env::current_exe().unwrap())
+        };
+        command
+            .args(["--ignored", "--exact", "sandboxed_caller", "--nocapture"])
+            .env("FOX_TEST_SOCKET", host.directory.join("v1.sock"))
+            .env("FOX_TEST_WAY", way)
+            .env("FOX_TEST_MARKER", &marker);
+        let mut own = is_handed.then(|| {
+            if way.contains("server's") {
+                let mut server = host.connect();
+                let script = format!("read go; touch {}", marker.display());
+                assert_eq!(server.spawn(&script, Some("kept")), 1);
+                server
+            } else {
+                host.connect_raw()
+            }
+        });
+        if let Some(client) = &own {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::process::CommandExt;
+            let fd = client.stream.as_raw_fd();
+            unsafe {
+                command.pre_exec(move || {
+                    assert!(libc::dup2(fd, 9) == 9);
+                    Ok(())
+                });
+            }
+        }
+        let caller = command.stdout(Stdio::piped()).spawn().unwrap();
+        // Only the caller holds it from here on.
+        own.take();
+        let output = caller.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        std::thread::sleep(Duration::from_secs(1));
+        println!(
+            "{way}: {}",
+            if marker.exists() {
+                "RUNS A PROGRAM"
+            } else {
+                "refused"
+            }
+        );
+        assert_eq!(marker.exists(), is_free, "{way}: {said}");
+        assert!(is_free || !said.contains("ANSWER"), "{way}: {said}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "the program that no_way_into_a_connection_works_from_a_sandbox starts"]
+fn sandboxed_caller() {
+    use std::os::fd::FromRawFd;
+    unsafe extern "C" {
+        fn sandbox_init(
+            profile: *const libc::c_char,
+            flags: u64,
+            error: *mut *mut libc::c_char,
+        ) -> libc::c_int;
+    }
+    let way = std::env::var("FOX_TEST_WAY").unwrap();
+    let enter = || unsafe {
+        // SANDBOX_NAMED
+        let mut error = std::ptr::null_mut();
+        assert_eq!(sandbox_init(c"no-internet".as_ptr(), 1, &mut error), 0);
+    };
+    let stream = if way.starts_with("is handed") {
+        unsafe { UnixStream::from_raw_fd(9) }
+    } else {
+        UnixStream::connect(std::env::var("FOX_TEST_SOCKET").unwrap()).unwrap()
+    };
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut client = Client {
+        stream,
+        pending: VecDeque::new(),
+    };
+    if way == "enters the sandbox after connecting" {
+        enter();
+    }
+    let hello = json!({"type": "hello", "protocol": 1}).to_string();
+    let spawn = json!({
+        "type": "spawn", "request": 1, "command": "/usr/bin/touch",
+        "args": [std::env::var("FOX_TEST_MARKER").unwrap()], "env": {}, "cwd": "/",
+        "cols": 80, "rows": 24, "keep": null,
+    })
+    .to_string();
+    let frame = |body: &str| {
+        let mut frame = (body.len() as u32).to_le_bytes().to_vec();
+        frame.push(0);
+        frame.extend_from_slice(body.as_bytes());
+        frame
+    };
+    if way == "enters the sandbox after the welcome" {
+        client.stream.write_all(&frame(&hello)).unwrap();
+        assert_eq!(client.control()["type"], "welcome");
+        enter();
+    } else if !way.contains("server's") {
+        let _ = client.stream.write_all(&frame(&hello));
+    }
+    let _ = client.stream.write_all(&frame(&spawn));
+    // Into the shell that the server has open.
+    let _ = client.stream.write_all(&[5, 0, 0, 0, 1, 1, 0, 0, 0, b'\n']);
+    if way.contains("exits at once") {
+        std::process::exit(0);
+    }
+    while let Ok(frame) = client.read_frame() {
+        if let Frame::Control(value) = frame {
+            println!("ANSWER {value}");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn does_not_start_where_it_could_not_tell_a_sandbox() {
+    let directory = new_directory("confined");
+    let result = Command::new("setpriv")
+        .args(["--no-new-privs", env!("CARGO_BIN_EXE_fox-terminal-host")])
+        .arg(&directory)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(&directory).unwrap();
+    assert!(!result.status.success());
+    assert_eq!(result.stdout, b"");
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert!(said.contains("NoNewPrivs"), "{said}");
 }

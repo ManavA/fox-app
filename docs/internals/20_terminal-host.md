@@ -35,15 +35,27 @@ answers anything, and closes the connection of one that is confined in a way it 
 
 - **Linux:** the user, process and mount namespaces, `NoNewPrivs` and the seccomp mode have to be the
   same. The process is held by the descriptor from `SO_PEERPIDFD`, so another process cannot take over
-  its number in between. This needs Linux 6.5. On an older kernel the host does not start and terminals
-  run in the server.
+  its number in between. This needs Linux 6.5. The check is made once, when the connection opens. It
+  tells who opened the connection, not who sends each message: a program without a sandbox that hands
+  its connection to a sandboxed one lets it in.
 - **macOS:** `sandbox_check_by_audit_token` has to say that the peer is in no sandbox. macOS names the
-  process that used the connection last, so the host asks again for everything it receives. The
-  function is exported by the system but not documented. Without it the host does not start.
+  process that used the connection last, so the host asks again for everything it receives, and closes
+  the connection when the answer is another program or none. There is no answer once the other side has
+  closed, so a server that stops says `bye` and lets the host close. The last input of a server that is
+  killed can be lost there. The function is exported by the system but not documented. Without it the
+  host does not start.
+
+The host does not start where this check could not work: on Linux before 6.5, and on Linux when it has
+`NoNewPrivs` or a seccomp filter itself. A sandbox that uses only Landlock shows in nothing but
+`NoNewPrivs`, so beside such a host it would look the same. This happens when Fox runs in a container
+or in a service with `NoNewPrivileges=`. Terminals then run in the server, and its log says why.
 
 Behind that check:
 
-- One server is connected at a time. Callers that do not say hello are few and get five seconds.
+- One server is connected at a time. Callers that do not say hello are few and get five seconds. A
+  program of the same user can hold that one place. A new terminal then does not open; it says that
+  another program is using the host and offers **Try again**, which first brings back the shells that
+  wait in the host. Programs that would end with the server anyway run in the server meanwhile.
 - `list` returns random names, sizes and offsets. The kept text, the output, input, size and signals
   need the terminal's key or the connection that opened it.
 - The server speaks only to a socket in a folder that belongs to its own user and that no one else can
@@ -58,12 +70,19 @@ server that was killed has no other place to leave it for the next one, and a sa
 the home folder can read it too. The check of the caller is what keeps sandboxed programs out. A sandbox
 that uses none of the things above, for example only an AppArmor profile, is not recognised.
 
+**The state folder.** The file `end-terminals` and the keys are as safe as Fox's state folder: who can
+write there can end the waiting terminals. The sandbox that Codex gets from Fox can write to the
+thread's folder, the folders added to it and the folders for temporary files. The state folder is in
+none of these, and neither are worktrees or threads without a project, which are beside it. It is when
+someone opens the home folder or Fox's own folder as a project. Fox gives Claude and ACP agents no
+sandbox of the system: a command that they may run can write wherever the person can.
+
 **Compared with `node-pty`.** There is no socket then, so a sandboxed program has nothing to connect to.
 A program without a sandbox can reach a shell of `node-pty` as well: it can trace the server, or put
 commands into the shell's startup files. The host adds the one door that this section is about.
 
 A server in another container or AppImage sandbox than the one that started the host is refused too. Its
-terminals then run in the server.
+terminals then run in the server, and the log says so.
 
 ## When shells end
 

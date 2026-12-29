@@ -3,7 +3,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import type { ResourceMonitorProcessTableEntry } from "@t3tools/contracts/resourceTelemetry";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { PtyAdapter, PtyExitEvent, PtyProcess } from "@t3tools/shared/PtyAdapter";
+import {
+  type PtyAdapter,
+  type PtyExitEvent,
+  PtyHostBusyError,
+  type PtyProcess,
+} from "@t3tools/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -305,6 +310,8 @@ class LastingShell extends Shell {
   adoptedFrom: number | null | undefined;
   savedTo = 0;
   kills = 0;
+  /** Another program holds the host. */
+  isBusy = false;
   /** What the host has beside the shell itself: `keep` texts, the newest first. */
   others: ReadonlyArray<string> = [];
   discarded: string[] = [];
@@ -334,32 +341,38 @@ class LastingShell extends Shell {
 
   readonly adapter: PtyAdapter["Service"] = {
     spawn: ({ keep }) =>
-      Effect.sync(() => {
-        this.keep = keep;
-        return this.lastingProcess;
-      }),
-    survivors: Effect.sync(() =>
-      this.keep === undefined
-        ? []
-        : [this.keep, ...this.others].map((keep, index) => ({
-            id: `host-${index + 1}`,
-            keep,
-            discard: Effect.sync(() => void this.discarded.push(`host-${index + 1}`)),
-            cols: 90,
-            rows: 30,
-            adopt: (from) =>
-              Effect.sync(() => {
-                this.adoptedFrom = from;
-                return {
-                  process: this.lastingProcess,
-                  missed: this.output.slice(from ?? 0),
-                  end: this.output.length,
-                  lost: false,
-                };
-              }),
-          })),
+      this.isBusy
+        ? Effect.fail(new PtyHostBusyError({}))
+        : Effect.sync(() => {
+            this.keep = keep;
+            return this.lastingProcess;
+          }),
+    survivors: Effect.suspend(() =>
+      this.isBusy ? Effect.fail(new PtyHostBusyError({})) : this.found,
     ),
   };
+
+  private readonly found: NonNullable<PtyAdapter["Service"]["survivors"]> = Effect.sync(() =>
+    this.keep === undefined
+      ? []
+      : [this.keep, ...this.others].map((keep, index) => ({
+          id: `host-${index + 1}`,
+          keep,
+          discard: Effect.sync(() => void this.discarded.push(`host-${index + 1}`)),
+          cols: 90,
+          rows: 30,
+          adopt: (from) =>
+            Effect.sync(() => {
+              this.adoptedFrom = from;
+              return {
+                process: this.lastingProcess,
+                missed: this.output.slice(from ?? 0),
+                end: this.output.length,
+                lost: false,
+              };
+            }),
+        })),
+  );
 }
 
 it.layer(services, { excludeTestServices: true })("terminals in the terminal host", (it) => {
@@ -487,6 +500,42 @@ it.layer(services, { excludeTestServices: true })("terminals in the terminal hos
       expect(yield* after.history).toBe("one\r\n");
       expect(yield* after.manager.listMetadata).toHaveLength(1);
       expect(shell.discarded.toSorted()).toEqual(["host-2", "host-3"]);
+      yield* after.stop;
+    }),
+  );
+
+  it.effect("say when another program holds the host, and come back on a new try", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      yield* before.emit("one\r\n");
+      yield* before.stop;
+      shell.isBusy = true;
+
+      const after = yield* start();
+      const started: string[] = [];
+      yield* after.manager.subscribe((event) =>
+        Effect.sync(() => {
+          if (event.type === "started") started.push(event.snapshot.history);
+        }),
+      );
+      for (const _ of [1, 2]) {
+        const refused = yield* after.manager.open(input);
+        expect(refused).toMatchObject({ status: "error", history: "one\r\n" });
+        expect(refused.error).toContain("Another program");
+      }
+      shell.isBusy = false;
+      shell.receive("two\r\n");
+      expect(yield* after.manager.open(input)).toMatchObject({
+        status: "running",
+        pid: shell.pid,
+        history: "one\r\ntwo\r\n",
+      });
+      expect(started).toEqual(["one\r\ntwo\r\n"]);
+      expect(yield* after.manager.listMetadata).toHaveLength(1);
+      expect(shell.discarded).toEqual([]);
+      yield* after.emit("three\r\n");
       yield* after.stop;
     }),
   );
