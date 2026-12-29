@@ -166,6 +166,11 @@ Fox also improves the skills that you saved. A model on your own computer change
 Agents can use the apps on your Mac: click, type, draw and read what is in a window. Where an app allows it, Fox reads and presses its controls directly. Your pointer stays free, and the agent does not need a screenshot for each step.
 
 - Setup opens the right page in System Settings with a card. Drag the Fox icon from the card into the list.
+
+  <img src="./docs/images/fox-demo-permission.gif" alt="The Fox icon is dragged from the card into the list in System Settings" width="640" />
+
+  _A drawing of the step. macOS can ask for your password before it turns the switch on._
+
 - A **Stop** button stays on the screen. Fox pauses when you move the pointer.
 - It works with Claude, Codex and other agents in Fox, and Codex can use its own control if you prefer it.
 
@@ -230,6 +235,14 @@ _Codex on the left, tests and Git on the right. Theme: Catppuccin._
 The sidebar sorts agents from all projects into **Needs you**, **Done**, **Working** and **Idle**. Each working agent shows its newest line. One shortcut opens the next agent that needs you, and you can answer it without leaving your page. The menu bar icon counts them while you use other apps, and you choose separate alerts for needs you, done and failed.
 
 Keep a chat, a shell, a native program and a preview in separate tabs, and drag them into the order you want. Right-click a tab to rename it, mute it or mark it as unread. Put two chats side by side when you want to follow both.
+
+### Continue on your phone
+
+![A task starts on a Mac, continues on a phone and is up to date on the Mac again](./docs/images/fox-demo-phone.gif)
+
+_A mockup: the laptop and the phone are drawn, and the screens are one real Fox chat at both sizes._
+
+Make a [pairing link](./docs/user/remote-access.md#pair-over-a-lan-or-private-network) and open it in your phone's browser on the same network. The agent keeps working on the Mac, and you can read, answer and give the next task from the phone. The Mac must stay awake.
 
 ### See the result beside the chat
 
