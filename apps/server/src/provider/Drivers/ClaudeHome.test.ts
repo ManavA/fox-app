@@ -88,6 +88,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         ).toEqual({
           CLAUDE_CODE_ENTRYPOINT: "t3-code",
           CLAUDE_CODE_MCP_APPS_HOST: "1",
+          FOXDB_SESSION: "fox",
           KEEP: "1",
         });
         expect(
@@ -96,6 +97,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           CLAUDE_CODE_ENTRYPOINT: "instance",
           CLAUDE_CODE_MCP_APPS_HOST: "1",
           CLAUDE_EFFORT: "low",
+          FOXDB_SESSION: "fox",
           KEEP: "1",
         });
 
