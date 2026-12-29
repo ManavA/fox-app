@@ -106,6 +106,8 @@ import Testing
     #expect(rows.isEmpty)
     let mirrored = try #require(try await mirror.next())
     #expect(mirrored.chats.contains { $0.id == id })
+    try await server.send(.selectModel(id, .init(instanceId: "devReplay", model: "multi-turn")))
+    try await server.send(.markRead(id, true))
     try await server.send(.message(id, text: "First sample"))
     var messages: [ChatMessage] = []
     while let update = try await chat.next() {
@@ -116,7 +118,13 @@ import Testing
     }
     try await server.send(.stop(id))
 
-    let term = server.terminal(TerminalRef(chatID: id), size: TerminalSize(cols: 80, rows: 24))
+    let ref = TerminalRef(chatID: id)
+    let grid = TerminalSize(cols: 80, rows: 24)
+    try await server.send(.openTerminal(ref, cwd: project.path, size: grid))
+    var tabs = server.terminals().makeAsyncIterator()
+    let open = try #require(try await tabs.next())
+    #expect(open.contains { $0.ref == ref })
+    let term = server.terminal(ref, size: grid)
     var events = term.events().makeAsyncIterator()
     guard case .snapshot = try await events.next() else { throw FoxClientError.invalidFrame }
     try await term.write(Data("echo $((181+322))ready\r".utf8))
@@ -173,6 +181,7 @@ import Testing
       throw FoxClientError.invalidFrame
     }
     #expect(history.filter { $0.role == .user }.map(\.id) == messages.map(\.id))
+    try await server.send(.closeTerminal(ref))
     try await server.send(.archive(id))
     try await server.send(.unarchive(id))
     await server.notify(.sleep)
@@ -211,6 +220,15 @@ import Testing
     }
     #expect(last == .needsPairing)
     #expect(await store.data == nil)
+    let nested = URL(filePath: project.path).appending(path: "subproject")
+    try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: false)
+    let newID = UUID().uuidString
+    try await server.send(.newProject(id: newID, title: "Nested", path: nested.path))
+    while let value = try await shell.next() {
+      if value.projects.contains(where: { $0.id == newID }) { break }
+    }
+    try await server.send(.delete(id))
+    try await server.signOut()
   }
 #endif
 
