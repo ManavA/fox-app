@@ -50,6 +50,9 @@ Not wired yet. The pairing code (`apps/server/src/pairing`) needs:
   `Duplex.fromWeb`. Node drops decrypted data that nobody has read yet when the stream below TLS
   closes, without an error. `nodeStreamOf` never closes by itself, so the owner must call its `destroy()`
   when the TLS socket closes. `PairClient.connect` and `PairDoor` already do.
+- **Both sides end:** call `end()` on the TLS socket before `destroy()`, or the other side gets an error after a
+  complete transfer. After `end` arrives, end or destroy your own side: unlike over TCP, no `close` follows
+  by itself, and the stream keeps one of the 32 places.
 - **When an answer is complete:** only when HTTP says so, by `content-length` or the last chunk. A TLS socket
   that closes without `end` has failed. A plain `end` proves nothing either: the relay can end a stream
   early, and Node reports that as a normal end. A finished write does not prove that anything arrived; the
