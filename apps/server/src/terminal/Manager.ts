@@ -14,7 +14,8 @@ import {
   type NativeFoxTools,
 } from "./nativeFoxTools.ts";
 import {
-  findCodexSession,
+  findCodexSessions,
+  hasClaudeConversation,
   readCodexRolloutSession,
   readCodexTaskTitle,
   readNativeProgramReport,
@@ -3889,12 +3890,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           }),
       ),
     );
-  /** A hard stop can come before Fox read the id from Codex. Returns it only when it is certain. */
-  const findUnsavedCodexSession = Effect.fn("terminal.findUnsavedCodexSession")(
-    function* (input: TerminalOpenInput, { codex, cwd }: typeof nativeRecordSchema.Type) {
-      if (codex === undefined) return null;
+  /**
+   * The conversation of a pane whose id Fox did not save: its id, "none" if the person never wrote
+   * in it, or "unsure". A hard stop can come before Fox read the id from Codex.
+   */
+  const findUnsavedConversation = Effect.fn("terminal.findUnsavedConversation")(
+    function* (
+      agent: NativeTerminalAgent,
+      input: TerminalOpenInput,
+      { codex, cwd }: typeof nativeRecordSchema.Type,
+    ) {
+      // An agent names its task only once it has one.
+      const named = (yield* readNativeTitle(input.threadId, input.terminalId)) !== null;
+      if (agent !== "codex") return named ? "unsure" : "none";
+      if (codex === undefined) return "unsure";
       const own = nativeRecordPath(input.threadId, input.terminalId);
       const taken = new Set<string>();
+      let shared = false;
       for (const name of yield* fileSystem.readDirectory(logsDir)) {
         const file = path.join(logsDir, name);
         if (name.endsWith(".native-session")) {
@@ -3905,30 +3917,35 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           );
           // The conversation could be that pane's.
           if (other?.codex && other.cwd === cwd && !(yield* historyExists(`${file}-session`)))
-            return null;
+            shared = true;
         }
       }
-      const { mtime } = yield* fileSystem.stat(historyPath(input.threadId, input.terminalId));
-      if (Option.isNone(mtime)) return null;
-      const found = yield* findCodexSession({
+      const { rollouts, unreadable } = yield* findCodexSessions({
         home: codex.home,
         cwd,
         from: codex.startedAt,
-        until: mtime.value.getTime(),
+        until: yield* Clock.currentTimeMillis,
         taken,
       });
-      if (found === null) return null;
+      if (rollouts.length === 0) return named || unreadable ? "unsure" : "none";
+      const lastOutput = yield* fileSystem.stat(historyPath(input.threadId, input.terminalId)).pipe(
+        Effect.map(({ mtime }) => Option.getOrUndefined(mtime)?.getTime() ?? 0),
+        Effect.orElseSucceed(() => 0),
+      );
+      const before = rollouts.filter(({ startedAt }) => startedAt <= lastOutput);
+      if (shared || unreadable || before.length !== 1) return "unsure";
+      const { id } = before[0]!;
       yield* writeFileStringAtomically({
         filePath: nativeSessionPath(input.threadId, input.terminalId),
-        contents: found.id,
+        contents: id,
       });
-      return found.id;
+      return { id };
     },
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(Path.Path, path),
     Effect.catch((error) =>
-      Effect.logWarning("could not look for the Codex conversation", { error }).pipe(
-        Effect.as(null),
+      Effect.logWarning("could not look for the conversation of a terminal", { error }).pipe(
+        Effect.as("unsure" as const),
       ),
     ),
   );
@@ -5494,6 +5511,36 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       onExit: () => {},
     };
   };
+  /** Claude Code gets its id from Fox, so only its own files tell whether the id has a conversation. */
+  const hasConversation = Effect.fn("terminal.hasConversation")(
+    function* (
+      native: NonNullable<ReturnType<typeof readNativeTerminalId>>,
+      input: TerminalOpenInput,
+      saved: typeof nativeRecordSchema.Type,
+    ) {
+      if (native.agent !== "claude") return true;
+      const providerInstanceId = saved.nativeModelSelection?.instanceId ?? saved.providerInstanceId;
+      const launch = yield* resolveLaunchInputEnvironment({
+        ...input,
+        ...(providerInstanceId === undefined ||
+        options.resolveProviderInstanceEnvironment === undefined
+          ? {}
+          : { providerInstanceId }),
+      });
+      const environment: NodeJS.ProcessEnv = { ...baseEnv, ...launch.env };
+      const directory =
+        environment.CLAUDE_CONFIG_DIR?.trim() ||
+        path.join(environment.HOME?.trim() || (yield* HostProcess.HomeDirectory), ".claude");
+      return yield* hasClaudeConversation(directory, native.id);
+    },
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+    Effect.catch((error) =>
+      Effect.logWarning("could not look for the Claude conversation", { error }).pipe(
+        Effect.as(true),
+      ),
+    ),
+  );
   const openNative = Effect.fn("terminal.openNative")(function* (
     input: TerminalOpenInput,
     native: NonNullable<ReturnType<typeof readNativeTerminalId>>,
@@ -5511,7 +5558,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const record = yield* readNativeSessionRecord(native, threadId, terminalId);
     const sessionId = record?.id ?? null;
     const action =
-      requestedAction === "retry" ? (sessionId === null ? "start" : "resume") : requestedAction;
+      requestedAction !== "retry"
+        ? requestedAction
+        : sessionId !== null && (saved === null || (yield* hasConversation(native, input, saved)))
+          ? "resume"
+          : "start";
     const modelSelection =
       requestedAction === "retry"
         ? (saved?.nativeModelSelection ?? input.nativeModelSelection)
@@ -5529,7 +5580,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       return yield* unavailable;
     }
 
-    if (action === "start" && saved !== null && sessionId !== null) return yield* unavailable;
+    if (requestedAction === "start" && saved !== null && sessionId !== null)
+      return yield* unavailable;
     const savedInstanceId = saved?.nativeModelSelection?.instanceId ?? saved?.providerInstanceId;
     const providerInstanceId =
       modelSelection?.instanceId ?? input.providerInstanceId ?? savedInstanceId;
@@ -5699,17 +5751,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           return snapshotForAttach(session, input);
         }
         if (saved !== null && matchesNativeRecord(saved, launch)) {
-          const sessionId =
-            (yield* readNativeSessionId(native, input.threadId, terminalId)) ??
-            (available === null ? null : yield* findUnsavedCodexSession(launch, available));
+          let sessionId = yield* readNativeSessionId(native, input.threadId, terminalId);
           if (
             available !== null &&
-            sessionId !== null &&
             !closedSessionKeys.has(toSessionKey(input.threadId, terminalId))
           ) {
-            yield* openNative({ ...launch, nativeAgentAction: "resume" }, native).pipe(
-              Effect.ignore,
-            );
+            const found =
+              sessionId !== null && (yield* hasConversation(native, launch, available))
+                ? { id: sessionId }
+                : yield* findUnsavedConversation(native.agent, launch, available);
+            if (found === "unsure") sessionId = null;
+            else {
+              yield* openNative(
+                { ...launch, nativeAgentAction: found === "none" ? "retry" : "resume" },
+                native,
+              ).pipe(Effect.ignore);
+            }
             const restored = Option.getOrUndefined(yield* getSession(input.threadId, terminalId));
             if (restored !== undefined) return snapshotForAttach(restored, input);
           }
