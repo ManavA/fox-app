@@ -91,11 +91,20 @@ fox-app terminal read "$reviewer" --lines 40
 
 _The left pane started Codex on the right, asked it a question, and waited for `done`._
 
+### Hand over the browser and your apps
+
+- _"Pick parts for a whole gaming PC on Amazon, about $2,000 with the GPU. Add each part to the cart, then show me the cart. Do not sign in or buy."_ In our test, all eight parts were in the cart after about three minutes.
+- _"Find a USB-C hub under $40 with 4 stars or more. Compare the top three and put the best one in the cart."_
+- _"Fill in the Trip Request app and submit it."_ Fox sends the fields together, so a form of 13 fields took about a second to fill in our sample app.
+- _"Open my site at phone width, go through the checkout with test data and list each step that breaks."_
+- Click an element in the preview and say what to change. The agent gets the element with your message.
+
 ### Use what was learned before
 
 - _"Why did we stop using Redis for sessions?"_ Claude can answer from a decision that Codex saved last month.
 - _"Continue the work that the last agent left on the board."_
 - _"Who calls `parseInvoice`, and which tests reach it?"_
+- _"What did we try the last time this test was flaky?"_
 - Save a chat that went well as a skill, so that every agent can work that way.
 
 ### Go past the code
