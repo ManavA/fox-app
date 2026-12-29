@@ -33,12 +33,32 @@ public actor FixtureServer: FoxServer {
         ChatMessage(id: row.id, role: .user, text: row.title, createdAt: row.updatedAt)
       ]
     }
+    let choices: [ApprovalChoice] = [
+      .init(decision: .accept, label: "Allow once", warning: nil, scope: nil),
+      .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
+    ]
+    let prompt = "Run the compass calibration tests?"
+    history[rows[4].id]?.append(
+      .init(
+        id: "approval", role: .question, text: prompt, createdAt: now,
+        options: choices.map(\.label), requestID: "calibrate", state: .waiting,
+        detail: .approval(
+          prompt: prompt, command: "swift test --filter Calibration", choices: choices,
+          decision: nil)))
+    state.chats[1].unread = true
     var log = [ChatMessage]()
     func add(_ role: ChatMessage.Role, _ text: String, _ options: [String] = []) {
+      let detail: RowDetail?
+      switch role {
+      case .tool: detail = .tool(input: text, output: nil, exitCode: nil)
+      case .diff: detail = .diff(path: "MapCamera.swift", patch: text)
+      default: detail = nil
+      }
       log.append(
         ChatMessage(
           id: "item-\(log.count)", role: role, text: text,
-          createdAt: now.addingTimeInterval(Double(log.count - 5006)), options: options))
+          createdAt: now.addingTimeInterval(Double(log.count - 5006)), options: options,
+          detail: detail))
     }
     for i in 1...1250 {
       add(.user, "Check the saved viewport for trail \(i) at zoom \(i % 16).")
@@ -49,6 +69,10 @@ public actor FixtureServer: FoxServer {
       add(.tool, "Recorded sample \(i) in viewport.csv")
     }
     add(.user, "Why does the map drift when I pinch? Keep the point beneath my fingers still.")
+    log.append(
+      .init(
+        id: "thinking", role: .tool, text: "Check how the anchor moves during a pinch.",
+        createdAt: now.addingTimeInterval(-5), detail: .thinking))
     add(.tool, "Read MapCamera.swift · lines 41–86")
     add(
       .assistant,
@@ -59,6 +83,8 @@ public actor FixtureServer: FoxServer {
       "--- a/MapCamera.swift\n+++ b/MapCamera.swift\n@@ -51 +51 @@\n-centre *= scale\n+centre = anchor + (centre - anchor) * scale"
     )
     add(.tool, "swift test --filter MapCameraTests\n12 tests passed in 0.31 s")
+    log[log.count - 1].detail = .tool(
+      input: "swift test --filter MapCameraTests", output: "12 tests passed in 0.31 s", exitCode: 0)
     add(.question, "Where should keyboard zoom focus?", ["Map centre", "Pointer position"])
     log[log.count - 1].requestID = "focus"
     log[log.count - 1].state = .waiting
@@ -141,6 +167,24 @@ public actor FixtureServer: FoxServer {
   private func emit(_ id: String, _ row: ChatMessage) {
     for (key, stream) in chats.values where key == id { stream.yield(.upsert(row)) }
   }
+  private func resolve(_ id: ChatID, _ request: String, _ decision: ApprovalDecision? = nil) throws
+  {
+    guard
+      let index = history[id]?.firstIndex(where: { $0.requestID == request && $0.state == .waiting }
+      ), var row = history[id]?[index]
+    else { throw FoxClientError.rejected("Request") }
+    if case .approval(let prompt, let command, let choices, _) = row.detail {
+      guard let decision, choices.contains(where: { $0.decision == decision }) else {
+        throw FoxClientError.rejected("Decision")
+      }
+      row.detail = .approval(prompt: prompt, command: command, choices: choices, decision: decision)
+    } else if decision != nil {
+      throw FoxClientError.rejected("Decision")
+    }
+    row.state = .completed
+    history[id]?[index] = row
+    emit(id, row)
+  }
   public func send(_ command: FoxCommand) async throws {
     switch command {
     case .openTerminal(let ref, let cwd, _, _):
@@ -182,7 +226,9 @@ public actor FixtureServer: FoxServer {
       }
       history[id]?[i] = row
       emit(id, row)
-    case .approve(let id, _, let decision, _): append(id, decision.rawValue)
+    case .approve(let id, let request, let decision, _):
+      try resolve(id, request, decision)
+      append(id, decision.rawValue)
     case .undo(let id, _, _):
       if let i = history[id]?.lastIndex(where: { $0.role == .diff }),
         let row = history[id]?.remove(at: i)
@@ -194,7 +240,8 @@ public actor FixtureServer: FoxServer {
         Chat(id: id, projectID: project, title: title, status: .idle, updatedAt: Date()))
     case .message(let id, let text):
       append(id, text)
-    case .respond(let id, _, let answers):
+    case .respond(let id, let request, let answers):
+      try resolve(id, request)
       append(
         id,
         answers.values.flatMap { value -> [String] in
@@ -203,7 +250,8 @@ public actor FixtureServer: FoxServer {
           case .choices(let list): list
           }
         }.sorted().joined(separator: ", "))
-    case .answer(let id, _, let answers):
+    case .answer(let id, let request, let answers):
+      try resolve(id, request)
       append(id, answers.values.sorted().joined(separator: ", "))
     case .rename(let id, let title):
       if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].title = title }
