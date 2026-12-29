@@ -74,7 +74,7 @@ export function RaceCard({
     <section
       data-race-card=""
       aria-label={gt`Race results`}
-      className="overflow-hidden rounded-lg border bg-background text-sm"
+      className="mb-4 overflow-hidden rounded-lg border bg-background text-sm"
     >
       <div className="border-b px-3 py-2 font-medium">
         <T>Race</T> · <AgentInlineMarkdown text={group.title} />
