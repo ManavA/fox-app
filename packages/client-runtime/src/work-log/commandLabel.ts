@@ -1825,8 +1825,36 @@ export function commandDisplayText(command: string): string {
   return withVisibleControlCharacters(withoutShellWrapper(command));
 }
 
+const COMPOUND_COMMAND =
+  /^(?:(?:for|while|until|if|case|select|function)[\s(]|\(|\{\s|[\w.:-]+[ \t]*\(\)\s*[{(])/u;
+const MAX_COMPOUND_PREVIEW = 80;
+
+/**
+ * The start of a loop, condition, group or function on one line, or null for a script that begins
+ * with a plain command. Its separate parts say nothing alone.
+ */
+export function compoundCommandPreview(command: string): string | null {
+  let rest: string | null = commandWithoutLeadingShellComments(commandDisplayText(command));
+  for (let count = 0; rest && count < MAX_COMMAND_SEGMENTS; count += 1) {
+    const text = rest.trimStart();
+    if (COMPOUND_COMMAND.test(text)) {
+      const line = withoutShellLineContinuations(text, false).replace(/\s+/gu, " ").trim();
+      return line.length > MAX_COMPOUND_PREVIEW
+        ? `${line.slice(0, MAX_COMPOUND_PREVIEW - 1).trimEnd()}…`
+        : line;
+    }
+    const { firstCommand, remainingCommand } = splitFirstShellCommand(text);
+    const program = commandProgramName(firstCommand);
+    if (program !== null && !LEAD_IN_PROGRAMS.has(program)) return null;
+    rest = remainingCommand && commandWithoutLeadingShellComments(remainingCommand);
+  }
+  return null;
+}
+
 /** A title for a script, with its remaining commands counted outside the preview. */
 export function commandPreview(command: string): string {
+  const compound = compoundCommandPreview(command);
+  if (compound !== null) return compound;
   const script = commandDisplayText(command);
   const segments: string[] = [];
   let rest = commandWithoutLeadingShellComments(script);
