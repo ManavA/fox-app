@@ -2110,6 +2110,7 @@
   "08cbda46f4044edb": "Niepowiązane",
   "15c195c21d74e854": [["tracker"], " ", ["scope"], " dla ", ["project"]],
   "0aa4351f9b03a0f4": ["Wybierz jeden lub więcej ", ["scope"], "s ", ["tracker"], " dla każdego projektu. Ich zgłoszenia wyświetlają się obok zgłoszeń samego repozytorium, a agenci zakładają nowe zgłoszenia w pierwszym z nich, chyba że poprosisz o inny."],
+  "ef7674fcc311bbf9": "Włączony we wszystkich wątkach do zamknięcia Fox na tamtym komputerze: każdy agent ma wszystkie uprawnienia, a Fox nie pyta.",
   "b2163af1bdcc432e": "Włączony dla wszystkich wątków: każdy agent ma wszystkie uprawnienia, a Fox nie pyta.",
   "f1077897df2b5717": "Możesz go włączyć tylko w aplikacji Fox na komputer, na tym komputerze, którego dotyczy.",
   "e6c774f715d65012": "Data połączenia niedostępna",

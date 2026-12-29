@@ -33,8 +33,9 @@ export interface SuperAgentModeShape {
 
 /**
  * Whether the person gave every agent full access without questions. It lies over the saved modes
- * and settings and changes none of them. Only the desktop app's encrypted approval turns it on: no
- * setting, tool or request does. An agent's own program could still click that app's question. Off wherever nothing provides it.
+ * and settings and changes none of them. Only the desktop app turns it on: no setting,
+ * tool or request does. On macOS that app has the system check who is there. Elsewhere an agent's
+ * own program could still click its question. Off wherever nothing provides it.
  */
 export const SuperAgentMode = Context.Reference<SuperAgentModeShape>(
   "t3/superAgent/SuperAgentMode",
@@ -90,6 +91,7 @@ export const make = Effect.gen(function* () {
       : ("ready" as const);
   const state = yield* SubscriptionRef.make(false);
   const known = yield* Deferred.make<void>();
+  let untilQuit = false;
 
   if (availability === "ready") {
     const events = yield* PubSub.subscribe(desktop.events);
@@ -97,6 +99,7 @@ export const make = Effect.gen(function* () {
       while (true) {
         const event: DesktopComputerEvent = yield* PubSub.take(events);
         if (event.type !== "superAgent") continue;
+        untilQuit = event.untilQuit === true;
         yield* SubscriptionRef.set(state, event.on);
         yield* Deferred.succeed(known, undefined);
       }
@@ -111,7 +114,11 @@ export const make = Effect.gen(function* () {
   }
 
   const active = Effect.andThen(Deferred.await(known), SubscriptionRef.get(state));
-  const status = Effect.map(active, (on): SuperAgentStatus => ({ availability, on }));
+  const status = Effect.map(active, (on): SuperAgentStatus => ({
+    availability,
+    on,
+    ...(untilQuit ? { untilQuit } : {}),
+  }));
 
   return {
     active,
@@ -133,6 +140,7 @@ export const make = Effect.gen(function* () {
             while (true) {
               const event = yield* PubSub.take(events);
               if (event.type !== "superAgent" || !event.asked) continue;
+              untilQuit = event.untilQuit === true;
               yield* SubscriptionRef.set(state, event.on);
               return;
             }

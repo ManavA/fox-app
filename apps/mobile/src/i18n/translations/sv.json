@@ -2118,6 +2118,7 @@
   "08cbda46f4044edb": "Inte kopplad",
   "15c195c21d74e854": [["scope"], " i ", ["tracker"], " för ", ["project"]],
   "0aa4351f9b03a0f4": ["Välj en eller flera ", ["scope"], " i ", ["tracker"], " för varje projekt. Deras ärenden listas bredvid repots egna, och agenter skapar nya ärenden i det första om de inte ombeds välja ett annat."],
+  "ef7674fcc311bbf9": "På för alla trådar tills Fox stängs på den datorn: varje agent har alla behörigheter och Fox frågar inte.",
   "b2163af1bdcc432e": "På för alla trådar: varje agent har alla behörigheter och Fox frågar inte.",
   "f1077897df2b5717": "Du kan bara slå på det i Fox skrivbordsapp, på den dator det gäller.",
   "e6c774f715d65012": "Länkdatumet är inte tillgängligt",

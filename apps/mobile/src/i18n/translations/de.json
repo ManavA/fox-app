@@ -2138,6 +2138,7 @@
   "08cbda46f4044edb": "Nicht zugeordnet",
   "15c195c21d74e854": [["tracker"], " ", ["scope"], " für ", ["project"]],
   "0aa4351f9b03a0f4": ["Wähle für jedes Projekt ein oder mehrere ", ["scope"], "s in ", ["tracker"], ". Ihre Issues erscheinen neben denen des Repositorys, und Agenten legen neue Issues im ersten an, sofern kein anderes verlangt wird."],
+  "ef7674fcc311bbf9": "Für alle Threads an, bis Fox auf diesem Computer geschlossen wird: Jeder Agent hat alle Berechtigungen, und Fox fragt nicht.",
   "b2163af1bdcc432e": "Für alle Threads an: Jeder Agent hat alle Berechtigungen, und Fox fragt nicht.",
   "f1077897df2b5717": "Du kannst ihn nur in der Fox-Desktop-App einschalten, auf dem Computer, für den er gilt.",
   "e6c774f715d65012": "Verknüpfungsdatum nicht verfügbar",

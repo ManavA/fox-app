@@ -138,6 +138,7 @@ export const make = Effect.gen(function* () {
   let stops = 0;
   let offeredPermission = false;
   let approved: boolean | undefined;
+  let untilQuit = false;
   let system: Omit<typeof SystemStatus.Type, "stale"> | undefined;
   let idle: Fiber.Fiber<void> | undefined;
 
@@ -148,7 +149,9 @@ export const make = Effect.gen(function* () {
         yield* desktop.send({ type: "checkApproval", ask });
         while (true) {
           const event = yield* PubSub.take(events);
-          if (event.type === "approval" && event.asked === ask) return event.approved;
+          if (event.type !== "approval" || event.asked !== ask) continue;
+          untilQuit = event.untilQuit === true;
+          return event.approved;
         }
       }),
     );
@@ -344,9 +347,11 @@ export const make = Effect.gen(function* () {
       : (yield* helper.path) === undefined
         ? ("no-helper" as const)
         : ("ready" as const);
+    const allowed = yield* isApproved;
     return {
       availability,
-      approved: (yield* superAgent.active) || (yield* isApproved),
+      approved: allowed || (yield* superAgent.active),
+      ...(allowed && untilQuit ? { untilQuit } : {}),
       platform,
       ...(availability === "ready" ? yield* readSystem : { permissions: [] }),
       controller:

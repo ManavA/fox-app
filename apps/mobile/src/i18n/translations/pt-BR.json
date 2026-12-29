@@ -2118,6 +2118,7 @@
   "08cbda46f4044edb": "Não vinculado",
   "15c195c21d74e854": [["scope"], " do ", ["tracker"], " para ", ["project"]],
   "0aa4351f9b03a0f4": ["Escolha um ou mais ", ["scope"], "s do ", ["tracker"], " para cada projeto. As issues deles aparecem ao lado das do repositório, e os agentes criam novas issues no primeiro, a menos que outro seja pedido."],
+  "ef7674fcc311bbf9": "Ativado em todas as conversas até o Fox ser fechado naquele computador: todos os agentes têm todas as permissões e o Fox não pergunta.",
   "b2163af1bdcc432e": "Ativado para todas as threads: cada agente tem todas as permissões e o Fox não pergunta.",
   "f1077897df2b5717": "Você só pode ativá-lo no app do Fox para desktop, no computador ao qual ele se aplica.",
   "e6c774f715d65012": "Data do vínculo indisponível",

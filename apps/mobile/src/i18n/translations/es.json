@@ -2118,6 +2118,7 @@
   "08cbda46f4044edb": "Sin vincular",
   "15c195c21d74e854": [["scope"], " de ", ["tracker"], " para ", ["project"]],
   "0aa4351f9b03a0f4": ["Elige uno o más ", ["scope"], "s de ", ["tracker"], " para cada proyecto. Sus issues aparecen junto a las del repositorio, y los agentes crean issues nuevas en el primero, salvo que se les pida otro."],
+  "ef7674fcc311bbf9": "Activado en todos los hilos hasta que se cierre Fox en ese ordenador: todos los agentes tienen todos los permisos y Fox no pregunta.",
   "b2163af1bdcc432e": "Activado para todos los hilos: cada agente tiene todos los permisos y Fox no pregunta.",
   "f1077897df2b5717": "Solo puedes activarlo en la app de escritorio de Fox, en el ordenador al que se aplica.",
   "e6c774f715d65012": "Fecha de vinculación no disponible",
