@@ -6302,6 +6302,7 @@
   "6914a3bab90407f8": "Usuń model synchronizacji słów",
   "69154433587763c0": "Brak pasujących akcji.",
   "133e1f05f6f66166": "No matching commands, projects, or chats.",
+  "9a27d0c8e5413656": "Ten terminal nie jest już tutaj otwarty.",
   "691f7454eb87d6f1": "Układ okna",
   "692428608f5bf02f": [["count", "plural", { "=1": "Podjęto próbę wyszukania pull requestów", "few": ["Podjęto ", ["count"], " próby wyszukania pull requestów"], "other": ["Podjęto ", ["count"], " prób wyszukania pull requestów"] }]],
   "693b52d94887fcc3": "Dostęp do mikrofonu jest wymagany do wprowadzania głosowego. Zezwól na dostęp w ustawieniach przeglądarki lub systemu i spróbuj ponownie.",

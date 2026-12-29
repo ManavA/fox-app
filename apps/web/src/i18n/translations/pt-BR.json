@@ -5957,6 +5957,7 @@
   "6914a3bab90407f8": "Excluir o modelo de sincronização de palavras",
   "69154433587763c0": "Nenhuma ação correspondente.",
   "133e1f05f6f66166": "No matching commands, projects, or chats.",
+  "9a27d0c8e5413656": "Esse terminal não está mais aberto aqui.",
   "691f7454eb87d6f1": "Layout da janela",
   "692428608f5bf02f": [["count", "plural", { "=1": "Tentou buscar pull requests", "other": ["Tentou buscar pull requests ", ["count"], " vezes"] }]],
   "693b52d94887fcc3": "É necessário acesso ao microfone para a entrada de voz. Permita o acesso nas configurações do navegador ou do sistema e tente novamente.",

@@ -5771,6 +5771,7 @@
   "6914a3bab90407f8": "Delete the word timing model",
   "69154433587763c0": "No matching actions.",
   "133e1f05f6f66166": "No matching commands, projects, or chats.",
+  "9a27d0c8e5413656": "That terminal is no longer open here.",
   "691f7454eb87d6f1": "Window layout",
   "692428608f5bf02f": [["count", "plural", { "=1": "Tried to search pull requests", "other": ["Tried to search pull requests ", ["count"], " times"] }]],
   "693b52d94887fcc3": "Microphone access is required for voice input. Allow access in your browser or system settings and try again.",

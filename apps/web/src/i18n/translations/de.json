@@ -6056,6 +6056,7 @@
   "6914a3bab90407f8": "Wort-Timing-Modell löschen",
   "69154433587763c0": "Keine passenden Aktionen.",
   "133e1f05f6f66166": "No matching commands, projects, or chats.",
+  "9a27d0c8e5413656": "Dieses Terminal ist hier nicht mehr geöffnet.",
   "691f7454eb87d6f1": "Fensterlayout",
   "692428608f5bf02f": [["count", "plural", { "=1": "Versucht, nach Pull Requests zu suchen", "other": [["count"], "-mal versucht, nach Pull Requests zu suchen"] }]],
   "693b52d94887fcc3": "Für die Spracheingabe ist Mikrofonzugriff erforderlich. Erlaube den Zugriff in den Browser- oder Systemeinstellungen und versuche es erneut.",

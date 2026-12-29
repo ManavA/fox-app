@@ -5867,6 +5867,7 @@
   "6914a3bab90407f8": "Ta bort modellen för ordsynkronisering",
   "69154433587763c0": "Inga matchande åtgärder.",
   "133e1f05f6f66166": "No matching commands, projects, or chats.",
+  "9a27d0c8e5413656": "Den terminalen är inte längre öppen här.",
   "691f7454eb87d6f1": "Fönsterlayout",
   "692428608f5bf02f": [["count", "plural", { "=1": "Försökte söka efter pull requests", "other": ["Försökte söka efter pull requests ", ["count"], " gånger"] }]],
   "693b52d94887fcc3": "Mikrofonåtkomst krävs för röstinmatning. Tillåt åtkomst i webbläsarens eller systemets inställningar och försök igen.",

@@ -6008,6 +6008,7 @@
   "6914a3bab90407f8": "Supprimer le modèle de synchronisation des mots",
   "69154433587763c0": "Aucune action correspondante.",
   "133e1f05f6f66166": "No matching commands, projects, or chats.",
+  "9a27d0c8e5413656": "Ce terminal n’est plus ouvert ici.",
   "691f7454eb87d6f1": "Disposition de la fenêtre",
   "692428608f5bf02f": [["count", "plural", { "=1": "Tentative de recherche de pull requests", "other": [["count"], " tentatives de recherche de pull requests"] }]],
   "693b52d94887fcc3": "L’accès au micro est nécessaire pour la saisie vocale. Autorisez-le dans les paramètres de votre navigateur ou de votre système, puis réessayez.",

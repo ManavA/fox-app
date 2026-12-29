@@ -2,13 +2,20 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type * as Atom from "effect/reactivity/Atom";
 import { act, render, stubGlobal } from "../../test/render";
+import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import { registerTerminalFocusTarget } from "../lib/terminalFocus";
+import { registerTerminalActions } from "./terminal/terminalActions";
 import { CommandPalette } from "./CommandPaletteHost";
 import { toastManager } from "./ui/toast";
 import { openCommandPalette } from "../commandPaletteBus";
@@ -405,4 +412,83 @@ it("starts a grouped project's thread on the checkout whose machine has a usable
 
   await vi.waitFor(() => expect(scopes.openDraft).toHaveBeenCalledOnce());
   expect(scopes.openDraft).toHaveBeenCalledWith(scopeProjectRef(usable.environmentId, usable.id));
+});
+
+/** Two shells of a draft that is not a thread yet. */
+async function renderShells(machine: string) {
+  const threadRef = scopeThreadRef(EnvironmentId.make(machine), ThreadId.make("draft-thread"));
+  const shell = (id: string) => (
+    <textarea
+      aria-label={id}
+      ref={(element) =>
+        element
+          ? registerTerminalFocusTarget({
+              threadRef,
+              terminalId: id,
+              element,
+              focus: () => (element.focus(), true),
+            })
+          : undefined
+      }
+    />
+  );
+  const shells = (ids: readonly string[]) => (
+    <CommandPalette>
+      <div data-terminal-owner="right-panel">
+        {ids.map((id) => (
+          <div key={id}>{shell(id)}</div>
+        ))}
+      </div>
+    </CommandPalette>
+  );
+  await using stack = new AsyncDisposableStack();
+  const screen = stack.use(await render(shells(["one", "two"])));
+  let open: readonly string[] = ["one", "two"];
+  const run = vi.fn((_command: string, _owner: string | null, id?: string) =>
+    open.includes(id ?? ""),
+  );
+  stack.defer(registerTerminalActions(scopedThreadKey(threadRef), run));
+  await screen.getByRole("textbox", { name: "two" }).click();
+  await act(() => openCommandPalette());
+  await page.getByRole("combobox").fill("split right");
+  const owned = stack.move();
+  return {
+    run,
+    show: (ids: readonly string[]) => {
+      open = ids;
+      return screen.rerender(shells(ids));
+    },
+    shell: (id: string) => screen.getByRole("textbox", { name: id }).element(),
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
+}
+
+it.each(["local", "remote"])("splits the focused shell of a draft on a %s computer", async (on) => {
+  setup();
+  scopes.hasRemote = true;
+  await using shells = await renderShells(on);
+  await expect.element(page.getByRole("option", { name: /Split right/ })).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(shells.run.mock.calls).toEqual([["terminal.split", "right-panel", "two"]]),
+  );
+});
+
+it("says so when the shell is gone and never uses another one", async () => {
+  setup();
+  await using shells = await renderShells("local");
+  using toast = vi.spyOn(toastManager, "add");
+  await expect.element(page.getByRole("option", { name: /Split right/ })).toBeVisible();
+  await shells.show(["one"]);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(toast).toHaveBeenCalledOnce());
+  expect(shells.run.mock.calls).toEqual([["terminal.split", "right-panel", "two"]]);
+});
+
+it("offers a viewer no shell action and gives the focus back on Escape", async () => {
+  setup(AuthTerminalOperateScope);
+  await using shells = await renderShells("local");
+  await expect.element(page.getByRole("option", { name: /Split right/ })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(document.activeElement).toBe(shells.shell("two")));
 });

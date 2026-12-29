@@ -5973,6 +5973,7 @@
   "6914a3bab90407f8": "Eliminar el modelo de sincronización de palabras",
   "69154433587763c0": "No hay acciones que coincidan.",
   "133e1f05f6f66166": "No matching commands, projects, or chats.",
+  "9a27d0c8e5413656": "Esa terminal ya no está abierta aquí.",
   "691f7454eb87d6f1": "Diseño de ventana",
   "692428608f5bf02f": [["count", "plural", { "=1": "Se intentó buscar pull requests", "other": ["Se intentó buscar pull requests ", ["count"], " veces"] }]],
   "693b52d94887fcc3": "La entrada de voz necesita acceso al micrófono. Permite el acceso en los ajustes del navegador o del sistema y vuelve a intentarlo.",
