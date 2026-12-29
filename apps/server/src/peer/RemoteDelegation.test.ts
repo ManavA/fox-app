@@ -2729,6 +2729,75 @@ it.effect("a linked question wakes its parent once and an answer withdraws the q
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("an approval a task waits for there shows on its parent here until it is answered", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, started, remoteThreadId } = yield* followUpsBehindEachOther(false, true);
+      const run = (yield* a.orchestrator.getThreadProjection(remoteThreadId)).runs[0]!;
+      const now = yield* DateTime.now;
+      const asks = (status: "pending" | "resolved") =>
+        a.sink.write({
+          events: [
+            {
+              id: EventId.make(`event:approval:${status}`),
+              type: "runtime-request.updated",
+              threadId: remoteThreadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: {
+                id: RuntimeRequestId.make("request:commit"),
+                nodeId: run.rootNodeId!,
+                providerTurnId: null,
+                nativeRequestRef: null,
+                kind: "command",
+                status,
+                responseCapability: {
+                  type: "live",
+                  providerSessionId: ProviderSessionId.make("session:box"),
+                },
+                createdAt: now,
+                resolvedAt: status === "resolved" ? now : null,
+              },
+            },
+          ],
+        });
+      /** The parent's shell once its task here says whether the one there waits. */
+      const shellWhen = (waits: boolean) =>
+        a.orchestrator
+          .streamStoredEventsFrom({
+            threadId: parentThreadId,
+            afterSequence: 0,
+            eventType: "turn-item.updated",
+          })
+          .pipe(
+            Stream.map(({ event }) =>
+              event.type === "turn-item.updated" && event.payload.type === "subagent"
+                ? event.payload.remoteChild?.needsApprovalAt !== undefined
+                : false,
+            ),
+            Stream.dropWhile((asked) => !asked),
+            Stream.filter((asked) => asked === waits),
+            Stream.runHead,
+            Effect.andThen(a.orchestrator.getThreadShell(parentThreadId)),
+          );
+      // Each look at the box is five seconds after the last answer.
+      yield* TestClock.withLive(Effect.sleep("20 millis")).pipe(
+        Effect.andThen(TestClock.adjust("5 seconds")),
+        Effect.forever,
+        Effect.forkScoped,
+      );
+      yield* asks("pending");
+      expect((yield* shellWhen(true))?.pendingBackgroundTasks).toMatchObject([
+        { taskId: started, needsUserAction: true, needsUserActionAt: DateTime.formatIso(now) },
+      ]);
+      yield* asks("resolved");
+      expect(
+        (yield* shellWhen(false))?.pendingBackgroundTasks?.some((task) => task.needsUserAction),
+      ).not.toBe(true);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect(
   "cancelling a queued remote task leaves the rest of the queue unheld after a failed read",
   () =>

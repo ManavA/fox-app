@@ -168,7 +168,13 @@ type PendingBackgroundWorkTurnItem = {
   readonly monitor?: boolean | undefined;
   readonly prompt?: string | undefined;
   readonly childThreadId?: ThreadId | null;
-  readonly remoteChild?: { readonly environmentId: string; readonly threadId: string } | undefined;
+  readonly remoteChild?:
+    | {
+        readonly environmentId: string;
+        readonly threadId: string;
+        readonly needsApprovalAt?: string | undefined;
+      }
+    | undefined;
   readonly origin?: string;
   readonly subagentId?: string;
   readonly raceWorker?: true;
@@ -232,6 +238,9 @@ function pendingTaskFromTurnItem(
           ? {}
           : { providerInstanceId: item.owningProviderInstanceId }),
         ...(item.childThreadId == null ? {} : { childThreadId: item.childThreadId }),
+        ...(item.remoteChild?.needsApprovalAt === undefined
+          ? {}
+          : { needsUserAction: true, needsUserActionAt: item.remoteChild.needsApprovalAt }),
       };
     case "command_execution":
       return { ...named, kind: item.monitor === true ? "monitor" : "command" };
@@ -284,6 +293,14 @@ function rollbackEndedBackgroundWork(input: {
   );
 }
 
+/** The agent cannot answer for a task on another computer, so its approval shows while it works. */
+const remoteApprovals = (
+  input: Parameters<typeof pendingBackgroundTurnItems>[0],
+): ReadonlyArray<PendingBackgroundWorkTask> =>
+  pendingBackgroundTurnItems(input)
+    .filter((item) => item.remoteChild?.needsApprovalAt !== undefined)
+    .map((item) => pendingTaskFromTurnItem(nativeTaskIdFromTurnItem(item), item));
+
 export function derivePendingBackgroundWork(input: {
   readonly latestRun: PendingBackgroundWorkRun | null | undefined;
   readonly providerThreads: ReadonlyArray<PendingBackgroundWorkProviderThread>;
@@ -301,15 +318,13 @@ export function derivePendingBackgroundWork(input: {
       (run) => run.status === "preparing" || run.status === "starting" || run.status === "running",
     ) ??
     false;
-  if (hasActiveRun) {
-    return [];
-  }
+  if (hasActiveRun) return remoteApprovals(input);
   // A rewind leaves the thread's pull request watches in place.
   if (input.latestRun == null || rollbackEndedBackgroundWork(input)) {
     return pullRequestWatchTasks(input.pullRequests);
   }
   if (!SETTLED_FOR_BACKGROUND_WAIT_RUN_STATUSES.has(input.latestRun.status)) {
-    return [];
+    return remoteApprovals(input);
   }
 
   const byTaskId = new Map<string, PendingBackgroundWorkTask>();

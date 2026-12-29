@@ -102,6 +102,73 @@ it("offers to open a subagent running in a linked environment", async () => {
   await expect.element(details).not.toBeInTheDocument();
 });
 
+it("offers the approval that a subagent on another computer waits for", async () => {
+  const remoteItemId = TurnItemId.make("subagent-item-1");
+  await using screen = await render(
+    <ThreadNow
+      attention={null}
+      goal={null}
+      work={
+        backgroundWorkNowItems({
+          environmentId: EnvironmentId.make("mac"),
+          threadId: ThreadId.make("parent"),
+          locale: undefined,
+          tasks: [
+            {
+              taskId: "remote-task",
+              itemId: remoteItemId,
+              kind: "subagent",
+              description: "Implement Anzen",
+              needsUserAction: true,
+            },
+          ],
+          turnItems: [
+            {
+              id: remoteItemId,
+              threadId: ThreadId.make("parent"),
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: "running",
+              title: "Implement Anzen",
+              startedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
+              completedAt: null,
+              updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
+              type: "subagent",
+              subagentId: NodeId.make("subagent-1"),
+              origin: "app_owned",
+              driver: ProviderDriverKind.make("remote"),
+              providerInstanceId: ProviderInstanceId.make("remote"),
+              childThreadId: null,
+              remoteChild: {
+                environmentId: EnvironmentId.make("boat"),
+                threadId: ThreadId.make("remote-child"),
+                label: "Boat",
+                needsApprovalAt: "2026-11-09T00:00:00.000Z",
+              },
+              prompt: "",
+              result: null,
+            },
+          ],
+          stopDisabled: false,
+          stopping: false,
+          onStop: async () => undefined,
+          onOpenThread: () => undefined,
+        }).userAction
+      }
+    />,
+  );
+  await expect.element(screen.getByText("Waiting on you", { exact: false })).toBeVisible();
+  await screen.getByRole("button", { name: "Details", exact: true }).click();
+  const details = page.getByRole("region", { name: "Background work" });
+  await expect.element(details.getByText("Open approval")).toBeVisible();
+  await expect.element(details.getByText("Running")).not.toBeInTheDocument();
+});
+
 it("offers Details for a task the line already shows only when the line is cut off", async () => {
   const view = (width: number) => (
     <div style={{ width }}>

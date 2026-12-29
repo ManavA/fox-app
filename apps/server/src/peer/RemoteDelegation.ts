@@ -1165,6 +1165,43 @@ const make = Effect.gen(function* () {
       );
     });
 
+  /** Another computer sends no word when a thread there starts to wait for an approval. */
+  const followApprovals = (
+    scope: ThreadScope,
+    parentThreadId: ThreadId,
+    taskId: NodeId,
+    remote: OrchestrationV2RemoteTaskChild,
+  ): Effect.Effect<never> => {
+    let known = remote.needsApprovalAt ?? null;
+    const look = Effect.gen(function* () {
+      const { thread } = yield* forwarding.readThread(scope, remote.environmentId, {
+        threadId: remote.threadId,
+        limit: 1,
+        runLimit: 1,
+        maxCharsPerItem: 1,
+      });
+      const request = thread.pendingRuntimeRequest;
+      const needsApprovalAt =
+        request === undefined || request.kind === "user_input" || request.kind === "auth_refresh"
+          ? null
+          : DateTime.formatIso(request.createdAt);
+      if (needsApprovalAt === known) return;
+      yield* threads.dispatch({
+        type: "delegated_task.remote.approval",
+        commandId: CommandId.make(`command:remote-task-approval:${yield* random.uuidV4()}`),
+        parentThreadId,
+        taskId,
+        needsApprovalAt,
+      });
+      known = needsApprovalAt;
+    });
+    return look.pipe(
+      Effect.ignoreCause({ log: "Debug" }),
+      Effect.andThen(Effect.sleep("5 seconds")),
+      Effect.forever,
+    );
+  };
+
   /**
    * One wait on the task's thread there; true once the task here is done.
    * A task completed here first (cancelled, or its parent stopped) is
@@ -1252,6 +1289,10 @@ const make = Effect.gen(function* () {
         ),
       );
     const pending = task.status === "pending";
+    // A queued follow-up shares its thread with the task that runs there, which reports it.
+    const reportApprovals = pending
+      ? Effect.never
+      : followApprovals(scope, parentThreadId, taskId, remote);
     const waited = yield* forwarding
       .waitForThread(
         scope,
@@ -1268,7 +1309,7 @@ const make = Effect.gen(function* () {
         },
         canonicalJsonDigest([...questions].toSorted()),
       )
-      .pipe(Effect.raceFirst(endedHere));
+      .pipe(Effect.raceFirst(endedHere), Effect.raceFirst(reportApprovals));
     // The next look reads the result and stops it there.
     if ("endedHere" in waited) return false;
     if (waited.pendingQuestionRequestIds !== undefined) {

@@ -17,6 +17,21 @@ const base = {
 };
 
 describe("resolveSubagentRowPresentation", () => {
+  it("says that a worker on another computer waits for the person", () => {
+    const remoteChild = {
+      environmentId: "other" as never,
+      threadId: "there" as never,
+      label: "Other computer",
+    };
+    const label = (needsApprovalAt?: string) =>
+      resolveSubagentRowPresentation({
+        ...base,
+        remoteChild: { ...remoteChild, ...(needsApprovalAt ? { needsApprovalAt } : {}) },
+      }).statusLabel;
+    expect(label()).toBe("Working");
+    expect(label("2026-06-20T00:00:05.000Z")).toBe("Needs you");
+  });
+
   it("leads with the result once the agent has settled", () => {
     const row = resolveSubagentRowPresentation({
       ...base,

@@ -15,7 +15,7 @@ import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
 import { SwarmRunOn } from "./settings.ts";
 import {
   OrchestrationV2ActivityLine,
-  OrchestrationV2PendingRuntimeRequestSummary,
+  OrchestrationV2PendingRuntimeRequestSummaryJson,
   OrchestrationV2ThreadLaunchInput,
 } from "./orchestrationV2.ts";
 
@@ -118,7 +118,7 @@ export const SwarmWorker = Schema.Struct({
   machine: Schema.NullOr(SwarmMachine),
   disconnected: Schema.optional(Schema.Literal(true)),
   places: Schema.optionalKey(Schema.Array(SwarmPlace)),
-  pendingRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
+  pendingRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummaryJson),
   /** Null until it starts. */
   threadId: Schema.NullOr(ThreadId),
   taskId: Schema.NullOr(NodeId),

@@ -2465,6 +2465,7 @@ function mobileAgentRows(
     if (
       item.status === "failed" ||
       item.status === "waiting" ||
+      (live && item.remoteChild?.needsApprovalAt !== undefined) ||
       display.childThreadInputs?.some(
         (child) =>
           child.id === (item.remoteChild?.threadId ?? item.childThreadId) &&

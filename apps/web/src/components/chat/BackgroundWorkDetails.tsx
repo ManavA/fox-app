@@ -249,11 +249,13 @@ function BackgroundWorkDetailsContent(
           child.environmentId === (remote?.environmentId ?? props.environmentId) &&
           child.id === (remote?.threadId ?? row.childThreadId),
       );
-      const action = request ? (
-        <span className="text-info-foreground group-hover/subagent:underline underline-offset-2">
-          {request.hasPendingApprovals ? <T>Open approval</T> : <T>Open question</T>}
-        </span>
-      ) : null;
+      const approves = request?.hasPendingApprovals ?? remote?.needsApprovalAt !== undefined;
+      const action =
+        request || approves ? (
+          <span className="text-info-foreground group-hover/subagent:underline underline-offset-2">
+            {approves ? <T>Open approval</T> : <T>Open question</T>}
+          </span>
+        ) : null;
       return { ...row, action };
     })
     .sort((a, b) => Number(!!b.action) - Number(!!a.action));
@@ -267,7 +269,7 @@ function BackgroundWorkDetailsContent(
       className="grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out starting:grid-rows-[0fr] starting:opacity-0 motion-reduce:transition-none"
     >
       <div className="min-h-0 overflow-hidden">
-        <div className="relative mb-1.5 max-h-96 overflow-y-auto pe-0.5 [&>section:not(:first-child)]:pt-1">
+        <div className="relative mb-1.5 max-h-[min(24rem,40vh)] overflow-y-auto pe-0.5 [&>section:not(:first-child)]:pt-1">
           {agents.length > 0 ? (
             <section aria-labelledby={subagentsId}>
               <h3

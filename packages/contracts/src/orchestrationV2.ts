@@ -1253,6 +1253,8 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
    * one owed, so each reaches the thread there once however often it is sent.
    */
   stopCount: Schema.optional(NonNegativeInt),
+  /** Since when the thread there waits for the person to approve something. */
+  needsApprovalAt: Schema.optional(IsoDateTime),
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
@@ -4519,6 +4521,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     parentThreadId: ThreadId,
     taskId: NodeId,
+  }),
+  /** The thread there started to wait for an approval, or no longer does. */
+  Schema.Struct({
+    type: Schema.Literal("delegated_task.remote.approval"),
+    commandId: CommandId,
+    parentThreadId: ThreadId,
+    taskId: NodeId,
+    needsApprovalAt: Schema.NullOr(IsoDateTime),
   }),
   /**
    * Completes a delegated task that ran in a linked environment, with what its
