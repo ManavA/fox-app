@@ -387,10 +387,7 @@ export function WorkspaceView({
   const conversationMissing =
     terminalSession?.state.summary?.nativeConversationMissing === true && !terminalFailed;
   const terminalHeaderHidden =
-    agentInTab ||
-    (standaloneTerminal &&
-      (zoomed || shownPanes.length === 1) &&
-      (selectedSurface?.kind !== "terminal" || selectedSurface.terminalIds.length <= 1));
+    agentInTab || (standaloneTerminal && (zoomed || shownPanes.length === 1));
   const nativeActionInput =
     canOperateTerminal && tab?.terminalTabId && launchCwd && canRetryNative
       ? ({
@@ -840,7 +837,14 @@ export function WorkspaceView({
     if (nextTab.terminalTabId === AGENT_TERMINAL_ID) {
       focusTerminalOnNavigation(nextTab.thread, AGENT_TERMINAL_ID);
     } else if (nextTab.terminalTabId && pane?.kind === "terminal" && pane.terminalId) {
-      focusTerminalOnNavigation(nextTab.thread, pane.terminalId);
+      const surface = selectActiveRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        nextTab.thread,
+      );
+      focusTerminalOnNavigation(
+        nextTab.thread,
+        surface?.kind === "terminal" ? surface.activeTerminalId : pane.terminalId,
+      );
     }
     navigateToTab(nextTab);
   };

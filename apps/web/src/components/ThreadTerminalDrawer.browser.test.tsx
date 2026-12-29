@@ -1243,17 +1243,19 @@ it.each(["drawer", "panel"] as const)(
     const onPaneLayoutChange = vi.fn();
     let layout: PaneLayout = { root: SPLIT.layout, zoomed: false };
     const drawer = () => (
-      <Drawer
-        mode={mode}
-        threadRef={threadRef}
-        onCloseTerminal={() => {}}
-        terminalIds={["term-1", "term-2"]}
-        terminalGroup={{ layout: layout.root, ...(layout.zoomed ? { zoomed: true } : {}) }}
-        onPaneLayoutChange={(_group, next) => {
-          layout = next;
-          onPaneLayoutChange(next);
-        }}
-      />
+      <div className={mode === "panel" ? "flex h-60" : undefined}>
+        <Drawer
+          mode={mode}
+          threadRef={threadRef}
+          onCloseTerminal={() => {}}
+          terminalIds={["term-1", "term-2"]}
+          terminalGroup={{ layout: layout.root, ...(layout.zoomed ? { zoomed: true } : {}) }}
+          onPaneLayoutChange={(_group, next) => {
+            layout = next;
+            onPaneLayoutChange(next);
+          }}
+        />
+      </div>
     );
     await using screen = await render(drawer());
     const divider = () =>
@@ -1392,7 +1394,7 @@ function dragTerminalWithMouse(element: Element) {
       await mouse.send("Input.dispatchMouseEvent", {
         type: "mousePressed",
         x: box.x + 3,
-        y: box.y + 3,
+        y: box.y + box.height / 2,
         button: "left",
         buttons: 1,
       });
@@ -1485,9 +1487,16 @@ it("marks an outside drop on a full drawer tab as blocked but still allows a swa
       onDropPaneBetweenGroups={onDropPaneBetweenGroups}
     />,
   );
-  const source = screen.getByRole("button", { name: "Terminal 5", exact: true }).element();
+  const list = screen.getByRole("button", { name: "5 terminals" });
+  const openList = async () => {
+    await list.click();
+    await expect
+      .element(page.getByRole("button", { name: "Terminal 5", exact: true }))
+      .toBeVisible();
+    return page.getByRole("button", { name: "Terminal 5", exact: true }).element();
+  };
   const box = document.querySelector('[data-pane="term-1"]')!.getBoundingClientRect();
-  const mouse = dragTerminalWithMouse(source);
+  let mouse = dragTerminalWithMouse(await openList());
   await mouse.start();
   await mouse.point("mouseMoved", box.left + 10, box.top + box.height / 2);
   await vi.waitFor(() =>
@@ -1497,8 +1506,66 @@ it("marks an outside drop on a full drawer tab as blocked but still allows a swa
   );
   await mouse.point("mouseReleased", box.left + 10, box.top + box.height / 2);
   expect(onDropPaneBetweenGroups).not.toHaveBeenCalled();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  mouse = dragTerminalWithMouse(await openList());
   await mouse.start();
   await mouse.point("mouseMoved", box.left + box.width / 2, box.top + box.height / 2);
   await mouse.point("mouseReleased", box.left + box.width / 2, box.top + box.height / 2);
   expect(onDropPaneBetweenGroups).toHaveBeenCalledExactlyOnceWith("term-5", "term-1", "swap");
+});
+
+it("keeps the terminal list closed until asked, pins it, and hides it for a full-size pane", async () => {
+  await import("~/index.css");
+  await page.viewport(1100, 780);
+  localStorage.removeItem("t3code:terminal-list-pinned");
+  const { other: threadRef } = setup("running");
+  const onActiveTerminalChange = vi.fn();
+  const onPaneLayoutChange = vi.fn();
+  const drawer = (zoomed: boolean) => (
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      terminalIds={["term-1", "term-2", "term-3"]}
+      terminalGroups={[
+        {
+          id: "group-1",
+          terminalIds: ["term-1", "term-2"],
+          layout: SPLIT.layout,
+          ...(zoomed ? { zoomed: true as const } : {}),
+        },
+        { id: "group-2", terminalIds: ["term-3"] },
+      ]}
+      onActiveTerminalChange={onActiveTerminalChange}
+      onPaneLayoutChange={onPaneLayoutChange}
+    />
+  );
+  await using screen = await render(drawer(false));
+  const width = () => document.querySelector('[data-pane="term-1"]')!.getBoundingClientRect().width;
+  const button = screen.getByRole("button", { name: "3 terminals" });
+  const third = page.getByRole("button", { name: "Terminal 3", exact: true });
+  const full = width();
+  expect(full * 2).toBeCloseTo(screen.container.getBoundingClientRect().width, 0);
+  await expect.element(third).not.toBeInTheDocument();
+  await button.click();
+  await third.click();
+  expect(onActiveTerminalChange).toHaveBeenLastCalledWith("term-3");
+  await expect.element(third).not.toBeInTheDocument();
+
+  await button.click();
+  await page.getByRole("button", { name: "Pin the terminal list" }).click();
+  await expect.element(third).toBeVisible();
+  expect(width()).toBeLessThan(full);
+  await screen.rerender(drawer(true));
+  await expect.element(third).not.toBeInTheDocument();
+  await screen.rerender(drawer(false));
+  await expect.element(third).toBeVisible();
+  await button.click();
+  await expect.element(third).not.toBeInTheDocument();
+  expect(width()).toBeCloseTo(full, 0);
+
+  await screen.getByRole("button", { name: "Full-size pane on or off" }).first().click();
+  expect(onPaneLayoutChange).toHaveBeenLastCalledWith("group-1", {
+    root: SPLIT.layout,
+    zoomed: true,
+  });
 });
