@@ -13,9 +13,12 @@ import {
   terminalPromptNavigationData,
   writeTerminalOutputUpdate,
 } from "../../components/ThreadTerminalDrawer";
-import { GHOSTTY_CELL_WIDE, GhosttyTerminalCore } from "@t3tools/terminal-ghostty/core";
+import { dimColor, GHOSTTY_CELL_WIDE, GhosttyTerminalCore } from "@t3tools/terminal-ghostty/core";
 import { GhosttyRuntime } from "@t3tools/terminal-ghostty/runtime";
 import { terminalNavigationShortcutData } from "../../keybindings";
+import { APP_THEMES } from "@t3tools/shared/themeCollection";
+import { parseThemeColor, themeContrastRatio, themeOklchToRgb } from "@t3tools/shared/themeColors";
+import { getThemeColorsForAppearance } from "@t3tools/shared/themePalettes";
 import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
 
 vi.mock("@t3tools/terminal-ghostty/vendor/ghostty-vt.wasm?url", async () => ({
@@ -24,6 +27,26 @@ vi.mock("@t3tools/terminal-ghostty/vendor/ghostty-vt.wasm?url", async () => ({
 vi.mock("@t3tools/terminal-ghostty/vendor/ghostty-write-pty.wasm?url&no-inline", async () => ({
   default: (await import("@t3tools/terminal-ghostty/vendor/ghostty-write-pty.wasm?inline")).default,
 }));
+
+it("keeps dim text at 3:1 in every bundled theme, and never lifts a colour that had less", () => {
+  const rgb = (color: string) => themeOklchToRgb(parseThemeColor(color)!.color);
+  for (const theme of APP_THEMES) {
+    for (const mode of ["light", "dark"] as const) {
+      const colors = getThemeColorsForAppearance(theme, mode);
+      if (!colors) continue;
+      const background = rgb(colors.terminalBackground);
+      for (const color of [colors.terminalForeground, ...(theme.terminalPalette?.[mode] ?? [])]) {
+        const dim = dimColor(rgb(color), background);
+        expect(themeContrastRatio(dim, background), `${theme.id} ${color}`).toBeGreaterThanOrEqual(
+          3,
+        );
+      }
+    }
+  }
+  const black = { r: 0, g: 0, b: 0 };
+  expect(dimColor({ r: 40, g: 40, b: 40 }, black)).toEqual({ r: 40, g: 40, b: 40 });
+  expect(dimColor({ r: 255, g: 255, b: 255 }, black)).toEqual({ r: 153, g: 153, b: 153 });
+});
 
 const CURSOR_BAR = 0;
 const CURSOR_UNDERLINE = 2;
@@ -394,7 +417,7 @@ describe("GhosttyTerminalCore snapshots", () => {
     core.resetAndWrite("\x1b[2;7;38;2;40;100;200;48;2;12;34;56mC\x1b[0m");
     expect(core.snapshot().rowData[0]!.cells[0]).toMatchObject({
       text: "C",
-      foreground: { r: 22, g: 59, b: 112 },
+      foreground: { r: 12, g: 34, b: 56 },
       background: { r: 40, g: 100, b: 200 },
       bold: false,
       underline: false,

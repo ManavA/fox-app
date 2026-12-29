@@ -28,6 +28,8 @@ If text looks thin on a Mac, turn off **Settings → Appearance → Font smoothi
 
 Open **Settings → Appearance → Terminal colors** to give the terminal its own colors. **Match the theme** follows the app's theme. You can also choose a different theme or use your detected Ghostty colors. Import a Ghostty or iTerm2 color file with **Add theme**, then choose it from **Terminal colors**.
 
+In every theme that comes with Fox, terminal text, all 16 terminal colors and selected text have a contrast of at least 4.5:1, and dim text at least 3:1. Imported themes keep their own colors. Turn on **Readable terminal colors** to change the ones that are hard to read.
+
 ## Composer context
 
 Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.

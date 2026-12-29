@@ -28,7 +28,6 @@ export type SettingsPath =
   | "/settings/voice"
   | "/settings/appearance"
   | "/settings/chat"
-  | "/settings/diffs"
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
@@ -36,7 +35,6 @@ export type SettingsPath =
   | "/settings/learning"
   | "/settings/threads"
   | "/settings/browser"
-  | "/settings/devices"
   | "/settings/computer-control"
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
@@ -116,13 +114,11 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/general": msg("General"),
   "/settings/appearance": msg("Appearance"),
   "/settings/chat": msg("Chat"),
-  "/settings/diffs": msg("Diffs & pull requests"),
-  "/settings/keybindings": msg("Keybindings"),
+  "/settings/keybindings": msg("Keyboard shortcuts"),
   "/settings/snap-shot": msg("Snapshots"),
   "/settings/providers": msg("Providers"),
-  "/settings/threads": msg("Chats"),
-  "/settings/browser": msg("Browser"),
-  "/settings/devices": msg("Devices"),
+  "/settings/threads": msg("Agent defaults"),
+  "/settings/browser": msg("Browser & devices"),
   "/settings/computer-control": msg("Computer control"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/tools": msg("Tools"),
@@ -136,9 +132,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/labs": msg("Labs"),
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
-  "/settings/archived": msg({
-    context: "noun, settings page of archived threads",
-  })`Archive`,
+  "/settings/archived": msg("Archived chats"),
 };
 
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
@@ -148,9 +142,16 @@ export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> =
   "/settings/access": msg({ context: "settings navigation item" })`Sharing & access`,
 };
 
+/** An earlier name of a page, so a person who remembers it still finds the rows. */
+const FORMER_PAGE_LABELS: Partial<Record<SettingsPath, string | Msg>> = {
+  "/settings/threads": msg("Chats"),
+};
+
 type SettingsNavGroup = {
   readonly heading: string;
   readonly headingHidden?: true;
+  /** Pages few people need: the sidebar folds them under the heading. */
+  readonly advanced?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
 };
 
@@ -163,37 +164,46 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/general",
       "/settings/appearance",
       "/settings/chat",
-      "/settings/diffs",
       "/settings/keybindings",
       "/settings/voice",
-      "/settings/snap-shot",
     ],
   },
   {
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/threads",
       "/settings/tools",
       "/settings/learning",
-      "/settings/threads",
-      "/settings/browser",
-      "/settings/devices",
       "/settings/computer-control",
-      "/settings/scheduled-tasks",
     ],
   },
   {
-    heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
-  },
-  {
-    heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+    heading: msg("Projects & environments"),
+    paths: [
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/connections",
+      "/settings/access",
+    ],
   },
   {
     heading: msg("More"),
     headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    paths: ["/settings/archived", "/settings/about"],
+  },
+  {
+    heading: msg("Advanced"),
+    advanced: true,
+    paths: [
+      "/settings/browser",
+      "/settings/scheduled-tasks",
+      "/settings/snap-shot",
+      "/settings/worktrees",
+      "/settings/secrets",
+      "/settings/maintenance",
+      "/settings/labs",
+    ],
   },
 ];
 
@@ -421,7 +431,7 @@ const SETTINGS_ROWS = [
   {
     id: "diff-color-scheme",
     title: msg("Diff colors"),
-    to: "/settings/diffs",
+    to: "/settings/chat",
     searchTerms: [
       msg("red green blue orange additions deletions changes counts palette colorblind"),
     ],
@@ -503,6 +513,12 @@ const SETTINGS_ROWS = [
     title: msg("Terminal colors"),
     to: "/settings/appearance",
     searchTerms: [msg("ansi palette theme ghostty iterm")],
+  },
+  {
+    id: "terminal-readable-colors",
+    title: msg("Readable terminal colors"),
+    to: "/settings/appearance",
+    searchTerms: [msg("contrast ansi imported theme hard to read dim")],
   },
   {
     id: "terminal-cursor",
@@ -1096,25 +1112,25 @@ const SETTINGS_ROWS = [
   {
     id: "hide-whitespace-changes",
     title: msg("Hide whitespace changes"),
-    to: "/settings/diffs",
+    to: "/settings/chat",
     searchTerms: [msg("diff ignore spaces edits default")],
   },
   {
     id: "default-diff-file-state",
     title: msg("Default diff file state"),
-    to: "/settings/diffs",
+    to: "/settings/chat",
     searchTerms: [msg("collapsed expanded collapse expand files pull request pr code tab")],
   },
   {
     id: "diff-layout",
     title: msg("Diff layout"),
-    to: "/settings/diffs",
+    to: "/settings/chat",
     searchTerms: [msg("stacked split side by side unified inline view")],
   },
   {
     id: "proactive-panels",
     title: msg("Open subagents, pull requests, and changes panels proactively"),
-    to: "/settings/diffs",
+    to: "/settings/chat",
     searchTerms: [
       msg(
         "proactive automatically open subagents agents diff pull request pr right panel agent completion",
@@ -1417,6 +1433,20 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("about check for updates download install upgrade release")],
   },
   {
+    id: "automatic-updates",
+    title: msg("Automatic updates"),
+    to: "/settings/about",
+    searchTerms: [msg("auto update check download new version")],
+    desktopOnly: true,
+  },
+  {
+    id: "beta-versions",
+    title: msg("Beta versions"),
+    to: "/settings/about",
+    searchTerms: [msg("release channel beta prerelease stable")],
+    desktopOnly: true,
+  },
+  {
     id: "update-track",
     title: msg("Update track"),
     to: "/settings/about",
@@ -1628,7 +1658,7 @@ const SETTINGS_ROWS = [
   {
     id: "device-sources",
     title: msg("Device sources"),
-    to: "/settings/devices",
+    to: "/settings/browser",
     searchTerms: [
       msg(
         "device hosts ssh remote mac mini identity key connection eas expo cloud simlock pool gateway local simulators",
@@ -1638,7 +1668,7 @@ const SETTINGS_ROWS = [
   {
     id: "agent-device-access",
     title: msg("Agents can use devices"),
-    to: "/settings/devices",
+    to: "/settings/browser",
     targetId: "devices",
     searchTerms: [msg("allow simulator emulator ios android drive tools sessions")],
   },
@@ -1665,14 +1695,14 @@ const SETTINGS_ROWS = [
   {
     id: "device-hub",
     title: msg("Use devices"),
-    to: "/settings/devices",
+    to: "/settings/browser",
     targetId: "devices",
     searchTerms: [msg("device hub simulator emulator ios android install start version")],
   },
   {
     id: "device-platform-support",
     title: msg("Local simulators"),
-    to: "/settings/devices",
+    to: "/settings/browser",
     targetId: "device-sources",
     searchTerms: [msg("simulator support xcode android studio sdk avd runtime")],
   },
@@ -1741,7 +1771,7 @@ const SETTINGS_ROWS = [
   {
     id: "pull-request-links-open-in-app",
     title: msg("Open pull requests and issues in Fox"),
-    to: "/settings/diffs",
+    to: "/settings/chat",
     searchTerms: [
       `pr commit issue links ${SOURCE_CONTROL_HOST_LABELS} linear jira browser external click default pull request view panel`,
     ],
@@ -1915,6 +1945,14 @@ const SETTINGS_ROWS = [
     to: "/settings/connections",
     searchTerms: [msg("turn off on disable enable local server agents remote only restart")],
     desktopOnly: true,
+  },
+  {
+    id: "phone-pairing",
+    title: msg("Phone or tablet"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [msg("pair phone tablet QR code scan mobile iPhone Android")],
+    localEnvironmentOnly: true,
   },
   {
     id: "network-access",
@@ -2120,6 +2158,17 @@ const SETTINGS_SUBSECTIONS = {
     ],
   },
   "file-links": { title: msg("File links"), rows: ["file-link-open-target"] },
+  diffs: {
+    title: msg("Diffs & pull requests"),
+    rows: [
+      "diff-layout",
+      "hide-whitespace-changes",
+      "default-diff-file-state",
+      "diff-color-scheme",
+      "proactive-panels",
+      "pull-request-links-open-in-app",
+    ],
+  },
   activity: { title: msg("Activity"), rows: ["chat-detail", "tool-call-visibility"] },
   "screen-reader": {
     title: msg("Screen reader"),
@@ -2197,7 +2246,7 @@ const SETTINGS_SUBSECTIONS = {
     rows: ["automatic-pull", "remove-agent-credits-on-merge", "pull-request-merge-method"],
   },
   "project-defaults": {
-    title: msg("New threads"),
+    title: msg("New chats"),
     rows: [
       "project-defaults",
       "default-model",
@@ -2247,6 +2296,7 @@ const SETTINGS_SUBSECTIONS = {
     rows: [
       "terminal-font",
       "terminal-colors",
+      "terminal-readable-colors",
       "terminal-cursor",
       "terminal-look",
       "terminal-input-highlighting",
@@ -2304,7 +2354,15 @@ const SETTINGS_SUBSECTIONS = {
   },
   about: {
     title: msg("App"),
-    rows: ["app-version", "update-track", "cli-command", "mobile-app", "welcome-page"],
+    rows: [
+      "app-version",
+      "automatic-updates",
+      "beta-versions",
+      "update-track",
+      "cli-command",
+      "mobile-app",
+      "welcome-page",
+    ],
   },
 } satisfies Record<string, { title: string | Msg; rows: SettingsSearchItemId[] }>;
 
@@ -2336,13 +2394,11 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/voice": null,
   "/settings/appearance": null,
   "/settings/chat": null,
-  "/settings/diffs": null,
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/threads": null,
   "/settings/browser": null,
-  "/settings/devices": null,
   "/settings/computer-control": null,
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
@@ -2362,6 +2418,13 @@ const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([
   ["/settings/integrations", "/settings/browser"],
   ["/settings/storage", "/settings/maintenance"],
   ["/settings/beta", "/settings/labs"],
+  ["/settings/diffs", "/settings/chat"],
+  ["/settings/devices", "/settings/browser"],
+]);
+// Pages that became a section of another page.
+const MERGED_PAGE_SECTIONS: ReadonlyMap<string, string> = new Map([
+  ["/settings/diffs", "diffs"],
+  ["/settings/devices", "devices"],
 ]);
 const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
@@ -2378,7 +2441,7 @@ const MOVED_SECTION_ANCHORS: ReadonlyMap<string, SettingsPath> = new Map([
 ]);
 
 /** Where an old settings link now lives. Its anchor finds the page its row moved to. */
-export function movedSettingsPath(pathname: string, hash: string): SettingsPath | null {
+export function movedSettingsLocation(pathname: string, hash: string) {
   if (!SPLIT_SETTINGS_PATHS.has(pathname)) return null;
   const items: readonly SettingsSearchItem[] = SETTINGS_SEARCH_ITEMS;
   const anchored = hash
@@ -2386,7 +2449,8 @@ export function movedSettingsPath(pathname: string, hash: string): SettingsPath 
     : undefined;
   const to =
     anchored?.to ?? MOVED_SECTION_ANCHORS.get(hash) ?? RENAMED_SETTINGS_PATHS.get(pathname) ?? null;
-  return to === pathname ? null : to;
+  if (to === null || to === pathname) return null;
+  return { to, hash: hash || (MERGED_PAGE_SECTIONS.get(pathname) ?? "") };
 }
 
 export function getSettingsSearchTargetScope(targetId: string) {
@@ -2546,6 +2610,9 @@ export function searchSettings(
         displayedTitle,
         normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
         normalizeSearchText(displayedNavLabel),
+        ...[FORMER_PAGE_LABELS[item.to] ?? []]
+          .flat()
+          .flatMap((label) => [mSource(label), translate(label)].map(normalizeSearchText)),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mSource(term))),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
       ];

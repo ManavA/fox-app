@@ -1,5 +1,7 @@
 #!/bin/bash
-# Signs a copy of Fox.app, has Apple notarize it and makes the DMG people download. Runs on a Mac.
+# Signs a copy of Fox.app, has Apple notarize it and makes the DMG people download
+# and the ZIP that an installed Fox updates from. Runs on a Mac. The JSON beside them records
+# the version, sizes and hashes that update-files.ts compares after the copy.
 #
 #   release-mac.sh --identity "Developer ID Application" <Fox.app> <output folder>
 #   release-mac.sh --identity <any certificate> --test <Fox.app> <output folder>
@@ -20,7 +22,7 @@ while [[ ${1:-} == --* ]]; do
     *) die "Unknown option $1" ;;
   esac
 done
-[[ $# == 2 && -n $identity ]] || die "$(sed -n '3,6s/^# *//p' "$0")"
+[[ $# == 2 && -n $identity ]] || die "$(sed -n '5,8s/^# *//p' "$0")"
 source=$1
 [[ -d $source/Contents ]] || die "$source is not an app."
 python3 "$here/check-permissions.py" "$source" "$here/entitlements.plist"
@@ -47,7 +49,9 @@ version=$(plutil -extract FoxReleaseVersion raw "$source/Contents/Info.plist") |
 arch=$(lipo -archs "$source/Contents/MacOS/Fox")
 [[ $arch == arm64 ]] || die "Fox.app must be built for Apple silicon."
 name=Fox-$version-$arch${test:+-TEST-DO-NOT-PUBLISH}
-[[ ! -e $out/$name.dmg ]] || die "$out/$name.dmg already exists."
+for kind in dmg zip json; do
+  [[ ! -e $out/$name.$kind ]] || die "$out/$name.$kind already exists."
+done
 work=$(mktemp -d "$out/.release.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 app=$work/Fox.app
@@ -134,5 +138,14 @@ else
   codesign --verify --strict "$dmg"
 fi
 hdiutil verify -quiet "$dmg"
-mv "$dmg" "$out/"
-(cd "$out" && shasum -a 256 "$name.dmg")
+# Packed after the ticket is attached, from the same signed app as the DMG.
+ditto -c -k --sequesterRsrc --keepParent "$app" "$work/$name.zip"
+ditto -x -k "$work/$name.zip" "$work/unpacked"
+codesign --verify --deep --strict "$work/unpacked/Fox.app"
+if [[ -z $test ]]; then
+  xcrun stapler validate "$work/unpacked/Fox.app"
+  spctl --assess --type execute "$work/unpacked/Fox.app"
+fi
+"$here/describe-release.sh" "$version" "$dmg" "$work/$name.zip" >"$work/$name.json"
+mv "$dmg" "$work/$name.zip" "$work/$name.json" "$out/"
+(cd "$out" && shasum -a 256 "$name.dmg" "$name.zip")

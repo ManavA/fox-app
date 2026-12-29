@@ -2,6 +2,7 @@ import {
   DesktopUpdateActionResultSchema,
   DesktopUpdateChannelSchema,
   DesktopUpdateCheckResultSchema,
+  DesktopUpdatePreferencesSchema,
   DesktopUpdateStateSchema,
 } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
@@ -32,6 +33,16 @@ export const setUpdateChannel = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.updates.setChannel")(function* ({ channel, minimumVersion }) {
     const updates = yield* DesktopUpdates.DesktopUpdates;
     return yield* updates.setChannel(channel, { minimumVersion });
+  }),
+});
+
+export const setUpdatePreferences = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.UPDATE_SET_PREFERENCES_CHANNEL,
+  payload: DesktopUpdatePreferencesSchema,
+  result: DesktopUpdateStateSchema,
+  handler: Effect.fn("desktop.ipc.updates.setPreferences")(function* (preferences) {
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    return yield* updates.setPreferences(preferences);
   }),
 });
 

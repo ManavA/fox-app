@@ -1,6 +1,7 @@
 import {
   mixThemeRgbColors,
   parseThemeColor,
+  readableTerminalColors,
   readableThemeColorOn,
   themeContrastRatio,
   themeOklchToRgb,
@@ -199,8 +200,17 @@ function setApart(color: string, surfaces: ReadonlyArray<string>, text: string) 
   return result;
 }
 
+const terminalColorsOf = (colors: ThemeColors, palette: ReadonlyArray<string>) =>
+  readableTerminalColors({
+    background: colors.terminalBackground,
+    foreground: colors.terminalForeground,
+    selection: colors.terminalSelection,
+    palette,
+  });
+
 function readableWorkspaceColors(colors: ThemeColors): ThemeColors {
   const { canvas, sidebar, surface, surfaceOverlay, accentSurface } = colors;
+  const terminal = terminalColorsOf(colors, []);
   const selected = (row: string) => setApart(row, [sidebar, canvas], colors.sidebarForeground);
   const sidebarRowActive = selected(colors.sidebarRowActive);
   const sidebarRowSelected = selected(colors.sidebarRowSelected);
@@ -222,15 +232,27 @@ function readableWorkspaceColors(colors: ThemeColors): ThemeColors {
     input: readableOnAll(colors.input, surfaces, 3),
     focus: readableOnAll(colors.focus, surfaces, 3),
     iconMuted: readableOnAll(colors.iconMuted, surfaces, 3),
+    terminalForeground: terminal.foreground,
+    terminalSelection: terminal.selection,
   };
 }
 
-export function readableWorkspaceTheme(theme: ThemeDefinition): ThemeDefinition {
+/** A bundled theme with its interface and terminal text made readable on every side it has. */
+export function readableTheme(theme: ThemeDefinition): ThemeDefinition {
   const light = theme.variants?.light;
   const dark = theme.variants?.dark;
   return {
     ...theme,
     colors: readableWorkspaceColors(theme.colors),
+    ...(theme.terminalPalette && {
+      terminalPalette: Object.fromEntries(
+        Object.entries(theme.terminalPalette).map(([mode, palette]) => [
+          mode,
+          terminalColorsOf(theme.variants?.[mode as ThemeAppearance] ?? theme.colors, palette)
+            .palette,
+        ]),
+      ),
+    }),
     ...(theme.variants && {
       variants: {
         ...(light && { light: readableWorkspaceColors(light) }),

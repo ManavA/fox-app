@@ -1,5 +1,4 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -93,6 +92,7 @@ const layerDesktopUpdates = ({ updates }: MenuServices) =>
     setChannel: () => Effect.die("unexpected setChannel"),
     check: () => Effect.die("unexpected check"),
     download: Effect.die("unexpected download"),
+    setPreferences: () => Effect.die("unexpected setPreferences"),
     install: Effect.die("unexpected install"),
     installPrepared: () => Effect.die("unexpected installPrepared"),
     ...updates,
@@ -202,7 +202,7 @@ const checkForUpdatesMenuItem = (services: MenuServices) =>
       applicationMenuTemplate,
       { platform: "darwin" },
       services,
-    ).pipe(Effect.provideService(FoxReleasesPublished, true));
+    );
 
     const appMenu = (yield* Deferred.await(applicationMenuTemplate))[0];
     if (!Array.isArray(appMenu?.submenu)) {
@@ -406,25 +406,6 @@ describe("DesktopApplicationMenu", () => {
           items.find((item) => item.accelerator?.toLowerCase().endsWith("+m")),
           platform,
         );
-      }
-    }),
-  );
-
-  it.effect("offers no update check while Fox has no releases", () =>
-    Effect.gen(function* () {
-      for (const platform of ["darwin", "linux"] as const) {
-        const applicationMenuTemplate =
-          yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
-        yield* configureMenu(yield* Deferred.make<string>(), applicationMenuTemplate, {
-          platform,
-        });
-
-        const template = yield* Deferred.await(applicationMenuTemplate);
-        const labels = template.flatMap((menu) =>
-          Array.isArray(menu.submenu) ? menu.submenu.map((item) => item.label) : [],
-        );
-        assert.include(labels, "Settings...");
-        assert.notInclude(labels, "Check for Updates...");
       }
     }),
   );

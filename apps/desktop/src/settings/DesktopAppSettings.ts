@@ -5,6 +5,7 @@ import {
   type DesktopQuitAction,
   type DesktopServerExposureMode,
   type DesktopUpdateChannel,
+  type DesktopUpdatePreferences,
 } from "@t3tools/contracts/ipc";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
@@ -36,6 +37,9 @@ const CustomFrontend = Schema.Union([
 export type CustomFrontend = typeof CustomFrontend.Type;
 
 export interface DesktopSettings {
+  readonly automaticUpdates: boolean;
+  /** Null until a beta has run here or a person chose. */
+  readonly betaUpdates: boolean | null;
   readonly customFrontend: CustomFrontend | null;
   readonly localEnvironmentEnabled: boolean;
   readonly linuxPasswordStore: LinuxPasswordStorePreference;
@@ -79,6 +83,8 @@ export const DEFAULT_MAIN_WINDOW_SIZE = {
 } as const;
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
+  automaticUpdates: true,
+  betaUpdates: null,
   customFrontend: null,
   localEnvironmentEnabled: true,
   linuxPasswordStore: DEFAULT_LINUX_PASSWORD_STORE,
@@ -108,6 +114,8 @@ const optionalReadableKey = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
 
 const DesktopSettingsDocument = Schema.Struct({
+  automaticUpdates: optionalReadableKey(Schema.Boolean),
+  betaUpdates: optionalReadableKey(Schema.Boolean),
   customFrontend: optionalReadableKey(CustomFrontend),
   localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
   linuxPasswordStore: optionalReadableKey(Schema.Unknown),
@@ -191,6 +199,9 @@ export class DesktopAppSettings extends Context.Service<
     readonly setUpdateChannel: (
       channel: DesktopUpdateChannel,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setUpdatePreferences: (
+      preferences: DesktopUpdatePreferences,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setWslBackendEnabled: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
@@ -247,6 +258,8 @@ function normalizeDesktopSettingsDocument(
     (parsed.wslBackendEnabled === undefined && parsed.wslMode === "wsl");
 
   return {
+    automaticUpdates: parsed.automaticUpdates !== false,
+    betaUpdates: parsed.betaUpdates ?? null,
     customFrontend: parsed.customFrontend ?? null,
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
@@ -273,6 +286,8 @@ function toDesktopSettingsDocument(
 ): DesktopSettingsDocument {
   const document: Mutable<DesktopSettingsDocument> = {};
 
+  if (!settings.automaticUpdates) document.automaticUpdates = false;
+  if (settings.betaUpdates !== null) document.betaUpdates = settings.betaUpdates;
   if (settings.customFrontend) document.customFrontend = settings.customFrontend;
   if (settings.localEnvironmentEnabled !== defaults.localEnvironmentEnabled) {
     document.localEnvironmentEnabled = settings.localEnvironmentEnabled;
@@ -380,6 +395,16 @@ function setUpdateChannel(
         updateChannel: requestedChannel,
         updateChannelConfiguredByUser: true,
       };
+}
+
+function setUpdatePreferences(
+  settings: DesktopSettings,
+  { automatic = settings.automaticUpdates, beta }: DesktopUpdatePreferences,
+): DesktopSettings {
+  const betaUpdates = beta ?? settings.betaUpdates;
+  return settings.automaticUpdates === automatic && settings.betaUpdates === betaUpdates
+    ? settings
+    : { ...settings, automaticUpdates: automatic, betaUpdates };
 }
 
 function setWslBackendEnabled(settings: DesktopSettings, enabled: boolean): DesktopSettings {
@@ -619,6 +644,9 @@ export const make = Effect.gen(function* () {
 
       return yield* persist((settings) => setTailscaleServe(settings, input));
     }),
+    setUpdatePreferences: Effect.fn("desktop.settings.setUpdatePreferences")((preferences) =>
+      persist((settings) => setUpdatePreferences(settings, preferences)),
+    ),
     setUpdateChannel: Effect.fn("desktop.settings.setUpdateChannel")(function* (channel) {
       yield* Effect.annotateCurrentSpan({ channel });
 
@@ -727,6 +755,9 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         setTailscaleServe: Effect.fn("DesktopAppSettings.setTailscaleServe")(function (input) {
           return update((settings) => setTailscaleServe(settings, input));
         }),
+        setUpdatePreferences: Effect.fn("DesktopAppSettings.setUpdatePreferences")((preferences) =>
+          update((settings) => setUpdatePreferences(settings, preferences)),
+        ),
         setUpdateChannel: Effect.fn("DesktopAppSettings.setUpdateChannel")(function (channel) {
           return update((settings) => setUpdateChannel(settings, channel));
         }),

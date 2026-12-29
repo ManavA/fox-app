@@ -18,6 +18,7 @@ PACKAGE_FILES = (
     "apps/web/package.json",
     "packages/contracts/package.json",
 )
+FEED = Path(__file__).with_name("app-update.yml")
 PERMISSIONS = Path(__file__).with_name("check-permissions.py")
 
 
@@ -91,6 +92,9 @@ def check_app(root, app):
         file = resources / name
         if not file.is_file() or file.stat().st_size == 0:
             raise ValueError(f"missing Contents/Resources/{name}")
+    feed = resources / "app-update.yml"
+    if not feed.is_file() or feed.read_bytes() != FEED.read_bytes():
+        raise ValueError("Contents/Resources/app-update.yml must name Fox's own releases")
     for name in ("fox", "foxd"):
         file = resources / "foxdb" / name
         if not file.is_file() or file.stat().st_size == 0 or not os.access(file, os.X_OK):

@@ -480,6 +480,29 @@ function SeparateFontsRow({
   );
 }
 
+function ReadableTerminalColorsRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const { terminalReadableColors } = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const row = searchableSetting("terminal-readable-colors");
+  return (
+    <SettingsRow
+      {...row}
+      description={gt`Changes the colors of imported themes that are hard to read. Fox's own themes are always readable.`}
+      control={
+        <Switch
+          checked={terminalReadableColors}
+          onCheckedChange={(checked) =>
+            updateSettings({ terminalReadableColors: Boolean(checked) })
+          }
+          aria-label={row.title}
+        />
+      }
+    />
+  );
+}
+
 function SimpleFontRows() {
   const gt = useGT();
   const settings = useScopedSettings();
@@ -552,6 +575,7 @@ export function TypographySection() {
       >
         {showAdvanced ? <TerminalFontRow /> : null}
         <TerminalColorsRow />
+        <ReadableTerminalColorsRow />
         <TerminalCursorRow />
         <TerminalLookRow />
         <TerminalBehaviorSettings />

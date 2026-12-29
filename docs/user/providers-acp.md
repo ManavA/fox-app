@@ -58,7 +58,7 @@ Credentials stay in the agent's own store; changing a shared login stops running
 - **Models & options**: Reported automatically by the agent in the model picker. Add unlisted model IDs under **Custom models**.
 - **Commands & skills**: Agent slash commands appear under **Provider** in `/`; `$`-prefixed commands appear in the `$` skill menu.
 - **Native sessions**: When supported by the agent, select it in **Settings → Providers**, choose a project, and select **List sessions** to import existing sessions into Fox threads. On mobile, open the agent in **Settings → Providers** and tap **Native sessions**.
-- **Text generation**: Select an ACP model in **Settings → Threads → Text generation model** to generate titles, commit messages, and PR descriptions.
+- **Text generation**: Select an ACP model in **Settings → Agent defaults → Text generation model** to generate titles, commit messages, and PR descriptions.
 
 ## Permissions and terminals
 

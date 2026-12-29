@@ -1,7 +1,7 @@
 import { browserSignInReachesFox } from "../../cloud/publicConfig";
 
 /** Leaves the email form, whose code the person types in. */
-export const EMAIL_SIGN_IN_ONLY = {
+const EMAIL_SIGN_IN_ONLY = {
   elements: { socialButtonsRoot: "hidden", dividerRow: "hidden" },
 };
 

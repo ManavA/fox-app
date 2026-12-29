@@ -1,19 +1,15 @@
 # Welcome page
 
-The Welcome page sets up Fox in a few short steps on a fresh local installation. You can skip every step. Only a ready agent matters for chatting.
+The Welcome page sets up Fox in three short screens on a fresh local installation. You can skip every one of them. Only a ready agent matters for chatting.
 
-1. **Welcome**: Start setup, or choose **Skip for now**.
-2. Use **Look** to choose light, dark, or system mode and decide how much of the agent's work a chat shows.
-3. Use **Colors** to try themes in a live preview of chat, code, changes, and the terminal. Basic is selected on a fresh install. The terminal can match the theme or use its own colors. [Appearance and themes](./appearance.md)
-4. **Your work**: Import projects and chats, take over your Ghostty look, and index a project with FoxDB. Shown when an agent is ready or this computer has a Ghostty config.
-5. **Agents and permissions**: Install and sign in to an agent. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps.
-6. **Phone and tablet**: Pair a phone or tablet by scanning a code. Shown on the computer that runs Fox, unless a policy keeps other devices out.
-7. **Ready**: Three of your keyboard shortcuts and a button that starts a new thread. Without a project, **Add a project first** goes back to your work. Without an agent, **Set up an agent** goes back to the agents.
+1. **Look**: Choose light, dark, or system mode and a color theme. Point at a theme to see all of Fox in it, and click to keep it. If this computer has a Ghostty config, **Use my Ghostty look** takes its colors, font and cursor, and **Undo** puts your own back. [Appearance and themes](./appearance.md)
+2. **Agents and permissions**: Install and sign in to an agent. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps. **Skip this step** goes on without an agent.
+3. **Your work**: Import projects and chats from Codex and Claude Code with one button, or start without them. Pairing a phone is optional here.
 
-The round arrow goes back, **Continue** goes on, and **Skip this step** is below it. Click the progress bar at the top to jump to a step. On the keyboard, **Enter** presses the main button, **Escape** skips the step, and the left and right arrows move between steps, or between choices inside a group. If you close or restart Fox, setup opens at the same step.
+**Skip setup** on the first screen goes straight to the app. The round arrow goes back, and a click on the progress bar at the top jumps to a screen. On the keyboard, **Enter** presses the main button, **Escape** goes to the next screen, and the left and right arrows move between screens, or between choices inside a group. If you close or restart Fox, setup opens at the same screen.
 
-- On a fresh desktop install, it first offers an optional sign-in to T3 Connect. Signing in opens T3 Connect setup, where you choose what to share. **Skip for now** goes straight to agent setup, and you can sign in later from the bottom of the Settings sidebar.
 - Reopen it anytime: open the command palette and choose **Open setup** (searching for "tour" or "import" finds it too), or use **Settings → About → Welcome page → Open**.
+- Everything in it is also in Settings: **Appearance**, **Providers**, **Computer control**, **Projects** for imports, and **Sharing & access** for a phone. [Connect to T3 Connect](./remote-access.md) from the bottom of the Settings sidebar.
 - To import more projects later, or chats from the ChatGPT and Claude websites, see [Import projects and chats](./import-chats.md).
 - Hosted `app.t3.codes` skips this page and prompts you to sign in to T3 Connect and run `fox-app connect` on your computer instead.
 
@@ -37,13 +33,15 @@ Codex on another device shows a code instead: copy it, then enter it on the page
 
 Installs and sign-ins go on while you look at other steps. **Continue** works once one agent is ready. **Skip this step** goes on without one.
 
+Every supported agent gets FoxDB and the Fox skills by itself, with no question and no change to the agent's own configuration files. This also holds after **Skip setup**. If FoxDB does not run on this computer, or Fox could not save its skills, this step and **Settings → Providers** say so and tell you what to do. Turn either off in **Settings → Providers**.
+
 ## Permissions of this Mac
 
-In the desktop app on a Mac, a tile beside the agents counts the permissions Fox has. **Grant** opens System Settings with a small Fox card next to it, which leads you through what is missing. It is optional, and you find it again in **Settings → Computer control**. On Linux, computer control is set up there too. See [Computer control](./computer-control.md).
+In the desktop app on a Mac, a tile beside the agents counts the permissions Fox has. **Grant** opens System Settings with a small Fox card next to it, which leads you through what is missing. It is optional, and you find it again in **Settings → Computer control**. If you chose **Skip setup**, Fox offers it once at a later start. On Linux, computer control is set up there too. See [Computer control](./computer-control.md).
 
 ## Phone and tablet
 
-Press **Pair a phone or tablet**. Fox opens in the phone's browser, so there is nothing to install and no account to make.
+Press **Pair a phone or tablet** on the last screen, or later in **Settings → Sharing & access → Phone or tablet**. Fox opens in the phone's browser, so there is nothing to install and no account to make.
 
 1. **Connection**: Choose how the phone reaches this computer. Fox starts with a way that already works.
    - **Same network**: The phone is on the same Wi-Fi. Until you allow it, only this computer can open Fox. **Allow and restart Fox** changes that, then brings you back to this page. The restart stops running agents.
@@ -54,22 +52,18 @@ The code works once, for five minutes, and stops working when you go back or clo
 
 Signing in never changes Tailscale settings you made. If Tailscale refuses because of them, sign in with Tailscale itself.
 
-**Use the mobile app instead** appears when T3 Connect is available. Scan the QR code for iOS or Android, then sign in to T3 Connect on both devices.
-
 ## Your work
 
-Press **Find my projects** to look through your agent history. Nothing is read before that. **Import** brings in the checked projects and moves on to the next step. If you quit during an import, setup opens here again with the same projects checked. This part needs a ready agent.
+Press **Import projects and chats**. Fox reads your agent history, imports the recent projects with their chats of the last 30 days, and tells you what came over: the number of chats for each project, what could not be imported, and how many other projects it found. Nothing is read before you press a button.
 
-In the desktop app, if this computer has a Ghostty config, **Use my Ghostty look** takes its colors, font and cursor. **Undo** puts your own back.
-
-Under **FoxDB**, enter a project folder and press **Open and index**.
+**Choose projects** shows the list first, so that you pick the projects yourself. If you quit during an import, setup opens here again with the same projects checked. This works without a ready agent too.
 
 ### What is found
 
 Fox scans directories used by Claude Code, Codex, and Pi (turn on Pi under **Add more agents** to include Pi sessions).
 
-- Git repositories active in the last 30 days with at least three conversations are pre-selected (excluding already-added projects). Use **Review all** to customize the selection.
-- Your home directory, the system temporary directory, and `Downloads` are never offered on their own. Add one as a project first, for example `fox-app project add ~`, and it appears in **Review all** with its conversations.
+- Git repositories active in the last 30 days with at least three conversations are pre-selected (excluding already-added projects). Use **Choose projects** to pick others.
+- Your home directory, the system temporary directory, and `Downloads` are never offered on their own. Add one as a project first, for example `fox-app project add ~`, and it appears under **Choose projects** with its conversations.
 - Codex chats kept in its scratch folder count toward their Codex project.
 - Conversations active in the last 30 days are imported so you can continue them in Fox.
 

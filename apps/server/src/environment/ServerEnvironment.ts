@@ -270,8 +270,10 @@ export const make = Effect.gen(function* () {
     launcherManaged: launcher.managed,
   });
   const serverInstallation = serverSelfUpdate === null ? yield* resolveServerInstallation : null;
+  const published = yield* FoxReleasesPublished;
   // The desktop reports whether it can install updates; requests travel over its control fd.
   const desktopAppUpdate =
+    published &&
     serverSelfUpdate === "desktop-managed" &&
     serverConfig.desktopAppUpdate === true &&
     serverConfig.desktopTelemetryControlFd !== undefined;
@@ -369,7 +371,7 @@ export const make = Effect.gen(function* () {
       scheduledTaskThreadModes: true,
       scheduledTaskSendMode: true,
       scheduledTaskGateScripts: true,
-      ...((yield* FoxReleasesPublished) ? { npmReleaseLookup: true } : {}),
+      ...(published ? { npmReleaseLookup: true } : {}),
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
       voicePcm16: true,

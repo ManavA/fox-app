@@ -20,6 +20,8 @@ export function markMacPermissionsSeen() {
 /** `throughSetup`: the person finished setup, and did not skip it with work they already had. */
 export async function completeOnboarding(options?: {
   readonly throughSetup: boolean;
+  /** False when the person skipped before the permission card, which then shows on a later start. */
+  readonly passedPermissions: boolean;
 }): Promise<void> {
   await ensureClientSettingsHydrated();
   const onboardingCompletedAt = new Date().toISOString();
@@ -28,7 +30,7 @@ export async function completeOnboarding(options?: {
       ? settingsAfterSetup(current, onboardingCompletedAt)
       : { ...current, onboardingCompletedAt },
   );
-  if (options?.throughSetup && window.desktopBridge?.readMacPermissions) {
+  if (options?.passedPermissions && window.desktopBridge?.readMacPermissions) {
     markMacPermissionsSeen();
   }
 }

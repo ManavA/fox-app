@@ -31,7 +31,7 @@ Select lines in any diff or workspace file to leave a review comment. Comments a
 
 ## Diff settings
 
-Configure defaults in **Settings → Diffs & pull requests**:
+Configure defaults in **Settings → Chat**:
 
 - **Diff layout**: Unified (stacked) or split (side-by-side).
 - **Diff colors**: Standard or colorblind-friendly palettes.

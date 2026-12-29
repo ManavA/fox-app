@@ -294,6 +294,10 @@ export interface DesktopUpdateState {
   errorContext: "check" | "download" | "install" | null;
   canRetry: boolean;
   notAppliedVersion?: string;
+  /** Checks and downloads happen without being asked. */
+  automatic?: boolean;
+  /** Beta versions are offered too. */
+  beta?: boolean;
   /** Off only because a managed policy rules out this channel; switching channels turns it on. */
   channelBlockedByPolicy?: true;
   /** The check failed only because this build's track differs from the saved `channel`. */
@@ -353,10 +357,18 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   errorContext: Schema.NullOr(Schema.Literals(["check", "download", "install"])),
   canRetry: Schema.Boolean,
   notAppliedVersion: Schema.optionalKey(Schema.String),
+  automatic: Schema.optionalKey(Schema.Boolean),
+  beta: Schema.optionalKey(Schema.Boolean),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
   waiting: Schema.optionalKey(DesktopWaitingSwitchStateSchema),
 });
+
+export const DesktopUpdatePreferencesSchema = Schema.Struct({
+  automatic: Schema.optionalKey(Schema.Boolean),
+  beta: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopUpdatePreferences = typeof DesktopUpdatePreferencesSchema.Type;
 
 export const DesktopCliCommandStateSchema = Schema.Struct({
   supported: Schema.Boolean,
@@ -1385,6 +1397,7 @@ export interface DesktopBridge {
     channel: DesktopUpdateChannel,
     minimumVersion?: string,
   ) => Promise<DesktopUpdateState>;
+  setUpdatePreferences?: (preferences: DesktopUpdatePreferences) => Promise<DesktopUpdateState>;
   checkForUpdate: () => Promise<DesktopUpdateCheckResult>;
   downloadUpdate: () => Promise<DesktopUpdateActionResult>;
   /** With a version, installs only that downloaded build. */

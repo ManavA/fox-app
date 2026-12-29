@@ -24,7 +24,7 @@ class ReleaseCheckTest(unittest.TestCase):
         dest = self.scripts / "fox-mac"
         dest.mkdir(parents=True)
         shutil.copy(HERE.parent / "fox-release-check.sh", self.scripts)
-        for name in ("release-check.py", "check-permissions.py", "entitlements.plist"):
+        for name in ("release-check.py", "check-permissions.py", "entitlements.plist", "app-update.yml"):
             shutil.copy(HERE / name, dest)
         for package in ("apps/server", "apps/web", "apps/desktop", "packages/contracts"):
             folder = self.root / package
@@ -57,6 +57,7 @@ class ReleaseCheckTest(unittest.TestCase):
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("Bundled resource.\n")
             file.chmod(0o755)
+        shutil.copy(HERE / "app-update.yml", self.resources)
         helper = self.resources / "computer-control/t3-computer-control"
         helper.parent.mkdir()
         helper.write_bytes(b"draggingSession:endedAtPoint:operation:\0notNow")
@@ -114,6 +115,14 @@ class ReleaseCheckTest(unittest.TestCase):
     def test_rejects_missing_notice(self):
         (self.resources / "NOTICE").unlink()
         self.check("Contents/Resources/NOTICE")
+
+    def test_rejects_other_update_feed(self):
+        (self.resources / "app-update.yml").write_text("provider: github\nowner: other\nrepo: app\n")
+        self.check("app-update.yml")
+
+    def test_rejects_build_for_mock_updates(self):
+        (self.resources / "app-update.yml").write_text("provider: generic\nurl: http://localhost:3000\n")
+        self.check("app-update.yml")
 
     def test_rejects_missing_foxdb_executable(self):
         (self.resources / "foxdb/foxd").unlink()

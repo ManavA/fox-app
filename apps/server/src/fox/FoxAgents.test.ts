@@ -303,6 +303,19 @@ it.live("leaves out a fox-db that does not answer, and says so", () =>
   ),
 );
 
+it.live("says so when it could not write its skills", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const fox = yield* setup();
+      yield* fs.remove(fox.stateDir, { recursive: true });
+      yield* fs.writeFileString(fox.stateDir, "");
+      expect((yield* fox.session("codex")).skills).toBeUndefined();
+      expect(listed(yield* fox.agents.list, "codex")).toMatchObject({ skills: "unsupported" });
+    }),
+  ),
+);
+
 it.live("never adds a second fox-db or a second fox-dev", () =>
   run(
     Effect.gen(function* () {

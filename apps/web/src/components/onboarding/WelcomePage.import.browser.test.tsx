@@ -39,9 +39,6 @@ const state = vi.hoisted(() => ({
   config: null as unknown,
   candidates: null as unknown,
   createProject: vi.fn(),
-  foxdbIndex: vi.fn(),
-  foxdbPermission: null as unknown,
-  foxdbStatus: null as unknown,
   importThreads: vi.fn(),
   refreshProviders: vi.fn(),
   mutateProviderInstance: vi.fn(),
@@ -135,13 +132,7 @@ vi.mock(import("../../state/entities"), async (original) => {
 });
 vi.mock(import("../../state/projects"), async (original) => ({
   ...(await original()),
-  foxdbStatus: (() => state.foxdbStatus) as never,
-  projectEnvironment: {
-    create: "createProject",
-    foxdbIndex: {
-      permissionAtom: () => state.foxdbPermission,
-    },
-  } as never,
+  projectEnvironment: { create: "createProject" } as never,
 }));
 vi.mock(import("../../state/agentSessions"), async (original) => ({
   ...(await original()),
@@ -196,7 +187,6 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((
     command:
-      | { permissionAtom: () => unknown }
       | "createProject"
       | "importThreads"
       | "refreshProviders"
@@ -204,7 +194,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       | "openTerminal"
       | "writeTerminal"
       | "closeTerminal",
-  ) => (typeof command === "string" ? state[command] : state.foxdbIndex)) as never,
+  ) => state[command]) as never,
 }));
 
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
@@ -340,11 +330,11 @@ async function click(label: string) {
   await act(async () => target.click());
 }
 
-// Agent history is read only after "Find my projects", so most cases press it right away.
+// Agent history is read only when asked, so most cases ask for the list right away.
 async function mountWelcome({
-  findProjects = true,
+  choose = true,
   step = "work",
-}: { findProjects?: boolean; step?: SetupStep } = {}) {
+}: { choose?: boolean; step?: SetupStep } = {}) {
   localStorage.setItem(setupStepKey(primaryId), JSON.stringify(step));
   await using stack = new AsyncDisposableStack();
   const screen = stack.use(
@@ -354,7 +344,7 @@ async function mountWelcome({
       </RegistryContext.Provider>,
     ),
   );
-  if (findProjects && pageText().includes("Find my projects")) await click("Find my projects");
+  if (choose && step === "work") await click("Choose projects");
   const owned = stack.move();
   return Object.assign(screen, { [Symbol.asyncDispose]: () => owned.disposeAsync() });
 }
@@ -373,9 +363,6 @@ function setup() {
     );
   }
   state.projects = Atom.make<ReadonlyArray<Project>>([]).pipe(Atom.keepAlive);
-  state.foxdbPermission = Atom.make(false);
-  state.foxdbStatus = Atom.make(AsyncResult.success({ fox: true, foxd: false }));
-  state.foxdbIndex.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([readyClaude]).pipe(Atom.keepAlive);
   state.config = Atom.make(null).pipe(Atom.keepAlive);
   state.candidates = Atom.make<ReadonlyArray<AgentSessionProjectCandidate>>([
@@ -410,86 +397,84 @@ function setup() {
   return now;
 }
 
-it("offers the host install command and waits for the opened project to index", async () => {
+it("reads no agent history until asked, then imports it with one button and says what came over", async () => {
   using _now = setup();
-  state.foxdbPermission = Atom.make(true);
-  const indexing = deferred<AsyncResult.AsyncResult<void, never>>();
-  state.foxdbIndex.mockReturnValue(indexing.promise);
-  await using screen = await mountWelcome({ findProjects: false });
-
-  expect(pageText()).toContain("https://raw.githubusercontent.com/ManavA/fox-db/");
-  await act(() => {
-    appAtomRegistry.set(
-      state.foxdbStatus as Atom.Writable<AsyncResult.AsyncResult<{ fox: boolean; foxd: boolean }>>,
-      AsyncResult.success({ fox: true, foxd: true }),
-    );
-  });
-  await screen.getByRole("textbox", { name: "Project folder path" }).fill("/projects/existing");
-  await click("Open and index");
-  const created = state.createProject.mock.calls[0]?.[0] as CreateProjectInput;
-  expect(created.input.workspaceRoot).toBe("/projects/existing");
-  expect(state.foxdbIndex).toHaveBeenCalledWith({
-    environmentId: primaryId,
-    input: { projectId: created.input.projectId },
-  });
-  expect(button("Continue").disabled).toBe(true);
-
-  await act(() => indexing.resolve(AsyncResult.success(undefined)));
-  expect(pageText()).toContain("existing is indexed.");
-  expect(state.onDone).not.toHaveBeenCalled();
-  await click("Continue");
-  await click("Continue");
-  await click("Start a new chat");
-  expect(state.onDone).toHaveBeenCalledWith({
-    environmentId: primaryId,
-    projectId: created.input.projectId,
-  });
-});
-
-it("retries indexing the same project after its folder path was normalized", async () => {
-  using _now = setup();
-  state.foxdbPermission = Atom.make(true);
-  state.foxdbStatus = Atom.make(AsyncResult.success({ fox: true, foxd: true }));
-  state.createProject.mockImplementation(async ({ environmentId, input }: CreateProjectInput) =>
-    recordProject({ environmentId, input: { ...input, workspaceRoot: "/home/fox/repo" } }),
+  appAtomRegistry.set(candidatesAtom(), [
+    candidate("/projects/first"),
+    candidate("/projects/second"),
+    candidate("/projects/third"),
+    candidate("/projects/old", { lastActiveAt: "2025-06-01T00:00:00.000Z" }),
+  ]);
+  state.createProject.mockImplementation(async (input: CreateProjectInput) =>
+    input.input.workspaceRoot === "/projects/third"
+      ? AsyncResult.fail(new Error("The folder is gone"))
+      : recordProject(input),
   );
-  state.foxdbIndex.mockResolvedValueOnce(AsyncResult.fail(new Error("Index failed")));
-
-  await using screen = await mountWelcome({ findProjects: false });
-  await screen.getByRole("textbox", { name: "Project folder path" }).fill("~/repo");
-  await click("Open and index");
-  expect(pageText()).toContain("Could not index this project");
-  await click("Open and index");
-
-  expect(state.createProject).toHaveBeenCalledTimes(1);
-  expect(state.foxdbIndex.mock.calls[1]).toEqual(state.foxdbIndex.mock.calls[0]);
-  expect(pageText()).toContain("repo is indexed.");
-});
-
-it("reads no agent history until Find my projects is pressed, which can also allow usage stats", async () => {
-  using _now = setup();
-  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
-    environment: { platform: { os: "darwin" } },
-    settings: { providerInstances: {} },
-  });
-  await using _screen = await mountWelcome({ findProjects: false });
-  expect(pageText()).toContain("Bring in your projects");
+  state.importThreads
+    .mockResolvedValueOnce(AsyncResult.success({ importedCount: 4, skippedCount: 0 }))
+    .mockResolvedValueOnce(AsyncResult.success({ importedCount: 2, skippedCount: 1 }));
+  await using screen = await mountWelcome({ choose: false });
   expect(state.scan).not.toHaveBeenCalled();
 
-  await click("Find my projects");
-  expect(state.scan).toHaveBeenCalledWith({ environmentId: primaryId });
-  expect(state.mutateProviderInstance).toHaveBeenCalledWith({
-    environmentId: primaryId,
-    input: {
-      patch: {},
-      providerInstanceMutation: {
-        operation: "upsert",
-        instanceId: readyClaude.instanceId,
-        instance: { driver: readyClaude.driver, usageAccess: "allowed" },
-      },
-    },
+  await click("Import projects and chats");
+  await expect.element(screen.getByText("Imported 6 chats.")).toBeVisible();
+  expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+  expect(state.createProject).toHaveBeenCalledTimes(3);
+  await expect.element(screen.getByText("1 chat could not be imported.")).toBeVisible();
+  await expect.element(screen.getByText("Could not import third.")).toBeVisible();
+  await expect
+    .element(screen.getByText("1 other project was found and not imported."))
+    .toBeVisible();
+  expect(state.onDone).not.toHaveBeenCalled();
+
+  // What is left can still come over, and only what failed is checked again.
+  await click("Choose projects");
+  await expect.element(screen.getByRole("checkbox", { name: /third/ })).toBeChecked();
+  await expect.element(screen.getByRole("checkbox", { name: /old/ })).not.toBeChecked();
+});
+
+it("lets a person choose when nothing recent was found, and imports nothing by itself", async () => {
+  using _now = setup();
+  appAtomRegistry.set(candidatesAtom(), [
+    candidate("/projects/old", { lastActiveAt: "2025-06-01T00:00:00.000Z" }),
+  ]);
+  await using screen = await mountWelcome({ choose: false });
+  await click("Import projects and chats");
+  await expect.element(screen.getByRole("checkbox", { name: /old/ })).not.toBeChecked();
+  expect(state.createProject).not.toHaveBeenCalled();
+});
+
+it("says so when there is nothing to import, and still starts", async () => {
+  using _now = setup();
+  appAtomRegistry.set(candidatesAtom(), []);
+  await using screen = await mountWelcome({ choose: false });
+  await click("Import projects and chats");
+  await expect.element(screen.getByText(/^No projects found/)).toBeVisible();
+  await click("Start");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+});
+
+it("goes from the first screen to a chat in three screens", async () => {
+  using _now = setup();
+  await using screen = await mountWelcome({ step: "look" });
+  expect(document.querySelectorAll("nav button")).toHaveLength(3);
+  await click("Continue");
+  await click("Continue");
+  await click("Start without importing");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  expect(state.scan).not.toHaveBeenCalled();
+  await expect.element(screen.getByRole("main")).toBeInTheDocument();
+});
+
+it("leaves setup at once with Skip setup", async () => {
+  using _now = setup();
+  await using _screen = await mountWelcome({ step: "look" });
+  await click("Skip setup");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  expect(state.completeOnboarding).toHaveBeenCalledExactlyOnceWith({
+    throughSetup: true,
+    passedPermissions: false,
   });
-  await vi.waitFor(() => button("Import 2 projects"));
 });
 
 it("completes accepted imports when permission is revoked after the final server write", async () => {
@@ -508,8 +493,7 @@ it("completes accepted imports when permission is revoked after the final server
   });
   expect(state.createProject).toHaveBeenCalledOnce();
   expect(state.importThreads).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(pageText()).toContain("Set up an agent"));
-  await click("Continue");
+  await vi.waitFor(() => expect(pageText()).toContain("Imported 1 chat."));
   expect(state.completeOnboarding).not.toHaveBeenCalled();
 
   await click("Start a new chat");
@@ -553,10 +537,10 @@ it("waits for a ready agent to go on, and setup still finishes without one", asy
   expect(button("Continue").disabled).toBe(true);
   await click("Skip this step");
   // With no agent turned on there is no history to look through.
-  expect(document.querySelector("[aria-label^='Your work, step']")).toBeNull();
+  expect(pageText()).not.toContain("Import projects and chats");
   expect(state.scan).not.toHaveBeenCalled();
 
-  await click("Start without an agent");
+  await click("Start");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.createProject).not.toHaveBeenCalled();
 });
@@ -597,11 +581,6 @@ it("checks an agent again once its install command finishes in the setup termina
 it("passes vertical scrolling over the import list on to the Welcome page", async () => {
   using _now = setup();
   await using _screen = await mountWelcome();
-  const review = [...document.querySelectorAll("button")].find((element) =>
-    element.textContent?.trim().startsWith("Review all"),
-  );
-  if (!review) throw new Error("Missing button: Review all");
-  await act(async () => review.click());
 
   const list = document.querySelector("fieldset [data-slot=scroll-area-viewport]");
   if (!(list instanceof HTMLElement)) throw new Error("Missing import list");
@@ -627,9 +606,8 @@ it("returns to the open step with its choices after a restart, until setup ends"
   // The project that already exists stays checked, so its history still comes over.
   await vi.waitFor(() => button("Import 1 project"));
   await click("Import 1 project");
-  await vi.waitFor(() => expect(pageText()).toContain("Set up an agent"));
+  await vi.waitFor(() => expect(pageText()).toContain("Imported 2 chats."));
   expect(state.importThreads).toHaveBeenCalledTimes(3);
-  await click("Continue");
   await click("Start a new chat");
   expect(localStorage.getItem(setupStepKey(primaryId))).toBeNull();
   expect(localStorage.getItem(welcomeImportSelectionKey(primaryId))).toBeNull();
@@ -637,57 +615,37 @@ it("returns to the open step with its choices after a restart, until setup ends"
 
 it("runs from the keyboard, and applies a look at once", async () => {
   using _now = setup();
-  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-  using _settings = {
-    [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
-  };
-  await using screen = await mountWelcome({ step: "welcome" });
+  using _look = { [Symbol.dispose]: () => setAppearanceMode("system") };
+  await using screen = await mountWelcome({ step: "look" });
   const title = (name: string) => expect.element(screen.getByRole("heading", { level: 1, name }));
 
-  await userEvent.keyboard("{Enter}");
-  await title("Choose your look").toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Use my Ghostty look" }))
-    .not.toBeInTheDocument();
-  const chat = screen.getByRole("group", { name: "How much of the agent's work a chat shows" });
-  await chat.getByText("Normal").click();
+  await title("Welcome to Fox").toBeVisible();
+  await screen.getByRole("group", { name: "Light or dark" }).getByText("Light").click();
   // Inside a group the arrows choose; Enter still goes on.
   await userEvent.keyboard("{ArrowRight}");
-  await expect.element(screen.getByRole("radio", { name: "Everything" })).toBeChecked();
-  expect(getClientSettings().chatDetail).toBe("everything");
+  await expect.element(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
+  expect(getThemeSnapshot().resolvedTheme).toBe("dark");
   await userEvent.keyboard("{Enter}");
-  await title("Choose your colors").toBeVisible();
-  await userEvent.keyboard("{Enter}");
-  await title("Bring your work").toBeVisible();
+  await title("Set up an agent").toBeVisible();
   await userEvent.keyboard("{ArrowLeft}");
-  await title("Choose your colors").toBeVisible();
+  await title("Welcome to Fox").toBeVisible();
+  // Escape leaves one step, never all of setup.
+  await userEvent.keyboard("{Escape}");
+  await title("Set up an agent").toBeVisible();
   await userEvent.keyboard("{Escape}");
   await title("Bring your work").toBeVisible();
-  expect(state.onDone).not.toHaveBeenCalled();
-});
-
-it("goes to the next step on Escape at the start, and leaves setup open", async () => {
-  using _now = setup();
-  await using screen = await mountWelcome({ step: "welcome" });
   await userEvent.keyboard("{Escape}");
-  await expect
-    .element(screen.getByRole("heading", { level: 1, name: "Choose your look" }))
-    .toBeVisible();
+  await title("Bring your work").toBeVisible();
   expect(state.completeOnboarding).not.toHaveBeenCalled();
-  expect(state.onDone).not.toHaveBeenCalled();
 });
 
 it("keeps a project unchecked after the others were imported", async () => {
   using _now = setup();
   await using screen = await mountWelcome();
   await vi.waitFor(() => button("Import 2 projects"));
-  await click("Review all 2");
   await screen.getByRole("checkbox", { name: /second/ }).click();
   await click("Import 1 project");
-  await vi.waitFor(() => expect(pageText()).toContain("Set up an agent"));
-  await click("Back");
-  await vi.waitFor(() => button("Review all 2"));
-  await click("Review all 2");
+  await click("Choose projects");
   await expect.element(screen.getByRole("checkbox", { name: /second/ })).not.toBeChecked();
   expect(state.createProject).toHaveBeenCalledOnce();
 });
@@ -729,7 +687,7 @@ it("offers this computer's Ghostty look, and Undo puts the theme and terminal se
       setAppearanceMode("system");
     },
   };
-  await using screen = await mountWelcome({ step: "work", findProjects: false });
+  await using screen = await mountWelcome({ step: "look" });
 
   await screen.getByRole("button", { name: "Use my Ghostty look" }).click();
   const undo = screen.getByRole("button", { name: "Undo" });
@@ -743,7 +701,9 @@ it("offers this computer's Ghostty look, and Undo puts the theme and terminal se
 
   // Undo is still there after a look at another step.
   await click("Continue");
-  await click("Back");
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>("[aria-label^='Look, step']")!.click();
+  });
   await undo.click();
   await expect.element(screen.getByRole("button", { name: "Use my Ghostty look" })).toBeEnabled();
   expect(getThemeSnapshot()).toMatchObject({
@@ -753,7 +713,4 @@ it("offers this computer's Ghostty look, and Undo puts the theme and terminal se
   });
   expect(getCustomThemes()).toEqual([]);
   expect(getClientSettings()).toEqual(settings);
-
-  await screen.getByRole("button", { name: /^Ready, step/ }).click();
-  await expect.element(screen.getByText("Drop a terminal over any app")).toBeVisible();
 });

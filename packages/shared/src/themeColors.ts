@@ -303,6 +303,49 @@ export function readableThemeColorOn(color: string, surface: string, minContrast
   return themeRgbToHexColor(themeOklchToRgb(solved));
 }
 
+export interface TerminalTextColors<Palette extends readonly string[] = readonly string[]> {
+  readonly background: string;
+  readonly foreground: string;
+  readonly selection: string;
+  readonly palette: Palette;
+}
+
+const MAX_SELECTION_CONTRAST = 1.35;
+
+/**
+ * The one rule for terminal text: the foreground and all 16 ANSI colours have 4.5:1 on the
+ * background and on the selection. A selection that stands too far from the background for that
+ * moves towards it. The renderer keeps dim text at 3:1.
+ */
+export function readableTerminalColors<Palette extends readonly string[]>(
+  colors: TerminalTextColors<Palette>,
+): TerminalTextColors<Palette> {
+  const background = parseThemeColor(colors.background);
+  const selection = parseThemeColor(colors.selection);
+  if (!background || !selection) return colors;
+  const backgroundRgb = themeOklchToRgb(background.color);
+  const wanted = mixThemeRgbColors(
+    backgroundRgb,
+    themeOklchToRgb(selection.color),
+    selection.alpha,
+  );
+  let amount = 1;
+  let marked = wanted;
+  while (themeContrastRatio(marked, backgroundRgb) > MAX_SELECTION_CONTRAST) {
+    amount -= 0.05;
+    marked = mixThemeRgbColors(backgroundRgb, wanted, amount);
+  }
+  const selectionHex = themeRgbToHexColor(marked);
+  const readable = (color: string) =>
+    readableThemeColorOn(readableThemeColorOn(color, colors.background, 4.5), selectionHex, 4.5);
+  return {
+    background: colors.background,
+    foreground: readable(colors.foreground),
+    selection: amount === 1 && selection.alpha === 1 ? colors.selection : selectionHex,
+    palette: colors.palette.map(readable) as unknown as Palette,
+  };
+}
+
 export function readableTerminalPalette<Palette extends readonly string[]>(
   palette: Palette,
   background: string,

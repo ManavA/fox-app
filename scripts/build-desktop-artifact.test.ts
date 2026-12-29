@@ -443,7 +443,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.nestedPropertyVal(config, "linux.executableName", "fox-desktop");
       assert.nestedPropertyVal(config, "linux.icon", "icons");
       assert.deepEqual((config.linux as { target: string[] }).target, ["AppImage", "deb"]);
-      assert.isNull(config.publish);
+      assert.deepStrictEqual(config.publish, [
+        { provider: "github", owner: "ManavA", repo: "fox-app" },
+      ]);
       assert.includeDeepMembers(config.extraResources as Array<{ from: string; to: string }>, [
         ...["LICENSE", "NOTICE"].map((file) => ({
           from: NodePath.resolve(import.meta.dirname, "..", file),
@@ -460,15 +462,28 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("packages Fox for macOS under its own id with no upstream update feed", () =>
+  it.effect("uploads the file that lets Fox on Linux name a new version", () =>
     Effect.gen(function* () {
-      const fox = (host: NodeJS.Platform) =>
+      const fs = yield* FileSystem.FileSystem;
+      const workflow = yield* fs.readFileString(
+        NodePath.resolve(import.meta.dirname, "../.github/workflows/fox-release.yml"),
+      );
+      const upload = workflow.slice(workflow.indexOf("upload-artifact@"));
+      for (const file of ["Fox-*.AppImage", "Fox-*.deb", "*-linux.yml"]) {
+        assert.include(upload, `release/fox-linux/${file}\n`);
+      }
+    }),
+  );
+
+  it.effect("packages Fox for macOS under its own id with its own update feed", () =>
+    Effect.gen(function* () {
+      const fox = (host: NodeJS.Platform, mockUpdates = false) =>
         createBuildConfig(
           "mac",
           "dir",
           "0.0.37",
           false,
-          false,
+          mockUpdates,
           undefined,
           undefined,
           false,
@@ -480,7 +495,19 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
       assert.equal(config.appId, "com.foxapp.desktop");
       assert.equal(config.productName, "Fox");
-      assert.isNull(config.publish);
+      assert.deepStrictEqual(config.publish, [
+        { provider: "github", owner: "ManavA", repo: "fox-app" },
+      ]);
+      // electron-builder writes the feed address only into apps that it also packs for download.
+      assert.deepInclude(config.extraResources as Array<object>, {
+        from: NodePath.resolve(import.meta.dirname, "fox-mac/app-update.yml"),
+        to: "app-update.yml",
+      });
+      const mock = yield* fox("linux", true);
+      assert.deepInclude(mock.extraResources as Array<object>, {
+        from: "apps/desktop/prod-resources/app-update.yml",
+        to: "app-update.yml",
+      });
       // Only a Mac has codesign and a compiler for macOS modules.
       assert.isFalse(config.npmRebuild);
       assert.include(config.files as string[], "!**/node_modules/node-pty/build/**/*");

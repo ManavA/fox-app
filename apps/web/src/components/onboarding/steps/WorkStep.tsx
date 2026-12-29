@@ -1,435 +1,276 @@
-import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { ScopedProjectRef } from "@t3tools/contracts/environment";
-import { projectEnvironment } from "../../../state/projects";
-import { useEnvironmentScope } from "../../../state/session";
-import { FoxdbSetup } from "../FoxdbSetup";
-import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { withProviderUsageAccess } from "@t3tools/contracts/providerInstance";
-import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import { CheckIcon, ChevronDownIcon, DownloadIcon, FolderSearchIcon } from "lucide-react";
-import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { useState } from "react";
-import { APP_BASE_NAME } from "../../../branding";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { msg, part, plural, T, useGT, useMessages } from "gt-react";
+import type { ReactNode } from "react";
+
 import { openImport } from "../../../importDialogStore";
-import { usePersistEnvironmentProviderInstanceMutation } from "../../../hooks/useSettings";
-import { useProjectScans } from "../../../onboarding/useProjectScans";
-import { RowIcon } from "../WelcomeAgentSetup";
-import { Button } from "../../ui/button";
-import { Checkbox } from "../../ui/checkbox";
-import { ScrollArea } from "../../ui/scroll-area";
-import { toastManager } from "../../ui/toast";
-import { cn } from "../../../lib/utils";
-import { TerminalLookRow } from "../../settings/TerminalLookCard";
+import type { useProjectScans } from "../../../onboarding/useProjectScans";
 import { ImportCandidateList, useImportSourcesLabel } from "../../import/ImportCandidateList";
-import type { GhosttyLook } from "./useGhosttyLook";
-import type { useProjectImport } from "./useProjectImport";
-import { isImportSource, useWelcomeAgents } from "./useWelcomeAgents";
+import { ImportOutcomeText } from "../../import/importParts";
+import { Button } from "../../ui/button";
+import { ScrollArea } from "../../ui/scroll-area";
+import { Spinner } from "../../ui/spinner";
+import { PhonePairing } from "../PhonePairing";
 import { SetupCard } from "./SetupCard";
+import type { ProjectImportResult, useProjectImport } from "./useProjectImport";
 
 const SCAN_LIMIT_MESSAGE = msg(
   "Scan limit reached. Some projects or conversations may be missing.",
 );
 
-/** The page itself offers only recent projects; the dialog has the rest. */
-function MoreChatsRow({
-  environmentId,
-  disabled,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly disabled: boolean;
-}) {
+function Row({ children, action }: { readonly children: ReactNode; readonly action: ReactNode }) {
   return (
-    <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3">
-      <RowIcon>
-        <DownloadIcon className="size-4" />
-      </RowIcon>
-      <span className="min-w-0 flex-1 text-sm text-muted-foreground">
-        <T>You can also import older chats, and chats from the ChatGPT and Claude websites.</T>
-      </span>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={disabled}
-        onClick={() => openImport(environmentId)}
-      >
-        <T>Import more chats</T>
-      </Button>
+    <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1 text-sm">
+      <span className="min-w-0 flex-1 basis-60 text-pretty text-muted-foreground">{children}</span>
+      {action}
     </div>
   );
 }
 
-/** Asks before reading agent history: one click finds projects and can also allow usage stats. */
-function FindProjectsSection({
-  environmentId,
-  disabled,
-  onFind,
+function ProjectList({
+  projectImport,
+  isImporting,
 }: {
-  readonly environmentId: EnvironmentId;
-  readonly disabled: boolean;
-  readonly onFind: () => void;
+  readonly projectImport: ReturnType<typeof useProjectImport>;
+  readonly isImporting: boolean;
 }) {
   const gt = useGT();
-  const { label: importSourcesLabel, count: importSourceCount } =
-    useImportSourcesLabel(environmentId);
-  const { providers, serverConfig } = useWelcomeAgents(environmentId);
-  const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const [includeUsage, setIncludeUsage] = useState(true);
-  const usageCheckboxId = `welcome-usage-access-${environmentId}`;
-  const find = async () => {
-    onFind();
-    if (!includeUsage || !serverConfig) return;
-    const results = await Promise.all(
-      (providers ?? []).flatMap((provider) => {
-        if (!provider.enabled || !isImportSource(provider.driver)) return [];
-        const instance = serverConfig.settings.providerInstances[provider.instanceId];
-        if (instance?.usageAccess !== undefined) return [];
-        return [
-          persistProviderInstance({
-            operation: "upsert",
-            instanceId: provider.instanceId,
-            instance: withProviderUsageAccess(instance, provider.driver, "allowed"),
-          }),
-        ];
-      }),
-    );
-    // Discovery goes ahead either way; Usage asks again for any agent that did not save.
-    if (results.some((result) => result._tag === "Failure" && !isAtomCommandInterrupted(result))) {
-      toastManager.add({ type: "error", title: gt`Could not save usage access` });
-    }
-  };
-  if (importSourceCount === 0) return null;
+  const { candidates, selected, selectedKeys, setSelectedKeys } = projectImport;
+  const isAll = selected.length === candidates.length;
   return (
-    <SetupCard title={gt`Projects`}>
-      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 py-1">
-        <RowIcon>
-          <FolderSearchIcon className="size-4" />
-        </RowIcon>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-foreground">
-            <T>Bring in your projects</T>
-          </span>
-          <span className="block text-xs text-muted-foreground">
-            <T>
-              <Var>{APP_BASE_NAME}</Var> can read your <Var>{importSourcesLabel}</Var> session
-              history to find the folders you worked in, and their git remotes.
-            </T>
-          </span>
+    // The negative margin lines the checkboxes up with the text above them.
+    <fieldset className="-mx-1.5 min-w-0" disabled={isImporting || !projectImport.canWrite}>
+      <legend className="sr-only">{gt`Projects to import`}</legend>
+      <div className="flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground">
+        <span role="status">
+          {gt`${plural(
+            { selected: selected.length },
+            {
+              one: part`${{ selected: selected.length }} of ${{ total: candidates.length }} selected`,
+              other: part`${{ selected: selected.length }} of ${{ total: candidates.length }} selected`,
+            },
+          )}`}
         </span>
-        <Button size="sm" variant="outline" disabled={disabled} onClick={() => void find()}>
-          <T>Find my projects</T>
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() =>
+            setSelectedKeys(new Set(isAll ? [] : candidates.map(({ key }) => key)), {
+              optedOut: isAll,
+            })
+          }
+        >
+          {isAll ? gt`Select none` : gt`Select all`}
         </Button>
       </div>
-      <label htmlFor={usageCheckboxId} className="flex items-center gap-3 py-1 ps-8 text-xs">
-        <RowIcon>
-          <Checkbox
-            id={usageCheckboxId}
-            checked={includeUsage}
-            disabled={disabled}
-            onCheckedChange={(checked) => setIncludeUsage(Boolean(checked))}
+      <ScrollArea scrollFade chainVerticalScroll className="mt-1 h-auto max-h-72">
+        <div className="space-y-0.5 pr-3">
+          <ImportCandidateList
+            candidates={candidates}
+            selectedKeys={selectedKeys}
+            onSelectionChange={setSelectedKeys}
           />
-        </RowIcon>
-        <span className="text-muted-foreground">
-          <T>
-            Also show my usage stats from these agents, which can read their sign-in to check limits
-          </T>
-        </span>
-      </label>
-    </SetupCard>
+        </div>
+      </ScrollArea>
+    </fieldset>
   );
 }
 
-function ProjectsSection({
+function ImportResults({
+  results,
+  leftOut,
+  onChoose,
+}: {
+  readonly results: ReadonlyArray<ProjectImportResult>;
+  /** Projects that were found and are not in Fox. */
+  readonly leftOut: number;
+  readonly onChoose: () => void;
+}) {
+  const gt = useGT();
+  const failed = results.filter((result) => result.failed);
+  const sum = (count: (result: ProjectImportResult) => number) =>
+    results.reduce((total, result) => total + count(result), 0);
+  return (
+    <div className="space-y-3 py-1">
+      <ImportOutcomeText
+        importedCount={sum(({ importedCount }) => importedCount)}
+        skippedCount={sum(({ skippedCount }) => skippedCount)}
+        stopped={false}
+      />
+      <ul className="max-h-48 space-y-1 overflow-y-auto text-sm">
+        {results
+          .filter((result) => !result.failed)
+          .map(({ title, importedCount }, index) => (
+            // oxlint-disable-next-line react/no-array-index-key -- a finished list, and two projects can share a title
+            <li key={index} className="flex justify-between gap-4">
+              <span dir="auto" className="truncate">
+                {title}
+              </span>
+              <span className="shrink-0 text-muted-foreground tabular-nums">
+                {gt`${plural(
+                  { count: importedCount },
+                  {
+                    one: part`${{ count: importedCount }} chat`,
+                    other: part`${{ count: importedCount }} chats`,
+                  },
+                )}`}
+              </span>
+            </li>
+          ))}
+      </ul>
+      {failed.length === 0 ? null : (
+        <p role="alert" className="text-sm text-destructive">
+          {gt`Could not import ${{ projects: failed.map(({ title }) => title).join(", ") }}.`}
+        </p>
+      )}
+      {leftOut === 0 && failed.length === 0 ? null : (
+        <Row
+          action={
+            <Button size="sm" variant="outline" onClick={onChoose}>
+              <T>Choose projects</T>
+            </Button>
+          }
+        >
+          {leftOut === 0
+            ? null
+            : gt`${plural(
+                { count: leftOut },
+                {
+                  one: part`${{ count: leftOut }} other project was found and not imported.`,
+                  other: part`${{ count: leftOut }} other projects were found and not imported.`,
+                },
+              )}`}
+        </Row>
+      )}
+    </div>
+  );
+}
+
+/** Projects and chats from the history of the agents on this computer, and pairing a phone. */
+export function WorkStep({
   environmentId,
   scan,
+  isLooking,
+  isChoosing,
+  onChoose,
   projectImport,
   isImporting,
-  initiallyReviewing,
+  offersPhone,
 }: {
   readonly environmentId: EnvironmentId;
   readonly scan: ReturnType<typeof useProjectScans>[number] | undefined;
+  /** Asked for, and the history is not read yet. */
+  readonly isLooking: boolean;
+  readonly isChoosing: boolean;
+  readonly onChoose: () => void;
   readonly projectImport: ReturnType<typeof useProjectImport>;
   readonly isImporting: boolean;
-  readonly initiallyReviewing: boolean;
+  readonly offersPhone: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { label: importSourcesLabel } = useImportSourcesLabel(environmentId);
-  const [reviewing, setReviewing] = useState(initiallyReviewing);
-  const {
-    canWrite,
-    candidates,
-    isNew,
-    recent,
-    selected,
-    selectedKeys,
-    setSelectedKeys,
-    visibleImportError,
-  } = projectImport;
-  if (scan === undefined) return null;
-  if (scan.isPending && candidates.length === 0) {
-    return (
-      <SetupCard title={gt`Projects`}>
-        <p className="text-sm leading-10 text-muted-foreground">
-          <T>
-            Looking for projects in your <Var>{importSourcesLabel}</Var> history…
-          </T>
-        </p>
-      </SetupCard>
-    );
-  }
-  const retry = (
-    <Button variant="ghost" size="sm" onClick={scan.refresh}>
-      <T>Retry</T>
-    </Button>
-  );
-  if (scan.error !== null && candidates.length === 0) {
-    return (
-      <SetupCard title={gt`Projects`}>
-        <div
-          role="alert"
-          className="flex min-h-10 items-center justify-between gap-3 text-sm text-muted-foreground"
-        >
-          <span>{gt`Could not check projects. ${{ error: scan.error }}`}</span>
-          {retry}
-        </div>
-      </SetupCard>
-    );
-  }
-  if (candidates.length === 0) {
-    return scan.data?.truncated ? (
-      <SetupCard title={gt`Projects`}>
-        <p className="text-xs leading-10 text-muted-foreground" role="status">
-          {m(SCAN_LIMIT_MESSAGE)}
-        </p>
-      </SetupCard>
-    ) : null;
-  }
+  const { label: agents, count: agentCount } = useImportSourcesLabel(environmentId);
+  const { candidates, isNew, results, visibleImportError } = projectImport;
 
-  const allKeys = candidates.map((candidate) => candidate.key);
-  // Checking the box picks recent new projects, else any new ones, else everything listed.
-  const fresh = candidates.filter(isNew);
-  const defaultKeys = (recent.length > 0 ? recent : fresh.length > 0 ? fresh : candidates).map(
-    (candidate) => candidate.key,
-  );
-  const partial =
-    selected.length > 0 &&
-    selected.length < candidates.length &&
-    !(selected.length === defaultKeys.length && defaultKeys.every((key) => selectedKeys.has(key)));
-  return (
-    <SetupCard title={gt`Projects`}>
-      <div className="flex min-h-10 items-center gap-3 py-1">
-        <label className="flex min-w-0 flex-1 items-center gap-3">
-          <RowIcon>
-            <Checkbox
-              checked={canWrite && selected.length > 0}
-              indeterminate={canWrite && partial}
-              disabled={isImporting || !canWrite}
-              onCheckedChange={(checked) =>
-                setSelectedKeys(new Set(checked ? defaultKeys : []), { optedOut: !checked })
-              }
-            />
-          </RowIcon>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium text-foreground">
-              {canWrite && selected.length > 0
-                ? gt`${plural(
-                    { count: selected.length },
-                    {
-                      one: part`Import ${{ count: selected.length }} project and its chats`,
-                      other: part`Import ${{ count: selected.length }} projects and their chats`,
-                    },
-                  )}`
-                : gt`Import projects and their chats`}
-            </span>
-            <span className="block text-xs text-muted-foreground">
-              <T>
-                From your <Var>{importSourcesLabel}</Var> history
-              </T>
-            </span>
-          </span>
-        </label>
-        {canWrite ? (
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            aria-expanded={reviewing}
-            onClick={() => setReviewing((open) => !open)}
+  const status = () => {
+    if (isLooking || isImporting) {
+      return (
+        <p role="status" className="flex min-h-10 items-center gap-2 text-sm text-muted-foreground">
+          <Spinner className="size-4" />
+          {isImporting
+            ? gt`Importing projects and chats…`
+            : gt`Looking for projects in your ${{ agents }} history…`}
+        </p>
+      );
+    }
+    if (results !== null && !isChoosing) {
+      const picked = new Set(results.map(({ title }) => title));
+      return (
+        <ImportResults
+          results={results}
+          leftOut={candidates.filter((item) => isNew(item) && !picked.has(item.title)).length}
+          onChoose={onChoose}
+        />
+      );
+    }
+    if (scan === undefined) {
+      if (agentCount === 0) {
+        return (
+          <p className="text-sm leading-10 text-muted-foreground">
+            <T>Turn on Codex or Claude Code in Settings, under Providers, to import from it.</T>
+          </p>
+        );
+      }
+      return (
+        <Row
+          action={
+            <Button size="sm" variant="outline" onClick={onChoose}>
+              <T>Choose projects</T>
+            </Button>
+          }
+        >
+          {gt`Fox copies your ${{ agents }} projects, with their chats of the last 30 days. The originals stay as they are.`}
+        </Row>
+      );
+    }
+    if (scan.error !== null) {
+      return (
+        <div role="alert">
+          <Row
+            action={
+              <Button size="sm" variant="outline" onClick={scan.refresh}>
+                <T>Retry</T>
+              </Button>
+            }
           >
-            {reviewing
-              ? gt`Hide`
-              : gt`${plural(
-                  { count: candidates.length },
-                  {
-                    one: part`Review all ${{ count: candidates.length }}`,
-                    other: part`Review all ${{ count: candidates.length }}`,
-                  },
-                )}`}
-            <ChevronDownIcon className={cn("size-3.5", reviewing && "rotate-180")} />
-          </Button>
+            {gt`Could not check projects. ${{ error: scan.error }}`}
+          </Row>
+        </div>
+      );
+    }
+    if (candidates.length === 0) {
+      return (
+        <p role="status" className="text-sm leading-10 text-muted-foreground">
+          {gt`No projects found in your ${{ agents }} history.`}
+        </p>
+      );
+    }
+    return <ProjectList projectImport={projectImport} isImporting={isImporting} />;
+  };
+
+  return (
+    <SetupCard>
+      <div id={`projects:${environmentId}`}>
+        {status()}
+        {scan?.data?.truncated ? (
+          <p className="text-xs text-muted-foreground" role="status">
+            {m(SCAN_LIMIT_MESSAGE)}
+          </p>
+        ) : null}
+        {scan !== undefined && visibleImportError ? (
+          <p className="pt-1 text-sm text-destructive">{m(visibleImportError)}</p>
         ) : null}
       </div>
-      {reviewing && canWrite ? (
-        // The negative margin lines the list's checkboxes up with the one above it.
-        <fieldset className="-mx-1.5 mt-1 min-w-0" disabled={isImporting}>
-          <div className="flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground">
-            <span role="status">
-              {gt`${plural(
-                { selected: selected.length },
-                {
-                  one: part`${{ selected: selected.length }} of ${{ total: candidates.length }} selected`,
-                  other: part`${{ selected: selected.length }} of ${{ total: candidates.length }} selected`,
-                },
-              )}`}
-            </span>
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={selected.length === candidates.length}
-                onClick={() => setSelectedKeys(new Set(allKeys))}
-              >
-                <T>Select all</T>
-              </Button>
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={selected.length === 0}
-                onClick={() => setSelectedKeys(new Set(), { optedOut: true })}
-              >
-                <T>Select none</T>
-              </Button>
-            </div>
-          </div>
-          <ScrollArea scrollFade chainVerticalScroll className="mt-1 h-auto max-h-80">
-            <div className="space-y-0.5 pr-3">
-              <ImportCandidateList
-                candidates={candidates}
-                selectedKeys={selectedKeys}
-                onSelectionChange={setSelectedKeys}
-              />
-            </div>
-          </ScrollArea>
-        </fieldset>
-      ) : null}
-      {scan.data?.truncated ? (
-        <p className="pl-8 text-xs text-muted-foreground" role="status">
-          {m(SCAN_LIMIT_MESSAGE)}
-        </p>
-      ) : null}
-      {scan.error !== null ? (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 pl-8 text-sm text-muted-foreground"
-        >
-          <span>{gt`Could not check projects again. ${{ error: scan.error }}`}</span>
-          {retry}
-        </div>
-      ) : null}
-      {visibleImportError ? (
-        <p className="pt-1 pl-8 text-sm text-destructive">{m(visibleImportError)}</p>
-      ) : null}
-    </SetupCard>
-  );
-}
-
-/** Projects and chats from agent history, older chats, and FoxDB for one project. */
-export function WorkStep({
-  environmentId,
-  importOnly,
-  agentReady,
-  scan,
-  scanRequested,
-  onScan,
-  projectImport,
-  isImporting,
-  isIndexing,
-  setIsIndexing,
-  onIndexed,
-  indexedProject,
-  onAgents,
-  ghostty,
-}: {
-  readonly environmentId: EnvironmentId;
-  /** Opened from Settings to import projects, and for nothing else. */
-  readonly importOnly: boolean;
-  readonly agentReady: boolean;
-  readonly scan: ReturnType<typeof useProjectScans>[number] | undefined;
-  readonly scanRequested: boolean;
-  readonly onScan: () => void;
-  readonly projectImport: ReturnType<typeof useProjectImport>;
-  readonly isImporting: boolean;
-  readonly isIndexing: boolean;
-  readonly setIsIndexing: (indexing: boolean) => void;
-  readonly onIndexed: (project: ScopedProjectRef) => void;
-  readonly indexedProject: string | null;
-  readonly onAgents: () => void;
-  readonly ghostty: GhosttyLook;
-}) {
-  const gt = useGT();
-  const canRunFoxdb = useAtomValue(projectEnvironment.foxdbIndex.permissionAtom(environmentId));
-  const canOpenProject = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  return (
-    <>
-      {ghostty.look === null ? null : (
-        <TerminalLookRow
-          look={ghostty.look}
-          actionLabel={gt`Use my Ghostty look`}
-          disabled={ghostty.isBusy}
-          onUse={ghostty.use}
-          onUndo={ghostty.undo}
-        />
-      )}
-      {agentReady || importOnly ? (
-        <div id={`projects:${environmentId}`} className="not-first:mt-4">
-          {scanRequested ? (
-            <ProjectsSection
-              environmentId={environmentId}
-              scan={scan}
-              projectImport={projectImport}
-              isImporting={isImporting}
-              initiallyReviewing={importOnly}
-            />
-          ) : (
-            <FindProjectsSection
-              environmentId={environmentId}
+      <div className="mt-2 divide-y divide-border/60 border-t border-border/60">
+        <Row
+          action={
+            <Button
+              size="sm"
+              variant="outline"
               disabled={isImporting}
-              onFind={onScan}
-            />
-          )}
-          {importOnly ? null : (
-            <MoreChatsRow environmentId={environmentId} disabled={isImporting} />
-          )}
-        </div>
-      ) : (
-        <SetupCard title={gt`Projects`}>
-          <div className="flex min-h-10 flex-wrap items-center gap-3">
-            <span className="min-w-0 flex-1 basis-60 text-sm text-muted-foreground">
-              <T>Fox finds your projects in the history of your agents. Set up an agent first.</T>
-            </span>
-            <Button size="sm" variant="outline" onClick={onAgents}>
-              <T>Go to agents</T>
+              onClick={() => openImport(environmentId)}
+            >
+              <T>Import more chats</T>
             </Button>
-          </div>
-        </SetupCard>
-      )}
-      {importOnly || !canRunFoxdb || !canOpenProject ? null : (
-        <SetupCard title="FoxDB">
-          {indexedProject === null ? null : (
-            <p role="status" className="flex items-center gap-2 pb-3 text-sm font-medium">
-              <CheckIcon className="size-4 text-success-foreground" />
-              {gt`${{ project: indexedProject }} is indexed.`}
-            </p>
-          )}
-          <FoxdbSetup
-            environmentId={environmentId}
-            disabled={isImporting}
-            indexing={isIndexing}
-            setIndexing={setIsIndexing}
-            onIndexed={onIndexed}
-          />
-        </SetupCard>
-      )}
-    </>
+          }
+        >
+          <T>Older chats, and chats from the ChatGPT and Claude websites</T>
+        </Row>
+        {offersPhone ? (
+          <Row action={<PhonePairing environmentId={environmentId} />}>
+            <T>Optional: use Fox in the browser of your phone</T>
+          </Row>
+        ) : null}
+      </div>
+    </SetupCard>
   );
 }

@@ -24,6 +24,7 @@ import {
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateDisabledReason,
+  getDesktopUpdateReleaseUrl,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
   getDesktopUpdateInstallConfirmationMessage,
@@ -271,9 +272,13 @@ function ManualUpdateNotice({ version }: { version: string }) {
             </Button>
             <Button
               size="sm"
-              onClick={() => void ensureLocalApi().shell.openExternal(FOX_RELEASES_PAGE_URL)}
+              onClick={() =>
+                void ensureLocalApi().shell.openExternal(
+                  getDesktopUpdateReleaseUrl(version) ?? FOX_RELEASES_PAGE_URL,
+                )
+              }
             >
-              <T>Open downloads</T>
+              <T>Open release page</T>
             </Button>
           </div>
         </PopoverPopup>
