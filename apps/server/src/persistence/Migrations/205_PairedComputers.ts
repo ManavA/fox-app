@@ -8,6 +8,7 @@ export default Effect.gen(function* () {
     CREATE TABLE paired_computers (
       environment_id TEXT PRIMARY KEY,
       key_fingerprint TEXT NOT NULL UNIQUE,
+      key_hash TEXT NOT NULL,
       label TEXT NOT NULL,
       os TEXT NOT NULL,
       version TEXT NOT NULL,

@@ -28,6 +28,7 @@ export const layerPairNetwork = Layer.mergeAll(
     addresses: () => ["127.0.0.1"],
     group: { address: "239.255.70.79", port: 20_000 + (process.pid % 10_000) },
     beacon: Duration.millis(20),
+    firstRequest: Duration.millis(300),
   }),
   Layer.succeed(PairedComputers.PairTiming, {
     code: Duration.minutes(5),

@@ -93,8 +93,7 @@ const make = Effect.gen(function* () {
       (address) =>
         PairClient.request({
           identity,
-          address,
-          port: PairDoor.PAIR_PORTS[0]!,
+          via: () => PairClient.tcp(address, PairDoor.PAIR_PORTS[0]!),
           path: `${PairDoor.PAIR_PATH}hello`,
           body: {},
         }).pipe(

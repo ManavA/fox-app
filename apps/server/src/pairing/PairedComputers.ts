@@ -119,6 +119,8 @@ interface Agreeing {
   readonly showedCode: boolean;
   readonly other: PairComputer;
   readonly fingerprint: string;
+  readonly keyHash: string;
+  readonly secret: Uint8Array;
   readonly digits: string;
   readonly replaces: boolean;
   readonly expiresAt: DateTime.Utc;
@@ -263,7 +265,12 @@ const make = Effect.gen(function* () {
 
   const publish = Effect.gen(function* () {
     const computers = (yield* rows).map(
-      ({ fingerprint: _fingerprint, addresses: _addresses, ...row }): PairedComputer => ({
+      ({
+        fingerprint: _fingerprint,
+        keyHash: _keyHash,
+        addresses: _addresses,
+        ...row
+      }): PairedComputer => ({
         ...row,
         status: status.get(row.environmentId) ?? "off",
       }),
@@ -284,7 +291,7 @@ const make = Effect.gen(function* () {
       if (at === undefined) continue;
       const answer = yield* PairClient.request({
         identity: identity.value,
-        ...at,
+        via: () => PairClient.tcp(at.address, at.port),
         path: `${PairDoor.PAIR_PATH}${path}`,
         body,
         expected: fingerprint,
@@ -389,7 +396,12 @@ const make = Effect.gen(function* () {
     yield* publish;
   });
 
-  const answerJoin = Effect.fnUntraced(function* (body: unknown, fingerprint: string) {
+  const answerJoin = Effect.fnUntraced(function* ({
+    body,
+    fingerprint,
+    keyHash,
+    secret,
+  }: PairDoor.PairDoorRequest) {
     const join = decodeJoinRequest(body);
     if (Option.isNone(join)) return malformed;
     const { computer, proof, nonce: joinerNonce } = join.value;
@@ -413,6 +425,8 @@ const make = Effect.gen(function* () {
         showedCode: true,
         other: computer,
         fingerprint,
+        keyHash,
+        secret,
         digits: digitsOf(key, transcript),
         replaces: replacesKnown(known, computer, fingerprint),
         expiresAt,
@@ -435,7 +449,8 @@ const make = Effect.gen(function* () {
       : undefined;
 
   const handle: PairDoor.PairDoorHandler = Effect.fn("PairedComputers.handle")(
-    function* ({ path, body, fingerprint }) {
+    function* (request) {
+      const { path, body, fingerprint } = request;
       const row = (yield* keys.list).find((known) => known.fingerprint === fingerprint);
       switch (path.slice(PairDoor.PAIR_PATH.length)) {
         case "hello": {
@@ -451,7 +466,7 @@ const make = Effect.gen(function* () {
           return ok({ pairing: PAIRING_PROTOCOL, computer, salt, nonce });
         }
         case "join":
-          return yield* answerJoin(body, fingerprint);
+          return yield* answerJoin(request);
         case "confirm": {
           const wanted = decodeConfirmRequest(body);
           if (Option.isNone(wanted)) return malformed;
@@ -549,7 +564,7 @@ const make = Effect.gen(function* () {
     const send = (path: string, body: unknown, expected?: string) =>
       PairClient.request({
         identity,
-        ...at,
+        via: () => PairClient.tcp(at.address, at.port),
         path: `${PairDoor.PAIR_PATH}${path}`,
         body,
         ...(expected === undefined ? {} : { expected }),
@@ -596,6 +611,8 @@ const make = Effect.gen(function* () {
       showedCode: false,
       other,
       fingerprint: hello.fingerprint,
+      keyHash: answer.keyHash,
+      secret: answer.secret,
       digits: digitsOf(key, transcript),
       replaces: replacesKnown(known, other, hello.fingerprint),
       expiresAt: yield* deadline,
@@ -609,15 +626,19 @@ const make = Effect.gen(function* () {
     const { environmentId } = agreed.other;
     const known = yield* stored(keys.list);
     yield* stored(
-      keys.save({
-        ...agreed.other,
-        fingerprint: agreed.fingerprint,
-        addresses: agreed.at,
-        access,
-        theirAccess: access,
-        pairedAt: yield* DateTime.now,
-        lastSeenAt: null,
-      }),
+      keys.save(
+        {
+          ...agreed.other,
+          fingerprint: agreed.fingerprint,
+          keyHash: agreed.keyHash,
+          addresses: agreed.at,
+          access,
+          theirAccess: access,
+          pairedAt: yield* DateTime.now,
+          lastSeenAt: null,
+        },
+        agreed.secret,
+      ),
     );
     for (const row of known) {
       if (row.environmentId === environmentId && row.fingerprint !== agreed.fingerprint) {

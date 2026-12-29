@@ -28,6 +28,11 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
   private addresses. It is open only while a code is shown, two people decide, or a pair exists. Both
   sides show a self-signed certificate and check the other's SHA-256 against the saved one. The key is
   in `ServerSecretStore`; a file mode of 0600 is its only protection from other users of the machine.
+- **TLS knows no address.** `PairClient.request` and `PairDoor.accept` take any byte stream. The rule
+  "private addresses only" belongs to the TCP listener in front of them. Keep it there, so that another
+  way between two computers needs no second check of keys.
+- **A pair keeps one secret.** Both sides take it from the TLS exporter of the connection that proved the
+  code. It lies next to the key, not in the database.
 - **The code never travels.** Each side proves it with an HMAC over both certificates and two nonces, so
   a device that relays the messages has the wrong certificates. scrypt makes guessing slow. Five wrong
   tries, one use or five minutes end it.

@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeDgram from "node:dgram";
 import * as NodeNet from "node:net";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- TLS runs over Node streams.
+import * as NodeStream from "node:stream";
 import * as NodeTls from "node:tls";
 import type { NearbyComputer } from "@t3tools/contracts/pairing";
 import * as Context from "effect/Context";
@@ -17,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../config.ts";
 import * as PairClient from "./PairClient.ts";
 import * as PairDoor from "./PairDoor.ts";
-import { makeCertificate } from "./pairCertificate.ts";
+import { makeCertificate, type PairIdentity } from "./pairCertificate.ts";
 import { codeKey, proofOf } from "./pairProof.ts";
 import {
   layerPairNetwork,
@@ -42,8 +44,7 @@ const stranger = (address: string) => {
     ask: (path: string, body: unknown = {}, method = "POST") =>
       PairClient.request({
         identity,
-        address: "127.0.0.1",
-        port: portOf(address),
+        via: () => PairClient.tcp("127.0.0.1", portOf(address)),
         path,
         body,
         method,
@@ -243,8 +244,7 @@ it.live(
       const shown = yield* showCode(impostor);
       const reached = yield* PairClient.request({
         identity: yield* b.keys.identity,
-        address: "127.0.0.1",
-        port: portOf(shown.addresses[0]!),
+        via: () => PairClient.tcp("127.0.0.1", portOf(shown.addresses[0]!)),
         path: "/api/pair/hello",
         body: {},
         expected: paired.fingerprint,
@@ -353,5 +353,79 @@ it.live("ignores messages that are not from a computer that shows a code", () =>
     }
     const first = Option.getOrThrow(yield* Fiber.join(looking));
     expect(first.map(({ computer }) => computer.label)).toEqual(["Computer a"]);
+  }),
+);
+
+it.live("speaks the same over a stream that is no socket, and asks for the same keys there", () =>
+  Effect.gen(function* () {
+    const a = yield* makeComputer("a");
+    const b = yield* makeComputer("b");
+    yield* pairComputers(a, b, { asked: "memory" });
+    const { fingerprint } = (yield* b.keys.list)[0]!;
+    const overStream = (identity: PairIdentity, expected: string) => {
+      const [near, far] = NodeStream.duplexPair();
+      return Effect.andThen(
+        a.door.accept(far, "relay"),
+        PairClient.request({
+          identity,
+          via: () => near,
+          path: "/api/pair/result",
+          body: {},
+          expected,
+        }),
+      );
+    };
+    expect(yield* overStream(yield* b.keys.identity, fingerprint)).toMatchObject({
+      status: 200,
+      body: { state: "paired", access: "memory" },
+    });
+    expect((yield* overStream(makeCertificate(), fingerprint)).status).toBe(403);
+    const wrongKey = overStream(yield* b.keys.identity, makeCertificate().fingerprint);
+    expect((yield* Effect.flip(wrongKey)).reason).toBe("other_key");
+  }),
+);
+
+it.live("keeps the other key's hash and one secret that only the two know", () =>
+  Effect.gen(function* () {
+    const a = yield* makeComputer("a");
+    const b = yield* makeComputer("b");
+    yield* pairComputers(a, b, { asked: "memory" });
+    const row = (yield* a.keys.list)[0]!;
+    const first = yield* a.keys.pairSecret(row.fingerprint);
+    expect(Option.getOrThrow(first)).toHaveLength(32);
+    expect(yield* b.keys.pairSecret((yield* b.keys.list)[0]!.fingerprint)).toEqual(first);
+    expect(row.keyHash).toBe((yield* b.keys.identity).keyHash);
+    yield* a.pairs.remove(b.id);
+    expect(Option.isNone(yield* a.keys.pairSecret(row.fingerprint))).toBe(true);
+    yield* pairComputers(a, b, { asked: "memory" });
+    expect(yield* a.keys.pairSecret(row.fingerprint)).not.toEqual(first);
+  }),
+);
+
+it.live("drops a connection that never finishes its request", () =>
+  Effect.gen(function* () {
+    const a = yield* makeComputer("a");
+    yield* showCode(a);
+    const accept = Effect.gen(function* () {
+      const [near, far] = NodeStream.duplexPair();
+      yield* a.door.accept(far, "relay");
+      const closed = Effect.callback<void>((resume) => {
+        if (far.destroyed) return resume(Effect.void);
+        far.once("close", () => resume(Effect.void));
+      });
+      return { near, closed };
+    });
+    const silent = yield* accept;
+    const slow = yield* accept;
+    const { key, certificate } = makeCertificate();
+    const socket = NodeTls.connect({
+      socket: slow.near,
+      key,
+      cert: certificate,
+      rejectUnauthorized: false,
+    });
+    socket.on("error", () => undefined);
+    socket.on("secureConnect", () => socket.write("POST /api/pair/hello HTTP/1.1\r\n"));
+    yield* Effect.all([silent.closed, slow.closed]);
   }),
 );

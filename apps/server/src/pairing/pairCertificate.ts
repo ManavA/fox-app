@@ -6,11 +6,31 @@ export interface PairIdentity {
   readonly key: string;
   readonly certificate: string;
   readonly fingerprint: string;
+  readonly keyHash: string;
 }
 
 /** The identity of a certificate: a hash of all of it, so any change makes another computer. */
 export const fingerprintOf = (certificate: Uint8Array) =>
   NodeCrypto.createHash("sha256").update(certificate).digest("base64url");
+
+/** The name of the key alone, given as an uncompressed point. */
+export const keyHashOf = (publicKey: Uint8Array) =>
+  NodeCrypto.createHash("sha256").update(publicKey).digest("base64url");
+
+/** Lower case and short enough for a file name or a host name. */
+export const pairName = (fingerprint: string) =>
+  Buffer.from(fingerprint, "base64url").toString("hex").slice(0, 40);
+
+export const identityOf = (key: string, certificate: string): PairIdentity => {
+  const { raw, publicKey } = new NodeCrypto.X509Certificate(certificate);
+  const { x = "", y = "" } = publicKey.export({ format: "jwk" });
+  const point = Buffer.concat([
+    Buffer.from([4]),
+    Buffer.from(x, "base64url"),
+    Buffer.from(y, "base64url"),
+  ]);
+  return { key, certificate, fingerprint: fingerprintOf(raw), keyHash: keyHashOf(point) };
+};
 
 const SEQUENCE = 0x30;
 const SET = 0x31;
@@ -71,9 +91,8 @@ export const makeCertificate = (): PairIdentity => {
     ECDSA_WITH_SHA256,
     encode(BIT_STRING, Buffer.from([0]), NodeCrypto.sign("sha256", body, privateKey)),
   );
-  return {
-    key: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
-    certificate: new NodeCrypto.X509Certificate(certificate).toString(),
-    fingerprint: fingerprintOf(certificate),
-  };
+  return identityOf(
+    privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+    new NodeCrypto.X509Certificate(certificate).toString(),
+  );
 };

@@ -1,14 +1,20 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The key is checked on the socket before a request is sent on it.
 import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- TLS runs over Node streams.
+import type * as NodeStream from "node:stream";
 import * as NodeTls from "node:tls";
 
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { fingerprintOf, type PairIdentity } from "./pairCertificate.ts";
+import { fingerprintOf, keyHashOf, type PairIdentity } from "./pairCertificate.ts";
 
 const CONNECT_TIMEOUT_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+/** A device that sends a byte now and then never looks idle. */
+const WHOLE_TIMEOUT = Duration.seconds(20);
 const MAX_ANSWER_BYTES = 64 * 1024;
 
 export class PairRequestError extends Schema.TaggedError<PairRequestError>()("PairRequestError", {
@@ -28,26 +34,42 @@ export const pairTlsOptions = ({ key, certificate }: PairIdentity) =>
     rejectUnauthorized: false,
   }) satisfies NodeTls.ConnectionOptions;
 
-export const peerFingerprint = (socket: NodeTls.TLSSocket): string | null => {
-  const { raw } = socket.getPeerCertificate() as Partial<NodeTls.PeerCertificate>;
-  return raw === undefined ? null : fingerprintOf(raw);
+export interface PeerProof {
+  /** The certificate the other side proved to hold. */
+  readonly fingerprint: string;
+  readonly keyHash: string;
+  /** Known to the two ends of this connection only. */
+  readonly secret: Buffer;
+}
+
+export const peerProof = (socket: NodeTls.TLSSocket): PeerProof | null => {
+  const { raw, pubkey } = socket.getPeerCertificate() as Partial<NodeTls.PeerCertificate>;
+  if (raw === undefined || pubkey === undefined) return null;
+  return {
+    fingerprint: fingerprintOf(raw),
+    keyHash: keyHashOf(pubkey),
+    secret: socket.exportKeyingMaterial(32, "EXPORTER-fox-pair", Buffer.alloc(0)),
+  };
 };
 
-export interface PairAnswer {
+/** The way to a computer at an address. TLS runs over it, as over any other stream. */
+export const tcp = (host: string, port: number): NodeStream.Duplex =>
+  NodeNet.connect({ host, port, noDelay: true });
+
+export interface PairAnswer extends PeerProof {
   readonly status: number;
   readonly body: unknown;
-  readonly fingerprint: string;
 }
 
 /**
- * One request to another computer's door. It goes straight there, never through a proxy, and
- * nothing is sent before the other side has shown `expected`.
+ * One request to another computer's door, on a connection of its own. Nothing is sent before the
+ * other side has shown `expected`.
  */
 export const request = Effect.fn("PairClient.request")(
   (input: {
     readonly identity: PairIdentity;
-    readonly address: string;
-    readonly port: number;
+    /** Opens the stream below TLS. */
+    readonly via: () => NodeStream.Duplex;
     readonly path: string;
     readonly body: unknown;
     readonly expected?: string;
@@ -56,20 +78,19 @@ export const request = Effect.fn("PairClient.request")(
     Effect.callback<PairAnswer, PairRequestError>((resume) => {
       const fail = (reason: PairRequestError["reason"]) => {
         socket.destroy();
+        stream.destroy();
         resume(Effect.fail(new PairRequestError({ reason })));
       };
-      const socket = NodeTls.connect({
-        ...pairTlsOptions(input.identity),
-        host: input.address,
-        port: input.port,
-      });
+      const stream = input.via();
+      stream.on("error", () => fail("unreachable"));
+      const socket = NodeTls.connect({ ...pairTlsOptions(input.identity), socket: stream });
       socket.setTimeout(CONNECT_TIMEOUT_MS, () => fail("unreachable"));
       socket.on("error", () => fail("unreachable"));
       socket.once("secureConnect", () => {
-        const fingerprint = peerFingerprint(socket);
+        const proof = peerProof(socket);
         if (
-          fingerprint === null ||
-          (input.expected !== undefined && fingerprint !== input.expected)
+          proof === null ||
+          (input.expected !== undefined && proof.fingerprint !== input.expected)
         ) {
           return fail("other_key");
         }
@@ -81,7 +102,7 @@ export const request = Effect.fn("PairClient.request")(
             method: input.method ?? "POST",
             path: input.path,
             headers: {
-              host: `${input.address}:${input.port}`,
+              host: "fox-pair",
               "content-type": "application/json",
               "content-length": payload.length,
             },
@@ -99,7 +120,7 @@ export const request = Effect.fn("PairClient.request")(
               socket.destroy();
               try {
                 const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-                resume(Effect.succeed({ status: response.statusCode ?? 0, body, fingerprint }));
+                resume(Effect.succeed({ status: response.statusCode ?? 0, body, ...proof }));
               } catch {
                 fail("bad_answer");
               }
@@ -109,6 +130,15 @@ export const request = Effect.fn("PairClient.request")(
         sent.on("error", () => fail("unreachable"));
         sent.end(payload);
       });
-      return Effect.sync(() => socket.destroy());
-    }),
+      socket.on("close", () => fail("unreachable"));
+      return Effect.sync(() => {
+        socket.destroy();
+        stream.destroy();
+      });
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: WHOLE_TIMEOUT,
+        orElse: () => Effect.fail(new PairRequestError({ reason: "unreachable" })),
+      }),
+    ),
 );

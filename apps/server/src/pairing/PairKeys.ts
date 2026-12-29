@@ -1,6 +1,3 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect Crypto has no X.509 parser.
-import * as NodeCrypto from "node:crypto";
-
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type PairAccess, PairComputer, PairedComputer } from "@t3tools/contracts/pairing";
 import * as Context from "effect/Context";
@@ -10,9 +7,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { fingerprintOf, makeCertificate, type PairIdentity } from "./pairCertificate.ts";
+import { identityOf, makeCertificate, pairName, type PairIdentity } from "./pairCertificate.ts";
 
 const KEY_SECRET = "pair-key";
 
@@ -27,6 +25,7 @@ export class PairStoreError extends Schema.TaggedError<PairStoreError>()("PairSt
 const PairRow = Schema.Struct({
   ...PairComputer.fields,
   fingerprint: Schema.String,
+  keyHash: Schema.String,
   /** `address:port`, tried in order. */
   addresses: Schema.fromJsonString(Schema.Array(Schema.String)),
   access: PairedComputer.fields.access,
@@ -52,7 +51,11 @@ export class PairKeys extends Context.Service<
     readonly identity: Effect.Effect<PairIdentity, PairStoreError>;
     readonly list: Effect.Effect<ReadonlyArray<PairRow>, PairStoreError>;
     /** Replaces what was known under this id or this key. */
-    readonly save: (row: PairRow) => Effect.Effect<void, PairStoreError>;
+    readonly save: (row: PairRow, secret: Uint8Array) => Effect.Effect<void, PairStoreError>;
+    /** What only this pair knows: both sides took it from the connection they paired over. */
+    readonly pairSecret: (
+      fingerprint: string,
+    ) => Effect.Effect<Option.Option<Uint8Array>, PairStoreError>;
     readonly remove: (environmentId: EnvironmentId) => Effect.Effect<void, PairStoreError>;
     readonly setAddresses: (
       environmentId: EnvironmentId,
@@ -80,11 +83,10 @@ const make = Effect.gen(function* () {
     const saved = yield* secrets.get(KEY_SECRET);
     if (Option.isNone(saved)) return null;
     const { key, certificate } = yield* decodeKey(new TextDecoder().decode(saved.value));
-    const { raw } = yield* Effect.try({
-      try: () => new NodeCrypto.X509Certificate(certificate),
+    return yield* Effect.try({
+      try: () => identityOf(key, certificate),
       catch: (cause) => new PairStoreError({ cause }),
     });
-    return { key, certificate, fingerprint: fingerprintOf(raw) };
   });
   const [identity] = yield* Effect.cachedInvalidateWithTTL(
     stored(
@@ -106,41 +108,59 @@ const make = Effect.gen(function* () {
 
   const list = stored(
     sql`
-      SELECT environment_id AS environmentId, key_fingerprint AS fingerprint, label, os, version,
+      SELECT environment_id AS environmentId, key_fingerprint AS fingerprint, key_hash AS keyHash, label, os, version,
         addresses_json AS addresses, access, their_access AS theirAccess,
         paired_at AS pairedAt, last_seen_at AS lastSeenAt
       FROM paired_computers ORDER BY label, environment_id
     `.pipe(Effect.flatMap(decodeRows)),
   );
 
+  const secretName = (fingerprint: string) => `pair-secret-${pairName(fingerprint)}`;
+  const deleteWhere = (condition: Statement.Fragment) =>
+    sql<{ fingerprint: string }>`
+      DELETE FROM paired_computers WHERE ${condition} RETURNING key_fingerprint AS fingerprint
+    `.pipe(Effect.map((rows) => rows.map(({ fingerprint }) => fingerprint)));
+  const forgetSecrets = (fingerprints: ReadonlyArray<string>) =>
+    stored(
+      Effect.forEach(fingerprints, (fingerprint) => secrets.remove(secretName(fingerprint)), {
+        discard: true,
+      }),
+    );
+
   return PairKeys.of({
     identity,
     list,
-    save: Effect.fn("PairKeys.save")((row) =>
-      stored(
+    save: Effect.fn("PairKeys.save")(function* (row, secret) {
+      yield* stored(secrets.set(secretName(row.fingerprint), secret));
+      const replaced = yield* stored(
         sql.withTransaction(
-          sql`
-            DELETE FROM paired_computers
-            WHERE environment_id = ${row.environmentId} OR key_fingerprint = ${row.fingerprint}
-          `.pipe(
-            Effect.andThen(sql`
-              INSERT INTO paired_computers (
-                environment_id, key_fingerprint, label, os, version, addresses_json, access,
-                their_access, paired_at, last_seen_at
-              ) VALUES (
-                ${row.environmentId}, ${row.fingerprint}, ${row.label}, ${row.os}, ${row.version},
-                ${encodeAddresses(row.addresses)}, ${row.access}, ${row.theirAccess},
-                ${DateTime.formatIso(row.pairedAt)},
-                ${row.lastSeenAt === null ? null : DateTime.formatIso(row.lastSeenAt)}
-              )
-            `),
+          deleteWhere(sql`
+            environment_id = ${row.environmentId} OR key_fingerprint = ${row.fingerprint}
+          `).pipe(
+            Effect.tap(
+              () => sql`
+                INSERT INTO paired_computers (
+                  environment_id, key_fingerprint, key_hash, label, os, version, addresses_json,
+                  access, their_access, paired_at, last_seen_at
+                ) VALUES (
+                  ${row.environmentId}, ${row.fingerprint}, ${row.keyHash}, ${row.label},
+                  ${row.os}, ${row.version}, ${encodeAddresses(row.addresses)}, ${row.access},
+                  ${row.theirAccess}, ${DateTime.formatIso(row.pairedAt)},
+                  ${row.lastSeenAt === null ? null : DateTime.formatIso(row.lastSeenAt)}
+                )
+              `,
+            ),
           ),
         ),
-      ),
+      );
+      yield* forgetSecrets(replaced.filter((fingerprint) => fingerprint !== row.fingerprint));
+    }),
+    pairSecret: Effect.fn("PairKeys.pairSecret")((fingerprint) =>
+      stored(secrets.get(secretName(fingerprint))),
     ),
-    remove: Effect.fn("PairKeys.remove")((environmentId) =>
-      stored(sql`DELETE FROM paired_computers WHERE environment_id = ${environmentId}`),
-    ),
+    remove: Effect.fn("PairKeys.remove")(function* (environmentId) {
+      yield* forgetSecrets(yield* stored(deleteWhere(sql`environment_id = ${environmentId}`)));
+    }),
     setAddresses: Effect.fn("PairKeys.setAddresses")((environmentId, addresses) =>
       stored(sql`
         UPDATE paired_computers SET addresses_json = ${encodeAddresses(addresses)}
