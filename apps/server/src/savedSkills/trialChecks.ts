@@ -200,25 +200,6 @@ export function testCheck(
   }
 }
 
-/** One command for all tests of a package, for runners that answer soon enough. */
-export function wholeSuite(
-  { runner }: TrialCheck,
-  mostFailures?: number,
-): ReadonlyArray<string> | undefined {
-  switch (runner) {
-    case "pytest":
-      return ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider"].concat(
-        mostFailures ? `--maxfail=${mostFailures}` : [],
-      );
-    case "go":
-      return ["go", "test", "-count=1", "./..."];
-    case "cargo":
-      return ["cargo", "test", "--offline", "--no-fail-fast"];
-    default:
-      return;
-  }
-}
-
 export type CheckOutcome = "passed" | "failed" | "broken" | "unavailable";
 
 /** `broken` means that the code did not build or load, so no test said anything. */

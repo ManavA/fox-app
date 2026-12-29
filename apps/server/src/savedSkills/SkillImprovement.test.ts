@@ -94,7 +94,7 @@ const fixture = Effect.gen(function* () {
           instructions:
             skill.instructions === oldSkill.instructions
               ? newSkill.instructions
-              : "Run every test.",
+              : "Keep every change small.",
           evidenceIds: evidence.map(({ id }) => id),
         };
       }),
@@ -105,6 +105,12 @@ const fixture = Effect.gen(function* () {
             visits.push(`${task.id}:${skill.instructions}:${attempt}`);
             if (blocked) return { checks: {}, reason: "usage-limit" as const };
             return {
+              did: {
+                tokens: skill.instructions.startsWith("Keep every") ? 150 : 100,
+                seconds: 1,
+                steps: [],
+                diff: "",
+              },
               checks: {
                 smoke:
                   regressions.has(task.id.split(":")[0]!) &&
@@ -193,7 +199,7 @@ it.effect(
       expect(yield* loop.tryProposal("1")).toBeUndefined();
       expect(yield* finishTrial()).toMatchObject({ status: "ready" });
       expect(preparation.filter(Boolean)).toHaveLength(4);
-      expect(visits).toHaveLength(12);
+      expect(visits).toHaveLength(11);
     }),
 );
 
@@ -210,13 +216,13 @@ it.effect(
       expect(yield* finishTrial()).toMatchObject({
         status: "ready",
         baseline: 0,
-        candidate: 4,
-        total: 4,
+        candidate: 5,
+        total: 5,
         testedOn: "past",
       });
       expect(read()).toEqual(oldSkill);
       expect(proposals).toEqual([cases.slice(0, 8).map(({ id }) => id)]);
-      expect(visits).toHaveLength(12);
+      expect(visits).toHaveLength(11);
       expect(yield* loop.keep("1")).toBe(true);
       expect(read()).toEqual(newSkill);
       expect(yield* loop.undo("1")).toBe(true);
@@ -344,7 +350,7 @@ it.effect("turning off while a launch is reserved prevents that provider call", 
   }),
 );
 
-it.effect("uses the kept version as the baseline for the next round", () =>
+it.effect("compares the next change with the kept version, and leaves a costly one off", () =>
   Effect.gen(function* () {
     const { loop, read, addEvidence, nextWeek, finishTrial } = yield* fixture;
     yield* loop.setMode("automatic");
@@ -354,12 +360,13 @@ it.effect("uses the kept version as the baseline for the next round", () =>
     expect(read()).toEqual(newSkill);
     addEvidence();
     nextWeek();
-    // The skill now solves every task alone, which four runs show.
-    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({
+    // The skill now solves every task, so only the work can differ.
+    yield* loop.round(projectId, oldSkill.name);
+    yield* finishTrial("2");
+    expect(yield* finishTrial("2")).toMatchObject({
       status: "ready",
-      verdict: "not-proven",
-      tooEasy: true,
-      total: 0,
+      verdict: "costs-more",
+      measure: { by: "work", count: 10, of: 10, percent: 50 },
     });
     expect(read()).toEqual(newSkill);
   }),
@@ -481,7 +488,7 @@ it.effect("tests on made-up faults only without enough past work, and says so", 
     yield* loop.setMode("ask");
     yield* loop.round(projectId, oldSkill.name);
     yield* loop.tryProposal("1");
-    expect(yield* finishTrial()).toMatchObject({ testedOn: "made-up", candidate: 4 });
+    expect(yield* finishTrial()).toMatchObject({ testedOn: "made-up", candidate: 5 });
     expect(visits.every((visit) => visit.startsWith("fault-"))).toBe(true);
   }),
 );

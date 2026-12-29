@@ -17,6 +17,7 @@ import { withCodexAppServerClient } from "../provider/CodexProvider.ts";
 import { trialCommand, type TrialDependency, type TrialTools } from "./improvementSandbox.ts";
 import { makeImprovementWorktrees } from "./improvementWorktree.ts";
 import { isHeldOut, makeTrialCases, type ChatCase, type TrialCase } from "./trialCases.ts";
+import { readEvents } from "./trialEvents.ts";
 import { agentProblem, asProblem, problem, type RunResult } from "./trialProblem.ts";
 import { makeTrialTools } from "./trialTools.ts";
 import { makeWorkTasks, WorkTask, type Known } from "./workTasks.ts";
@@ -55,7 +56,6 @@ const caseIndex = Schema.fromJsonString(
 const decodeCases = Schema.decodeUnknownEffect(caseIndex);
 const encodeCases = Schema.encodeEffect(caseIndex);
 
-const decoder = new TextDecoder();
 const TASKS_PER_SOURCE = 16;
 /** Code moves on and packages get installed. Tasks from past commits stay good. */
 const searchAgainAfter = 14 * 86_400_000;
@@ -295,9 +295,12 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             'forced_login_method="chatgpt"',
           ];
       let said = "";
+      const events = readEvents();
+      const decoder = new TextDecoder();
       const keepEnd = (chunk: Uint8Array) => {
-        said = (said + decoder.decode(chunk)).slice(-4_096);
+        said = (said + new TextDecoder().decode(chunk)).slice(-4_096);
       };
+      const started = yield* Clock.currentTimeMillis;
       const result = yield* runner
         .run({
           ...trialCommand(trialPlatform, agent, [
@@ -308,6 +311,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             "--ignore-user-config",
             "--ignore-rules",
             "--ephemeral",
+            ...(writable ? ["--json"] : []),
             "--skip-git-repo-check",
             "--strict-config",
             "-c",
@@ -350,16 +354,23 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
           maxOutputBytes: 32_768,
           outputMode: "truncate",
           timeoutBehavior: "timedOutResult",
-          onStdoutChunk: keepEnd,
+          onStdoutChunk: (chunk) => {
+            keepEnd(chunk);
+            if (writable) events.add(decoder.decode(chunk, { stream: true }));
+          },
           onStderrChunk: keepEnd,
         })
         .pipe(Effect.mapError((cause) => problem("sandbox", cause.message)));
       // A run that hits its limit is judged as it stands, with and without the change alike.
-      if (writable && result.timedOut) return { text: "", timedOut: true };
+      const did = {
+        ...events.result(),
+        seconds: ((yield* Clock.currentTimeMillis) - started) / 1000,
+      };
+      if (writable && result.timedOut) return { text: "", timedOut: true, ...did };
       if (result.timedOut) return yield* problem("agent-timeout");
       if (result.code !== 0) return yield* agentProblem(said);
       if (!writable && result.stdoutTruncated) return yield* problem("agent-failed", said);
-      return { text: result.stdout.trim(), timedOut: false };
+      return { text: result.stdout.trim(), timedOut: false, ...did };
     },
     Effect.scoped,
     (effect) => Effect.mapError(effect, asProblem),
@@ -465,7 +476,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     Effect.orElseSucceed((): TrialCase[] => []),
   );
 
-  /** The agent's part of a run. It answers whether the time limit ended it. */
+  /** The agent's part of a run. */
   const letCodexWork = Effect.fn("SkillImprovement.letCodexWork")(function* (
     cwd: string,
     text: string,
@@ -476,7 +487,8 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
   ) {
     if (!packages) return yield* problem("packages");
     const task = yield* prompt(text.replaceAll(home, "~"), skill).pipe(Effect.orDie);
-    return (yield* runCodex(cwd, task, true, model, packages, kits)).timedOut;
+    const { text: _said, ...run } = yield* runCodex(cwd, task, true, model, packages, kits);
+    return run;
   });
   const checksOf = ({ outcome, ...note }: RunResult) => ({ checks: { task: outcome }, ...note });
 
@@ -556,9 +568,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
       only === "made-up" ? [] : (yield* work.pastTasks(root, TASKS_PER_SOURCE, known)).tasks;
     const madeUp =
       only === "past" ? [] : (yield* work.madeUpTasks(root, TASKS_PER_SOURCE, prefer, known)).tasks;
-    const byEffort = (items: readonly WorkTask[]) =>
-      items.toSorted((a, b) => (a.effort ?? 0) - (b.effort ?? 0));
-    return [...byEffort(past), ...byEffort(madeUp)];
+    return [...past, ...madeUp];
   }, Effect.ensuring(work.release));
   const countTasks = readTasks.pipe(
     Effect.map((saved) => {

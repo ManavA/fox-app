@@ -372,12 +372,12 @@ it.live(
         const restarted = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
         expect(yield* restarted.tryProposal("1")).toMatchObject({
           baseline: 0,
-          candidate: 4,
+          candidate: 5,
           status: "ready",
         });
         expect(yield* fs.readFileString(file)).toBe(original);
         expect(yield* restarted.keep("1")).toBe(true);
-        expect(directories.size).toBe(12);
+        expect(directories.size).toBe(11);
         expect((yield* skills.list)[0]?.instructions).toContain(
           "Include the version and every fix.",
         );

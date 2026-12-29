@@ -152,26 +152,3 @@ export function possibleFaults(file: string, source: string, until?: number): re
   }
   return found;
 }
-
-/** One file with several of its faults, which must not touch the same lines. */
-export function withFaults(source: string, faults: readonly Fault[]) {
-  const lines = source.split("\n");
-  for (const { text, line } of faults.toSorted((a, b) => b.line - a.line)) {
-    const changed = text.split("\n");
-    const begin = line - 1;
-    const original = source.split("\n");
-    let same = 0;
-    while (
-      same < Math.min(changed.length, original.length) - begin &&
-      changed.at(-1 - same) === original.at(-1 - same)
-    ) {
-      same++;
-    }
-    lines.splice(
-      begin,
-      original.length - same - begin,
-      ...changed.slice(begin, changed.length - same),
-    );
-  }
-  return lines.join("\n");
-}

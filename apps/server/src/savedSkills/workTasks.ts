@@ -21,14 +21,14 @@ import {
   readOutcome,
   rustTestsBegin,
   testCheck,
-  wholeSuite,
   withTestsOf,
   type CheckOutcome,
   type TrialCheck,
 } from "./trialChecks.ts";
-import { keepsTypes, possibleFaults, withFaults, type Fault } from "./trialFaults.ts";
+import { keepsTypes, possibleFaults, type Fault } from "./trialFaults.ts";
 import { isHeldOut } from "./trialCases.ts";
 import { makeCarry } from "./trialCarry.ts";
+import { agentDiff, type AgentRun } from "./trialEvents.ts";
 import { asProblem, problem, withoutResult } from "./trialProblem.ts";
 import {
   exampleOf,
@@ -49,26 +49,9 @@ const Check = Schema.Struct({
 });
 
 /** A proved coding task: its checks fail three times at the start and pass three times when solved. */
-/** What the run of all tests shows without a fault, and how long it may take. */
-interface Suite {
-  readonly usual: ReadonlySet<string>;
-  readonly limit: number;
-}
-
-/** A proved fault, with the test that shows it. */
-interface FoundFault {
-  readonly file: string;
-  readonly fault: Fault;
-  readonly lines: number;
-  readonly effort: number;
-  readonly test: string;
-  readonly check: TrialCheck;
-  readonly limit: number;
-}
-
 export const WorkTask = Schema.Struct({
   id: Schema.String,
-  /** Real past work, or working code with faults that Fox put in. Results never mix the two. */
+  /** Real past work, or working code with a fault that Fox put in. Results never mix the two. */
   source: Schema.Literals(["past", "made-up"]),
   repository: Schema.String,
   start: Schema.String,
@@ -77,14 +60,12 @@ export const WorkTask = Schema.Struct({
   /** Files of the solution that decide the result. The agent does not see them. */
   judges: Schema.Array(Schema.String),
   checks: Schema.Array(Check),
-  /** Files with faults, and visible tests without the ones that show the faults. */
+  /** The file with the fault, and visible tests without the ones that show it. */
   placed: Schema.optionalKey(
     Schema.Array(Schema.Struct({ file: Schema.String, text: Schema.NullOr(Schema.String) })),
   ),
-  /** `file:line` of each fault, so that no other task uses it again. */
-  faults: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** More is harder: changed lines of past work, or the number and size of faults. */
-  effort: Schema.optionalKey(Schema.Number),
+  /** `file:line` of the fault, so that no other task uses it again. */
+  fault: Schema.optionalKey(Schema.String),
   finishedAt: Schema.Number,
   hidden: Schema.Boolean,
 });
@@ -102,9 +83,7 @@ export type WorkGap =
   | "unstable"
   | "no-fault"
   | "found-by-build"
-  | "no-example"
-  | "too-easy"
-  | "shown-elsewhere";
+  | "no-example";
 
 export interface WorkCount {
   readonly tasks: ReadonlyArray<WorkTask>;
@@ -135,18 +114,10 @@ const MAX_LINES = 400;
 const MAX_NAMES = 12;
 const FAULTS_PER_FILE = 8;
 const FILES_PER_TASK = 5;
-const MAX_FAULTS = 3;
 const MAX_TRIES = 24;
 const SEARCH_TIME = 5 * 60_000;
-/** One fault alone is worth a run only if it is silent and several lines are missing. */
-const SINGLE_EFFORT = 106;
-const FAULT_DISTANCE = 50;
 const MAX_EXAMPLES = 5;
 const MAX_PROMPT = 9_000;
-const MAX_OTHER_TESTS = 12;
-const MAX_NEAR_FILES = 6;
-const crash =
-  /\b(?!Assertion)\w+(?:Error|Exception)\b|is not a function|panic: |not iterable|Cannot read|unwrap\(\)|index out of|overflow/u;
 const fixes =
   /\b(?:fix\w*|bug|crash\w*|wrong\w*|error|fail\w*|regress\w*|keep|stop|prevent|correct\w*|avoid|leak\w*|race)\b/iu;
 
@@ -171,7 +142,7 @@ const inPackage = (dir: string, command: readonly string[], touch: boolean) => [
 const declaration =
   /^(\s*)(?:export |default |pub(?:\(\w+\))? |static |private |public |async )*(?:def|class|function\*?|func(?: \([^)]*\))?|fn|impl|const|let)\s+(\w+)/u;
 
-/** A few faults of a file: in code that the test names, long branches first, then mixed kinds. */
+/** A few faults of a file: in code that the test names, then mixed kinds. */
 function chooseFaults(faults: readonly Fault[], source: string, test: string) {
   const used = words(test);
   const lines = source.split("\n");
@@ -191,13 +162,8 @@ function chooseFaults(faults: readonly Fault[], source: string, test: string) {
   const mixed = faults.toSorted((a, b) => near(b) - near(a) || rank(a) - rank(b));
   const kinds = Map.groupBy(mixed, ({ kind }) => kind);
   const place = (fault: Fault) => kinds.get(fault.kind)!.indexOf(fault);
-  const length = (fault: Fault) => lines.length - fault.text.split("\n").length;
-  const small = (fault: Fault) => -Math.floor(length(fault) / 4);
   return faults
-    .toSorted(
-      (a, b) =>
-        near(b) - near(a) || place(a) - place(b) || small(a) - small(b) || rank(a) - rank(b),
-    )
+    .toSorted((a, b) => near(b) - near(a) || place(a) - place(b) || rank(a) - rank(b))
     .slice(0, FAULTS_PER_FILE);
 }
 
@@ -602,7 +568,6 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
             checks,
             finishedAt: commit.finishedAt,
             hidden: isHeldOut(commit.id),
-            effort: commit.effort,
           };
           const gap = yield* withJudge(task, end, { from: end, files: [] }, (before) =>
             Effect.gen(function* () {
@@ -775,52 +740,8 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
     return found.slice(0, FILES_PER_TASK);
   });
 
-  /** The other tests that a fault breaks: all tests where one command runs them, else the nearest. */
-  const othersThatFail = Effect.fn("SkillImprovement.othersThatFail")(function* (
-    repository: string,
-    cwd: string,
-    check: TrialCheck,
-    faults: ReadonlyArray<{ readonly file: string }>,
-    tests: readonly string[],
-    suites: Map<string, Suite>,
-  ) {
-    const suite = suites.get(check.dir);
-    const failing = (one: TrialCheck) =>
-      judgeAll(repository, cwd, [one], true, suite?.limit).pipe(
-        Effect.map(({ outcome, output, reason }) =>
-          outcome === "broken" || reason === "judge-timeout"
-            ? ["\0broken"]
-            : failedTests(one.runner, output).map(({ name }) => name),
-        ),
-      );
-    // Parametrized tests fail once for each case, so names are fewer than failures.
-    const command = suite && wholeSuite(check, (suite.usual.size + MAX_OTHER_TESTS) * 10);
-    if (command) {
-      return [...new Set(yield* failing({ ...check, command }))].filter(
-        (name) => !suite.usual.has(name),
-      );
-    }
-    const reached = faults.map(({ file }) => file);
-    const near: string[] = [];
-    for (const file of tests) {
-      if (near.length === MAX_NEAR_FILES) break;
-      const text = file === check.test ? undefined : yield* read(path.join(cwd, file));
-      if (text !== undefined && importsOf(file, text, reached).length > 0) near.push(file);
-    }
-    const found: string[] = [];
-    for (const file of near) {
-      const other = yield* checkFor(cwd, file);
-      if (other) found.push(...(yield* failing(other)));
-    }
-    return [...new Set(found)];
-  });
-
-  /**
-   * Faults in up to three files that one test needs, each of which makes that test fail alone. So
-   * the work is done only when all are repaired. The tests that show them are taken out and put
-   * into words.
-   */
-  const makeFaults = Effect.fn("SkillImprovement.makeFaults")(
+  /** One fault that a test shows, told as a symptom. The tests that show it are taken out. */
+  const makeFault = Effect.fn("SkillImprovement.makeFault")(
     function* (
       repository: string,
       head: string,
@@ -829,9 +750,7 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
       test: string,
       files: { readonly sources: readonly string[]; readonly tests: readonly string[] },
       typeChecks: Map<string, readonly string[] | null>,
-      suites: Map<string, Suite>,
       used: Set<string>,
-      spare: FoundFault[],
     ) {
       const originals = new Map<string, string>();
       const original = Effect.fnUntraced(function* (file: string) {
@@ -854,18 +773,6 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
       const begun = yield* Clock.currentTimeMillis;
       if ((yield* run()).outcome !== "passed") return "cannot-run" as const;
       const took = (yield* Clock.currentTimeMillis) - begun;
-      const suite = wholeSuite(check);
-      if (suite && !suites.has(check.dir)) {
-        const start = yield* Clock.currentTimeMillis;
-        const { outcome, output } = yield* run({ ...check, command: suite });
-        if (outcome === "passed" || outcome === "failed") {
-          suites.set(check.dir, {
-            usual: new Set(failedTests(check.runner, output).map(({ name }) => name)),
-            limit: 20_000 + ((yield* Clock.currentTimeMillis) - start) * 3,
-          });
-        }
-      }
-
       // A fault can make a test wait for ever. The first run also filled the build cache.
       limit = 20_000 + took * 3;
 
@@ -874,9 +781,8 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
           (file) =>
             file === test || (test.endsWith(".go") && path.dirname(file) === path.dirname(test)),
         );
-        const time = limit!;
         /** The failed tests as a report. `undefined` if a reader could not go by it. */
-        const describe = Effect.fnUntraced(function* (output: string, places = near) {
+        const describe = Effect.fnUntraced(function* (output: string) {
           // A panic in Go ends the run, so the other failing tests stay unknown.
           if (check.runner === "go" && /^panic: /mu.test(output)) return;
           const failures = failedTests(check.runner, output);
@@ -884,7 +790,7 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
           const blocks = new Map<string, Block[]>();
           const examples: Array<FailedTest & { example: string }> = [];
           for (const failure of failures) {
-            for (const file of places) {
+            for (const file of near) {
               const text = yield* original(file);
               const block = text === undefined ? undefined : findTest(file, text, failure.name);
               const example = block && exampleOf(text!, block, failure.name);
@@ -897,216 +803,103 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
           if (examples.length !== failures.length) return;
           const prompt = symptomText(examples);
           if (prompt.length > MAX_PROMPT) return;
-          return { blocks, prompt, crashes: failures.some(({ message }) => crash.test(message)) };
+          return { blocks, prompt };
         });
 
         const until = (yield* Clock.currentTimeMillis) + SEARCH_TIME;
         const seen = new Set<WorkGap>();
         let tries = 0;
-        const faults: FoundFault[] = [];
-        const kept = new Set(spare.map(({ file, fault }) => `${file}:${fault.line}`));
-        // Different files first. A second fault in the same file is better than one alone.
-        for (const [round, file] of [...covered, ...covered].entries()) {
-          if (faults.length === MAX_FAULTS || tries >= MAX_TRIES) break;
-          if (round >= covered.length && faults.length > 1) break;
+        for (const file of covered) {
           const source = yield* original(file);
           if (source === undefined) continue;
-          // An error that names its place is easier than a wrong result, so it comes second.
-          let loud: (typeof faults)[number] | undefined;
-          for (const fault of chooseFaults(
-            possibleFaults(file, source, rustTestsBegin(source)).filter(
-              // Tasks with the same fault would count one finding twice.
-              ({ line }) => !used.has(`${file}:${line}`) && !kept.has(`${file}:${line}`),
-            ),
-            source,
-            testText,
-          )) {
-            const close = faults.some(
-              (item) =>
-                item.file === file && Math.abs(item.fault.line - fault.line) < FAULT_DISTANCE,
-            );
-            if (close) continue;
+          const possible = possibleFaults(file, source, rustTestsBegin(source)).filter(
+            // Tasks with the same fault would count one finding twice.
+            ({ line }) => !used.has(`${file}:${line}`),
+          );
+          for (const fault of chooseFaults(possible, source, testText)) {
             if (tries++ >= MAX_TRIES || (yield* Clock.currentTimeMillis) > until) break;
+            yield* restore;
             const putFault = put(file, fault.text);
             yield* putFault;
             const { outcome, output } = yield* run();
-            const told = outcome === "failed" ? yield* describe(output) : undefined;
-            const found =
-              told &&
-              (yield* findsFault(repository, cwd, file, typeChecks, putFault, put(file, source)));
-            yield* put(file, source);
             if (outcome === "passed" || outcome === "unavailable") continue;
-            if (outcome !== "failed") seen.add("found-by-build");
-            else if (!told) seen.add("no-example");
-            else if (
+            if (outcome !== "failed") {
+              seen.add("found-by-build");
+              continue;
+            }
+            const report = yield* describe(output);
+            if (!report) {
+              seen.add("no-example");
+              continue;
+            }
+            const { blocks, prompt } = report;
+            const names = [file, ...blocks.keys()].map((name) => path.basename(name));
+            if (names.some((name) => prompt.includes(name))) {
+              seen.add("no-example");
+              continue;
+            }
+            const found = yield* findsFault(
+              repository,
+              cwd,
+              file,
+              typeChecks,
+              putFault,
+              put(file, source),
+            );
+            if (
               found ||
               (found === undefined && /\.[cm]?tsx?$/u.test(file) && !keepsTypes(fault))
             ) {
               seen.add("found-by-build");
-            } else {
-              yield* putFault;
-              const one = [{ file }];
-              const all = yield* othersThatFail(repository, cwd, check, one, files.tests, suites);
-              yield* put(file, source);
-              if (all.length > MAX_OTHER_TESTS) {
-                seen.add("shown-elsewhere");
-                continue;
-              }
-              const lines = source.split("\n").length - fault.text.split("\n").length;
-              const effort = lines + (told.crashes ? 40 : 100);
-              const found = { file, fault, lines, effort, test, check, limit: time };
-              if (told.crashes) {
-                loud ??= found;
-                continue;
-              }
-              faults.push(found);
-              loud = undefined;
-              break;
+              continue;
             }
-          }
-          if (loud) faults.push(loud);
-        }
-        // The hardest first, so that a smaller choice keeps them.
-        faults.sort((a, b) => b.effort - a.effort);
-        const own = faults[0];
-        if (own && faults.length === 1 && own.effort < SINGLE_EFFORT) {
-          // Easy alone, so it goes together with the faults of other tests.
-          for (const item of spare) {
-            if (faults.length >= MAX_FAULTS) break;
-            const apart = faults.every(
-              ({ file, fault }) =>
-                file !== item.file || Math.abs(fault.line - item.fault.line) >= FAULT_DISTANCE,
-            );
-            const alike = item.check.runner === check.runner && item.check.dir === check.dir;
-            if (apart && alike && !used.has(`${item.file}:${item.fault.line}`)) faults.push(item);
-          }
-          if (faults.length === 1) {
-            spare.push(own);
-            return "too-easy" as const;
-          }
-        }
-        for (let count = faults.length; count > 0; count--) {
-          const chosen = faults.slice(0, count);
-          if (count === 1 && chosen[0]!.effort < SINGLE_EFFORT) {
-            seen.add("too-easy");
-            spare.push(chosen[0]!);
-            break;
-          }
-          const checks = [...new Map(chosen.map((item) => [item.test, item.check])).values()];
-          const shownBy = [...new Set(chosen.map((item) => item.test))];
-          const most = Math.max(...chosen.map((item) => item.limit));
-          const runAll = (some = checks) => judgeAll(repository, cwd, some, true, most);
-          yield* restore;
-          const placed = new Map<string, string | null>();
-          const faulted = new Map<string, string>();
-          for (const file of new Set(chosen.map((item) => item.file))) {
-            const text = withFaults(
-              (yield* original(file))!,
-              chosen.flatMap((item) => (item.file === file ? [item.fault] : [])),
-            );
-            faulted.set(file, text);
-            placed.set(file, text);
-            yield* put(file, text);
-          }
-          const shown = yield* runAll();
-          const report =
-            shown.outcome === "failed"
-              ? yield* describe(shown.output, [...new Set([...near, ...shownBy])])
-              : undefined;
-          if (!report) {
-            seen.add("no-example");
-            continue;
-          }
-          const { blocks, prompt } = report;
-          const named = [...placed.keys(), ...blocks.keys()].map((file) => path.basename(file));
-          if (named.some((name) => prompt.includes(name))) {
-            seen.add("no-example");
-            continue;
-          }
 
-          const takeOut = Effect.fnUntraced(function* (file: string, found: readonly Block[]) {
-            const text = yield* original(file);
-            if (text === undefined) return;
-            const fault = faulted.get(file);
-            const left = withoutTests(file, text, found);
-            const next = fault !== undefined && left !== null ? withTestsOf(fault, left) : left;
-            placed.set(file, next);
-            yield* put(file, next);
-          });
-          const told = [...blocks.keys()];
-          for (const [file, found] of blocks) yield* takeOut(file, found);
-          // Without any test left, a runner has nothing to say.
-          const left = checks.filter((_, index) => placed.get(shownBy[index]!) !== null);
-          const { outcome } = yield* runAll(left);
-          if (outcome === "failed" || outcome === "broken") continue;
-
-          const showing = yield* othersThatFail(
-            repository,
-            cwd,
-            check,
-            chosen,
-            files.tests,
-            suites,
-          );
-          if (showing.length > MAX_OTHER_TESTS) {
-            seen.add("shown-elsewhere");
-            continue;
-          }
-          for (const name of showing) {
-            for (const file of files.tests) {
-              const text = yield* original(file);
-              const block = text === undefined ? undefined : findTest(file, text, name);
-              if (!block) continue;
-              blocks.set(file, [...(blocks.get(file) ?? []), block]);
-              yield* takeOut(file, blocks.get(file)!);
+            const placed = new Map<string, string | null>([[file, fault.text]]);
+            for (const [shownBy, tests] of blocks) {
+              const left = withoutTests(shownBy, (yield* original(shownBy))!, tests);
+              placed.set(
+                shownBy,
+                shownBy === file && left !== null ? withTestsOf(fault.text, left) : left,
+              );
             }
-          }
-          if (
-            showing.length > 0 &&
-            (yield* othersThatFail(repository, cwd, check, chosen, files.tests, suites)).length > 0
-          ) {
-            seen.add("shown-elsewhere");
-            continue;
-          }
+            for (const [name, text] of placed) yield* put(name, text);
+            // Without any test left, a runner has nothing to say.
+            if (placed.get(test) !== null) {
+              const { outcome } = yield* run();
+              if (outcome === "failed" || outcome === "broken") continue;
+            }
 
-          // The proof: with every test back, failed three times with the faults and passed without.
-          const judges = [...new Set([...shownBy, ...told])];
-          const faulty = Effect.forEach(
-            [...new Set([...placed.keys(), ...judges])],
-            (file) => put(file, faulted.get(file) ?? originals.get(file)!),
-            { discard: true },
-          );
-          yield* restore;
-          yield* faulty;
-          const again: CheckOutcome[] = [];
-          for (let repetition = 0; repetition < 2; repetition++) {
-            again.push(yield* runChecks(repository, cwd, checks, repetition === 0));
+            // The proof: with every test back, failed three times with the fault and passed without.
+            yield* restore;
+            yield* putFault;
+            const again: CheckOutcome[] = [];
+            for (let repetition = 0; repetition < 2; repetition++) {
+              again.push(yield* runChecks(repository, cwd, [check], repetition === 0));
+            }
+            yield* restore;
+            for (let repetition = 0; repetition < 3; repetition++) {
+              again.push(yield* runChecks(repository, cwd, [check], repetition === 0));
+            }
+            if (again.join() !== "failed,failed,passed,passed,passed") return "unstable" as const;
+            return {
+              id: `${head.slice(0, 12)}:${test}:${fault.line}-${fault.kind}`,
+              source: "made-up",
+              repository,
+              start: head,
+              end: head,
+              prompt,
+              judges: [...new Set([test, ...blocks.keys()])],
+              checks: [check],
+              placed: [...placed].map(([file, text]) => ({ file, text })),
+              fault: `${file}:${fault.line}`,
+              finishedAt,
+              hidden: isHeldOut(test),
+            } satisfies WorkTask;
           }
-          yield* restore;
-          for (let repetition = 0; repetition < 3; repetition++) {
-            again.push(yield* runChecks(repository, cwd, checks, repetition === 0));
-          }
-          if (again.join() !== "failed,failed,passed,passed,passed") return "unstable" as const;
-          return {
-            id: `${head.slice(0, 12)}:${test}:${chosen.map(({ fault }) => `${fault.line}-${fault.kind}`).join("+")}`,
-            source: "made-up",
-            repository,
-            start: head,
-            end: head,
-            prompt,
-            judges,
-            checks,
-            faults: chosen.map(({ file, fault }) => `${file}:${fault.line}`),
-            placed: [...placed].map(([file, text]) => ({ file, text })),
-            effort: chosen.reduce((sum, item) => sum + item.effort, 0),
-            finishedAt,
-            hidden: isHeldOut(test),
-          } satisfies WorkTask;
         }
         return (
-          (["shown-elsewhere", "too-easy", "no-example", "found-by-build"] as const).find((gap) =>
-            seen.has(gap),
-          ) ?? ("no-fault" as const)
+          (["no-example", "found-by-build"] as const).find((gap) => seen.has(gap)) ??
+          ("no-fault" as const)
         );
       }).pipe(Effect.ensuring(restore.pipe(Effect.ignore)));
     },
@@ -1200,9 +993,7 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
       const tests = testFiles(all, inside, prefer);
       const files = { tests, sources: all.filter((file) => isWorkFile(file) && isCode(file)) };
       const typeChecks = new Map<string, readonly string[] | null>();
-      const suites = new Map<string, Suite>();
       const used = new Set<string>();
-      const spare: FoundFault[] = [];
       return yield* worktrees.checkout(repository, head, (cwd) =>
         collect(
           tests,
@@ -1210,22 +1001,11 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
           (test) => {
             const before = known.madeUp(test);
             return before === undefined
-              ? makeFaults(
-                  repository,
-                  head,
-                  Number(date) * 1000,
-                  cwd,
-                  test,
-                  files,
-                  typeChecks,
-                  suites,
-                  used,
-                  spare,
-                )
+              ? makeFault(repository, head, Number(date) * 1000, cwd, test, files, typeChecks, used)
               : Effect.succeed(before);
           },
           (test, result) => {
-            if (typeof result === "object") result.faults?.forEach((fault) => used.add(fault));
+            if (typeof result === "object" && result.fault) used.add(result.fault);
             return known.keep("made-up", test, result);
           },
         ),
@@ -1264,12 +1044,12 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
 
   /** Lets an agent do the task, then judges only its work in a second checkout. */
   const play = Effect.fn("SkillImprovement.playWork")(
-    function* <E, R>(task: WorkTask, agent: (cwd: string) => Effect.Effect<boolean, E, R>) {
+    function* <E, R>(task: WorkTask, agent: (cwd: string) => Effect.Effect<AgentRun, E, R>) {
       return yield* worktrees.checkout(task.repository, task.start, (cwd) =>
         Effect.gen(function* () {
           yield* place(cwd, task.placed);
           if (task.placed && !(yield* hideHistory(cwd))) return yield* problem("checkout");
-          const timedOut = yield* agent(cwd);
+          const { timedOut, ...did } = yield* agent(cwd);
           const status = yield* git(cwd, [
             "status",
             "--porcelain=v1",
@@ -1281,6 +1061,7 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
             ":(exclude,glob)**/node_modules/**",
           ]);
           if (status === undefined) return yield* problem("checkout");
+          const diff = yield* agentDiff(fs, path, git, cwd, status);
           const files = status
             .split("\0")
             .map((item) => item.slice(3))
@@ -1293,7 +1074,7 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
           if (!result) return yield* problem("checkout");
           // The same tests ended in time before, so the agent's code hangs.
           if (result.reason === "judge-timeout") {
-            return { outcome: "failed" as const, reason: result.reason };
+            return { outcome: "failed" as const, reason: result.reason, did: { ...did, diff } };
           }
           if (result.outcome === "unavailable") {
             return yield* problem(result.reason ?? "judge-silent", result.output);
@@ -1301,6 +1082,7 @@ export const makeWorkTasks = Effect.fn("SkillImprovement.workTasks")(function* (
           return {
             outcome: result.outcome === "passed" ? ("passed" as const) : ("failed" as const),
             ...(timedOut ? { reason: "agent-timeout" as const } : {}),
+            did: { ...did, diff },
           };
         }),
       );
