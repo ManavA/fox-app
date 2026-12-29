@@ -21,9 +21,9 @@ export const ExamTask = Schema.Struct({ ...ExamCandidate.fields, hidden: Schema.
 export type ExamTask = typeof ExamTask.Type;
 
 export const examTestPath = /(?:^|\/)[\w.-]+\.(?:test|spec)\.(?:js|cjs|mjs)$/u;
-const safePath = /^[\w-][\w./-]*$/u;
+export const safePath = /^[\w-][\w./-]*$/u;
 const sourcePath = /\.(?:js|mjs|cjs|ts|mts|cts|jsx|tsx)$/u;
-const protectedPath =
+export const protectedPath =
   /(?:^|\/)(?:tests?|specs?|fixtures|__tests__|__fixtures__)(?:\/|$)|\.(?:test|spec|config)\.[^/]+$/u;
 const oid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 

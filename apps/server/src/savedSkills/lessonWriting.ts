@@ -146,6 +146,7 @@ export function createLessonWriter(address?: string) {
   };
   return {
     model: () => detected,
+    find,
     test: async (signal: AbortSignal) => {
       const model = await find(signal);
       if (!model) return;

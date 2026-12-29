@@ -23,7 +23,6 @@ const Source = Schema.Struct({
   threadId: Schema.String,
   runId: Schema.String,
   evidenceId: Schema.String,
-  link: Schema.optionalKey(Schema.String),
   facts: Schema.optionalKey(Schema.Array(Fact)),
 });
 const Note = Schema.String.check(Schema.isPattern(/^g:[\da-f]+$/u));
@@ -39,6 +38,11 @@ const Lesson = Schema.Struct({
   seenAt: Schema.Number,
   samples: Schema.Array(Sample),
   effect: LessonEffect,
+  /** The person turned it on. Fox never does this itself. */
+  on: Schema.optionalKey(Schema.Boolean),
+  /** Passed on past tasks. Only such a rule is copied to fox-db. */
+  tested: Schema.optionalKey(Schema.Literal(true)),
+  /** Removed by the person, or by Fox as harmful. Stays here so that Fox does not learn it again. */
   disabled: Schema.Boolean,
   note: Schema.optionalKey(Note),
   publishing: Schema.optionalKey(Schema.Literal(true)),
@@ -54,7 +58,13 @@ const Observation = Schema.Struct({
 
 export const Ledger = Schema.Struct({
   lessons: Schema.Array(Lesson),
-  removed: Schema.Array(Schema.Struct({ projectId: Schema.String, note: Note })),
+  removed: Schema.Array(
+    Schema.Struct({
+      projectId: Schema.String,
+      note: Note,
+      lesson: Schema.optionalKey(Schema.String),
+    }),
+  ),
   observations: Schema.Array(Observation),
   abandoned: Schema.optionalKey(Schema.Array(Lesson)),
   facts: Schema.optionalKey(
@@ -123,37 +133,71 @@ export const toCandidate = (lesson: Lesson): LearningCandidate => ({
 });
 
 function value(lesson: Lesson) {
-  return lesson.disabled ? -2 : (gain(counts(lesson.samples)) ?? 0);
+  return gain(counts(lesson.samples)) ?? 0;
 }
 
-function remove(state: Ledger, lesson: Lesson): Ledger {
+/** Queues the copy in fox-db for deletion. */
+function withdraw(state: Ledger, lesson: Lesson): Ledger {
+  if (lesson.note === undefined && !lesson.publishing) return state;
+  const { note: _note, publishing: _publishing, ...rest } = lesson;
   return {
     ...state,
-    observations: state.observations.filter(
-      ({ projectId, command }) => projectId !== lesson.projectId || command !== lesson.command,
-    ),
-    lessons: state.lessons.filter(({ id }) => id !== lesson.id),
+    lessons: state.lessons.map((item) => (item.id === lesson.id ? rest : item)),
     ...(lesson.publishing && lesson.note === undefined
       ? { abandoned: [...(state.abandoned ?? []), lesson] }
       : {}),
     removed:
       lesson.note === undefined
         ? state.removed
-        : [...state.removed, { projectId: lesson.projectId, note: lesson.note }],
+        : [...state.removed, { projectId: lesson.projectId, note: lesson.note, lesson: lesson.id }],
   };
 }
 
-export function expireLessons(state: Ledger, now: number): Ledger {
-  return state.lessons.filter(({ seenAt }) => now - seenAt >= expiry).reduce(remove, state);
+function remove(state: Ledger, lesson: Lesson): Ledger {
+  const next = withdraw(state, lesson);
+  return {
+    ...next,
+    observations: next.observations.filter(
+      ({ projectId, command }) => projectId !== lesson.projectId || command !== lesson.command,
+    ),
+    lessons: next.lessons.filter(({ id }) => id !== lesson.id),
+  };
 }
 
-export function actOnLesson(state: Ledger, id: string, action: "disable" | "forget"): Ledger {
+/** Only a tested rule in use has a copy in fox-db. Earlier releases copied every rule. */
+export const settleLessons = (state: Ledger): Ledger =>
+  state.lessons.filter(({ tested, disabled }) => !tested || disabled).reduce(withdraw, state);
+
+export const isRemoving = (state: Ledger, id: string) =>
+  state.removed.some(({ lesson }) => lesson === id) ||
+  (state.abandoned ?? []).some((lesson) => lesson.id === id);
+
+export function expireLessons(state: Ledger, now: number): Ledger {
+  return state.lessons
+    .filter(({ seenAt, disabled }) => !disabled && now - seenAt >= expiry)
+    .reduce(remove, state);
+}
+
+export function actOnLesson(
+  state: Ledger,
+  id: string,
+  action: "use" | "disable" | "forget",
+  now: number,
+): Ledger {
   const lesson = state.lessons.find((item) => item.id === id);
   if (lesson === undefined) return state;
   if (action === "forget") return remove(state, lesson);
+  if (action === "use" && !lesson.disabled && lesson.on) return state;
+  const next = action === "disable" ? withdraw(state, lesson) : state;
   return {
-    ...state,
-    lessons: state.lessons.map((item) => (item.id === id ? { ...item, disabled: true } : item)),
+    ...next,
+    lessons: next.lessons.map((item) =>
+      item.id !== id
+        ? item
+        : action === "use"
+          ? { ...item, on: true, disabled: false, samples: [], effect: "insufficient", seenAt: now }
+          : { ...item, on: false, disabled: true },
+    ),
   };
 }
 
@@ -186,11 +230,15 @@ export function saveLesson(
       ),
     };
   }
+  const active = local.filter(({ disabled }) => !disabled);
+  // A rule that the person turned on is theirs to remove.
   const weakest =
-    local.length < limit
+    active.length < limit
       ? undefined
-      : local.toSorted((a, b) => value(a) - value(b) || a.seenAt - b.seenAt)[0];
-  if (weakest && value(weakest) > 0) return current;
+      : active
+          .filter(({ on }) => !on)
+          .toSorted((a, b) => value(a) - value(b) || a.seenAt - b.seenAt)[0];
+  if (active.length >= limit && !weakest) return current;
   const next = weakest ? remove(current, weakest) : current;
   const id = NodeCrypto.createHash("sha256")
     .update(JSON.stringify([draft.projectId, draft.source.runId, draft.check.command]))
@@ -244,6 +292,7 @@ export function offerLessons(
     .filter(
       (lesson) =>
         lesson.projectId === projectId &&
+        lesson.on === true &&
         !lesson.disabled &&
         now - lesson.seenAt < expiry &&
         fits(lesson.command, prompt),
@@ -262,10 +311,10 @@ export function recordLessonOutcome(
   rollbackRunId?: string,
   runId?: string,
 ): Ledger {
-  return {
+  return settleLessons({
     ...state,
     lessons: state.lessons.map((lesson) => {
-      if (lesson.disabled) return lesson;
+      if (lesson.disabled || !lesson.on) return lesson;
       const offer = offers.find((entry) => entry.lesson.id === lesson.id);
       const check = checks.find(({ command }) => command === lesson.command);
       const previous = lesson.samples.find((sample) => sample.threadId === threadId);
@@ -298,7 +347,7 @@ export function recordLessonOutcome(
               : "no-effect";
       return { ...lesson, samples, effect, disabled: effect === "harmful", seenAt: now };
     }),
-  };
+  });
 }
 
 export function reserveLessonAttempt(state: Ledger, now: number) {

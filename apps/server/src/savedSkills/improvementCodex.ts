@@ -22,9 +22,10 @@ import {
   ExamTask,
 } from "./improvementExam.ts";
 import type { ImprovementChecks } from "./improvementChecks.ts";
-import type { RecordedSkillTask } from "./improvementHistory.ts";
-import { trialCommand } from "./improvementSandbox.ts";
-import { makeImprovementWorktrees, resolveTrialBase } from "./improvementWorktree.ts";
+import { trialCommand, type TrialDependency } from "./improvementSandbox.ts";
+import { makeImprovementWorktrees } from "./improvementWorktree.ts";
+import { isHeldOut, makeTrialCases, type ChatCase, type TrialCase } from "./trialCases.ts";
+import { makeTrialTools } from "./trialTools.ts";
 
 const encodePrompt = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -42,13 +43,23 @@ const savedSignIn = Schema.decodeUnknownOption(
     }),
   ),
 );
-const packageScripts = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
+const caseIndex = Schema.fromJsonString(
+  Schema.Array(
     Schema.Struct({
-      scripts: Schema.Record(Schema.String, Schema.String),
+      key: Schema.String,
+      /** Missing for a task that could not be reproduced. */
+      proof: Schema.optionalKey(
+        Schema.Struct({
+          tree: Schema.String,
+          startCommit: Schema.String,
+          endCommit: Schema.String,
+        }),
+      ),
     }),
   ),
 );
+const decodeCases = Schema.decodeUnknownEffect(caseIndex);
+const encodeCases = Schema.encodeEffect(caseIndex);
 
 const proposal = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -59,6 +70,12 @@ const proposal = Schema.decodeUnknownOption(
     }),
   ),
 );
+
+/** A model on this computer that runs trials in place of the Codex subscription. */
+export interface TrialModel {
+  readonly id: string;
+  readonly endpoint: URL;
+}
 
 export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function* (
   stateDir: string,
@@ -76,6 +93,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
   const trialPlatform = platform;
   const worktrees = yield* makeImprovementWorktrees(stateDir);
 
+  const tools = yield* makeTrialTools(trialPlatform);
   const codexHome = path.join(home, ".codex");
   const auth = path.join(codexHome, "auth.json");
   const readSignIn = fs.readFileString(auth).pipe(
@@ -93,7 +111,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
       const previous = yield* readSignIn;
       if (!previous) return;
       const { client } = yield* withCodexAppServerClient({
-        binaryPath: "codex",
+        binaryPath: (yield* tools.codex)?.command ?? "codex",
         homePath: codexHome,
         cwd: home,
         environment: { PATH: env.PATH },
@@ -172,39 +190,82 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
   const prepareTrial = (startsRound: boolean) =>
     confirmSignIn(startsRound).pipe(Effect.map((refresh) => refresh !== undefined));
 
+  const copySignIn = Effect.fn("SkillImprovement.copySignIn")(function* (temp: string) {
+    const confirmed = yield* confirmSignIn(false);
+    if (confirmed === undefined) return false;
+    const signIn = yield* readSignIn;
+    if (!signIn || !(Date.parse(signIn.last_refresh) >= confirmed)) {
+      confirmedRefresh = undefined;
+      needsSignIn = true;
+      return false;
+    }
+    // Codex's external ChatGPT mode accepts access-only credentials and never rotates them.
+    yield* fs.writeFileString(
+      path.join(temp, "auth.json"),
+      yield* encodePrompt({
+        auth_mode: "chatgptAuthTokens",
+        last_refresh: signIn.last_refresh,
+        tokens: { ...signIn.tokens, refresh_token: "" },
+      }),
+      { mode: 0o600 },
+    );
+    return true;
+  });
+
   const runCodex = Effect.fn("SkillImprovement.runCodex")(
-    function* (cwd: string, prompt: string, writable: boolean) {
+    function* (
+      cwd: string,
+      prompt: string,
+      writable: boolean,
+      model?: TrialModel,
+      dependencies: readonly TrialDependency[] = [],
+    ) {
       if (yield* fs.exists("/etc/codex").pipe(Effect.orElseSucceed(() => true))) return;
-      const confirmed = yield* confirmSignIn(false);
-      if (confirmed === undefined) return;
-      const signIn = yield* readSignIn;
-      if (!signIn || !(Date.parse(signIn.last_refresh) >= confirmed)) {
-        confirmedRefresh = undefined;
-        needsSignIn = true;
-        return;
-      }
+      const codex = yield* tools.codex;
+      if (!codex) return;
+      const node = yield* tools.node;
       const temp = yield* worktrees.temporaryDirectory;
-      // Codex's external ChatGPT mode accepts access-only credentials and never rotates them.
-      yield* fs.writeFileString(
-        path.join(temp, "auth.json"),
-        yield* encodePrompt({
-          auth_mode: "chatgptAuthTokens",
-          last_refresh: signIn.last_refresh,
-          tokens: { ...signIn.tokens, refresh_token: "" },
-        }),
-        { mode: 0o600 },
-      );
+      if (!model && !(yield* copySignIn(temp))) return;
       const access = writable ? "write" : "read";
       const filesystem = [
         '":minimal"="read"',
+        ...(yield* Effect.forEach(node?.read ?? [], (file) =>
+          encodePrompt(file).pipe(Effect.map((quoted) => `${quoted}="read"`)),
+        )),
         `${yield* encodePrompt(auth)}="deny"`,
         `${yield* encodePrompt(temp)}="deny"`,
         `":workspace_roots"={"."="${access}",".git"="deny","**/.foxdb"="deny","**/.fox"="deny","**/.t3"="deny","**/.env*"="deny","**/*.env"="deny","**/.codex"="deny","**/.claude"="deny","**/.aws"="deny"}`,
       ].join(",");
+      const agent = {
+        kind: "agent",
+        cwd,
+        temp,
+        writable,
+        path: env.PATH,
+        tools: {
+          path: node?.path ?? [],
+          read: [...new Set([...(node?.read ?? []), ...codex.read])],
+          links: node?.links ?? [],
+        },
+        dependencies,
+      } as const;
+      const account = model
+        ? [
+            'model_provider="fox-local"',
+            'model_providers.fox-local.name="Local model"',
+            `model_providers.fox-local.base_url=${yield* encodePrompt(model.endpoint.href)}`,
+            'model_providers.fox-local.wire_api="responses"',
+            "analytics.enabled=false",
+          ]
+        : [
+            'cli_auth_credentials_store="file"',
+            'model_provider="openai"',
+            'forced_login_method="chatgpt"',
+          ];
       const result = yield* runner
         .run({
-          ...trialCommand(trialPlatform, { kind: "agent", cwd, temp, writable, path: env.PATH }, [
-            "codex",
+          ...trialCommand(trialPlatform, agent, [
+            codex.command,
             "-a",
             "never",
             "exec",
@@ -217,14 +278,11 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             'default_permissions="fox-trial"',
             "-c",
             `permissions.fox-trial.filesystem={${filesystem},glob_scan_max_depth=64}`,
-            "-c",
-            'cli_auth_credentials_store="file"',
+            ...account.flatMap((setting) => ["-c", setting]),
             "-c",
             "permissions.fox-trial.network.enabled=false",
-            "-c",
-            'model_provider="openai"',
             "--model",
-            DEFAULT_MODEL,
+            model?.id ?? DEFAULT_MODEL,
             "--effort",
             "low",
             "--web-search",
@@ -234,8 +292,6 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             yield* encodePrompt(cwd).pipe(
               Effect.map((quoted) => `projects.${quoted}.trust_level="untrusted"`),
             ),
-            "-c",
-            'forced_login_method="chatgpt"',
             "-c",
             "features.hooks=false",
             "-c",
@@ -252,7 +308,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
           ]),
           stdin: prompt,
           cwd,
-          timeout: "105 seconds",
+          timeout: "290 seconds",
           maxOutputBytes: 32_768,
           outputMode: "truncate",
         })
@@ -313,146 +369,95 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     Effect.orElseSucceed(() => undefined),
   );
 
-  const judgeFilesChanged = Effect.fn("SkillImprovement.judgeFilesChanged")(function* (
-    cwd: string,
-  ) {
-    const diff = yield* runner
-      .run({
-        ...trialCommand(trialPlatform, { kind: "git", cwd }, [
-          "git",
-          "-c",
-          "core.fsmonitor=false",
-          "-c",
-          "safe.directory=*",
-          "--no-optional-locks",
-          "status",
-          "--porcelain=v1",
-          "--untracked-files=all",
-          "--no-renames",
-          "-z",
-        ]),
-        cwd,
-        timeout: "5 seconds",
-        maxOutputBytes: 65_536,
-      })
-      .pipe(Effect.option);
-    if (diff._tag === "None" || diff.value.code !== 0) return true;
-    return diff.value.stdout
-      .split("\0")
-      .some((item) =>
-        /(?:^|\/)(?:tests?|specs?|__tests__|fixtures|__fixtures__)(?:\/|$)|(?:^|\/)(?:package(?:-lock)?\.json|[^/]+\.lock|[^/]+\.(?:test|spec|config)\.[^/]+|\.[^/]*rc(?:\.[^/]+)?)$/u.test(
-          item.slice(3),
-        ),
-      );
-  });
+  // Fox put these folders there, and puts them there again before the checks.
+  const besides = (packages: readonly TrialDependency[]) =>
+    packages.length === 0
+      ? []
+      : ["--", ".", ...packages.map(({ folder }) => `:(exclude,literal)${folder}`)];
 
-  const replay = Effect.fn("SkillImprovement.replayCodex")(
-    function* (task: RecordedSkillTask, skill: SavedSkillText) {
-      const revision = yield* resolveTrialBase(runner, task.root, task.baseline);
-      if (!revision) return {};
-      return yield* worktrees.checkout(task.root, revision, (directory) =>
-        Effect.gen(function* () {
-          const cwd = yield* fs.realPath(directory);
-          const temp =
-            trialPlatform === "darwin"
-              ? yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath))
-              : "/tmp";
-          const judgeHome = yield* fs.realPath(home).pipe(Effect.orElseSucceed(() => home));
-          const judgeFile = (check: string) => (check.startsWith("npm:") ? "package.json" : check);
-          const definitions = yield* Effect.forEach(task.tests, (check) =>
-            safeFile(cwd, judgeFile(check)),
-          );
-          const unavailable = Object.fromEntries(
-            task.tests.map((check) => [check, "unavailable" as const]),
-          );
-          if (definitions.some((check) => check === undefined)) return unavailable;
-          const answer = yield* runCodex(
-            cwd,
-            [
-              "Reproduce this past coding task in the current disposable checkout.",
-              "Edit only task files. Leave tests, Git, and configuration files alone.",
-              "The saved skill is the working procedure for this trial.",
-              yield* encodePrompt({
-                task: task.prompt,
-                skill: scrubPersonalText(skill.instructions.replaceAll(home, "~")),
-              }),
-            ].join("\n"),
-            true,
-          );
-          if (answer === undefined) return unavailable;
-          if (yield* judgeFilesChanged(cwd)) return unavailable;
-          const results = yield* Effect.forEach(task.tests, (check, i) =>
-            Effect.gen(function* () {
-              const definition = definitions[i];
-              if (
-                definition === undefined ||
-                definition !== (yield* safeFile(cwd, judgeFile(check)))
-              ) {
-                return [check, "unavailable"] as const;
-              }
-              const script = check.startsWith("npm:") ? check.slice(4) : undefined;
-              if (script !== undefined) {
-                const manifest = packageScripts(definition);
-                if (manifest._tag === "None" || !Object.hasOwn(manifest.value.scripts, script))
-                  return [check, "unavailable"] as const;
-              }
-              const result = yield* runner
-                .run({
-                  ...trialCommand(
-                    trialPlatform,
-                    {
-                      kind: "judge",
-                      cwd,
-                      home: judgeHome,
-                      temp,
-                      writable: script !== undefined,
-                    },
-                    script === undefined
-                      ? ["node", "--test", "--test-reporter=tap", "--", check]
-                      : ["npm", "--ignore-scripts", "run", script],
-                  ),
-                  cwd,
-                  timeout: "15 seconds",
-                  maxOutputBytes: 16_384,
-                  outputMode: "truncate",
-                })
-                .pipe(Effect.option);
-              if (
-                result._tag === "None" ||
-                result.value.code === null ||
-                result.value.stdoutTruncated
-              ) {
-                return [check, "unavailable"] as const;
-              }
-              const ran =
-                script === undefined
-                  ? /^# tests [1-9]\d*$/mu.test(result.value.stdout) &&
-                    /^# skipped 0$/mu.test(result.value.stdout) &&
-                    /^# todo 0$/mu.test(result.value.stdout) &&
-                    (/^# pass [1-9]\d*$/mu.test(result.value.stdout) ||
-                      /^# fail [1-9]\d*$/mu.test(result.value.stdout))
-                  : result.value.stdout
-                      .split("\n")
-                      .some((line) => line.startsWith("> ") && line.endsWith(` ${script}`));
-              const missingDependency =
-                /Cannot find (?:module|package)|command not found|: not found|ENOTCACHED/u.test(
-                  result.value.stderr,
-                );
-              if (!ran || missingDependency) return [check, "unavailable"] as const;
-              return [check, result.value.code === 0 ? "passed" : "failed"] as const;
-            }),
-          );
-          return Object.fromEntries(results) satisfies ImprovementChecks;
-        }),
+  const prompt = (task: string, skill: SavedSkillText) =>
+    encodePrompt({
+      task,
+      skill: scrubPersonalText(skill.instructions.replaceAll(home, "~")),
+    }).pipe(
+      Effect.map((data) =>
+        [
+          "Complete this coding task in the disposable checkout.",
+          "Edit source files only. Leave tests, Git and configuration files alone.",
+          data,
+        ].join("\n"),
+      ),
+    );
+
+  const cases = yield* makeTrialCases(trialPlatform, worktrees, tools);
+  const caseFile = path.join(stateDir, "skill-cases.json");
+  /** Only ids and commits: the message stays in the chat. */
+  const provenCases = Effect.fn("SkillImprovement.provenCases")(
+    function* (found: readonly ChatCase[]) {
+      const saved = yield* fs.readFileString(caseFile).pipe(
+        Effect.flatMap(decodeCases),
+        Effect.orElseSucceed((): typeof caseIndex.Type => []),
       );
+      const known = new Map(saved.map((item) => [item.key, item]));
+      const proved: TrialCase[] = [];
+      const wanted = { failed: 8, worked: 4 };
+      for (const task of found.toSorted((a, b) => b.finishedAt - a.finishedAt)) {
+        if (wanted[task.kind] === 0) continue;
+        const key = [task.id, task.start, task.end, task.finishedAt].join(" ");
+        const before = known.get(key);
+        const result = before
+          ? before.proof && { ...task, ...before.proof, hidden: isHeldOut(task.id) }
+          : yield* cases.prove(task, proved);
+        if (typeof result === "object") {
+          wanted[task.kind]--;
+          proved.push(result);
+        }
+        if (!before && (typeof result === "object" || result === "not-reproduced")) {
+          known.set(key, {
+            key,
+            ...(typeof result === "object"
+              ? {
+                  proof: {
+                    tree: result.tree,
+                    startCommit: result.startCommit,
+                    endCommit: result.endCommit,
+                  },
+                }
+              : {}),
+          });
+        }
+      }
+      const temp = yield* fs.makeTempFileScoped({ directory: stateDir, prefix: ".skill-cases-" });
+      yield* fs.writeFileString(temp, yield* encodeCases([...known.values()].slice(-1_000)), {
+        mode: 0o600,
+      });
+      yield* fs.rename(temp, caseFile);
+      return proved;
     },
-    Effect.orElseSucceed((): ImprovementChecks => ({})),
+    Effect.scoped,
+    Effect.orElseSucceed((): TrialCase[] => []),
   );
+
+  const playCase = (task: TrialCase, skill: SavedSkillText, model?: TrialModel) =>
+    cases
+      .play(task, (cwd) =>
+        Effect.gen(function* () {
+          const packages = yield* tools.dependencies(task.root, cwd);
+          if (!packages) return false;
+          const text = task.prompt.replaceAll(task.root, ".").replaceAll(home, "~");
+          const answer = yield* runCodex(cwd, yield* prompt(text, skill), true, model, packages);
+          return answer !== undefined;
+        }),
+      )
+      .pipe(Effect.map((outcome): ImprovementChecks => ({ task: outcome })));
 
   const examChecks = Effect.fn("SkillImprovement.examChecks")(function* (
     cwd: string,
     task: ExamCandidate,
   ) {
+    const node = yield* tools.node;
+    const dependencies = yield* tools.dependencies(task.root, cwd);
+    if (!node || !dependencies) return {};
     const temp = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
     const tests = [task.test, ...(task.protectedTests ?? [])];
     const results = yield* Effect.forEach(tests, (test) =>
@@ -460,13 +465,11 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
         if ((yield* safeFile(cwd, test)) === undefined) return [test, "unavailable"] as const;
         const result = yield* runner
           .run({
-            ...trialCommand(trialPlatform, { kind: "judge", cwd, home, temp, writable: false }, [
-              "node",
-              "--test",
-              "--test-reporter=tap",
-              "--",
-              test,
-            ]),
+            ...trialCommand(
+              trialPlatform,
+              { kind: "judge", cwd, home, temp, writable: false, tools: node, dependencies },
+              ["node", "--test", "--test-reporter=tap", "--", test],
+            ),
             cwd,
             timeout: "10 seconds",
             maxOutputBytes: 16_384,
@@ -598,20 +601,17 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
   );
 
   const replayExam = Effect.fn("SkillImprovement.replayExam")(
-    function* (task: ExamTask, skill: SavedSkillText) {
+    function* (task: ExamTask, skill: SavedSkillText, model?: TrialModel) {
       return yield* worktrees.checkout(task.root, task.baseline, (cwd) =>
         Effect.gen(function* () {
+          const packages = yield* tools.dependencies(task.root, cwd);
+          if (!packages) return {};
           const answer = yield* runCodex(
             cwd,
-            [
-              "Complete this coding task in the disposable checkout.",
-              "Edit source files only. Leave tests, Git and configuration files alone.",
-              yield* encodePrompt({
-                task: task.prompt,
-                skill: scrubPersonalText(skill.instructions.replaceAll(home, "~")),
-              }),
-            ].join("\n"),
+            yield* prompt(task.prompt, skill),
             true,
+            model,
+            packages,
           );
           if (answer === undefined) return {};
           const diff = yield* examGit(runner, trialPlatform, cwd, [
@@ -621,15 +621,18 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             "--ignored=matching",
             "--no-renames",
             "-z",
+            ...besides(packages),
           ]);
-          if (
-            diff === undefined ||
-            diff.split("\0").some((item) => item && !task.editable.includes(item.slice(3)))
-          ) {
-            return {};
-          }
-          for (const item of diff.split("\0").filter(Boolean)) {
-            if ((yield* safeFile(cwd, item.slice(3))) === undefined) return {};
+          if (diff === undefined) return {};
+          // Git lists an ignored folder even if the pathspec excludes it.
+          const changed = diff
+            .split("\0")
+            .map((item) => item.slice(3))
+            .filter((file) => file && !packages.some(({ folder }) => file === `${folder}/`));
+          for (const file of changed) {
+            if (!task.editable.includes(file) || (yield* safeFile(cwd, file)) === undefined) {
+              return {};
+            }
           }
           const test = yield* examTest(task);
           if (test === undefined || !(yield* installExamTest(cwd, task, test))) return {};
@@ -645,5 +648,5 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     const completed = pendingRefresh?.fiber.pollUnsafe();
     return !completed || !Exit.isSuccess(completed) || completed.value === undefined;
   };
-  return { prepareTrial, signInRequired, propose, replay, exam, replayExam };
+  return { prepareTrial, signInRequired, propose, provenCases, playCase, exam, replayExam, tools };
 });

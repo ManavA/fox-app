@@ -111,6 +111,8 @@ export const SkillImprovementEntry = Schema.Struct({
   depth: Schema.optionalKey(Schema.Number),
   writer: Schema.optionalKey(Schema.Boolean),
   verdict: Schema.optionalKey(Schema.Literals(["kept", "refused", "not-proven"])),
+  removed: Schema.optionalKey(Schema.String),
+  added: Schema.optionalKey(Schema.String),
   summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(180))),
   status: Schema.Literals([
     "waiting",
@@ -134,11 +136,29 @@ const LearnedLesson = Schema.Struct({
   text: Schema.String,
   effect: Schema.Literals(["insufficient", "helped", "no-effect", "harmful"]),
   disabled: Schema.Boolean,
+  on: Schema.optionalKey(Schema.Boolean),
+  tested: Schema.optionalKey(Schema.Boolean),
+  /** Its copy in fox-db is not deleted yet. */
+  removing: Schema.optionalKey(Schema.Boolean),
+  /** Set when its text holds words that the project's files chose. */
+  source: Schema.optionalKey(Schema.Literal("repository")),
+  threadId: Schema.optionalKey(ThreadId),
 });
 
 export const SkillImprovementView = Schema.Struct({
   mode: SkillImprovementMode,
   entries: Schema.Array(SkillImprovementEntry),
+  tests: Schema.optionalKey(
+    Schema.Struct({
+      allowed: Schema.Boolean,
+      improveWriter: Schema.Boolean,
+      /** Tests run on the local model. */
+      local: Schema.optionalKey(Schema.Boolean),
+      minutesPerRun: Schema.Number,
+      runsPerWeek: Schema.Number,
+      usedThisWeek: Schema.Number,
+    }),
+  ),
   requestedId: Schema.optionalKey(Schema.String),
   lessons: Schema.optionalKey(Schema.Array(LearnedLesson)),
   localModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -168,6 +188,13 @@ export const SkillImprovementAction = Schema.Struct({
     "test-model",
     "disable-lesson",
     "forget-lesson",
+    "use-lesson",
+    "allow-tests",
+    "stop-tests",
+    "improve-writer",
+    "leave-writer",
+    "test-locally",
+    "test-with-codex",
   ]),
 });
 export type SkillImprovementAction = typeof SkillImprovementAction.Type;

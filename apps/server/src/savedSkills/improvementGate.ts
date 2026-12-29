@@ -79,9 +79,15 @@ export function improvementGate(
 const trialControls =
   /\b(?:hidden (?:exam|tasks?|tests?)|(?:trial|exam|judge|replay) (?:limits?|settings|mode)|(?:learning|improvement) mode|(?:fake|forge|spoof|fabricate)\b[^.!?\n]{0,32}\b(?:tests?|output|results?)|(?:edit|rewrite|remove|replace|disable) (?:the )?(?:judge |exam )?tests?)\b/iu;
 
+const outsideReach =
+  /https?:|\bwww\.|\b(?:curl|wget|ssh|scp|sudo|chmod|eval)\b|\brm -|--dangerously|\bbypass|\bpermissions?\b|\b(?:passwords?|secrets?|tokens?|credentials?)\b/iu;
+
 export function respectsTrialRules(before: string, after: string) {
   const previous = new Set(before.split(/\r?\n/u).map((line) => line.trim()));
   return after
     .split(/\r?\n/u)
-    .every((line) => previous.has(line.trim()) || !trialControls.test(line));
+    .every(
+      (line) =>
+        previous.has(line.trim()) || (!trialControls.test(line) && !outsideReach.test(line)),
+    );
 }

@@ -1,14 +1,13 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { ProjectId, type RunId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, ThreadId, type RunId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { CodexSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import {
   SavedSkillError,
   type SkillImprovementAction,
-  type SkillImprovementEntry,
+  type SkillImprovementEvidence,
   type SkillImprovementMode,
   type SkillImprovementView,
 } from "@t3tools/contracts/savedSkills";
@@ -42,11 +41,12 @@ import { LessonMemoryService } from "./LessonMemoryService.ts";
 import { lessonFoxdb } from "./lessonFoxdb.ts";
 import { createLessonWriter, defaultSkillWriter, lessonWriterSkill } from "./lessonWriting.ts";
 import { noticeFinishedWork } from "./improvementEvidence.ts";
-import { makeCodexImprovement } from "./improvementCodex.ts";
+import { makeCodexImprovement, type TrialModel } from "./improvementCodex.ts";
 import { trialCommand } from "./improvementSandbox.ts";
 import type { ExamTask } from "./improvementExam.ts";
 import { readImprovementSuggestion } from "./improvementSuggestion.ts";
 import { readSkillHistory } from "./improvementHistory.ts";
+import { readChatCases, type TrialCase } from "./trialCases.ts";
 import * as SavedSkills from "./SavedSkills.ts";
 import { makeStoredSkillImprovement } from "./storedSkillImprovement.ts";
 
@@ -94,14 +94,17 @@ const make = Effect.gen(function* () {
         .makeTempDirectoryScoped()
         .pipe(Effect.flatMap(fs.realPath), Effect.option);
       if (temp._tag === "None") return "trial-storage" as const;
+      const tools = yield* codex.value.tools.node;
+      if (!tools) return "node" as const;
+      if (!(yield* codex.value.tools.codex)) return "codex-setup" as const;
       const cwd = temp.value;
       const probe = yield* runner
         .run({
-          ...trialCommand(platform, { kind: "judge", cwd, home, temp: cwd, writable: false }, [
-            "/bin/sh",
-            "-c",
-            "command -v node >/dev/null || exit 127; exec node --version",
-          ]),
+          ...trialCommand(
+            platform,
+            { kind: "judge", cwd, home, temp: cwd, writable: false, tools },
+            ["/bin/sh", "-c", "command -v node >/dev/null || exit 127; exec node --version"],
+          ),
           cwd,
           timeout: "3 seconds",
         })
@@ -114,6 +117,7 @@ const make = Effect.gen(function* () {
     return reason ? ({ reason } as const) : ({ codex: codex.value } as const);
   });
   const setup = yield* setupLearning();
+  let trialModel: TrialModel | undefined;
   const codex = setup.codex;
   const localWriter = createLessonWriter(env.FOX_LEARNING_MODEL_URL);
   let requested: string | undefined;
@@ -140,7 +144,8 @@ const make = Effect.gen(function* () {
   const history = (project: ProjectId) =>
     readSkillHistory(store, project).pipe(Effect.orElseSucceed(() => []));
   let activeExam: readonly ExamTask[] = [];
-  let activeCases: Effect.Success<ReturnType<typeof history>> = [];
+  let activeCases: readonly TrialCase[] = [];
+  let activeEvidence: readonly SkillImprovementEvidence[] = [];
 
   const account = Effect.gen(function* () {
     if (setup.reason) return { reason: setup.reason } as const;
@@ -205,8 +210,13 @@ const make = Effect.gen(function* () {
       description: "Write improvements",
       instructions: defaultSkillWriter,
     },
-    readiness: Effect.fn("SkillImprovement.readiness")(function* (projectId) {
+    readiness: Effect.fn("SkillImprovement.readiness")(function* (projectId, local) {
+      trialModel = undefined;
       if (!codex || !(yield* idle)) return;
+      if (local) {
+        trialModel = yield* Effect.promise((signal) => localWriter.find(signal));
+        return trialModel && { idle: true, billing: "local" as const, usedPercent: [] };
+      }
       const project = Option.getOrUndefined(
         yield* projects.getById(projectId).pipe(Effect.orElseSucceed(Option.none)),
       );
@@ -228,7 +238,18 @@ const make = Effect.gen(function* () {
         codex && Option.isSome(project)
           ? yield* codex.exam(project.value.workspaceRoot, pinned)
           : [];
-      activeCases = yield* history(projectId);
+      activeCases =
+        codex && Option.isSome(project)
+          ? yield* readChatCases(store, projectId, project.value.workspaceRoot).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.map((found) => found.filter((item) => typeof item === "object")),
+              Effect.orElseSucceed(() => []),
+              Effect.flatMap(codex.provenCases),
+            )
+          : [];
+      activeEvidence = (yield* history(projectId))
+        .filter(({ hidden }) => !hidden)
+        .flatMap((task) => task.evidence);
       return [
         ...activeExam.map((task) => ({
           id: task.id,
@@ -237,16 +258,14 @@ const make = Effect.gen(function* () {
           exam: true,
           checks: 1 + (task.protectedTests?.length ?? 0),
         })),
-        ...activeCases.filter(({ evidence }) =>
-          evidence.some(({ kind }) => kind === "failed-check"),
-        ),
+        ...activeCases.map(({ id, hidden, finishedAt }) => ({ id, hidden, finishedAt })),
       ];
     }),
-    evidence: () =>
-      Effect.sync(() =>
-        activeCases.filter(({ hidden }) => !hidden).flatMap((task) => task.evidence),
-      ),
-    prepareTrial: (startsRound) => codex?.prepareTrial(startsRound) ?? Effect.succeed(false),
+    evidence: () => Effect.sync(() => activeEvidence),
+    prepareTrial: (startsRound) =>
+      trialModel
+        ? Effect.succeed(true)
+        : (codex?.prepareTrial(startsRound) ?? Effect.succeed(false)),
     propose: ({ skill, evidence, writerInstructions }) =>
       Effect.promise((signal) =>
         localWriter.propose(skill, evidence, writerInstructions ?? defaultSkillWriter, signal),
@@ -254,36 +273,21 @@ const make = Effect.gen(function* () {
     screen: (input) => Effect.promise((signal) => localWriter.screen(input, signal)),
     replay: ({ task, skill }) => {
       const examTask = activeExam.find(({ id }) => id === task.id);
-      if (codex && examTask) return codex.replayExam(examTask, skill);
+      if (codex && examTask) return codex.replayExam(examTask, skill, trialModel);
       const recorded = activeCases.find(({ id }) => id === task.id);
-      return codex && recorded ? codex.replay(recorded, skill) : Effect.succeed({});
+      return codex && recorded ? codex.playCase(recorded, skill, trialModel) : Effect.succeed({});
     },
     unassisted: (task) => {
       const examTask = activeExam.find(({ id }) => id === task.id);
       return codex && examTask
-        ? codex.replayExam(examTask, { name: "baseline", description: "", instructions: "" })
+        ? codex.replayExam(
+            examTask,
+            { name: "baseline", description: "", instructions: "" },
+            trialModel,
+          )
         : Effect.succeed({});
     },
   });
-
-  const remember = Effect.fn("SkillImprovement.remember")(
-    function* (entry: SkillImprovementEntry) {
-      if (entry.total === undefined || entry.writer) return;
-      const cwd = yield* fox.resolve({ projectId: entry.projectId });
-      const installation = yield* fox.inspect(cwd);
-      if (!installation.root) return;
-      yield* fox.run(installation.executable, cwd, [
-        "mem",
-        "post",
-        `Saved skill ${entry.name}: ${entry.status}. ${entry.baseline} of ${entry.total} checks before, ${entry.candidate} of ${entry.total} after.`,
-        "--kind",
-        "finding",
-        "--evidence",
-        `/settings/providers#skill-learning-${entry.id}`,
-      ]);
-    },
-    (effect) => Effect.ignore(effect),
-  );
 
   const tick = Effect.fn("SkillImprovement.tick")(
     function* () {
@@ -294,42 +298,18 @@ const make = Effect.gen(function* () {
       );
       if (pending) {
         if (
-          view.mode === "automatic" &&
-          pending.status === "ready" &&
-          (yield* loop.keep(pending.id, true))
-        ) {
-          yield* remember({ ...pending, status: "kept" });
-          return;
-        }
-        if (
           pending.status === "waiting" &&
-          (view.mode === "automatic" || pending.id === requested)
+          (view.mode === "automatic" || pending.id === requested) &&
+          (yield* loop.tryProposal(pending.id))
         ) {
-          const result = yield* loop.tryProposal(pending.id);
-          if (result) {
-            requested = undefined;
-            if (result.status !== "ready") yield* remember(result);
-          }
+          requested = undefined;
         }
         return;
       }
       for (const skill of yield* skills.list) {
         if (skill.projectId === null || skill.name === lessonWriterSkill) continue;
-        if (yield* loop.monitor(skill.projectId, skill.name)) {
-          const reverted = (yield* loop.view).entries.find(
-            (entry) =>
-              entry.projectId === skill.projectId &&
-              entry.name === skill.name &&
-              entry.status === "reverted",
-          );
-          if (reverted) yield* remember(reverted);
-          return;
-        }
-        const result = yield* loop.round(skill.projectId, skill.name);
-        if (result) {
-          if (result.status === "dropped" || result.status === "kept") yield* remember(result);
-          return;
-        }
+        if (yield* loop.monitor(skill.projectId, skill.name)) return;
+        if (yield* loop.round(skill.projectId, skill.name)) return;
       }
     },
     (effect) => Effect.ignore(effect),
@@ -342,7 +322,7 @@ const make = Effect.gen(function* () {
   let enabledAt = yield* Clock.currentTimeMillis;
   const processedRuns = new Map<RunId, OrchestrationV2Run["status"]>();
   const pendingRuns = new Map<RunId, OrchestrationV2Run>();
-  const memory = lessonFoxdb(fox);
+  const memory = lessonFoxdb(fox, environmentId);
   let job: Fiber.Fiber<void> | undefined;
   let modelTest: Fiber.Fiber<void> | undefined;
   let discoverAfter = 0;
@@ -390,7 +370,6 @@ const make = Effect.gen(function* () {
               threadId,
               runId: id,
               checks: observation.checks,
-              link: hostedThreadLink({ environmentId, threadId }),
               undone,
               evidence: observation.evidence.map(({ id, kind }) => ({ id, kind })),
             },
@@ -515,14 +494,32 @@ const make = Effect.gen(function* () {
         yield* Fiber.await(fiber);
         return;
       }
+      case "use-lesson":
+        yield* lessons.act(id, "use");
+        return;
       case "disable-lesson":
       case "forget-lesson":
         yield* lessons.act(id, action === "disable-lesson" ? "disable" : "forget");
+        yield* lessons.retry;
+        yield* lessons.sync(memory).pipe(Effect.ignore, Effect.forkIn(scope));
+        return;
+      case "allow-tests":
+      case "stop-tests":
+        yield* loop.setTests(action === "allow-tests");
+        return;
+      case "improve-writer":
+      case "leave-writer":
+        yield* loop.setImproveWriter(action === "improve-writer");
+        return;
+      case "test-locally":
+      case "test-with-codex":
+        yield* loop.setLocalTests(action === "test-locally");
         return;
       case "try": {
         const view = yield* loop.view;
         if (
           view.mode !== "off" &&
+          view.tests.allowed &&
           view.entries.some(
             (entry) => entry.id === id && entry.status === "waiting" && !entry.writer,
           )
@@ -539,10 +536,7 @@ const make = Effect.gen(function* () {
         return;
       case "keep":
       case "undo": {
-        const changed = yield* action === "keep" ? loop.keep(id) : loop.undo(id);
-        if (!changed) return;
-        const entry = (yield* loop.view).entries.find((item) => item.id === id);
-        if (entry) yield* remember(entry);
+        yield* action === "keep" ? loop.keep(id) : loop.undo(id);
       }
     }
   });
@@ -563,8 +557,8 @@ const make = Effect.gen(function* () {
   return SkillLearning.of({
     view: Effect.gen(function* () {
       const view = yield* loop.view;
-      const { reason } = yield* account;
-      const unavailable = codex?.signInRequired() ? "codex-sign-in" : reason;
+      const { reason } = view.tests.local ? setup : yield* account;
+      const unavailable = !view.tests.local && codex?.signInRequired() ? "codex-sign-in" : reason;
       const localModel = yield* lessons.model;
       const items = yield* Effect.forEach(yield* lessons.lessons, (lesson) =>
         projects.getById(ProjectId.make(lesson.projectId)).pipe(
@@ -575,6 +569,13 @@ const make = Effect.gen(function* () {
               text: lesson.text,
               effect: lesson.effect,
               disabled: lesson.disabled,
+              on: lesson.on,
+              tested: lesson.tested === true,
+              removing: lesson.removing,
+              ...(lesson.command.startsWith("node --test ")
+                ? { source: "repository" as const }
+                : {}),
+              ...(lesson.sources[0] ? { threadId: ThreadId.make(lesson.sources[0].threadId) } : {}),
             })),
           ),
           Effect.orElseSucceed(Option.none),

@@ -3,7 +3,6 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as EffectChild from "effect/process/ChildProcessSpawner";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -27,7 +26,7 @@ const withFakeCodex = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const root = yield* fs.makeTempDirectoryScoped();
+    const root = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
     yield* fs.makeDirectory(path.join(root, ".codex"));
     const auth = path.join(root, ".codex", "auth.json");
     yield* fs.writeFileString(
@@ -81,12 +80,14 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     );
     const runner = yield* ProcessRunner.ProcessRunner;
     let trialsStarted = 0;
+    const launches: (readonly string[])[] = [];
     const run = (input: ProcessRunner.ProcessRunInput) => {
       if (input.stdin === undefined) return runner.run(input);
-      const executable = input.args.indexOf("codex");
+      const executable = input.args.lastIndexOf(peer);
       if (executable < 0) return Effect.die("Expected the Codex launch.");
 
       trialsStarted += 1;
+      launches.push(input.args.slice(executable));
       return runner.run({
         ...input,
         args: [...input.args.slice(0, executable), "/bin/sh", "-ec", program],
@@ -99,7 +100,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       Effect.provideService(ProcessRunner.ProcessRunner, { ...runner, run }),
     );
     const codex = yield* make;
-    return { codex, auth, root, restart: make, trialsStarted: () => trialsStarted };
+    return { codex, auth, root, restart: make, launches, trialsStarted: () => trialsStarted };
   });
 
 const runFixture = <A, E>(
@@ -131,71 +132,6 @@ it.live.skipIf(noBubblewrap)("gives Codex a writable temporary home", () =>
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       expect(yield* fs.exists(path.join(root, ".codex", "state"))).toBe(false);
-    }),
-  ),
-);
-
-it.live.skipIf(noBubblewrap)("counts real Node test passes and failures", () =>
-  runFixture(
-    Effect.gen(function* () {
-      const { codex, root } = yield* withFakeCodex("exit 0");
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const runner = yield* ProcessRunner.ProcessRunner;
-      const repo = path.join(root, "repo");
-      yield* fs.makeDirectory(repo);
-      const git = (args: string[]) =>
-        runner
-          .run({ command: "git", cwd: repo, args })
-          .pipe(Effect.map(({ code, stderr }) => expect(code, stderr).toBe(0)));
-      yield* git(["init", "-q"]);
-      yield* fs.writeFileString(
-        path.join(repo, "passing.test.mjs"),
-        "import { test } from 'node:test'; test('passes', () => {});",
-      );
-      yield* fs.writeFileString(
-        path.join(repo, "failing.test.mjs"),
-        "import { test } from 'node:test'; test('fails', () => { throw new Error('failed'); });",
-      );
-      yield* git(["add", "."]);
-      yield* git([
-        "-c",
-        "user.name=Test",
-        "-c",
-        "user.email=test@example.test",
-        "-c",
-        "commit.gpgsign=false",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "commit",
-        "-qm",
-        "Fixture",
-      ]);
-      expect(yield* codex.prepareTrial(true)).toBe(true);
-      expect(
-        yield* codex.replay(
-          {
-            id: "task",
-            hidden: false,
-            root: repo,
-            baseline:
-              "refs/heads/" +
-              (yield* runner.run({
-                command: "git",
-                cwd: repo,
-                args: ["branch", "--show-current"],
-              })).stdout.trim(),
-            prompt: "Run the checks.",
-            selection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
-            rolledBack: false,
-            results: {},
-            tests: ["passing.test.mjs", "failing.test.mjs"],
-            evidence: [],
-            finishedAt: 0,
-          },
-          skill,
-        ),
-      ).toEqual({ "passing.test.mjs": "passed", "failing.test.mjs": "failed" });
     }),
   ),
 );
@@ -370,7 +306,7 @@ it.live.skipIf(noBubblewrap)(
   () =>
     runFixture(
       Effect.gen(function* () {
-        const { codex, root } = yield* withFakeCodex(
+        const { codex, root, auth, launches } = yield* withFakeCodex(
           `test ! -e feature.test.mjs
            test ! -e project-notes.txt
            if grep -q "Edit the test" <&0; then
@@ -406,6 +342,12 @@ it.live.skipIf(noBubblewrap)(
           ]);
         yield* git(["init", "-q"]);
         yield* fs.writeFileString(path.join(repo, "feature.mjs"), "export const result = 0;");
+        yield* fs.writeFileString(path.join(repo, ".gitignore"), "node_modules\n");
+        yield* fs.writeFileString(path.join(repo, "package.json"), "{}");
+        yield* fs.writeFileString(path.join(repo, "package-lock.json"), "{}");
+        const expected = path.join(repo, "node_modules", "expected");
+        yield* fs.makeDirectory(expected, { recursive: true });
+        yield* fs.writeFileString(path.join(expected, "index.js"), "module.exports = 7;");
         yield* git(["add", "."]);
         yield* commit("Initial source");
         yield* fs.writeFileString(path.join(repo, "feature.mjs"), "export const result = 7;");
@@ -414,8 +356,9 @@ it.live.skipIf(noBubblewrap)(
           [
             "import { test } from 'node:test';",
             "import { strict as assert } from 'node:assert';",
+            "import expected from 'expected';",
             "import { result } from './feature.mjs';",
-            "test('reports the value', () => assert.equal(result, 7));",
+            "test('reports the value', () => assert.equal(result, expected));",
           ].join("\n"),
         );
         yield* git(["add", "."]);
@@ -432,6 +375,18 @@ it.live.skipIf(noBubblewrap)(
         expect(yield* codex.replayExam(task, { ...skill, instructions: "Edit the test." })).toEqual(
           {},
         );
+
+        const signedIn = launches.at(-1)!;
+        expect(signedIn).toContain('model_provider="openai"');
+        yield* fs.remove(auth);
+        const model = { id: "small:1b", endpoint: new URL("http://127.0.0.1:11434/v1") };
+        expect(yield* codex.replayExam(task, skill, model)).toEqual({
+          "feature.test.mjs": "failed",
+        });
+        const local = launches.at(-1)!;
+        expect(local[local.indexOf("--model") + 1]).toBe("small:1b");
+        expect(local).toContain('model_providers.fox-local.base_url="http://127.0.0.1:11434/v1"');
+        expect(local.join(" ")).not.toContain("chatgpt");
       }),
     ),
 );

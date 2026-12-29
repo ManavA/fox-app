@@ -360,16 +360,21 @@ it.live(
         };
         const loop = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
         yield* loop.setMode("automatic");
-        expect(yield* loop.round(projectId, skill.name)).toMatchObject({ status: "waiting" });
+        yield* loop.setTests(true);
         const stateFile = path.join(stateDir, "skill-improvement.json");
+        const settings = JSON.parse(yield* fs.readFileString(stateFile));
+        yield* fs.writeFileString(stateFile, JSON.stringify({ ...settings, runsPerWeek: 18 }));
+        expect(yield* loop.round(projectId, skill.name)).toMatchObject({ status: "waiting" });
         const stored = JSON.parse(yield* fs.readFileString(stateFile));
         yield* fs.writeFileString(stateFile, JSON.stringify({ ...stored, launches: [] }));
         const restarted = yield* makeStoredSkillImprovement(stateDir, skills, evaluator);
         expect(yield* restarted.tryProposal("1")).toMatchObject({
           baseline: 0,
           candidate: 12,
-          status: "kept",
+          status: "ready",
         });
+        expect(yield* fs.readFileString(file)).toBe(original);
+        expect(yield* restarted.keep("1")).toBe(true);
         expect(directories.size).toBe(24);
         expect((yield* skills.list)[0]?.instructions).toContain(
           "Include the version and every fix.",

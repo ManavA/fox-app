@@ -1,6 +1,12 @@
 import { expect, it } from "@effect/vitest";
 
-import { emptyLedger, offerLessons, recordLessonOutcome, saveLesson } from "./lessonMemory.ts";
+import {
+  actOnLesson,
+  emptyLedger,
+  offerLessons,
+  recordLessonOutcome,
+  saveLesson,
+} from "./lessonMemory.ts";
 
 const check = {
   command: "node --test tests/release.test.mjs",
@@ -17,25 +23,23 @@ const draft = {
   writer: "local",
 };
 const now = 50;
+const switchedOn = () => {
+  const state = saveLesson(emptyLedger(), draft, now);
+  return actOnLesson(state, state.lessons[0]!.id, "use", now);
+};
 const start = (random: number) =>
-  offerLessons(
-    saveLesson(emptyLedger(), draft, now),
-    "project",
-    "Update tests/release.test.mjs",
-    now,
-    () => random,
-  );
+  offerLessons(switchedOn(), "project", "Update tests/release.test.mjs", now, () => random);
 
 it("assigns applicable hints and a holdout without leaking them across projects", () => {
   expect(start(0.5).map(({ given }) => given)).toEqual([true]);
   expect(start(0.1).map(({ given }) => given)).toEqual([false]);
-  const state = saveLesson(emptyLedger(), draft, now);
+  const state = switchedOn();
   expect(offerLessons(state, "other", check.command, now, () => 0.5)).toEqual([]);
   expect(offerLessons(state, "project", "Write prose", now, () => 0.5)).toEqual([]);
 });
 
 it("requires measured check results from different chats in both groups", () => {
-  let state = saveLesson(emptyLedger(), draft, now);
+  let state = switchedOn();
   const pass = { ...check, firstFailed: false, failures: 0, recovered: false };
   const measure = (name: string, given: boolean, observation: typeof check) => {
     state = recordLessonOutcome(state, start(given ? 0.5 : 0.1), name, [observation], now);
@@ -52,7 +56,7 @@ it("requires measured check results from different chats in both groups", () => 
 });
 
 it("turns off a harmful hint and expires lessons that are no longer used", () => {
-  let state = saveLesson(emptyLedger(), draft, now);
+  let state = switchedOn();
   for (const id of ["a", "b", "c"])
     state = recordLessonOutcome(state, start(0.5), id, [check], now);
   for (const id of ["d", "e"])
@@ -60,13 +64,7 @@ it("turns off a harmful hint and expires lessons that are no longer used", () =>
   expect(state.lessons[0]?.effect).toBe("harmful");
   expect(offerLessons(state, "project", check.command, now, () => 0.5)).toEqual([]);
   expect(
-    offerLessons(
-      saveLesson(emptyLedger(), draft, now),
-      "project",
-      check.command,
-      now + 91 * 86_400_000,
-      () => 0.5,
-    ),
+    offerLessons(switchedOn(), "project", check.command, now + 91 * 86_400_000, () => 0.5),
   ).toEqual([]);
 });
 
@@ -87,6 +85,7 @@ it("merges repeated observations and caps the project at thirty lessons", () => 
     );
   }
   expect(state.lessons).toHaveLength(30);
+  for (const { id } of state.lessons) state = actOnLesson(state, id, "use", now);
   expect(
     offerLessons(
       state,
@@ -96,4 +95,23 @@ it("merges repeated observations and caps the project at thirty lessons", () => 
       () => 0.5,
     ),
   ).toHaveLength(3);
+});
+
+it("keeps a removed rule out of new lessons, also when the project is full", () => {
+  let state = actOnLesson(switchedOn(), switchedOn().lessons[0]!.id, "disable", now);
+  for (let index = 0; index < 31; index++) {
+    state = saveLesson(
+      state,
+      {
+        ...draft,
+        check: { ...check, command: `node --test tests/${index}.test.mjs` },
+        source: { ...draft.source, runId: `run-${index}` },
+      },
+      now + index,
+    );
+  }
+  expect(state.lessons.find(({ command }) => command === check.command)).toMatchObject({
+    disabled: true,
+  });
+  expect(state.lessons.filter(({ disabled }) => !disabled)).toHaveLength(30);
 });

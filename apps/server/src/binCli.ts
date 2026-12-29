@@ -45,6 +45,7 @@ import type { uninstallCommand } from "./cli/uninstall.ts";
 import type { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
 import type { updateCommand } from "./cli/update.ts";
 import type { usageCommand } from "./cli/usage.ts";
+import type { learningCommand } from "./cli/learning.ts";
 import type { workflowCommand } from "./cli/workflow.ts";
 import { isServerRunning } from "./cli/serverStop.ts";
 import { hasCloudPublicConfig } from "./cloud/hasCloudPublicConfig.ts";
@@ -136,6 +137,7 @@ type LoadedCliSubcommand =
   | typeof projectCommand
   | typeof threadCommand
   | typeof feedbackCommand
+  | typeof learningCommand
   | typeof usageCommand
   | typeof workflowCommand
   | typeof swarmCommand
@@ -250,6 +252,11 @@ function makeSubcommandEntries(
       description:
         "Save an agent feedback report. The host can send it to a configured feedback collector if telemetry allows. Set Agent feedback to Automatic in Settings > Maintenance to use this command. To review a report first, ask your agent in a thread.",
       load: () => import("./cli/feedback.ts").then((m) => m.feedbackCommand),
+    },
+    {
+      name: "learning",
+      description: "Count the past tasks that learning can test on. No model runs.",
+      load: () => import("./cli/learning.ts").then((m) => m.learningCommand),
     },
     {
       name: "workflow",

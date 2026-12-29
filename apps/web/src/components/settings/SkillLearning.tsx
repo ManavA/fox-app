@@ -5,12 +5,14 @@ import type {
   SkillImprovementMode,
   SkillImprovementView,
 } from "@t3tools/contracts/savedSkills";
-import { useMessages } from "gt-react";
+import { Link } from "@tanstack/react-router";
+import { T, useMessages } from "gt-react";
 import {
   skillLearningLabels,
   skillLearningMode,
   skillLearningModes,
   skillLearningRows,
+  skillLearningSwitches,
 } from "@t3tools/client-runtime/state/saved-skills";
 
 import { useEnvironmentQuery } from "../../state/query";
@@ -35,6 +37,7 @@ export function SkillLearning({
 
   return (
     <SkillLearningRows
+      environmentId={environmentId}
       view={view.data}
       disabled={!canChange}
       onMode={async (mode) => {
@@ -50,11 +53,13 @@ export function SkillLearning({
 }
 
 export function SkillLearningRows({
+  environmentId,
   view,
   disabled = false,
   onMode,
   onAction,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly view: SkillImprovementView;
   readonly disabled?: boolean;
   readonly onMode: (mode: SkillImprovementMode) => void;
@@ -103,13 +108,33 @@ export function SkillLearningRows({
           }
         />
       )}
+      {skillLearningSwitches(view, m).map(
+        ({ title, description, action, disabled: unavailable }) => (
+          <SettingsRow
+            key={title}
+            title={title}
+            description={description}
+            control={
+              <Button
+                size="xs"
+                variant="outline"
+                aria-label={`${title}: ${labels.actions[action]}`}
+                disabled={disabled || unavailable}
+                onClick={() => onAction({ id: "0", action })}
+              >
+                {labels.actions[action]}
+              </Button>
+            }
+          />
+        ),
+      )}
       {(view.mode !== "off" || entries.length > 0) && (
         <SettingsRow title={labels.learned}>
           {entries.length === 0 ? (
             <p className="text-sm text-muted-foreground">{labels.empty}</p>
           ) : (
             <ul className="divide-y">
-              {entries.map(({ id, change, proof, acts, depth }) => (
+              {entries.map(({ id, change, proof, lines, acts, depth, threadId }) => (
                 <li
                   id={`skill-learning-${id}`}
                   key={id}
@@ -119,19 +144,38 @@ export function SkillLearningRows({
                   <div>
                     <p className="text-sm">{change}</p>
                     {proof !== undefined && (
-                      <p className="text-xs text-muted-foreground">{proof}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {proof}
+                        {threadId !== undefined && (
+                          <>
+                            {" · "}
+                            <Link
+                              className="underline"
+                              to="/$environmentId/$threadId"
+                              params={{ environmentId, threadId }}
+                            >
+                              <T>Open its chat</T>
+                            </Link>
+                          </>
+                        )}
+                      </p>
                     )}
+                    {lines.map((line) => (
+                      <p key={line} className="text-xs whitespace-pre-wrap text-muted-foreground">
+                        {line}
+                      </p>
+                    ))}
                   </div>
                   <div className="flex gap-1">
-                    {acts.map(({ action, disabled: unavailable }) => (
+                    {acts.map(({ action, disabled: unavailable, label }) => (
                       <Button
                         key={action}
                         size="xs"
-                        variant={action === "dismiss" ? "ghost" : "outline"}
+                        variant={action === "dismiss" || label !== undefined ? "ghost" : "outline"}
                         disabled={disabled || unavailable}
                         onClick={() => onAction({ id, action })}
                       >
-                        {labels.actions[action]}
+                        {label ?? labels.actions[action]}
                       </Button>
                     ))}
                   </div>
