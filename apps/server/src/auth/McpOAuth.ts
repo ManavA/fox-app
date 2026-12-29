@@ -228,7 +228,6 @@ export class McpOAuth extends Context.Service<
       | {
           readonly csrfToken: string;
           readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-          readonly pairedSessionId: AuthSessionId | undefined;
         }
       | undefined
     >;
@@ -453,7 +452,6 @@ const make = Effect.gen(function* () {
               Effect.map((token) => ({
                 csrfToken: token,
                 scopes: session.scopes,
-                pairedSessionId: session.pairedSessionId,
               })),
             )
           : Effect.undefined,
@@ -531,7 +529,6 @@ const make = Effect.gen(function* () {
           description: "Your session cannot approve this request. Enter a pairing code instead.",
         });
       }
-      pairedSessionId = session.pairedSessionId;
     }
     const code = yield* mintCode(
       input.authorization,
@@ -677,6 +674,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
                   label: client.label,
                   access: client.access,
                   linked: client.peerLink,
+                  origin: client.origin,
                   ...(client.localTerminal ? { localTerminal: true } : {}),
                   linkExpiresAt: client.linkExpiresAt,
                   ...(client.peerLink ? {} : { hostedAppUrl: threadLinkOrigin(request) }),

@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 
+import { LinkedWork } from "../src/auth/WorkOrigin.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
@@ -72,6 +73,7 @@ const defaultCodexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
 export interface ScheduledTaskDepsOptions {
   /** Supply an existing `SqlClient` to share one SQLite database across service restarts. */
   readonly sql?: SqlClient.SqlClient;
+  readonly mayRun?: Effect.Effect<boolean>;
   readonly policy?: Parameters<typeof ManagedPolicy.layerTest>[0];
   readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>;
   readonly scheduler?: Scheduler.Scheduler["Service"];
@@ -302,9 +304,13 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
     ),
   );
 
+  const layerLinkedWork = Layer.succeed(LinkedWork, {
+    mayRun: () => options.mayRun ?? Effect.succeed(true),
+  });
   const layerBaseThreadLaunch = ThreadLaunchService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        layerLinkedWork,
         layerConfig,
         layerProjectService,
         layerManagedFolders,
@@ -383,6 +389,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
 
   const base = Layer.mergeAll(
     layerDatabase,
+    layerLinkedWork,
     layerScheduler,
     layerThreadLaunch,
     layerThreadManagement,

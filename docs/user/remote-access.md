@@ -123,7 +123,7 @@ Under **Paired computers** you can change this later. Two settings are yours alo
 - **What it may do here** is the menu beside each computer. The line under its name says what the other computer allows in return.
 - **My work may go there** lets your agents send code and tasks to it. **Memory and workers** turns it on when you pair. The other computer cannot turn it on.
 
-**Remove** ends it on both and stops the work that the other computer started here. If the other computer is off, it can no longer connect, and still lists this one until you remove it there. Devices that it let in with its own access under **Full access** lose theirs too, also when you lower it. Its agents acted as you, though, so still check **Sharing & access** for devices you do not know. That page lists the paired computer as well, but it signs in again after a revoke there.
+**Remove** ends it on both and stops the work that the other computer started here. That includes its turns in your own chats, but the chats stay. Webhook URLs are not shown to a paired computer or its devices, and the schedules that it saved here get a new one. If the other computer is off, it can no longer connect, and still lists this one until you remove it there. Devices that it let in with its own access under **Full access** lose theirs too, also when you lower it. Its agents acted as you, though, so still check **Sharing & access** for devices you do not know. That page lists the paired computer as well, but it signs in again after a revoke there.
 
 - **Connection**: everything between the two is encrypted, and each accepts only the key it saved when you paired. Fox listens on the network for this only while a code is shown or a computer is paired. It uses the first free port from 37730 to 37739; a firewall must let it in.
 - **The code** works once, for five minutes, and ends after five wrong tries from one device or 20 in total.
@@ -133,6 +133,18 @@ Under **Paired computers** you can change this later. Two settings are yours alo
 - **Choosing the computer yourself**: while a group works, the chat's details show **Run workers on** and, for each worker, where it runs or why it waits. **Settings → Threads → Run workers on** sets the default. Your choice beats what an agent asks for, and applies to workers that have not started. If the computer you chose is off, they wait for it.
 - **Links**: a paired computer with workers also appears under **Linked environments**. Change or remove it under **Paired computers**. A link that you made yourself stays as it is. Forget it if the pair should be used instead.
 - **Phones** list and remove paired computers. Pairing and shared memory need the two computers.
+
+### Reach your computers from anywhere
+
+Paired computers find each other on the same Wi-Fi or over Tailscale. To reach them on other networks too, turn on **Settings → Environments → Paired computers → Reach my computers from anywhere** on both. It is off at first, and the two must have been paired on one network before.
+
+- **When it is used**: Fox tries the direct way first and uses the relay only if that fails.
+- **What the relay sees**: which computers connect, when, from which IP address and how much they send. It cannot read code, chats, notes or names, and it cannot pose as one of your computers.
+- **Invite word**: the relay is for invited people for now. Fox asks for the word if the relay wants one. It stays on this computer.
+- **Paused**: the service has daily limits. Fox shows when it goes on. The direct way works all the time.
+- **Your own relay**: under **Advanced** you can enter another address, the same on both computers. [How to run one](../../infra/fox-link/README.md).
+
+**Remove** also ends the pair at the relay.
 
 ### Share memory between paired computers
 

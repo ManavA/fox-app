@@ -29,6 +29,7 @@ import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadImportService from "../src/orchestration-v2/ThreadImportService.ts";
+import { LinkedWork } from "../src/auth/WorkOrigin.ts";
 import * as ThreadLaunch from "../src/orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../src/orchestration-v2/ThreadSearch.ts";
@@ -155,7 +156,11 @@ const layerProjectOrchestration = Layer.mergeAll(
   Layer.provideMerge(ManagedProjectFolders.layer.pipe(Layer.provideMerge(layerWorkspaceServices))),
 );
 
-const layerLaunch = ThreadLaunch.layer.pipe(Layer.provideMerge(layerProjectOrchestration));
+const layerLaunch = ThreadLaunch.layer.pipe(
+  Layer.provideMerge(layerProjectOrchestration),
+  // Tests name linked computers that never signed in here.
+  Layer.provideMerge(Layer.succeed(LinkedWork, { mayRun: () => Effect.succeed(true) })),
+);
 
 /**
  * Real supporting service graph for MCP orchestrator / project / thread toolkits over an

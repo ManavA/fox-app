@@ -118,6 +118,7 @@ import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
+import * as WorkOrigin from "../auth/WorkOrigin.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -501,6 +502,7 @@ const layerThreadLaunchBase = ThreadLaunchService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerProjectSetupScriptRunnerNoScript,
+      WorkOrigin.layer,
       ManagedProjectFolders.layer,
       CommandReceiptStore.layer,
       RuntimeLayer.layerEventSink,
@@ -3847,6 +3849,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-restart-${status}-${kind}-source`);
+        const paired = { sessionId: "paired", label: "Computer b", access: "full-access" } as const;
         yield* orchestrator.dispatch({
           type: "thread.create",
           createdBy: "user",
@@ -3861,18 +3864,20 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           branch: null,
           worktreePath: "/tmp/runtime-layer-restart-failed",
         });
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make(`restart-${status}-${kind}-user-message`),
-          threadId,
-          messageId: MessageId.make(`restart-${status}-${kind}-user-message`),
-          text: "Original work",
-          attachments: [],
-          modelSelection,
-          dispatchMode: { type: "start_immediately" },
-        });
+        yield* orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`restart-${status}-${kind}-user-message`),
+            threadId,
+            messageId: MessageId.make(`restart-${status}-${kind}-user-message`),
+            text: "Original work",
+            attachments: [],
+            modelSelection,
+            dispatchMode: { type: "start_immediately" },
+          })
+          .pipe(Effect.provideService(WorkOrigin.WorkOrigin, paired));
         const original = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
         const now = yield* DateTime.now;
         yield* eventSink.commitCommand({
@@ -3929,6 +3934,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         assert.deepEqual(
           projection.runs.slice(1).map((run) => run.restartContinuationOfRunId),
           admitted ? [original.id] : [],
+        );
+        assert.deepEqual(
+          projection.messages.map((message) => message.linkOrigin),
+          projection.messages.map(() => paired),
         );
       }),
   );

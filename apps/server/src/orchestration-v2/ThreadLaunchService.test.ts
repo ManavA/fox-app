@@ -1,6 +1,12 @@
 import { assert, it } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  AuthSessionId,
+  CommandId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -11,15 +17,21 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { LinkedWork, WorkOrigin } from "../auth/WorkOrigin.ts";
 import * as ServerConfig from "../config.ts";
+import * as EndedWork from "../pairing/endedWork.ts";
+import * as PairedWorkers from "../pairing/PairedWorkers.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -57,6 +69,7 @@ interface LaunchFixtureOptions {
   readonly taskFolders?: Layer.Layer<TaskFolders.TaskFolders>;
   readonly generateBranchName?: TextGeneration.TextGeneration["Service"]["generateBranchName"];
   readonly serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
+  readonly mayRun?: Effect.Effect<boolean>;
 }
 
 const makeLaunchFixture = (options: LaunchFixtureOptions) => {
@@ -135,6 +148,7 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
         }),
       ),
     ),
+    Layer.succeed(LinkedWork, { mayRun: () => options.mayRun ?? Effect.succeed(true) }),
   ).pipe(Layer.provideMerge(base));
   const layerLaunch = Layer.fresh(ThreadLaunch.layer).pipe(Layer.provideMerge(overrides));
   return {
@@ -624,6 +638,158 @@ it.live("a plain worktree checkout skips project setup scripts for links below f
       assert.equal(fixture.setupCalls.length, 1);
     }).pipe(Effect.provide(fixture.layer));
   }),
+);
+
+const pairedComputer = {
+  sessionId: "mcp-session:paired",
+  label: "Computer b",
+  access: "full-access",
+} as const;
+
+it.live("a chat that a paired computer's app starts carries that computer, a fork too", () => {
+  const fixture = makeLaunchFixture({ workspaceRoot: process.cwd() });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const fork = Effect.fnUntraced(function* (sourceThreadId: ThreadId, target: string) {
+      const targetThreadId = ThreadId.make(target);
+      yield* threads.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make(`command:${target}`),
+        sourceThreadId,
+        targetThreadId,
+        sourcePoint: { type: "latest_stable" },
+        sideChat: true,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      return (yield* threads.getThreadShell(targetThreadId))?.linkOrigin;
+    });
+    const mine = yield* launches.launch(launchInput({ command: "command:mine", thread: "mine" }));
+    assert.isUndefined(mine.projection.thread.linkOrigin);
+    assert.isUndefined(yield* fork(mine.threadId, "my-fork"));
+    yield* Effect.gen(function* () {
+      const theirs = yield* launches.launch(
+        launchInput({ command: "command:theirs", thread: "theirs" }),
+      );
+      assert.deepEqual(theirs.projection.thread.linkOrigin, pairedComputer);
+      assert.deepEqual(yield* fork(mine.threadId, "their-fork"), pairedComputer);
+    }).pipe(Effect.provideService(WorkOrigin, pairedComputer));
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live(
+  "turns that a paired computer's app started in the person's chat end with its access",
+  () => {
+    const fixture = makeLaunchFixture({ workspaceRoot: process.cwd() });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const send = (thread: string, text: string) =>
+        threads.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`command:${text}`),
+          threadId: ThreadId.make(thread),
+          messageId: MessageId.make(text),
+          text,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+      const asPaired = Effect.provideService(WorkOrigin, pairedComputer);
+      yield* launches.launch(
+        launchInput({ command: "command:busy", thread: "busy", message: "mine" }),
+      );
+      yield* send("busy", "theirs-queued").pipe(asPaired);
+      yield* send("busy", "mine-queued");
+      yield* launches.launch(launchInput({ command: "command:quiet", thread: "quiet" }));
+      yield* send("quiet", "theirs-running").pipe(asPaired);
+      const statuses = Effect.fnUntraced(function* (thread: string) {
+        const { runs, thread: chat } = yield* threads.getThreadRecords(ThreadId.make(thread), [
+          "runs",
+        ]);
+        assert.isUndefined(chat.linkOrigin);
+        return runs.map(({ status }) => status);
+      });
+      const busy = yield* statuses("busy");
+
+      const ended = yield* Queue.unbounded<PairedWorkers.EndedWork>();
+      yield* EndedWork.layer.pipe(
+        Layer.provide(
+          Layer.merge(
+            // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The ended session is the input; the pair itself has its own tests.
+            Layer.mock(PairedWorkers.PairedWorkers)({ ended: Stream.fromQueue(ended) }),
+            // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- That schedules end has its own tests.
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({ endLinked: () => Effect.void }),
+          ),
+        ),
+        Layer.build,
+      );
+      yield* Queue.offer(ended, {
+        sessionId: AuthSessionId.make(pairedComputer.sessionId),
+        work: "full-access",
+      });
+      yield* threads.streamStoredEventsFrom({ threadId: ThreadId.make("quiet") }).pipe(
+        Stream.filter(
+          ({ event }) => event.type === "run.updated" && event.payload.status === "interrupted",
+        ),
+        Stream.runHead,
+      );
+      assert.deepEqual(yield* statuses("busy"), [busy[0], "cancelled", "queued"]);
+    }).pipe(Effect.scoped, Effect.provide(fixture.layer), Effect.timeout("10 seconds"));
+  },
+);
+
+it.live("a launch whose computer lost its access meanwhile starts no agent", () =>
+  withGitRepo("launch-ended-origin-", ({ repo }) =>
+    Effect.gen(function* () {
+      const setupEntered = yield* Deferred.make<void>();
+      const setupDone = yield* Deferred.make<void>();
+      const allowed = yield* Ref.make(true);
+      const fixture = makeLaunchFixture({
+        workspaceRoot: repo,
+        mayRun: Ref.get(allowed),
+        runSetup: () =>
+          Deferred.succeed(setupEntered, undefined).pipe(
+            Effect.andThen(Deferred.await(setupDone)),
+            Effect.as({ status: "no-script" as const }),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const { threadId } = yield* launches
+          .launch(
+            launchInput({
+              command: "command:launch:ended",
+              thread: "thread:ended",
+              message: "Start",
+              workspace: { type: "worktree", baseRef: "main" },
+            }),
+          )
+          .pipe(Effect.provideService(WorkOrigin, pairedComputer));
+        yield* Deferred.await(setupEntered);
+        yield* Ref.set(allowed, false);
+        yield* Deferred.succeed(setupDone, undefined);
+        const [run] = (yield* preparationSettled(threadId)).runs;
+        assert.equal(run?.status, "failed");
+
+        // The person here may still decide to run it.
+        yield* launches.retryPreparation({
+          commandId: CommandId.make("command:retry"),
+          threadId,
+          runId: run!.id,
+        });
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+          Stream.filter(
+            ({ event }) => event.type === "run.updated" && event.payload.status === "starting",
+          ),
+          Stream.runHead,
+        );
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  ),
 );
 
 it.live(

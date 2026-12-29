@@ -564,6 +564,8 @@ const migrationEntries = [
   [198, "PairedComputers", () => import("./Migrations/198_PairedComputers.ts")],
   [199, "SwarmPlaces", () => import("./Migrations/199_SwarmPlaces.ts")],
   [200, "PairedSessionTree", () => import("./Migrations/200_PairedSessionTree.ts")],
+  [201, "ScheduledTaskLinkOrigin", () => import("./Migrations/201_ScheduledTaskLinkOrigin.ts")],
+  [202, "ScheduledTaskWebhookSeen", () => import("./Migrations/202_ScheduledTaskWebhookSeen.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

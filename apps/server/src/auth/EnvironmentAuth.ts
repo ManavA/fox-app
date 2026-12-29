@@ -1,6 +1,7 @@
 import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
+  AuthRelayWriteScope,
   AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
   AuthAdministrativeClientScopes,
@@ -27,6 +28,7 @@ import {
   type DpopFailureReason as DpopFailureReasonType,
   DpopFailureReason,
 } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2LinkOrigin } from "@t3tools/contracts/orchestrationV2";
 import {
   EnvironmentAuthCredentialFailureReason,
   type EnvironmentAuthCredentialFailureReason as EnvironmentAuthCredentialFailureReasonType,
@@ -53,6 +55,7 @@ import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
+import { LINK_CLIENT_NAME_PREFIX } from "./WorkOrigin.ts";
 import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
 import { DESKTOP_RENDERER_ORIGINS } from "../httpCors.ts";
@@ -119,6 +122,8 @@ export interface McpClientSession {
   readonly access: AuthMcpClientAccess;
   /** Another T3 Code environment's link, whose work here stays within it. */
   readonly peerLink: boolean;
+  /** The paired computer that let this client in. */
+  readonly origin?: OrchestrationV2LinkOrigin;
   readonly localTerminal?: boolean;
   /** When a peer link's session ends unless it is used again; the linking side keeps this. */
   readonly linkExpiresAt?: DateTime.Utc;
@@ -138,8 +143,16 @@ export interface AuthenticatedSession {
   readonly proofKeyThumbprint?: string;
   /** The paired computer's session that let this one in. */
   readonly pairedSessionId?: AuthSessionId;
+  /** That computer, as the work of this client names it. */
+  readonly origin?: OrchestrationV2LinkOrigin;
   readonly expiresAt?: DateTime.DateTime;
 }
+
+/** What a client may do here. One that a paired computer let in lets nobody else in. */
+const scopesInUse = ({ scopes, pairedSessionId }: SessionStore.VerifiedSession) =>
+  pairedSessionId === undefined
+    ? scopes
+    : scopes.filter((scope) => scope !== AuthAccessWriteScope && scope !== AuthRelayWriteScope);
 
 const serverAuthInternalErrorContext = {
   cause: Schema.Defect(),
@@ -926,6 +939,19 @@ export const make = Effect.gen(function* () {
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const devAuth = resolveReusableDevAuth(config);
 
+  /** Only full access lets others in, so what they start ends with it. */
+  const originOf = Effect.fnUntraced(function* (sessionId: AuthSessionId | undefined) {
+    if (sessionId === undefined) return {};
+    const label = yield* sessions.labelOf(sessionId).pipe(mapSessionVerificationErrors);
+    return {
+      origin: {
+        sessionId,
+        label: label?.replace(LINK_CLIENT_NAME_PREFIX, "") ?? "",
+        access: "full-access",
+      } satisfies OrchestrationV2LinkOrigin,
+    };
+  });
+
   const authenticateToken = (
     token: string,
   ): Effect.Effect<
@@ -944,15 +970,18 @@ export const make = Effect.gen(function* () {
       ),
       mapSessionVerificationErrors,
       Effect.flatMap(rejectMcpClientAudience),
-      Effect.map((session) => ({
-        sessionId: session.sessionId,
-        subject: session.subject,
-        method: session.method,
-        scopes: session.scopes,
-        ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
-        ...(session.pairedSessionId ? { pairedSessionId: session.pairedSessionId } : {}),
-        ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
-      })),
+      Effect.flatMap((session) =>
+        Effect.map(originOf(session.pairedSessionId), (origin) => ({
+          sessionId: session.sessionId,
+          subject: session.subject,
+          method: session.method,
+          scopes: scopesInUse(session),
+          ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
+          ...(session.pairedSessionId ? { pairedSessionId: session.pairedSessionId } : {}),
+          ...origin,
+          ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
+        })),
+      ),
     );
 
   const resolveRequestCredential = (request: HttpServerRequest.HttpServerRequest) => {
@@ -1792,10 +1821,12 @@ export const make = Effect.gen(function* () {
             sessionId: session.sessionId,
             subject: session.subject,
             method: session.method,
-            scopes: session.scopes,
+            scopes: scopesInUse(session),
             ...(session.proofKeyThumbprint
               ? { proofKeyThumbprint: session.proofKeyThumbprint }
               : {}),
+            ...(session.pairedSessionId ? { pairedSessionId: session.pairedSessionId } : {}),
+            ...(yield* originOf(session.pairedSessionId)),
             ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
           };
         }
@@ -1847,6 +1878,9 @@ export const make = Effect.gen(function* () {
               ? (session.runtimeModeCeiling ?? "approval-required")
               : "read-only",
             peerLink: session.peerLink === true,
+            ...(session.pairedSessionId === session.sessionId
+              ? {}
+              : yield* originOf(session.pairedSessionId)),
             ...(session.subject === MCP_LOCAL_TERMINAL_SUBJECT ? { localTerminal: true } : {}),
           } satisfies McpClientSession;
           if (session.peerLink !== true || session.expiresAt === undefined) return client;

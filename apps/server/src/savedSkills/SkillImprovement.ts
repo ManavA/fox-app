@@ -23,7 +23,8 @@ import {
 import { runTrial } from "./trialRun.ts";
 import { WriterPair, writerResult } from "./improvementWriter.ts";
 import type { ImprovementChecks } from "./improvementChecks.ts";
-import { countPairs, MIN_TASKS, type RunOutcome, type TaskRecord } from "./trialDecision.ts";
+import { measureOf, MIN_TASKS, tally, type RunOutcome, type TaskRecord } from "./trialDecision.ts";
+import { habitOf } from "./trialHabit.ts";
 import type { RunResult } from "./trialProblem.ts";
 import {
   lostTask,
@@ -34,17 +35,25 @@ import {
 } from "./improvementGate.ts";
 
 const outcome = Schema.Literals(["failed", "passed", "unavailable"]);
-const Pair = Schema.Struct({ baseline: outcome, candidate: outcome });
+const Work = Schema.Struct({
+  tokens: Schema.Number,
+  commands: Schema.Number,
+  seconds: Schema.Number,
+});
+const Pair = Schema.Struct({
+  baseline: outcome,
+  candidate: outcome,
+  work: Schema.optionalKey(Schema.Struct({ baseline: Work, candidate: Work })),
+  habit: Schema.optionalKey(Schema.Struct({ baseline: Schema.Boolean, candidate: Schema.Boolean })),
+});
 const TaskRuns = Schema.Struct({
   id: Schema.String,
-  alone: Schema.optionalKey(outcome),
   pair: Schema.optionalKey(Pair),
-  kept: Schema.optionalKey(outcome),
-  repeat: Schema.optionalKey(Pair),
+  repeats: Schema.optionalKey(Schema.Array(Pair)),
   notes: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
-        run: Schema.Literals(["alone", "kept", "baseline", "candidate"]),
+        run: Schema.Literals(["baseline", "candidate"]),
         reason: SkillTrialProblem,
         detail: Schema.optionalKey(Schema.String),
       }),
@@ -74,7 +83,8 @@ const Version = Schema.Struct({
   seenEvidenceIds: Schema.optionalKey(Schema.Array(Schema.String)),
   automaticUndo: Schema.optionalKey(Schema.Boolean),
   keptAt: Schema.optionalKey(Schema.Number),
-  records: Schema.optionalKey(Schema.Array(TaskRuns)),
+  /** Pairs played so far. Earlier releases kept another form under `records`. */
+  played: Schema.optionalKey(Schema.Array(TaskRuns)),
   wins: Schema.optionalKey(Schema.Array(Schema.String)),
   family: Schema.optionalKey(Schema.Boolean),
   source: Schema.optionalKey(Schema.String),
@@ -112,8 +122,6 @@ export const ImprovementState = Schema.Struct({
   launches: Schema.Array(Schema.Number),
   versions: Schema.Array(Version),
   writers: Schema.optionalKey(Schema.Array(WriterVersion)),
-  /** How a task ended without any change: 1 solved, 0 not. */
-  alone: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
   /** The person allowed tests, which use their subscription. */
   tests: Schema.optionalKey(Schema.Boolean),
   runsPerWeek: Schema.optionalKey(Schema.Number),
@@ -188,7 +196,7 @@ export interface SkillImprovementHost<E> {
     readonly skill: SavedSkillText;
     readonly attempt: number;
   }) => Effect.Effect<
-    { readonly checks: ImprovementChecks } & Pick<RunResult, "reason" | "detail">,
+    { readonly checks: ImprovementChecks } & Pick<RunResult, "reason" | "detail" | "did">,
     E
   >;
 }
@@ -213,7 +221,7 @@ function entry({
   caseIds: _cases,
   automaticUndo: _undo,
   keptAt: _keptAt,
-  records: _records,
+  played: _played,
   wins: _wins,
   family: _family,
   source: _source,
@@ -578,20 +586,16 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     version: Version,
     tasks: ReadonlyArray<ReplayCase>,
   ) {
-    const alone = (yield* load).alone ?? {};
-    const key = (id: string) => `${version.projectId.length}:${version.projectId}${id}`;
-    const started = tasks.map(({ id }): TaskRecord => {
-      const known = alone[key(id)];
-      return (
-        version.records?.find((record) => record.id === id) ?? {
-          id,
-          ...(known === undefined ? {} : { alone: known === 1 ? "passed" : "failed" }),
-        }
-      );
-    });
+    const started = tasks.map(
+      ({ id }): TaskRecord => version.played?.find((record) => record.id === id) ?? { id },
+    );
+    const habit = habitOf(
+      changedLines(version.before.instructions, version.after.instructions).added,
+    );
     let attempt = 0;
     const result = yield* runTrial({
       records: started,
+      habit,
       run: Effect.fn("SkillImprovement.runTask")(function* (id, change) {
         const task = tasks.find((item) => item.id === id)!;
         const { name, description, instructions } = change ? version.after : version.before;
@@ -610,20 +614,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
       }),
       save: Effect.fn("SkillImprovement.saveRuns")(function* (records) {
         const current = yield* load;
-        const known = records.flatMap(({ id, alone }) =>
-          alone === "passed" || alone === "failed"
-            ? [[key(id), alone === "passed" ? 1 : 0] as const]
-            : [],
-        );
-        yield* replaceVersion(
-          {
-            ...current,
-            alone: Object.fromEntries(
-              [...Object.entries(current.alone ?? {}), ...known].slice(-255),
-            ),
-          },
-          { ...version, records },
-        );
+        yield* replaceVersion(current, { ...version, played: records });
       }),
     });
     if (!result) return;
@@ -631,29 +622,43 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     if (turningOff() || (yield* stopped)) return;
     if (result.why === "blocked" && !version.writerId) {
       // Nothing was tested, so the change keeps its place and can be tried again.
-      const { records: _runs, ...rest } = version;
+      const { played: _played, ...rest } = version;
       const reason = records.findLast(({ notes }) => notes)?.notes?.at(-1)?.reason;
       const blocked: Version = { ...rest, ...(reason ? { problem: reason } : {}) };
       yield* replaceVersion(yield* load, blocked);
       return entry(blocked);
     }
     const verdict =
-      result.verdict === "helped" ? "kept" : result.verdict === "harmed" ? "refused" : "not-proven";
+      result.verdict === "helped"
+        ? "kept"
+        : result.verdict === "harmed"
+          ? "refused"
+          : result.verdict === "costs-more"
+            ? "costs-more"
+            : "not-proven";
+    const { total, baseline, candidate } = tally(records);
     const tested: Version = {
       ...version,
-      ...countPairs(records),
-      records,
+      total,
+      baseline,
+      candidate,
+      measure: measureOf(records, result.by),
+      ...(habit || verdict !== "not-proven" ? {} : { uncheckable: true }),
+      played: records,
       wins: records.flatMap(({ id, pair }) =>
         pair?.candidate === "passed" && !tasks.find((task) => task.id === id)?.hidden ? [id] : [],
       ),
       verdict,
       examSize: tasks.length,
       ...(tasks[0] ? { testedOn: tasks[0].source } : {}),
-      ...(result.why === "too-easy" ? { tooEasy: true } : {}),
       // The result informs. The person decides, unless the change broke work.
       status: version.writerId ? "tested" : verdict === "refused" ? "dropped" : "ready",
     };
-    const graded = gradeWriter(yield* load, tested, verdict);
+    const graded = gradeWriter(
+      yield* load,
+      tested,
+      verdict === "costs-more" ? "not-proven" : verdict,
+    );
     yield* replaceVersion(graded, tested);
     return entry(tested);
   });
@@ -978,7 +983,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     }
     const { name, projectId } = version;
     const started =
-      version.records && version.caseIds.length > 0
+      version.played && version.caseIds.length > 0
         ? yield* host.cases(projectId, name, version.caseIds)
         : [];
     const pinned = version.caseIds.flatMap(
@@ -986,10 +991,10 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     );
     const goesOn = pinned.length > 0 && pinned.length === version.caseIds.length;
     const tasks = goesOn ? pinned : yield* selectCases(projectId, name);
-    const { records, problem: _problem, ...rest } = version;
+    const { played, problem: _problem, ...rest } = version;
     const next = {
       ...rest,
-      ...(goesOn && records ? { records } : {}),
+      ...(goesOn && played ? { played } : {}),
       caseIds: tasks.map(({ id }) => id),
       examSize: tasks.length,
     };

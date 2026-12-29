@@ -46,6 +46,7 @@ import {
   makeScheduledTaskServiceLayer,
   makeStubLaunchResult,
 } from "../../testkit/ScheduledTaskHarness.ts";
+import { WorkOrigin } from "../auth/WorkOrigin.ts";
 import * as ServerConfig from "../config.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -2204,4 +2205,113 @@ it.effect(
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+const pairedComputer = {
+  sessionId: "session:paired",
+  label: "Computer b",
+  access: "full-access",
+} as const;
+
+it.effect("a schedule of a paired computer starts chats for it, until its access ends", () =>
+  Effect.gen(function* () {
+    const allowed = yield* Ref.make(true);
+    const launches = yield* Ref.make<ReadonlyArray<string | undefined>>([]);
+    const layer = makeScheduledTaskServiceLayer({
+      mayRun: Ref.get(allowed),
+      decorateLaunch: (real) => ({
+        ...real,
+        launch: (input) =>
+          Ref.updateAndGet(launches, (all) => [...all, input.linkOrigin?.sessionId]).pipe(
+            Effect.map((all) => makeStubLaunchResult(ThreadId.make(`thread:${all.length}`), input)),
+          ),
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const input: ScheduledTaskUpsertInput = {
+        title: "Nightly",
+        prompt: "Tidy up",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId: ProjectId.make("project:test"),
+        threadId: null,
+        threadMode: "new_thread",
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      };
+      const { task } = yield* service
+        .upsert(input)
+        .pipe(Effect.provideService(WorkOrigin, pairedComputer));
+      assert.deepEqual(task.linkOrigin, pairedComputer);
+      const { task: mine } = yield* service.upsert({ ...input, title: "Mine" });
+      assert.isUndefined(mine.linkOrigin);
+      yield* TestClock.adjust("66 seconds");
+      assert.sameMembers([...(yield* Ref.get(launches))], ["session:paired", undefined]);
+
+      // Lowered while this server was off: the next slot finds out.
+      yield* Ref.set(allowed, false);
+      yield* TestClock.adjust("1 minute");
+      const ended = yield* service.find(task.id);
+      assert.isFalse(ended?.enabled);
+      assert.isNull(ended?.nextRunAt);
+      assert.include(ended?.lastRunError ?? "", "Computer b");
+      assert.isTrue((yield* service.find(mine.id))?.enabled);
+      assert.equal((yield* Ref.get(launches)).length, 3);
+
+      // The person here takes it over.
+      const { task: taken } = yield* service.setEnabled({ id: task.id, enabled: true });
+      assert.isUndefined(taken.linkOrigin);
+      assert.isUndefined((yield* service.find(task.id))?.linkOrigin);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("ends the schedules of a computer that lost its access, with their waiting run", () =>
+  Effect.gen(function* () {
+    const stopped = yield* Ref.make<ReadonlyArray<string>>([]);
+    const threadId = ThreadId.make("thread:mine");
+    const projectId = ProjectId.make("project:test");
+    const layer = makeScheduledTaskServiceLayer({
+      decorateThreadManagement: (real) => ({
+        ...real,
+        interruptThread: (input) =>
+          Ref.update(stopped, (all) => [...all, input.threadId]).pipe(
+            Effect.andThen(real.interruptThread(input)),
+          ),
+      }),
+      mayRun: Effect.succeed(true),
+    });
+    yield* Effect.gen(function* () {
+      yield* seedThread(threadId, projectId);
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const save = (title: string, sessionId: string) =>
+        service
+          .upsert({
+            title,
+            prompt: "Tidy up",
+            enabled: true,
+            schedule: { type: "interval", everyMs: 60_000 },
+            projectId,
+            threadId,
+            workspaceStrategy: { type: "root" },
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          })
+          .pipe(
+            Effect.provideService(WorkOrigin, { ...pairedComputer, sessionId }),
+            Effect.map(({ task }) => task.id),
+          );
+      const theirs = yield* save("Theirs", "session:paired");
+      const other = yield* save("Other", "session:other");
+      yield* service.runNow({ id: theirs }).pipe(Effect.provideService(WorkOrigin, pairedComputer));
+      yield* service.endLinked("session:paired");
+      assert.isFalse((yield* service.find(theirs))?.enabled);
+      assert.isTrue((yield* service.find(other))?.enabled);
+      assert.deepEqual(yield* Ref.get(stopped), [threadId]);
+    }).pipe(Effect.provide(layer));
+  }),
 );

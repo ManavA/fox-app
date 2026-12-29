@@ -44,6 +44,8 @@ import { makeTrialCases, readChatCases } from "./trialCases.ts";
 import { problem } from "./trialProblem.ts";
 import { makeTrialTools } from "./trialTools.ts";
 
+const run = { timedOut: false, seconds: 1, steps: [] };
+
 const { error } = NodeChildProcess.spawnSync("bwrap", ["--version"]);
 const noBubblewrap = error !== undefined;
 const NOW = DateTime.makeUnsafe("2026-09-20T00:00:00.000Z");
@@ -335,7 +337,7 @@ it.live.skipIf(noBubblewrap)("judges only the agent's source changes, in a secon
           for (const [file, contents] of Object.entries(files)) {
             yield* fs.writeFileString(path.join(cwd, file), contents);
           }
-          return true;
+          return { ...run, timedOut: true };
         }),
       );
 
@@ -353,7 +355,7 @@ it.live.skipIf(noBubblewrap)("judges only the agent's source changes, in a secon
     ).toMatchObject({ outcome: "failed" });
     expect(
       yield* cases.play(task, () => Effect.fail(problem("agent-failed", "Lost connection"))),
-    ).toEqual({ outcome: "unavailable", reason: "agent-failed", detail: "Lost connection" });
+    ).toMatchObject({ outcome: "unavailable", reason: "agent-failed", detail: "Lost connection" });
     expect(yield* fs.readDirectory(path.join(state, "skill-trials"))).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

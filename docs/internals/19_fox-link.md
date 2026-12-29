@@ -46,30 +46,37 @@ are no accounts, and it never holds a credential for an environment.
 
 ## Where it plugs in
 
-Not wired yet. The pairing code (`apps/server/src/pairing`) needs:
+[`PairRelay`](../../apps/server/src/pairing/PairRelay.ts) keeps one `RelayLine` per paired computer while the
+person has it switched on. The phone and pairing by code do not use the relay yet.
 
+- **The relay decides nothing.** What it says is shown to the person and tells when to try again. A stream
+  must show the pair's key right after TLS, before a request is read, so no stranger meets the door by way of
+  the relay. The door also refuses every step of pairing there. So a code that is on show cannot be tried
+  over the relay, not even by a computer that is paired already.
+- **Direct first.** `connectTo` in [`PairedComputers`](../../apps/server/src/pairing/PairedComputers.ts) tries
+  the saved addresses side by side for 4 seconds, then the relay. It does not use `openToPeer`, because a
+  direct way is a plain socket there. Where only the relay worked, requests go there at once and each
+  contact tries the addresses again.
+- **A greeting costs, a line does not.** Over the relay the two greet each other every 15 minutes, not every
+  minute. In between, the line shows whether the other one is there.
 - **TLS over a stream:** always `tlsOver` (`@t3tools/shared/foxLink/nodeStream`), which gets the stream and makes
   the TLS socket for either side. Never `Duplex.fromWeb` or `nodeStreamOf` below TLS: Node drops decrypted
   data that nobody has read yet when the stream below closes, without an error. `tlsOver` waits until the
-  socket has given everything away, closes the stream with it and gives a handshake 15 seconds. So
-  `PairClient.connect` must take a function that makes its socket, instead of a stream in `via`, and the
-  part of `PairDoor` that calls `new TLSSocket(stream)` must do the same.
+  socket has given everything away, closes the stream with it and gives a handshake 15 seconds.
 - **Both sides end:** call `end()` on the TLS socket before `destroy()`, or the other side gets an error after a
-  complete transfer. A stream takes one of 32 places until it is read to the end or destroyed.
+  complete transfer. A stream takes one of 32 places until it is read to the end or destroyed. Following
+  more chats than that at once does not work over the relay.
 - **When an answer is complete:** only when HTTP says so, by `content-length` or the last chunk. A TLS socket
   that closes without `end` has failed. A plain `end` proves nothing either: the relay can end a stream
   early, and Node reports that as a normal end. A finished write does not prove that anything arrived; the
-  other side's answer does. `PairClient.request` waits for the response's `end` and fails on `close`; keep that.
-- **Network is back, app opened:** call `RelayLine.retryNow`. Without it, a device can take 90 seconds to return.
-- **Out:** `PairedComputers.ask` tries the saved addresses. After them it opens a stream with
-  `RelayLine.open` and gives it to `PairClient.request` as the socket below TLS.
-- **In:** a `RelayLine` per pair while pairs exist. Its `onStream` hands each stream to the TLS server in
-  `PairDoor`. The door's check for private addresses must not apply to these.
-- **Kept per pair:** the hash of the other device's public key (`linkKeyId`) and a pair secret from the
-  TLS exporter of the pairing connection (`exportKeyingMaterial`). An older pair can get both at its
-  next direct contact.
-- **Remove:** `endRoom`, also when the other device is off.
-- **Pairing apart:** `linkCodeRoom` in `PairedComputers.join` and where the code is shown.
+  other side's answer does.
+- **Network is back, app opened, computer woke:** `retryNow`. Without it, a device can take 90 seconds to
+  return. It also tries again where the relay refused.
+- **The invite word** lies with the switch and the address in one secret, `pair-relay`. It is in no snapshot
+  and no log. Another address forgets it, as it was meant for the old relay.
+- **Remove** says goodbye first, then calls `endRoom`. An end that the relay did not take is kept and tried
+  again for 30 days. Pairing again makes a new salt, so an ended room does not matter to it.
+- **Still open: pairing apart.** `linkCodeRoom` in `PairedComputers.join` and where the code is shown.
 
-The phone uses the same client. It needs Web Streams and `crypto.getRandomValues`, and a notification
+The phone can use the same client. It needs Web Streams and `crypto.getRandomValues`, and a notification
 extension to open what `sealAlert` made.

@@ -124,7 +124,7 @@ const handlers = {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           return yield* service.scheduleTask(scope, { ...input, prompt, schedule });
         }),
-      // A scheduled run starts long after its caller, with nothing to carry the link.
+      // A scheduled run starts long after its caller, so only a link that may do all here may ask.
       { refused: "schedule tasks in this environment" },
     ),
     McpToolAccess.writes(

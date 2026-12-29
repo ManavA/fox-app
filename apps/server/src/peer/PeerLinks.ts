@@ -44,6 +44,7 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { LINK_CLIENT_NAME_PREFIX } from "../auth/WorkOrigin.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -101,9 +102,6 @@ export interface PairedSession {
   readonly access_token: string;
   readonly expires_in: number;
 }
-
-/** What a link's session is called in the peer's Connections, before this environment's label. */
-export const LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
 
 /**
  * Links from this environment to others. Linking signs this environment in to

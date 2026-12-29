@@ -26,6 +26,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
+  AuthStandardClientScopes,
   type AuthAccessStreamEvent,
 } from "@t3tools/contracts/auth";
 import {
@@ -1752,6 +1753,23 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
+const listenOn = Effect.fnUntraced(function* <E, R>(route: Layer.Layer<never, E, R>) {
+  const context = yield* Layer.build(
+    HttpRouter.serve(route, { disableListenLog: true }).pipe(
+      Layer.provideMerge(
+        NodeHttpServer.layer(NodeHttp.createServer, {
+          host: "127.0.0.1",
+          port: 0,
+          websocket: { perMessageDeflate: true },
+        }),
+      ),
+    ),
+  );
+  const server = Context.get(context, HttpServer.HttpServer);
+  const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+  return `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`;
+});
+
 const serveWebSocketRoute = (subject: string) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -1772,32 +1790,14 @@ const serveWebSocketRoute = (subject: string) =>
       layerTestAnalytics,
     ).pipe(Layer.provide(Layer.fresh(layerConfigSources)));
     const route = Ws.makeWsRoute(() => RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS));
-    const context = yield* Layer.build(
-      HttpRouter.serve(route, { disableListenLog: true }).pipe(
-        Layer.provideMerge(
-          NodeHttpServer.layer(NodeHttp.createServer, {
-            host: "127.0.0.1",
-            port: 0,
-            websocket: { perMessageDeflate: true },
-          }),
-        ),
-        Layer.provide(services),
-      ),
-    );
-    const server = Context.get(context, HttpServer.HttpServer);
-    const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
-    return `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`;
+    return yield* listenOn(route).pipe(Effect.provideContext(yield* Layer.build(services)));
   });
 
-it.live.each([
-  { subject: "desktop-bootstrap", extensions: "" },
-  { subject: "one-time-token", extensions: "permessage-deflate" },
-])("negotiates compression for $subject sessions", ({ subject, extensions }) =>
+const openSocket = (url: string, options: { readonly headers?: Record<string, string> } = {}) =>
   Effect.gen(function* () {
-    const url = yield* serveWebSocketRoute(subject);
     const socket = yield* Effect.acquireRelease(
-      Effect.sync(() => new WebSocket(url, { origin: "t3code://app" })),
-      (socket) => Effect.sync(() => socket.terminate()),
+      Effect.sync(() => new WebSocket(url, { origin: "t3code://app", ...options })),
+      (opened) => Effect.sync(() => opened.terminate()),
     );
     yield* Effect.promise(
       () =>
@@ -1806,8 +1806,69 @@ it.live.each([
           socket.once("error", reject);
         }),
     );
+    return socket;
+  });
+
+it.live.each([
+  { subject: "desktop-bootstrap", extensions: "" },
+  { subject: "one-time-token", extensions: "permessage-deflate" },
+])("negotiates compression for $subject sessions", ({ subject, extensions }) =>
+  Effect.gen(function* () {
+    const url = yield* serveWebSocketRoute(subject);
+    const socket = yield* openSocket(url);
     assert.equal(socket.extensions, extensions);
   }).pipe(Effect.scoped),
+);
+
+it.live("knows whose client it is without a ticket too", () =>
+  Effect.gen(function* () {
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const paired = yield* auth.issueMcpClientSession({
+      label: "Computer b",
+      access: "full-access",
+      peerLink: true,
+      paired: true,
+      client: { deviceType: "bot" },
+    });
+    const letIn = Effect.map(
+      auth.createPairingLink({
+        callerSessionId: paired.sessionId,
+        scopes: AuthStandardClientScopes,
+      }),
+      ({ credential }) => credential,
+    );
+    const metadata = { deviceType: "desktop" } as const;
+    const bearer = yield* auth.exchangeBootstrapCredentialForAccessToken(
+      yield* letIn,
+      undefined,
+      metadata,
+    );
+    const browser = yield* auth.createBrowserSession(yield* letIn, metadata);
+    const { sessionCookieName } = yield* auth.getDescriptor();
+
+    const connected = yield* Queue.unbounded<EnvironmentAuth.AuthenticatedSession>();
+    const url = yield* listenOn(
+      Ws.makeWsRoute(({ session }) =>
+        Queue.offer(connected, session).pipe(
+          Effect.andThen(RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS)),
+        ),
+      ),
+    );
+    for (const headers of [
+      { authorization: `Bearer ${bearer.access_token}` },
+      { cookie: `${sessionCookieName}=${browser.sessionToken}` },
+    ]) {
+      yield* openSocket(url, { headers });
+      assert.deepEqual((yield* Queue.take(connected)).origin, {
+        sessionId: paired.sessionId,
+        label: "Computer b",
+        access: "full-access",
+      });
+    }
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.merge(layerConfigSources, layerTestAnalytics).pipe(Layer.fresh)),
+  ),
 );
 
 // Pings over one plain and one compressed socket each time it reads a line.

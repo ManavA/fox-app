@@ -5,7 +5,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import { makeCodexImprovement } from "./improvementCodex.ts";
-import { countPairs, MIN_TASKS, runsOf } from "./trialDecision.ts";
+import { measureOf, MIN_TASKS, runsOf, type TaskRecord } from "./trialDecision.ts";
+import { habitOf } from "./trialHabit.ts";
 import type { RunResult } from "./trialProblem.ts";
 import { runTrial } from "./trialRun.ts";
 
@@ -32,7 +33,22 @@ export const tryRule = Effect.fn("learning.tryRule")(function* (input: {
   readonly rule: string;
   readonly source: "past" | "made-up";
   readonly runs: number;
+  /** Without it, the habit decides if the rule has a check, and the work if not. */
+  readonly measure?: "work" | "habit" | undefined;
 }) {
+  const check = habitOf(input.rule);
+  const checkable = check !== undefined;
+  if (input.measure === "habit" && !check) {
+    return {
+      source: input.source,
+      verdict: "unclear" as const,
+      why: "cannot-be-tested" as const,
+      checkable,
+      runs: 0,
+      records: [] as readonly TaskRecord[],
+    };
+  }
+  const habit = input.measure === "work" ? undefined : check;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const state = yield* fs.makeTempDirectoryScoped({ prefix: "fox-learning-" });
@@ -47,6 +63,7 @@ export const tryRule = Effect.fn("learning.tryRule")(function* (input: {
   const result = yield* runTrial({
     records: tasks.map(({ id }) => ({ id })),
     runs: input.runs,
+    habit,
     run: Effect.fn("learning.runTask")(function* (id, change) {
       if (!(yield* codex.prepareTrial(false))) return;
       const task = tasks.find((item) => item.id === id)!;
@@ -56,9 +73,12 @@ export const tryRule = Effect.fn("learning.tryRule")(function* (input: {
         instructions: change ? input.rule : "",
       });
       const result: RunResult = { outcome: checks.task, ...note };
+      const kept =
+        habit && result.did ? (habit.holds(result.did) ? ", as asked" : ", not as asked") : "";
+      const tokens = result.did?.tokens ? `, ${result.did.tokens} tokens` : "";
       const why = result.reason ? `, ${problemTexts[result.reason]}` : "";
       yield* Console.error(
-        `${++used}. ${change ? "with" : "without"} the rule: ${result.outcome}${why} (${id.slice(0, 80)})${result.detail ? `\n   ${result.detail}` : ""}`,
+        `${++used}. ${change ? "with" : "without"} the rule: ${result.outcome}${kept}${tokens}${why} (${id.slice(0, 80)})${result.detail ? `\n   ${result.detail}` : ""}`,
       );
       return result;
     }),
@@ -69,7 +89,8 @@ export const tryRule = Effect.fn("learning.tryRule")(function* (input: {
     source: input.source,
     verdict: result.verdict,
     ...(result.why ? { why: result.why } : {}),
-    ...countPairs(result.records),
+    checkable,
+    measure: measureOf(result.records, result.by),
     runs: result.records.reduce((sum, record) => sum + runsOf(record), 0),
     records: result.records,
   };

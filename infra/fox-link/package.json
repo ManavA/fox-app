@@ -2,6 +2,9 @@
   "name": "@t3tools/fox-link",
   "private": true,
   "type": "module",
+  "exports": {
+    "./testkit/*": "./testkit/*.ts"
+  },
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",

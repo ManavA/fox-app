@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { LINK_CLIENT_NAME_PREFIX } from "../auth/WorkOrigin.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PairKeys from "./PairKeys.ts";
@@ -121,7 +122,7 @@ const make = Effect.gen(function* () {
       }
       const issued = yield* stored(
         auth.issueMcpClientSession({
-          label: `${PeerLinks.LINK_CLIENT_NAME_PREFIX}${row.label}`,
+          label: `${LINK_CLIENT_NAME_PREFIX}${row.label}`,
           access,
           peerLink: true,
           paired: true,

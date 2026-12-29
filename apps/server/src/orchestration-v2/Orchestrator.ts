@@ -264,6 +264,7 @@ import {
   runtimeModeCeilingRefusal,
   threadsStartingWork,
 } from "./DispatchModeLimit.ts";
+import { WorkOrigin } from "../auth/WorkOrigin.ts";
 import {
   applyToProjection,
   emptyProjection,
@@ -2376,8 +2377,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) =>
       Effect.gen(function* () {
         const withId = yield* makeEvent(command, event);
-        yield* Ref.update(events, (existing) => [...existing, withId]);
-        return withId;
+        const linkOrigin = yield* WorkOrigin;
+        const stored: Event =
+          linkOrigin !== undefined &&
+          withId.type === "message.updated" &&
+          withId.payload.role === "user"
+            ? { ...withId, payload: { ...withId.payload, linkOrigin } }
+            : withId;
+        yield* Ref.update(events, (existing) => [...existing, stored]);
+        return stored;
       });
 
   // Detaching kills background work running inside the provider process.
@@ -4831,6 +4839,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               commandId: CommandId.make(`command:unread-steer-retry:${run.id}:${message.id}`),
             }),
         }),
+        Effect.provideService(WorkOrigin, message.linkOrigin),
         Effect.retry({ times: 1, while: (cause) => cause._tag === "OrchestratorProjectionError" }),
         Effect.catchCause((cause) =>
           Effect.logWarning("Failed to requeue an unread steer", {
@@ -5382,6 +5391,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const now = yield* DateTime.now;
+    const linkOrigin = command.linkOrigin ?? (yield* WorkOrigin);
     const emitEvent = emit(events, command);
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
     const group =
@@ -5418,7 +5428,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 stack: null,
               },
             ],
-      ...(command.linkOrigin === undefined ? {} : { linkOrigin: command.linkOrigin }),
+      ...(linkOrigin === undefined ? {} : { linkOrigin }),
       // Only stamped work names a remote parent, so a client cannot claim one.
       ...(command.linkOrigin !== undefined && command.delegatedFrom !== undefined
         ? { delegatedFrom: command.delegatedFrom }
@@ -8000,13 +8010,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         createdAt: now,
       })
       .pipe(mapDispatchError(command));
+    const linkOrigin = yield* WorkOrigin;
 
     yield* emitEvent({
       type: "thread.created",
       threadId: command.targetThreadId,
       providerInstanceId: targetThread.providerInstanceId,
       occurredAt: now,
-      payload: targetThread,
+      payload: linkOrigin === undefined ? targetThread : { ...targetThread, linkOrigin },
     });
     if (madeGroup !== undefined) {
       yield* emitEvent({
@@ -13088,7 +13099,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Thread ${thread.id} is deleted.`,
         });
       }
-      if (thread.linkOrigin === undefined || thread.linkOrigin.adopted === true) return;
+      const { linkOrigin } = thread;
+      if (linkOrigin === undefined) return;
+      if (command.written === true) {
+        if (linkOrigin.adopted !== true || linkOrigin.writtenHere === true) return;
+      } else if (linkOrigin.adopted === true) return;
       const now = yield* DateTime.now;
       yield* emit(
         events,
@@ -13098,7 +13113,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
         providerInstanceId: thread.providerInstanceId,
         occurredAt: now,
-        payload: { ...thread, linkOrigin: { ...thread.linkOrigin, adopted: true }, updatedAt: now },
+        payload: {
+          ...thread,
+          linkOrigin: {
+            ...linkOrigin,
+            adopted: true,
+            ...(command.written === true ? { writtenHere: true as const } : {}),
+          },
+          updatedAt: now,
+        },
       });
     },
   );
@@ -20129,6 +20152,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   type PendingRestartStop = Pick<Parameters<typeof markStoppedRun>[0], "thread" | "run">;
 
+  /** What the server continues by itself still works for whoever started it. */
+  const continuedOrigin = Effect.fn("Orchestrator.continuedOrigin")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+  ) {
+    const asked = yield* WorkOrigin;
+    const sourceRunId =
+      command.restartContinuationOfRunId ??
+      command.usageLimitContinuationOfRunId ??
+      command.delegatedCompletion?.parentRunId;
+    if (asked !== undefined || sourceRunId === undefined) return asked;
+    const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
+      messageRunIds: [sourceRunId],
+      messageRoles: ["user"],
+    });
+    return messages.find(({ linkOrigin }) => linkOrigin !== undefined)?.linkOrigin;
+  });
+
   const dispatchOnce = Effect.fn("orchestrationV2.dispatch.once")(function* (
     command: DispatchCommand,
     cascadeIds: ReadonlyArray<ThreadId>,
@@ -20542,7 +20582,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 text: guestSend.text,
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
-        cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
+        cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects).pipe(
+          Effect.provideService(WorkOrigin, yield* continuedOrigin(dispatched)),
+        );
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }

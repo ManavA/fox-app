@@ -3,6 +3,7 @@ import { scrubPersonalText } from "@t3tools/shared/telemetryScrub";
 import * as Schema from "effect/Schema";
 
 import type { RunOutcome } from "./trialDecision.ts";
+import type { AgentRun, AgentSteps } from "./trialEvents.ts";
 
 /** A run that ended without a result, and why. */
 export class TrialProblem extends Schema.TaggedError<TrialProblem>()("TrialProblem", {
@@ -15,6 +16,8 @@ export interface RunResult {
   /** Always there for `unavailable`. A run that hit its time limit has it too, and is judged. */
   readonly reason?: SkillTrialProblem;
   readonly detail?: string;
+  /** What the agent did. It decides on work and habits, and is not saved. */
+  readonly did?: Omit<AgentRun, "timedOut"> & AgentSteps;
 }
 
 export const problem = (reason: SkillTrialProblem, detail?: string) =>

@@ -16,6 +16,7 @@ import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  OrchestrationV2LinkOrigin,
   OrchestrationV2ThreadReference,
 } from "./orchestrationV2.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
@@ -298,6 +299,8 @@ export const ScheduledTask = Schema.Struct({
   creationSource: OrchestrationV2CreationSource,
   /** The thread whose agent scheduled it, when a person did not. */
   createdFrom: Schema.optional(OrchestrationV2ThreadReference),
+  /** The linked computer that saved it last. The task ends when that computer loses its access. */
+  linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   nextRunAt: Schema.NullOr(IsoDateTime),

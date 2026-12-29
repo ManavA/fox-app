@@ -12,6 +12,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
+  OrchestrationV2ConversationMessage,
   OrchestrationV2Run,
   OrchestrationV2ServerCommand,
   OrchestrationV2ShellSnapshot,
@@ -45,6 +46,7 @@ import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
+import { WorkOrigin } from "../auth/WorkOrigin.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 
 type SecretRequestRecord = Extract<
@@ -1130,6 +1132,8 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
       let parentRuns: ReadonlyArray<OrchestrationV2Run> = [
         makeRun({ id: RunId.make("run-parent-live"), ordinal: 1, status: "running" }),
       ];
+      const paired = { sessionId: "paired", label: "Computer b", access: "full-access" } as const;
+      let askedBy: unknown;
       const foreignProjectId = ProjectId.make("project-mcp-orchestrator-foreign");
       const foreignThreadId = ThreadId.make("thread-mcp-orchestrator-foreign");
       const parentBaseShell = makeShell({ threadId: parentThreadId, title: "Parent" });
@@ -1152,7 +1156,12 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
       const layer = layerService({
         getThreadRecords: (threadId) => {
           if (threadId === parentThreadId) {
-            return Effect.sync(() => makeProjection(parentBaseShell, { runs: parentRuns }));
+            return Effect.sync(() => ({
+              ...makeProjection(parentBaseShell, { runs: parentRuns }),
+              messages: [
+                { role: "user", linkOrigin: paired } as OrchestrationV2ConversationMessage,
+              ],
+            }));
           }
           if (threadId === foreignThreadId) return Effect.succeed(foreignProjection(threadId));
           return Effect.die(`unexpected thread ${threadId}`);
@@ -1182,7 +1191,11 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
                   threadId: input.threadId,
                 }),
               ),
-        sendToThread: (input) => Effect.succeed(makeSendResult(input, RunId.make("run-foreign"))),
+        sendToThread: (input) =>
+          Effect.map(WorkOrigin, (origin) => {
+            askedBy = origin;
+            return makeSendResult(input, RunId.make("run-foreign"));
+          }),
       });
 
       yield* Effect.gen(function* () {
@@ -1210,6 +1223,8 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           message: "hi",
         });
         expect(sent.threadId).toBe(foreignThreadId);
+        // The turn that sends it answers a message from that computer's app.
+        expect(askedBy).toEqual(paired);
 
         parentRuns = [];
         yield* service.readThread(makeScope(), { threadId: foreignThreadId });

@@ -22,13 +22,13 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { descriptorOf, servePeer } from "../peer/PeerLinks.testkit.ts";
 import * as PairClient from "./PairClient.ts";
 import { makeCertificate } from "./pairCertificate.ts";
 import {
+  eventually,
   layerPairNetwork,
   makeComputer,
   pairComputers,
@@ -37,13 +37,6 @@ import {
 import * as PairDoor from "./PairDoor.ts";
 import * as PairedWorkers from "./PairedWorkers.ts";
 import { codeKey, makeNonce, proofOf } from "./pairProof.ts";
-
-const eventually = <A, E>(read: Effect.Effect<A, E>, matches: (value: A) => boolean) =>
-  read.pipe(
-    // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- Two servers settle this over real sockets, and neither announces it.
-    Effect.repeat({ until: matches, schedule: Schedule.spaced("20 millis") }),
-    Effect.timeout("10 seconds"),
-  );
 
 const twoComputers = Effect.gen(function* () {
   const a = yield* makeComputer("a");
@@ -63,7 +56,7 @@ const knock = Effect.fnUntraced(function* (
   const port = yield* at.door.port;
   return yield* PairClient.request({
     identity: yield* from.keys.identity,
-    via: () => PairClient.tcp("127.0.0.1", port!),
+    via: PairClient.tcp("127.0.0.1", port!),
     path: `${PairDoor.PAIR_PATH}${path}`,
     body,
   });
@@ -571,7 +564,7 @@ it.live("a removal from the other side ends that computer's open connections", (
     const port = (yield* a.door.port)!;
     const { socket } = yield* PairClient.connect({
       identity: yield* b.keys.identity,
-      via: () => PairClient.tcp("127.0.0.1", port),
+      via: PairClient.tcp("127.0.0.1", port),
     });
     socket.write("POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n");
     expect((yield* knock(a, b, "remove")).status).toBe(200);
@@ -622,7 +615,12 @@ it.live("takes an answer only when HTTP says that it is whole", () =>
       });
       socket.on("error", () => undefined);
       socket.once("data", () => socket.end(text));
-      return yield* PairClient.request({ identity, via: () => near, path: "/", body: {} });
+      return yield* PairClient.request({
+        identity,
+        via: PairClient.over(near),
+        path: "/",
+        body: {},
+      });
     });
     const head = "HTTP/1.1 200 OK\r\n";
     expect((yield* answered(`${head}content-length: 2\r\n\r\n{}`)).status).toBe(200);
