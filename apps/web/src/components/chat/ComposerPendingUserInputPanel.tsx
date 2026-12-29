@@ -394,7 +394,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                           {index + 1}.
                         </span>
                       ) : activeQuestion.multiSelect ? (
-                        <CheckboxMark checked={isSelected} variant="contrast" />
+                        <CheckboxMark checked={isSelected} />
                       ) : (
                         <OptionRadio checked={isSelected} />
                       )}

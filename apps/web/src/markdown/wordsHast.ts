@@ -14,6 +14,7 @@ import type { ReferenceAutolink } from "@t3tools/client-runtime/source-control-c
 import { expandGithubEmojiAliases } from "@t3tools/client-runtime/pull-request-markdown";
 import { resolveChangeRequestMediaUrl } from "@t3tools/client-runtime/pull-request-references";
 import { prepareMarkdownTex } from "@t3tools/shared/markdownMath";
+import { markdownWithWholeDisplayMath } from "@t3tools/shared/markdownDisplayMath";
 import { expandIndentedCodeTabs } from "@t3tools/shared/markdownListIndentation";
 import { ascendingRangeLookup, type MarkdownRange } from "@t3tools/shared/markdownRanges";
 import { taskListMarkerOffset } from "@t3tools/shared/markdownTaskEdits";
@@ -526,7 +527,10 @@ interface MarkdownHtml {
 
 function markdownHtml(markdown: string, options: RenderOptions): MarkdownHtml {
   const prepared = options.texDelimiters ? prepareMarkdownTex(markdown) : null;
-  const toOffset = utf16Offsets(prepared?.markdown ?? markdown);
+  const tex = prepared?.markdown ?? markdown;
+  // Whole display math keeps every offset.
+  const source = options.texDelimiters ? markdownWithWholeDisplayMath(tex, false) : tex;
+  const toOffset = utf16Offsets(tex);
   return {
     markdown,
     options,
@@ -534,7 +538,7 @@ function markdownHtml(markdown: string, options: RenderOptions): MarkdownHtml {
     render: (respell, escapeHtml) =>
       decoder.decode(
         renderToHtml(
-          respell ? respell(prepared?.markdown ?? markdown) : (prepared?.markdown ?? markdown),
+          respell ? respell(source) : source,
           { ...options, ...(escapeHtml && { escapeHtml }), sourcePositions: true },
           markdown,
         ),

@@ -274,6 +274,7 @@ function resolveT3McpToolPresentation(
   definition: T3McpToolDefinition | null,
   status: string | undefined,
   data: unknown,
+  call: T3ToolSummaryCall,
   resolve: M,
 ) {
   if (!definition) return null;
@@ -319,8 +320,18 @@ function resolveT3McpToolPresentation(
             : status === "stopped"
               ? `Stopped ${running.toLowerCase()}`
               : running;
+  const outcomeLabel =
+    status === "completed"
+      ? t3ToolOutcomeLabel(
+          definition.summaryAction,
+          call,
+          resolve,
+          pullRequestNumber === null ? undefined : { label: shortLabel, number: pullRequestNumber },
+        )
+      : undefined;
   const displayName =
-    sentence === undefined
+    outcomeLabel ??
+    (sentence === undefined
       ? `${fallbackVerb} ${pullRequestNumber === null ? detail : `${shortLabel} #${pullRequestNumber}`}`
       : pullRequestNumber !== null && sentence.changeRequest !== undefined
         ? resolve(
@@ -330,7 +341,7 @@ function resolveT3McpToolPresentation(
               number: String(pullRequestNumber),
             }),
           )
-        : resolve(sentence.detail({ status: statusKey }));
+        : resolve(sentence.detail({ status: statusKey })));
   return {
     displayName,
     icon: definition.icon,
@@ -421,28 +432,19 @@ export function resolveWorkEntryToolPresentation(
     definition,
     failed ? "failed" : status,
     entry.toolData,
-    resolve,
-  );
-  if (definition?.summaryAction === "computer" && presentation !== null) {
-    return {
-      ...presentation,
-      displayName: computerToolSentence(
-        resolveT3McpToolId(workEntryToolName(entry)) === "computer_act" ? "act" : "look",
-        t3ToolStatusKey(failed ? "failed" : status),
-        { input: workEntryToolInput(entry), output },
-        resolve,
-      ),
-    };
-  }
-  if (definition === null || presentation === null || failed || status !== "completed") {
-    return presentation;
-  }
-  const outcomeLabel = t3ToolOutcomeLabel(
-    definition.summaryAction,
     { input: workEntryToolInput(entry), output, outcome: "completed" },
     resolve,
   );
-  return outcomeLabel === undefined ? presentation : { ...presentation, displayName: outcomeLabel };
+  if (definition?.summaryAction !== "computer" || presentation === null) return presentation;
+  return {
+    ...presentation,
+    displayName: computerToolSentence(
+      resolveT3McpToolId(workEntryToolName(entry)) === "computer_act" ? "act" : "look",
+      t3ToolStatusKey(failed ? "failed" : status),
+      { input: workEntryToolInput(entry), output },
+      resolve,
+    ),
+  };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

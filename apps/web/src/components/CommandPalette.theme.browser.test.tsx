@@ -4,7 +4,7 @@ import "~/index.css";
 import { act, render } from "../../test/render";
 import { dispatchCommandPalette } from "../commandPaletteStore";
 import { getThemeSnapshot, setAppearanceMode, setTheme } from "../hooks/useTheme";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPalette } from "./CommandPaletteHost";
 
 it("previews a highlighted theme, restores it on dismissal, and saves it on Enter", async () => {
   const previous = getThemeSnapshot();

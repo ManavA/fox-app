@@ -43,6 +43,7 @@ import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import { incomingWorkersDisabled, PeerSwarmAdmission } from "../../../swarm/Swarms.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
+import { replaceHiddenModel } from "@t3tools/shared/listedModels";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import {
   resolveProjectFileBackedSetting,
@@ -129,15 +130,10 @@ const projectWorktreePath = Effect.fn("mcp.assertProjectWorktree")(function* (
   worktreePath: string,
 ) {
   const git = yield* GitVcsDriver.GitVcsDriver;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const real = (path: string) => fileSystem.realPath(path).pipe(Effect.orElseSucceed(() => null));
   const registered = yield* git
-    .listWorktreePaths(workspaceRoot)
-    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-  const requested = yield* real(worktreePath);
-  for (const candidate of registered) {
-    if (requested !== null && (yield* real(candidate)) === requested) return candidate;
-  }
+    .findWorktreePath(workspaceRoot, worktreePath)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (registered !== null) return registered;
   return yield* new OrchestratorMcpFailure({
     code: "invalid_request",
     message:
@@ -774,6 +770,12 @@ const launchesThread = McpToolAccess.startsThreads(
                 ),
               ),
             );
+      const models = projectDefaults && {
+        settings: projectDefaults,
+        providers: yield* ProviderRegistry.ProviderRegistry.pipe(
+          Effect.flatMap((registry) => registry.getProviders),
+        ),
+      };
       const modelSelection =
         launchedModel ??
         validatedModelSelection ??
@@ -786,14 +788,19 @@ const launchesThread = McpToolAccess.startsThreads(
             }
           : undefined) ??
         caller?.modelSelection ??
-        (projectDefaults
+        (models
           ? resolveNewThreadModelSelection({
-              defaultSelection: projectDefaults.defaultModelSelection,
-              fallbackSelection: projectDefaults.fallbackModelSelection,
-              providers: yield* ProviderRegistry.ProviderRegistry.pipe(
-                Effect.flatMap((registry) => registry.getProviders),
+              defaultSelection: replaceHiddenModel(
+                models,
+                projectId,
+                models.settings.defaultModelSelection,
               ),
-              settings: projectDefaults,
+              fallbackSelection: replaceHiddenModel(
+                models,
+                projectId,
+                models.settings.fallbackModelSelection,
+              ),
+              ...models,
               projectId,
               now: DateTime.toEpochMillis(yield* DateTime.now),
             }).selection

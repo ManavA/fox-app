@@ -177,6 +177,7 @@ describe("thread focus restoration", () => {
     using thread = mountThread("closed-remembered");
     using drawer = thread.mountTerminal("drawer");
     const leave = thread.enter();
+    drawer.input.focus();
     expect(document.activeElement).toBe(drawer.input);
     leave();
     useTerminalUiStateStore.getState().setTerminalOpen(thread.ref, false);
@@ -191,7 +192,7 @@ describe("thread focus restoration", () => {
     (interaction) => {
       using thread = mountThread(`cancel-pending-${interaction}`);
       using _leave = { [Symbol.dispose]: thread.enter() };
-      if (interaction !== "focus") thread.composer.focus();
+      if (interaction === "focus") thread.composer.blur();
 
       focusTerminal(thread.ref, "drawer");
       if (interaction === "focus") {

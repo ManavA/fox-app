@@ -71,7 +71,7 @@ export function GuestHtmlRender({
           measuredFrame = frame;
           followHeight = htmlRenderHeightFollower();
         }
-        setContentHeight(followHeight(height, event.timeStamp));
+        followHeight(height, frame.clientWidth, setContentHeight);
         return;
       }
       // Only while the reader is using this frame, so a page cannot open links on its own.

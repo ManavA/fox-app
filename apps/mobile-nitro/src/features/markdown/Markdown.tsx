@@ -17,6 +17,7 @@ import {
   markdownCitationRange,
   markdownParts,
   markdownWithoutFileLinks,
+  markdownWithWholeMath,
   preparedMarkdown,
 } from "./markdownDocument.ts";
 import { fileLinkColor, markdownStyleJson, type MarkdownStyleVariant } from "./markdownStyle.ts";
@@ -85,7 +86,10 @@ function preparedForRenderer(
   variant: MarkdownStyleVariant | undefined,
   windowsDrivePaths: boolean | undefined,
 ) {
-  const source = variant === "userBubble" ? text : (prepareMarkdownTex(text)?.markdown ?? text);
+  // A user bubble shows its math as written.
+  const tex = variant === "userBubble" ? text : (prepareMarkdownTex(text)?.markdown ?? text);
+  const source =
+    Platform.OS === "ios" && variant !== "userBubble" ? markdownWithWholeMath(tex) : tex;
   const preparedText =
     variant === "forge"
       ? markdownWithoutFileLinks(source, Platform.OS === "ios")

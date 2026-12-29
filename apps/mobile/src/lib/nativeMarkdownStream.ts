@@ -1,3 +1,4 @@
+import { markdownWithWholeDisplayMath } from "@t3tools/shared/markdownDisplayMath";
 import { prepareMarkdownTex } from "@t3tools/shared/markdownMath";
 import { mayShareUnfinishedHtmlTag } from "@t3tools/shared/markdownNativeAutolinks";
 import { createMarkdownBlockFold } from "@t3tools/shared/markdownStreamBlocks";
@@ -31,11 +32,12 @@ const NO_FILE_HREFS: ReadonlySet<string> = new Set();
  * longer document passes that document's file link checks.
  */
 export function wholeNativeMarkdown(
-  markdown: string,
+  source: string,
   { fileLink, math, fileEmbedLabel }: NativeMarkdownOptions,
   documentChecks?: FileLinkChecks,
 ): NativeMarkdown {
-  if (math) markdown = prepareMarkdownTex(markdown)?.markdown ?? markdown;
+  const tex = math ? (prepareMarkdownTex(source)?.markdown ?? source) : source;
+  const markdown = math ? markdownWithWholeDisplayMath(tex, true) : source;
   if (!fileLink || !fileEmbedLabel) {
     const rendered = markdownForNativeRendering(markdown, fileLink, documentChecks);
     return { markdown: markdownWithTextDirection(rendered, math), fileHrefs: NO_FILE_HREFS };

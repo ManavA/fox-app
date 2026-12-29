@@ -5,12 +5,16 @@ import type { CSSProperties } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { ControlledOpenContext, renderRetainedPopup } from "~/components/ui/dialog";
+import { PopupActionsProvider, renderWithCloseOnBack, usePopupActionsRef } from "./open-popups";
 import { usePortalContainer } from "./portal-container";
 
 function Sheet<Payload>(props: SheetPrimitive.Root.Props<Payload>) {
+  const actionsRef = usePopupActionsRef(props.actionsRef);
   return (
     <ControlledOpenContext value={props.open}>
-      <SheetPrimitive.Root {...props} />
+      <PopupActionsProvider value={actionsRef}>
+        <SheetPrimitive.Root {...props} actionsRef={actionsRef} />
+      </PopupActionsProvider>
     </ControlledOpenContext>
   );
 }
@@ -133,7 +137,7 @@ function SheetPopup({
           {...(inline && { hidden: false, role: "presentation", "aria-labelledby": undefined })}
           finalFocus={dock ? false : undefined}
           data-slot="sheet-popup"
-          render={keepMounted ? undefined : renderRetainedPopup}
+          render={keepMounted ? renderWithCloseOnBack : renderRetainedPopup}
           style={{ ...transitionStyle, ...style }}
           {...props}
         >

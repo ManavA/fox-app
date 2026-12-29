@@ -85,7 +85,6 @@ import {
   useQuietThreadProjection,
 } from "../state/entities";
 import { useClientSettings, updateClientSettings } from "../hooks/useSettings";
-import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { formatShortTimestamp } from "../timestampFormat";
 import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
 import { DiffPanelLoadingState, DiffPanelShell, type DiffPanelMode } from "./DiffPanelShell";
@@ -134,6 +133,7 @@ import { observeIntersection } from "~/lib/observeIntersection";
 import { useReviewFilePatches } from "./diffs/useReviewFilePatches";
 import { DiffFileLoadingBoundary } from "./diffs/DiffFileLoadingBoundary";
 import { DiffFileStatus } from "./diffs/DiffFileStatus";
+import { RelativeTime } from "./RelativeTime";
 import { projectCommitUrl } from "@t3tools/client-runtime/change-request-links";
 import {
   isRelativePathInsideFolder,
@@ -837,7 +837,7 @@ export default function DiffPanel({
       ? getRenderablePatchSections(
           shownSections,
           `diff-panel:${resolvedTheme}`,
-          undefined,
+          { source: checkpointDiffData },
           messages,
         )
       : getRenderablePatch(
@@ -845,6 +845,7 @@ export default function DiffPanel({
           `diff-panel:${resolvedTheme}`,
           {
             compactPartialHunkOffsets: isGitSelection,
+            source: selectedPatchData,
             ...(toolCallSelection ? { ignoreWhitespace: diffIgnoreWhitespace } : {}),
           },
           messages,
@@ -1491,7 +1492,7 @@ export default function DiffPanel({
                                 {commit.subject}
                               </span>
                               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                                {formatRelativeTimeLabel(commit.committedAt, messages)}
+                                <RelativeTime timestamp={commit.committedAt} />
                               </span>
                             </span>
                           </SharedTooltipTrigger>

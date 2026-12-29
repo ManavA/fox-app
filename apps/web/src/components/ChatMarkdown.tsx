@@ -2349,7 +2349,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             className={guessedLanguage ? `language-${guessedLanguage}` : codeBlock.className}
             code={codeBlock.code}
             themeName={diffThemeName}
-            isStreaming={isStreaming}
+            isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}
             markedLines={markedLines}
           />
         </Suspense>

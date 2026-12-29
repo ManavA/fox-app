@@ -10,6 +10,8 @@ import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
 import * as Console from "effect/Console";
 import * as NodeUtil from "node:util";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import type { DatabaseMigrationProgress as Progress } from "@t3tools/contracts/server";
 import {
   databaseMigrationProgress,
@@ -28,6 +30,13 @@ const history = Effect.gen(function* () {
     SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
   return rows.map((row) => [row.migration_id, row.name] as const);
+});
+
+const schemaObjects = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ readonly name: string; readonly sql: string | null }>`
+    SELECT name, sql FROM sqlite_master ORDER BY name
+  `;
 });
 
 const v2TableCount = Effect.gen(function* () {
@@ -138,6 +147,7 @@ describe("runMigrations", () => {
           [190, "SwarmPlacementReason"],
           [191, "ReturnedTerminalPositions"],
           [192, "ThreadTerminalReturns"],
+          ...migrationManifest.filter(([id]) => id > 192),
         ],
       );
       assert.deepStrictEqual(backupCalls, [189]);
@@ -148,6 +158,39 @@ describe("runMigrations", () => {
         ["pending_stop", "returned_branch", "result_checked", "race_result_json"],
       );
       assert.deepStrictEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("adds every upstream migration to a database Fox already upgraded", () =>
+    Effect.gen(function* () {
+      yield* runMigrations({ toMigrationInclusive: 192 });
+      assert.deepStrictEqual((yield* history).slice(-7), [
+        [186, "Swarms"],
+        [187, "SwarmWorkerLaunch"],
+        [188, "SwarmRemoteStops"],
+        [189, "SwarmRaces"],
+        [190, "SwarmPlacementReason"],
+        [191, "ReturnedTerminalPositions"],
+        [192, "ThreadTerminalReturns"],
+      ]);
+      const upgraded = yield* runMigrations();
+      assert.deepStrictEqual(
+        upgraded.map(([, name]) => name),
+        [
+          "ResumingMessageIndex",
+          "RunningNativeSubagentIndex",
+          "RefreshMultilineInlineCodeSearchText",
+        ],
+      );
+      assert.deepStrictEqual(yield* history, migrationManifest);
+      const schema = yield* schemaObjects;
+
+      const fresh = yield* Effect.gen(function* () {
+        yield* runMigrations();
+        assert.deepStrictEqual(yield* history, migrationManifest);
+        return yield* schemaObjects;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })));
+      assert.deepStrictEqual(fresh, schema);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
@@ -245,7 +288,7 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
-  it.effect("builds the latest authored message index past a malformed user message", () =>
+  it.effect("builds the authored and resuming message indexes past a malformed user message", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations({ toMigrationInclusive: 183 });
@@ -255,13 +298,64 @@ describe("runMigrations", () => {
         VALUES ('broken', 'thread-a', 'user', 0, '2026-01-01', '2026-01-01', 'not json')
       `;
 
-      yield* runMigrations({ toMigrationInclusive: 184 });
+      yield* runMigrations({ toMigrationInclusive: 193 });
 
       const indexes = yield* sql`PRAGMA index_list(orchestration_v2_projection_messages)`;
-      assert.include(
+      assert.includeMembers(
         indexes.map((index) => index.name),
-        "orchestration_v2_projection_messages_latest_authored_idx",
+        [
+          "orchestration_v2_projection_messages_latest_authored_idx",
+          "orchestration_v2_projection_messages_resuming_idx",
+        ],
       );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("refreshes the search text of settled messages with multiline or quoted code", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 194 });
+      const code = "Find `before\nold\\_東京\nafter`.";
+      const stale = "Find `before\nold_東京\nafter`.";
+      const quote = serializeAssistantCitation({
+        version: 1,
+        environmentId: EnvironmentId.make("environment"),
+        threadId: ThreadId.make("thread"),
+        messageId: MessageId.make("message"),
+        text: "東京",
+        start: 0,
+        end: 2,
+        prefix: "",
+        suffix: "",
+      });
+      const insert = (
+        id: string,
+        streaming: number,
+        text: string,
+        searchText: string | null,
+      ) => sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text
+        ) VALUES (
+          ${id}, 'thread', 'user', ${streaming}, '2026-12-01T00:00:00.000Z',
+          '2026-12-01T00:00:00.000Z', ${JSON.stringify({ text })}, ${searchText}
+        )
+      `;
+      yield* insert("code", 0, code, stale);
+      yield* insert("quote", 0, `See \`${quote}\`.`, null);
+      yield* insert("streaming", 1, code, stale);
+
+      yield* runMigrations({ toMigrationInclusive: 195 });
+
+      const rows = yield* sql`
+        SELECT message_id, search_text, cjk_bigrams
+        FROM orchestration_v2_projection_messages ORDER BY message_id
+      `;
+      assert.deepStrictEqual(rows, [
+        { message_id: "code", search_text: null, cjk_bigrams: "東京" },
+        { message_id: "quote", search_text: "See `東京`.", cjk_bigrams: "東京" },
+        { message_id: "streaming", search_text: stale, cjk_bigrams: null },
+      ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

@@ -71,7 +71,11 @@ export type CommandOutputTarget = OrchestrationV2SubscribeCommandOutputInput;
 
 export interface CommandOutputHubShape {
   readonly append: (
-    input: CommandOutputTarget & { readonly chunk: string; readonly replace?: boolean | undefined },
+    input: CommandOutputTarget & {
+      readonly chunk: string;
+      readonly replace?: boolean | undefined;
+      readonly snapshot?: (() => string) | undefined;
+    },
   ) => Effect.Effect<void>;
   /** Retains the tail briefly for settlements without output; otherwise rows use persisted output. */
   readonly finish: (input: CommandOutputTarget) => Effect.Effect<void>;
@@ -200,12 +204,16 @@ export const make = Effect.gen(function* () {
       { discard: true },
     );
 
-  const append: CommandOutputHubShape["append"] = ({ chunk, replace, ...target }) =>
+  const append: CommandOutputHubShape["append"] = (input) =>
     Effect.suspend(() => {
-      if (chunk.length === 0) return Effect.void;
-      const key = commandKey(target);
+      if (input.chunk.length === 0 && !input.replace) return Effect.void;
+      const key = commandKey(input);
+      const previous = tails.get(key);
+      const recover = !input.replace && previous === undefined ? input.snapshot : undefined;
+      const replace = input.replace === true || recover !== undefined;
+      const chunk = recover === undefined ? input.chunk : recover();
       const tail = appendTerminalOutput(
-        replace === true ? EMPTY_TERMINAL_OUTPUT : (tails.get(key) ?? EMPTY_TERMINAL_OUTPUT),
+        replace ? EMPTY_TERMINAL_OUTPUT : (previous ?? EMPTY_TERMINAL_OUTPUT),
         chunk,
       );
       setBounded(tails, key, tail, MAX_LIVE_COMMANDS, (oldest) => {
@@ -216,10 +224,10 @@ export const make = Effect.gen(function* () {
         }
       });
       for (const { changed } of lineSubscribers)
-        changed.set(target.threadId, { itemId: target.itemId, line: null });
+        changed.set(input.threadId, { itemId: input.itemId, line: null });
       return Effect.forEach(lineSubscribers, ({ wake }) => Queue.offer(wake, undefined), {
         discard: true,
-      }).pipe(Effect.andThen(wakeAll(key, chunk, replace === true)));
+      }).pipe(Effect.andThen(wakeAll(key, chunk, replace)));
     });
 
   const finish: CommandOutputHubShape["finish"] = (target) =>
