@@ -183,7 +183,7 @@ export const generate = Effect.gen(function* () {
         "Thread",
         {
           ...shapes.Thread,
-          required: shapes.Thread.required?.filter((k) => k !== "modelSelection"),
+          required: shapes.Thread.required?.filter((k) => k !== "modelSelection") ?? [],
         },
         "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt latestRunCompletedAt latestRunQuiet lastResultAt",
         {
@@ -229,7 +229,7 @@ export const generate = Effect.gen(function* () {
         "Message",
         {
           ...shapes.Message,
-          required: shapes.Message.required?.filter((k) => k !== "attachments"),
+          required: shapes.Message.required?.filter((k) => k !== "attachments") ?? [],
         },
         "id role text streaming createdAt runId attachments",
         { attachments: "[Attachment]" },
