@@ -16,6 +16,13 @@ const codexLaunchArgv = (launchArgs?: string): ReadonlyArray<string> => tokenize
 export const codexUsesStrictConfig = (launchArgs?: string) =>
   codexLaunchArgv(launchArgs).includes("--strict-config");
 
+/**
+ * Fox's permission profiles in a thread's config make Codex refuse the thread unless a sandbox mode
+ * or `default_permissions` is set too. In the thread's own config, either would replace the
+ * permissions that Codex saved with the thread. Every turn names its own.
+ */
+const FALLBACK_SANDBOX_ARGS = ["-c", 'sandbox_mode="read-only"'];
+
 export const codexAppServerArgs = (launchArgs?: string, strictConfigVersion?: string | null) => {
   const args = codexLaunchArgv(launchArgs);
   // Strict config rejects this key before Codex 0.154. Leave unknown versions untouched.
@@ -24,7 +31,12 @@ export const codexAppServerArgs = (launchArgs?: string, strictConfigVersion?: st
     (strictConfigVersion != null &&
       parseSemver(strictConfigVersion) !== null &&
       compareSemverVersions(strictConfigVersion, "0.154.0") >= 0);
-  return ["app-server", ...(setUnloadDelay ? ["-c", "thread_unload_delay_secs=0"] : []), ...args];
+  return [
+    "app-server",
+    ...(setUnloadDelay ? ["-c", "thread_unload_delay_secs=0"] : []),
+    ...FALLBACK_SANDBOX_ARGS,
+    ...args,
+  ];
 };
 
 interface LaunchArgFilter {

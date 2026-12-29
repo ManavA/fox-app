@@ -10,6 +10,12 @@ agent below **Full access** must not change them, also when its project is the h
 them in its `config`. A turn names one in `permissions`, with the thread's folders in
 `runtimeWorkspaceRoots`, in place of a `sandboxPolicy`. Codex refuses a turn that has both.
 
+Codex also refuses a thread whose config has profiles when neither `sandbox_mode` nor
+`default_permissions` is set. So Fox starts `codex app-server` with `-c sandbox_mode="read-only"`. It only
+holds until the first turn, which names its own sandbox. In a thread's `config` the same key would replace
+the permissions that Codex saved with the thread, and a goal that goes on after a restart would lose its
+full access.
+
 - The base folder is `read`. The more specific rule wins, so it stays unwritable inside a writable
   project, and the agent's own worktree stays writable inside it.
 - In the state folder everything is `deny`, except what an agent's commands read: attachments, browser

@@ -15,6 +15,11 @@ const decodeCodexSettings = Schema.decodeUnknownSync(CodexSettings);
 describe("codexAppServerArgs", () => {
   it.each([
     {
+      name: "names a sandbox mode, without which Codex refuses Fox's profiles",
+      launchArgs: "",
+      expected: [],
+    },
+    {
       name: "preserves escaped TOML quotes in config values",
       launchArgs: String.raw`--config model=\"gpt-6.1-sol\" --strict-config`,
       version: "0.167.0",
@@ -24,6 +29,11 @@ describe("codexAppServerArgs", () => {
       name: "lets launch args override the unload delay",
       launchArgs: "-c thread_unload_delay_secs=1800",
       expected: ["-c", "thread_unload_delay_secs=1800"],
+    },
+    {
+      name: "lets launch args override the fallback sandbox",
+      launchArgs: "-c sandbox_mode=workspace-write",
+      expected: ["-c", "sandbox_mode=workspace-write"],
     },
     {
       name: "preserves an escaped trailing space in saved launch arguments",
@@ -56,6 +66,8 @@ describe("codexAppServerArgs", () => {
       "app-server",
       "-c",
       "thread_unload_delay_secs=0",
+      "-c",
+      'sandbox_mode="read-only"',
       ...row.expected,
     ]);
   });

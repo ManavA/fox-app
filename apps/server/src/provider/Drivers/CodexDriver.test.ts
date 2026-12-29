@@ -542,6 +542,8 @@ it.layer(layerTest)("CodexDriver", (it) => {
         "-c",
         "thread_unload_delay_secs=0",
         "-c",
+        'sandbox_mode="read-only"',
+        "-c",
         `marketplaces.openai-bundled.source=${JSON.stringify(bundledSource)}`,
         "-c",
         "model_auto_compact_token_limit=250000",
