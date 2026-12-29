@@ -1,5 +1,19 @@
 import type { ProcessRunInput } from "../processRunner.ts";
 
+/** Programs outside the system folders that a trial may read. */
+export interface TrialTools {
+  readonly path: ReadonlyArray<string>;
+  readonly read: ReadonlyArray<string>;
+  readonly links: ReadonlyArray<{ readonly path: string; readonly target: string }>;
+}
+
+/** One `node_modules` of the project. On the Mac it is already a clone inside the checkout. */
+export interface TrialDependency {
+  readonly source: string;
+  readonly folder: string;
+  readonly caches: ReadonlyArray<string>;
+}
+
 type TrialProcess =
   | {
       readonly kind: "agent";
@@ -7,6 +21,8 @@ type TrialProcess =
       readonly temp: string;
       readonly writable: boolean;
       readonly path?: string | undefined;
+      readonly tools?: TrialTools | undefined;
+      readonly dependencies?: ReadonlyArray<TrialDependency> | undefined;
     }
   | {
       readonly kind: "judge";
@@ -14,6 +30,8 @@ type TrialProcess =
       readonly home: string;
       readonly temp: string;
       readonly writable: boolean;
+      readonly tools?: TrialTools | undefined;
+      readonly dependencies?: ReadonlyArray<TrialDependency> | undefined;
     }
   | {
       readonly kind: "git";
@@ -51,6 +69,39 @@ const linuxAgentSystem = [
 ];
 
 const subpath = (directory: string) => `(subpath ${JSON.stringify(directory)})`;
+const literal = (file: string) => `(literal ${JSON.stringify(file)})`;
+const macTools = (tools: TrialTools | undefined) => {
+  const files = [
+    ...(tools?.read ?? []).map(subpath),
+    ...(tools?.links ?? []).map(({ path }) => literal(path)),
+  ];
+  return files.length === 0 ? [] : [`(allow file-read* ${files.join(" ")})`];
+};
+
+const joinPath = (tools: TrialTools | undefined, rest: string) =>
+  [...(tools?.path ?? []), rest].join(":");
+
+const linuxTools = (tools: TrialTools | undefined) => [
+  ...(tools?.read ?? []).flatMap((file) => ["--ro-bind", file, file]),
+  ...(tools?.links ?? []).flatMap(({ path, target }) => ["--symlink", target, path]),
+];
+
+const linuxDependencies = (
+  checkout: string,
+  dependencies: ReadonlyArray<TrialDependency> | undefined,
+) =>
+  (dependencies ?? []).flatMap(({ source, folder, caches }) => [
+    "--ro-bind",
+    source,
+    `${checkout}/${folder}`,
+    // Test runners write here, and fail if they cannot.
+    ...caches.flatMap((name) => ["--tmpfs", `${checkout}/${folder}/${name}`]),
+  ]);
+
+const parents = (file: string): string[] => {
+  const parent = file.slice(0, file.lastIndexOf("/"));
+  return parent === "" ? ["/"] : [parent, ...parents(parent)];
+};
 
 export function trialCommand(
   platform: "linux" | "darwin",
@@ -63,7 +114,7 @@ export function trialCommand(
       trial.kind === "git"
         ? { PATH: macPath, ...gitEnvironment }
         : {
-            PATH: trial.kind === "agent" ? trial.path || macPath : macPath,
+            PATH: joinPath(trial.tools, trial.kind === "agent" ? trial.path || macPath : macPath),
             HOME: trial.temp,
             TMPDIR: trial.temp,
             ...(trial.kind === "agent" ? { CODEX_HOME: trial.temp } : judgeEnvironment),
@@ -100,6 +151,13 @@ export function trialCommand(
         : [
             `(allow file-read* ${[...system, cwd, trial.temp].map(subpath).join(" ")})`,
             `(deny file-read* (require-all ${subpath(trial.home)} (require-not ${subpath(cwd)}) (require-not ${subpath(trial.temp)})))`,
+            ...macTools(trial.tools),
+            // Node.js looks at every folder above a file to find its real path.
+            `(allow file-read-metadata ${[
+              ...new Set([cwd, trial.temp, ...(trial.tools?.read ?? [])].flatMap(parents)),
+            ]
+              .map(literal)
+              .join(" ")})`,
             `(allow file-write* ${(trial.writable ? [cwd, trial.temp] : [trial.temp]).map(subpath).join(" ")})`,
           ]),
     ].join("\n");
@@ -124,8 +182,14 @@ export function trialCommand(
         trial.writable ? "--bind" : "--ro-bind",
         cwd,
         cwd,
+        ...linuxTools(trial.tools),
+        ...linuxDependencies(cwd, trial.dependencies),
       );
-      env = { PATH: `/usr/local/bin:${linuxPath}`, HOME: trial.temp, CODEX_HOME: trial.temp };
+      env = {
+        PATH: joinPath(trial.tools, `/usr/local/bin:${linuxPath}`),
+        HOME: trial.temp,
+        CODEX_HOME: trial.temp,
+      };
       break;
     case "judge":
       chdir = "/work";
@@ -137,8 +201,14 @@ export function trialCommand(
         trial.writable ? "--bind" : "--ro-bind",
         cwd,
         chdir,
+        ...linuxTools(trial.tools),
+        ...linuxDependencies(chdir, trial.dependencies),
       );
-      env = { PATH: `/usr/local/bin:${linuxPath}`, HOME: "/tmp", ...judgeEnvironment };
+      env = {
+        PATH: joinPath(trial.tools, `/usr/local/bin:${linuxPath}`),
+        HOME: "/tmp",
+        ...judgeEnvironment,
+      };
       break;
     case "git":
       isolation.push("--ro-bind", "/", "/", ...mounts);

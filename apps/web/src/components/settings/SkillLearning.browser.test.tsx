@@ -158,10 +158,12 @@ it("shows the possible use before tests are turned on, and what a skill change r
         tests: {
           allowed: false,
           improveWriter: false,
+          local: false,
           minutesPerRun: 5,
           runsPerWeek: 40,
           usedThisWeek: 0,
         },
+        localModel: "small:1b",
       }}
       onMode={() => {}}
       onAction={onAction}
@@ -180,6 +182,11 @@ it("shows the possible use before tests are turned on, and what a skill change r
     .toBeDisabled();
   await screen.getByRole("button", { name: "Test changes on past tasks: Turn on" }).click();
   expect(onAction).toHaveBeenCalledWith({ id: "0", action: "allow-tests" });
+  await expect
+    .element(screen.getByText("Runs Codex with small:1b, not your subscription."))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Test with the local model: Turn on" }).click();
+  expect(onAction).toHaveBeenLastCalledWith({ id: "0", action: "test-locally" });
 });
 
 it("shows writer lineage and undoes the active writer", async () => {

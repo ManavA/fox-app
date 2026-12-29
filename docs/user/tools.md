@@ -208,6 +208,10 @@ OpenAI-compatible model on the host. **Test** checks the connection. To use a di
 
 - **Test changes on past tasks** lets Codex try a change on past commits, with and without it. It uses
   your Codex subscription: at most 40 runs a week, 5 minutes each. It is off until you turn it on.
+- **Test with the local model** runs Codex with the model on the host in place of your subscription.
+- Checks use the Node.js that you use by default, also from nvm, fnm, Volta, mise or Homebrew. They use
+  the packages that the project has installed, if its lockfile is the same as in the past commit.
+  Without that, Fox leaves the commit out.
 - A test needs 12 suitable commits. With fewer, Fox says **Not enough past tasks to tell**, uses no
   runs and leaves the skill as it is.
 - A change that passes waits for **Keep**. **Automatic** starts the tests without asking, but it never

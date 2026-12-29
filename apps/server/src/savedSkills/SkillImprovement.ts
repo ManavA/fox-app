@@ -110,6 +110,8 @@ export const ImprovementState = Schema.Struct({
   tests: Schema.optionalKey(Schema.Boolean),
   runsPerWeek: Schema.optionalKey(Schema.Number),
   improveWriter: Schema.optionalKey(Schema.Boolean),
+  /** Tests run on a model on this computer, not on the subscription. */
+  localTests: Schema.optionalKey(Schema.Boolean),
 });
 export type ImprovementState = typeof ImprovementState.Type;
 
@@ -127,10 +129,13 @@ export interface SkillImprovementHost<E> {
     after: SkillSnapshot,
     canReplace?: () => boolean,
   ) => Effect.Effect<boolean | "canceled", E>;
-  readonly readiness: (project: ProjectId) => Effect.Effect<
+  readonly readiness: (
+    project: ProjectId,
+    local: boolean,
+  ) => Effect.Effect<
     | {
         readonly idle: boolean;
-        readonly billing: "subscription" | "api" | "unknown";
+        readonly billing: "subscription" | "local" | "api" | "unknown";
         readonly usedPercent: ReadonlyArray<number | null>;
       }
     | undefined,
@@ -459,22 +464,23 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
   const setTests = (allowed: boolean) =>
     (allowed ? Effect.void : stop).pipe(Effect.andThen(change({ tests: allowed })));
   const setImproveWriter = (improveWriter: boolean) => change({ improveWriter });
+  const setLocalTests = (localTests: boolean) => stop.pipe(Effect.andThen(change({ localTests })));
 
   const available = (project: ProjectId) =>
-    host
-      .readiness(project)
-      .pipe(
-        Effect.map(
-          (state) =>
-            state !== undefined &&
-            state.idle &&
-            state.billing === "subscription" &&
-            state.usedPercent.length > 0 &&
-            state.usedPercent.every(
-              (used) => used !== null && used >= 0 && used < MAX_USED_PERCENT,
-            ),
-        ),
-      );
+    load.pipe(
+      Effect.flatMap(({ localTests }) => host.readiness(project, localTests === true)),
+      Effect.map(
+        (state) =>
+          state !== undefined &&
+          state.idle &&
+          (state.billing === "local" ||
+            (state.billing === "subscription" &&
+              state.usedPercent.length > 0 &&
+              state.usedPercent.every(
+                (used) => used !== null && used >= 0 && used < MAX_USED_PERCENT,
+              ))),
+      ),
+    );
 
   const launch = Effect.fn("SkillImprovement.launch")(function* <A>(
     project: ProjectId,
@@ -1108,6 +1114,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
     setMode,
     setTests,
     setImproveWriter,
+    setLocalTests,
     stop,
     isRunning: () => active !== undefined,
     tryProposal,
@@ -1126,6 +1133,7 @@ export const makeSkillImprovement = Effect.fn("SkillImprovement.make")(function*
           tests: {
             allowed: state.tests === true,
             improveWriter: state.improveWriter === true,
+            local: state.localTests === true,
             minutesPerRun: MINUTES_PER_RUN,
             runsPerWeek: state.runsPerWeek ?? RUNS_PER_WEEK,
             usedThisWeek: state.launches.filter((at) => at > now - WEEK).length,

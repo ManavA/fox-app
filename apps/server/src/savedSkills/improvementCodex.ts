@@ -23,8 +23,9 @@ import {
 } from "./improvementExam.ts";
 import type { ImprovementChecks } from "./improvementChecks.ts";
 import type { RecordedSkillTask } from "./improvementHistory.ts";
-import { trialCommand } from "./improvementSandbox.ts";
+import { trialCommand, type TrialDependency } from "./improvementSandbox.ts";
 import { makeImprovementWorktrees, resolveTrialBase } from "./improvementWorktree.ts";
+import { makeTrialTools } from "./trialTools.ts";
 
 const encodePrompt = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -60,6 +61,12 @@ const proposal = Schema.decodeUnknownOption(
   ),
 );
 
+/** A model on this computer that runs trials in place of the Codex subscription. */
+export interface TrialModel {
+  readonly id: string;
+  readonly endpoint: URL;
+}
+
 export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function* (
   stateDir: string,
 ) {
@@ -76,6 +83,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
   const trialPlatform = platform;
   const worktrees = yield* makeImprovementWorktrees(stateDir);
 
+  const tools = yield* makeTrialTools(trialPlatform);
   const codexHome = path.join(home, ".codex");
   const auth = path.join(codexHome, "auth.json");
   const readSignIn = fs.readFileString(auth).pipe(
@@ -93,7 +101,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
       const previous = yield* readSignIn;
       if (!previous) return;
       const { client } = yield* withCodexAppServerClient({
-        binaryPath: "codex",
+        binaryPath: (yield* tools.codex)?.command ?? "codex",
         homePath: codexHome,
         cwd: home,
         environment: { PATH: env.PATH },
@@ -172,39 +180,82 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
   const prepareTrial = (startsRound: boolean) =>
     confirmSignIn(startsRound).pipe(Effect.map((refresh) => refresh !== undefined));
 
+  const copySignIn = Effect.fn("SkillImprovement.copySignIn")(function* (temp: string) {
+    const confirmed = yield* confirmSignIn(false);
+    if (confirmed === undefined) return false;
+    const signIn = yield* readSignIn;
+    if (!signIn || !(Date.parse(signIn.last_refresh) >= confirmed)) {
+      confirmedRefresh = undefined;
+      needsSignIn = true;
+      return false;
+    }
+    // Codex's external ChatGPT mode accepts access-only credentials and never rotates them.
+    yield* fs.writeFileString(
+      path.join(temp, "auth.json"),
+      yield* encodePrompt({
+        auth_mode: "chatgptAuthTokens",
+        last_refresh: signIn.last_refresh,
+        tokens: { ...signIn.tokens, refresh_token: "" },
+      }),
+      { mode: 0o600 },
+    );
+    return true;
+  });
+
   const runCodex = Effect.fn("SkillImprovement.runCodex")(
-    function* (cwd: string, prompt: string, writable: boolean) {
+    function* (
+      cwd: string,
+      prompt: string,
+      writable: boolean,
+      model?: TrialModel,
+      dependencies: readonly TrialDependency[] = [],
+    ) {
       if (yield* fs.exists("/etc/codex").pipe(Effect.orElseSucceed(() => true))) return;
-      const confirmed = yield* confirmSignIn(false);
-      if (confirmed === undefined) return;
-      const signIn = yield* readSignIn;
-      if (!signIn || !(Date.parse(signIn.last_refresh) >= confirmed)) {
-        confirmedRefresh = undefined;
-        needsSignIn = true;
-        return;
-      }
+      const codex = yield* tools.codex;
+      if (!codex) return;
+      const node = yield* tools.node;
       const temp = yield* worktrees.temporaryDirectory;
-      // Codex's external ChatGPT mode accepts access-only credentials and never rotates them.
-      yield* fs.writeFileString(
-        path.join(temp, "auth.json"),
-        yield* encodePrompt({
-          auth_mode: "chatgptAuthTokens",
-          last_refresh: signIn.last_refresh,
-          tokens: { ...signIn.tokens, refresh_token: "" },
-        }),
-        { mode: 0o600 },
-      );
+      if (!model && !(yield* copySignIn(temp))) return;
       const access = writable ? "write" : "read";
       const filesystem = [
         '":minimal"="read"',
+        ...(yield* Effect.forEach(node?.read ?? [], (file) =>
+          encodePrompt(file).pipe(Effect.map((quoted) => `${quoted}="read"`)),
+        )),
         `${yield* encodePrompt(auth)}="deny"`,
         `${yield* encodePrompt(temp)}="deny"`,
         `":workspace_roots"={"."="${access}",".git"="deny","**/.foxdb"="deny","**/.fox"="deny","**/.t3"="deny","**/.env*"="deny","**/*.env"="deny","**/.codex"="deny","**/.claude"="deny","**/.aws"="deny"}`,
       ].join(",");
+      const agent = {
+        kind: "agent",
+        cwd,
+        temp,
+        writable,
+        path: env.PATH,
+        tools: {
+          path: node?.path ?? [],
+          read: [...new Set([...(node?.read ?? []), ...codex.read])],
+          links: node?.links ?? [],
+        },
+        dependencies,
+      } as const;
+      const account = model
+        ? [
+            'model_provider="fox-local"',
+            'model_providers.fox-local.name="Local model"',
+            `model_providers.fox-local.base_url=${yield* encodePrompt(model.endpoint.href)}`,
+            'model_providers.fox-local.wire_api="responses"',
+            "analytics.enabled=false",
+          ]
+        : [
+            'cli_auth_credentials_store="file"',
+            'model_provider="openai"',
+            'forced_login_method="chatgpt"',
+          ];
       const result = yield* runner
         .run({
-          ...trialCommand(trialPlatform, { kind: "agent", cwd, temp, writable, path: env.PATH }, [
-            "codex",
+          ...trialCommand(trialPlatform, agent, [
+            codex.command,
             "-a",
             "never",
             "exec",
@@ -217,14 +268,11 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             'default_permissions="fox-trial"',
             "-c",
             `permissions.fox-trial.filesystem={${filesystem},glob_scan_max_depth=64}`,
-            "-c",
-            'cli_auth_credentials_store="file"',
+            ...account.flatMap((setting) => ["-c", setting]),
             "-c",
             "permissions.fox-trial.network.enabled=false",
-            "-c",
-            'model_provider="openai"',
             "--model",
-            DEFAULT_MODEL,
+            model?.id ?? DEFAULT_MODEL,
             "--effort",
             "low",
             "--web-search",
@@ -234,8 +282,6 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             yield* encodePrompt(cwd).pipe(
               Effect.map((quoted) => `projects.${quoted}.trust_level="untrusted"`),
             ),
-            "-c",
-            'forced_login_method="chatgpt"',
             "-c",
             "features.hooks=false",
             "-c",
@@ -313,8 +359,15 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     Effect.orElseSucceed(() => undefined),
   );
 
+  // Fox put these folders there, and puts them there again before the checks.
+  const besides = (packages: readonly TrialDependency[]) =>
+    packages.length === 0
+      ? []
+      : ["--", ".", ...packages.map(({ folder }) => `:(exclude,literal)${folder}`)];
+
   const judgeFilesChanged = Effect.fn("SkillImprovement.judgeFilesChanged")(function* (
     cwd: string,
+    packages: readonly TrialDependency[],
   ) {
     const diff = yield* runner
       .run({
@@ -330,6 +383,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
           "--untracked-files=all",
           "--no-renames",
           "-z",
+          ...besides(packages),
         ]),
         cwd,
         timeout: "5 seconds",
@@ -347,7 +401,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
   });
 
   const replay = Effect.fn("SkillImprovement.replayCodex")(
-    function* (task: RecordedSkillTask, skill: SavedSkillText) {
+    function* (task: RecordedSkillTask, skill: SavedSkillText, model?: TrialModel) {
       const revision = yield* resolveTrialBase(runner, task.root, task.baseline);
       if (!revision) return {};
       return yield* worktrees.checkout(task.root, revision, (directory) =>
@@ -366,6 +420,8 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             task.tests.map((check) => [check, "unavailable" as const]),
           );
           if (definitions.some((check) => check === undefined)) return unavailable;
+          const packages = yield* tools.dependencies(task.root, cwd);
+          if (!packages) return unavailable;
           const answer = yield* runCodex(
             cwd,
             [
@@ -378,9 +434,14 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
               }),
             ].join("\n"),
             true,
+            model,
+            packages,
           );
           if (answer === undefined) return unavailable;
-          if (yield* judgeFilesChanged(cwd)) return unavailable;
+          if (yield* judgeFilesChanged(cwd, packages)) return unavailable;
+          const dependencies = yield* tools.dependencies(task.root, cwd);
+          const node = yield* tools.node;
+          if (!dependencies || !node) return unavailable;
           const results = yield* Effect.forEach(task.tests, (check, i) =>
             Effect.gen(function* () {
               const definition = definitions[i];
@@ -406,6 +467,8 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
                       home: judgeHome,
                       temp,
                       writable: script !== undefined,
+                      tools: node,
+                      dependencies,
                     },
                     script === undefined
                       ? ["node", "--test", "--test-reporter=tap", "--", check]
@@ -453,6 +516,9 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     cwd: string,
     task: ExamCandidate,
   ) {
+    const node = yield* tools.node;
+    const dependencies = yield* tools.dependencies(task.root, cwd);
+    if (!node || !dependencies) return {};
     const temp = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
     const tests = [task.test, ...(task.protectedTests ?? [])];
     const results = yield* Effect.forEach(tests, (test) =>
@@ -460,13 +526,11 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
         if ((yield* safeFile(cwd, test)) === undefined) return [test, "unavailable"] as const;
         const result = yield* runner
           .run({
-            ...trialCommand(trialPlatform, { kind: "judge", cwd, home, temp, writable: false }, [
-              "node",
-              "--test",
-              "--test-reporter=tap",
-              "--",
-              test,
-            ]),
+            ...trialCommand(
+              trialPlatform,
+              { kind: "judge", cwd, home, temp, writable: false, tools: node, dependencies },
+              ["node", "--test", "--test-reporter=tap", "--", test],
+            ),
             cwd,
             timeout: "10 seconds",
             maxOutputBytes: 16_384,
@@ -598,9 +662,11 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
   );
 
   const replayExam = Effect.fn("SkillImprovement.replayExam")(
-    function* (task: ExamTask, skill: SavedSkillText) {
+    function* (task: ExamTask, skill: SavedSkillText, model?: TrialModel) {
       return yield* worktrees.checkout(task.root, task.baseline, (cwd) =>
         Effect.gen(function* () {
+          const packages = yield* tools.dependencies(task.root, cwd);
+          if (!packages) return {};
           const answer = yield* runCodex(
             cwd,
             [
@@ -612,6 +678,8 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
               }),
             ].join("\n"),
             true,
+            model,
+            packages,
           );
           if (answer === undefined) return {};
           const diff = yield* examGit(runner, trialPlatform, cwd, [
@@ -621,15 +689,18 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
             "--ignored=matching",
             "--no-renames",
             "-z",
+            ...besides(packages),
           ]);
-          if (
-            diff === undefined ||
-            diff.split("\0").some((item) => item && !task.editable.includes(item.slice(3)))
-          ) {
-            return {};
-          }
-          for (const item of diff.split("\0").filter(Boolean)) {
-            if ((yield* safeFile(cwd, item.slice(3))) === undefined) return {};
+          if (diff === undefined) return {};
+          // Git lists an ignored folder even if the pathspec excludes it.
+          const changed = diff
+            .split("\0")
+            .map((item) => item.slice(3))
+            .filter((file) => file && !packages.some(({ folder }) => file === `${folder}/`));
+          for (const file of changed) {
+            if (!task.editable.includes(file) || (yield* safeFile(cwd, file)) === undefined) {
+              return {};
+            }
           }
           const test = yield* examTest(task);
           if (test === undefined || !(yield* installExamTest(cwd, task, test))) return {};
@@ -645,5 +716,5 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     const completed = pendingRefresh?.fiber.pollUnsafe();
     return !completed || !Exit.isSuccess(completed) || completed.value === undefined;
   };
-  return { prepareTrial, signInRequired, propose, replay, exam, replayExam };
+  return { prepareTrial, signInRequired, propose, replay, exam, replayExam, tools };
 });

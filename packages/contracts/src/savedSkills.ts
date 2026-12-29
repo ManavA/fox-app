@@ -152,6 +152,8 @@ export const SkillImprovementView = Schema.Struct({
     Schema.Struct({
       allowed: Schema.Boolean,
       improveWriter: Schema.Boolean,
+      /** Tests run on the local model. */
+      local: Schema.optionalKey(Schema.Boolean),
       minutesPerRun: Schema.Number,
       runsPerWeek: Schema.Number,
       usedThisWeek: Schema.Number,
@@ -191,6 +193,8 @@ export const SkillImprovementAction = Schema.Struct({
     "stop-tests",
     "improve-writer",
     "leave-writer",
+    "test-locally",
+    "test-with-codex",
   ]),
 });
 export type SkillImprovementAction = typeof SkillImprovementAction.Type;

@@ -226,6 +226,7 @@ it.effect("runs no test until the person allows tests, and stops when they are t
     expect((yield* loop.view).tests).toEqual({
       allowed: false,
       improveWriter: false,
+      local: false,
       minutesPerRun: 5,
       runsPerWeek: 18,
       usedThisWeek: 0,

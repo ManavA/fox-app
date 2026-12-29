@@ -99,6 +99,8 @@ export function skillLearningLabels(m: M, view: SkillImprovementView) {
       "stop-tests": m(msg("Turn off")),
       "improve-writer": m(msg("Turn on")),
       "leave-writer": m(msg("Turn off")),
+      "test-locally": m(msg("Turn on")),
+      "test-with-codex": m(msg("Turn off")),
     },
   };
 }
@@ -108,9 +110,9 @@ export function skillLearningMode(value: string): SkillImprovementMode | undefin
 }
 
 /** The switches for what learning may use. Empty for a server that has none. */
-export function skillLearningSwitches({ mode, tests }: SkillImprovementView, m: M) {
+export function skillLearningSwitches({ mode, tests, localModel }: SkillImprovementView, m: M) {
   if (mode === "off" || !tests) return [];
-  const { allowed, improveWriter, minutesPerRun, runsPerWeek, usedThisWeek } = tests;
+  const { allowed, improveWriter, local, minutesPerRun, runsPerWeek, usedThisWeek } = tests;
   return [
     {
       title: m(msg("Test changes on past tasks")),
@@ -118,12 +120,28 @@ export function skillLearningSwitches({ mode, tests }: SkillImprovementView, m: 
         ? m(
             msg`${{ usedThisWeek }} of ${{ runsPerWeek }} runs used this week, ${{ minutesPerRun }} minutes each at most.`,
           )
-        : m(
-            msg`Uses your Codex subscription: at most ${{ runsPerWeek }} runs a week, ${{ minutesPerRun }} minutes each.`,
-          ),
+        : local
+          ? m(
+              msg`Uses the local model: at most ${{ runsPerWeek }} runs a week, ${{ minutesPerRun }} minutes each.`,
+            )
+          : m(
+              msg`Uses your Codex subscription: at most ${{ runsPerWeek }} runs a week, ${{ minutesPerRun }} minutes each.`,
+            ),
       action: allowed ? ("stop-tests" as const) : ("allow-tests" as const),
       disabled: false,
     },
+    ...(local === undefined
+      ? []
+      : [
+          {
+            title: m(msg("Test with the local model")),
+            description: localModel
+              ? m(msg`Runs Codex with ${{ localModel }}, not your subscription.`)
+              : m(msg("No local model found")),
+            action: local ? ("test-with-codex" as const) : ("test-locally" as const),
+            disabled: !local && !localModel,
+          },
+        ]),
     {
       title: m(msg("Improve how Fox writes changes")),
       description: m(msg("Needs far more past tasks than most people have.")),
@@ -182,6 +200,7 @@ export function skillLearningRows(view: SkillImprovementView, m: M) {
             disabled:
               view.requestedId === id ||
               view.unavailable !== undefined ||
+              (view.tests?.local === true && !view.localModel) ||
               view.tests?.allowed === false,
           });
         }
