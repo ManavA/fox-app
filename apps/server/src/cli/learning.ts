@@ -19,12 +19,15 @@ import { authLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { jsonFlag, printJson } from "./thread.ts";
 
 const reasons: Record<CaseGap, string> = {
-  "other-chat": "not started by your own message",
+  "no-run": "imported, or never started in Fox",
+  continued: "fork, or continued after an import",
   message: "first message empty, too long or with a file",
   personal: "first message holds a key or a personal detail",
   "no-check": "no npm script or node --test check",
   "never-passed": "checks never passed",
-  "files-gone": "saved files gone, or project in a subfolder",
+  "not-saved": "files at the start were not saved",
+  "files-gone": "saved files are gone",
+  subfolder: "project is in a subfolder of its repository",
   "no-change": "no source change, or too many",
   packages: "installed packages do not match",
   "not-reproduced": "checks did not fail before and pass after",

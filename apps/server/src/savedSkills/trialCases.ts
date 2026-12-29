@@ -1,9 +1,10 @@
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
+import {
+  isListedThreadLineage,
+  type OrchestrationV2Checkpoint,
+  type OrchestrationV2CheckpointScope,
+  type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { scrubPersonalText } from "@t3tools/shared/telemetryScrub";
@@ -24,12 +25,15 @@ import type { makeTrialTools } from "./trialTools.ts";
 
 /** Why a chat gives no task to test on. */
 export type CaseGap =
-  | "other-chat"
+  | "no-run"
+  | "continued"
   | "message"
   | "personal"
   | "no-check"
   | "never-passed"
+  | "not-saved"
   | "files-gone"
+  | "subfolder"
   | "no-change"
   | "packages"
   | "not-reproduced"
@@ -73,29 +77,31 @@ export const isHeldOut = (id: string) =>
 export function chatCase(records: ChatRecords): ChatCase | CaseGap {
   const runs = records.runs.toSorted((a, b) => a.ordinal - b.ordinal);
   const first = runs[0];
-  if (!first) return "other-chat";
+  if (!first) return "no-run";
   const messages = records.turnItems
     .filter((item) => item.type === "user_message")
     .toSorted((a, b) => a.ordinal - b.ordinal);
   const user = messages[0];
-  if (
-    user?.messageId !== first.userMessageId ||
-    user.createdBy !== "user" ||
-    user.scheduledTaskId !== undefined ||
-    user.senderThreadId !== undefined
-  ) {
-    return "other-chat";
-  }
+  // Imported messages have no run, so the first run answers a message that needs them. A schedule or
+  // another agent writes a whole task when it starts a chat, so those count.
+  if (user?.messageId !== first.userMessageId) return "continued";
   if (user.attachments.length > 0 || !user.text.trim() || user.text.length > 4_000) {
     return "message";
   }
   if (scrubPersonalText(user.text) !== user.text) return "personal";
 
-  const start = records.checkpoints.find(
-    (item) => item.ordinalWithinScope === first.ordinal - 1 && usable(item),
+  // Tracked folders have scopes of their own under the root scope.
+  const roots = new Map(
+    records.checkpointScopes
+      .filter(({ parentScopeId }) => parentScopeId === null)
+      .map((scope) => [scope.id, scope]),
   );
-  const scope = records.checkpointScopes.find(({ id }) => id === start?.scopeId);
-  if (!start || !scope) return "files-gone";
+  const start = records.checkpoints.find(
+    (item) =>
+      item.ordinalWithinScope === first.ordinal - 1 && roots.has(item.scopeId) && usable(item),
+  );
+  const scope = start && roots.get(start.scopeId);
+  if (!start || !scope) return "not-saved";
 
   const byRun = Map.groupBy(records.turnItems, ({ runId }) => runId);
   const checksOf = (run: OrchestrationV2Run) => {
@@ -166,7 +172,7 @@ export const readChatCases = Effect.fn("SkillImprovement.chatCases")(function* (
     ...(yield* store.listActiveThreads(project)),
     ...(yield* store.listActiveThreads(project, false, undefined, true)),
   ].slice(0, MAX_CHATS);
-  return yield* Effect.forEach(threads, ({ id }) =>
+  const found = yield* Effect.forEach(threads, ({ id }) =>
     Effect.gen(function* () {
       const records = yield* store.getThreadRecords(id, [
         "runs",
@@ -174,9 +180,9 @@ export const readChatCases = Effect.fn("SkillImprovement.chatCases")(function* (
         "checkpoints",
       ]);
       const { lineage, delegatedFrom } = records.thread;
-      if (lineage.relationshipToParent !== null || lineage.sideChat || delegatedFrom != null) {
-        return "other-chat" as const;
-      }
+      // These work inside another chat or run, in files that others change at the same time.
+      if (!isListedThreadLineage(lineage) || delegatedFrom != null) return;
+      if (lineage.relationshipToParent !== null) return "continued" as const;
       const { turnItems } = yield* store.getThreadRecords(id, ["turnItems"], {
         turnItemTypes: ["user_message", "command_execution"],
       });
@@ -187,6 +193,7 @@ export const readChatCases = Effect.fn("SkillImprovement.chatCases")(function* (
       return exists ? found : { ...found, root: workspaceRoot };
     }),
   );
+  return found.filter((item) => item !== undefined);
 });
 
 const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -351,7 +358,8 @@ export const makeTrialCases = Effect.fn("SkillImprovement.trialCases")(function*
       const { root } = task;
       const prefix = yield* examGit(runner, platform, root, ["rev-parse", "--show-prefix"]);
       // Its checks run in a subfolder, where a trial cannot run them yet.
-      if (prefix === undefined || prefix.trim() !== "") return "files-gone";
+      if (prefix === undefined) return "files-gone";
+      if (prefix.trim() !== "") return "subfolder";
       const startCommit = yield* resolveTrialBase(runner, root, task.start);
       const endCommit = yield* resolveTrialBase(runner, root, task.end);
       const tree = yield* resolveTrialBase(runner, root, task.start, "tree");
