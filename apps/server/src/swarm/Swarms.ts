@@ -87,7 +87,7 @@ import { layer as processRunnerLayer } from "../processRunner.ts";
 import { FoxWorkspace } from "../project/FoxWorkspace.ts";
 import { checkRaceResult, recordedRaceChecks } from "./RaceChecks.ts";
 import { makeRaceGit } from "./RaceGit.ts";
-import { clashWorkers, visibleClash } from "./raceClashes.ts";
+import { clashWorkers, type RaceMember, visibleClash } from "./raceClashes.ts";
 import { suggestRaceWinner } from "./raceComparison.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -716,18 +716,20 @@ const make = Effect.gen(function* () {
     const counts = countsOf(workers);
     const threadIds = new Set([swarm.leadThreadId, ...workers.map((worker) => worker.threadId)]);
     const snapshot = yield* (includeClashes ? guard?.snapshot : undefined) ?? Effect.undefined;
-    const candidates = yield* Effect.forEach(
-      (snapshot?.clashes ?? []).filter(({ left, right }) =>
-        [...left.threadIds, ...right.threadIds].some((threadId) => threadIds.has(threadId)),
-      ),
-      (clash) => stored(visibleClash(store, hereId, clash)),
+    const candidates = (snapshot?.clashes ?? []).filter(({ left, right }) =>
+      [...left.threadIds, ...right.threadIds].some((threadId) => threadIds.has(threadId)),
     );
-    const clashes = candidates.flatMap((clash) =>
-      clash !== null &&
-      [...clash.left.threadIds, ...clash.right.threadIds].some((id) => threadIds.has(id))
+    const races =
+      candidates.length === 0
+        ? new Map<ThreadId, RaceMember>()
+        : yield* stored(store.raceMemberships(hereId));
+    const clashes = candidates.flatMap((candidate) => {
+      const clash = visibleClash(races, candidate);
+      return clash !== null &&
+        [...clash.left.threadIds, ...clash.right.threadIds].some((id) => threadIds.has(id))
         ? [clash]
-        : [],
-    );
+        : [];
+    });
     const { race: state, ...group } = swarm;
     const race = state === null ? {} : { race: yield* raceView(state, swarm.leadThreadId, rows) };
     return {
@@ -1581,8 +1583,9 @@ const make = Effect.gen(function* () {
                 endedEpisodes.delete(endedEpisodes.values().next().value!);
             }
             if (!(yield* automaticClashAlerts)) return;
+            const races = yield* store.raceMemberships(hereId);
             for (const candidate of clashes) {
-              const clash = yield* visibleClash(store, hereId, candidate);
+              const clash = visibleClash(races, candidate);
               if (clash === null) continue;
               const episode = clashEpisode(clash);
               const entry = episodes.get(episode) ?? {

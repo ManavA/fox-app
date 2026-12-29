@@ -12,14 +12,26 @@ export const clashWorkers = (
     store.workerOnThread(environmentId, id),
   );
 
+export interface RaceMember {
+  readonly race: string;
+  /** The rival this thread works for: itself, or the one whose subagent or side chat it is. */
+  readonly racer: ThreadId;
+}
+
 export function clashThreadIds(
-  races: ReadonlyMap<ThreadId, string>,
+  races: ReadonlyMap<ThreadId, RaceMember>,
   left: ReadonlyArray<ThreadId>,
   right: ReadonlyArray<ThreadId>,
 ) {
   const canClash = (id: ThreadId, others: ReadonlyArray<ThreadId>) => {
-    const race = races.get(id);
-    return race === undefined || others.some((other) => races.get(other) !== race);
+    const member = races.get(id);
+    return (
+      member === undefined ||
+      others.some((other) => {
+        const rival = races.get(other);
+        return rival?.race !== member.race || rival.racer === member.racer;
+      })
+    );
   };
   return {
     left: left.filter((id) => canClash(id, right)),
@@ -27,20 +39,10 @@ export function clashThreadIds(
   };
 }
 
-export const visibleClash = Effect.fnUntraced(function* (
-  store: SwarmStore["Service"],
-  environmentId: EnvironmentId,
+export function visibleClash(
+  races: ReadonlyMap<ThreadId, RaceMember>,
   clash: CollisionClash,
-) {
-  const workers = yield* clashWorkers(store, environmentId, clash);
-  const races = new Map(
-    workers.flatMap((worker) =>
-      worker?.raceTarget != null && worker.threadId !== null
-        ? [[worker.threadId, worker.swarmId] as const]
-        : [],
-    ),
-  );
-  if (races.size === 0) return clash;
+): CollisionClash | null {
   const { left, right } = clashThreadIds(races, clash.left.threadIds, clash.right.threadIds);
   return left.length === 0 || right.length === 0
     ? null
@@ -49,4 +51,4 @@ export const visibleClash = Effect.fnUntraced(function* (
         left: { ...clash.left, threadIds: left },
         right: { ...clash.right, threadIds: right },
       };
-});
+}

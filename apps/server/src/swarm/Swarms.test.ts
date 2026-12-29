@@ -1833,6 +1833,66 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
   ),
 );
 
+it.live("shows no clash between racers through what a racer started", () =>
+  Effect.gen(function* () {
+    const detected = yield* SubscriptionRef.make<ReadonlyArray<CollisionClash>>([]);
+    yield* onMachine(
+      (machine) =>
+        Effect.gen(function* () {
+          yield* (yield* ProjectService.ProjectService).create({
+            commandId: CommandId.make("create-race-helpers-project"),
+            projectId: ProjectId.make("project:swarm"),
+            title: "Race",
+            workspaceRoot: machine.cwd,
+          });
+          yield* createLead(machine);
+          const service = yield* swarms;
+          const { workers: racers } = yield* service.raceStart(personScope("full-access"), {
+            leadThreadId: lead,
+            task: "Fix the test",
+            agents: [codex, codex],
+          });
+          const [first, second] = racers.map(({ threadId }) => threadId!);
+          yield* working(machine, second!);
+          const { workers } = yield* service.start(scopeOf(second!), {
+            leadThreadId: second!,
+            tasks: [read("Look around")],
+          });
+          const helper = workers[0]!.threadId!;
+          const side = { path: "fix.txt", before: "before", after: "after", title: "Racer" };
+          const clash = (left: ReadonlyArray<ThreadId>, right: ReadonlyArray<ThreadId>) => ({
+            id: "helper-clash",
+            kind: "both" as const,
+            symbol: "fix",
+            path: side.path,
+            left: { ...side, threadIds: left },
+            right: { ...side, threadIds: right },
+          });
+          const shown = (entry: CollisionClash) =>
+            SubscriptionRef.set(detected, [entry]).pipe(
+              Effect.andThen(service.list(personScope("full-access"), lead)),
+              Effect.map(({ swarms }) => swarms.some((group) => group.clashes !== undefined)),
+            );
+          expect(yield* shown(clash([first!], [second!, helper]))).toBe(false);
+          expect(yield* shown(clash([first!], [helper]))).toBe(false);
+          expect(yield* shown(clash([second!], [helper]))).toBe(true);
+          expect(yield* shown(clash([first!], [ThreadId.make("thread:outside")]))).toBe(true);
+        }),
+      undefined,
+      undefined,
+      {
+        snapshot: Effect.map(SubscriptionRef.get(detected), (clashes) => ({
+          clashes,
+          pendingThreadIds: [],
+        })),
+        refresh: Effect.succeed(true),
+        changes: Effect.succeed(Stream.empty),
+        tell: () => Effect.void,
+      },
+    );
+  }),
+);
+
 const raceAlternativesForKeepAndUndo = [
   "working",
   "locked",
