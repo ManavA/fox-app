@@ -3576,7 +3576,6 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       : [];
     const putSubmodulesBack = yield* Effect.forEach(places, (place) =>
       place.look.pipe(
-        retryMoved,
         Effect.flatMap((submodule) =>
           submodule === null
             ? Effect.succeed(Effect.void)
@@ -3585,6 +3584,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                 inSteadySubmodule(submodule),
               ),
         ),
+        retryMoved,
         Effect.catch((cause) =>
           Effect.logWarning("Could not save staging before a rewind", {
             cwd: place.cwd,

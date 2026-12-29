@@ -21,13 +21,15 @@ import * as VcsProcess from "./VcsProcess.ts";
 const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 const layerProcess = VcsProcess.layer.pipe(Layer.provide(layerPlatform));
 const layerRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(layerProcess));
-const layerTest = Layer.mergeAll(CheckpointStore.layer, GitVcsDriver.layer).pipe(
-  Layer.provideMerge(Layer.mergeAll(layerProcess, layerRegistry)),
-  Layer.provideMerge(
-    ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "fox-nested-repository-" }),
-  ),
-  Layer.provideMerge(layerPlatform),
-);
+const makeLayerTest = (layerFileSystem: typeof layerPlatform) =>
+  Layer.mergeAll(CheckpointStore.layer, GitVcsDriver.layer).pipe(
+    Layer.provideMerge(Layer.mergeAll(layerProcess, layerRegistry)),
+    Layer.provideMerge(
+      ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "fox-nested-repository-" }),
+    ),
+    Layer.provideMerge(layerFileSystem),
+  );
+const layerTest = makeLayerTest(layerPlatform);
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Test",
@@ -380,6 +382,39 @@ describe("a submodule folder that is swapped with a link", () => {
       expect(sh("ls -A ../out")).toBe("f\nsecret\n");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
+
+  it.live("saves the submodule's staging again when the folder moves during the save", () => {
+    let duringSave: Effect.Effect<void> | undefined;
+    const layerMoving = Layer.effect(
+      FileSystem.FileSystem,
+      Effect.map(FileSystem.FileSystem, (fs) => ({
+        ...fs,
+        copyFile: (from: string, to: string) =>
+          Effect.suspend(() => {
+            const move = duringSave;
+            if (move === undefined || !from.includes("/modules/sub/")) return fs.copyFile(from, to);
+            duringSave = undefined;
+            return Effect.andThen(move, fs.copyFile(`${from}-gone`, to));
+          }),
+      })),
+    ).pipe(Layer.provideMerge(layerPlatform));
+    return Effect.gen(function* () {
+      const { cwd, sh } = yield* withOutside();
+      const store = yield* CheckpointStore.CheckpointStore;
+      sh("git add f", `${cwd}/sub`);
+      const staged = () => sh("GIT_WORK_TREE=. git --git-dir=.git/modules/sub ls-files --stage");
+      const before = staged();
+      duringSave = Effect.sync(() => {
+        sh("mv sub ../aside; ln -s ../out sub");
+        NodeChildProcess.spawn("sh", ["-c", "sleep 0.02; rm sub; mv ../aside sub"], { cwd });
+      });
+      const putBack = yield* store.saveIndex(cwd);
+      expect(duringSave).toBeUndefined();
+      sh("GIT_WORK_TREE=. git --git-dir=.git/modules/sub read-tree HEAD");
+      yield* putBack;
+      expect(staged()).toBe(before);
+    }).pipe(Effect.scoped, Effect.provide(makeLayerTest(layerMoving)));
+  });
 });
 
 it.live("keeps submodule files when the person's Git settings reach into submodules", () =>
