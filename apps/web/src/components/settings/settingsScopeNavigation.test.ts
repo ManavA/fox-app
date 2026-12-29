@@ -113,6 +113,18 @@ describe("settings scope navigation", () => {
     expect(router.state.redirect?.options.href).toBe("/settings/access#authorized-clients");
   });
 
+  it.each([
+    ["/settings/diffs", "", "/settings/chat", "diffs"],
+    ["/settings/diffs", "diff-layout", "/settings/chat", "diff-layout"],
+    ["/settings/devices", "", "/settings/browser", "devices"],
+    ["/settings/devices", "device-sources", "/settings/browser", "device-sources"],
+  ])("opens the section that %s#%s became", (pathname, hash, to, section) => {
+    const location = { pathname, hash } as ParsedLocation;
+    expect(() => redirectSettingsEntry({ location })).toThrow(
+      expect.objectContaining({ options: expect.objectContaining({ to, hash: section }) }),
+    );
+  });
+
   it("clears a checkout when selecting all environments and all projects", async () => {
     const router = createSettingsRouter();
     await router.navigate({ to: "/settings/general", search: checkoutSearch, hash: "old-setting" });

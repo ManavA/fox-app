@@ -18,7 +18,7 @@ Example for Git Bash on Windows (PowerShell, then fully quit and reopen Fox):
 
 When a command in a terminal on a Linux host opens a web page, such as `gh auth login --web` or a dev server's `--open`:
 
-- **Desktop app on that host**: the page follows **Open links in** (**Settings → Browser**), which picks your default browser (the default) or a new tab in the thread's built-in browser.
+- **Desktop app on that host**: the page follows **Open links in** (**Settings → Browser & devices**), which picks your default browser (the default) or a new tab in the thread's built-in browser.
 - **Other hosts**, such as a server started with `fox-app` on a headless or remote machine: the page opens as a new tab in the thread's built-in browser, so you see it on web and mobile.
 
 Pages that aren't `http` or `https`, such as local files, open in the host's default browser. Fox also prints the URL in the terminal, unless the command hides that output, so you can open it yourself if no page appears.
@@ -57,7 +57,7 @@ Each terminal keeps up to **5,000 lines** and **8 MiB** of scrollback on the ser
 | Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
 | Full-size pane on or off   | `Cmd+Shift+Enter`                  | `Ctrl+Shift+Enter`                           |
 
-Every terminal action is also in the command palette, under **Terminal**. In a terminal, open the palette with `Cmd+Shift+P` on a Mac or `Ctrl+Shift+P` elsewhere; `Ctrl+K` goes to the shell. It acts on the terminal you were in, or else on the one you see. To change the keys, use **Settings → Keybindings**.
+Every terminal action is also in the command palette, under **Terminal**. In a terminal, open the palette with `Cmd+Shift+P` on a Mac or `Ctrl+Shift+P` elsewhere; `Ctrl+K` goes to the shell. It acts on the terminal you were in, or else on the one you see. To change the keys, use **Settings → Keyboard shortcuts**.
 
 Find marks every match and counts them; Enter and Shift+Enter step through them. In a full-screen program such as an editor, `Cmd+K` only makes the program draw its screen again. `Ctrl+L` clears the screen and keeps the history.
 
@@ -105,7 +105,7 @@ On web and desktop, a terminal tab starts with one pane. **Split Terminal** open
 
 A tab holds up to four panes; after that, a split opens a new tab. Fox keeps your layout when you restart it. A tab from an older version that has more panes keeps them all.
 
-To move between panes, search the command palette for **Focus pane left**, **Focus pane right**, **Focus pane up**, or **Focus pane down**. In a workspace tab, these commands also reach chat, files, and previews. A full-size pane stays full size as you move. Set a shortcut for each direction in **Settings → Keybindings**, or [enable a prefix key](./keybindings.md#terminal-prefix).
+To move between panes, search the command palette for **Focus pane left**, **Focus pane right**, **Focus pane up**, or **Focus pane down**. In a workspace tab, these commands also reach chat, files, and previews. A full-size pane stays full size as you move. Set a shortcut for each direction in **Settings → Keyboard shortcuts**, or [enable a prefix key](./keybindings.md#terminal-prefix).
 
 Drag a terminal by its name. When the name is hidden, hold **Command+Shift** on macOS or **Ctrl+Shift** on Windows and Linux, then drag inside the pane. Drop on a highlighted side to move the pane there, in the center to swap, or on the tab bar or the number of terminals to open the pane in its own tab. To bring in a terminal from another tab, open the list and drag its name. Press **Esc** or drop outside to cancel. Programs keep running while you drag.
 

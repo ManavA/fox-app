@@ -1,6 +1,8 @@
 # Settings and project overrides
 
-Fox separates **device preferences** (saved locally per browser/device, like Appearance and Confirmations) from **server settings** (stored on each environment, like Threads, Worktrees, and Source control).
+Fox separates **device preferences** (saved locally per browser/device, like Appearance and Confirmations) from **server settings** (stored on each environment, like Agent defaults, Worktrees, and Source control).
+
+Pages that few people need are under **Advanced** at the end of the settings list: Browser & devices, Scheduled tasks, Snapshots, Worktrees, Secrets (when an environment has secret providers), Maintenance and Labs. The settings search finds every setting, also in a folded page.
 
 ## Scope and inheritance
 

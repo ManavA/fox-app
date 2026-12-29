@@ -6,6 +6,7 @@ import {
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
   searchSettings,
+  settingsNavGroups,
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
   type SettingsSearchItem,
@@ -194,6 +195,22 @@ describe("searchSettings", () => {
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
 
+  it("finds the pages that moved or got another name by the old name", () => {
+    for (const [oldName, id] of [
+      ["Diffs & pull requests", "diff-layout"],
+      ["Diffs & pull requests", "pull-request-links-open-in-app"],
+      ["Devices", "device-hub"],
+      ["Keybindings", "keybindings"],
+      ["Chats", "default-model"],
+      ["Archive", "archive"],
+    ] as const) {
+      expect(
+        searchSettings(oldName).map((item) => item.id),
+        oldName,
+      ).toContain(id);
+    }
+  });
+
   it("finds keybinding commands by label, command id, and default key", () => {
     expect(searchSettings("toggle sidebar")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("sidebar.toggle")[0]?.id).toBe("keybinding-sidebar.toggle");
@@ -238,5 +255,42 @@ describe("searchSettings", () => {
       expect(isSettingsSearchScopeAvailable(scope, "project")).toBe(true);
       expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
     }
+  });
+});
+
+describe("settingsNavGroups", () => {
+  it("shows the pages most people need and folds the rest under Advanced", () => {
+    const groups = settingsNavGroups(true);
+    const labels = (advanced: boolean) =>
+      groups
+        .filter((group) => (group.advanced ?? false) === advanced)
+        .flatMap((group) => group.paths.map((path) => mSource(SETTINGS_NAV_LABELS[path])));
+    expect(labels(false)).toEqual([
+      "General",
+      "Appearance",
+      "Chat",
+      "Keyboard shortcuts",
+      "Voice",
+      "Providers",
+      "Agent defaults",
+      "Tools",
+      "Learning",
+      "Computer control",
+      "Projects",
+      "Source control & issues",
+      "Environments",
+      "Sharing & access",
+      "Archived chats",
+      "About",
+    ]);
+    expect(labels(true)).toEqual([
+      "Browser & devices",
+      "Scheduled tasks",
+      "Snapshots",
+      "Worktrees",
+      "Secrets",
+      "Maintenance",
+      "Labs",
+    ]);
   });
 });

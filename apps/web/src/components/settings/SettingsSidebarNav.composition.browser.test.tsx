@@ -166,3 +166,26 @@ it("navigates from a section label in the compact search overlay and closes on b
   await userEvent.keyboard("{Escape}");
   expect(documentEscapes).toBe(1);
 });
+
+it("folds the advanced pages until the person opens them or a link leads to one", async () => {
+  setup();
+  const nav = (pathname: string) => (
+    <SidebarProvider defaultOpen>
+      <SettingsSidebarNav pathname={pathname} />
+    </SidebarProvider>
+  );
+  await using screen = await render(nav("/settings/general"), { router: "/settings/general" });
+  const advanced = page.getByRole("button", { name: "Advanced" });
+  const labs = page.getByRole("button", { name: "Labs" });
+  await expect.element(advanced).toHaveAttribute("aria-expanded", "false");
+  await expect.element(labs).not.toBeInTheDocument();
+  await advanced.click();
+  await expect.element(labs).toBeVisible();
+  await advanced.click();
+  await expect.element(labs).not.toBeInTheDocument();
+
+  await screen.rerender(nav("/settings/diagnostics"));
+  await expect
+    .element(page.getByRole("button", { name: "Maintenance" }))
+    .toHaveAttribute("aria-current", "page");
+});

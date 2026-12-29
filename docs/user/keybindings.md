@@ -1,6 +1,6 @@
 # Keybindings
 
-Customize keyboard shortcuts in **Settings → Keybindings** on web and desktop. That page lists every available command ID and default binding.
+Customize keyboard shortcuts in **Settings → Keyboard shortcuts** on web and desktop. That page lists every available command ID and default binding.
 
 To free a default shortcut, choose **Unassign** from its row menu (**Reset to default** restores it).
 
@@ -31,7 +31,7 @@ In the model picker, use `Left`/`Shift+Tab` to move to the provider list, `Right
 - `mod+shift+c`: Copies the open PR's URL (or copies a thread chip link when no PR is open).
 - `mod+shift+k`: Copies the open PR's `#number`.
 
-Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybindings**.
+Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keyboard shortcuts**.
 
 ## Find
 
@@ -46,7 +46,7 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 
 ## Terminal prefix
 
-In the web or desktop workspace, choose **Ctrl+B** or **Ctrl+Space** under **Settings → Keybindings → Terminal prefix key**. It starts **Off**. In a terminal, press the prefix and then a key from the table. Pause for about half a second or press **?** to see the keys in the pane.
+In the web or desktop workspace, choose **Ctrl+B** or **Ctrl+Space** under **Settings → Keyboard shortcuts → Terminal prefix key**. It starts **Off**. In a terminal, press the prefix and then a key from the table. Pause for about half a second or press **?** to see the keys in the pane.
 
 | Key after the prefix             | Action                                                                                     |
 | -------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -62,7 +62,7 @@ In the web or desktop workspace, choose **Ctrl+B** or **Ctrl+Space** under **Set
 
 Press **Esc** to cancel. An unrecognized key also cancels the sequence. Press the prefix twice to send it to the program, for example when using tmux.
 
-Assign direct shortcuts for **Focus pane left**, **Focus pane right**, **Focus pane up**, and **Focus pane down** in **Settings → Keybindings**. Focus moves to a pane that shares an edge. At the edge of the layout it stays where it is. See [Terminal splits](./terminal.md#splits) for the commands to move and resize panes.
+Assign direct shortcuts for **Focus pane left**, **Focus pane right**, **Focus pane up**, and **Focus pane down** in **Settings → Keyboard shortcuts**. Focus moves to a pane that shares an edge. At the edge of the layout it stays where it is. See [Terminal splits](./terminal.md#splits) for the commands to move and resize panes.
 
 ## Hardware keyboards on iPad and Android
 
@@ -117,7 +117,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
 - `mod+;` (`agent.nextNeedsYou`) opens the next agent that needs you: an approval, a question, or an error. `mod+shift+;` (`agent.peekNextNeedsYou`) shows it over the present page instead.
 - On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs.
-- To switch by visit history, assign shortcuts to `thread.recent.next` and `thread.recent.previous` in **Settings → Keybindings**. With a Ctrl shortcut, hold Ctrl to see the list, press Tab to move, then release Ctrl to open the selected thread. Press Escape to cancel.
+- To switch by visit history, assign shortcuts to `thread.recent.next` and `thread.recent.previous` in **Settings → Keyboard shortcuts**. With a Ctrl shortcut, hold Ctrl to see the list, press Tab to move, then release Ctrl to open the selected thread. Press Escape to cancel.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 
 ## Reserved and platform shortcuts

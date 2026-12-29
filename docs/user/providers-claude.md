@@ -57,7 +57,7 @@ When the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) is
 - Fox looks for the extension only on the machine that runs Claude. Claude Code picks the browser it connects to.
 - If Fox does not find your browser profile, add `--chrome` to **Launch arguments**.
 - To turn it off, add `--no-chrome` to **Launch arguments**. You can also set `CLAUDE_CODE_ENABLE_CFC=0` in the instance's **Environment variables** or in your user or managed Claude settings. Or turn off **Enabled by default** in Claude Code's `/chrome` menu.
-- Turning off **Settings → Browser → Agent browser access** only stops Fox from turning it on automatically. Your explicit Claude in Chrome settings still apply. Project settings cannot turn it on.
+- Turning off **Settings → Browser & devices → Agent browser access** only stops Fox from turning it on automatically. Your explicit Claude in Chrome settings still apply. Project settings cannot turn it on.
 - Claude acts on sites under your normal Claude permissions. Your permission mode and rules decide when it asks first.
 
 ## OpenRouter and DeepSeek
