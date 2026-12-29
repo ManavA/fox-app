@@ -204,7 +204,7 @@ function readableWorkspaceColors(colors: ThemeColors): ThemeColors {
   const selected = (row: string) => setApart(row, [sidebar, canvas], colors.sidebarForeground);
   const sidebarRowActive = selected(colors.sidebarRowActive);
   const sidebarRowSelected = selected(colors.sidebarRowSelected);
-  const surfaces = [canvas, sidebar, surface, surfaceOverlay, accentSurface, sidebarRowActive];
+  const surfaces = [canvas, sidebar, surface, surfaceOverlay, accentSurface];
   const sidebarSurfaces = [sidebar, sidebarRowActive, sidebarRowSelected];
   return {
     ...colors,

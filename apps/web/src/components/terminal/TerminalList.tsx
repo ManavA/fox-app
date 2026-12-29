@@ -123,13 +123,19 @@ export function TerminalName({
             <TerminalAttentionMark threadRef={threadRef} terminalId={terminalId} />
             <span className="min-w-0 truncate">{label}</span>
             {program?.state === "working" && program.progress !== null ? (
-              <span aria-hidden className="text-3xs text-muted-foreground tabular-nums">
+              <span
+                aria-hidden
+                className="text-3xs text-muted-foreground tabular-nums group-data-active-terminal/pane:text-sidebar-muted-foreground"
+              >
                 {program.progress}%
               </span>
             ) : null}
           </button>
           {detail !== undefined && detail !== label ? (
-            <span dir="auto" className="min-w-0 flex-1 truncate text-muted-foreground">
+            <span
+              dir="auto"
+              className="min-w-0 flex-1 truncate text-muted-foreground group-data-active-terminal/pane:text-sidebar-muted-foreground"
+            >
               {detail}
             </span>
           ) : null}
@@ -210,7 +216,7 @@ export function TerminalList({
                 className={cn(
                   "h-7 rounded-md px-1.5",
                   terminalId === names.activeTerminalId
-                    ? "bg-accent font-medium text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+                    ? "bg-sidebar-row-active font-medium text-sidebar-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
                     : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                 )}
               />

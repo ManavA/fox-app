@@ -280,7 +280,7 @@ function WorkspaceTabItem({
                     : undefined,
                 );
               }}
-              className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-md ps-3 pe-1 text-muted-foreground hover:text-foreground aria-selected:font-medium aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+              className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-md ps-3 pe-1 text-muted-foreground hover:text-foreground aria-selected:font-medium aria-selected:text-sidebar-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             />
           }
         >

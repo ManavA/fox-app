@@ -2468,7 +2468,7 @@ function TerminalPanes({
                   terminalId={terminalId}
                   renamesHere
                   detail={detailById?.get(terminalId)}
-                  className="h-full flex-1 text-muted-foreground group-data-active-terminal/pane:font-medium group-data-active-terminal/pane:text-foreground"
+                  className="h-full flex-1 text-muted-foreground group-data-active-terminal/pane:font-medium group-data-active-terminal/pane:text-sidebar-foreground"
                 >
                   {layout.zoomed || activeGroup.terminalIds.length > 1 ? (
                     <SharedTooltipTrigger
