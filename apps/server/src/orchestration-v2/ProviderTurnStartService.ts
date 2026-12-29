@@ -2285,7 +2285,7 @@ export const layer: Layer.Layer<
                   !rolledBackRunIds.has(item.runId)));
             if (item.runId === run.id || (!acceptedNatively && !deliveredItemIds.has(item.id)))
               return 0;
-            const historical = historicalMessage(item);
+            const historical = historicalMessage(item, messageReceiver(projection.thread));
             const nativeAttachments =
               item.type === "user_message" && acceptedNatively
                 ? attachmentTokenAllowance(item.attachments)
@@ -2369,6 +2369,7 @@ export const layer: Layer.Layer<
                     strategy: "delta_since_target_last_seen",
                     items: historyWithPromptReference(missedItems),
                     runs: projection.runs,
+                    receiver: messageReceiver(projection.thread),
                     createdAt: yield* DateTime.now,
                   }),
                 ];
@@ -2466,6 +2467,7 @@ export const layer: Layer.Layer<
             coveredRunOrdinals: { from, to },
             strategy: "full_thread_summary",
             runs,
+            receiver: messageReceiver(projection.thread),
             items,
             createdAt,
           });

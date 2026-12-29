@@ -688,6 +688,51 @@ it.live("a worker is not told that the user asked when a scheduled task started 
   ),
 );
 
+it.live.each(["start_immediately", "restart_active"] as const)(
+  "a worker that changes provider with %s still reads that the user started its task",
+  (mode) =>
+    onMachine((machine) =>
+      Effect.gen(function* () {
+        yield* openLead(machine);
+        const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [read("First")],
+        });
+        const worker = workers[0]!.threadId!;
+        yield* working(machine, worker);
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const { runs } = yield* orchestrator.getThreadProjection(worker);
+        if (mode === "start_immediately") {
+          yield* machine.end(worker, "completed", "Half done.");
+          yield* eventually(
+            orchestrator.getThreadProjection(worker),
+            ({ runs }) => runs[0]?.status === "completed",
+          );
+        }
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("switch-worker"),
+          threadId: worker,
+          messageId: MessageId.make("message:switch-worker"),
+          text: "Go on with this model.",
+          attachments: [],
+          modelSelection: { instanceId: codex.instanceId, model: codex.model },
+          dispatchMode:
+            mode === "restart_active" ? { type: mode, targetRunId: runs[0]!.id } : { type: mode },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const { contextHandoffs } = yield* eventually(
+          orchestrator.getThreadProjection(worker),
+          ({ contextHandoffs }) => contextHandoffs.length > 0,
+        );
+        expect(contextHandoffs.map(({ summaryText }) => summaryText)).toEqual([
+          expect.stringContaining("the user's own request in the lead chat"),
+        ]);
+      }),
+    ),
+);
+
 it.live("a group message reaches running and queued workers and skips stopped workers", () =>
   onMachine(
     (machine) =>

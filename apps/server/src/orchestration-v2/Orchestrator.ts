@@ -69,6 +69,7 @@ import {
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   isDelegatedAppThread,
+  messageReceiver,
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   OrchestrationV2Command,
@@ -3691,6 +3692,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                       }
                     : { from: 1, to: 1 },
                 runs: projection.runs,
+                receiver: messageReceiver(projection.thread),
                 strategy: handoffStrategy,
                 items: [
                   ...inheritedItems,
@@ -8469,6 +8471,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ? [...(yield* readInheritedItems(input.projection.thread)), ...localItems]
               : localItems,
           runs: input.projection.runs,
+          receiver: messageReceiver(input.projection.thread),
           createdAt: now,
         })
         .pipe(mapDispatchError(input.command));
@@ -11366,6 +11369,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               afterUsageLimit: switchingAfterLimit,
               items: providerSwitchItems,
               runs: projection.runs,
+              receiver: messageReceiver(projection.thread),
               createdAt: now,
             })
             .pipe(

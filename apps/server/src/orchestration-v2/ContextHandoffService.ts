@@ -2,6 +2,7 @@ import { redactProviderFailureText } from "@t3tools/provider-core/server/failure
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import { ProviderThreadId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  type MessageReceiver,
   type OrchestrationV2AppThread,
   type OrchestrationV2TurnItem,
   type OrchestrationV2Run,
@@ -90,6 +91,7 @@ export interface ContextHandoffServiceV2Shape {
     readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
     readonly afterUsageLimit?: boolean;
     readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+    readonly receiver?: MessageReceiver;
     readonly strategy: Extract<
       OrchestrationV2ContextHandoff["strategy"],
       "delta_since_target_last_seen" | "full_thread_summary"
@@ -678,6 +680,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
       readonly afterUsageLimit?: boolean;
       readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+      readonly receiver?: MessageReceiver;
       readonly strategy: Extract<
         OrchestrationV2ContextHandoff["strategy"],
         "delta_since_target_last_seen" | "full_thread_summary"
@@ -726,6 +729,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
             input.afterUsageLimit
               ? item
               : limitCommandOutput(withContextSources(item, attachmentsDir)),
+            input.receiver,
           );
           if (historical === null) return [];
           const message = input.afterUsageLimit
