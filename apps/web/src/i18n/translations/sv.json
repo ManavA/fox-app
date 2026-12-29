@@ -11971,7 +11971,6 @@
   "d79fec3060cebf1f": "Spela",
   "d7a188a723ac7d5a": [["count", "plural", { "one": [["count"], " språk"], "other": [["count"], " språk"] }]],
   "d7acad5dde4c1d1b": "Söker efter en API-nyckel…",
-  "d7aedaf2fd73c419": "Standardmodell för nya trådar, vald automatiskt. Projekt kan åsidosätta den.",
   "d7b488b31b528278": [{ "t": "b", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "av dina ", { "i": 3, "v": "v" }, " i T3 Code."],
   "d7b4952ef93ee5dd": [["count", "plural", { "one": ["Listade väntande frågor ", ["count"], " gång"], "other": ["Listade väntande frågor ", ["count"], " gånger"] }]],
   "d7bf7c4fdd617190": "Kontrollerar dina MCP-servrar …",
@@ -14114,5 +14113,18 @@
   "5a7a9cc6bf56f8b1": "Agenter här kan sedan starta, skicka meddelanden till och vänta på trådar på varje dator du väljer. Varje länk visas under Klienter i den datorns Delning och åtkomst, där den kan återkallas.",
   "f9f76d8292350d09": "Agenter här kan sedan starta, skicka meddelanden till och vänta på trådar där. Den visas under Klienter i miljöns Delning och åtkomst, där den kan återkallas.",
   "0f50fb9f56cfb67d": "Skapa en länk på en dator: Inställningar → Delning och åtkomst → Klienter → Skapa länk, och klistra sedan in koden här.",
-  "2dda864ac26b7a41": ["Skapa en länk på ", { "i": 1, "v": "v" }, ": Inställningar → Delning och åtkomst → Klienter → Skapa länk och klistra sedan in dess kod här."]
+  "2dda864ac26b7a41": ["Skapa en länk på ", { "i": 1, "v": "v" }, ": Inställningar → Delning och åtkomst → Klienter → Skapa länk och klistra sedan in dess kod här."],
+  "f8f6f073d678ce29": "Kontrollpunkten hoppades över: mer än 256 MB nya data i en projektmapp. Mappens ändringar under den här turen kan inte visas som diff, och den kanske inte återställs vid tillbakaspolning. Lägg till stora bygg- eller cachemappar i .gitignore för att spara kontrollpunkter igen.",
+  "850ba6fd38377f70": "Kunde inte sluta dela",
+  "5c77c39ac18de9b7": [["count", "plural", { "one": ["Försökte ändra ", ["count"], " fil"], "other": ["Försökte ändra ", ["count"], " filer"] }]],
+  "8d57cc63381c466a": [["count", "plural", { "one": ["Försökte köra ", ["count"], " kommando"], "other": ["Försökte köra ", ["count"], " kommandon"] }]],
+  "f644a73f0a47810d": "Nya trådar använder modellen från den aktuella tråden eller ditt senaste val. Annars används modellen som visas här. Projekt kan åsidosätta inställningen.",
+  "0408f69f10dfe816": "Den här datorn kunde inte slå upp den senaste versionen. Det kan finnas en nyare.",
+  "7e11663d5385e332": "Delade trådar",
+  "7281db75fc850ed0": "gästlänk sluta dela återkalla avsluta åtkomst",
+  "4e571ddcd370f1fc": "Frigör nu",
+  "8d657deca274c0d6": "Fäller ihop korta uppdateringar från subagenter och pull requests när ett nyare svar ersätter dem. Fäll ut arbetstiden för att se dem igen.",
+  "344b046f45cf423f": "Fäll ihop bakgrundsuppdateringar",
+  "d5bb83c5a9dc2b6a": "beta fäll ihop dölj subagent granskning pull request bevaka status svar chatt",
+  "b69a52f49e86a2bd": ["Kunde inte söka efter leverantörsuppdateringar: ", ["machines"]]
 }

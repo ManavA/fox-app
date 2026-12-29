@@ -12179,7 +12179,6 @@
   "d79fec3060cebf1f": "Reproducir",
   "d7a188a723ac7d5a": [["count", "plural", { "one": [["count"], " idioma"], "other": [["count"], " idiomas"] }]],
   "d7acad5dde4c1d1b": "Buscando una clave de API…",
-  "d7aedaf2fd73c419": "Modelo predeterminado para los nuevos hilos, seleccionado automáticamente. Los proyectos pueden anularlo.",
   "d7b488b31b528278": [{ "t": "b", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "de tus ", { "i": 3, "v": "v" }, " en T3 Code."],
   "d7b4952ef93ee5dd": [["count", "plural", { "one": ["Listó preguntas pendientes ", ["count"], " vez"], "other": ["Listó preguntas pendientes ", ["count"], " veces"] }]],
   "d7bf7c4fdd617190": "Comprobando tus servidores MCP…",
@@ -14374,5 +14373,18 @@
   "5a7a9cc6bf56f8b1": "Así los agentes de aquí podrán iniciar hilos en cada máquina que elijas, enviarles mensajes y esperarlos. Cada vínculo aparece en Clientes, en Compartir y acceso de esa máquina, donde se puede revocar.",
   "f9f76d8292350d09": "Así los agentes de aquí podrán iniciar hilos allí, enviarles mensajes y esperarlos. Aparece en Clientes, en Compartir y acceso de ese entorno, donde se puede revocar.",
   "0f50fb9f56cfb67d": "Crea un enlace en una máquina: Ajustes → Compartir y acceso → Clientes → Crear enlace, y pega aquí su código.",
-  "2dda864ac26b7a41": ["Crea un enlace en ", { "i": 1, "v": "v" }, ": Ajustes → Compartir y acceso → Clientes → Crear enlace, y pega aquí su código."]
+  "2dda864ac26b7a41": ["Crea un enlace en ", { "i": 1, "v": "v" }, ": Ajustes → Compartir y acceso → Clientes → Crear enlace, y pega aquí su código."],
+  "f8f6f073d678ce29": "Punto de control omitido: más de 256 MB de datos nuevos en una carpeta del proyecto. Sus cambios de este turno no se pueden mostrar como diff y es posible que no se restaure al volver atrás. Para volver a guardar puntos de control, añade a .gitignore las carpetas grandes de compilación o caché.",
+  "850ba6fd38377f70": "No se pudo dejar de compartir",
+  "5c77c39ac18de9b7": [["count", "plural", { "one": ["Se intentó cambiar ", ["count"], " archivo"], "other": ["Se intentó cambiar ", ["count"], " archivos"] }]],
+  "8d57cc63381c466a": [["count", "plural", { "one": ["Se intentó ejecutar ", ["count"], " comando"], "other": ["Se intentó ejecutar ", ["count"], " comandos"] }]],
+  "f644a73f0a47810d": "Los nuevos hilos usan el modelo del hilo actual o tu última elección. Si no hay ninguno, usan el modelo que se muestra aquí. Los proyectos pueden cambiar este ajuste.",
+  "0408f69f10dfe816": "Esta máquina no pudo consultar la última versión. Puede que haya una más reciente.",
+  "7e11663d5385e332": "Hilos compartidos",
+  "7281db75fc850ed0": "enlace de invitado dejar de compartir revocar quitar acceso",
+  "4e571ddcd370f1fc": "Liberar ahora",
+  "8d657deca274c0d6": "Contrae las actualizaciones breves de subagentes y pull requests cuando una respuesta más reciente las reemplaza. Expande el tiempo de trabajo para volver a verlas.",
+  "344b046f45cf423f": "Contraer actualizaciones en segundo plano",
+  "d5bb83c5a9dc2b6a": "beta contraer ocultar subagente revisión pull request seguimiento estado respuestas chat",
+  "b69a52f49e86a2bd": ["No se pudieron comprobar las actualizaciones de proveedores: ", ["machines"]]
 }

@@ -234,23 +234,6 @@ it("dismisses a sidebar row menu without opening its chat", async () => {
   await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
   expect(app.router.history.location.pathname).toBe(path);
   expect(row.element().getAttribute("aria-current")).toBeNull();
-
-  const nativeMenu = vi.fn(async () => null);
-  const previousBridge = window.desktopBridge;
-  window.desktopBridge = {
-    ...previousBridge,
-    getClientPlatform: () => "darwin",
-    showContextMenu: nativeMenu,
-  } as DesktopBridge;
-  try {
-    await row.click({ button: "right" });
-    await vi.waitFor(() => expect(nativeMenu).toHaveBeenCalledOnce());
-    expect(app.router.history.location.pathname).toBe(path);
-    expect(row.element().getAttribute("aria-current")).toBeNull();
-  } finally {
-    if (previousBridge) window.desktopBridge = previousBridge;
-    else delete window.desktopBridge;
-  }
 });
 
 it("keeps Done rows in place through successive clicks and shows both chats after regrouping", async () => {

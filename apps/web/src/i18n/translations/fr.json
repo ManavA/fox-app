@@ -12215,7 +12215,6 @@
   "d79fec3060cebf1f": "Lancer",
   "d7a188a723ac7d5a": [["count", "plural", { "one": [["count"], " langue"], "other": [["count"], " langues"] }]],
   "d7acad5dde4c1d1b": "Recherche d’une clé API…",
-  "d7aedaf2fd73c419": "Modèle par défaut des nouveaux fils, sélectionné automatiquement. Les projets peuvent le remplacer.",
   "d7b488b31b528278": [{ "t": "b", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "sur vos ", { "i": 3, "v": "v" }, " dans T3 Code."],
   "d7b4952ef93ee5dd": [["count", "plural", { "one": ["Questions en attente listées ", ["count"], " fois"], "other": ["Questions en attente listées ", ["count"], " fois"] }]],
   "d7bf7c4fdd617190": "Vérification de vos serveurs MCP…",
@@ -14428,5 +14427,18 @@
   "5a7a9cc6bf56f8b1": "Les agents d’ici pourront alors lancer des fils sur chaque machine choisie, leur envoyer des messages et les attendre. Chaque association apparaît sous Clients dans Partage et accès de la machine concernée, où elle peut être révoquée.",
   "f9f76d8292350d09": "Les agents d’ici pourront alors lancer des fils là-bas, leur envoyer des messages et les attendre. L’association apparaît sous Clients dans Partage et accès de cet environnement, où elle peut être révoquée.",
   "0f50fb9f56cfb67d": "Créez un lien sur une machine : Paramètres → Partage et accès → Clients → Créer un lien, puis collez son code ici.",
-  "2dda864ac26b7a41": ["Créez un lien sur ", { "i": 1, "v": "v" }, " : Paramètres → Partage et accès → Clients → Créer un lien, puis collez son code ici."]
+  "2dda864ac26b7a41": ["Créez un lien sur ", { "i": 1, "v": "v" }, " : Paramètres → Partage et accès → Clients → Créer un lien, puis collez son code ici."],
+  "f8f6f073d678ce29": "Point de contrôle ignoré : plus de 256 Mo de nouvelles données dans un dossier du projet. Ses modifications pendant ce tour ne peuvent pas être affichées sous forme de diff, et un retour en arrière pourrait ne pas le restaurer. Pour enregistrer à nouveau des points de contrôle, ajoutez les gros dossiers de build ou de cache à .gitignore.",
+  "850ba6fd38377f70": "Impossible d’arrêter le partage",
+  "5c77c39ac18de9b7": [["count", "plural", { "one": ["Tentative de modification de ", ["count"], " fichier"], "other": ["Tentative de modification de ", ["count"], " fichiers"] }]],
+  "8d57cc63381c466a": [["count", "plural", { "one": ["Tentative d’exécution de ", ["count"], " commande"], "other": ["Tentative d’exécution de ", ["count"], " commandes"] }]],
+  "f644a73f0a47810d": "Les nouveaux fils utilisent le modèle du fil actuel ou votre dernier choix. À défaut, ils utilisent le modèle affiché ici. Les projets peuvent remplacer ce réglage.",
+  "0408f69f10dfe816": "Cette machine n’a pas pu rechercher la dernière version. Une version plus récente existe peut-être.",
+  "7e11663d5385e332": "Fils partagés",
+  "7281db75fc850ed0": "lien invité arrêter le partage révoquer retirer l'accès",
+  "4e571ddcd370f1fc": "Décharger maintenant",
+  "8d657deca274c0d6": "Replie les courtes mises à jour des sous-agents et des pull requests dès qu’une réponse plus récente les remplace. Déplie la durée de travail pour les revoir.",
+  "344b046f45cf423f": "Replier les mises à jour en arrière-plan",
+  "d5bb83c5a9dc2b6a": "bêta replier masquer sous-agent revue pull request suivi statut réponses chat",
+  "b69a52f49e86a2bd": ["Impossible de vérifier les mises à jour des fournisseurs : ", ["machines"]]
 }

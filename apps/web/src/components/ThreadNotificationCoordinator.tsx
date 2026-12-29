@@ -712,7 +712,9 @@ export function startThreadNotifications(
           ? `${status}:${requestId}`
           : `${thread.latestRun?.runId ?? ""}:${status}`;
       const completed = status === "ready" && thread.latestRun?.status === "completed";
-      const settled = !child && completed && !monitorHoldsWakeCompletion(rawThread);
+      // A run that ended on blocked tool calls asks for the user, so it is not also done.
+      const settled =
+        !child && completed && !needsAttention && !monitorHoldsWakeCompletion(rawThread);
       const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");
       const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
       const state = {

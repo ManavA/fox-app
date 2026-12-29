@@ -1226,10 +1226,7 @@ export default function Sidebar({
       position: { x: number; y: number },
       source: ContextMenuSource,
       minWidth?: number,
-    ) =>
-      listHold.duringMenu(() =>
-        api.contextMenu.show(items, position, source, { minWidth, nativeOnMac: true }),
-      ),
+    ) => listHold.duringMenu(() => api.contextMenu.show(items, position, source, { minWidth })),
   );
   const peekOpen = useAgentPeekStore((state) => state.threadRef !== null);
   const openTabKeys = useStore(

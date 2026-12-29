@@ -180,6 +180,8 @@ describe("runMigrations", () => {
           "ResumingMessageIndex",
           "RunningNativeSubagentIndex",
           "RefreshMultilineInlineCodeSearchText",
+          "SharedSessionSubagentIndexes",
+          "LaunchNotices",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

@@ -739,6 +739,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
 
   const preferredToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
+  // Find shows Zen as `hideAll`, but Zen ignores this toggle either way.
+  const foldBackgroundUpdates = useClientSettings(
+    (settings) => settings.foldBackgroundUpdates && settings.toolCallVisibility !== "zen",
+  );
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
@@ -755,6 +759,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           isWorking,
           runlessWorkActive,
           toolCallVisibility,
+          foldBackgroundUpdates,
           revealedMessageId,
         },
         m,
@@ -803,6 +808,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           isWorking,
           runlessWorkActive,
           toolCallVisibility,
+          foldBackgroundUpdates,
           revealedMessageId,
         },
         m,
@@ -872,6 +878,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       activeFindRunId && collapsedRunIds.has(activeFindRunId)
         ? new Set([...collapsedRunIds].filter((runId) => runId !== activeFindRunId))
         : collapsedRunIds,
+    foldBackgroundUpdates,
     revealedMessageId,
     revealedWorkEntryId: findActive ? activeFindMatch?.entryId : undefined,
   });
@@ -1981,6 +1988,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     isWorking,
     runlessWorkActive,
     toolCallVisibility,
+    foldBackgroundUpdates,
     rows,
     contentInsetEndAdjustment,
   });

@@ -164,6 +164,7 @@ export function checkpointStoreTestLayer(
           overrides.hasCheckpointRef?.({ cwd, checkpointRef }) ?? Effect.succeed(false),
       ).pipe(Effect.map(Option.getOrUndefined)),
     hasCheckpointRef: () => Effect.succeed(false),
+    markCheckpointScope: () => Effect.void,
     copyCheckpointRef: () => Effect.succeed(false),
     copyCheckpointRefIfUnchanged: () => Effect.succeed(false),
     prepareRestore: () => Effect.undefined,

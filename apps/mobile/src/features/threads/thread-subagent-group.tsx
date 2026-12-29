@@ -70,7 +70,7 @@ export function ThreadSubagentGroup(props: {
   );
   const threadId = members[0]!.threadId;
   const liveAgents = useAtomValue(
-    environmentThreadDetails.threadAtom(scopeThreadRef(props.environmentId, threadId)),
+    environmentThreadDetails.threadOutlineAtom(scopeThreadRef(props.environmentId, threadId)),
     (thread) => thread?.projection.subagents,
   );
   const swarm = useAtomValue(
