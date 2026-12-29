@@ -12,7 +12,12 @@ let package = Package(
   ],
   targets: [
     .target(name: "FoxKit", path: "FoxKit/Sources/FoxKit"),
-    .target(name: "FoxTerm", dependencies: ["FoxKit"]),
+    .target(name: "CGhostty"),
+    .target(
+      name: "FoxTerm", dependencies: ["FoxKit", "CGhostty"],
+      linkerSettings: [.unsafeFlags(["-LVendor/Ghostty", "-lghostty-vt", "-lz"])]),
+    .target(name: "TestShell", path: "Tests/TestShell"),
+    .testTarget(name: "FoxTermTests", dependencies: ["FoxTerm", "TestShell"]),
     .executableTarget(name: "FoxMac", dependencies: ["FoxKit", "FoxTerm"]),
     .executableTarget(name: "fox-kit-probe", dependencies: ["FoxKit"]),
     .testTarget(name: "FoxKitTests", dependencies: ["FoxKit"]),

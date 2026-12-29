@@ -1,0 +1,38 @@
+#include <ghostty/vt.h>
+typedef struct FoxVT FoxVT;
+typedef struct {
+  uint32_t fg, bg, underline;
+  uint16_t flags;
+  uint8_t width;
+  bool linked, wrapped;
+  size_t count;
+  uint8_t text[128];
+} FoxCell;
+typedef struct {
+  uint32_t background, cursor;
+  int x, y, shape;
+} FoxFrame;
+FoxVT *ft_new(uint16_t cols, uint16_t rows);
+void ft_free(FoxVT *);
+GhosttyTerminal ft_terminal(FoxVT *);
+FoxFrame ft_frame(FoxVT *);
+bool ft_row(FoxVT *, int32_t *y);
+bool ft_cell(FoxVT *, FoxCell *);
+void ft_clean(FoxVT *);
+size_t ft_link(FoxVT *, int x, int y, uint8_t *, size_t);
+GhosttyTerminalScrollbar ft_scroll(FoxVT *, int delta);
+bool ft_tracking(FoxVT *);
+bool ft_bracketed(FoxVT *);
+size_t ft_key(FoxVT *, uint16_t code, int action, int mods, int consumed,
+              uint32_t base, const uint8_t *text, size_t len, uint8_t *out,
+              size_t cap);
+size_t ft_mouse(FoxVT *, int action, int button, int mods, float x, float y,
+                int w, int h, uint8_t *out, size_t cap);
+typedef struct {
+  int32_t col, row;
+  uint32_t x, y, w, h, sx, sy, sw, sh, width, height;
+  GhosttyImageLayer layer;
+  GhosttyKittyImageFormat format;
+  GhosttyString pixels;
+} FoxImage;
+bool ft_image(FoxVT *, FoxImage *);
