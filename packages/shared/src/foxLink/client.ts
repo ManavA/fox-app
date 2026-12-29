@@ -9,6 +9,7 @@ import {
   fromBase64Url,
   linkBodyHash,
   linkKeyId,
+  linkMarkAnswer,
   linkSigningInput,
   toBase64Url,
   type LinkAction,
@@ -89,6 +90,32 @@ const ANSWER_WITHIN_MS = 20_000;
 const OPEN_WITHIN_MS = 10_000;
 const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 5 * 60_000;
+/** A connection that lasted this long was a good one; the next retry is quick again. */
+const STEADY_MS = 5 * 60_000;
+/** Also keeps the time within what a timer can hold. */
+const LONGEST_PAUSE_MS = 24 * 3_600_000;
+/** For TLS over the relay, with opening the stream. */
+const RELAY_WITHIN_MS = 25_000;
+
+const parse = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+const fieldsOf = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+
+/** Null for anything a relay of this protocol does not say. */
+const readNotice = (text: string): LinkNotice | null => {
+  const { peer, mark, close, reason, now } = fieldsOf(parse(text));
+  if (typeof peer === "boolean") return { peer };
+  if (typeof mark === "string") return { mark };
+  return typeof close === "number" && typeof reason === "string" && typeof now === "number"
+    ? { close, reason, now }
+    : null;
+};
 
 const credential = async (
   { relay, identity, room, invite, platform }: RelayOptions,
@@ -122,6 +149,7 @@ export class RelayLine {
   #streams: Streams | undefined;
   #cancelTimer: (() => void) | undefined;
   #retry = FIRST_RETRY_MS;
+  #connectedAt: number | undefined;
   #clockOffset = 0;
 
   /** Connects at once. `onStream` gets what the other device opens; its key is not proven yet. */
@@ -208,17 +236,12 @@ export class RelayLine {
     this.#cancelTimer = undefined;
     const socket = this.#socket;
     this.#socket = undefined;
-    this.#newStreams(undefined);
+    this.#streams?.failAll("The connection was lost.");
+    this.#streams = undefined;
     if (socket === undefined) return;
     socket.onopen = socket.onmessage = socket.onclose = null;
     socket.onerror = () => undefined;
     socket.close();
-  }
-
-  #newStreams(streams: Streams | undefined) {
-    const old = this.#streams;
-    this.#streams = streams;
-    old?.failAll("The connection was lost.");
   }
 
   async #connect() {
@@ -234,6 +257,15 @@ export class RelayLine {
     url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
     const socket = platform.socket(url.href, [LINK_PROTOCOL, token]);
     this.#socket = socket;
+    this.#streams = new Streams({
+      side: this.#side,
+      start: new DataView(platform.random(4).slice().buffer).getUint32(0),
+      send: (frame) => {
+        if (socket === this.#socket) socket.send(frame as Uint8Array<ArrayBuffer>);
+      },
+      onStream: this.#onStream,
+      clock: platform,
+    });
     socket.binaryType = "arraybuffer";
     socket.onerror = () => undefined;
     socket.onmessage = ({ data }) => this.#receive(socket, data);
@@ -248,23 +280,13 @@ export class RelayLine {
       return this.#streams?.receive(new Uint8Array(data as ArrayBuffer));
     }
     if (data === "pong") return;
-    const notice = JSON.parse(data) as LinkNotice;
-    if ("close" in notice) return this.#closed(notice.close, notice.reason);
-    this.#retry = FIRST_RETRY_MS;
-    const { peer } = notice;
-    const start = new DataView(this.#options.platform.random(4).slice().buffer).getUint32(0);
-    this.#newStreams(
-      peer
-        ? new Streams({
-            side: this.#side,
-            start,
-            send: (frame) => this.#socket?.send(frame as Uint8Array<ArrayBuffer>),
-            onStream: this.#onStream,
-            clock: this.#options.platform,
-          })
-        : undefined,
-    );
-    this.#set({ at: peer ? "ready" : "alone" });
+    const notice = readNotice(data);
+    if (notice === null) return this.#closed(1006, "");
+    if ("mark" in notice) return socket.send(linkMarkAnswer(notice.mark));
+    if ("close" in notice) return this.#closed(notice.close, notice.reason, notice.now);
+    this.#connectedAt ??= this.#options.platform.now();
+    this.#streams?.failAll("The other device was away.");
+    this.#set({ at: notice.peer ? "ready" : "alone" });
   }
 
   #alive(socket: LinkSocket) {
@@ -278,9 +300,14 @@ export class RelayLine {
     });
   }
 
-  #closed(code: number, reason: string) {
+  #closed(code: number, reason: string, relayNow?: number) {
     this.#drop();
     const now = this.#options.platform.now();
+    if (relayNow !== undefined) this.#clockOffset = relayNow - now;
+    if (this.#connectedAt !== undefined && now - this.#connectedAt >= STEADY_MS) {
+      this.#retry = FIRST_RETRY_MS;
+    }
+    this.#connectedAt = undefined;
     switch (code) {
       case LINK_CLOSE.ended:
         return this.#over("ended");
@@ -291,9 +318,7 @@ export class RelayLine {
         return this.#over("refused");
       case LINK_CLOSE.limit:
       case LINK_CLOSE.off:
-        return this.#pause(Math.max(Number(reason) || 0, now + LAST_RETRY_MS));
-      case LINK_CLOSE.clock:
-        this.#clockOffset = Number(reason) - now || 0;
+        return this.#pause((Number(reason) || 0) - (now + this.#clockOffset));
     }
     const wait = this.#retry * (0.5 + this.#options.platform.random(1)[0]! / 256);
     this.#retry = Math.min(this.#retry * 2, LAST_RETRY_MS);
@@ -301,11 +326,11 @@ export class RelayLine {
     this.#cancelTimer = this.#options.platform.after(wait, () => void this.#connect());
   }
 
-  #pause(until: number) {
-    this.#set({ at: "paused", until });
-    const wait = until - this.#options.platform.now();
-    const spread = wait + this.#options.platform.random(1)[0]! * 1_000;
-    this.#cancelTimer = this.#options.platform.after(spread, () => {
+  #pause(asked: number) {
+    const { platform } = this.#options;
+    const wait = Math.min(Math.max(asked, LAST_RETRY_MS), LONGEST_PAUSE_MS);
+    this.#set({ at: "paused", until: platform.now() + wait });
+    this.#cancelTimer = platform.after(wait + platform.random(1)[0]! * 1_000, () => {
       this.#set({ at: "connecting" });
       void this.#connect();
     });
@@ -323,24 +348,19 @@ const ask = async (options: RelayOptions, action: LinkAction, input?: object) =>
       authorization: `Fox ${await credential(options, action, body, clockOffset)}`,
       body,
     });
-    let answer: { reason?: string; error?: string; until?: number } = {};
-    try {
-      answer = JSON.parse(text) as typeof answer;
-    } catch {
-      // A page of the network in between; the status says enough.
-    }
-    return { status, answer };
+    return { status, answer: fieldsOf(parse(text)) };
   };
   let result = await send(0);
-  if (result.answer.reason === "clock" && result.answer.until !== undefined) {
-    result = await send(result.answer.until - options.platform.now());
+  const { reason, now } = result.answer;
+  if (reason === "clock" && typeof now === "number") {
+    result = await send(now - options.platform.now());
   }
   const { status, answer } = result;
   if (status === 200) return { ok: true } satisfies RelayAnswer;
   return {
     ok: false,
     status,
-    reason: answer.reason ?? answer.error ?? "unknown",
+    reason: String(answer.reason ?? answer.error ?? "unknown"),
   } satisfies RelayAnswer;
 };
 
@@ -368,7 +388,11 @@ export const openToPeer = async <Secured>(input: {
   readonly directWithinMs: number;
   readonly platform: Pick<LinkPlatform, "after">;
 }): Promise<{ readonly secured: Secured; readonly way: "direct" | "relay" }> => {
-  for (const connect of input.direct) {
+  const reach = async (
+    connect: () => Promise<ByteStream>,
+    way: "direct" | "relay",
+    withinMs: number,
+  ) => {
     let stream: ByteStream | undefined;
     let late = false;
     let cancel = () => {};
@@ -378,31 +402,34 @@ export const openToPeer = async <Secured>(input: {
         connected.close();
         throw new LinkError({ reason: "unreachable" });
       }
-      return input.secure(connected, "direct");
+      return input.secure(connected, way);
     });
     const deadline = new Promise<never>((_resolve, reject) => {
-      cancel = input.platform.after(input.directWithinMs, () => {
+      cancel = input.platform.after(withinMs, () => {
         late = true;
         reject(new LinkError({ reason: "unreachable" }));
       });
     });
     try {
-      return { secured: await Promise.race([attempt, deadline]), way: "direct" };
-    } catch {
+      return { secured: await Promise.race([attempt, deadline]), way };
+    } catch (cause) {
       attempt.catch(() => undefined);
       stream?.close();
+      throw cause;
     } finally {
       cancel();
     }
+  };
+  for (const connect of input.direct) {
+    try {
+      return await reach(connect, "direct", input.directWithinMs);
+    } catch {
+      // The next way.
+    }
   }
-  if (input.relay === null) throw new LinkError({ reason: "unreachable" });
-  const stream = await input.relay.open();
-  try {
-    return { secured: await input.secure(stream, "relay"), way: "relay" };
-  } catch (cause) {
-    stream.close();
-    throw cause;
-  }
+  const { relay } = input;
+  if (relay === null) throw new LinkError({ reason: "unreachable" });
+  return reach(() => relay.open(), "relay", RELAY_WITHIN_MS);
 };
 
 const SEAL_BLOCK_BYTES = 256;

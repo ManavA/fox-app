@@ -14,12 +14,18 @@ const DATA = 3;
 const CREDIT = 4;
 const END = 5;
 const RESET = 6;
+/** Asks the other end for a sign of life. They belong to no stream. */
+const PROBE = 7;
+const ALIVE = 8;
 
 const HEADER_BYTES = 5;
 const CHUNK_BYTES = LINK_MAX_MESSAGE_BYTES - 16;
 /** What may be under way in one stream unread. The relay holds it in memory, so it stays small. */
 const WINDOW_BYTES = 512 * 1024;
 const MAX_STREAMS = 32;
+/** With streams open, this long without a word from the other end is worth a question. */
+const QUIET_MS = 60_000;
+const ALIVE_WITHIN_MS = 20_000;
 /** TLS writes 16 KiB at a time. Waiting this long joins them, and each message costs the same. */
 const GATHER_MS = 3;
 /** Of what the relay allows; credit and other small frames are not counted here. */
@@ -133,7 +139,10 @@ class Lane implements ByteStream {
       start: (controller) => void (this.#writer = controller),
       write: (chunk) => this.#write(chunk),
       close: async () => {
-        while (this.#gatheredBytes > 0 && !this.#over) await this.#sendGathered();
+        // What was taken out to be sent may still wait for its turn.
+        while ((this.#gatheredBytes > 0 || this.#sending !== undefined) && !this.#over) {
+          await this.#sendGathered();
+        }
         if (this.#over) return;
         this.#send(frame(END, id));
         this.#writeDone = true;
@@ -271,8 +280,14 @@ export class Streams {
   readonly #clock: StreamClock;
   readonly #pace: Pace;
   #next: number;
+  #heardAt = 0;
+  #watching = false;
 
-  /** `start` is random, so that a message late from before a reconnect finds no stream of its number. */
+  /**
+   * One for each connection to the relay, however often the other device comes back to it: the relay
+   * counts by connection. `start` is random, so that a message late from before a reconnect finds no
+   * stream of its number.
+   */
   constructor(input: {
     readonly side: 0 | 1;
     readonly start: number;
@@ -298,8 +313,11 @@ export class Streams {
 
   receive(message: Uint8Array) {
     if (message.length < HEADER_BYTES) return;
+    this.#heardAt = this.#clock.now();
     const type = message[0]!;
     const id = new DataView(message.buffer, message.byteOffset).getUint32(1);
+    if (type === PROBE) return this.#send(frame(ALIVE, 0));
+    if (type === ALIVE) return;
     const lane = this.#lanes.get(id);
     if (lane !== undefined && type !== OPEN) {
       return lane.receive(type, message.subarray(HEADER_BYTES));
@@ -324,6 +342,31 @@ export class Streams {
   #add(id: number) {
     const lane = new Lane(id, this.#send, () => this.#lanes.delete(id), this.#clock, this.#pace);
     this.#lanes.set(id, lane);
+    if (!this.#watching) {
+      this.#watching = true;
+      this.#heardAt = this.#clock.now();
+      this.#watch(QUIET_MS);
+    }
     return lane;
+  }
+
+  /** A device that sleeps keeps its connection for a long time, but its streams are dead. */
+  #watch(wait: number, askedAt?: number) {
+    this.#clock.after(wait, () => {
+      if (this.#lanes.size === 0) {
+        this.#watching = false;
+        return;
+      }
+      if (askedAt !== undefined && this.#heardAt < askedAt) {
+        for (const lane of this.#lanes.values()) lane.close();
+        this.#watching = false;
+        return;
+      }
+      const now = this.#clock.now();
+      const quiet = now - this.#heardAt;
+      if (quiet < QUIET_MS) return this.#watch(QUIET_MS - quiet);
+      this.#send(frame(PROBE, 0));
+      this.#watch(ALIVE_WITHIN_MS, now);
+    });
   }
 }

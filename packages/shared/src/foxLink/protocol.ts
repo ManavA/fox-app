@@ -28,8 +28,12 @@ export const LINK_CLOSE = {
 /** Text messages from the relay; everything else it sends comes from the other device. */
 export type LinkNotice =
   | { readonly peer: boolean }
-  /** Sent before the same close code, which can take seconds to arrive. */
-  | { readonly close: number; readonly reason: string };
+  /** To be answered with `linkMarkAnswer`, which shows that everything before it was read. */
+  | { readonly mark: string }
+  /** Sent before the same close code, which can take seconds to arrive. `now` is the relay's time. */
+  | { readonly close: number; readonly reason: string; readonly now: number };
+
+export const linkMarkAnswer = (mark: string) => `mark ${mark}`;
 export type LinkRefusalReason = keyof typeof LINK_CLOSE;
 
 export type LinkAction = "open" | "end" | "alerts-on" | "alerts-off" | "alert";
