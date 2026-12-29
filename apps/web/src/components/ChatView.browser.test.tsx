@@ -311,7 +311,7 @@ it.each([false, true])(
       }),
     };
     await using app = await openApp(`/draft/${draftId}`);
-    const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+    const editor = page.getByTestId("composer-editor");
     await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
     await editor.click();
     await insertText("Work while detail loads");
