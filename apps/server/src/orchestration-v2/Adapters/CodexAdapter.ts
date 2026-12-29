@@ -174,6 +174,11 @@ import {
   getCodexServiceTierOptionValue,
 } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
+import {
+  CODEX_READ_ONLY_PROFILE,
+  CODEX_WORKSPACE_PROFILE,
+  codexStateProtection,
+} from "./codexStateProtection.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
@@ -965,6 +970,41 @@ const codexTurnPermissions = Effect.fnUntraced(function* (
   };
 });
 
+/** How a limited agent is kept out of Fox's own files in its next turn. */
+export interface CodexStateAccess {
+  /** This Codex takes the permission profiles of `codexStateProtection`. */
+  readonly hasProfiles: boolean;
+  /** False where writing in the thread's folders would reach Fox's files too. */
+  readonly canWrite: boolean;
+}
+
+/** The thread's sandbox: today's policy, or a profile that also guards Fox's own files. */
+function codexTurnSandbox(
+  runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
+  sandboxPolicy: CodexTurnStartParams["sandboxPolicy"],
+  access: CodexStateAccess | undefined,
+): Pick<CodexTurnStartParams, "sandboxPolicy" | "permissions" | "runtimeWorkspaceRoots"> {
+  if (
+    access === undefined ||
+    runtimePolicy.sandboxPolicy !== undefined ||
+    (sandboxPolicy?.type !== "workspaceWrite" && sandboxPolicy?.type !== "readOnly")
+  ) {
+    return sandboxPolicy === undefined ? {} : { sandboxPolicy };
+  }
+  const writes = sandboxPolicy.type === "workspaceWrite" && access.canWrite;
+  if (!access.hasProfiles) return { sandboxPolicy: writes ? sandboxPolicy : { type: "readOnly" } };
+  return {
+    permissions: writes ? CODEX_WORKSPACE_PROFILE : CODEX_READ_ONLY_PROFILE,
+    ...(runtimePolicy.cwd === null
+      ? {}
+      : {
+          runtimeWorkspaceRoots: [
+            ...new Set([runtimePolicy.cwd, ...(runtimePolicy.workspace?.extraRoots ?? [])]),
+          ],
+        }),
+  };
+}
+
 /**
  * A run's permissions as `thread/resume` takes them. Codex continues an active goal on load with
  * the thread's last permissions, before the run's turn can set them. A load takes a sandbox mode
@@ -973,6 +1013,7 @@ const codexTurnPermissions = Effect.fnUntraced(function* (
  */
 const codexLoadPermissions = Effect.fnUntraced(function* (
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
+  hasProfiles: boolean,
 ) {
   const { approvalPolicy, approvalsReviewer, sandboxPolicy } =
     yield* codexTurnPermissions(runtimePolicy);
@@ -982,9 +1023,11 @@ const codexLoadPermissions = Effect.fnUntraced(function* (
     ...(approvalPolicy == null ? {} : { approvalPolicy }),
     ...(sandboxPolicy == null
       ? {}
-      : {
-          sandbox: sandboxPolicy.type === "dangerFullAccess" ? "danger-full-access" : "read-only",
-        }),
+      : sandboxPolicy.type === "dangerFullAccess"
+        ? { sandbox: "danger-full-access" }
+        : hasProfiles && runtimePolicy.sandboxPolicy === undefined
+          ? { permissions: CODEX_READ_ONLY_PROFILE }
+          : { sandbox: "read-only" }),
   };
 });
 
@@ -1059,6 +1102,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
     /** The user's `model_reasoning_summary` from the Codex config, when set. */
     readonly configuredReasoningSummary?: CodexSchema.V2ReasoningSummary;
+    readonly stateAccess?: CodexStateAccess | undefined;
   }) {
     const { approvalPolicy, approvalsReviewer, sandboxPolicy } = yield* codexTurnPermissions(
       input.runtimePolicy,
@@ -1127,7 +1171,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       // Omitting the reviewer on resume preserves the previous Auto reviewer.
       approvalsReviewer,
       ...(approvalPolicy === undefined ? {} : { approvalPolicy }),
-      ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
+      ...codexTurnSandbox(input.runtimePolicy, sandboxPolicy, input.stateAccess),
       ...(effort === undefined ? {} : { effort }),
       ...(serviceTier === undefined ? {} : { serviceTier }),
       // Codex keeps no per-thread choice for this, so every turn must carry it.
@@ -2011,6 +2055,8 @@ export function codexThreadRuntimeParams(input: {
   readonly backgroundCompaction: boolean;
   readonly lateBackgroundCompaction: boolean;
   readonly mcpToolRefresh: boolean;
+  /** The profiles that a turn can name. */
+  readonly permissionProfiles?: Readonly<Record<string, Schema.Json>> | undefined;
 }): {
   readonly cwd?: string;
   readonly model?: string;
@@ -2054,6 +2100,7 @@ export function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      ...input.permissionProfiles,
       ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
       // Without descriptions the model cannot tell when a skill fits.
       ...(McpProviderSession.skillPlugins(mcpSession).length === 0
@@ -2707,6 +2754,7 @@ export interface CodexAdapterOptions {
 export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
   adapterOptions: CodexAdapterOptions,
 ) {
+  const path = yield* Path.Path;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   // The elicitation handler shows T3 Code's own requests and passes on the person's answer to each.
@@ -2835,6 +2883,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         let supportsRestartSteerReceipts = false;
         let supportsCompactionThreshold = false;
         let supportsMcpToolRefresh = false;
+        let supportsThreadProfiles = false;
+        let guardsInsideWritable = false;
+        /** Threads that may write, but not where they are. The person hears it once. */
+        const readOnlyForState = new Map<string, "untold" | "told">();
         // Older Codex drops client developer messages during compaction but only resends additionalContext
         // when it changes. Restore after turn/completed: items injected mid-turn make the turn sample again.
         const restoreAdditionalContext = Effect.fn("CodexAdapter.restoreAdditionalContext")(
@@ -2934,6 +2986,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 parsedVersion.major > 0 ||
                 parsedVersion.minor > 163 ||
                 (parsedVersion.minor === 163 && parsedVersion.prerelease.length === 0);
+              // Between 0.155 and 0.165 Codex began to find profiles in a thread's config.
+              supportsThreadProfiles = parsedVersion.major > 0 || parsedVersion.minor >= 165;
+              // Before, a rule for a file that is gone failed the turn in a folder that contains it.
+              guardsInsideWritable =
+                parsedVersion.major > 0 ||
+                parsedVersion.minor > 180 ||
+                (parsedVersion.minor === 180 && parsedVersion.prerelease.length === 0);
               // Older Codex warns about the unknown feature, or fails the thread under --strict-config.
               supportsMcpToolRefresh =
                 parsedVersion.major > 0 ||
@@ -3019,12 +3078,42 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             withAppServerDeadline("config/read"),
           );
         // An administrator can allow servers by command, which Codex sees only if it starts them.
-        const unmanaged = yield* Effect.cached(
+        const requirements = yield* Effect.cached(
           ensureInitialized.pipe(
             Effect.andThen(client.request("configRequirements/read", undefined)),
-            Effect.map(({ requirements }) => requirements == null),
+            Effect.map(({ requirements }) => requirements ?? null),
             Effect.timeout("5 seconds"),
-            Effect.orElseSucceed(() => false),
+            Effect.orElseSucceed(() => undefined),
+          ),
+        );
+        const unmanaged = Effect.map(requirements, (found) => found === null);
+        const stateProtection = yield* Effect.cached(
+          Effect.gen(function* () {
+            yield* ensureInitialized;
+            const protection = yield* codexStateProtection({
+              baseDir: serverConfig.baseDir,
+              stateDir: serverConfig.stateDir,
+              codexHome: adapterOptions.settings.homePath || undefined,
+            });
+            // Codex's Windows sandbox is not proven to hold these rules, and an administrator can
+            // allow only certain profiles or modes. Those keep Codex's own modes.
+            const found =
+              supportsThreadProfiles && (yield* HostProcess.Platform) !== "win32"
+                ? yield* requirements
+                : undefined;
+            const hasProfiles =
+              found !== undefined &&
+              found?.allowedPermissionProfiles == null &&
+              found?.allowedSandboxModes == null;
+            return {
+              hasProfiles,
+              canWriteIn: (folders: ReadonlyArray<string>) =>
+                protection.canWriteIn(folders, hasProfiles && guardsInsideWritable),
+              config: hasProfiles ? protection.config : undefined,
+            };
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, adapterOptions.fileSystem),
+            Effect.provideService(Path.Path, path),
           ),
         );
         const offerFoxSkills = makeCodexFoxSkills((extraRoots) =>
@@ -9845,6 +9934,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   backgroundCompaction: asyncCompaction,
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   mcpToolRefresh: supportsMcpToolRefresh,
+                  permissionProfiles: (yield* stateProtection).config,
                   threadId: turnInput.threadId,
                   mcpSession: yield* readThreadMcpSession(
                     turnInput.threadId,
@@ -9858,7 +9948,19 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               }).pipe(withAppServerDeadline("thread/resume"));
             }
             yield* noteOwnComputerControl(loadedConfig.get(threadId)?.computerUseOff === false);
+            const { hasProfiles, canWriteIn } = yield* stateProtection;
+            const { cwd, workspace } = turnInput.runtimePolicy;
+            const canWrite = yield* canWriteIn([
+              ...(cwd === null ? [] : [cwd]),
+              ...(workspace?.extraRoots ?? []),
+            ]);
+            const { runtimeMode, sandboxPolicy } = turnInput.runtimePolicy;
+            const isLimitedWriter = runtimeMode === "auto-accept-edits" || runtimeMode === "auto";
+            if (canWrite || !isLimitedWriter || sandboxPolicy !== undefined) {
+              readOnlyForState.delete(threadId);
+            } else if (!readOnlyForState.has(threadId)) readOnlyForState.set(threadId, "untold");
             const turnStartParams = yield* buildCodexTurnStartParams({
+              stateAccess: { hasProfiles, canWrite },
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
               models,
               nativeThreadId: threadId,
@@ -9992,12 +10094,22 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
             // A turn/started notification may have registered and completed this turn already.
             if ((yield* Ref.get(pendingRootTurns)).get(threadId) !== pendingTurn) return;
-            yield* registerRootTurn({
+            const context = yield* registerRootTurn({
               ...pendingTurn,
               nativeTurnId: started.turn.id,
               startedAt: codexTimestamp(started.turn.startedAt),
               waitForNativeStart: started.turn.startedAt === null,
             });
+            if (readOnlyForState.get(threadId) === "untold") {
+              readOnlyForState.set(threadId, "told");
+              yield* emitSystemNotice(
+                context,
+                `fox-state-read-only:${started.turn.id}`,
+                "Read-only in this folder",
+                "Fox keeps its own files in this folder, so the agent can only read here. Open another folder as the project, or choose Full access.",
+                "warning",
+              );
+            }
           },
           (effect, turnInput) =>
             effect.pipe(
@@ -10323,14 +10435,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ),
                 ),
                 backgroundCompactionEnabled,
+                stateProtection,
               ]).pipe(
-                Effect.flatMap(([[mcpSession, mcpServerNames], backgroundCompaction]) =>
+                Effect.flatMap(([[mcpSession, mcpServerNames], backgroundCompaction, { config }]) =>
                   resumeNativeThread(threadId, mcpServerNames, {
                     excludeTurns: true,
                     ...codexThreadRuntimeParams({
                       backgroundCompaction,
                       lateBackgroundCompaction: supportsCompactionThreshold,
                       mcpToolRefresh: supportsMcpToolRefresh,
+                      permissionProfiles: config,
                       threadId: providerThread.appThreadId,
                       mcpSession,
                       mcpServerNames,
@@ -10513,49 +10627,52 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ),
                   adapterOptions.models ?? Effect.succeed([]),
                   backgroundCompactionEnabled,
+                  stateProtection,
                 ]),
               ),
-              Effect.flatMap(([[mcpSession, mcpServerNames], models, backgroundCompaction]) =>
-                client
-                  .request("thread/start", {
-                    ...codexThreadRuntimeParams({
-                      backgroundCompaction,
-                      lateBackgroundCompaction: supportsCompactionThreshold,
-                      mcpToolRefresh: supportsMcpToolRefresh,
-                      threadId: threadInput.threadId,
-                      mcpSession,
-                      mcpServerNames,
-                      modelSelection: threadInput.modelSelection,
-                      runtimePolicy: threadInput.runtimePolicy,
-                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
-                    }),
-                    ...(adapterOptions.resolveRuntime === undefined
-                      ? {
-                          serviceTier:
-                            getCodexServiceTierOptionValue(threadInput.modelSelection) ??
-                            DEFAULT_CODEX_SERVICE_TIER,
-                        }
-                      : {}),
-                    threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
-                      ? "subagent"
-                      : "user",
-                  })
-                  .pipe(
-                    Effect.tap((response) =>
-                      Effect.sync(() => {
-                        recordLoad(
-                          response.thread.id,
-                          mcpServerNames,
-                          backgroundCompaction,
-                          turnsCodexComputerUseOff(
-                            mcpSession,
-                            threadInput.runtimePolicy?.runtimeMode,
-                          ),
-                          mcpSession !== undefined,
-                        );
+              Effect.flatMap(
+                ([[mcpSession, mcpServerNames], models, backgroundCompaction, { config }]) =>
+                  client
+                    .request("thread/start", {
+                      ...codexThreadRuntimeParams({
+                        backgroundCompaction,
+                        lateBackgroundCompaction: supportsCompactionThreshold,
+                        mcpToolRefresh: supportsMcpToolRefresh,
+                        permissionProfiles: config,
+                        threadId: threadInput.threadId,
+                        mcpSession,
+                        mcpServerNames,
+                        modelSelection: threadInput.modelSelection,
+                        runtimePolicy: threadInput.runtimePolicy,
+                        reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
                       }),
+                      ...(adapterOptions.resolveRuntime === undefined
+                        ? {
+                            serviceTier:
+                              getCodexServiceTierOptionValue(threadInput.modelSelection) ??
+                              DEFAULT_CODEX_SERVICE_TIER,
+                          }
+                        : {}),
+                      threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
+                        ? "subagent"
+                        : "user",
+                    })
+                    .pipe(
+                      Effect.tap((response) =>
+                        Effect.sync(() => {
+                          recordLoad(
+                            response.thread.id,
+                            mcpServerNames,
+                            backgroundCompaction,
+                            turnsCodexComputerUseOff(
+                              mcpSession,
+                              threadInput.runtimePolicy?.runtimeMode,
+                            ),
+                            mcpSession !== undefined,
+                          );
+                        }),
+                      ),
                     ),
-                  ),
               ),
               Effect.tap((response) => {
                 appThreadByNativeThread.set(response.thread.id, threadInput.threadId);
@@ -10597,6 +10714,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   backgroundCompaction: asyncCompaction,
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   mcpToolRefresh: supportsMcpToolRefresh,
+                  permissionProfiles: (yield* stateProtection).config,
                   threadId: appThreadId,
                   mcpSession: yield* readThreadMcpSession(
                     appThreadId,
@@ -10621,7 +10739,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ...(threadInput.restartContinuationRunId === undefined ||
                 threadInput.runtimePolicy === undefined
                   ? {}
-                  : yield* codexLoadPermissions(threadInput.runtimePolicy)),
+                  : yield* codexLoadPermissions(
+                      threadInput.runtimePolicy,
+                      (yield* stateProtection).hasProfiles,
+                    )),
               });
               // Codex resumes an active goal's turns right after the response; own them before it.
               const previousRoot = rootProviderThreads.get(nativeThreadId);
@@ -12007,6 +12128,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     backgroundCompaction: asyncCompaction,
                     lateBackgroundCompaction: supportsCompactionThreshold,
                     mcpToolRefresh: supportsMcpToolRefresh,
+                    permissionProfiles: (yield* stateProtection).config,
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readThreadMcpSession(
                       threadInput.providerThread.appThreadId,
@@ -12073,6 +12195,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   backgroundCompaction: forkBackgroundCompaction,
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   mcpToolRefresh: supportsMcpToolRefresh,
+                  permissionProfiles: (yield* stateProtection).config,
                   threadId: threadInput.targetThreadId,
                   mcpSession,
                   mcpServerNames,

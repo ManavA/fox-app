@@ -337,6 +337,53 @@ describe("CodexAdapter runtime policy", () => {
     }),
   );
 
+  it.effect("keeps a limited agent out of Fox's own files", () =>
+    Effect.gen(function* () {
+      const build = (
+        runtimeMode: "approval-required" | "auto" | "full-access",
+        stateAccess: CodexAdapter.CodexStateAccess,
+        sandboxPolicy?: unknown,
+      ) =>
+        CodexAdapter.buildCodexTurnStartParams({
+          nativeThreadId: "native",
+          codexInput: [{ type: "text", text: "test" }],
+          runtimePolicy: {
+            runtimeMode,
+            interactionMode: "default",
+            cwd: "/work/app",
+            workspace: { folders: [], extraRoots: ["/work/api"] },
+            ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
+          },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          stateAccess,
+        }).pipe(
+          Effect.map(({ permissions, runtimeWorkspaceRoots, sandboxPolicy }) => ({
+            ...(permissions === undefined ? {} : { permissions, runtimeWorkspaceRoots }),
+            ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
+          })),
+        );
+      const roots = { runtimeWorkspaceRoots: ["/work/app", "/work/api"] };
+      const guarded = { hasProfiles: true, canWrite: true };
+      const readOnly = { permissions: "fox-read-only", ...roots };
+      assert.deepEqual(yield* build("auto", guarded), { permissions: "fox-workspace", ...roots });
+      assert.deepEqual(yield* build("approval-required", guarded), readOnly);
+      assert.deepEqual(yield* build("auto", { ...guarded, canWrite: false }), readOnly);
+      const full = { sandboxPolicy: { type: "dangerFullAccess" as const } };
+      assert.deepEqual(yield* build("full-access", { ...guarded, canWrite: false }), full);
+      // Codex refuses a turn that names both.
+      const own = { type: "readOnly" as const, networkAccess: true };
+      assert.deepEqual(yield* build("auto", guarded, own), { sandboxPolicy: own });
+
+      const older = { hasProfiles: false, canWrite: true };
+      assert.deepEqual(yield* build("auto", older), {
+        sandboxPolicy: { type: "workspaceWrite", writableRoots: ["/work/api"] },
+      });
+      assert.deepEqual(yield* build("auto", { ...older, canWrite: false }), {
+        sandboxPolicy: { type: "readOnly" },
+      });
+    }),
+  );
+
   it.effect("grants a multi-folder thread's other folders only to a writable sandbox", () =>
     Effect.gen(function* () {
       const workspace = {
@@ -1648,6 +1695,10 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       if (scenario.recorded) {
         const suggestion = yield* harness.awaitEventOf("prompt_suggestion.updated");
         assert.equal(suggestion.runId, turn.runId);
+      }
+      // A rejection reaches the event stream beside the end of the turn, not before it.
+      if (scenario.rejected) {
+        yield* harness.awaitEventOf("steer.updated", ({ status }) => status !== "pending");
       }
       assert.deepEqual(
         harness.eventsOf("steer.updated").map((event) => ({
@@ -3504,6 +3555,60 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
           item.type === "system_notice" ? [`${item.title}\n${item.message}`] : [],
         );
       assert.isTrue(notices.some((notice) => notice.includes("Test hook warning")));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each([
+    { codex: "0.180.0", cwd: "/", permissions: "fox-read-only", notices: 1 },
+    { codex: "0.180.0", cwd: "/work/app", permissions: "fox-workspace", notices: 0 },
+    { codex: "0.155.0", cwd: "/", sandbox: "readOnly", notices: 1 },
+    { codex: "0.155.0", cwd: "/work/app", sandbox: "workspaceWrite", notices: 0 },
+    // An administrator's list of modes knows nothing of Fox's profiles.
+    { codex: "0.180.0", cwd: "/work/app", managed: true, sandbox: "workspaceWrite", notices: 0 },
+  ])("keeps Fox's files from a limited agent: Codex $codex in $cwd", (scenario) =>
+    Effect.gen(function* () {
+      const { harness, thread, controller } = yield* openCodexHarness({
+        scenario: "codex-state-folder",
+        runtimePolicy: { runtimeMode: "auto", cwd: scenario.cwd },
+        client: {
+          userAgent: `T3 Code/${scenario.codex} (Linux 6.8.0; x86_64) test (T3 Code; 0.1.0)`,
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            controller.completeTurn({ threadId, turnId, status: "completed" }),
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "configRequirements/read"
+              ? Effect.succeed({
+                  requirements: scenario.managed
+                    ? { allowedSandboxModes: ["workspace-write"] }
+                    : null,
+                })
+              : fallback(),
+        },
+      });
+      yield* thread.turn("one");
+      yield* thread.turn("two");
+      const sent = controller
+        .requests()
+        .flatMap(({ method, params }) =>
+          method === "turn/start"
+            ? [params as { permissions?: string; sandboxPolicy?: { type: string } }]
+            : [],
+        );
+      assert.lengthOf(sent, 2);
+      for (const { permissions, sandboxPolicy } of sent) {
+        assert.strictEqual(permissions, scenario.permissions);
+        assert.strictEqual(sandboxPolicy?.type, scenario.sandbox);
+      }
+      const started = controller.requests().find(({ method }) => method === "thread/start");
+      assert.strictEqual(
+        JSON.stringify(started?.params).includes("permissions.fox-workspace"),
+        scenario.permissions !== undefined,
+      );
+      const notices = harness
+        .turnItems()
+        .filter(
+          (item) => item.type === "system_notice" && item.title === "Read-only in this folder",
+        );
+      assert.strictEqual(new Set(notices.map(({ id }) => id)).size, scenario.notices);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
