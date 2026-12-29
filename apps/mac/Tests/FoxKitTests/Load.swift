@@ -20,10 +20,10 @@
       await view.apply(.snapshot(rows))
     }
     let elapsed = started.duration(to: .now)
-    let pair = AsyncThrowingStream<ChatUpdate, Error>.makeStream()
+    let pair = AsyncThrowingStream<TimelineEvent, Error>.makeStream()
     let start = ContinuousClock.now
     let producer = Task.detached {
-      var cursor = Cursor()
+      var cursors = Array(repeating: Cursor(), count: views.count)
       let decoder = JSONDecoder()
       defer { pair.continuation.finish() }
       for batch in 0..<(count / 100) {
@@ -32,12 +32,10 @@
         for offset in 1...100 {
           let n = batch * 100 + offset
           let frame = Data(
-            #"{"kind":"event","sequence":\#(n),"event":{"type":"message.updated","payload":{"id":"249","role":"assistant","text":"\#(n)","streaming":true,"createdAt":"2026-01-01T00:00:00.000Z"}}}"#
+            #"{"kind":"event","sequence":\#(n),"event":{"type":"message.updated","payload":{"id":"249","runId":"stream","role":"assistant","text":"\#(n)","streaming":true,"createdAt":"2026-01-01T00:00:00.000Z"}}}"#
               .utf8)
-          guard let update = cursor.apply(try decoder.decode(WireChat.self, from: frame)) else {
-            throw FoxClientError.invalidFrame
-          }
-          pair.continuation.yield(update)
+          let item = try decoder.decode(WireChat.self, from: frame)
+          cursors[(n - 1) % views.count].changes(item) { pair.continuation.yield(.change($0)) }
         }
       }
     }
@@ -53,16 +51,16 @@
   }
 
   @MainActor private func consume(
-    _ stream: AsyncThrowingStream<ChatUpdate, Error>, _ views: [ChatViewState], _ count: Int
+    _ stream: AsyncThrowingStream<TimelineEvent, Error>, _ views: [ChatViewState], _ count: Int
   ) async throws -> Duration {
     var busy = Duration.zero
     var received = 0
     for try await update in stream {
-      guard case .upsert(let row) = update, Int(row.text) == received + 1 else {
+      guard case .change(.upsert(let row)) = update, Int(row.text) == received + 1 else {
         throw FoxClientError.invalidFrame
       }
       let start = ContinuousClock.now
-      views[received % views.count].apply(update)
+      views[received % views.count].apply(.upsert(row))
       busy += start.duration(to: .now)
       received += 1
     }
