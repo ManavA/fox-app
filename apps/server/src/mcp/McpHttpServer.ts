@@ -312,7 +312,16 @@ const withSenderThread = (
   }
   return Option.isNone(decoded)
     ? invocation
-    : { ...invocation, client: { ...invocation.client, senderThread: decoded.value } };
+    : {
+        ...invocation,
+        client: {
+          ...invocation.client,
+          senderThread: decoded.value,
+          ...(request.headers[McpInvocationContext.STARTED_BY_USER_HEADER] === "true"
+            ? { startedByUser: true as const }
+            : {}),
+        },
+      };
 };
 
 /** Same bound as a client name at registration (`McpOAuth`). */

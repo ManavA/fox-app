@@ -18,6 +18,7 @@ import {
   isCompactionCommandMessage,
   isDelegatedAppThread,
   isDeliveredProviderTurn,
+  messageReceiver,
   parseGoalCommand,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ContextHandoff,
@@ -1999,7 +2000,7 @@ export const layer: Layer.Layer<
         attempt,
         attempts: projection.attempts,
         providerMessage: promptMessage,
-        lineage: projection.thread.lineage,
+        receiver: messageReceiver(projection.thread),
         manualResume,
         session,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));

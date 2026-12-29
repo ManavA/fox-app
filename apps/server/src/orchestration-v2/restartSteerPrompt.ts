@@ -1,5 +1,5 @@
 import {
-  type OrchestrationV2AppThreadLineage,
+  type MessageReceiver,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2RunAttempt,
   withMessageSenderNote,
@@ -18,7 +18,7 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
     readonly attempt: OrchestrationV2RunAttempt;
     readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt>;
     readonly providerMessage: OrchestrationV2ConversationMessage;
-    readonly lineage: OrchestrationV2AppThreadLineage;
+    readonly receiver: MessageReceiver;
     readonly manualResume: boolean;
     readonly session: ProviderAdapterSessionRuntime;
   }) {
@@ -64,7 +64,7 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
             text: part.text,
             records: part.context?.records ?? [],
           }),
-          input.lineage,
+          input.receiver,
         );
         return part.createdBy === "user" && promptMessages[index - 1]?.createdBy === "agent"
           ? `User message:\n${text}`

@@ -17,6 +17,7 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
+  ScheduledTaskId,
 } from "@t3tools/contracts/baseSchemas";
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -120,6 +121,8 @@ interface BoxThread {
   readonly linkOrigin: Ref.Ref<{ readonly sessionId: string; readonly label: string } | null>;
   /** The parent the launch names, so the thread there can link back to it. */
   readonly delegatedFrom: Ref.Ref<ThreadLaunch.ThreadLaunchInput["delegatedFrom"] | null>;
+  /** Whether the launch says the user started the task. */
+  readonly startedByUser: Ref.Ref<true | undefined>;
   /** The model and modes it was launched with. */
   readonly launchedWith: Ref.Ref<LaunchedWith | null>;
   /** The first message the thread there was launched with. */
@@ -177,6 +180,7 @@ const makeBoxThread = Effect.gen(function* () {
       null,
     ),
     delegatedFrom: yield* Ref.make<ThreadLaunch.ThreadLaunchInput["delegatedFrom"] | null>(null),
+    startedByUser: yield* Ref.make<true | undefined>(undefined),
     launchedWith: yield* Ref.make<LaunchedWith | null>(null),
     message: yield* Ref.make<string | null>(null),
     status: yield* Ref.make<OrchestrationV2Run["status"]>("running"),
@@ -725,6 +729,7 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
               Ref.set(thread.launched, input.threadId!).pipe(
                 Effect.andThen(Ref.set(thread.linkOrigin, input.linkOrigin ?? null)),
                 Effect.andThen(Ref.set(thread.delegatedFrom, input.delegatedFrom ?? null)),
+                Effect.andThen(Ref.set(thread.startedByUser, input.startedByUser)),
                 Effect.andThen(Ref.set(thread.message, input.initialMessage?.text ?? null)),
                 Effect.andThen(
                   Ref.set(thread.launchedWith, {
@@ -1343,6 +1348,47 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
         state: "acknowledged",
         observedByRunId: parentRunId,
       });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([
+  { asked: "the user", scheduled: false, startedByUser: true },
+  { asked: "a scheduled task", scheduled: true, startedByUser: undefined },
+])("tells the box who asked for a task: $asked", ({ scheduled, startedByUser }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* setupDelegation();
+      const now = yield* DateTime.now;
+      yield* a.sink.write({
+        commandId: CommandId.make("command:seed:laptop-request"),
+        events: [
+          {
+            id: EventId.make("event:seed-message:laptop-parent"),
+            type: "message.updated",
+            threadId: parentThreadId,
+            runId: parentRunId,
+            occurredAt: now,
+            payload: {
+              id: MessageId.make("message:seed-user:laptop-parent"),
+              threadId: parentThreadId,
+              runId: parentRunId,
+              nodeId: null,
+              role: "user",
+              text: "Run the suite on the box",
+              attachments: [],
+              streaming: false,
+              ...(scheduled ? { scheduledTaskId: ScheduledTaskId.make("nightly") } : {}),
+              createdBy: "user",
+              creationSource: "web",
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      yield* delegateToBox(a);
+      expect(yield* Ref.get(thread.startedByUser)).toBe(startedByUser);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

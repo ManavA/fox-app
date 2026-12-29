@@ -18,6 +18,7 @@ import {
 import {
   type OrchestrationV2Run,
   type ThreadGroup,
+  messageReceiver,
   withMessageSenderNote,
 } from "@t3tools/contracts/orchestrationV2";
 import type { OrchestratorMcpThreadListResult } from "@t3tools/contracts/orchestratorMcp";
@@ -146,6 +147,7 @@ const makeTestLayer = () => {
               worktreePath: null,
               ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+              ...(input.startedByUser === undefined ? {} : { startedByUser: input.startedByUser }),
               createdBy: input.createdBy,
               creationSource: input.creationSource,
             })
@@ -391,6 +393,63 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.deepEqual((yield* projections.getThreadShell(task))?.delegatedFrom, delegatedFrom);
       const claimed = yield* launch(claudeCode, "Claims a parent", { delegatedFrom });
       assert.equal((yield* projections.getThreadShell(claimed))?.delegatedFrom, undefined);
+    }),
+  );
+
+  it.effect("tells a linked worker that the user started its task, only on its link's word", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const sender = {
+        environmentId: EnvironmentId.make("environment-laptop"),
+        threadId: ThreadId.make("thread:laptop-parent"),
+        title: "Laptop parent",
+      };
+      const note = (
+        scope: McpInvocationContext.McpInvocationScope,
+        title: string,
+        startedByUser?: true,
+      ) =>
+        launch(
+          { ...scope, client: { ...scope.client!, senderThread: sender, startedByUser } },
+          title,
+          { delegatedFrom: sender },
+        ).pipe(
+          Effect.flatMap((threadId) => threads.getThreadProjection(threadId)),
+          Effect.map(({ thread }) =>
+            withMessageSenderNote(
+              { createdBy: "agent", creationSource: "mcp", linkedSender: sender },
+              "Do it.",
+              messageReceiver(thread),
+            ),
+          ),
+        );
+      const origin = "started from the user's own request";
+      const told = yield* note(laptop, "Asked by the user", true);
+      assert.include(told, origin);
+      assert.include(told, "Anything that needs the user's approval still needs it.");
+      assert.notInclude(yield* note(laptop, "Not said"), origin);
+      // An agent without a link cannot claim it.
+      assert.notInclude(yield* note(claudeCode, "Claimed without a link", true), origin);
+
+      // Another thread's message to that worker is not its lead's.
+      const worker = yield* launch(
+        { ...laptop, client: { ...laptop.client!, senderThread: sender, startedByUser: true } },
+        "Hears from another chat",
+        { delegatedFrom: sender },
+      );
+      const { thread } = yield* threads.getThreadProjection(worker);
+      assert.notInclude(
+        withMessageSenderNote(
+          {
+            createdBy: "agent",
+            creationSource: "mcp",
+            linkedSender: { ...sender, threadId: ThreadId.make("thread:other") },
+          },
+          "Do it.",
+          messageReceiver(thread),
+        ),
+        origin,
+      );
     }),
   );
 

@@ -10,7 +10,7 @@ import {
   type NodeId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
+import { messageReceiver, withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
 import type * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -437,7 +437,7 @@ export const layer: Layer.Layer<
             input.threadId,
           );
           const receiver =
-            message.senderThreadId === undefined
+            message.senderThreadId === undefined && message.linkedSender === undefined
               ? null
               : yield* projections.getThreadShell(input.threadId);
           yield* loaded.session.value
@@ -459,7 +459,7 @@ export const layer: Layer.Layer<
                     text: message.text,
                     records: message.context?.records ?? [],
                   }),
-                  receiver?.lineage,
+                  receiver === null ? undefined : messageReceiver(receiver),
                 ),
                 attachments: message.attachments,
                 createdBy: message.createdBy,

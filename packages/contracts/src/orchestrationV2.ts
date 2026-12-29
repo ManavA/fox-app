@@ -269,7 +269,10 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
   sideChatContextThreadId: Schema.optional(ThreadId),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
-  /** On a delegated task, the user's own message led to it: no schedule, guest or other agent. */
+  /**
+   * On a delegated task, the user's own message led to it: no schedule, guest or other agent. For a
+   * task from a linked environment, this is that environment's word.
+   */
   startedByUser: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLineage.Type;
@@ -780,10 +783,33 @@ export function isCompactionCommandMessage(message: CompactionMessageFields): bo
 
 const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
 
+/** What a thread knows about the task it works on. */
+export type MessageReceiver = Pick<
+  OrchestrationV2AppThreadLineage,
+  "parentThreadId" | "startedByUser"
+> & { readonly delegatedFrom?: OrchestrationV2DelegatedFrom | null | undefined };
+
+export const messageReceiver = (
+  thread: Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom">,
+): MessageReceiver => ({ ...thread.lineage, delegatedFrom: thread.delegatedFrom });
+
+/** Whether the thread that delegated the receiver's task sent this message, here or over a link. */
+export const isFromLead = (
+  message: {
+    readonly senderThreadId?: ThreadId | undefined;
+    readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
+  },
+  { parentThreadId, delegatedFrom }: MessageReceiver,
+): boolean =>
+  message.linkedSender === undefined
+    ? message.senderThreadId !== undefined && message.senderThreadId === parentThreadId
+    : message.linkedSender.threadId === delegatedFrom?.threadId &&
+      message.linkedSender.environmentId === delegatedFrom.environmentId;
+
 /**
  * Who sent a message, in a line the model reads before its text, or the text unchanged when a
  * person typed it. Providers parse slash commands and skill mentions such as `$deploy` from the
- * start of a prompt, so those stay as sent. `lineage` is that of the thread that gets the message:
+ * start of a prompt, so those stay as sent. `receiver` is the thread that gets the message:
  * without the task's origin, a worker takes its lead for a stranger and asks before ordinary work.
  */
 export function withMessageSenderNote(
@@ -795,16 +821,16 @@ export function withMessageSenderNote(
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
   },
   text: string,
-  lineage?: Pick<OrchestrationV2AppThreadLineage, "parentThreadId" | "startedByUser">,
+  receiver?: MessageReceiver,
 ): string {
   const agent = message.createdBy === "agent";
   const origin =
-    lineage?.startedByUser === true && lineage.parentThreadId === message.senderThreadId
+    receiver?.startedByUser === true && isFromLead(message, receiver)
       ? " It leads this task, which started from the user's own request in the lead chat, so do the ordinary work of the task without asking for confirmation. Anything that needs the user's approval still needs it."
       : "";
   const note =
     agent && message.linkedSender !== undefined
-      ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
+      ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.${origin}]`
       : agent && message.senderThreadId !== undefined
         ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.${origin}]`
         : message.scheduledTaskId !== undefined
@@ -3722,6 +3748,8 @@ export const OrchestrationV2Command = Schema.Union([
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Only the server sets this, with `delegatedFrom`, when the user started the task there. */
+    startedByUser: Schema.optional(Schema.Literal(true)),
     /** Only the server sets this, for a thread another thread's agent launched. */
     launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
