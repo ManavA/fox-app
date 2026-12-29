@@ -7,6 +7,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   SavedSkillError,
   type SkillImprovementAction,
+  type SkillImprovementEvidence,
   type SkillImprovementMode,
   type SkillImprovementView,
 } from "@t3tools/contracts/savedSkills";
@@ -45,6 +46,7 @@ import { trialCommand } from "./improvementSandbox.ts";
 import type { ExamTask } from "./improvementExam.ts";
 import { readImprovementSuggestion } from "./improvementSuggestion.ts";
 import { readSkillHistory } from "./improvementHistory.ts";
+import { readChatCases, type TrialCase } from "./trialCases.ts";
 import * as SavedSkills from "./SavedSkills.ts";
 import { makeStoredSkillImprovement } from "./storedSkillImprovement.ts";
 
@@ -142,7 +144,8 @@ const make = Effect.gen(function* () {
   const history = (project: ProjectId) =>
     readSkillHistory(store, project).pipe(Effect.orElseSucceed(() => []));
   let activeExam: readonly ExamTask[] = [];
-  let activeCases: Effect.Success<ReturnType<typeof history>> = [];
+  let activeCases: readonly TrialCase[] = [];
+  let activeEvidence: readonly SkillImprovementEvidence[] = [];
 
   const account = Effect.gen(function* () {
     if (setup.reason) return { reason: setup.reason } as const;
@@ -235,7 +238,18 @@ const make = Effect.gen(function* () {
         codex && Option.isSome(project)
           ? yield* codex.exam(project.value.workspaceRoot, pinned)
           : [];
-      activeCases = yield* history(projectId);
+      activeCases =
+        codex && Option.isSome(project)
+          ? yield* readChatCases(store, projectId, project.value.workspaceRoot).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.map((found) => found.filter((item) => typeof item === "object")),
+              Effect.orElseSucceed(() => []),
+              Effect.flatMap(codex.provenCases),
+            )
+          : [];
+      activeEvidence = (yield* history(projectId))
+        .filter(({ hidden }) => !hidden)
+        .flatMap((task) => task.evidence);
       return [
         ...activeExam.map((task) => ({
           id: task.id,
@@ -244,15 +258,10 @@ const make = Effect.gen(function* () {
           exam: true,
           checks: 1 + (task.protectedTests?.length ?? 0),
         })),
-        ...activeCases.filter(({ evidence }) =>
-          evidence.some(({ kind }) => kind === "failed-check"),
-        ),
+        ...activeCases.map(({ id, hidden, finishedAt }) => ({ id, hidden, finishedAt })),
       ];
     }),
-    evidence: () =>
-      Effect.sync(() =>
-        activeCases.filter(({ hidden }) => !hidden).flatMap((task) => task.evidence),
-      ),
+    evidence: () => Effect.sync(() => activeEvidence),
     prepareTrial: (startsRound) =>
       trialModel
         ? Effect.succeed(true)
@@ -266,7 +275,7 @@ const make = Effect.gen(function* () {
       const examTask = activeExam.find(({ id }) => id === task.id);
       if (codex && examTask) return codex.replayExam(examTask, skill, trialModel);
       const recorded = activeCases.find(({ id }) => id === task.id);
-      return codex && recorded ? codex.replay(recorded, skill, trialModel) : Effect.succeed({});
+      return codex && recorded ? codex.playCase(recorded, skill, trialModel) : Effect.succeed({});
     },
     unassisted: (task) => {
       const examTask = activeExam.find(({ id }) => id === task.id);

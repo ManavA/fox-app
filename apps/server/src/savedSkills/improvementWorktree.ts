@@ -8,6 +8,8 @@ import * as ProcessRunner from "../processRunner.ts";
 import { trialCommand } from "./improvementSandbox.ts";
 
 const commitId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+const secretFile =
+  /(?:^|\/)(?:\.env[^/]*|[^/]+\.env|\.npmrc|\.netrc|\.pypirc|id_(?:rsa|ed25519|ecdsa)|[^/]+\.(?:pem|key|p12))$/u;
 const trialDirectory = /^trial-[a-zA-Z0-9]{6}$/u;
 const filesError = (cause: unknown) => new SavedSkillError({ reason: "files", cause });
 
@@ -92,6 +94,14 @@ export const makeImprovementWorktrees = Effect.fn("SkillImprovement.worktrees")(
       commit,
     ]);
     yield* git(["--git-dir", repository, "worktree", "add", "--detach", "--", directory, commit]);
+    // An agent must not read keys that the project saved with its files.
+    const secrets = (yield* fs
+      .readDirectory(directory, { recursive: true })
+      .pipe(Effect.mapError(filesError))).filter((file) => secretFile.test(file));
+    for (const file of secrets) {
+      yield* git(["-C", directory, "update-index", "--skip-worktree", "--", file]);
+      yield* remove(path.join(directory, file)).pipe(Effect.mapError(filesError));
+    }
     return yield* work(directory);
   }, Effect.scoped);
 

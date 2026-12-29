@@ -22,9 +22,9 @@ import {
   ExamTask,
 } from "./improvementExam.ts";
 import type { ImprovementChecks } from "./improvementChecks.ts";
-import type { RecordedSkillTask } from "./improvementHistory.ts";
 import { trialCommand, type TrialDependency } from "./improvementSandbox.ts";
-import { makeImprovementWorktrees, resolveTrialBase } from "./improvementWorktree.ts";
+import { makeImprovementWorktrees } from "./improvementWorktree.ts";
+import { isHeldOut, makeTrialCases, type ChatCase, type TrialCase } from "./trialCases.ts";
 import { makeTrialTools } from "./trialTools.ts";
 
 const encodePrompt = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -43,13 +43,23 @@ const savedSignIn = Schema.decodeUnknownOption(
     }),
   ),
 );
-const packageScripts = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
+const caseIndex = Schema.fromJsonString(
+  Schema.Array(
     Schema.Struct({
-      scripts: Schema.Record(Schema.String, Schema.String),
+      key: Schema.String,
+      /** Missing for a task that could not be reproduced. */
+      proof: Schema.optionalKey(
+        Schema.Struct({
+          tree: Schema.String,
+          startCommit: Schema.String,
+          endCommit: Schema.String,
+        }),
+      ),
     }),
   ),
 );
+const decodeCases = Schema.decodeUnknownEffect(caseIndex);
+const encodeCases = Schema.encodeEffect(caseIndex);
 
 const proposal = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -365,152 +375,81 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
       ? []
       : ["--", ".", ...packages.map(({ folder }) => `:(exclude,literal)${folder}`)];
 
-  const judgeFilesChanged = Effect.fn("SkillImprovement.judgeFilesChanged")(function* (
-    cwd: string,
-    packages: readonly TrialDependency[],
-  ) {
-    const diff = yield* runner
-      .run({
-        ...trialCommand(trialPlatform, { kind: "git", cwd }, [
-          "git",
-          "-c",
-          "core.fsmonitor=false",
-          "-c",
-          "safe.directory=*",
-          "--no-optional-locks",
-          "status",
-          "--porcelain=v1",
-          "--untracked-files=all",
-          "--no-renames",
-          "-z",
-          ...besides(packages),
-        ]),
-        cwd,
-        timeout: "5 seconds",
-        maxOutputBytes: 65_536,
-      })
-      .pipe(Effect.option);
-    if (diff._tag === "None" || diff.value.code !== 0) return true;
-    return diff.value.stdout
-      .split("\0")
-      .some((item) =>
-        /(?:^|\/)(?:tests?|specs?|__tests__|fixtures|__fixtures__)(?:\/|$)|(?:^|\/)(?:package(?:-lock)?\.json|[^/]+\.lock|[^/]+\.(?:test|spec|config)\.[^/]+|\.[^/]*rc(?:\.[^/]+)?)$/u.test(
-          item.slice(3),
-        ),
-      );
-  });
+  const prompt = (task: string, skill: SavedSkillText) =>
+    encodePrompt({
+      task,
+      skill: scrubPersonalText(skill.instructions.replaceAll(home, "~")),
+    }).pipe(
+      Effect.map((data) =>
+        [
+          "Complete this coding task in the disposable checkout.",
+          "Edit source files only. Leave tests, Git and configuration files alone.",
+          data,
+        ].join("\n"),
+      ),
+    );
 
-  const replay = Effect.fn("SkillImprovement.replayCodex")(
-    function* (task: RecordedSkillTask, skill: SavedSkillText, model?: TrialModel) {
-      const revision = yield* resolveTrialBase(runner, task.root, task.baseline);
-      if (!revision) return {};
-      return yield* worktrees.checkout(task.root, revision, (directory) =>
-        Effect.gen(function* () {
-          const cwd = yield* fs.realPath(directory);
-          const temp =
-            trialPlatform === "darwin"
-              ? yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath))
-              : "/tmp";
-          const judgeHome = yield* fs.realPath(home).pipe(Effect.orElseSucceed(() => home));
-          const judgeFile = (check: string) => (check.startsWith("npm:") ? "package.json" : check);
-          const definitions = yield* Effect.forEach(task.tests, (check) =>
-            safeFile(cwd, judgeFile(check)),
-          );
-          const unavailable = Object.fromEntries(
-            task.tests.map((check) => [check, "unavailable" as const]),
-          );
-          if (definitions.some((check) => check === undefined)) return unavailable;
-          const packages = yield* tools.dependencies(task.root, cwd);
-          if (!packages) return unavailable;
-          const answer = yield* runCodex(
-            cwd,
-            [
-              "Reproduce this past coding task in the current disposable checkout.",
-              "Edit only task files. Leave tests, Git, and configuration files alone.",
-              "The saved skill is the working procedure for this trial.",
-              yield* encodePrompt({
-                task: task.prompt,
-                skill: scrubPersonalText(skill.instructions.replaceAll(home, "~")),
-              }),
-            ].join("\n"),
-            true,
-            model,
-            packages,
-          );
-          if (answer === undefined) return unavailable;
-          if (yield* judgeFilesChanged(cwd, packages)) return unavailable;
-          const dependencies = yield* tools.dependencies(task.root, cwd);
-          const node = yield* tools.node;
-          if (!dependencies || !node) return unavailable;
-          const results = yield* Effect.forEach(task.tests, (check, i) =>
-            Effect.gen(function* () {
-              const definition = definitions[i];
-              if (
-                definition === undefined ||
-                definition !== (yield* safeFile(cwd, judgeFile(check)))
-              ) {
-                return [check, "unavailable"] as const;
-              }
-              const script = check.startsWith("npm:") ? check.slice(4) : undefined;
-              if (script !== undefined) {
-                const manifest = packageScripts(definition);
-                if (manifest._tag === "None" || !Object.hasOwn(manifest.value.scripts, script))
-                  return [check, "unavailable"] as const;
-              }
-              const result = yield* runner
-                .run({
-                  ...trialCommand(
-                    trialPlatform,
-                    {
-                      kind: "judge",
-                      cwd,
-                      home: judgeHome,
-                      temp,
-                      writable: script !== undefined,
-                      tools: node,
-                      dependencies,
-                    },
-                    script === undefined
-                      ? ["node", "--test", "--test-reporter=tap", "--", check]
-                      : ["npm", "--ignore-scripts", "run", script],
-                  ),
-                  cwd,
-                  timeout: "15 seconds",
-                  maxOutputBytes: 16_384,
-                  outputMode: "truncate",
-                })
-                .pipe(Effect.option);
-              if (
-                result._tag === "None" ||
-                result.value.code === null ||
-                result.value.stdoutTruncated
-              ) {
-                return [check, "unavailable"] as const;
-              }
-              const ran =
-                script === undefined
-                  ? /^# tests [1-9]\d*$/mu.test(result.value.stdout) &&
-                    /^# skipped 0$/mu.test(result.value.stdout) &&
-                    /^# todo 0$/mu.test(result.value.stdout) &&
-                    (/^# pass [1-9]\d*$/mu.test(result.value.stdout) ||
-                      /^# fail [1-9]\d*$/mu.test(result.value.stdout))
-                  : result.value.stdout
-                      .split("\n")
-                      .some((line) => line.startsWith("> ") && line.endsWith(` ${script}`));
-              const missingDependency =
-                /Cannot find (?:module|package)|command not found|: not found|ENOTCACHED/u.test(
-                  result.value.stderr,
-                );
-              if (!ran || missingDependency) return [check, "unavailable"] as const;
-              return [check, result.value.code === 0 ? "passed" : "failed"] as const;
-            }),
-          );
-          return Object.fromEntries(results) satisfies ImprovementChecks;
-        }),
+  const cases = yield* makeTrialCases(trialPlatform, worktrees, tools);
+  const caseFile = path.join(stateDir, "skill-cases.json");
+  /** Only ids and commits: the message stays in the chat. */
+  const provenCases = Effect.fn("SkillImprovement.provenCases")(
+    function* (found: readonly ChatCase[]) {
+      const saved = yield* fs.readFileString(caseFile).pipe(
+        Effect.flatMap(decodeCases),
+        Effect.orElseSucceed((): typeof caseIndex.Type => []),
       );
+      const known = new Map(saved.map((item) => [item.key, item]));
+      const proved: TrialCase[] = [];
+      const wanted = { failed: 8, worked: 4 };
+      for (const task of found.toSorted((a, b) => b.finishedAt - a.finishedAt)) {
+        if (wanted[task.kind] === 0) continue;
+        const key = [task.id, task.start, task.end, task.finishedAt].join(" ");
+        const before = known.get(key);
+        const result = before
+          ? before.proof && { ...task, ...before.proof, hidden: isHeldOut(task.id) }
+          : yield* cases.prove(task, proved);
+        if (typeof result === "object") {
+          wanted[task.kind]--;
+          proved.push(result);
+        }
+        if (!before && (typeof result === "object" || result === "not-reproduced")) {
+          known.set(key, {
+            key,
+            ...(typeof result === "object"
+              ? {
+                  proof: {
+                    tree: result.tree,
+                    startCommit: result.startCommit,
+                    endCommit: result.endCommit,
+                  },
+                }
+              : {}),
+          });
+        }
+      }
+      const temp = yield* fs.makeTempFileScoped({ directory: stateDir, prefix: ".skill-cases-" });
+      yield* fs.writeFileString(temp, yield* encodeCases([...known.values()].slice(-1_000)), {
+        mode: 0o600,
+      });
+      yield* fs.rename(temp, caseFile);
+      return proved;
     },
-    Effect.orElseSucceed((): ImprovementChecks => ({})),
+    Effect.scoped,
+    Effect.orElseSucceed((): TrialCase[] => []),
   );
+
+  const playCase = (task: TrialCase, skill: SavedSkillText, model?: TrialModel) =>
+    cases
+      .play(task, (cwd) =>
+        Effect.gen(function* () {
+          const packages = yield* tools.dependencies(task.root, cwd);
+          if (!packages) return false;
+          const text = task.prompt.replaceAll(task.root, ".").replaceAll(home, "~");
+          const answer = yield* runCodex(cwd, yield* prompt(text, skill), true, model, packages);
+          return answer !== undefined;
+        }),
+      )
+      .pipe(Effect.map((outcome): ImprovementChecks => ({ task: outcome })));
 
   const examChecks = Effect.fn("SkillImprovement.examChecks")(function* (
     cwd: string,
@@ -669,14 +608,7 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
           if (!packages) return {};
           const answer = yield* runCodex(
             cwd,
-            [
-              "Complete this coding task in the disposable checkout.",
-              "Edit source files only. Leave tests, Git and configuration files alone.",
-              yield* encodePrompt({
-                task: task.prompt,
-                skill: scrubPersonalText(skill.instructions.replaceAll(home, "~")),
-              }),
-            ].join("\n"),
+            yield* prompt(task.prompt, skill),
             true,
             model,
             packages,
@@ -716,5 +648,5 @@ export const makeCodexImprovement = Effect.fn("SkillImprovement.codex")(function
     const completed = pendingRefresh?.fiber.pollUnsafe();
     return !completed || !Exit.isSuccess(completed) || completed.value === undefined;
   };
-  return { prepareTrial, signInRequired, propose, replay, exam, replayExam, tools };
+  return { prepareTrial, signInRequired, propose, provenCases, playCase, exam, replayExam, tools };
 });

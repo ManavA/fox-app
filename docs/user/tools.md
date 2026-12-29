@@ -212,6 +212,9 @@ OpenAI-compatible model on the host. **Test** checks the connection. To use a di
 - Checks use the Node.js that you use by default, also from nvm, fnm, Volta, mise or Homebrew. They use
   the packages that the project has installed, if its lockfile is the same as in the past commit.
   Without that, Fox leaves the commit out.
+- `.env` files, `.npmrc` and private keys are not in the copy that Codex works on.
+- `fox-app learning count` shows how many tasks from your past chats could be used for tests. It runs
+  the checks of your projects without network and starts no model.
 - A test needs 12 suitable commits. With fewer, Fox says **Not enough past tasks to tell**, uses no
   runs and leaves the skill as it is.
 - A change that passes waits for **Keep**. **Automatic** starts the tests without asking, but it never

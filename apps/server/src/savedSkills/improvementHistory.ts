@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { recordedReplayCheck, type ImprovementChecks } from "./improvementChecks.ts";
 import { noticeFinishedWork } from "./improvementEvidence.ts";
+import { isHeldOut } from "./trialCases.ts";
 
 export { recordedReplayCheck, recordedReplayTest } from "./improvementChecks.ts";
 
@@ -111,8 +112,6 @@ export const readSkillHistory = Effect.fn("SkillImprovement.history")(function* 
   const ordered = tasks.toSorted((a, b) => b.finishedAt - a.finishedAt || a.id.localeCompare(b.id));
   return ordered.map((task) => ({
     ...task,
-    hidden:
-      [...task.id].reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) | 0, 0) % 3 ===
-      0,
+    hidden: isHeldOut(task.id),
   }));
 });

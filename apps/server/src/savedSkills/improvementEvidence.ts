@@ -8,7 +8,7 @@ import { scrubFeedback, scrubPersonalText } from "@t3tools/shared/telemetryScrub
 import * as DateTime from "effect/DateTime";
 import { recordedReplayCheck, recordedReplayTest } from "./improvementChecks.ts";
 
-function isCorrection(item: OrchestrationV2TurnItem) {
+export function isCorrection(item: OrchestrationV2TurnItem) {
   return (
     item.type === "user_message" &&
     item.createdBy === "user" &&

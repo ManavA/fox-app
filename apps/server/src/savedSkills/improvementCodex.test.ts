@@ -3,7 +3,6 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as EffectChild from "effect/process/ChildProcessSpawner";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -133,71 +132,6 @@ it.live.skipIf(noBubblewrap)("gives Codex a writable temporary home", () =>
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       expect(yield* fs.exists(path.join(root, ".codex", "state"))).toBe(false);
-    }),
-  ),
-);
-
-it.live.skipIf(noBubblewrap)("counts real Node test passes and failures", () =>
-  runFixture(
-    Effect.gen(function* () {
-      const { codex, root } = yield* withFakeCodex("exit 0");
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const runner = yield* ProcessRunner.ProcessRunner;
-      const repo = path.join(root, "repo");
-      yield* fs.makeDirectory(repo);
-      const git = (args: string[]) =>
-        runner
-          .run({ command: "git", cwd: repo, args })
-          .pipe(Effect.map(({ code, stderr }) => expect(code, stderr).toBe(0)));
-      yield* git(["init", "-q"]);
-      yield* fs.writeFileString(
-        path.join(repo, "passing.test.mjs"),
-        "import { test } from 'node:test'; test('passes', () => {});",
-      );
-      yield* fs.writeFileString(
-        path.join(repo, "failing.test.mjs"),
-        "import { test } from 'node:test'; test('fails', () => { throw new Error('failed'); });",
-      );
-      yield* git(["add", "."]);
-      yield* git([
-        "-c",
-        "user.name=Test",
-        "-c",
-        "user.email=test@example.test",
-        "-c",
-        "commit.gpgsign=false",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "commit",
-        "-qm",
-        "Fixture",
-      ]);
-      expect(yield* codex.prepareTrial(true)).toBe(true);
-      expect(
-        yield* codex.replay(
-          {
-            id: "task",
-            hidden: false,
-            root: repo,
-            baseline:
-              "refs/heads/" +
-              (yield* runner.run({
-                command: "git",
-                cwd: repo,
-                args: ["branch", "--show-current"],
-              })).stdout.trim(),
-            prompt: "Run the checks.",
-            selection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
-            rolledBack: false,
-            results: {},
-            tests: ["passing.test.mjs", "failing.test.mjs"],
-            evidence: [],
-            finishedAt: 0,
-          },
-          skill,
-        ),
-      ).toEqual({ "passing.test.mjs": "passed", "failing.test.mjs": "failed" });
     }),
   ),
 );
