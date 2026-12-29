@@ -184,6 +184,7 @@ describe("runMigrations", () => {
           "LaunchNotices",
           "PairedComputers",
           "SwarmPlaces",
+          "PairedSessionTree",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

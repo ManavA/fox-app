@@ -60,6 +60,7 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as LinkOrigin from "./linkOrigin.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 
 // A linked environment's session drives this one's real orchestrator through
@@ -948,3 +949,22 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
     }),
   );
 });
+
+it.effect("a link that lost full access cannot change what it started with it", () =>
+  Effect.gen(function* () {
+    const link = { sessionId: "link", label: "Box" };
+    const caller = {
+      scope: { client: { ...link, linked: true, access: "auto-accept-edits" } },
+      caller: undefined,
+    } as unknown as Parameters<typeof LinkOrigin.assertSameLink>[0];
+    const target = (access: "full-access" | "auto-accept-edits") => ({
+      id: ThreadId.make("thread"),
+      linkOrigin: { ...link, access },
+    });
+    yield* LinkOrigin.assertSameLink(caller, target("auto-accept-edits"));
+    const refused = yield* LinkOrigin.assertSameLink(caller, target("full-access")).pipe(
+      Effect.flip,
+    );
+    assert.strictEqual(refused.code, "capability_denied");
+  }),
+);

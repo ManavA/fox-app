@@ -42,6 +42,8 @@ export const AuthSessionRecord = Schema.Struct({
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   proofKeyThumbprint: Schema.NullOr(Schema.String),
+  /** The paired computer's session that let this one in, which names itself. */
+  pairedSessionId: Schema.NullOr(AuthSessionId),
 });
 export type AuthSessionRecord = typeof AuthSessionRecord.Type;
 
@@ -54,6 +56,7 @@ export const CreateAuthSessionInput = Schema.Struct({
   issuedAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
   proofKeyThumbprint: Schema.optionalKey(Schema.String),
+  pairedSessionId: Schema.optionalKey(AuthSessionId),
 });
 export type CreateAuthSessionInput = typeof CreateAuthSessionInput.Type;
 
@@ -76,8 +79,10 @@ export const ListActiveAuthSessionsInput = Schema.Struct({
 });
 export type ListActiveAuthSessionsInput = typeof ListActiveAuthSessionsInput.Type;
 
+/** Ends the session and all that it let in as a paired computer, or with `keepsSelf` only those. */
 export const RevokeAuthSessionInput = Schema.Struct({
   sessionId: AuthSessionId,
+  keepsSelf: Schema.optionalKey(Schema.Boolean),
   revokedAt: Schema.DateTimeUtcFromString,
 });
 export type RevokeAuthSessionInput = typeof RevokeAuthSessionInput.Type;
@@ -129,7 +134,7 @@ export class AuthSessionRepository extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<AuthSessionRecord>, AuthSessionRepositoryError>;
     readonly revoke: (
       input: RevokeAuthSessionInput,
-    ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
+    ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
     /** Moves a live session's expiry; false when it is revoked, expired, missing or past `onlyIfExpiresBy`. */
     readonly extend: (
       input: ExtendAuthSessionInput,
@@ -172,6 +177,7 @@ const AuthSessionDbRow = Schema.Struct({
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   proofKeyThumbprint: Schema.NullOr(Schema.String),
+  pairedSessionId: Schema.NullOr(AuthSessionId),
 });
 
 const AuthSessionRawDbRow = Schema.Struct({
@@ -190,6 +196,7 @@ const AuthSessionRawDbRow = Schema.Struct({
   lastConnectedAt: Schema.Unknown,
   revokedAt: Schema.Unknown,
   proofKeyThumbprint: Schema.Unknown,
+  pairedSessionId: Schema.Unknown,
 });
 
 const decodeAuthSessionDbRow = Schema.decodeUnknownEffect(AuthSessionDbRow);
@@ -213,6 +220,7 @@ function toAuthSessionRecord(row: typeof AuthSessionDbRow.Type): AuthSessionReco
     lastConnectedAt: row.lastConnectedAt,
     revokedAt: row.revokedAt,
     proofKeyThumbprint: row.proofKeyThumbprint,
+    pairedSessionId: row.pairedSessionId,
   };
 }
 
@@ -254,7 +262,8 @@ export const make = Effect.gen(function* () {
           issued_at,
           expires_at,
           revoked_at,
-          proof_key_thumbprint
+          proof_key_thumbprint,
+          paired_session_id
         )
         VALUES (
           ${input.sessionId},
@@ -270,7 +279,8 @@ export const make = Effect.gen(function* () {
           ${input.issuedAt},
           ${input.expiresAt},
           NULL,
-          ${input.proofKeyThumbprint ?? null}
+          ${input.proofKeyThumbprint ?? null},
+          ${input.pairedSessionId ?? null}
         )
         ${ignoreExisting ? sql`ON CONFLICT(session_id) DO NOTHING` : sql``}
       `,
@@ -298,7 +308,8 @@ export const make = Effect.gen(function* () {
           expires_at AS "expiresAt",
           last_connected_at AS "lastConnectedAt",
           revoked_at AS "revokedAt",
-          proof_key_thumbprint AS "proofKeyThumbprint"
+          proof_key_thumbprint AS "proofKeyThumbprint",
+          paired_session_id AS "pairedSessionId"
         FROM auth_sessions
         WHERE session_id = ${sessionId}
       `,
@@ -343,7 +354,8 @@ export const make = Effect.gen(function* () {
           expires_at AS "expiresAt",
           last_connected_at AS "lastConnectedAt",
           revoked_at AS "revokedAt",
-          proof_key_thumbprint AS "proofKeyThumbprint"
+          proof_key_thumbprint AS "proofKeyThumbprint",
+          paired_session_id AS "pairedSessionId"
         FROM auth_sessions
         WHERE revoked_at IS NULL
           AND (expires_at > ${now} OR ${sql.in("session_id", connectedSessionIds)})
@@ -365,11 +377,12 @@ export const make = Effect.gen(function* () {
   const revokeSessionRows = SqlSchema.findAll({
     Request: RevokeAuthSessionInput,
     Result: Schema.Struct({ sessionId: AuthSessionId }),
-    execute: ({ sessionId, revokedAt }) =>
+    execute: ({ sessionId, revokedAt, keepsSelf = false }) =>
       sql`
         UPDATE auth_sessions
         SET revoked_at = ${revokedAt}
-        WHERE session_id = ${sessionId}
+        WHERE (session_id = ${sessionId} OR paired_session_id = ${sessionId})
+          AND (${keepsSelf ? 0 : 1} OR session_id <> ${sessionId})
           AND revoked_at IS NULL
         RETURNING session_id AS "sessionId"
       `,
@@ -535,7 +548,7 @@ export const make = Effect.gen(function* () {
           { sessionId: input.sessionId },
         ),
       ),
-      Effect.map((rows) => rows.length > 0),
+      Effect.map((rows) => rows.map((row) => row.sessionId)),
     );
 
   const extend: AuthSessionRepository["Service"]["extend"] = (input) =>

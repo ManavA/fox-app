@@ -13,6 +13,7 @@ import {
   type AuthPairingLink,
   type ServerAuthBootstrapMethod,
 } from "@t3tools/contracts/auth";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
   DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
   isValidDesktopBootstrapToken,
@@ -40,6 +41,8 @@ export interface BootstrapGrant {
   readonly subject: string;
   readonly label?: string;
   readonly proofKeyThumbprint?: string;
+  /** The paired computer's session that this grant came from. */
+  readonly pairedSessionId?: AuthSessionId;
   readonly expiresAt: DateTime.DateTime;
 }
 
@@ -258,6 +261,7 @@ export class PairingGrantStore extends Context.Service<
       readonly mcpApproval?: AuthMcpClientAccess;
       /** Spendable only after someone trusts `proofKeyThumbprint` as a T3 Connect device. */
       readonly requiresConnectApproval?: boolean;
+      readonly pairedSessionId?: AuthSessionId;
     }) => Effect.Effect<IssuedBootstrapCredential, BootstrapCredentialInternalError>;
     /** A device's open or denied request, reused so retries keep one request and one code. */
     readonly findPendingConnect: (
@@ -295,6 +299,10 @@ export class PairingGrantStore extends Context.Service<
     >;
     readonly streamChanges: Stream.Stream<BootstrapCredentialChange>;
     readonly revoke: (id: string) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
+    /** Ends every unspent code that came from this paired computer's session. */
+    readonly revokeOfPair: (
+      pairedSessionId: AuthSessionId,
+    ) => Effect.Effect<void, BootstrapCredentialInternalError>;
     readonly consume: (
       credential: string,
       input?: {
@@ -455,6 +463,20 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const revokeOfPair: PairingGrantStore["Service"]["revokeOfPair"] = Effect.fn(
+    "PairingGrantStore.revokeOfPair",
+  )(function* (pairedSessionId) {
+    const revokedAt = yield* DateTime.now;
+    const ids = yield* pairingLinks
+      .revokeOfPair({ pairedSessionId, revokedAt })
+      .pipe(
+        Effect.mapError(
+          (cause) => new PairingLinkRevokeError({ pairingLinkId: pairedSessionId, cause }),
+        ),
+      );
+    yield* Effect.forEach(ids, emitRemoved, { discard: true });
+  });
+
   const issueOneTimeToken: PairingGrantStore["Service"]["issueOneTimeToken"] = Effect.fn(
     "PairingGrantStore.issueOneTimeToken",
   )(function* (input) {
@@ -495,6 +517,7 @@ const make = Effect.gen(function* () {
         label: input?.label ?? null,
         proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
         ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
+        ...(input?.pairedSessionId ? { pairedSessionId: input.pairedSessionId } : {}),
         createdAt: now,
         expiresAt: expiresAt,
       })
@@ -669,6 +692,9 @@ const make = Effect.gen(function* () {
           ...(consumed.value.label ? { label: consumed.value.label } : {}),
           ...(consumed.value.proofKeyThumbprint
             ? { proofKeyThumbprint: consumed.value.proofKeyThumbprint }
+            : {}),
+          ...(consumed.value.pairedSessionId
+            ? { pairedSessionId: consumed.value.pairedSessionId }
             : {}),
           expiresAt: consumed.value.expiresAt,
         } satisfies BootstrapGrant;
@@ -859,6 +885,7 @@ const make = Effect.gen(function* () {
       return Stream.fromPubSub(changesPubSub);
     },
     revoke,
+    revokeOfPair,
     consume,
   });
 });

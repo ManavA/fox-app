@@ -43,13 +43,18 @@ const outsideLink = (origin: OrchestrationV2LinkOrigin, message: string) =>
     message: outsideLinkMessage(origin, message),
   });
 
-/** A thread a fenced caller may change: one its own link started. */
+/**
+ * A thread a fenced caller may change: one its own link started. What it started while it had full
+ * access runs with that access still, so it is out of reach once the link has less.
+ */
 export const assertSameLink = (
   caller: Pick<Caller, "scope" | "caller">,
   target: Pick<OrchestrationV2ThreadShell, "id" | "linkOrigin">,
 ) => {
   const origin = fencingLinkOrigin(caller);
-  return origin === undefined || target.linkOrigin?.sessionId === origin.sessionId
+  return origin === undefined ||
+    (target.linkOrigin?.sessionId === origin.sessionId &&
+      target.linkOrigin.access !== "full-access")
     ? Effect.void
     : Effect.fail(outsideLink(origin, `it may change only threads that link started.`));
 };

@@ -41,7 +41,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -140,6 +140,11 @@ export class PeerLinks extends Context.Service<
     readonly get: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<Option.Option<PeerLink>, PeerLinkError>;
+    /**
+     * Whether the person here lets work go to that environment. Only a paired computer can be
+     * closed, whichever way it is linked, and one that cannot be looked up counts as closed.
+     */
+    readonly sendsWork: (environmentId: EnvironmentId) => Effect.Effect<boolean>;
     /** Forgets the link here, then asks the peer to end the link's session. */
     readonly unlink: (
       environmentId: EnvironmentId,
@@ -198,12 +203,6 @@ const failStorage = (cause: unknown) =>
       ),
     ),
   );
-
-/** Whether credentials sent to `url` cross the network unencrypted. Only links from before pairing do. */
-export const sendsInClear = (url: string | URL) => {
-  const { protocol, hostname } = url instanceof URL ? url : new URL(url);
-  return protocol === "http:" && !isLocalLoopbackHost(hostname) && !isTailnetHost(hostname);
-};
 
 /**
  * The base URL a peer is reached at, normalised to its origin. The pairing code and then the
@@ -819,6 +818,19 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const sendsWork: PeerLinks["Service"]["sendsWork"] = Effect.fn("PeerLinks.sendsWork")(
+    (environmentId) =>
+      sql`
+        SELECT 1 FROM paired_computers
+        WHERE environment_id = ${environmentId} AND sends_work = 0
+      `.pipe(
+        Effect.map((closed) => closed.length === 0),
+        Effect.catch((cause) =>
+          Effect.logWarning("Paired computers could not be read", { cause }).pipe(Effect.as(false)),
+        ),
+      ),
+  );
+
   /** Best effort: a peer that is gone or too old to revoke lets its session expire instead. */
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
     function* (environmentId: EnvironmentId, urlsJson: string, token: string) {
@@ -992,6 +1004,7 @@ const make = Effect.gen(function* () {
     list,
     names,
     get,
+    sendsWork,
     unlink,
     resolve,
     recordOutcome,

@@ -7,14 +7,18 @@ import * as NodeStream from "node:stream";
 import * as NodeTls from "node:tls";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { NearbyComputer } from "@t3tools/contracts/pairing";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -31,6 +35,7 @@ import {
   type TestComputer,
 } from "./PairedComputers.testkit.ts";
 import * as PairDoor from "./PairDoor.ts";
+import * as PairedWorkers from "./PairedWorkers.ts";
 import { codeKey, makeNonce, proofOf } from "./pairProof.ts";
 
 const eventually = <A, E>(read: Effect.Effect<A, E>, matches: (value: A) => boolean) =>
@@ -280,29 +285,62 @@ it.live("one computer that never answers does not hold up the links to others", 
   }),
 );
 
+/** A socket to that port; `index` spreads them over addresses, as each has its own limit. */
+const strangerAt = (port: number, index: number) =>
+  Effect.acquireRelease(
+    Effect.callback<NodeNet.Socket>((resume) => {
+      const socket = NodeNet.connect({
+        host: "127.0.0.1",
+        port,
+        localAddress: `127.0.0.${2 + (index >> 4)}`,
+      });
+      socket.on("error", () => undefined);
+      socket.once("connect", () => resume(Effect.succeed(socket)));
+    }),
+    (socket) => Effect.sync(() => socket.destroy()),
+  );
+const sixtyFour = Array.from({ length: 64 }, (_, index) => index);
+
 it.live("idle connections of strangers do not lock out a paired computer", () =>
   Effect.gen(function* () {
     const { a, b } = yield* twoComputers;
     yield* pairComputers(a, b, { asked: "memory" });
     const port = (yield* a.door.port)!;
-    const connect = (index: number) =>
-      Effect.acquireRelease(
-        Effect.callback<NodeNet.Socket>((resume) => {
-          const socket = NodeNet.connect({
-            host: "127.0.0.1",
-            port,
-            localAddress: `127.0.0.${2 + (index >> 4)}`,
-          });
-          socket.on("error", () => undefined);
-          socket.once("connect", () => resume(Effect.succeed(socket)));
-        }),
-        (socket) => Effect.sync(() => socket.destroy()),
-      );
-    yield* Effect.forEach(
-      Array.from({ length: 64 }, (_, index) => index),
-      connect,
-    );
+    yield* Effect.forEach(sixtyFour, (index) => strangerAt(port, index));
     expect((yield* knock(a, b, "hello", greeting("b"))).status).toBe(200);
+  }),
+);
+
+it.live("a stranger that finished TLS makes room before a connection that says who it is", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* twoComputers;
+    yield* pairComputers(a, b, { asked: "memory" });
+    const port = (yield* a.door.port)!;
+    const { key, certificate } = makeCertificate();
+    const finished = yield* Effect.forEach(sixtyFour.slice(1), (index) =>
+      strangerAt(port, index).pipe(
+        Effect.flatMap((socket) =>
+          Effect.callback<NodeNet.Socket>((resume) => {
+            const tls = NodeTls.connect({
+              socket,
+              key,
+              cert: certificate,
+              rejectUnauthorized: false,
+            });
+            tls.on("error", () => undefined);
+            tls.once("secureConnect", () => resume(Effect.succeed(socket)));
+          }),
+        ),
+      ),
+    );
+    // This one stands for a paired computer in the middle of its handshake.
+    const waiting = yield* strangerAt(port, 0);
+    yield* strangerAt(port, 80);
+    yield* eventually(
+      Effect.sync(() => finished.filter((socket) => socket.closed || socket.readableEnded).length),
+      (gone) => gone > 0,
+    );
+    expect(waiting.readableEnded || waiting.closed).toBe(false);
   }),
 );
 
@@ -402,6 +440,71 @@ it.live("removing a computer revokes the pairing codes that it had made here", (
     yield* a.auth.createPairingLink({ label: "mine" });
     yield* a.pairs.remove(b.id);
     expect((yield* a.auth.listPairingLinks()).map(({ label }) => label)).toEqual(["mine"]);
+  }),
+);
+
+it.live("less access ends the clients that full access let in, and stops its free work", () =>
+  Effect.gen(function* () {
+    const { a, b, atA } = yield* twoComputers;
+    yield* pairComputers(a, b, { asked: "full-access" });
+    yield* linkFrom(b, a);
+    const { token } = yield* b.links.resolve(a.id);
+    const sessionId = (yield* a.keys.list)[0]!.sessionId!;
+    const mint = HttpClientRequest.post(`${atA.url}/api/peer-link/client-pairing`).pipe(
+      HttpClientRequest.bearerToken(token),
+      HttpClientRequest.bodyJsonUnsafe({ scopes: AuthStandardClientScopes, clientLabel: "x" }),
+      HttpClient.execute,
+      Effect.flatMap(
+        HttpClientResponse.schemaBodyJson(Schema.Struct({ credential: Schema.String })),
+      ),
+      Effect.provide(FetchHttpClient.layer),
+    );
+    const signIn = (credential: string) =>
+      a.auth.exchangeBootstrapCredentialForAccessToken(credential, undefined, {
+        deviceType: "bot",
+      });
+    yield* signIn((yield* mint).credential);
+    const unspent = yield* mint;
+    const ended = yield* Context.get(a.context, PairedWorkers.PairedWorkers).ended.pipe(
+      Stream.take(2),
+      Stream.runCollect,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    const child = (yield* a.auth.listSessions()).find((row) => row.sessionId !== sessionId)!;
+
+    yield* a.pairs.setAccess(b.id, "workers");
+    expect((yield* a.auth.listSessions()).map((row) => row.sessionId)).toEqual([sessionId]);
+    yield* signIn(unspent.credential).pipe(Effect.flip);
+    expect(yield* Fiber.join(ended)).toEqual([
+      { sessionId: child.sessionId, work: "all" },
+      { sessionId, work: "full-access" },
+    ]);
+  }),
+);
+
+it.live("a new sign-in of a pair leaves nothing of the one before", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* twoComputers;
+    yield* pairComputers(a, b, { asked: "full-access" });
+    yield* linkFrom(b, a);
+    const first = (yield* a.keys.list)[0]!.sessionId!;
+    const { credential } = yield* a.auth.createPairingLink({ callerSessionId: first });
+    const { access_token } = yield* a.auth.exchangeBootstrapCredentialForAccessToken(
+      credential,
+      undefined,
+      { deviceType: "bot" },
+    );
+    const child = yield* a.auth.authenticateHttpRequest({
+      headers: { authorization: `Bearer ${access_token}` },
+      cookies: {},
+    } as never);
+    // It keeps itself, so only the pair's own sign-in ends here.
+    yield* a.auth.revokeOtherClientSessions(child.sessionId);
+    yield* b.pairs.refresh;
+    yield* eventually(
+      a.auth.listSessions(),
+      (rows) => rows.length > 0 && rows.every((row) => row.sessionId !== child.sessionId),
+    );
   }),
 );
 

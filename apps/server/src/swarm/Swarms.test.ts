@@ -47,6 +47,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
@@ -1011,6 +1012,17 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
           expect(refused.message).toContain("sends no work to");
           const pairs = yield* PairKeys.PairKeys.pipe(Effect.provide(PairKeys.layer));
           yield* pairs.setSendsWork(descriptor.environmentId, true);
+          // A list that cannot be read must not open what the person may have closed.
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`ALTER TABLE paired_computers RENAME TO lost`;
+          const unread = yield* service
+            .start(scopeOf(lead), {
+              leadThreadId: lead,
+              tasks: [{ task: "Run tests.", machine: "Box" }],
+            })
+            .pipe(Effect.flip);
+          expect(unread.message).toContain("sends no work to");
+          yield* sql`ALTER TABLE lost RENAME TO paired_computers`;
         }
         const started = yield* service.start(scopeOf(lead), {
           leadThreadId: lead,
@@ -1294,7 +1306,7 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
               Layer.provide(
                 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The ended session is the input; the pair itself has its own tests.
                 Layer.mock(PairedWorkers.PairedWorkers)({
-                  ended: Stream.make(session!.sessionId),
+                  ended: Stream.make({ sessionId: session!.sessionId, work: "all" }),
                 }),
               ),
               Layer.build,

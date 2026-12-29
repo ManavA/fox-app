@@ -1,4 +1,5 @@
 import { CommandId } from "@t3tools/contracts/baseSchemas";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -12,20 +13,23 @@ export const layer = Layer.effectDiscard(
     const workers = yield* PairedWorkers.PairedWorkers;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     yield* workers.ended.pipe(
-      Stream.runForEach((sessionId) =>
+      Stream.runForEach(({ sessionId, work }) =>
         Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
           const running = yield* threads.getShellSnapshot({ activityCandidatesOnly: true });
           yield* Effect.forEach(
             running.threads.filter(
               ({ linkOrigin }) =>
-                linkOrigin?.sessionId === sessionId && linkOrigin.adopted !== true,
+                linkOrigin?.sessionId === sessionId &&
+                linkOrigin.adopted !== true &&
+                (work === "all" || linkOrigin.access === "full-access"),
             ),
             ({ id, projectId }) =>
               threads
                 .interruptThread({
                   projectId,
                   threadId: id,
-                  commandId: CommandId.make(`server:pair-ended:${sessionId}:${id}`),
+                  commandId: CommandId.make(`server:pair-ended:${sessionId}:${id}:${now}`),
                   reason: "The computer that started this may no longer work here.",
                 })
                 .pipe(Effect.ignoreCause({ log: true })),

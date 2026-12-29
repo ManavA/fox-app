@@ -917,8 +917,10 @@ const make = Effect.gen(function* () {
     );
     return Option.isSome(result) ? result.value : yield* full;
   });
-  const pairedComputers = pairs.list.pipe(
+  const readPairs = pairs.list.pipe(
     Effect.tapError((cause) => Effect.logWarning("Paired computers could not be read", { cause })),
+  );
+  const pairedComputers = readPairs.pipe(
     Effect.orElseSucceed((): ReadonlyArray<PairKeys.PairRow> => []),
   );
   const requirePaired: SwarmsShape["requirePaired"] = Effect.fn("Swarms.requirePaired")(
@@ -1010,11 +1012,18 @@ const make = Effect.gen(function* () {
       (known) => new Set(known.filter(takesWork).map(({ environmentId }) => environmentId)),
     ),
   );
-  /** Paired computers that this one's person sends no work to, even when a task names them. */
-  const closedComputers = pairedComputers.pipe(
-    Effect.map(
-      (known) => new Set(known.flatMap((row) => (row.sendsWork ? [] : [row.environmentId]))),
-    ),
+  /**
+   * Paired computers that this one's person sends no work to, even when a task names them. Any
+   * other computer may be one of them while they cannot be read.
+   */
+  const closedComputers = readPairs.pipe(
+    Effect.map((known) => {
+      const closed = new Set<string>(
+        known.flatMap((row) => (row.sendsWork ? [] : [row.environmentId])),
+      );
+      return (environmentId: string) => closed.has(environmentId);
+    }),
+    Effect.orElseSucceed(() => (environmentId: string) => environmentId !== hereId),
   );
 
   /** Two computers that do not understand each other: names the one that needs the update. */
@@ -1142,14 +1151,14 @@ const make = Effect.gen(function* () {
       pin === undefined && row.task.machine === undefined ? yield* workerComputers : undefined;
     const candidates = linked.filter(({ environmentId }) =>
       pin === undefined
-        ? !closed.has(environmentId) && (known === undefined || known.has(environmentId))
+        ? !closed(environmentId) && (known === undefined || known.has(environmentId))
         : environmentId === pin,
     );
     const here = pin === undefined || pin === "local" ? [yield* lookHere()] : [];
     const there = yield* Effect.forEach(
       candidates,
       (at) =>
-        closed.has(at.environmentId)
+        closed(at.environmentId)
           ? Effect.succeed(place(at, "closed", "It takes no work from this computer."))
           : lookThere(at),
       { concurrency: 4 },
@@ -1477,7 +1486,7 @@ const make = Effect.gen(function* () {
       const chosen =
         pin !== undefined ||
         next.environmentId === anyMachine ||
-        (yield* closedComputers).has(next.environmentId)
+        (yield* closedComputers)(next.environmentId)
           ? yield* placement(next, parent, named)
           : undefined;
       const environmentId = chosen === undefined ? next.environmentId : chosen.environmentId;
@@ -1938,7 +1947,7 @@ const make = Effect.gen(function* () {
             );
           }
           environmentId = matches[0]!.environmentId;
-          if (closed.has(environmentId)) {
+          if (closed(environmentId)) {
             return yield* invalid(
               `This computer sends no work to ${matches[0]!.label}. Its person can change that under Paired computers.`,
             );

@@ -34,6 +34,11 @@ const linkAccess = (access: PairAccess): AuthMcpClientAccess | null =>
       ? "auto-accept-edits"
       : null;
 
+export interface EndedWork {
+  readonly sessionId: AuthSessionId;
+  readonly work: "all" | "full-access";
+}
+
 interface Answer {
   /** The live session that computer keeps for this one. */
   readonly session: string | null;
@@ -59,13 +64,13 @@ export class PairedWorkers extends Context.Service<
       environmentId: EnvironmentId,
       access: PairAccess,
     ) => Effect.Effect<void, PairKeys.PairStoreError>;
-    /** Makes `change`, which drops the pairs that `drops` names, and ends all they had here. */
+    /** Ends all that the pairs that `drops` names had here, then drops them with `change`. */
     readonly ending: <E>(
       drops: (row: PairKeys.PairRow) => boolean,
       change: Effect.Effect<void, E>,
     ) => Effect.Effect<void, E | PairKeys.PairStoreError>;
-    /** The sessions that ended. Their work here has to stop. */
-    readonly ended: Stream.Stream<AuthSessionId>;
+    /** Work here that has to stop, because its session ended or lost full access. */
+    readonly ended: Stream.Stream<EndedWork>;
     /** Links to that computer, or no longer, as both sides want. */
     readonly follow: (environmentId: EnvironmentId, answer: Answer) => Effect.Effect<void>;
     readonly leave: (environmentId: EnvironmentId) => Effect.Effect<void>;
@@ -79,17 +84,21 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const admitting = yield* Semaphore.make(1);
-  const endedSessions = yield* PubSub.unbounded<AuthSessionId>();
+  const endedWork = yield* PubSub.unbounded<EndedWork>();
   const linking = new Map<EnvironmentId, Semaphore.Semaphore>();
   /** The last answer of a computer whose link is being worked on. */
   const next = new Map<EnvironmentId, Answer>();
   const stored = <A, E>(effect: Effect.Effect<A, E>) =>
     effect.pipe(Effect.mapError((cause) => new PairKeys.PairStoreError({ cause })));
 
+  const publishEnded = (sessions: ReadonlyArray<AuthSessionId>) =>
+    PubSub.publishAll(
+      endedWork,
+      sessions.map((sessionId) => ({ sessionId, work: "all" as const })),
+    );
   const endSession = Effect.fnUntraced(function* (sessionId: AuthSessionId | null) {
     if (sessionId === null) return;
-    yield* stored(auth.revokeSession(sessionId));
-    yield* PubSub.publish(endedSessions, sessionId);
+    yield* publishEnded(yield* stored(auth.pairedSession.end(sessionId)));
   });
 
   const admit: PairedWorkers["Service"]["admit"] = Effect.fn("PairedWorkers.admit")(
@@ -108,6 +117,7 @@ const make = Effect.gen(function* () {
       if (row.sessionId !== null) {
         const again = yield* stored(auth.pairedSession.reissue(row.sessionId));
         if (again !== null) return yield* answer(row.sessionId, again.token, again.expiresAt);
+        yield* endSession(row.sessionId);
       }
       const issued = yield* stored(
         auth.issueMcpClientSession({
@@ -135,12 +145,21 @@ const make = Effect.gen(function* () {
       const session = linkAccess(access);
       const change = keys.setAccess(environmentId, access);
       if (session === null) {
-        yield* change;
         yield* endSession(sessionId);
+        yield* change;
         return yield* keys.setSession(environmentId, null);
       }
       const apply =
-        sessionId === null ? Effect.void : stored(auth.pairedSession.setAccess(sessionId, session));
+        sessionId === null
+          ? Effect.void
+          : stored(auth.pairedSession.setAccess(sessionId, session)).pipe(
+              Effect.flatMap(publishEnded),
+              Effect.andThen(
+                session === "full-access"
+                  ? Effect.void
+                  : PubSub.publish(endedWork, { sessionId, work: "full-access" as const }),
+              ),
+            );
       // A failure between the two steps must leave less, not more.
       const less = pairAccessRank(access) < pairAccessRank(row.access);
       yield* less ? apply.pipe(Effect.andThen(change)) : change.pipe(Effect.andThen(apply));
@@ -173,8 +192,8 @@ const make = Effect.gen(function* () {
   const ending: PairedWorkers["Service"]["ending"] = Effect.fn("PairedWorkers.ending")(
     function* <E>(drops: (row: PairKeys.PairRow) => boolean, change: Effect.Effect<void, E>) {
       const dropped = (yield* keys.list).filter(drops);
-      yield* change;
       yield* Effect.forEach(dropped, ({ sessionId }) => endSession(sessionId), { discard: true });
+      yield* change;
     },
     Effect.uninterruptible,
     admitting.withPermits(1),
@@ -250,7 +269,7 @@ const make = Effect.gen(function* () {
     }),
     setAccess,
     ending,
-    ended: Stream.fromPubSub(endedSessions),
+    ended: Stream.fromPubSub(endedWork),
     follow,
     leave,
     linkedElsewhere: Effect.fn("PairedWorkers.linkedElsewhere")((environmentId) =>

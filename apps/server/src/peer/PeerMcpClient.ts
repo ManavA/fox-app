@@ -74,6 +74,21 @@ const decodeFailure = Schema.decodeUnknownOption(
   ),
 );
 
+/** Agents there start or go on because of these. The rest reads, or stops what runs. */
+const WORK_TOOLS: ReadonlySet<string> = new Set([
+  "t3_thread_launch",
+  "t3_thread_import",
+  "t3_thread_send",
+]);
+const isWork = (tool: string, args: Record<string, unknown>) =>
+  WORK_TOOLS.has(tool) && args.swarmCancel !== true;
+
+export const sendsNoWork = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message:
+    "The person here sends no work to that computer. They can change that under Paired computers.",
+});
+
 /** What is known about a lost transport. `unreachable` names the peer and the addresses that stayed silent. */
 const TransportLoss = Schema.Union([
   Schema.Struct({
@@ -287,6 +302,9 @@ const make = Effect.gen(function* () {
 
   const call: PeerMcpClient["Service"]["call"] = Effect.fn("PeerMcpClient.call")(
     function* (input) {
+      if (isWork(input.tool, input.arguments) && !(yield* links.sendsWork(input.environmentId))) {
+        return yield* sendsNoWork;
+      }
       const resolved = yield* links.resolve(input.environmentId);
       const limitHeader = {
         [McpInvocationContext.MODE_LIMIT_HEADER]: `${input.limits.runtimeMode}/${input.limits.interactionMode}`,

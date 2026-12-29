@@ -220,6 +220,8 @@ const make = Effect.gen(function* () {
   const streams = new Map<NodeStream.Duplex, string>();
   /** Those that have not finished TLS, the oldest first. */
   const waiting = new Set<NodeStream.Duplex>();
+  /** Those that finished TLS with a key that no paired computer has, the oldest first. */
+  const strangers = new Set<NodeStream.Duplex>();
   const callers = new Map<NodeNet.Socket, PeerProof>();
 
   const countOf = (matches: (source: string) => boolean) => {
@@ -240,10 +242,10 @@ const make = Effect.gen(function* () {
       return;
     }
     if (countOf((other) => !isKnownSource(other)) >= MAX_CONNECTIONS) {
-      // Nobody has said who they are yet. The one that waits longest makes room, so idle
-      // connections cannot keep a paired computer out.
+      // A stranger makes room first, then whoever takes longest to say who it is. So neither
+      // can keep a paired computer out, which may be the one that is still saying it.
       const oldest =
-        [...waiting].find((other) => streams.has(other)) ??
+        [...strangers, ...waiting].find((other) => streams.has(other)) ??
         [...streams].find(([, other]) => !isKnownSource(other))?.[0];
       oldest?.destroy();
       if (oldest !== undefined) streams.delete(oldest);
@@ -253,6 +255,7 @@ const make = Effect.gen(function* () {
     stream.once("close", () => {
       streams.delete(stream);
       waiting.delete(stream);
+      strangers.delete(stream);
     });
     serve(stream);
   };
@@ -342,11 +345,18 @@ const make = Effect.gen(function* () {
         const proof = peerProof(socket);
         if (proof !== null) callers.set(socket, proof);
         http.emit("connection", socket);
-        if (proof === null) return;
+        if (proof === null) {
+          if (streams.has(stream)) strangers.add(stream);
+          return;
+        }
         runFork(
           Effect.map(handler.knows(proof.fingerprint), (known) => {
             const source = `${KNOWN_SOURCE}${proof.fingerprint}`;
-            if (!known || !streams.has(stream) || isKnownSource(streams.get(stream)!)) return;
+            if (!streams.has(stream) || isKnownSource(streams.get(stream)!)) return;
+            if (!known) {
+              strangers.add(stream);
+              return;
+            }
             if (countOf((other) => other === source) < MAX_CONNECTIONS_PER_SOURCE) {
               streams.set(stream, source);
             } else socket.destroy();

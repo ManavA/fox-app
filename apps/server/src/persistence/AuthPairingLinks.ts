@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
 import { AuthClientMetadata, AuthEnvironmentScopes } from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 
 import {
   type AuthPairingLinkRepositoryError,
@@ -41,6 +42,8 @@ export const AuthPairingLinkRecord = Schema.Struct({
   requiresConnectApproval: SqliteFlag,
   connectApproved: SqliteFlag,
   requestedClient: Schema.NullOr(Schema.fromJsonString(AuthClientMetadata)),
+  /** The paired computer's session that this link came from. */
+  pairedSessionId: Schema.NullOr(AuthSessionId),
 });
 export type AuthPairingLinkRecord = typeof AuthPairingLinkRecord.Type;
 
@@ -53,6 +56,7 @@ export const CreateAuthPairingLinkInput = Schema.Struct({
   label: Schema.NullOr(Schema.String),
   proofKeyThumbprint: Schema.NullOr(Schema.String),
   requiresConnectApproval: Schema.optionalKey(Schema.Boolean),
+  pairedSessionId: Schema.optionalKey(AuthSessionId),
   createdAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
 });
@@ -80,6 +84,12 @@ export const RevokeAuthPairingLinkInput = Schema.Struct({
   revokedAt: Schema.DateTimeUtcFromString,
 });
 export type RevokeAuthPairingLinkInput = typeof RevokeAuthPairingLinkInput.Type;
+
+export const RevokeAuthPairingLinksOfPairInput = Schema.Struct({
+  pairedSessionId: AuthSessionId,
+  revokedAt: Schema.DateTimeUtcFromString,
+});
+export type RevokeAuthPairingLinksOfPairInput = typeof RevokeAuthPairingLinksOfPairInput.Type;
 
 export const GetAuthPairingLinkByCredentialInput = Schema.Struct({
   credential: Schema.String,
@@ -131,6 +141,7 @@ const AuthPairingLinkRawDbRow = Schema.Struct({
   requiresConnectApproval: Schema.Unknown,
   connectApproved: Schema.Unknown,
   requestedClient: Schema.Unknown,
+  pairedSessionId: Schema.Unknown,
 });
 
 const decodeAuthPairingLinkDbRow = Schema.decodeUnknownEffect(AuthPairingLinkRecord);
@@ -150,6 +161,10 @@ export class AuthPairingLinkRepository extends Context.Service<
     readonly revoke: (
       input: RevokeAuthPairingLinkInput,
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
+    /** Every unspent link that came from this paired computer's session. */
+    readonly revokeOfPair: (
+      input: RevokeAuthPairingLinksOfPairInput,
+    ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
     readonly getByCredential: (
       input: GetAuthPairingLinkByCredentialInput,
     ) => Effect.Effect<Option.Option<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
@@ -205,7 +220,8 @@ export const make = Effect.gen(function* () {
           created_at,
           expires_at,
           consumed_at,
-          revoked_at
+          revoked_at,
+          paired_session_id
         )
         VALUES (
           ${input.id},
@@ -219,7 +235,8 @@ export const make = Effect.gen(function* () {
           ${input.createdAt},
           ${input.expiresAt},
           NULL,
-          NULL
+          NULL,
+          ${input.pairedSessionId ?? null}
         )
       `,
   });
@@ -286,7 +303,8 @@ export const make = Effect.gen(function* () {
             SELECT 1 FROM auth_connect_devices
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
           ) AS "connectApproved",
-          requested_client_json AS "requestedClient"
+          requested_client_json AS "requestedClient",
+          paired_session_id AS "pairedSessionId"
       `,
   });
 
@@ -312,7 +330,8 @@ export const make = Effect.gen(function* () {
             SELECT 1 FROM auth_connect_devices
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
           ) AS "connectApproved",
-          requested_client_json AS "requestedClient"
+          requested_client_json AS "requestedClient",
+          paired_session_id AS "pairedSessionId"
         FROM auth_pairing_links
         WHERE revoked_at IS NULL
           AND consumed_at IS NULL
@@ -342,6 +361,20 @@ export const make = Effect.gen(function* () {
       `,
   });
 
+  const revokePairingLinkRowsOfPair = SqlSchema.findAll({
+    Request: RevokeAuthPairingLinksOfPairInput,
+    Result: Schema.Struct({ id: Schema.String }),
+    execute: ({ pairedSessionId, revokedAt }) =>
+      sql`
+        UPDATE auth_pairing_links
+        SET revoked_at = ${revokedAt}
+        WHERE paired_session_id = ${pairedSessionId}
+          AND revoked_at IS NULL
+          AND consumed_at IS NULL
+        RETURNING id AS "id"
+      `,
+  });
+
   const getPairingLinkRowByCredential = SqlSchema.findOneOption({
     Request: GetAuthPairingLinkByCredentialInput,
     Result: AuthPairingLinkRawDbRow,
@@ -364,7 +397,8 @@ export const make = Effect.gen(function* () {
             SELECT 1 FROM auth_connect_devices
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
           ) AS "connectApproved",
-          requested_client_json AS "requestedClient"
+          requested_client_json AS "requestedClient",
+          paired_session_id AS "pairedSessionId"
         FROM auth_pairing_links
         WHERE credential = ${credential}
       `,
@@ -388,7 +422,8 @@ export const make = Effect.gen(function* () {
         SELECT 1 FROM auth_connect_devices
         WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
       ) AS "connectApproved",
-      requested_client_json AS "requestedClient"
+      requested_client_json AS "requestedClient",
+          paired_session_id AS "pairedSessionId"
     FROM auth_pairing_links
   `;
 
@@ -509,6 +544,17 @@ export const make = Effect.gen(function* () {
         RETURNING id AS "id"
       `,
   });
+
+  const revokeOfPair: AuthPairingLinkRepository["Service"]["revokeOfPair"] = (input) =>
+    revokePairingLinkRowsOfPair(input).pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthPairingLinkRepository.revokeOfPair:query",
+          "AuthPairingLinkRepository.revokeOfPair:decodeRows",
+        ),
+      ),
+      Effect.map((rows) => rows.map((row) => row.id)),
+    );
 
   const revokeUnspentByProofKey: AuthPairingLinkRepository["Service"]["revokeUnspentByProofKey"] = (
     input,
@@ -632,6 +678,7 @@ export const make = Effect.gen(function* () {
     getActiveById,
     findPendingConnect,
     recordConnectRequestClient,
+    revokeOfPair,
     revokeUnspentByProofKey,
   } satisfies AuthPairingLinkRepository["Service"];
 });
