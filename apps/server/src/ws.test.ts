@@ -1,3 +1,4 @@
+import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Bind an isolated WebSocket negotiation fixture.
@@ -35,6 +36,7 @@ import {
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
+  CommandId,
   NodeId,
   EnvironmentId,
   EventId,
@@ -162,6 +164,10 @@ import * as ServerSettings from "./serverSettings.ts";
 
 import { CodexProviderCapabilities } from "./orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
+import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
+import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
+import * as DocumentText from "./provider/DocumentText.ts";
+import * as WorkOrigin from "./auth/WorkOrigin.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -528,6 +534,96 @@ it.effect("projects clash previews consistently across Swarm responses", () =>
     assert.match(refused.message, /Only an app of the person/);
   }),
 );
+
+// oxlint-disable t3code/no-mock-soup-in-tests -- A call stops at the queue, so nothing behind it is reached.
+it.effect("takes a rewind with an answer about programs only from the person's app", () =>
+  Effect.gen(function* () {
+    const session = {
+      sessionId: AuthSessionId.make("app"),
+      subject: "one-time-token",
+      method: "bearer-access-token",
+      scopes: [AuthOrchestrationOperateScope],
+    } as const;
+    const sessions: Record<string, EnvironmentAuth.AuthenticatedSession> = {
+      app: session,
+      "paired computer": { ...session, pairedSessionId: AuthSessionId.make("pair") },
+      "forwarded work": { ...session, origin: { sessionId: "pair", label: "Laptop" } },
+      "CLI token": { ...session, subject: "cli" },
+      bot: { ...session, deviceType: "bot" },
+      "MCP client": { ...session, subject: "mcp-client" },
+    };
+    const answers: ReadonlyArray<AgentProgramsAnswer | undefined> = [
+      { withoutLook: true },
+      { stop: [{ pid: 7, startedAt: "1" }] },
+      undefined,
+    ];
+    const accepted: Array<string> = [];
+    const refused: Array<string> = [];
+    for (const [who, currentSession] of Object.entries(sessions)) {
+      for (const programsAnswer of answers) {
+        const call = `${who} ${programsAnswer === undefined ? "none" : Object.keys(programsAnswer)}`;
+        const client = yield* RpcTest.makeClient(
+          pickWsRpcs([ORCHESTRATION_V2_WS_METHODS.dispatchCommand]),
+        ).pipe(
+          Effect.provide(
+            Ws.layerOrchestrationDispatchWsRpc({ currentSession, clientAnalyticsProps: {} }).pipe(
+              Layer.provide(
+                Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup, {
+                  enqueueCommand: () =>
+                    Effect.suspend(() => {
+                      accepted.push(call);
+                      return Effect.interrupt;
+                    }),
+                }),
+              ),
+              Layer.merge(RpcAuthorization.layer(currentSession.scopes)),
+            ),
+          ),
+        );
+        yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          type: "checkpoint.rollback",
+          commandId: CommandId.make("rewind"),
+          threadId: ThreadId.make("thread"),
+          scopeId: CheckpointScopeId.make("scope"),
+          checkpointId: CheckpointId.make("checkpoint"),
+          restoreFiles: true,
+          ...(programsAnswer && { programsAnswer }),
+        }).pipe(
+          Effect.tapError(({ message }) =>
+            Effect.sync(() => {
+              assert.match(message, /Only an app of the person/);
+              refused.push(call);
+            }),
+          ),
+          Effect.exit,
+        );
+      }
+    }
+    const others = Object.keys(sessions).slice(1);
+    assert.deepEqual(accepted, [
+      "app withoutLook",
+      "app stop",
+      "app none",
+      ...others.map((who) => `${who} none`),
+    ]);
+    assert.deepEqual(
+      refused,
+      others.flatMap((who) => [`${who} withoutLook`, `${who} stop`]),
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.mock(ThreadManagement.ThreadManagementService, {}),
+        Layer.mock(ThreadLaunchService.ThreadLaunchService, {}),
+        Layer.mock(DocumentText.DocumentText, {}),
+        Layer.mock(WorkOrigin.LinkedWork, {}),
+        layerTestAnalytics,
+      ).pipe(Layer.provideMerge(makeMcpTestBaseLayer({ prefix: "t3-ws-rewind-" }))),
+    ),
+  ),
+);
+// oxlint-enable t3code/no-mock-soup-in-tests
 
 it.effect("takes an answer about programs only from the person's app on this computer", () =>
   Effect.gen(function* () {
