@@ -35,6 +35,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as HandoffGit from "./handoff/HandoffGit.ts";
 import * as PeerBundleUpload from "./handoff/PeerBundleUpload.ts";
@@ -82,6 +83,8 @@ const PENDING_WAIT_MS = 15 * 1_000;
 /** A linked environment that stops answering is retried, backing off to this. */
 const FOLLOW_MAX_BACKOFF = Duration.minutes(5);
 /** A follower that hits this many defects in a row fails its task instead of retrying. */
+const APPROVAL_READ_TIMEOUT = "15 seconds";
+const UNREACHABLE_AFTER_READS = 3;
 const FOLLOW_MAX_DEFECTS = 3;
 /** How long one finished task's stop may hold up the others owed to the same environment. */
 const FINISHED_STOP_TIMEOUT = Duration.seconds(30);
@@ -1119,7 +1122,8 @@ const make = Effect.gen(function* () {
       const noDefect = Effect.sync(() => {
         defects = 0;
       });
-      return followOnce(parentThreadId, taskId, questions).pipe(
+      const shown: ShownThere = { failedReads: 0, needsApprovalAt: null, unreachable: false };
+      return followOnce(parentThreadId, taskId, questions, shown).pipe(
         Effect.tap(noDefect),
         // `false` means it is still running there: follow again straight away.
         Effect.repeat({ while: (done) => !done }),
@@ -1134,6 +1138,10 @@ const make = Effect.gen(function* () {
           }),
         }),
         Effect.tapError(() => noDefect),
+        // With the computer off the wait fails first, and the look beside it never gets to count.
+        Effect.tapError(() =>
+          noAnswer(parentThreadId, taskId, shown).pipe(Effect.ignoreCause({ log: "Debug" })),
+        ),
         Effect.tapDefect(() =>
           Effect.sync(() => {
             defects += 1;
@@ -1165,6 +1173,80 @@ const make = Effect.gen(function* () {
       );
     });
 
+  /** What is shown here of a task there, kept while its follower starts over. */
+  interface ShownThere {
+    failedReads: number;
+    needsApprovalAt: string | null;
+    unreachable: boolean;
+  }
+
+  const showThere = Effect.fn("RemoteDelegation.showThere")(function* (
+    parentThreadId: ThreadId,
+    taskId: NodeId,
+    shown: ShownThere,
+    now: Pick<ShownThere, "needsApprovalAt" | "unreachable">,
+  ) {
+    if (now.needsApprovalAt === shown.needsApprovalAt && now.unreachable === shown.unreachable)
+      return;
+    yield* threads.dispatch({
+      type: "delegated_task.remote.approval",
+      commandId: CommandId.make(`command:remote-task-approval:${yield* random.uuidV4()}`),
+      parentThreadId,
+      taskId,
+      needsApprovalAt: now.needsApprovalAt,
+      unreachable: now.unreachable,
+    });
+    shown.needsApprovalAt = now.needsApprovalAt;
+    shown.unreachable = now.unreachable;
+  });
+
+  const noAnswer = Effect.fn("RemoteDelegation.noAnswer")(function* (
+    parentThreadId: ThreadId,
+    taskId: NodeId,
+    shown: ShownThere,
+  ) {
+    shown.failedReads += 1;
+    // One lost answer is common, say while a laptop changes networks.
+    if (shown.failedReads < UNREACHABLE_AFTER_READS) return;
+    yield* showThere(parentThreadId, taskId, shown, { needsApprovalAt: null, unreachable: true });
+  });
+
+  /** Another computer sends no word when a thread there starts to wait for an approval. */
+  const followApprovals = (
+    scope: ThreadScope,
+    parentThreadId: ThreadId,
+    taskId: NodeId,
+    remote: OrchestrationV2RemoteTaskChild,
+    shown: ShownThere,
+  ): Effect.Effect<never> => {
+    const read = forwarding
+      .readThread(scope, remote.environmentId, {
+        threadId: remote.threadId,
+        limit: 1,
+        runLimit: 1,
+        maxCharsPerItem: 1,
+      })
+      .pipe(Effect.timeout(APPROVAL_READ_TIMEOUT), Effect.exit);
+    const look = Effect.gen(function* () {
+      const answer = yield* read;
+      if (Exit.isFailure(answer)) return yield* noAnswer(parentThreadId, taskId, shown);
+      shown.failedReads = 0;
+      const request = answer.value.thread.pendingRuntimeRequest;
+      yield* showThere(parentThreadId, taskId, shown, {
+        needsApprovalAt:
+          request === undefined || request.kind === "user_input" || request.kind === "auth_refresh"
+            ? null
+            : DateTime.formatIso(request.createdAt),
+        unreachable: false,
+      });
+    });
+    return look.pipe(
+      Effect.ignoreCause({ log: "Debug" }),
+      Effect.andThen(Effect.sleep("5 seconds")),
+      Effect.forever,
+    );
+  };
+
   /**
    * One wait on the task's thread there; true once the task here is done.
    * A task completed here first (cancelled, or its parent stopped) is
@@ -1174,11 +1256,14 @@ const make = Effect.gen(function* () {
     parentThreadId: ThreadId,
     taskId: NodeId,
     questions: Set<RuntimeRequestId>,
+    shown: ShownThere,
   ) {
     const sequence = yield* threads.getThreadEventSequence(parentThreadId);
     const { thread, task } = yield* readTask(parentThreadId, taskId);
     if (task?.remoteChild === undefined) return true;
     const remote = task.remoteChild;
+    shown.needsApprovalAt = remote.needsApprovalAt ?? null;
+    shown.unreachable = remote.unreachable === true;
     const scope = followScope(
       { threadId: parentThreadId, providerInstanceId: thread.providerInstanceId },
       remote,
@@ -1252,6 +1337,10 @@ const make = Effect.gen(function* () {
         ),
       );
     const pending = task.status === "pending";
+    // A queued follow-up shares its thread with the task that runs there, which reports it.
+    const reportApprovals = pending
+      ? Effect.never
+      : followApprovals(scope, parentThreadId, taskId, remote, shown);
     const waited = yield* forwarding
       .waitForThread(
         scope,
@@ -1268,9 +1357,14 @@ const make = Effect.gen(function* () {
         },
         canonicalJsonDigest([...questions].toSorted()),
       )
-      .pipe(Effect.raceFirst(endedHere));
+      .pipe(Effect.raceFirst(endedHere), Effect.raceFirst(reportApprovals));
     // The next look reads the result and stops it there.
     if ("endedHere" in waited) return false;
+    shown.failedReads = 0;
+    // Otherwise the look at its approvals says so.
+    if (pending && shown.unreachable) {
+      yield* showThere(parentThreadId, taskId, shown, { ...shown, unreachable: false });
+    }
     if (waited.pendingQuestionRequestIds !== undefined) {
       yield* syncQuestions(parentThreadId, taskId, questions, waited.pendingQuestionRequestIds);
     }

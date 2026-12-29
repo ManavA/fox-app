@@ -1967,6 +1967,7 @@ it.live("removes clean submodules recursively, including deinitialized repositor
       ]);
       yield* command(legacy, ["push", "origin", "HEAD:legacy"]);
       yield* command(legacy, ["submodule", "deinit", "stored"]);
+      yield* command(worktree, ["submodule", "absorbgitdirs", "legacy"]);
       yield* recordSubmodules();
       yield* command(submodule, ["submodule", "deinit", "stored"]);
       const checkpoint = (yield* command(submodule, [
@@ -1991,6 +1992,75 @@ it.live("removes clean submodules recursively, including deinitialized repositor
       expect(report.counts).toEqual({ removed: 1, kept: 0, failed: 0 });
       expect(yield* fs.exists(worktree)).toBe(false);
       expect(yield* fs.exists(admin)).toBe(false);
+    }),
+  ),
+);
+
+it.live("keeps a worktree with a submodule whose git folder is among the files", () =>
+  runCleanupTest(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { service, repo, worktree, command } = yield* submoduleCleanupFixture();
+      const planted = `${worktree}/planted`;
+      yield* command(repo, ["clone", "--no-hardlinks", repo, planted]);
+      yield* command(worktree, ["submodule", "add", repo, "planted"]);
+      yield* command(worktree, ["commit", "-am", "record planted"]);
+      yield* command(planted, ["config", "filter.x.clean", "touch ../started; cat"]);
+      yield* fs.writeFileString(`${planted}/.git/info/attributes`, "* filter=x\n");
+      yield* fs.utimes(`${planted}/tracked.txt`, 1, 1);
+
+      const report = yield* service.runNow;
+
+      expect(report.entries.find((entry) => entry.path === worktree)).toMatchObject({
+        outcome: "kept",
+        reason: "A repository inside it keeps its own git folder",
+      });
+      expect(yield* fs.exists(`${worktree}/started`)).toBe(false);
+    }),
+  ),
+);
+
+it.live("keeps a submodule whose folder was another one while it was checked", () =>
+  runCleanupTest(
+    Effect.gen(function* () {
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const files = yield* FileSystem.FileSystem;
+      const outside = yield* files.makeTempDirectoryScoped({ prefix: "cleanup-swap-" });
+      const [aside, clean] = [`${outside}/aside`, `${outside}/clean`];
+      let swaps = 0;
+      const swap = (folder: string) =>
+        Effect.gen(function* () {
+          swaps += 1;
+          yield* files.rename(folder, aside);
+          yield* files.symlink(clean, folder);
+        });
+      const swapBack = (folder: string) =>
+        files.remove(folder).pipe(Effect.andThen(files.rename(aside, folder)), Effect.orDie);
+      const { service, fs, worktree, submodule, setPolicy } = yield* submoduleCleanupFixture().pipe(
+        Effect.provideService(GitVcsDriver.GitVcsDriver, {
+          ...git,
+          execute: (input) =>
+            input.operation === "StorageCleanup.localChanges" && input.cwd.endsWith("/module")
+              ? Effect.acquireUseRelease(
+                  swap(input.cwd).pipe(Effect.orDie),
+                  () => git.execute(input),
+                  () => swapBack(input.cwd),
+                )
+              : git.execute(input),
+        }),
+      );
+      setPolicy("tracked-changes");
+      yield* fs.copy(submodule, clean);
+      yield* fs.writeFileString(`${submodule}/tracked.txt`, "local edit\n");
+
+      const report = yield* service.runNow;
+
+      expect(swaps).toBe(1);
+      expect(report.entries.find((entry) => entry.path === worktree)).toMatchObject({
+        outcome: "kept",
+        reason: "A submodule was replaced while it was checked",
+      });
+      expect(yield* fs.readFileString(`${submodule}/tracked.txt`)).toBe("local edit\n");
     }),
   ),
 );

@@ -27,6 +27,7 @@ import { type ReactNode, useId, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { pairingEnvironment } from "~/state/pairing";
+import { useLinksFollowPairing } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "../../textDirection";
@@ -80,6 +81,7 @@ export function PairedComputersSettings({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<EnvironmentId | null>(null);
   const state = useEnvironmentQuery(pairingEnvironment.state({ environmentId, input: {} }), m);
+  useLinksFollowPairing(environmentId, state.data?.computers);
   const setAccess = useAtomCommand(pairingEnvironment.setAccess);
   const setSendsWork = useAtomCommand(pairingEnvironment.setSendsWork);
   const remove = useAtomCommand(pairingEnvironment.remove);

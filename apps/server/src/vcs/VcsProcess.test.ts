@@ -162,8 +162,8 @@ describe("VcsProcess.run", () => {
     expect(
       VcsProcess.serverGitConfigEnv({ GIT_CONFIG_COUNT: "1", Git_Config_Count: "1" }, "win32"),
     ).toEqual({
-      GIT_CONFIG_COUNT: "5",
-      Git_Config_Count: "5",
+      GIT_CONFIG_COUNT: "10",
+      Git_Config_Count: "10",
       GIT_CONFIG_KEY_1: "safe.bareRepository",
       GIT_CONFIG_VALUE_1: "explicit",
       GIT_CONFIG_KEY_2: "maintenance.auto",
@@ -172,6 +172,16 @@ describe("VcsProcess.run", () => {
       GIT_CONFIG_VALUE_3: "0",
       GIT_CONFIG_KEY_4: "fetch.hideRefs",
       GIT_CONFIG_VALUE_4: "worktrees",
+      GIT_CONFIG_KEY_5: "core.fsmonitor",
+      GIT_CONFIG_VALUE_5: "false",
+      GIT_CONFIG_KEY_6: "diff.ignoreSubmodules",
+      GIT_CONFIG_VALUE_6: "dirty",
+      GIT_CONFIG_KEY_7: "fetch.recurseSubmodules",
+      GIT_CONFIG_VALUE_7: "false",
+      GIT_CONFIG_KEY_8: "status.submoduleSummary",
+      GIT_CONFIG_VALUE_8: "false",
+      GIT_CONFIG_KEY_9: "submodule.recurse",
+      GIT_CONFIG_VALUE_9: "false",
     });
     expect(VcsProcess.serverGitConfigEnv({ GIT_CONFIG_COUNT: "x" }, "linux")).toEqual({});
   });

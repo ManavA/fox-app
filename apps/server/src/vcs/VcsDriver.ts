@@ -25,6 +25,8 @@ export interface VcsCaptureCheckpointInput {
   readonly excludePaths?: ReadonlyArray<string>;
   /** A slow first add can prepare blobs for a future snapshot without publishing a checkpoint. */
   readonly onStagingTimeout?: (prepare: Effect.Effect<void, VcsError>) => void;
+  /** Called for each submodule whose files could not be saved beside the checkpoint. */
+  readonly onSubmoduleNotSaved?: () => void;
   /** Saves the folder whatever it adds, for a snapshot that must not be lost. */
   readonly anySize?: true;
 }
@@ -81,6 +83,26 @@ export interface VcsRestoreCheckpointInput {
   readonly currentCheckpointRef?: CheckpointRef;
   /** Read-only workspace probe collected under the same lock by `prepareRestore`. */
   readonly prepared?: VcsPreparedRestore;
+  /**
+   * Submodules stay as they are without this. A program that swaps a submodule's folder with a
+   * link makes Git write elsewhere, so only a folder all of whose agents have full access gets it.
+   */
+  readonly submodules?: {
+    readonly onNotRestored: (cwd: string) => void;
+  };
+}
+
+export interface VcsSubmodulesUnlikeInput {
+  readonly cwd: string;
+  readonly checkpointRef: CheckpointRef;
+  /** A capture of the folder as it is now. */
+  readonly currentCheckpointRef: CheckpointRef;
+}
+
+export interface VcsSubmoduleUnlike {
+  readonly cwd: string;
+  /** Null when it has no snapshot to go back to. */
+  readonly gitDir: string | null;
 }
 
 export const CHECKPOINT_DIFF_MAX_OUTPUT_BYTES = 10_000_000;
@@ -173,6 +195,10 @@ export interface VcsCheckpointOps {
   readonly restoreCheckpoint: (
     input: VcsRestoreCheckpointInput,
   ) => Effect.Effect<boolean, VcsError>;
+  /** The submodules whose files differ between two checkpoints, or that cannot be compared. */
+  readonly submodulesUnlike?: (
+    input: VcsSubmodulesUnlikeInput,
+  ) => Effect.Effect<ReadonlyArray<VcsSubmoduleUnlike>, VcsError>;
   /**
    * Copies the index of the folder's repository and its populated submodules until the scope closes.
    * The returned effect puts the copies back; an index it cannot copy or put back is left alone.

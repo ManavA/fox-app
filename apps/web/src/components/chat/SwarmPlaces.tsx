@@ -61,7 +61,15 @@ export function SwarmRunOnSelect({
   );
 }
 
-/** Where this chat's group runs its workers, while other computers can take some. */
+const leftOutOfCommits = ({ hooksNotRun, notSigned }: Swarm["workers"][number]) =>
+  hooksNotRun !== undefined || notSigned !== undefined;
+
+const isOpen = ({ counts }: Swarm) => counts.queued + counts.working + counts.blocked > 0;
+
+/**
+ * Where this chat's group runs its workers, while other computers can take some, and whose
+ * commits did not run the repository's hooks.
+ */
 export function SwarmPlaces({
   environmentId,
   threadId,
@@ -81,10 +89,11 @@ export function SwarmPlaces({
     (group) =>
       group.leadThreadId === threadId &&
       group.race === undefined &&
-      group.counts.queued + group.counts.working + group.counts.blocked > 0 &&
-      (computers.length > 0 ||
-        group.runOn !== undefined ||
-        group.workers.some(({ places = [] }) => places.length > 1)),
+      (group.workers.some(leftOutOfCommits) ||
+        (isOpen(group) &&
+          (computers.length > 0 ||
+            group.runOn !== undefined ||
+            group.workers.some(({ places = [] }) => places.length > 1)))),
   );
   return groups?.map((group) => (
     <SwarmPlacesSection
@@ -151,21 +160,23 @@ export function SwarmPlacesSection({
   const headingId = `thread-details-places-${group.swarmId}`;
   return (
     <ThreadDetailsSection headingId={headingId} title={gt`Workers`}>
-      <div className="flex items-center justify-between gap-2 px-2.5 text-xs">
-        <T>Run workers on</T>
-        <SwarmRunOnSelect
-          value={group.runOn ?? null}
-          computers={computers}
-          disabled={disabled}
-          onChange={onChange}
-        />
-      </div>
+      {isOpen(group) ? (
+        <div className="flex items-center justify-between gap-2 px-2.5 text-xs">
+          <T>Run workers on</T>
+          <SwarmRunOnSelect
+            value={group.runOn ?? null}
+            computers={computers}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        </div>
+      ) : null}
       <ul className="space-y-1 px-2.5 pt-1">
         {group.workers.map((worker) => {
           const place = worker.endedAt === null ? swarmPlaceText(worker, m) : null;
           const ask = askOf(worker);
-          const { threadId, model, wantedModel } = worker;
-          return place === null && ask === null ? null : (
+          const { threadId, model, wantedModel, hooksNotRun, notSigned } = worker;
+          return place === null && ask === null && !leftOutOfCommits(worker) ? null : (
             <li key={worker.workerId} className="text-xs">
               <span className="block truncate" dir={textDirection(worker.title)}>
                 {worker.title}
@@ -192,6 +203,16 @@ export function SwarmPlacesSection({
               {wantedModel === undefined || model === null ? null : (
                 <span className="block text-2xs text-muted-foreground">
                   {gt`Uses ${{ model }}. ${{ wanted: wantedModel }} was not ready there.`}
+                </span>
+              )}
+              {hooksNotRun === undefined ? null : (
+                <span className="block text-2xs text-muted-foreground">
+                  {gt`Fox did not run the commit hooks: ${{ hooks: hooksNotRun.join(", ") }}`}
+                </span>
+              )}
+              {notSigned === undefined ? null : (
+                <span className="block text-2xs text-muted-foreground">
+                  <T>Fox did not sign the commits</T>
                 </span>
               )}
             </li>

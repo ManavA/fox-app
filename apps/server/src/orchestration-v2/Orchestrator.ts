@@ -1020,6 +1020,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "delegated_task.remote.request":
     case "delegated_task.remote.complete":
     case "delegated_task.remote.start":
+    case "delegated_task.remote.approval":
     case "delegated_task.remote.stop":
     case "delegated_task.wake-policy":
     case "delegated_task.completion-delivery.acknowledge":
@@ -13495,10 +13496,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (command.stopCount ?? 0) !== (task.remoteChild.stopCount ?? 0)
     )
       return;
+    const { needsApprovalAt: _answered, unreachable: _reached, ...endedChild } = task.remoteChild;
     const remoteChild =
-      command.stoppedThere === undefined
-        ? task.remoteChild
-        : { ...task.remoteChild, stoppedThere: true };
+      command.stoppedThere === undefined ? endedChild : { ...endedChild, stoppedThere: true };
     // The first result stands; a repeated follower report records nothing, which
     // the dispatcher refuses. A stop there after the result is still recorded, but
     // a run that ended by itself does not settle a stop the task here still owes.
@@ -13592,6 +13592,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...item,
+          remoteChild,
           status: command.status,
           result: command.result,
           completedAt: now,
@@ -13702,6 +13703,59 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         driver: task.driver,
         occurredAt: now,
         payload: { ...item, status: "running", updatedAt: now } as OrchestrationV2TurnItem,
+      });
+    }
+  });
+
+  const dispatchRemoteDelegatedTaskApproval = Effect.fn(
+    "orchestrationV2.dispatch.remoteDelegatedTaskApproval",
+  )(function* (
+    command: Extract<
+      OrchestrationV2InternalCommand,
+      { readonly type: "delegated_task.remote.approval" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { subagents, turnItems } = yield* loadProjectionForCommand(
+      command,
+      ["subagents", "turnItems"],
+      {
+        subagentIds: [command.taskId],
+        turnItemNodeIds: [command.taskId],
+        turnItemTypes: ["subagent"],
+      },
+    );
+    const task = subagents.find((candidate) => candidate.id === command.taskId);
+    if (task?.remoteChild === undefined || task.result !== null) return;
+    const { needsApprovalAt: _before, unreachable: _wasUnreachable, ...child } = task.remoteChild;
+    const remoteChild = {
+      ...child,
+      ...(command.needsApprovalAt === null ? {} : { needsApprovalAt: command.needsApprovalAt }),
+      ...(command.unreachable ? { unreachable: true as const } : {}),
+    };
+    const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    yield* emitEvent({
+      type: "subagent.updated",
+      threadId: command.parentThreadId,
+      ...(task.runId === null ? {} : { runId: task.runId }),
+      nodeId: task.id,
+      driver: task.driver,
+      occurredAt: now,
+      payload: { ...task, remoteChild, updatedAt: now },
+    });
+    const item = turnItems.find(
+      (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
+    );
+    if (item !== undefined) {
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.parentThreadId,
+        ...(item.runId === null ? {} : { runId: item.runId }),
+        ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+        driver: task.driver,
+        occurredAt: now,
+        payload: { ...item, remoteChild, updatedAt: now } as OrchestrationV2TurnItem,
       });
     }
   });
@@ -20746,6 +20800,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "delegated_task.remote.start":
         yield* dispatchRemoteDelegatedTaskStart(command, events);
+        break;
+      case "delegated_task.remote.approval":
+        yield* dispatchRemoteDelegatedTaskApproval(command, events);
         break;
       case "delegated_task.remote.stop":
         yield* dispatchRemoteDelegatedTaskStop(command, events);

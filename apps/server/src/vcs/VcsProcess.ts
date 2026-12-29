@@ -26,6 +26,11 @@ import type { SourceControlProcessInput } from "@t3tools/source-control-core/ser
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import {
+  boundRepositoryEnv,
+  BoundRepository,
+  outsideNestedRepositories,
+} from "./nestedRepositories.ts";
 
 export interface VcsProcessInput {
   readonly operation: string;
@@ -129,7 +134,7 @@ const gitMetricOperations = new Set([
  * then update every spelling because Node may keep any one.
  * Leave invalid counts untouched so Git reports them.
  */
-const gitConfigEntriesEnv = (
+export const gitConfigEntriesEnv = (
   env: NodeJS.ProcessEnv,
   entries: ReadonlyArray<readonly [string, string]>,
   platform: NodeJS.Platform,
@@ -198,6 +203,13 @@ const SERVER_GIT_CONFIG = [
   // A fetch checks the HEAD of every worktree, and up to Git 2.43 it fails at one that is still
   // being made. Git before 2.41 ignores this setting.
   ["fetch.hideRefs", "worktrees"],
+  // Also for the Git that forge CLIs start, which `outsideNestedRepositories` cannot reach.
+  ["core.fsmonitor", "false"],
+  ["diff.ignoreSubmodules", "dirty"],
+  ["fetch.recurseSubmodules", "false"],
+  ["status.submoduleSummary", "false"],
+  // With it in the person's settings, a checkout, restore or reset writes inside submodules.
+  ["submodule.recurse", "false"],
 ] as const;
 
 export const serverGitConfigEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) =>
@@ -322,10 +334,11 @@ export const make = Effect.gen(function* () {
     baseError: VcsProcessErrorContext,
   ) {
     let failedExit = false;
+    const bound = yield* BoundRepository;
     const execution = processRunner
       .run({
         command: input.command,
-        args: input.args,
+        args: input.command === "git" ? outsideNestedRepositories(input.args) : input.args,
         ...(input.shell !== undefined ? { shell: input.shell } : {}),
         cwd: input.cwd,
         ...(input.spawnCwd !== undefined ? { spawnCwd: input.spawnCwd } : {}),
@@ -334,7 +347,10 @@ export const make = Effect.gen(function* () {
         ...(input.onSpawn !== undefined ? { onSpawn: input.onSpawn } : {}),
         env: {
           ...(input.command === "git"
-            ? unsetInheritedRepositoryEnv(process.env, hostPlatform)
+            ? {
+                ...unsetInheritedRepositoryEnv(process.env, hostPlatform),
+                ...boundRepositoryEnv(bound),
+              }
             : {}),
           // Failures are read by English patterns; without LANG, macOS Git follows the system language.
           // LANGUAGE leaves LC_CTYPE, which hooks inherit, alone.

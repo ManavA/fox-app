@@ -80,6 +80,43 @@ export const WorktreeMcpStatusResult = Schema.Struct({
 });
 export type WorktreeMcpStatusResult = typeof WorktreeMcpStatusResult.Type;
 
+export const WorktreeMcpCommitInput = Schema.Struct({
+  message: TrimmedNonEmptyString.check(Schema.isMaxLength(20_000)).annotate({
+    description: "First line: the subject.",
+  }),
+  paths: Schema.optional(
+    Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)))
+      .check(Schema.isMinLength(1), Schema.isMaxLength(2_000))
+      .annotate({
+        description: "Files or folders, from the worktree's top. Default: every changed file.",
+      }),
+  ),
+});
+export type WorktreeMcpCommitInput = typeof WorktreeMcpCommitInput.Type;
+
+/** What Fox leaves out of a commit in a chat without Full access. */
+export const CommitsLeftOut = {
+  /** The repository's commit hooks that did not run. */
+  hooksNotRun: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The person signs commits; this one has no signature. */
+  notSigned: Schema.optionalKey(Schema.Literal(true)),
+};
+export interface CommitsLeftOut {
+  readonly hooksNotRun?: ReadonlyArray<string>;
+  readonly notSigned?: true;
+}
+
+export const WorktreeMcpCommitResult = Schema.Struct({
+  commit: Schema.String,
+  branch: GitRefName,
+  files: Schema.Int,
+  /** The first of them. */
+  fileNames: Schema.Array(Schema.String),
+  ...CommitsLeftOut,
+  note: Schema.optionalKey(Schema.String),
+});
+export type WorktreeMcpCommitResult = typeof WorktreeMcpCommitResult.Type;
+
 export class WorktreeMcpFailure extends Schema.TaggedError<WorktreeMcpFailure>()(
   "WorktreeMcpFailure",
   {

@@ -2729,6 +2729,118 @@ it.effect("a linked question wakes its parent once and an answer withdraws the q
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect.each([{ gone: "one kind of call fails" }, { gone: "the computer is off" }] as const)(
+  "an approval a task waits for there shows on its parent here until it is answered or lost: $gone",
+  ({ gone }) => {
+    let unavailable = false;
+    let wasOff = false;
+    const { fetch: withoutReads } = captureThreadReads(globalThis.fetch, () => unavailable);
+    const { promise: cut, reject: cutOpenCalls } = Promise.withResolvers<never>();
+    cut.catch(() => {});
+    const refused = () => new TypeError("fetch failed");
+    const fetch: typeof globalThis.fetch = (input, init) =>
+      gone === "one kind of call fails"
+        ? withoutReads(input, init)
+        : unavailable
+          ? Promise.reject(refused())
+          : wasOff
+            ? withoutReads(input, init)
+            : Promise.race([withoutReads(input, init), cut]);
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const { a, started, remoteThreadId } = yield* followUpsBehindEachOther(false, true);
+        const run = (yield* a.orchestrator.getThreadProjection(remoteThreadId)).runs[0]!;
+        const now = yield* DateTime.now;
+        let asked = 0;
+        const asks = (status: "pending" | "resolved") =>
+          a.sink.write({
+            events: [
+              {
+                id: EventId.make(`event:approval:${(asked += 1)}`),
+                type: "runtime-request.updated",
+                threadId: remoteThreadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: {
+                  id: RuntimeRequestId.make("request:commit"),
+                  nodeId: run.rootNodeId!,
+                  providerTurnId: null,
+                  nativeRequestRef: null,
+                  kind: "command",
+                  status,
+                  responseCapability: {
+                    type: "live",
+                    providerSessionId: ProviderSessionId.make("session:box"),
+                  },
+                  createdAt: now,
+                  resolvedAt: status === "resolved" ? now : null,
+                },
+              },
+            ],
+          });
+        /** The parent's shell once its task here went through these states, the last of them now. */
+        const shellAfter = (...states: ReadonlyArray<"asks" | "quiet" | "unreachable">) =>
+          a.orchestrator
+            .streamStoredEventsFrom({
+              threadId: parentThreadId,
+              afterSequence: 0,
+              eventType: "turn-item.updated",
+            })
+            .pipe(
+              Stream.map(({ event }) => {
+                const remote =
+                  event.type === "turn-item.updated" && event.payload.type === "subagent"
+                    ? event.payload.remoteChild
+                    : undefined;
+                return remote?.unreachable
+                  ? "unreachable"
+                  : remote?.needsApprovalAt === undefined
+                    ? "quiet"
+                    : "asks";
+              }),
+              Stream.changes,
+              Stream.dropWhile((state) => state === "quiet"),
+              Stream.take(states.length),
+              Stream.runCollect,
+              Effect.tap((seen) => Effect.sync(() => expect(seen).toEqual(states))),
+              Effect.andThen(a.orchestrator.getThreadShell(parentThreadId)),
+            );
+        // Each look at the box is five seconds after the last answer.
+        yield* TestClock.withLive(Effect.sleep("20 millis")).pipe(
+          Effect.andThen(TestClock.adjust("5 seconds")),
+          Effect.forever,
+          Effect.forkScoped,
+        );
+        const waits = [
+          { taskId: started, needsUserAction: true, needsUserActionAt: DateTime.formatIso(now) },
+        ];
+        const waitsNot = (
+          shell: { readonly pendingBackgroundTasks?: ReadonlyArray<object> | undefined } | null,
+        ) =>
+          expect(JSON.stringify(shell?.pendingBackgroundTasks ?? [])).not.toContain(
+            "needsUserAction",
+          );
+        yield* asks("pending");
+        expect((yield* shellAfter("asks"))?.pendingBackgroundTasks).toMatchObject(waits);
+        yield* asks("resolved");
+        waitsNot(yield* shellAfter("asks", "quiet"));
+        yield* asks("pending");
+        yield* shellAfter("asks", "quiet", "asks");
+        unavailable = true;
+        wasOff = true;
+        if (gone === "the computer is off") cutOpenCalls(refused());
+        waitsNot(yield* shellAfter("asks", "quiet", "asks", "unreachable"));
+        unavailable = false;
+        const back = yield* shellAfter("asks", "quiet", "asks", "unreachable", "asks");
+        expect(back?.pendingBackgroundTasks).toMatchObject(waits);
+      }),
+    ).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, fetch),
+      Effect.provide(NodeHttpServer.layerTest),
+    );
+  },
+);
+
 it.effect(
   "cancelling a queued remote task leaves the rest of the queue unheld after a failed read",
   () =>

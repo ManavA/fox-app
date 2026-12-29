@@ -69,11 +69,15 @@ import { indexLockIdentity, releaseIndexLock } from "./gitIndexLock.ts";
 import { indexRefreshCopyPath, removeIndexRefreshCopy } from "./gitIndexRefreshCopy.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { makeNestedInspection } from "./nestedInspection.ts";
+import { isPipe } from "./agentFiles.ts";
+import * as NestedRepositories from "./nestedRepositories.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { decodeUtf16, utf16ReviewDiff } from "./utf16ReviewDiff.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import { CHECKPOINT_REFS_PREFIX } from "./VcsDriver.ts";
 import {
+  gitConfigEntriesEnv,
   gitConfigEnv,
   serverGitConfigEnv,
   unsetInheritedRepositoryEnv,
@@ -697,9 +701,16 @@ export const gitVersionAtLeast = (versionOutput: string, minor: number): boolean
   return major > 2 || (major === 2 && Number(match[2]) >= minor);
 };
 
-function commitPathspecs(filePaths: readonly string[], fromStdin: boolean) {
+function commitPathspecs(
+  filePaths: readonly string[],
+  fromStdin: boolean,
+  gitlinks: readonly string[] = [],
+) {
   // Status paths are repository-relative, while cwd can be a subdirectory.
-  const pathspecs = filePaths.map((file) => `:(top,literal)${file}`);
+  const pathspecs = [
+    ...filePaths.map((file) => `:(top,literal)${file}`),
+    ...NestedRepositories.excludeGitlinks(gitlinks),
+  ];
   return fromStdin
     ? {
         args: ["--pathspec-from-file=-", "--pathspec-file-nul"],
@@ -713,6 +724,13 @@ function* gitPathParents(file: string) {
     yield file.slice(0, slash);
   }
 }
+
+/** Whether a chosen file or folder covers a repository path. */
+const selectsGitPath = (filePaths: readonly string[]) => {
+  const selected = new Set(filePaths.map((file) => file.replace(/\/+$/, "")));
+  return (file: string) =>
+    selected.has(file) || [...gitPathParents(file)].some((parent) => selected.has(parent));
+};
 
 export function splitNullSeparatedGitStdoutPaths(
   result: Pick<GitVcsDriver.ExecuteGitResult, "stdout" | "stdoutTruncated">,
@@ -2028,9 +2046,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ),
         );
         const hostEnv = yield* HostProcess.Environment;
+        const bound = yield* NestedRepositories.BoundRepository;
         const baseEnv = {
           ...hostEnv,
           ...unsetInheritedRepositoryEnv(hostEnv, hostPlatform),
+          ...NestedRepositories.boundRepositoryEnv(bound),
           // Concurrent status polls must not take index.lock to save refreshed indexes.
           GIT_OPTIONAL_LOCKS: "0",
           ...input.env,
@@ -2044,10 +2064,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           Object.assign(env, gitConfigEnv(env, `hook.${name}.enabled`, "false", hostPlatform));
         }
         // On the command line, which every Git reads and which wins over all other configuration.
+        const gitArgs = NestedRepositories.outsideNestedRepositories(commandInput.args);
         const spawnArgs =
-          limits === undefined
-            ? commandInput.args
-            : ["-c", `core.hooksPath=${limits.hooksPath}`, ...commandInput.args];
+          limits === undefined ? gitArgs : ["-c", `core.hooksPath=${limits.hooksPath}`, ...gitArgs];
         const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
         const resolved = yield* resolveSpawnCommand("git", [], { env: spawnEnv });
         const spawnError = (cause: unknown) =>
@@ -5141,20 +5160,29 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             // Synchronous, so a busy event loop cannot stretch the time a Git command finds the lock.
             try: () => {
               const lock = NodeFS.openSync(lockPath, "wx");
-              try {
+              const release = () => {
                 try {
+                  NodeFS.rmSync(lockPath, { force: true });
+                } catch (cause) {
                   heldLock = indexLockIdentity(NodeFS.fstatSync(lock, { bigint: true }));
+                  throw cause;
                 } finally {
                   NodeFS.closeSync(lock);
                 }
+              };
+              let swapped = false;
+              try {
+                // An agent's `git add` fails while the lock exists, so only the swap happens here.
                 // Rename the file Git wrote to keep its timestamp and avoid a shared inode.
                 if (lockedIndexKey(indexPath) === original.key) {
                   NodeFS.renameSync(copyPath, indexPath);
-                  recordRefreshedIndexKey(indexPath, lockedIndexKey(indexPath), recordedAtSec);
+                  swapped = true;
                 }
               } finally {
-                NodeFS.rmSync(lockPath, { force: true });
-                heldLock = undefined;
+                release();
+              }
+              if (swapped) {
+                recordRefreshedIndexKey(indexPath, lockedIndexKey(indexPath), recordedAtSec);
               }
             },
             catch: saveFailed,
@@ -5176,6 +5204,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
   const isDefaultRefName = (name: string | null, base: string | null) =>
     name !== null && (name === base || (base === null && (name === "main" || name === "master")));
+
+  const nestedInspection = makeNestedInspection({
+    git: (cwd, args, env) =>
+      executeGit(
+        "GitVcsDriver.nestedRepositories",
+        cwd,
+        [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, ...args],
+        { maxOutputBytes: Number.POSITIVE_INFINITY, ...(env === undefined ? {} : { env }) },
+      ).pipe(Effect.map((result) => result.stdout)),
+    fileSystem,
+    path,
+  });
 
   // Nested status inherits -c even if the submodule opted out. A gitlink can outlive
   // .gitmodules, so check modes once per index version across the whole worktree.
@@ -5350,6 +5390,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     options?: GitVcsDriver.GitLocalStatusOptions,
   ) {
     const includeDivergence = options?.includeDivergence !== false;
+    for (const name of [".gitignore", ".gitattributes", ".gitmodules"]) {
+      if (yield* isPipe(path.join(cwd, name))) {
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.statusDetails",
+          command: "git status",
+          cwd,
+          detail: `${name} is not a normal file, so Git cannot read this folder. Remove it and try again.`,
+        });
+      }
+    }
     const readPaths = (...args: string[]) =>
       executeGitWithStableDiagnostics(
         "GitVcsDriver.statusDetails.indexPath",
@@ -5509,6 +5559,23 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         : yield* resolveRepositoryPaths(cwd).pipe(
             Effect.catchTags({ GitCommandError: () => Effect.succeed(null) }),
           );
+    const withoutGitlinks =
+      index !== undefined &&
+      root !== undefined &&
+      (yield* Effect.gen(function* () {
+        const stamp = yield* readIndexStamp(cwd, index);
+        const modesOnly = yield* gitAtLeast(cwd, 38);
+        return yield* Cache.get(indexWithoutGitlinks, { root, stamp, modesOnly });
+      }).pipe(Effect.orElseSucceed(() => false)));
+    const nestedWork = withoutGitlinks
+      ? []
+      : yield* nestedInspection.withWork(cwd).pipe(Effect.orElseSucceed(() => []));
+    // Git reads the HEAD and settings of a repository it links to, and a named pipe there would
+    // stop it. The ones reported here need no second look.
+    const notThere = nestedWork.flatMap(({ file, separate }) =>
+      separate ? [`:(top,exclude,literal)${file}`] : [],
+    );
+    const pathspecs = notThere.length === 0 ? [] : [":(top)", ...notThere];
     const statusCacheKey = repositoryPaths?.gitCommonDir;
     const refsGeneration =
       statusCacheKey === undefined ? undefined : currentListRefsGeneration(statusCacheKey);
@@ -5532,7 +5599,17 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       executeGitWithStableDiagnostics(
         "GitVcsDriver.statusDetails.numstat",
         cwd,
-        [...statusConfig, ...pollStatConfig, "diff-index", "-M", "--numstat", "-z", ref, "--"],
+        [
+          ...statusConfig,
+          ...pollStatConfig,
+          "diff-index",
+          "-M",
+          "--numstat",
+          "-z",
+          ref,
+          "--",
+          ...pathspecs,
+        ],
         {
           allowNonZeroExit: true,
           maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
@@ -5650,9 +5727,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       yield* withPrivateLfs((env) =>
         Effect.all(
           [
-            (resolvedIndexPath && !onWindowsDrive
+            (resolvedIndexPath && !onWindowsDrive && pathspecs.length === 0
               ? saveIndexRefresh(cwd, resolvedIndexPath, env, indexRefreshReusable)
-              : Effect.succeed(onWindowsDrive)
+              : Effect.succeed(onWindowsDrive || pathspecs.length > 0)
             ).pipe(
               Effect.flatMap((skippedRefresh) =>
                 Effect.gen(function* () {
@@ -5667,6 +5744,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                     "-z",
                     ...(untrackedFilesHidden ? ["--untracked-files=normal"] : []),
                     ...(includeDivergence ? [] : ["--no-ahead-behind"]),
+                    ...(pathspecs.length === 0 ? [] : ["--", ...pathspecs]),
                   ];
                   const startedAt = yield* Clock.currentTimeMillis;
                   const [status, numstat] = yield* Effect.all(
@@ -5836,6 +5914,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           });
         }
       }
+    }
+
+    for (const { file } of nestedWork) {
+      hasWorkingTreeChanges = true;
+      changedFilesWithoutNumstat.add(file);
     }
 
     if (!upstreamRefExists && !isUnbornHead) upstreamRef = null;
@@ -6117,6 +6200,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const config = env
       ? ["-c", "core.splitIndex=false", "-c", "splitIndex.sharedIndexExpire=never"]
       : [];
+    const indexGit = (args: ReadonlyArray<string>, options?: { readonly stdin?: string }) =>
+      runGitStdoutWithOptions("GitVcsDriver.commit.gitlinks", cwd, [...config, ...args], {
+        ...options,
+        ...(env ? { env } : {}),
+        maxOutputBytes: Number.POSITIVE_INFINITY,
+      });
     if (filePaths && filePaths.length > 0) {
       const fromStdin = yield* supportsPathspecFromFile(cwd);
       const selection = commitPathspecs(filePaths, fromStdin);
@@ -6270,7 +6359,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           [...config, "update-index", "-z", "--index-info"],
           { ...(env ? { env } : {}), stdin: [...stagedIgnored.values()].join("") },
         );
-        const ignoredSelection = commitPathspecs([...stagedIgnored.keys()], fromStdin);
+      }
+      const gitlinks = (yield* NestedRepositories.listGitlinks(indexGit)).filter(
+        selectsGitPath(filePaths),
+      );
+      const ignoredFiles = [...stagedIgnored.keys()].filter((file) => !gitlinks.includes(file));
+      if (ignoredFiles.length > 0) {
+        const ignoredSelection = commitPathspecs(ignoredFiles, fromStdin);
         yield* runGit(
           "GitVcsDriver.commit.addSelectedIgnored",
           cwd,
@@ -6279,14 +6374,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         );
       }
       const remainingFilePaths =
-        stagedIgnored.size > 0
-          ? filePaths.filter((filePath) => !stagedIgnored.has(filePath))
+        stagedIgnored.size > 0 || gitlinks.length > 0
+          ? filePaths.filter(
+              (filePath) => !stagedIgnored.has(filePath) && !gitlinks.includes(filePath),
+            )
           : filePaths;
       if (remainingFilePaths.length > 0) {
         const addSelection =
-          remainingFilePaths.length === filePaths.length
+          remainingFilePaths.length === filePaths.length && gitlinks.length === 0
             ? selection
-            : commitPathspecs(remainingFilePaths, fromStdin);
+            : commitPathspecs(remainingFilePaths, fromStdin, gitlinks);
         yield* runGit(
           "GitVcsDriver.commit.addSelected",
           cwd,
@@ -6294,6 +6391,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           { env, stdin: addSelection.stdin },
         );
       }
+      yield* NestedRepositories.recordGitlinks(indexGit, gitlinks);
       return { ...selection, filePaths, fromStdin };
     } else {
       // add -A marks unmerged paths resolved, so refuse while one still has conflict markers.
@@ -6393,12 +6491,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           });
         }
       }
-      yield* runGit(
-        "GitVcsDriver.commit.addAll",
-        cwd,
-        [...config, "add", "-A"],
-        env ? { env } : {},
-      );
+      yield* NestedRepositories.addAll(indexGit);
     }
   });
 
@@ -6792,24 +6885,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               ? yield* stageCommitChanges(cwd, options.stage.filePaths)
               : undefined;
           if (snapshot) yield* snapshot.recordStaged;
+          // `commit --dry-run` looks inside nested repositories, and no option stops it.
           const checkStagedChanges = selection
-            ? runGit(
+            ? runGitStdoutWithOptions(
                 "GitVcsDriver.commit.stagedChanges",
                 cwd,
-                [
-                  "commit",
-                  "--dry-run",
-                  "--short",
-                  "--untracked-files=no",
-                  "--only",
-                  ...selection.args,
-                ],
-                { stdin: selection.stdin, appendTruncationMarker: true },
+                [...diffCached, "--name-only", "--no-renames", "-z"],
+                { maxOutputBytes: Number.POSITIVE_INFINITY },
               ).pipe(
-                Effect.as(true),
-                Effect.catchIf(
-                  (error) => error.exitCode === 1,
-                  () => Effect.succeed(false),
+                Effect.map((stdout) =>
+                  stdout.split("\0").some(selectsGitPath(selection.filePaths)),
                 ),
               )
             : executeGit("GitVcsDriver.commit.stagedChanges", cwd, [...diffCached, "--quiet"], {
@@ -6859,6 +6944,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             "-c",
             "i18n.commitEncoding=UTF-8",
             "commit",
+            ...(options?.unsigned ? ["--no-gpg-sign"] : []),
             ...(stripsMessageLine ? ["--cleanup=whitespace"] : []),
             "-m",
             subject,
@@ -6882,7 +6968,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                     options.progress?.onOutputLine?.({ stream: "stderr", text: line }) ??
                     Effect.void,
                 };
+          const submoduleSettings = yield* NestedRepositories.commitSubmoduleSettings((read) =>
+            runGitStdout("GitVcsDriver.commit.submodules", cwd, read),
+          );
           const result = yield* executeGit("GitVcsDriver.commit.commit", cwd, args, {
+            env: gitConfigEntriesEnv(
+              yield* HostProcess.Environment,
+              submoduleSettings,
+              hostPlatform,
+            ),
             maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
             stdin: selection?.stdin,
             ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
@@ -6936,9 +7030,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         [...commitDiff, ...names, base, commitSha, "--"],
         output,
       );
-      const selected = new Set(selection.filePaths);
-      const isSelected = (file: string) =>
-        selected.has(file) || [...gitPathParents(file)].some((parent) => selected.has(parent));
+      const isSelected = selectsGitPath(selection.filePaths);
       const extraPaths = splitNullSeparatedGitStdoutPaths(committed).filter(
         (file) => !isSelected(file),
       );
@@ -12002,37 +12094,24 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return { headCommit, moved: false, onTarget };
       }
 
-      const isClean = (args: readonly string[]) =>
-        runGitStdoutWithOptions(
-          "GitVcsDriver.refreshCheckedOutBranch.status",
-          input.cwd,
-          [
-            ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
-            "-c",
-            "status.showUntrackedFiles=normal",
-            ...args,
-          ],
-          { maxOutputBytes: 1, appendTruncationMarker: true },
-        ).pipe(Effect.match({ onFailure: () => false, onSuccess: (stdout) => stdout === "" }));
-      // Each parent checks gitlinks. Check each populated worktree once because the parent's
-      // --ignore-submodules flag does not reach nested submodules.
-      const hasSubmodules = yield* hasGitmodules(input.cwd);
-      const status = [
-        "status",
-        "--porcelain",
-        hasSubmodules ? "--ignore-submodules=dirty" : "--ignore-submodules=none",
-      ];
-      if (
-        !(yield* isClean(status)) ||
-        (hasSubmodules &&
-          !(yield* isClean([
-            "submodule",
-            "foreach",
-            "--quiet",
-            "--recursive",
-            `git ${status.join(" ")}`,
-          ])))
-      ) {
+      const isClean = runGitStdoutWithOptions(
+        "GitVcsDriver.refreshCheckedOutBranch.status",
+        input.cwd,
+        [
+          ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
+          "-c",
+          "status.showUntrackedFiles=normal",
+          "status",
+          "--porcelain",
+          "--ignore-submodules=dirty",
+        ],
+        { maxOutputBytes: 1, appendTruncationMarker: true },
+      ).pipe(Effect.match({ onFailure: () => false, onSuccess: (stdout) => stdout === "" }));
+      const nestedClean = nestedInspection.withWork(input.cwd).pipe(
+        Effect.map((found) => found.length === 0),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!(yield* nestedClean) || !(yield* isClean)) {
         return { headCommit, moved: false, onTarget: false };
       }
 

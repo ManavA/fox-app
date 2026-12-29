@@ -29,6 +29,17 @@ When an agent below **Full access** opens a PR using Fox's built-in pull request
 - Providers that can't show this prompt push without running hooks and inform the agent.
 - Direct shell commands (`git push`, `gh pr create`) follow the provider's normal command approval rules instead.
 
+## Commits below Full access
+
+A sandboxed agent cannot write Git's own files, so Fox makes the commit for it in the chat's worktree. Below **Full access**:
+
+- The repository's commit hooks do not run, because the agent can edit what they start.
+- Commits are not signed, even when you have set Git to sign them.
+
+The commit's line in the chat, the worker's line and the agent's result say so. With **Full access**, hooks run and commits are signed as you set it up.
+
+In every mode, the Git filters you have set up yourself (`filter.<name>.clean`, `filter.<name>.smudge`, such as Git LFS) run when Fox reads or restores files, for example for a checkpoint, a diff or a commit. If a filter starts a script inside the project, an agent that can edit the project can change that script. Fox does not run the filters of a repository inside the project that keeps its own `.git` folder.
+
 ## Provider differences
 
 Providers enforce permissions differently, and some read-only actions proceed even in **Supervised**:

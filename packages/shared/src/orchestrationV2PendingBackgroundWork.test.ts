@@ -237,6 +237,42 @@ describe("derivePendingBackgroundWork", () => {
   });
 });
 
+describe("an approval on another computer", () => {
+  const items = (needsApprovalAt?: string) =>
+    ["asks", "works"].map((id) => ({
+      id: id as never,
+      type: "subagent" as const,
+      status: "running" as const,
+      title: id,
+      childThreadId: null,
+      remoteChild: {
+        environmentId: "other",
+        threadId: `thread:${id}`,
+        ...(id === "asks" && needsApprovalAt ? { needsApprovalAt } : {}),
+      },
+    }));
+  const derive = (status: "running" | "completed", at?: string) =>
+    derivePendingBackgroundWork({
+      latestRun: { id: "run-1" as never, ordinal: 1, status },
+      providerThreads: [],
+      turnItems: items(at),
+    });
+  const at = "2026-06-20T00:00:05.000Z";
+  const asks = { taskId: "asks", needsUserAction: true, needsUserActionAt: at };
+
+  it("needs the person while the lead works, and nothing else shows then", () => {
+    expect(derive("running")).toEqual([]);
+    expect(derive("running", at)).toMatchObject([asks]);
+  });
+
+  it("needs the person while the lead waits for its workers", () => {
+    const tasks = derive("completed", at);
+    expect(tasks).toHaveLength(2);
+    expect(tasks[0]).toMatchObject(asks);
+    expect(tasks[1]).not.toHaveProperty("needsUserAction");
+  });
+});
+
 describe("derivePendingBackgroundWork kinds", () => {
   it("keeps the roster's kinds and names turn items by their type", () => {
     const tasks = derivePendingBackgroundWork({

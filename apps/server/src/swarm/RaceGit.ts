@@ -2,6 +2,8 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import { makeNestedInspection } from "../vcs/nestedInspection.ts";
+import * as NestedRepositories from "../vcs/nestedRepositories.ts";
 import { GitVcsDriver, type ExecuteGitInput } from "../vcs/GitVcsDriver.ts";
 
 const refusal = (message: string) =>
@@ -20,6 +22,12 @@ export const makeRaceGit = Effect.gen(function* () {
           : Effect.succeed(result.stdout),
       ),
     );
+  const { withWork } = makeNestedInspection({
+    git: (cwd, args, env) =>
+      run(cwd, args, { maxOutputBytes: Infinity, ...(env === undefined ? {} : { env }) }),
+    fileSystem: fs,
+    path,
+  });
   const head = (cwd: string) =>
     run(cwd, ["rev-parse", "--verify", "HEAD^{commit}"]).pipe(
       Effect.map((value) => value.trim()),
@@ -29,13 +37,12 @@ export const makeRaceGit = Effect.gen(function* () {
     );
   const cleanBase = Effect.fn("RaceGit.cleanBase")(function* (cwd: string) {
     const base = yield* head(cwd);
-    const status = yield* run(cwd, [
-      "status",
-      "--porcelain=v1",
-      "--untracked-files=normal",
-      "--ignore-submodules=none",
-    ]);
-    if (status !== "") {
+    // First, since Git's own status can wait for ever on a repository an agent planted.
+    const nested = yield* withWork(cwd);
+    if (
+      nested.length > 0 ||
+      (yield* run(cwd, ["status", "--porcelain=v1", "--untracked-files=normal"])) !== ""
+    ) {
       return yield* refusal("Commit or stash the changes in this checkout, then try again.");
     }
     return base;
@@ -48,7 +55,9 @@ export const makeRaceGit = Effect.gen(function* () {
       .pipe(Effect.mapError((error) => refusal(error.message)));
     const env = { GIT_INDEX_FILE: path.join(scratch, "index") };
     yield* run(root, ["read-tree", "HEAD"], { env });
-    yield* run(root, ["add", "--all", "--", "."], { env });
+    yield* NestedRepositories.addAll((args, options) =>
+      run(root, args, { ...options, env, maxOutputBytes: Infinity }),
+    );
     return (yield* run(root, ["write-tree"], { env })).trim();
   }, Effect.scoped);
 
@@ -76,12 +85,12 @@ export const makeRaceGit = Effect.gen(function* () {
     cwd: string,
     base: string,
   ) {
+    if ((yield* withWork(cwd)).length > 0) return true;
     const status = yield* run(cwd, [
       "status",
       "--porcelain=v1",
       "--ignored=matching",
       "--untracked-files=normal",
-      "--ignore-submodules=none",
     ]);
     if (status !== "") return true;
     const changes = yield* run(cwd, ["diff", "--name-only", "--no-ext-diff", base, "HEAD", "--"]);

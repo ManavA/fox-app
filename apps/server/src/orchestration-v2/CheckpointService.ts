@@ -33,6 +33,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { readGitText } from "../vcs/agentFiles.ts";
 import { isGitImport, parseTurnDiffFilesFromNumstat } from "../checkpointing/Diffs.ts";
 import type { CheckpointStoreError } from "../checkpointing/Errors.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
@@ -133,6 +134,13 @@ type CheckpointRestoreTarget = {
   readonly checkpoint: Pick<OrchestrationV2Checkpoint, "ordinalWithinScope" | "ref" | "status">;
 };
 
+/** A submodule that keeps changes a restore was to undo. */
+export interface SubmoduleLeft {
+  readonly cwd: string;
+  /** Null when it has none, or one only in a `.git` folder the agent can write. */
+  readonly snapshot: { readonly ref: CheckpointRef; readonly gitDir: string } | null;
+}
+
 /**
  * A scope leaves a folder that has its own scope to that scope, so a clone inside another checkout
  * is not also recorded as that checkout's gitlink. A submodule stays: its gitlink is the commit
@@ -169,9 +177,9 @@ export const nestedScopePaths = Effect.fn("CheckpointService.nestedScopePaths")(
     if (inside.length === 0) continue;
     const submodules = new Set(
       WorkspaceFolders.parseGitmodulesPaths(
-        yield* fileSystem
-          .readFileString(path.join(outer.cwd, ".gitmodules"))
-          .pipe(Effect.orElseSucceed(() => "")),
+        yield* readGitText(path.join(outer.cwd, ".gitmodules")).pipe(
+          Effect.orElseSucceed(() => ""),
+        ),
       ),
     );
     const excluded = [...new Set(inside)].filter(
@@ -209,6 +217,7 @@ export interface CheckpointServiceV2Shape {
     readonly rootScope: OrchestrationV2CheckpointScope;
     readonly projectId: ProjectId;
     readonly worktreePath: string | null;
+    readonly withoutSubmodules?: boolean;
   }) => Effect.Effect<ReadonlyArray<OrchestrationV2CheckpointScope> | null>;
   readonly nestedScopePaths: (
     scopes: ReadonlyArray<Pick<OrchestrationV2CheckpointScope, "id" | "cwd">>,
@@ -253,6 +262,10 @@ export interface CheckpointServiceV2Shape {
   readonly hitSizeLimit: (
     checkpoint: Pick<OrchestrationV2Checkpoint, "id" | "scopeId">,
   ) => Effect.Effect<boolean>;
+  /** Whether this checkpoint, the last captured in its scope, lacks the files of a submodule. */
+  readonly missesSubmodule: (
+    checkpoint: Pick<OrchestrationV2Checkpoint, "id" | "scopeId">,
+  ) => Effect.Effect<boolean>;
   /**
    * A tracked repository's checkpoint for a run, with the baseline before it unless that is
    * already recorded. None when the run left the repository as it found it, which costs a status
@@ -291,7 +304,9 @@ export interface CheckpointServiceV2Shape {
     readonly targets: ReadonlyArray<CheckpointRestoreTarget>;
     /** Every folder of the thread with checkpoints of its own; a restore leaves the others' alone. */
     readonly scopes: ReadonlyArray<Pick<OrchestrationV2CheckpointScope, "id" | "cwd">>;
-  }) => Effect.Effect<void, CheckpointServiceV2Error>;
+    /** Whether submodules are restored too; see `AgentFolderAccess`. */
+    readonly submodules: boolean;
+  }) => Effect.Effect<ReadonlyArray<SubmoduleLeft>, CheckpointServiceV2Error>;
   readonly deleteStaleRefs: (input: {
     readonly scope: OrchestrationV2CheckpointScope;
     readonly checkpoints: ReadonlyArray<OrchestrationV2Checkpoint>;
@@ -565,6 +580,8 @@ export const layer: Layer.Layer<
     const oversizedScopes = new Set<CheckpointScopeId>();
     // Each scope's last captured checkpoint, where the size limit left it or its start unsaved.
     const sizeLimitHits = new Map<CheckpointScopeId, CheckpointId>();
+    /** Each scope's last captured checkpoint, where a submodule could not be saved. */
+    const withoutSubmodule = new Map<CheckpointScopeId, CheckpointId>();
     const markRefusedStart = Effect.fn("CheckpointService.markRefusedStart")(
       function* (input: {
         readonly scope: OrchestrationV2CheckpointScope;
@@ -846,6 +863,7 @@ export const layer: Layer.Layer<
             ordinalWithinScope: input.ordinalWithinScope,
           });
           sizeLimitHits.delete(input.scope.id);
+          withoutSubmodule.delete(input.scope.id);
           const parentCheckpointId =
             input.ordinalWithinScope > 0
               ? yield* checkpointIdForScopeOrdinal(idAllocator, {
@@ -904,6 +922,9 @@ export const layer: Layer.Layer<
               ? captureWorkspaceCheckpoint({
                   cwd: input.scope.cwd,
                   checkpointRef,
+                  onSubmoduleNotSaved: () => {
+                    withoutSubmodule.set(input.scope.id, checkpointId);
+                  },
                   ...(input.ordinalWithinScope > 0
                     ? {
                         previousCheckpointRef,
@@ -1201,6 +1222,10 @@ export const layer: Layer.Layer<
         }> = [];
         // A snapshot that could not be put back is the only copy of the folder's pre-rewind state.
         const unrecovered = new Set<string>();
+        const left = new Map<string, SubmoduleLeft>();
+        const restoreSubmodules = {
+          onNotRestored: (cwd: string) => void left.set(cwd, { cwd, snapshot: null }),
+        };
         yield* Effect.forEach(
           input.targets,
           (target, index) =>
@@ -1260,8 +1285,29 @@ export const layer: Layer.Layer<
                 // What this process knew of the folder no longer holds.
                 repositoryStates.delete(target.scope.id);
                 oversizedScopes.delete(target.scope.id);
+                if (!input.submodules) {
+                  const unlike = yield* checkpointStore
+                    .submodulesUnlike({
+                      cwd: folder.cwd,
+                      checkpointRef: target.checkpoint.ref,
+                      currentCheckpointRef: preRewindRef,
+                    })
+                    .pipe(
+                      Effect.catch((cause) =>
+                        Effect.logWarning("Submodules could not be compared", { cause }).pipe(
+                          Effect.as([{ cwd: folder.cwd, gitDir: null }]),
+                        ),
+                      ),
+                    );
+                  for (const { cwd, gitDir } of unlike) {
+                    const snapshot =
+                      gitDir === null ? null : { ref: target.checkpoint.ref, gitDir };
+                    left.set(cwd, { cwd, snapshot });
+                  }
+                }
                 const restored = yield* checkpointStore.restoreCheckpoint({
                   ...folder,
+                  ...(input.submodules ? { submodules: restoreSubmodules } : {}),
                   checkpointRef: target.checkpoint.ref,
                   fallbackToHead: false,
                   ...(kept ? {} : { currentCheckpointRef: preRewindRef }),
@@ -1279,7 +1325,10 @@ export const layer: Layer.Layer<
                 withWorkspaceLock(
                   snapshot.cwd,
                   checkpointStore
-                    .restoreCheckpoint(snapshot)
+                    .restoreCheckpoint({
+                      ...snapshot,
+                      ...(input.submodules ? { submodules: restoreSubmodules } : {}),
+                    })
                     .pipe(
                       Effect.flatMap((restored) =>
                         restored
@@ -1314,6 +1363,7 @@ export const layer: Layer.Layer<
             ),
           ),
         );
+        return [...left.values()];
       },
       Effect.scoped,
     );
@@ -1322,10 +1372,10 @@ export const layer: Layer.Layer<
       Effect.fn("CheckpointService.repositoryScopes")(
         function* (input) {
           const workspace = yield* workspaceFolders.forThread(input);
-          const submodules = yield* workspaceFolders.submodules({
-            ...input,
-            folders: workspace.folders,
-          });
+          const submodules =
+            input.withoutSubmodules === true
+              ? []
+              : yield* workspaceFolders.submodules({ ...input, folders: workspace.folders });
           return yield* Effect.forEach(
             [...workspace.folders.filter((folder) => folder.isGitRepository), ...submodules],
             (folder) =>
@@ -1660,6 +1710,7 @@ export const layer: Layer.Layer<
       capture,
       capturesSoFar: (cwd: string) => Effect.sync(() => capturesSoFar(cwd)),
       hitSizeLimit: ({ id, scopeId }) => Effect.sync(() => sizeLimitHits.get(scopeId) === id),
+      missesSubmodule: ({ id, scopeId }) => Effect.sync(() => withoutSubmodule.get(scopeId) === id),
       captureRepository,
       validateRestore,
       restore,

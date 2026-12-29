@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { readGitText } from "../vcs/agentFiles.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { explicitBareRepositoryEnv, unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 
@@ -44,7 +45,7 @@ export const makeIsWorktreeContainer = Effect.gen(function* () {
 
   return Effect.fn("ProjectService.isWorktreeContainer")(function* (workspaceRoot: string) {
     // A `.git` directory is an ordinary checkout, so only a gitfile costs any Git process.
-    const gitfileTarget = yield* fileSystem.readFileString(path.join(workspaceRoot, ".git")).pipe(
+    const gitfileTarget = yield* readGitText(path.join(workspaceRoot, ".git")).pipe(
       Effect.map(parseGitfileTarget),
       Effect.orElseSucceed(() => undefined),
     );
