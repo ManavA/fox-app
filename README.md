@@ -33,6 +33,83 @@ Fox uses the subscriptions you already have. It needs no API key for Codex or Cl
 
 New in beta 2: learning from failed checks, tmux-style keys, panes you can drag, and terminals that agents can script. See the [release note](./docs/releases/2.0.0-beta.2.md).
 
+## Things you can do with it
+
+Type these in a chat, or change them for your own project.
+
+### Mix and match agents
+
+- _"Start a group: Codex writes the API, Claude writes the settings page, and a second Claude reviews both."_ Each worker has its own branch, and the lead brings the work together.
+- Give one bug to Codex and Claude as a race. Compare the two changes and keep the better one.
+- Plan with Claude, then change the same chat to Codex to build it. Go back for the review.
+- Let one agent write the code, and give a different model the job of finding its bugs.
+- Put Sol on ten small fixes, and keep your strongest model for the lead.
+
+![Codex and Claude workers of one group at work](./docs/images/fox-example-mix.webp)
+
+_Codex writes the code and the tests while Claude writes the guide._
+
+### Coordinate a swarm
+
+- _"Split this migration by package, with one worker for each. Tell me when one needs a decision."_
+- _"Send four read-only workers through this repository. How does a payment get from the button to the database?"_
+- Change direction once for everyone: _"Tell the whole group that we keep the old endpoint."_
+- Open **Map** to see which worker changes which part of the code. Before you merge, let **Ready** find the branches that will conflict.
+- Send the slow half of the work to another Mac or a Linux server, and follow it in the same window.
+
+![The lead's report: each worker, its model, its branch and its result](./docs/images/fox-example-swarm.webp)
+
+_The lead brought four branches together, ran the tests, and reported what each worker did._
+
+<img src="./docs/images/fox-example-map.webp" alt="Map shows the branches that change each module" width="420" />
+
+_Map: seven branches, and the modules that they change._
+
+### Multiplex everything
+
+- Put Codex on the left, a test watcher at the top right and Git below it. Zoom one pane while the others run.
+- Run native Claude Code in one tab, native Codex in the next and a Fox chat in a third, all in the same project.
+- Keep a server, its log and a preview of the page open while an agent works on it.
+- Quit the window at night. The agents continue, and your tabs and panes are there in the morning.
+
+![Git, a test run and Codex in three panes, with the list of shortcut keys open](./docs/images/fox-example-panes.webp)
+
+_The merged work of the swarm, its tests, and native Codex. Press the prefix key and wait, and the pane shows what the next key does._
+
+### Let agents run your terminals
+
+One agent can open a pane, start a different agent in it and wait for the answer. So can your own script:
+
+```sh
+reviewer=$(fox-app terminal open --split right --name Review -- codex)
+fox-app terminal send "$reviewer" "Review the current diff. List only real bugs." --enter
+fox-app terminal wait "$reviewer" --for needs-you,done,failed --timeout 10m
+fox-app terminal read "$reviewer" --lines 40
+```
+
+![A script starts Codex in the pane beside it, sends a question and waits until it is done](./docs/images/fox-example-script.webp)
+
+_The left pane started Codex on the right, asked it a question, and waited for `done`._
+
+### Use what was learned before
+
+- _"Why did we stop using Redis for sessions?"_ Claude can answer from a decision that Codex saved last month.
+- _"Continue the work that the last agent left on the board."_
+- _"Who calls `parseInvoice`, and which tests reach it?"_
+- Save a chat that went well as a skill, so that every agent can work that way.
+
+### Go past the code
+
+- _"Open the app in the simulator, sign up as a new user and tell me where it gets confusing."_
+- _"Move the open items in my Notes list to GitHub issues. Show me the list first."_
+- _"Read these three CSV files, find what changed in March and give me a chart that I can filter."_
+- _"Build the landing page, look at it at phone width and fix what looks wrong."_
+- Schedule a task: _"Every weekday at 8, read the new issues and write a short summary."_
+
+![An interactive chart with a switch for each field, and a short answer below it](./docs/images/fox-example-chart.webp)
+
+_The question was "Which field depends most on rain?" Codex read the CSV file and put a live chart in the chat._
+
 ## What makes Fox different
 
 ### Long-term memory that every agent shares
