@@ -908,16 +908,16 @@ fn processor_time(host: &Host) -> Duration {
 #[test]
 fn does_not_spin_when_descriptors_run_out() {
     let directory = new_directory("few");
-    let host = Host::start_with(directory, |command| unsafe {
-        use std::os::unix::process::CommandExt;
-        command.pre_exec(|| {
-            let limit = libc::rlimit {
-                rlim_cur: 24,
-                rlim_max: 24,
-            };
-            assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &limit), 0);
-            Ok(())
-        });
+    // `pre_exec` would fork, and on macOS wait for hosts that start at the same time.
+    let host = Host::start_with(directory.clone(), |command| {
+        *command = Command::new("/bin/sh");
+        command
+            .args(["-c", "ulimit -n 24; exec \"$0\" \"$1\""])
+            .arg(env!("CARGO_BIN_EXE_fox-terminal-host"))
+            .arg(&directory)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
     });
     let mut client = host.connect();
     let mut kept = 0;
@@ -1039,19 +1039,13 @@ fn no_way_into_a_connection_works_from_a_sandbox() {
             }
         });
         if let Some(client) = &own {
-            use std::os::fd::AsRawFd;
-            use std::os::unix::process::CommandExt;
-            let fd = client.stream.as_raw_fd();
-            unsafe {
-                command.pre_exec(move || {
-                    assert!(libc::dup2(fd, 9) == 9);
-                    Ok(())
-                });
-            }
+            let handed = std::os::fd::OwnedFd::from(client.stream.try_clone().unwrap());
+            command.stdin(handed);
         }
         let caller = command.stdout(Stdio::piped()).spawn().unwrap();
         // Only the caller holds it from here on.
         own.take();
+        drop(command);
         let output = caller.wait_with_output().unwrap();
         let said = String::from_utf8_lossy(&output.stdout);
         std::thread::sleep(Duration::from_secs(1));
@@ -1087,7 +1081,7 @@ fn sandboxed_caller() {
         assert_eq!(sandbox_init(c"no-internet".as_ptr(), 1, &mut error), 0);
     };
     let stream = if way.starts_with("is handed") {
-        unsafe { UnixStream::from_raw_fd(9) }
+        unsafe { UnixStream::from_raw_fd(0) }
     } else {
         UnixStream::connect(std::env::var("FOX_TEST_SOCKET").unwrap()).unwrap()
     };
