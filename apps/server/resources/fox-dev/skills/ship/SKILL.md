@@ -18,7 +18,8 @@ If a gate fails, report it and stop before committing or shipping.
 ## 2. Commits
 
 - Check branch, base (ask if unclear), worktree and status. Review staged and unstaged diffs for intended paths. If a path is partly staged, stop until the index and worktree agree on the contents the user wants.
-- Use `git --literal-pathspecs add -- <paths>` then `git --literal-pathspecs commit --only -m <message> -- <paths>`. During a merge, commit the index only after verifying every staged change belongs to the merge. Stop if any change is unrelated or unclear.
+- With the tool `t3_worktree_commit`, commit your own worktree through it (`message`, `paths`): it needs no approval. If it says that hooks did not run, run the same checks yourself and say so in your report. If it refuses, follow what it says.
+- Otherwise use `git --literal-pathspecs add -- <paths>` then `git --literal-pathspecs commit --only -m <message> -- <paths>`. During a merge, commit the index only after verifying every staged change belongs to the merge. Stop if any change is unrelated or unclear.
 - Each commit is one logical change that builds on its own; messages say why. Project commit rules (no attribution lines, sign-off, formats) override defaults.
 
 ## 3. Offer the choice

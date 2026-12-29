@@ -167,12 +167,17 @@ export const providerOptionDescriptors = (
 ): ReadonlyArray<ProviderOptionDescriptor> =>
   provider?.models.flatMap((model) => model.capabilities?.optionDescriptors ?? []) ?? [];
 
+// A sandboxed worker cannot write Git's files, and nobody answers when it asks to.
+const COMMIT_NOTE =
+  "\n\nYou work in your own worktree. Commit there with the tool `t3_worktree_commit`, not with git: it needs no approval. If you do not have that tool, use git.";
+
 /** The task as its child receives it, with the role the caller asked for. */
 export function taskPrompt(input: OrchestratorMcpDelegateTaskInput): string {
   // Providers run a native slash command only when the prompt starts with one.
-  return input.role === undefined ||
-    input.role === "general" ||
-    SLASH_COMMAND_PATTERN.test(input.task.trimStart())
-    ? input.task
-    : `Act as the ${input.role} sub-agent for this task.\n\n${input.task}`;
+  if (SLASH_COMMAND_PATTERN.test(input.task.trimStart())) return input.task;
+  const role =
+    input.role === undefined || input.role === "general"
+      ? ""
+      : `Act as the ${input.role} sub-agent for this task.\n\n`;
+  return `${role}${input.task}${input.isolation === "worktree" ? COMMIT_NOTE : ""}`;
 }
