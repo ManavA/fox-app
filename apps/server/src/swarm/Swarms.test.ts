@@ -4,6 +4,7 @@ import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentS
 import * as ServerConfig from "../config.ts";
 import * as CollisionGuard from "../fox/CollisionGuardService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
 import {
@@ -83,6 +84,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as PairKeys from "../pairing/PairKeys.ts";
 import * as Swarms from "./Swarms.ts";
 
 type McpInvocationScope = McpInvocationContext.McpInvocationScope;
@@ -346,6 +348,7 @@ const makeMachine = Effect.fnUntraced(function* (
         ),
       ),
       Layer.provide(noChecks),
+      Layer.provide(FetchHttpClient.layer),
       Layer.provideMerge(DocumentText.layer),
       Layer.provide(
         Layer.succeed(HostResources.HostResources, {
@@ -804,11 +807,14 @@ it.live("stopping the lead stops its workers and drops the waiting ones", () =>
   ),
 );
 
-it.live.each(["Box", "any"] as const)(
+it.live.each(["Box", "any", "no machine named, but paired"] as const)(
   "a paired machine runs the worker from the lead commit within the lead's mode (%s)",
-  (machineChoice) =>
+  (choice) =>
     onMachine((machine) =>
       Effect.gen(function* () {
+        const paired = choice !== "Box" && choice !== "any";
+        const machineChoice = paired ? "any" : choice;
+        const named = paired ? {} : { machine: choice };
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const git = yield* GitVcsDriver.GitVcsDriver;
@@ -861,7 +867,7 @@ it.live.each(["Box", "any"] as const)(
           platform: { os: "darwin", arch: "arm64" } as const,
         };
         const box = yield* makeMachine(
-          { swarmWorkerLimit: 1, acceptRemoteSwarmWorkers: true },
+          { swarmWorkerLimit: 1, acceptRemoteSwarmWorkers: !paired },
           undefined,
           descriptor,
           clone,
@@ -941,8 +947,33 @@ it.live.each(["Box", "any"] as const)(
             Layer.provide(holdBundleDownload),
           ),
         ).pipe(Effect.provide(boxRuntime));
-        yield* peer.settings.updateSettings({ acceptRemoteSwarmWorkers: true });
+        yield* peer.settings.updateSettings({ acceptRemoteSwarmWorkers: !paired });
         yield* linkTo(yield* PeerLinks.PeerLinks, peer, "full-access");
+        if (paired) {
+          const knows = (id: EnvironmentId, sessionId: AuthSessionId | null) =>
+            Effect.flatMap(PairKeys.PairKeys, (keys) =>
+              keys.save(
+                {
+                  environmentId: id,
+                  label: "Other",
+                  os: "linux",
+                  version: "1",
+                  fingerprint: id,
+                  keyHash: id,
+                  sessionId,
+                  addresses: [],
+                  access: "workers",
+                  theirAccess: "workers",
+                  pairedAt: DateTime.makeUnsafe(0),
+                  lastSeenAt: null,
+                },
+                new Uint8Array(32),
+              ),
+            ).pipe(Effect.provide(PairKeys.layer));
+          yield* knows(descriptor.environmentId, null);
+          const [session] = yield* peer.linkedSessions;
+          yield* knows(environmentId, session!.sessionId).pipe(Effect.provide(boxRuntime));
+        }
 
         yield* openLead(
           machine,
@@ -962,12 +993,12 @@ it.live.each(["Box", "any"] as const)(
           tasks: [
             {
               task: "Run tests.",
-              machine: machineChoice,
+              ...named,
               system: "darwin",
               provider: "codex",
               model: codex.model,
             },
-            { task: "Review tests.", machine: machineChoice, system: "darwin" },
+            { task: "Review tests.", ...named, system: "darwin" },
           ],
         });
         if (machineChoice === "any") {

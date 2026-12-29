@@ -6,6 +6,13 @@ import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
 /** Raised only when an older partner would do the wrong thing. */
 export const PAIRING_PROTOCOL = 1;
 
+/** No resolver ever answers for it, so what is meant for a paired computer cannot go elsewhere. */
+export const PAIR_HOST_SUFFIX = ".fox-pair.invalid";
+
+/** Whether a link's address stands for a paired computer, wherever that one is right now. */
+export const isPairAddress = (url: string): boolean =>
+  URL.parse(url)?.hostname.endsWith(PAIR_HOST_SUFFIX) === true;
+
 /**
  * What a paired computer may do on the other one. `workers` runs agents that edit files by
  * themselves and ask for the rest; `full-access` runs them as the person.

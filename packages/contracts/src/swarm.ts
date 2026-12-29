@@ -18,6 +18,9 @@ import {
   OrchestrationV2ThreadLaunchInput,
 } from "./orchestrationV2.ts";
 
+/** Raised when a computer could no longer give a worker to one that runs an older Fox. */
+export const SWARM_WORKERS_VERSION = 1;
+
 export const SwarmMachine = Schema.Struct({
   label: Schema.String,
   os: ExecutionEnvironmentPlatformOs,

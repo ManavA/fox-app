@@ -42,7 +42,6 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -139,6 +138,8 @@ import * as PairDoor from "./pairing/PairDoor.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
 import * as PairFinder from "./pairing/PairFinder.ts";
 import * as PairKeys from "./pairing/PairKeys.ts";
+import * as PairRoutes from "./pairing/PairRoutes.ts";
+import * as PairedWorkers from "./pairing/PairedWorkers.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
@@ -498,6 +499,7 @@ const layerHttpServer = Layer.unwrap(
       : layerListen;
     return PrivateNetworkListener.layer(() => httpServer!).pipe(
       Layer.provideMerge(layerServe),
+      Layer.merge(Layer.succeed(PairDoor.MainServer, () => httpServer)),
       Layer.merge(SpawnWorker.layerServer),
       Layer.merge(layerFileSystem),
     );
@@ -1271,8 +1273,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
       Layer.provideMerge(PeerMcpClient.layer),
+      Layer.provideMerge(PairedComputers.layer.pipe(Layer.provide(PairedWorkers.layer))),
       Layer.provideMerge(PeerLinks.layer),
-      Layer.provideMerge(PairedComputers.layer),
       Layer.provideMerge(
         PairFinder.layer.pipe(Layer.provideMerge(Layer.mergeAll(PairKeys.layer, PairDoor.layer))),
       ),
@@ -1697,7 +1699,7 @@ export const layerApplication = Layer.unwrap(
       ),
       Layer.provide(DatabaseMigrationProgress.layer),
       Layer.provide(layerApplicationObservability),
-      Layer.provideMerge(FetchHttpClient.layer),
+      Layer.provideMerge(PairRoutes.layer),
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(AgentScopeLive.layer),
       Layer.provideMerge(layerPlatformServices),

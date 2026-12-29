@@ -1,5 +1,10 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { type PairAccess, PairComputer, PairedComputer } from "@t3tools/contracts/pairing";
+import { AuthSessionId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  type PairAccess,
+  pairAccessRank,
+  PairComputer,
+  PairedComputer,
+} from "@t3tools/contracts/pairing";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -26,6 +31,8 @@ const PairRow = Schema.Struct({
   ...PairComputer.fields,
   fingerprint: Schema.String,
   keyHash: Schema.String,
+  /** What that computer signs in here with, while it may start workers. */
+  sessionId: Schema.NullOr(AuthSessionId),
   /** `address:port`, tried in order. */
   addresses: Schema.fromJsonString(Schema.Array(Schema.String)),
   access: PairedComputer.fields.access,
@@ -34,6 +41,11 @@ const PairRow = Schema.Struct({
   lastSeenAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 });
 export type PairRow = typeof PairRow.Type;
+
+/** Whether the first right includes starting workers. */
+export const allowsWorkers = (access: PairAccess) =>
+  pairAccessRank(access) >= pairAccessRank("workers");
+
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(PairRow));
 const encodeAddresses = Schema.encodeSync(PairRow.fields.addresses);
 
@@ -64,6 +76,10 @@ export class PairKeys extends Context.Service<
     readonly setAccess: (
       environmentId: EnvironmentId,
       access: PairAccess,
+    ) => Effect.Effect<void, PairStoreError>;
+    readonly setSession: (
+      environmentId: EnvironmentId,
+      sessionId: AuthSessionId | null,
     ) => Effect.Effect<void, PairStoreError>;
     readonly seen: (
       computer: PairComputer,
@@ -108,7 +124,8 @@ const make = Effect.gen(function* () {
 
   const list = stored(
     sql`
-      SELECT environment_id AS environmentId, key_fingerprint AS fingerprint, key_hash AS keyHash, label, os, version,
+      SELECT environment_id AS environmentId, key_fingerprint AS fingerprint, key_hash AS keyHash, session_id AS sessionId,
+        label, os, version,
         addresses_json AS addresses, access, their_access AS theirAccess,
         paired_at AS pairedAt, last_seen_at AS lastSeenAt
       FROM paired_computers ORDER BY label, environment_id
@@ -140,10 +157,10 @@ const make = Effect.gen(function* () {
             Effect.tap(
               () => sql`
                 INSERT INTO paired_computers (
-                  environment_id, key_fingerprint, key_hash, label, os, version, addresses_json,
+                  environment_id, key_fingerprint, key_hash, session_id, label, os, version, addresses_json,
                   access, their_access, paired_at, last_seen_at
                 ) VALUES (
-                  ${row.environmentId}, ${row.fingerprint}, ${row.keyHash}, ${row.label},
+                  ${row.environmentId}, ${row.fingerprint}, ${row.keyHash}, ${row.sessionId}, ${row.label},
                   ${row.os}, ${row.version}, ${encodeAddresses(row.addresses)}, ${row.access},
                   ${row.theirAccess}, ${DateTime.formatIso(row.pairedAt)},
                   ${row.lastSeenAt === null ? null : DateTime.formatIso(row.lastSeenAt)}
@@ -170,6 +187,11 @@ const make = Effect.gen(function* () {
     setAccess: Effect.fn("PairKeys.setAccess")((environmentId, access) =>
       stored(sql`
         UPDATE paired_computers SET access = ${access} WHERE environment_id = ${environmentId}
+      `),
+    ),
+    setSession: Effect.fn("PairKeys.setSession")((environmentId, sessionId) =>
+      stored(sql`
+        UPDATE paired_computers SET session_id = ${sessionId} WHERE environment_id = ${environmentId}
       `),
     ),
     seen: Effect.fn("PairKeys.seen")(({ environmentId, label, os, version }, theirAccess, at) =>

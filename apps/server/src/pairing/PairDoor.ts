@@ -5,6 +5,11 @@ import * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 import * as NodeTls from "node:tls";
 
+import {
+  PEER_LINK_THREAD_HISTORY_ROUTE,
+  PEER_LINK_THREAD_ITEM_ROUTE,
+  PEER_LINK_THREAD_STREAM_ROUTE,
+} from "@t3tools/contracts/peerLink";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -15,18 +20,24 @@ import * as Semaphore from "effect/Semaphore";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { resolveBoundEndpoints } from "../environment/DirectEndpoints.ts";
+import { ASSET_ROUTE_PREFIX } from "../assets/AssetAccess.ts";
+import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "../assets/AttachmentUpload.ts";
 import { acceptsPrivateNetworkConnection } from "../startupAccess.ts";
 import type { PairIdentity } from "./pairCertificate.ts";
+import { pairOrigin } from "./PairRoutes.ts";
 import { type PeerProof, pairTlsOptions, peerProof } from "./PairClient.ts";
 
 /** The first free one is used. The other computer learns it with the address. */
 export const PAIR_PORTS = Array.from({ length: 10 }, (_, index) => 37_730 + index);
 export const PAIR_PATH = "/api/pair/";
+const WORKER_SOURCE = "worker ";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_CONNECTIONS = 64;
 const MAX_CONNECTIONS_PER_SOURCE = 16;
 const PAIR_BODY_TIMEOUT = Duration.seconds(10);
+/** Of one computer that may start workers here, which reads a stream per chat it follows. */
+const MAX_WORKER_CONNECTIONS = 128;
 const CLOSE_GRACE = Duration.seconds(1);
 
 const decodeBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -52,6 +63,47 @@ export class PairNetwork extends Context.Reference<{
   }),
 }) {}
 
+/** The server behind the door, once it is there. */
+export class MainServer extends Context.Reference<() => NodeHttp.Server | undefined>(
+  "t3/pairing/MainServer",
+  { defaultValue: () => () => undefined },
+) {}
+
+/** All that a link to this computer uses. Each still checks the link's own token. */
+const LINK_ROUTES: ReadonlyArray<readonly [method: string, path: string]> = [
+  ["GET", "/.well-known/t3/environment"],
+  ["POST", "/mcp"],
+  ["GET", "/mcp"],
+  ["DELETE", "/mcp"],
+  ["POST", "/oauth/mcp/revoke"],
+  ["GET", PEER_LINK_THREAD_STREAM_ROUTE],
+  ["GET", PEER_LINK_THREAD_HISTORY_ROUTE],
+  ["GET", PEER_LINK_THREAD_ITEM_ROUTE],
+];
+const LINK_ROUTE_PREFIXES: ReadonlyArray<readonly [method: string, prefix: string]> = [
+  ["GET", `${ASSET_ROUTE_PREFIX}/`],
+  ["POST", `${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`],
+];
+
+/** Not for a path that a server could read in two ways. */
+const linkRoute = (method: string | undefined, target: string | undefined) => {
+  const path = target?.split("?", 1)[0] ?? "";
+  if (/\/\.{1,2}(?:\/|$)|\/\/|\\|%2e|%2f|%5c/i.test(path)) return false;
+  return (
+    LINK_ROUTES.some(([verb, route]) => verb === method && route === path) ||
+    LINK_ROUTE_PREFIXES.some(([verb, prefix]) => verb === method && path.startsWith(prefix))
+  );
+};
+
+/** What a proxy in front of this server would say. Nobody but that proxy may. */
+const isProxyHeader = (name: string) =>
+  name === "forwarded" ||
+  name === "cookie" ||
+  name.startsWith("x-forwarded-") ||
+  name.startsWith("x-real-") ||
+  name.startsWith("tailscale-") ||
+  name.startsWith("cf-");
+
 export interface PairDoorRequest extends PeerProof {
   readonly path: string;
   readonly body: unknown;
@@ -60,7 +112,11 @@ export interface PairDoorAnswer {
   readonly status: number;
   readonly body: unknown;
 }
-export type PairDoorHandler = (request: PairDoorRequest) => Effect.Effect<PairDoorAnswer>;
+export interface PairDoorHandler {
+  readonly answer: (request: PairDoorRequest) => Effect.Effect<PairDoorAnswer>;
+  /** Whether this computer lets the one with that key start workers. */
+  readonly letsWork: (fingerprint: string) => Effect.Effect<boolean>;
+}
 
 /**
  * The only way in for paired computers, apart from the server's own port. It listens only between
@@ -124,11 +180,12 @@ const answerPairRequest = Effect.fnUntraced(function* (
   if (bytes === null) return { status: 413, body: { error: "too_large" } };
   const body = decodeBody(bytes.toString("utf8"));
   if (Option.isNone(body)) return { status: 400, body: { error: "bad_request" } };
-  return yield* handler({ path: request.url ?? "", body: body.value, ...proof });
+  return yield* handler.answer({ path: request.url ?? "", body: body.value, ...proof });
 });
 
 const make = Effect.gen(function* () {
   const network = yield* PairNetwork;
+  const mainServer = yield* MainServer;
   const interfaces = yield* HostProcess.NetworkInterfaces;
   const platform = yield* HostProcess.Platform;
   const scope = yield* Effect.scope;
@@ -145,16 +202,23 @@ const make = Effect.gen(function* () {
   const streams = new Map<NodeStream.Duplex, string>();
   const callers = new Map<NodeNet.Socket, PeerProof>();
 
+  const countOf = (matches: (source: string) => boolean) => {
+    let count = 0;
+    for (const source of streams.values()) if (matches(source)) count += 1;
+    return count;
+  };
+
   // Before TLS starts, so an unwelcome connection costs no handshake.
   const take = (
     serve: (stream: NodeStream.Duplex) => void,
     stream: NodeStream.Duplex,
     source: string,
   ) => {
-    let fromSource = 0;
-    for (const other of streams.values()) if (other === source) fromSource += 1;
     stream.on("error", () => stream.destroy());
-    if (streams.size >= MAX_CONNECTIONS || fromSource >= MAX_CONNECTIONS_PER_SOURCE) {
+    if (
+      countOf((other) => !other.startsWith(WORKER_SOURCE)) >= MAX_CONNECTIONS ||
+      countOf((other) => other === source) >= MAX_CONNECTIONS_PER_SOURCE
+    ) {
       stream.destroy();
       return;
     }
@@ -163,19 +227,59 @@ const make = Effect.gen(function* () {
     serve(stream);
   };
 
+  /** Passes a link's request on to the main server, which checks its token like any other. */
+  const forward = Effect.fnUntraced(function* (
+    request: NodeHttp.IncomingMessage,
+    response: NodeHttp.ServerResponse,
+    { fingerprint }: PeerProof,
+    {
+      identity,
+      handler,
+      stream,
+    }: {
+      readonly identity: PairIdentity;
+      readonly handler: PairDoorHandler;
+      readonly stream: NodeStream.Duplex | undefined;
+    },
+  ) {
+    const main = mainServer();
+    if (main === undefined || stream === undefined || !(yield* handler.letsWork(fingerprint))) {
+      return answer(response, refused);
+    }
+    // A known computer no longer shares the few places that strangers have.
+    const source = `${WORKER_SOURCE}${fingerprint}`;
+    if (streams.has(stream) && streams.get(stream) !== source) {
+      if (countOf((other) => other === source) >= MAX_WORKER_CONNECTIONS) {
+        return answer(response, { status: 503, body: { error: "busy" } });
+      }
+      streams.set(stream, source);
+    }
+    for (const name of Object.keys(request.headers)) {
+      if (isProxyHeader(name)) delete request.headers[name];
+    }
+    request.headers.host = new URL(pairOrigin(identity.fingerprint)).host;
+    main.emit("request", request, response);
+  });
+
   const makeServe = (identity: PairIdentity, handler: PairDoorHandler) => {
     const secureContext = NodeTls.createSecureContext(pairTlsOptions(identity));
     const asked = new WeakSet<NodeNet.Socket>();
+    const below = new WeakMap<NodeNet.Socket, NodeStream.Duplex>();
     const http = NodeHttp.createServer({ maxHeaderSize: MAX_BODY_BYTES });
     http.on("request", (request, response) => {
       asked.add(request.socket);
       const caller = callers.get(request.socket);
-      if (
-        caller === undefined ||
-        request.method !== "POST" ||
-        request.headers.origin !== undefined ||
-        !request.url?.startsWith(PAIR_PATH)
-      ) {
+      if (caller === undefined || request.headers.origin !== undefined) {
+        return answer(response, refused);
+      }
+      if (linkRoute(request.method, request.url)) {
+        const stream = below.get(request.socket);
+        void runPromise(forward(request, response, caller, { identity, handler, stream })).catch(
+          () => answer(response, { status: 500, body: { error: "failed" } }),
+        );
+        return;
+      }
+      if (request.method !== "POST" || !request.url?.startsWith(PAIR_PATH)) {
         return answer(response, refused);
       }
       void runPromise(answerPairRequest(request, caller, handler)).then(
@@ -190,6 +294,7 @@ const make = Effect.gen(function* () {
         requestCert: true,
         rejectUnauthorized: false,
       });
+      below.set(socket, stream);
       // TLS over a stream that is no socket does not close it.
       socket.once("close", () => {
         callers.delete(socket);

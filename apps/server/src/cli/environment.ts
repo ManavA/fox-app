@@ -218,15 +218,11 @@ const readLinkBatch = Effect.fn("environment.readLinkBatch")(function* (from: st
 const environmentLinkCommand = Command.make("link", {
   ...authLocationFlags,
   url: Argument.String("url").pipe(
-    Argument.withDescription(
-      "Where the other environment answers: its Fox Connect, Tailscale, LAN or loopback address.",
-    ),
+    Argument.withDescription("Where the other environment answers: its https or loopback address."),
     Argument.optional,
   ),
   alternateUrl: Flag.String("url").pipe(
-    Flag.withDescription(
-      "Another address for the same environment. An encrypted one is used instead of a plain http LAN address.",
-    ),
+    Flag.withDescription("Another address for the same environment."),
     Flag.atLeast(0),
   ),
   pairingCode: Flag.String("pairing-code").pipe(

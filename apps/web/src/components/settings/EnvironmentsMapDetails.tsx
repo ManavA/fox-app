@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
-import type { PeerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
+import { type PeerLinkHealth, peerLinkRoute } from "@t3tools/client-runtime/state/peerLinks";
 import { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
@@ -39,7 +39,7 @@ import {
   linkNeedsAttention,
   linkTroubleRank,
 } from "@t3tools/client-runtime/environments-map";
-import { peerLinkStatusText, useForgetPeerLink } from "./LinkedEnvironmentsSettings";
+import { PeerLinkRoute, peerLinkStatusText, useForgetPeerLink } from "./LinkedEnvironmentsSettings";
 import { savedBackendStatus } from "./SavedEnvironmentRows";
 
 type GT = ReturnType<typeof useGT>;
@@ -335,7 +335,7 @@ function LinkButton({
           {m(accessConfig[edge.link.access].label)}
         </span>
         <span className="hidden truncate font-mono text-2xs text-muted-foreground lg:block">
-          {edge.link.urls[0]}
+          {peerLinkRoute(edge.link) === "paired" ? <T>Paired computer</T> : edge.link.urls[0]}
         </span>
         <span
           className={cn(
@@ -897,7 +897,7 @@ function LinkDetails({
               {gt({ context: "button: also link the second machine to the first one" })`Link back…`}
             </Button>
           ) : null}
-          {canUnlink ? (
+          {canUnlink && peerLinkRoute(link) !== "paired" ? (
             <Button
               size="xs"
               variant="destructive-outline"
@@ -932,11 +932,7 @@ function LinkDetails({
         <dd className="text-foreground">{when(link.expiresAt)}</dd>
         <dt className={term}>{gt`Addresses`}</dt>
         <dd className="min-w-0 font-mono text-2xs break-all text-foreground">
-          {link.urls.map((url) => (
-            <span key={url} className="block">
-              {url}
-            </span>
-          ))}
+          <PeerLinkRoute link={link} className="break-all" />
         </dd>
         <dt className={term}>{gt({ context: "label before the date a link was made" })`Linked`}</dt>
         <dd className="text-foreground">{when(link.linkedAt)}</dd>

@@ -9,6 +9,7 @@ export default Effect.gen(function* () {
       environment_id TEXT PRIMARY KEY,
       key_fingerprint TEXT NOT NULL UNIQUE,
       key_hash TEXT NOT NULL,
+      session_id TEXT,
       label TEXT NOT NULL,
       os TEXT NOT NULL,
       version TEXT NOT NULL,

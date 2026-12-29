@@ -40,6 +40,14 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
   the code decides last and can only allow less.
 - **Beacons are hints.** While a code is shown, [`PairFinder`](../../apps/server/src/pairing/PairFinder.ts)
   sends the name and port by multicast. Anyone can fake one; the proof then fails.
+- **Workers are ordinary peer links.** [`PairedWorkers`](../../apps/server/src/pairing/PairedWorkers.ts)
+  signs the other computer in with a session it stores in the pair's row, and links to
+  `https://p-<key>.fox-pair.invalid`. [`PairRoutes`](../../apps/server/src/pairing/PairRoutes.ts) is the
+  server's `HttpClient`: it carries that origin over the pair's connection and nothing else can resolve
+  it. A layer that provides `FetchHttpClient.layer` again cannot reach paired computers.
+- **The door forwards a fixed list.** `LINK_ROUTES` in `PairDoor` names what a link needs. The main server
+  still checks the token. Lowering the access or removing the pair revokes the session, so the token is
+  dead at the server's own port too.
 - **No tool and no command pairs.** Only a client with `access:write` can, as its state holds the code.
 
 ## Peer links

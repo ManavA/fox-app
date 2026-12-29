@@ -12534,7 +12534,6 @@
       }
     ]
   ],
-  "e2a4cba610b65154": "Låter parkopplade datorer starta gruppagenter här.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Försökte lista köade meddelanden ", ["count"], " gång"], "other": ["Försökte lista köade meddelanden ", ["count"], " gånger"] }]],
   "e2ac02a6e1c73828": ["Kunde inte skicka ", ["signal"], "."],
   "e2b3e1ffabd297cf": "tal röst stt avancerat gpu cpu acceleration minne avlasta inaktiv",
@@ -14213,5 +14212,8 @@
   "720242e32a200284": "Grupper använder då båda datorerna. Kod och uppgiftstext skickas till den andra.",
   "f5b02c829c969ac7": "Den här datorn känner redan till en likadan med en annan nyckel. Parkopplingen ersätter den. Fortsätt bara om Fox har konfigurerats om där.",
   "c403754d0b2eaf5d": "Parkopplade datorer",
-  "8fd3d8df88942177": "parkoppla mac dator kod wifi svärm agenter delat minne synk"
+  "8fd3d8df88942177": "parkoppla mac dator kod wifi svärm agenter delat minne synk",
+  "7b40f779c667d8dc": "Låt alla länkade datorer starta gruppagenter här. Parkopplade datorer behöver bara sin egen åtkomst.",
+  "76fd922229fb0a52": "Parkopplad dator",
+  "d5fdeefdf2ceafda": "Inte krypterad. Parkoppla igen."
 }

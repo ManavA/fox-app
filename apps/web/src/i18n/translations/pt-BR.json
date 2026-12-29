@@ -12721,7 +12721,6 @@
       }
     ]
   ],
-  "e2a4cba610b65154": "Permite que máquinas pareadas iniciem agentes de grupo aqui.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Tentou listar as mensagens na fila ", ["count"], " vez"], "other": ["Tentou listar as mensagens na fila ", ["count"], " vezes"] }]],
   "e2ac02a6e1c73828": ["Falha ao enviar ", ["signal"], "."],
   "e2b3e1ffabd297cf": "fala voz stt avançado gpu cpu aceleração memória descarregar ocioso",
@@ -14433,5 +14432,8 @@
   "720242e32a200284": "Os grupos passam a usar os dois computadores. O código e o texto das tarefas vão para o outro.",
   "f5b02c829c969ac7": "Este computador já conhece um igual com outra chave. O pareamento o substitui. Continue somente se o Fox foi configurado de novo nele.",
   "c403754d0b2eaf5d": "Computadores pareados",
-  "8fd3d8df88942177": "parear mac computador código wifi enxame workers memória compartilhada sincronizar"
+  "8fd3d8df88942177": "parear mac computador código wifi enxame workers memória compartilhada sincronizar",
+  "7b40f779c667d8dc": "Permite que qualquer computador vinculado inicie agentes de grupo aqui. Computadores pareados só precisam do próprio acesso.",
+  "76fd922229fb0a52": "Computador pareado",
+  "d5fdeefdf2ceafda": "Sem criptografia. Pareie novamente."
 }

@@ -5,9 +5,11 @@ import {
   linkOriginIsFenced,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import { isPairAddress } from "@t3tools/contracts/pairing";
 import type { PeerLinkSummary, PeerLinkThreadInput } from "@t3tools/contracts/peerLink";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
+import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -35,6 +37,22 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   followStreamInEnvironment,
 } from "./runtime.ts";
+
+/** How a link reaches its machine. `clear` is a link from before pairing that others can read. */
+export const peerLinkRoute = ({ urls }: Pick<PeerLinkSummary, "urls">) => {
+  if (urls.some(isPairAddress)) return "paired";
+  return urls.some((url) => {
+    const { protocol, hostname } = URL.parse(url) ?? {};
+    return (
+      protocol === "http:" &&
+      hostname !== undefined &&
+      !isLocalLoopbackHost(hostname) &&
+      !isTailnetHost(hostname)
+    );
+  })
+    ? "clear"
+    : "encrypted";
+};
 
 /** The environment a client reads through, and the linked environment's thread it reads. */
 export interface LinkedThreadViewTarget {

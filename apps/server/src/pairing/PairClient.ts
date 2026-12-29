@@ -12,7 +12,6 @@ import * as Schema from "effect/Schema";
 import { fingerprintOf, keyHashOf, type PairIdentity } from "./pairCertificate.ts";
 
 const CONNECT_TIMEOUT_MS = 5_000;
-const REQUEST_TIMEOUT_MS = 10_000;
 /** A device that sends a byte now and then never looks idle. */
 const WHOLE_TIMEOUT = Duration.seconds(20);
 const MAX_ANSWER_BYTES = 64 * 1024;
@@ -33,6 +32,8 @@ export const pairTlsOptions = ({ key, certificate }: PairIdentity) =>
     minVersion: "TLSv1.3",
     rejectUnauthorized: false,
   }) satisfies NodeTls.ConnectionOptions;
+
+const encodeBody = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 export interface PeerProof {
   /** The certificate the other side proved to hold. */
@@ -61,31 +62,33 @@ export interface PairAnswer extends PeerProof {
   readonly body: unknown;
 }
 
-/**
- * One request to another computer's door, on a connection of its own. Nothing is sent before the
- * other side has shown `expected`.
- */
-export const request = Effect.fn("PairClient.request")(
+/** An encrypted connection to the computer that holds `expected`, or to any when it is left out. */
+export const connect = Effect.fn("PairClient.connect")(
   (input: {
     readonly identity: PairIdentity;
     /** Opens the stream below TLS. */
     readonly via: () => NodeStream.Duplex;
-    readonly path: string;
-    readonly body: unknown;
     readonly expected?: string;
-    readonly method?: string;
   }) =>
-    Effect.callback<PairAnswer, PairRequestError>((resume) => {
+    Effect.callback<
+      { readonly socket: NodeTls.TLSSocket; readonly proof: PeerProof },
+      PairRequestError
+    >((resume) => {
       const fail = (reason: PairRequestError["reason"]) => {
         socket.destroy();
-        stream.destroy();
         resume(Effect.fail(new PairRequestError({ reason })));
       };
       const stream = input.via();
       stream.on("error", () => fail("unreachable"));
       const socket = NodeTls.connect({ ...pairTlsOptions(input.identity), socket: stream });
-      socket.setTimeout(CONNECT_TIMEOUT_MS, () => fail("unreachable"));
-      socket.on("error", () => fail("unreachable"));
+      const silent = () => fail("unreachable");
+      socket.setTimeout(CONNECT_TIMEOUT_MS, silent);
+      socket.on("error", silent);
+      // TLS over a stream that is no socket does not close it.
+      socket.on("close", () => {
+        stream.destroy();
+        silent();
+      });
       socket.once("secureConnect", () => {
         const proof = peerProof(socket);
         if (
@@ -94,51 +97,71 @@ export const request = Effect.fn("PairClient.request")(
         ) {
           return fail("other_key");
         }
-        socket.setTimeout(REQUEST_TIMEOUT_MS);
-        const payload = Buffer.from(JSON.stringify(input.body));
-        const sent = NodeHttp.request(
-          {
-            createConnection: () => socket,
-            method: input.method ?? "POST",
-            path: input.path,
-            headers: {
-              host: "fox-pair",
-              "content-type": "application/json",
-              "content-length": payload.length,
-            },
-          },
-          (response) => {
-            const chunks: Array<Buffer> = [];
-            let size = 0;
-            response.on("data", (chunk: Buffer) => {
-              size += chunk.length;
-              if (size > MAX_ANSWER_BYTES) return fail("bad_answer");
-              chunks.push(chunk);
-            });
-            response.on("error", () => fail("unreachable"));
-            response.on("end", () => {
-              socket.destroy();
-              try {
-                const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-                resume(Effect.succeed({ status: response.statusCode ?? 0, body, ...proof }));
-              } catch {
-                fail("bad_answer");
-              }
-            });
-          },
-        );
-        sent.on("error", () => fail("unreachable"));
-        sent.end(payload);
+        socket.setTimeout(0, silent);
+        resume(Effect.succeed({ socket, proof }));
       });
-      socket.on("close", () => fail("unreachable"));
-      return Effect.sync(() => {
+      return Effect.sync(() => socket.destroy());
+    }),
+);
+
+/**
+ * One request to another computer's door, on a connection of its own. Nothing is sent before the
+ * other side has shown `expected`.
+ */
+export const request = Effect.fn("PairClient.request")(
+  function* (
+    input: Parameters<typeof connect>[0] & {
+      readonly path: string;
+      readonly body: unknown;
+      readonly method?: string;
+    },
+  ) {
+    const payload = Buffer.from(encodeBody(input.body));
+    const { socket, proof } = yield* connect(input);
+    return yield* Effect.callback<PairAnswer, PairRequestError>((resume) => {
+      const fail = (reason: PairRequestError["reason"]) => {
         socket.destroy();
-        stream.destroy();
-      });
-    }).pipe(
-      Effect.timeoutOrElse({
-        duration: WHOLE_TIMEOUT,
-        orElse: () => Effect.fail(new PairRequestError({ reason: "unreachable" })),
-      }),
-    ),
+        resume(Effect.fail(new PairRequestError({ reason })));
+      };
+      socket.on("close", () => fail("unreachable"));
+      const sent = NodeHttp.request(
+        {
+          createConnection: () => socket,
+          method: input.method ?? "POST",
+          path: input.path,
+          headers: {
+            host: "fox-pair",
+            "content-type": "application/json",
+            "content-length": payload.length,
+          },
+        },
+        (response) => {
+          const chunks: Array<Buffer> = [];
+          let size = 0;
+          response.on("data", (chunk: Buffer) => {
+            size += chunk.length;
+            if (size > MAX_ANSWER_BYTES) return fail("bad_answer");
+            chunks.push(chunk);
+          });
+          response.on("error", () => fail("unreachable"));
+          response.on("end", () => {
+            try {
+              const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+              resume(Effect.succeed({ status: response.statusCode ?? 0, body, ...proof }));
+            } catch {
+              fail("bad_answer");
+            }
+            socket.destroy();
+          });
+        },
+      );
+      sent.on("error", () => fail("unreachable"));
+      sent.end(payload);
+      return Effect.sync(() => socket.destroy());
+    });
+  },
+  Effect.timeoutOrElse({
+    duration: WHOLE_TIMEOUT,
+    orElse: () => Effect.fail(new PairRequestError({ reason: "unreachable" })),
+  }),
 );

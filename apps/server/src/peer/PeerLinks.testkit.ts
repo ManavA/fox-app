@@ -85,6 +85,11 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
   tools: Layer.Layer<never, E, R>,
   /** More of its HTTP routes, whose handlers get the same auth and settings. */
   routes: Layer.Layer<never, E2, R2> = Layer.empty,
+  /** Its own sessions and settings, when something beside this server shares them. */
+  layerAuth: Layer.Layer<
+    Layer.Success<ReturnType<typeof layerEnvironmentAuth>>,
+    Layer.Error<ReturnType<typeof layerEnvironmentAuth>>
+  > = layerEnvironmentAuth("t3-peer-link-peer-"),
 ) =>
   Effect.gen(function* () {
     const descriptor = yield* Ref.make(initial);
@@ -98,7 +103,7 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
       getEnvironmentId: Ref.get(descriptor).pipe(Effect.map((current) => current.environmentId)),
       getDescriptor: Ref.get(descriptor),
     });
-    const authContext = yield* Layer.build(layerEnvironmentAuth("t3-peer-link-peer-"));
+    const authContext = yield* Layer.build(layerAuth);
     const layerRecordBearers = HttpRouter.middleware(
       (httpEffect) =>
         Effect.gen(function* () {

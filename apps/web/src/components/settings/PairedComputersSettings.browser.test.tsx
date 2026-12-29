@@ -5,6 +5,7 @@ import { expect, it } from "vite-plus/test";
 
 import "../../index.css";
 import { render } from "../../../test/render";
+import { PeerLinkRoute } from "./LinkedEnvironmentsSettings";
 import { PairedComputerRow, PairingSteps } from "./PairedComputersSettings";
 
 const mini = {
@@ -136,4 +137,30 @@ it("lists a paired computer with its state, rights and removal", async () => {
   expect(done).toEqual(["full-access", "remove"]);
   await screen.rerender(row({ ...computer, status: "removed" }));
   await expect.element(screen.getByText(/no longer knows this computer/)).toBeVisible();
+});
+
+it("names a paired computer without its address, and marks a link that others can read", async () => {
+  const link = (url: string) => (
+    <PeerLinkRoute
+      link={{
+        environmentId: mini.environmentId,
+        label: "Mac mini",
+        urls: [url],
+        access: "auto-accept-edits",
+        status: "reachable",
+        linkedAt: later,
+        expiresAt: later,
+        lastReachedAt: null,
+        lastError: null,
+      }}
+      className=""
+    />
+  );
+  const screen = await render(link("https://p-0123abcd.fox-pair.invalid"));
+  await expect.element(screen.getByText("Paired computer")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("invalid");
+  await screen.rerender(link("http://192.168.1.5:3773"));
+  await expect.element(screen.getByText("Not encrypted. Pair again.")).toBeVisible();
+  await screen.rerender(link("http://box.tailnet.ts.net:3773"));
+  expect(screen.container.textContent).toBe("http://box.tailnet.ts.net:3773");
 });

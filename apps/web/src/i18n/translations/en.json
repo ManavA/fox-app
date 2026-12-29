@@ -12306,7 +12306,6 @@
   "e2a2d76adfa84f8d": [
     ["status", "select", { "completed": "Scrolled the preview browser", "declined": "Declined to scroll the preview browser", "failed": "Failed to scroll the preview browser", "inProgress": "Scrolling the preview browser", "other": "Scrolling the preview browser", "stopped": "Stopped scrolling the preview browser" }]
   ],
-  "e2a4cba610b65154": "Let paired machines start group workers here.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Tried to list queued messages ", ["count"], " time"], "other": ["Tried to list queued messages ", ["count"], " times"] }]],
   "e2ac02a6e1c73828": ["Failed to send ", ["signal"], "."],
   "e2b3e1ffabd297cf": "speech voice stt advanced gpu cpu acceleration memory unload idle",
@@ -13939,5 +13938,8 @@
   "720242e32a200284": "Groups then use both computers. Code and task text go to the other one.",
   "f5b02c829c969ac7": "This computer already knows one like it with another key. Pairing replaces it. Go on only if Fox was set up again there.",
   "c403754d0b2eaf5d": "Paired computers",
-  "8fd3d8df88942177": "pair mac computer code wifi swarm workers shared memory sync"
+  "8fd3d8df88942177": "pair mac computer code wifi swarm workers shared memory sync",
+  "7b40f779c667d8dc": "Let every linked machine start group workers here. Paired computers need only their own access.",
+  "76fd922229fb0a52": "Paired computer",
+  "d5fdeefdf2ceafda": "Not encrypted. Pair again."
 }

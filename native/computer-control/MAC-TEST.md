@@ -117,3 +117,6 @@ This needs two Macs on one Wi-Fi and a third device. Give each Fox its own data 
 7. Turn Wi-Fi off on B, and Tailscale on for both. A shows B as **On** again within a minute, without a new code.
 8. Quit Fox on B, then choose **Remove** on A. A says that B is off. Start B. It says that A no longer knows it.
 9. With the background service on, restart both Macs and open no window. The other Mac must show each as **On**. If not, note whether Local Network lists the service.
+10. Pair with **Memory and workers**. Open the same Git project on both. On A ask for a group of four workers. Some run on B, and their results come back to A. The other way round works too.
+11. Start a long worker on B from A, then set A to **Memory only** on B. B appears on A as unlinked within a minute, and new workers stay on A.
+12. Set it back to **Memory and workers**. A links again without a code.

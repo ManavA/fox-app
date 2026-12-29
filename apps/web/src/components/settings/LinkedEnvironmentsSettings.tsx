@@ -19,7 +19,11 @@ import {
   atomCommandFailureMessage,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { peerLinkHealth, type PeerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
+import {
+  peerLinkHealth,
+  type PeerLinkHealth,
+  peerLinkRoute,
+} from "@t3tools/client-runtime/state/peerLinks";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -216,9 +220,9 @@ function LinkedEnvironmentRow({
           <p className="text-xs text-muted-foreground">
             {m(accessConfig[link.access].label)} · {status}
           </p>
-          <p className="truncate text-xs text-muted-foreground/80">{link.urls.join(", ")}</p>
+          <PeerLinkRoute link={link} className="truncate text-xs text-muted-foreground/80" />
         </div>
-        {canUnlink ? (
+        {canUnlink && peerLinkRoute(link) !== "paired" ? (
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
             <Button
               size="xs"
@@ -738,6 +742,29 @@ export function LinkEnvironmentDialog({
 }
 
 /** What a link's health means for the user, in a sentence. */
+/** Where a link goes. A paired computer is named by its key, which would tell nobody anything. */
+export function PeerLinkRoute({
+  link,
+  className,
+}: {
+  readonly link: PeerLinkSummary;
+  readonly className: string;
+}) {
+  const route = peerLinkRoute(link);
+  return (
+    <>
+      <p className={className}>
+        {route === "paired" ? <T>Paired computer</T> : link.urls.join(", ")}
+      </p>
+      {route === "clear" ? (
+        <p className="text-xs text-warning-foreground">
+          <T>Not encrypted. Pair again.</T>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 export function peerLinkStatusText(health: PeerLinkHealth, gt: ReturnType<typeof useGT>): string {
   return health.kind === "expired"
     ? gt`Expired. Link it again with a new pairing code.`

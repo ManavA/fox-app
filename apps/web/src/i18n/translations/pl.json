@@ -13483,7 +13483,6 @@
       }
     ]
   ],
-  "e2a4cba610b65154": "Zezwala sparowanym komputerom na uruchamianie tutaj agentów grupowych.",
   "e2a5ea3bb6e884e5": [
     [
       "count",
@@ -15293,5 +15292,8 @@
   "720242e32a200284": "Grupy używają wtedy obu komputerów. Kod i treść zadań trafiają na drugi.",
   "f5b02c829c969ac7": "Ten komputer zna już taki sam z innym kluczem. Parowanie go zastąpi. Kontynuuj tylko wtedy, gdy Fox został tam skonfigurowany od nowa.",
   "c403754d0b2eaf5d": "Sparowane komputery",
-  "8fd3d8df88942177": "parowanie mac komputer kod wifi rój workery wspólna pamięć synchronizacja"
+  "8fd3d8df88942177": "parowanie mac komputer kod wifi rój workery wspólna pamięć synchronizacja",
+  "7b40f779c667d8dc": "Każdy połączony komputer może tu uruchamiać agentów grupy. Sparowane komputery potrzebują tylko własnego dostępu.",
+  "76fd922229fb0a52": "Sparowany komputer",
+  "d5fdeefdf2ceafda": "Bez szyfrowania. Sparuj ponownie."
 }

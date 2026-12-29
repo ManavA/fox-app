@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import {
+  SWARM_WORKERS_VERSION,
   type RaceAction,
   type RaceActionResult,
   type RaceStart,
@@ -66,7 +67,6 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as PeerBranchTransfer from "../peer/handoff/PeerBranchTransfer.ts";
 import * as HandoffGit from "../peer/handoff/HandoffGit.ts";
 import * as HttpClient from "effect/http/HttpClient";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
@@ -98,6 +98,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as SwarmStore from "./SwarmStore.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { projectFolders } from "../workspace/WorkspaceFolders.ts";
+import * as PairKeys from "../pairing/PairKeys.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 
 const WAIT_MAX = "45 seconds";
@@ -107,7 +108,7 @@ const ACTIVITY_THREADS_KEPT = 512;
 const WAIT_RESULT_KEPT = 2_000;
 const TASK_KEPT = 120_000;
 
-export const incomingWorkersDisabled = new OrchestratorMcpFailure({
+const incomingWorkersDisabled = new OrchestratorMcpFailure({
   code: "capability_denied",
   message:
     "On the receiving computer, open Settings → Threads and turn on “Accept workers from paired machines”.",
@@ -185,7 +186,12 @@ export interface SwarmsShape {
     projectId: ProjectId,
     target?: OrchestratorMcpTarget,
   ) => Effect.Effect<OrchestratorMcpTarget, OrchestratorMcpFailure>;
+  /** Fails unless the session is of a paired computer that may start workers here. */
+  readonly requirePaired: (
+    sessionId: string | undefined,
+  ) => Effect.Effect<void, OrchestratorMcpFailure>;
   readonly peerCapacity: (
+    sessionId: string,
     projectId: ProjectId,
     target?: OrchestratorMcpTarget,
   ) => Effect.Effect<SwarmCapacity, OrchestratorMcpFailure>;
@@ -257,7 +263,10 @@ export interface SwarmsShape {
 
 export class Swarms extends Context.Service<Swarms, SwarmsShape>()("t3/swarm/Swarms") {}
 export const PeerSwarmAdmission = Context.Reference<
-  Pick<SwarmsShape, "acceptPeer" | "resumePeer" | "cancelPeer" | "selectPeerWorker">
+  Pick<
+    SwarmsShape,
+    "requirePaired" | "acceptPeer" | "resumePeer" | "cancelPeer" | "selectPeerWorker"
+  >
 >("t3/swarm/PeerSwarmAdmission", {
   defaultValue: () => {
     const unsupported = Effect.fail(
@@ -267,6 +276,7 @@ export const PeerSwarmAdmission = Context.Reference<
       }),
     );
     return {
+      requirePaired: () => Effect.fail(incomingWorkersDisabled),
       acceptPeer: () => unsupported,
       resumePeer: (_threadId, send) => send,
       cancelPeer: () => unsupported,
@@ -376,6 +386,7 @@ const make = Effect.gen(function* () {
     | HttpClient.HttpClient
     | HandoffGit.HandoffGit
   >();
+  const pairs = yield* PairKeys.PairKeys;
   const random = yield* SecureRandom.SecureRandom;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const hereId = yield* environment.getEnvironmentId;
@@ -768,7 +779,7 @@ const make = Effect.gen(function* () {
     placementReason: string | null,
   ) {
     if (!(yield* store.claim(row.workerId))) return;
-    if (row.task.machine === "any") {
+    if (row.task.machine === "any" || row.task.machine === undefined) {
       yield* store.place(row.workerId, row.environmentId, placementReason ?? row.placementReason);
     }
     const task = yield* Effect.result(
@@ -894,6 +905,20 @@ const make = Effect.gen(function* () {
     );
     return Option.isSome(result) ? result.value : yield* full;
   });
+  const pairedComputers = pairs.list.pipe(
+    Effect.tapError((cause) => Effect.logWarning("Paired computers could not be read", { cause })),
+    Effect.orElseSucceed((): ReadonlyArray<PairKeys.PairRow> => []),
+  );
+  const requirePaired: SwarmsShape["requirePaired"] = Effect.fn("Swarms.requirePaired")(
+    function* (sessionId) {
+      const paired =
+        sessionId !== undefined &&
+        (yield* pairedComputers).some(
+          (row) => row.sessionId === sessionId && PairKeys.allowsWorkers(row.access),
+        );
+      if (!paired) return yield* incomingWorkersDisabled;
+    },
+  );
   const resumePeer: SwarmsShape["resumePeer"] = Effect.fn("Swarms.resumePeer")(function* <A, E, R>(
     threadId: ThreadId,
     send: Effect.Effect<A, E, R>,
@@ -907,7 +932,9 @@ const make = Effect.gen(function* () {
           const current = yield* settings.getSettings.pipe(
             Effect.mapError(() => invalid("Could not read this computer's settings.")),
           );
-          if (!current.acceptRemoteSwarmWorkers) return yield* incomingWorkersDisabled;
+          if (!current.acceptRemoteSwarmWorkers) {
+            yield* requirePaired((yield* shellOf(threadId))?.linkOrigin?.sessionId);
+          }
           yield* checkCapacity();
         }
         return yield* send;
@@ -937,11 +964,11 @@ const make = Effect.gen(function* () {
   });
 
   const peerCapacity: SwarmsShape["peerCapacity"] = Effect.fn("Swarms.peerCapacity")(
-    function* (projectId, target) {
+    function* (sessionId, projectId, target) {
       const current = yield* settings.getSettings.pipe(
         Effect.mapError(() => invalid("Could not read this machine's settings.")),
       );
-      if (!current.acceptRemoteSwarmWorkers) return yield* incomingWorkersDisabled;
+      if (!current.acceptRemoteSwarmWorkers) yield* requirePaired(sessionId);
       const free = yield* freePlaces();
       if (free > 0) {
         const wanted =
@@ -957,6 +984,33 @@ const make = Effect.gen(function* () {
       return { free, machine: yield* localMachine };
     },
   );
+
+  /** Paired computers that let this one start workers there. */
+  const workerComputers = pairedComputers.pipe(
+    Effect.map(
+      (known) =>
+        new Set(
+          known.flatMap((row) =>
+            PairKeys.allowsWorkers(row.theirAccess) ? [row.environmentId] : [],
+          ),
+        ),
+    ),
+  );
+
+  /** Two computers that do not understand each other: names the one that needs the update. */
+  const olderOf = Effect.fnUntraced(function* (
+    environmentId: EnvironmentId,
+    label: string,
+    message: string,
+  ) {
+    const peer = yield* links.resolve(environmentId).pipe(Effect.option);
+    if (Option.isNone(peer)) return "Could not reach this computer.";
+    const theirs = peer.value.capabilities.swarmWorkers ?? 0;
+    if (theirs === SWARM_WORKERS_VERSION) return message;
+    return theirs < SWARM_WORKERS_VERSION
+      ? `Update Fox on ${label} to use its workers.`
+      : `Update Fox on ${(yield* localMachine).label} to use workers on ${label}.`;
+  });
 
   const placement = Effect.fn("Swarms.placement")(function* (
     row: SwarmStore.WorkerRow,
@@ -989,11 +1043,16 @@ const make = Effect.gen(function* () {
             : candidate(hereId, own.label, 0, selected.failure.message);
       }
     }
-    const pairs =
+    const linked =
       row.task.shared === true ? [] : yield* links.names.pipe(Effect.orElseSucceed(() => []));
+    const known = row.task.machine === undefined ? yield* workerComputers : undefined;
+    // A task that names no computer goes only where the person allowed workers by pairing.
+    const candidates = linked.filter(
+      ({ environmentId }) => known === undefined || known.has(environmentId),
+    );
     const scope = scopeOf(parent, row.workerId);
     const peers = yield* Effect.forEach(
-      pairs,
+      candidates,
       Effect.fnUntraced(function* ({ environmentId, label }) {
         const project = yield* Effect.result(
           remote.swarmProject(scope, environmentId, parent.projectId),
@@ -1020,7 +1079,7 @@ const make = Effect.gen(function* () {
           const reason =
             failure.code === "invalid_request" ||
             failure.message.includes("did not match this version")
-              ? "Update this computer to use paired workers."
+              ? yield* olderOf(environmentId, label, failure.message)
               : failure.code === "orchestration_error"
                 ? "Could not reach this computer."
                 : failure.message;
@@ -1758,12 +1817,14 @@ const make = Effect.gen(function* () {
         Effect.map((plan) => plan === null),
         Effect.orElseSucceed(() => false),
       ));
+    const sharesWorkers = (yield* workerComputers).size > 0;
     const added = yield* Effect.forEach(
       input.tasks,
       Effect.fnUntraced(function* (task, index) {
         const agent = input.race?.agents[index];
         const name = input.race === undefined ? task.machine : "local";
-        let environmentId = name === "any" && !plainFolder ? anyMachine : hereId;
+        const open = name === "any" || (name === undefined && sharesWorkers && !task.shared);
+        let environmentId = open && !plainFolder ? anyMachine : hereId;
         if (name !== undefined && name !== "any" && name !== "local" && name !== hereId) {
           const matches = paired.filter(
             ({ label, environmentId }) => label === name || environmentId === name,
@@ -2624,6 +2685,7 @@ const make = Effect.gen(function* () {
     acceptPeer,
     resumePeer,
     cancelPeer,
+    requirePaired,
     selectPeerWorker: orchestrator.selectSwarmWorker,
     peerCapacity,
     exportBranch,
@@ -2643,10 +2705,10 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(Swarms, make).pipe(
+  Layer.provide(PairKeys.layer),
   Layer.provide(SwarmStore.layer),
   Layer.provide(processRunnerLayer),
   Layer.provide(ThreadCommandExecutor.layer),
   Layer.provide(OrchestratorMcpService.layer),
   Layer.provide(HandoffGit.layer),
-  Layer.provide(FetchHttpClient.layer),
 );

@@ -35,6 +35,8 @@ import * as PairClient from "./PairClient.ts";
 import * as PairDoor from "./PairDoor.ts";
 import * as PairFinder from "./PairFinder.ts";
 import * as PairKeys from "./PairKeys.ts";
+import * as PairedWorkers from "./PairedWorkers.ts";
+import { PairRoutes, pairOrigin } from "./PairRoutes.ts";
 import {
   codeKey,
   digitsOf,
@@ -73,6 +75,8 @@ const Greeting = Schema.Struct({
   ),
   /** What the hearer may do at the speaker. */
   access: PairAccess,
+  /** Whether the hearer is signed in at the speaker. */
+  signedIn: Schema.Boolean,
 });
 const Invitation = Schema.Struct({
   pairing: Schema.Int,
@@ -205,10 +209,13 @@ const make = Effect.gen(function* () {
   const keys = yield* PairKeys.PairKeys;
   const door = yield* PairDoor.PairDoor;
   const finder = yield* PairFinder.PairFinder;
+  const workers = yield* PairedWorkers.PairedWorkers;
+  const routes = yield* PairRoutes;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
   const timing = yield* PairTiming;
   const scope = yield* Effect.scope;
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const doorLock = yield* Semaphore.make(1);
   const disabled =
     managedCapabilityDenial(managedPolicy, "linkedEnvironments") !== undefined ||
@@ -268,6 +275,7 @@ const make = Effect.gen(function* () {
       ({
         fingerprint: _fingerprint,
         keyHash: _keyHash,
+        sessionId: _sessionId,
         addresses: _addresses,
         ...row
       }): PairedComputer => ({
@@ -307,33 +315,44 @@ const make = Effect.gen(function* () {
     return (yield* door.addresses).slice(0, MAX_ADDRESSES).map((address) => `${address}:${port}`);
   });
 
-  const greetingFor = Effect.fnUntraced(function* (access: PairAccess) {
+  const greetingFor = Effect.fnUntraced(function* ({ access, sessionId }: PairKeys.PairRow) {
     return {
       pairing: PAIRING_PROTOCOL,
       computer: yield* own,
       addresses: yield* ownAddresses,
       access,
+      signedIn: sessionId !== null,
     };
   });
 
   const recordGreeting = Effect.fnUntraced(function* (
     row: PairKeys.PairRow,
-    { computer, addresses, access }: typeof Greeting.Type,
+    { computer, addresses, access, signedIn }: typeof Greeting.Type,
   ) {
     const usable = addresses.filter((address) => parseAddress(address) !== undefined);
     if (usable.length > 0) yield* keys.setAddresses(row.environmentId, usable);
+    const at = yield* DateTime.now;
     // Its key names it; the id it claims now must not move the row.
-    yield* keys.seen(
-      { ...computer, environmentId: row.environmentId },
-      access,
-      yield* DateTime.now,
-    );
+    yield* keys.seen({ ...computer, environmentId: row.environmentId }, access, at);
     status.set(row.environmentId, "on");
+    const now = {
+      ...row,
+      theirAccess: access,
+      addresses: usable.length > 0 ? usable : row.addresses,
+    };
+    // Not awaited: it asks that computer, which may be waiting for this answer.
+    yield* workers
+      .follow(now, {
+        signedIn,
+        at,
+        signIn: Effect.map(ask(now, "link", {}), (answer) => answer?.body),
+      })
+      .pipe(Effect.forkIn(scope));
   });
 
   const contact = Effect.fn("PairedComputers.contact")(
     function* (row: PairKeys.PairRow) {
-      const answer = yield* ask(row, "hello", yield* greetingFor(row.access));
+      const answer = yield* ask(row, "hello", yield* greetingFor(row));
       const greeting = decodeGreeting(answer?.body);
       if (answer?.status === 200 && Option.isSome(greeting)) {
         yield* recordGreeting(row, greeting.value);
@@ -390,7 +409,9 @@ const make = Effect.gen(function* () {
   });
 
   const forget = Effect.fnUntraced(function* (row: PairKeys.PairRow) {
-    yield* keys.remove(row.environmentId);
+    yield* workers.changing(row.environmentId, keys.remove(row.environmentId));
+    yield* routes.drop(row.fingerprint);
+    yield* workers.leave(row.environmentId).pipe(Effect.forkIn(scope));
     status.delete(row.environmentId);
     yield* syncDoor;
     yield* publish;
@@ -448,7 +469,7 @@ const make = Effect.gen(function* () {
       ? session
       : undefined;
 
-  const handle: PairDoor.PairDoorHandler = Effect.fn("PairedComputers.handle")(
+  const answerPaired: PairDoor.PairDoorHandler["answer"] = Effect.fn("PairedComputers.answer")(
     function* (request) {
       const { path, body, fingerprint } = request;
       const row = (yield* keys.list).find((known) => known.fingerprint === fingerprint);
@@ -458,7 +479,7 @@ const make = Effect.gen(function* () {
           if (row !== undefined && Option.isSome(greeting)) {
             yield* recordGreeting(row, greeting.value);
             yield* publish;
-            return ok(yield* greetingFor(row.access));
+            return ok(yield* greetingFor(row));
           }
           const computer = yield* own;
           if (session.kind !== "code") return refuse("not_paired");
@@ -493,6 +514,10 @@ const make = Effect.gen(function* () {
           yield* end({ step: "failed", reason: "declined" });
           return ok({});
         }
+        case "link": {
+          const session = row === undefined ? null : yield* workers.admit(fingerprint);
+          return session === null ? refuse("not_allowed") : ok(session);
+        }
         case "remove": {
           if (row === undefined) return refuse("not_paired");
           yield* forget(row);
@@ -506,6 +531,34 @@ const make = Effect.gen(function* () {
       Effect.logWarning("A paired computer's request failed", { cause }).pipe(
         Effect.as({ status: 500, body: { error: "failed" } }),
       ),
+    ),
+  );
+
+  const handle: PairDoor.PairDoorHandler = {
+    answer: answerPaired,
+    letsWork: (fingerprint) =>
+      Effect.map(rows, (known) =>
+        known.some((row) => row.fingerprint === fingerprint && PairKeys.allowsWorkers(row.access)),
+      ),
+  };
+  yield* routes.serve((origin) =>
+    runPromise(
+      Effect.gen(function* () {
+        const row = (yield* keys.list).find((known) => pairOrigin(known.fingerprint) === origin);
+        if (row === undefined) return yield* failed("unknown_computer");
+        const identity = yield* keys.identity;
+        for (const entry of row.addresses) {
+          const at = parseAddress(entry);
+          if (at === undefined) continue;
+          const opened = yield* PairClient.connect({
+            identity,
+            via: () => PairClient.tcp(at.address, at.port),
+            expected: row.fingerprint,
+          }).pipe(Effect.option);
+          if (Option.isSome(opened)) return opened.value.socket;
+        }
+        return yield* failed("unreachable");
+      }),
     ),
   );
 
@@ -626,23 +679,28 @@ const make = Effect.gen(function* () {
     const { environmentId } = agreed.other;
     const known = yield* stored(keys.list);
     yield* stored(
-      keys.save(
-        {
-          ...agreed.other,
-          fingerprint: agreed.fingerprint,
-          keyHash: agreed.keyHash,
-          addresses: agreed.at,
-          access,
-          theirAccess: access,
-          pairedAt: yield* DateTime.now,
-          lastSeenAt: null,
-        },
-        agreed.secret,
+      workers.changing(
+        environmentId,
+        keys.save(
+          {
+            ...agreed.other,
+            fingerprint: agreed.fingerprint,
+            keyHash: agreed.keyHash,
+            sessionId: null,
+            addresses: agreed.at,
+            access,
+            theirAccess: access,
+            pairedAt: yield* DateTime.now,
+            lastSeenAt: null,
+          },
+          agreed.secret,
+        ),
       ),
     );
     for (const row of known) {
       if (row.environmentId === environmentId && row.fingerprint !== agreed.fingerprint) {
         yield* door.drop(row.fingerprint);
+        yield* routes.drop(row.fingerprint);
       }
     }
     status.delete(environmentId);
@@ -769,10 +827,14 @@ const make = Effect.gen(function* () {
     cancel,
     setAccess: Effect.fn("PairedComputers.setAccess")(function* (environmentId, access) {
       const row = yield* requireRow(environmentId);
-      yield* stored(keys.setAccess(environmentId, access));
+      if (access === row.access) return;
+      yield* stored(workers.changing(environmentId, keys.setAccess(environmentId, access)));
       if (pairAccessRank(access) < pairAccessRank(row.access)) yield* door.drop(row.fingerprint);
       yield* publish;
-      yield* contact({ ...row, access }).pipe(Effect.andThen(publish), Effect.forkIn(scope));
+      yield* contact({ ...row, access, sessionId: null }).pipe(
+        Effect.andThen(publish),
+        Effect.forkIn(scope),
+      );
     }),
     remove: Effect.fn("PairedComputers.remove")(function* (environmentId) {
       const row = yield* requireRow(environmentId);

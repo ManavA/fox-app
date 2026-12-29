@@ -190,7 +190,7 @@ export function SwarmLimitSettings() {
         {...setting("remote-swarm-workers")}
         settingKeys={["acceptRemoteSwarmWorkers"]}
         mixed={mixed}
-        description={gt`Let paired machines start group workers here.`}
+        description={gt`Let every linked machine start group workers here. Paired computers need only their own access.`}
         control={
           <Switch
             aria-label={gt`Accept workers from paired machines`}

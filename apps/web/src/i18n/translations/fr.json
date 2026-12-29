@@ -12801,7 +12801,6 @@
       }
     ]
   ],
-  "e2a4cba610b65154": "Autorise les machines associées à démarrer ici des agents de groupe.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Tentative de lister les messages en file d’attente ", ["count"], " fois"], "other": ["Tentative de lister les messages en file d’attente ", ["count"], " fois"] }]],
   "e2ac02a6e1c73828": ["Échec de l’envoi de ", ["signal"], "."],
   "e2b3e1ffabd297cf": "parole voix stt avancé gpu cpu accélération mémoire décharger inactif",
@@ -14527,5 +14526,8 @@
   "720242e32a200284": "Les groupes utilisent alors les deux ordinateurs. Le code et le texte des tâches vont à l’autre.",
   "f5b02c829c969ac7": "Cet ordinateur en connaît déjà un semblable avec une autre clé. L’association le remplace. Continuez seulement si Fox y a été réinstallé.",
   "c403754d0b2eaf5d": "Ordinateurs associés",
-  "8fd3d8df88942177": "associer mac ordinateur code wifi essaim workers mémoire partagée synchronisation"
+  "8fd3d8df88942177": "associer mac ordinateur code wifi essaim workers mémoire partagée synchronisation",
+  "7b40f779c667d8dc": "Autorise chaque ordinateur lié à lancer ici des agents de groupe. Les ordinateurs associés n’ont besoin que de leur propre accès.",
+  "76fd922229fb0a52": "Ordinateur associé",
+  "d5fdeefdf2ceafda": "Non chiffré. Associez à nouveau."
 }

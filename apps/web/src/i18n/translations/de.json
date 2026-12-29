@@ -12922,7 +12922,6 @@
       { "completed": "Vorschaubrowser gescrollt", "declined": "Scrollen im Vorschaubrowser abgelehnt", "failed": "Vorschaubrowser konnte nicht gescrollt werden", "inProgress": "Vorschaubrowser wird gescrollt", "other": "Vorschaubrowser wird gescrollt", "stopped": "Scrollen im Vorschaubrowser abgebrochen" }
     ]
   ],
-  "e2a4cba610b65154": "Gekoppelte Geräte dürfen hier Gruppen-Worker starten.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Versucht, eingereihte Nachrichten ", ["count"], "-mal aufzulisten"], "other": ["Versucht, eingereihte Nachrichten ", ["count"], "-mal aufzulisten"] }]],
   "e2ac02a6e1c73828": [["signal"], " konnte nicht gesendet werden."],
   "e2b3e1ffabd297cf": "sprache spracheingabe stt erweitert gpu cpu beschleunigung speicher entladen inaktiv",
@@ -14701,5 +14700,8 @@
   "720242e32a200284": "Gruppen nutzen dann beide Computer. Code und Aufgabentext gehen an den anderen.",
   "f5b02c829c969ac7": "Dieser Computer kennt bereits einen solchen mit einem anderen Schlüssel. Die Kopplung ersetzt ihn. Mach nur weiter, wenn Fox dort neu eingerichtet wurde.",
   "c403754d0b2eaf5d": "Gekoppelte Computer",
-  "8fd3d8df88942177": "koppeln mac computer code wlan schwarm worker geteilt memory synchronisieren"
+  "8fd3d8df88942177": "koppeln mac computer code wlan schwarm worker geteilt memory synchronisieren",
+  "7b40f779c667d8dc": "Jeder verknüpfte Computer darf hier Gruppen-Agenten starten. Gekoppelte Computer brauchen nur ihren eigenen Zugriff.",
+  "76fd922229fb0a52": "Gekoppelter Computer",
+  "d5fdeefdf2ceafda": "Nicht verschlüsselt. Koppel neu."
 }

@@ -86,7 +86,9 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
             });
           }
           const projectId = yield* required(input.projectId, "projectId");
-          return { capacity: yield* swarms.peerCapacity(projectId, input.target) };
+          return {
+            capacity: yield* swarms.peerCapacity(scope.client.sessionId, projectId, input.target),
+          };
         }
         const listed = yield* swarms.list(scope, input.threadId);
         if (scope.thread === undefined)

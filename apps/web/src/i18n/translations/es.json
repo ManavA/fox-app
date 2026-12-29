@@ -12747,7 +12747,6 @@
       }
     ]
   ],
-  "e2a4cba610b65154": "Permite que los equipos vinculados inicien agentes de grupo aquí.",
   "e2a5ea3bb6e884e5": [["count", "plural", { "one": ["Intentó listar mensajes en cola ", ["count"], " vez"], "other": ["Intentó listar mensajes en cola ", ["count"], " veces"] }]],
   "e2ac02a6e1c73828": ["No se pudo enviar ", ["signal"], "."],
   "e2b3e1ffabd297cf": "voz habla stt avanzado gpu cpu aceleración memoria descargar inactivo",
@@ -14479,5 +14478,8 @@
   "720242e32a200284": "Los grupos usarán entonces ambos equipos. El código y el texto de las tareas van al otro.",
   "f5b02c829c969ac7": "Este equipo ya conoce uno igual con otra clave. El emparejamiento lo sustituye. Continúa solo si Fox se ha vuelto a configurar allí.",
   "c403754d0b2eaf5d": "Equipos emparejados",
-  "8fd3d8df88942177": "emparejar mac equipo código wifi enjambre agentes memoria compartida sincronizar"
+  "8fd3d8df88942177": "emparejar mac equipo código wifi enjambre agentes memoria compartida sincronizar",
+  "7b40f779c667d8dc": "Permite que cualquier equipo vinculado inicie aquí agentes de grupo. Los equipos emparejados solo necesitan su propio acceso.",
+  "76fd922229fb0a52": "Equipo emparejado",
+  "d5fdeefdf2ceafda": "Sin cifrar. Vuelve a emparejar."
 }
