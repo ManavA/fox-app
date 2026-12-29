@@ -13,7 +13,7 @@ import {
   type RelayState,
 } from "@t3tools/shared/foxLink/client";
 import { linkCodeRoom, linkRoomId, type LinkRoom } from "@t3tools/shared/foxLink/protocol";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A throwaway Apple key.
 import * as NodeCrypto from "node:crypto";
 
@@ -226,6 +226,70 @@ describe("the relay in Cloudflare's local runtime", () => {
       expect(received).toBe(size);
     },
   );
+
+  it("tells a writer that the other device has left", async () => {
+    await using worker = await startWorker();
+    const pair = makePair();
+    const left = resolvers<{ readonly written: number }>();
+    let written = 0;
+    using _phone = connect(worker, pair.phone, pair.phoneRoom, {
+      onStream: (stream) =>
+        void answerTls(stream, pair.phone, pair.computer).then((socket) => {
+          const write = () => {
+            while (!socket.destroyed) {
+              written += 16_384;
+              if (!socket.write(Buffer.alloc(16_384))) return;
+            }
+          };
+          socket.resume().on("drain", write);
+          socket.once("error", () => left.resolve({ written }));
+          write();
+        }),
+    });
+    using computer = connect(worker, pair.computer, pair.computerRoom);
+    await computer.until("ready");
+    const socket = await dialTls(await computer.line.open(), pair.computer, pair.phone);
+    socket.end(() => socket.destroy());
+    const { written: total } = await left.promise;
+    expect(total).toBeLessThan(8 * 1024 * 1024);
+  });
+
+  it("does not call an answer sent when the line drops under it", async () => {
+    await using worker = await startWorker();
+    const pair = makePair();
+    const written = resolvers<string>();
+    using _phone = connect(worker, pair.phone, pair.phoneRoom, {
+      onStream: (stream) =>
+        void answerTls(stream, pair.phone, pair.computer).then((socket) => {
+          socket.on("error", () => undefined).resume();
+          socket.once("end", () =>
+            socket.write(Buffer.alloc(8 * 1024 * 1024), (error) =>
+              written.resolve(error?.message ?? "success"),
+            ),
+          );
+        }),
+    });
+    using computer = connect(worker, pair.computer, pair.computerRoom);
+    await computer.until("ready");
+    const socket = await dialTls(await computer.line.open(), pair.computer, pair.phone);
+    socket.on("error", () => undefined);
+    socket.once("data", () => computer.line.stop());
+    socket.end("GET");
+    expect(await written.promise).not.toBe("success");
+  });
+
+  it("gives up on a TLS handshake that does not finish", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const [near] = socketPair();
+      const answered = answerTls(near, makeDevice(), makeDevice());
+      const outcome = expect(answered).rejects.toThrow("handshake");
+      await vi.advanceTimersByTimeAsync(20_000);
+      await outcome;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("gives an error over TLS when the line drops in the middle", async () => {
     await using worker = await startWorker();

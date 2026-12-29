@@ -143,6 +143,25 @@ describe("Streams", () => {
     },
   );
 
+  it("counts a stream until what came in it is read or thrown away", async () => {
+    useClock();
+    const { computer, phoneGot } = connected();
+    for (let count = 0; count < 40; count++) {
+      const stream = computer.open();
+      const writer = stream.writable.getWriter();
+      await writer.write(new Uint8Array(1_000));
+      await writer.close();
+      stream.close();
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    expect(phoneGot).toHaveLength(32);
+    expect(await countOf(phoneGot[0]!)).toBe(1_000);
+    phoneGot[1]!.close();
+    for (let count = 0; count < 3; count++) computer.open();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(phoneGot).toHaveLength(34);
+  });
+
   it("does not take a reset before the end for an end", async () => {
     useClock();
     const { computer, phoneGot } = connected();
@@ -292,6 +311,59 @@ describe("RelayLine", () => {
     expect(sockets).toHaveLength(1);
     line.retryNow();
     await vi.advanceTimersByTimeAsync(10_000);
+    expect(sockets).toHaveLength(2);
+    line.stop();
+  });
+
+  it("dials or asks at most every five seconds, however often it is told to", async () => {
+    useClock();
+    const { line, sockets, say, drop } = await fakeRelay();
+    const spam = async (seconds: number, each: () => void) => {
+      for (let step = 0; step < seconds * 100; step++) {
+        line.retryNow();
+        each();
+        await vi.advanceTimersByTimeAsync(10);
+      }
+    };
+    await spam(30, () => sockets.at(-1)!.onclose !== null && drop());
+    expect(sockets.length).toBeGreaterThan(4);
+    expect(sockets.length).toBeLessThan(9);
+    const socket = sockets.at(-1)!;
+    if (socket.onclose === null) await vi.advanceTimersByTimeAsync(5_000);
+    say('{"peer":true}');
+    const { sent } = sockets.at(-1)!;
+    await spam(30, () => sent.length > 0 && say("pong"));
+    expect(sent.length).toBeGreaterThan(4);
+    expect(sent.length).toBeLessThan(8);
+    line.stop();
+  });
+
+  it("gives a line that is busy with an upload time to answer", async () => {
+    useClock();
+    const { line, sockets, say } = await fakeRelay();
+    say('{"peer":true}');
+    const socket = sockets[0]!;
+    const opened = line.open();
+    await vi.advanceTimersByTimeAsync(0);
+    const accept = (socket.sent.at(-1) as Uint8Array).slice(0, 5);
+    accept[0] = 2;
+    socket.onmessage!({ data: accept.buffer } as never);
+    void (await opened).writable.getWriter().write(new Uint8Array(400 * 1024));
+    await vi.advanceTimersByTimeAsync(100);
+    line.retryNow();
+    await vi.advanceTimersByTimeAsync(15_000);
+    say("pong");
+    expect(line.state).toEqual({ at: "ready" });
+
+    let waiting = 4_000_000;
+    Object.defineProperty(socket, "bufferedAmount", { get: () => waiting });
+    line.retryNow();
+    for (let second = 0; second < 90; second++) {
+      waiting -= 40_000;
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(sockets).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(45_000);
     expect(sockets).toHaveLength(2);
     line.stop();
   });

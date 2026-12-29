@@ -18,9 +18,11 @@ import {
   CODE_ROOM_LIFE_MS,
   ENDED_ROOM_LIFE_MS,
   MARK_BYTES,
+  MAX_HELD_BYTES,
   MAX_UNREAD_BYTES,
   MAX_UNREAD_IN_ALL_BYTES,
   PORTION,
+  REPLACED_COUNTS_MS,
   UNUSED_ROOM_LIFE_MS,
   dayOf,
   type Allowance,
@@ -44,6 +46,8 @@ export interface Seat {
   burst: { at: number; messages: number; bytes: number };
   /** Bytes sent to this device that it has not shown to have read. */
   unread: number;
+  /** When it was closed from here. */
+  leftAt: number | null;
   /** The question that is out: once answered, it has read `bytes` more. */
   mark: { readonly value: string; readonly bytes: number } | null;
 }
@@ -65,6 +69,8 @@ export interface RoomHost {
   readonly sockets: () => ReadonlyArray<RoomSocket>;
   /** Closed from here, but the device has not answered that. What it has not read is still in memory. */
   readonly leaving: () => ReadonlyArray<RoomSocket>;
+  /** Drops all connections and what is in memory for them. Devices connect again by themselves. */
+  readonly restart: () => void;
   readonly spend: (input: Spend) => Promise<Decision>;
   readonly alerts: AlertSender | null;
   /** Calls `wake` at that time, instead of any earlier wish. */
@@ -161,6 +167,7 @@ export class Room {
           bytes: LINK_RATE.bytesAtOnce,
         },
         unread: 0,
+        leftAt: null,
         mark: null,
       };
     });
@@ -199,11 +206,21 @@ export class Room {
     }
     const partner = this.#partner(socket);
     if (partner === undefined) return socket.send(JSON.stringify({ peer: false }));
+    const unreadOf = (all: ReadonlyArray<RoomSocket>) =>
+      all.reduce((sum, { seat }) => sum + seat.unread, 0);
+    const leaving = this.#host.leaving();
+    if (unreadOf(leaving) + unreadOf(this.#host.sockets()) > MAX_HELD_BYTES) {
+      return this.#restart();
+    }
     partner.seat.unread += size;
-    const held = this.#host
-      .leaving()
-      .filter(({ seat }) => seat.slot === partner.seat.slot)
-      .reduce((sum, { seat }) => sum + seat.unread, partner.seat.unread);
+    const since = this.#host.now() - REPLACED_COUNTS_MS;
+    const held =
+      partner.seat.unread +
+      unreadOf(
+        leaving.filter(
+          ({ seat }) => seat.slot === partner.seat.slot && (seat.leftAt ?? since) > since,
+        ),
+      );
     if (partner.seat.unread > MAX_UNREAD_BYTES || held > MAX_UNREAD_IN_ALL_BYTES) {
       return this.#leave(partner, LINK_CLOSE.limit, this.#soon());
     }
@@ -416,8 +433,18 @@ export class Room {
   }
 
   #leave(socket: RoomSocket, code: number, reason: string) {
+    socket.seat.leftAt = this.#host.now();
+    socket.save();
     this.gone(socket);
     socket.close(code, reason);
+  }
+
+  #restarting = false;
+  #restart() {
+    if (this.#restarting) return;
+    this.#restarting = true;
+    const reports = this.#host.sockets().map((socket) => this.#report(socket));
+    void Promise.allSettled(reports).then(() => this.#host.restart());
   }
 
   #closeAll(code: number, reason: string) {

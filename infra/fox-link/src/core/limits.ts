@@ -72,11 +72,15 @@ export const NEWCOMER_SHARE = 0.7;
 export const PORTION = { messages: 512, bytes: 16 * MIB };
 
 /** Every so many bytes, a reader is asked to show that it reads. */
-export const MARK_BYTES = 4 * MIB;
+export const MARK_BYTES = MIB;
 /** More than all windows of an honest client together (16 MiB) with one mark on its way. */
 export const MAX_UNREAD_BYTES = 24 * MIB;
 /** With what replaced connections of the same device still hold. A device that changed networks fits. */
 export const MAX_UNREAD_IN_ALL_BYTES = 48 * MIB;
+/** After this, a replaced connection that never closed is not held against its device any more. */
+export const REPLACED_COUNTS_MS = 3 * 60_000;
+/** Of the 128 MiB a room has. It starts anew before unread bytes of all connections fill that. */
+export const MAX_HELD_BYTES = 96 * MIB;
 
 const DAY_MS = 86_400_000;
 export const CODE_ROOM_LIFE_MS = 10 * 60_000;

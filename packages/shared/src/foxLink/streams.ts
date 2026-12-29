@@ -8,6 +8,16 @@ export interface ByteStream {
   readonly close: () => void;
 }
 
+/** Why a stream broke off. `unsentBytes` were taken from the writer and never went out. */
+// oxlint-disable-next-line effecttsgo/extends-native-error -- Web Streams hand it on outside Effect.
+export class StreamError extends Error {
+  readonly unsentBytes: number;
+  constructor(message: string, unsentBytes: number) {
+    super(message);
+    this.unsentBytes = unsentBytes;
+  }
+}
+
 const OPEN = 1;
 const ACCEPT = 2;
 const DATA = 3;
@@ -103,10 +113,13 @@ class Lane implements ByteStream {
   #readDone = false;
   #writeDone = false;
   #over = false;
+  #failure: Error | undefined;
   readonly #clock: StreamClock;
   readonly #pace: Pace;
   #gathered: Array<Uint8Array> = [];
   #gatheredBytes = 0;
+  /** With those that wait for their turn. */
+  #unsentBytes = 0;
   #sending: Promise<void> | undefined;
   #cancelGather: (() => void) | undefined;
 
@@ -143,7 +156,7 @@ class Lane implements ByteStream {
         while ((this.#gatheredBytes > 0 || this.#sending !== undefined) && !this.#over) {
           await this.#sendGathered();
         }
-        if (this.#over) return;
+        if (this.#over) throw this.#failure;
         this.#send(frame(END, id));
         this.#writeDone = true;
         this.#finish();
@@ -153,8 +166,14 @@ class Lane implements ByteStream {
   }
 
   close() {
-    if (!this.#over) this.#send(frame(RESET, this.#id));
+    this.reset();
     this.#stopReading(new Error("The stream was closed."));
+  }
+
+  /** Like `close`, but what the other device sent and ended stays readable. */
+  reset() {
+    if (this.#over) return;
+    this.#send(frame(RESET, this.#id));
     this.fail("The stream was closed.");
   }
 
@@ -163,13 +182,15 @@ class Lane implements ByteStream {
     this.#readerClosed = true;
     this.#unread = [];
     this.#reader.error(error);
+    if (this.#over) this.#forget();
   }
 
   /** What the other device sent and ended is complete, so it can still be read afterwards. */
   fail(message: string) {
     if (this.#over) return;
     this.#over = true;
-    const error = new Error(message);
+    const error = new StreamError(message, this.#unsentBytes);
+    this.#failure = error;
     this.#settle.reject(error);
     if (!this.#readDone) this.#stopReading(error);
     this.#cancelGather?.();
@@ -178,10 +199,11 @@ class Lane implements ByteStream {
     if (!this.#writeDone) this.#writer.error(error);
     this.#moreCredit?.();
     this.#wanted?.();
-    this.#forget();
+    if (this.#readerClosed) this.#forget();
   }
 
   receive(type: number, body: Uint8Array) {
+    if (this.#over) return;
     switch (type) {
       case ACCEPT:
         return this.#settle.resolve();
@@ -226,7 +248,8 @@ class Lane implements ByteStream {
     if (this.#readerClosed) return;
     this.#readerClosed = true;
     this.#reader.close();
-    this.#finish();
+    if (this.#over) this.#forget();
+    else this.#finish();
   }
 
   async #write(chunk: Uint8Array) {
@@ -235,11 +258,12 @@ class Lane implements ByteStream {
         await new Promise<void>((resolve) => (this.#moreCredit = resolve));
         this.#moreCredit = undefined;
       }
-      if (this.#over) return;
+      if (this.#over) throw this.#failure;
       const size = Math.min(chunk.length - from, this.#credit, CHUNK_BYTES);
       this.#credit -= size;
       this.#gathered.push(chunk.slice(from, from + size));
       this.#gatheredBytes += size;
+      this.#unsentBytes += size;
       from += size;
       if (this.#gatheredBytes >= CHUNK_BYTES) void this.#sendGathered();
       else {
@@ -269,6 +293,7 @@ class Lane implements ByteStream {
       await this.#pace.take(body.length);
       if (this.#over) return;
       this.#send(frame(DATA, this.#id, body));
+      this.#unsentBytes -= body.length;
     }
   }
 
@@ -364,7 +389,7 @@ export class Streams {
     this.#heard = false;
     this.#clock.after(LISTEN_MS, () => {
       const quiet = this.#heard ? 0 : quietTurns + 1;
-      if (quiet > QUIET_TURNS) for (const lane of this.#lanes.values()) lane.close();
+      if (quiet > QUIET_TURNS) for (const lane of this.#lanes.values()) lane.reset();
       if (this.#lanes.size === 0) {
         this.#watching = false;
         return;

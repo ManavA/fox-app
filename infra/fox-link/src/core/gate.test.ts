@@ -130,8 +130,10 @@ describe("admit", () => {
     expect(inviteOf(request, settings({ INVITE_BEN: "a-long-enough-word-for-other" }))).toBeNull();
   });
   it("does not take a word that is short enough to guess", async () => {
-    const settings = readSettings({ SERVICE: "on", ACCESS: "invite", INVITE_ANNA: "summer2027" });
-    const token = await signedClaim(computer, { ...claim, invite: "summer2027" });
-    expect(await ask(token, {}, settings)).toEqual({ reason: "refused" });
+    for (const word of ["summer2027", "a".repeat(20), "abcabcabcabcabcabcabcabc"]) {
+      const settings = readSettings({ SERVICE: "on", ACCESS: "invite", INVITE_ANNA: word });
+      const token = await signedClaim(computer, { ...claim, invite: word });
+      expect(await ask(token, {}, settings)).toEqual({ reason: "refused" });
+    }
   });
 });

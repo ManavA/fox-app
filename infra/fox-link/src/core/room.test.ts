@@ -148,7 +148,7 @@ describe("Room", () => {
     const again = async () => (await place.open(relay.caller("phone", PHONE))) as FakeSocket;
     const fill = (mebibytes: number) => {
       for (let sent = 0; sent < mebibytes * 8; sent++) {
-        relay.clock.now += 1_000;
+        relay.clock.now += 20;
         place.room.message(computer, bytes(128 * 1024));
       }
     };
@@ -165,6 +165,55 @@ describe("Room", () => {
     const honest = await again();
     fill(20);
     expect(honest.closed).toBeNull();
+  });
+
+  it("keeps a device that reads everything, though its old connections never close", async () => {
+    const { relay, place, computer } = await connected();
+    for (let change = 0; change < 40; change++) {
+      const phone = (await place.open(relay.caller("phone", PHONE))) as FakeSocket;
+      for (let sent = 0; sent < 30; sent++) {
+        place.room.message(computer, bytes(128 * 1024));
+        const last = phone.got.at(-1);
+        if (typeof last !== "string") continue;
+        place.room.message(phone, linkMarkAnswer((JSON.parse(last) as { mark: string }).mark));
+      }
+      relay.clock.now += 5_000;
+      if (change % 10 === 0) place.sleep();
+      expect(phone.closed).toBeNull();
+    }
+    expect(place.restarts).toBe(0);
+  });
+
+  it("forgives replaced connections after a few minutes", async () => {
+    const { relay, place, computer } = await connected();
+    const reconnect = async () => {
+      const phone = (await place.open(relay.caller("phone", PHONE))) as FakeSocket;
+      for (let sent = 0; sent < 160 && phone.closed === null; sent++) {
+        relay.clock.now += 20;
+        place.room.message(computer, bytes(128 * 1024));
+      }
+      return phone.closed;
+    };
+    await reconnect();
+    await reconnect();
+    expect(await reconnect()).toMatchObject({ code: LINK_CLOSE.limit });
+    relay.clock.now += 4 * 60_000;
+    expect(await reconnect()).toBeNull();
+  });
+
+  it("starts anew before slow reconnects of a device that never reads fill its memory", async () => {
+    const { relay, place, computer } = await connected();
+    let most = 0;
+    for (let round = 0; round < 30 && computer.closed === null; round++) {
+      await place.open(relay.caller("phone", PHONE));
+      for (let sent = 0; sent < 160; sent++) {
+        relay.clock.now += 1_250;
+        place.room.message(computer, bytes(128 * 1024));
+      }
+      most = Math.max(most, place.held());
+    }
+    expect(place.restarts).toBe(1);
+    expect(most).toBeLessThan(100 * 1024 * 1024);
   });
 
   it("does not take an invented sign of reading", async () => {

@@ -30,9 +30,11 @@ are no accounts, and it never holds a credential for an environment.
 - **No automatic ping answers.** Cloudflare answers them without waking the room, so nobody could count
   them. Computers use protocol pings, which are free; other clients send a counted `ping`.
 - **The relay has no back pressure.** The client's window per stream is what keeps its memory small. The
-  relay also asks each reader every 4 MiB to return a random mark, and cuts it off at 24 MiB without
+  relay also asks each reader every MiB to return a random mark, and cuts it off at 24 MiB without
   one. Other messages, such as a ping, prove nothing: a device can send while it does not read. What
   replaced connections still hold counts too, so reconnecting gives no fresh allowance.
+  After three minutes one that never closed is forgiven, because a device that changed networks leaves such
+  connections behind. Before 96 MiB are held in all, the room starts anew and frees them.
 - **A limit names what ran out.** Only connections, messages or data may stop new connections for everybody.
   When only new pairs or alerts run out, known pairs must not notice.
 - **One pace per connection to the relay,** not per visit of the other device. The relay counts by connection.
@@ -46,13 +48,14 @@ are no accounts, and it never holds a credential for an environment.
 
 Not wired yet. The pairing code (`apps/server/src/pairing`) needs:
 
-- **The stream below TLS:** always `nodeStreamOf` (`@t3tools/shared/foxLink/nodeStream`), never
-  `Duplex.fromWeb`. Node drops decrypted data that nobody has read yet when the stream below TLS
-  closes, without an error. `nodeStreamOf` never closes by itself, so the owner must call its `destroy()`
-  when the TLS socket closes. `PairClient.connect` and `PairDoor` already do.
+- **TLS over a stream:** always `tlsOver` (`@t3tools/shared/foxLink/nodeStream`), which gets the stream and makes
+  the TLS socket for either side. Never `Duplex.fromWeb` or `nodeStreamOf` below TLS: Node drops decrypted
+  data that nobody has read yet when the stream below closes, without an error. `tlsOver` waits until the
+  socket has given everything away, closes the stream with it and gives a handshake 15 seconds. So
+  `PairClient.connect` must take a function that makes its socket, instead of a stream in `via`, and the
+  part of `PairDoor` that calls `new TLSSocket(stream)` must do the same.
 - **Both sides end:** call `end()` on the TLS socket before `destroy()`, or the other side gets an error after a
-  complete transfer. After `end` arrives, end or destroy your own side: unlike over TCP, no `close` follows
-  by itself, and the stream keeps one of the 32 places.
+  complete transfer. A stream takes one of 32 places until it is read to the end or destroyed.
 - **When an answer is complete:** only when HTTP says so, by `content-length` or the last chunk. A TLS socket
   that closes without `end` has failed. A plain `end` proves nothing either: the relay can end a stream
   early, and Node reports that as a normal end. A finished write does not prove that anything arrived; the

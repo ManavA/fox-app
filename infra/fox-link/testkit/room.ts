@@ -47,6 +47,7 @@ export const makeRelay = (
     const leaving = new Set<FakeSocket>();
     const store = memoryStore();
     const wake = { at: null as number | null };
+    let restarts = 0;
     const host: RoomHost = {
       store,
       now: () => clock.now,
@@ -54,6 +55,12 @@ export const makeRelay = (
       invited: (invite) => invite === null || invite !== service.revoked,
       sockets: () => [...sockets],
       leaving: () => [...leaving],
+      restart: () => {
+        restarts++;
+        for (const socket of sockets) socket.close(1006, "");
+        leaving.clear();
+        room = new Room(host);
+      },
       spend: (input) => budget.spend(input, clock.now),
       alerts: options.alerts ?? null,
       wakeAt: (time) => void (wake.at = time),
@@ -64,6 +71,11 @@ export const makeRelay = (
       get room() {
         return room;
       },
+      get restarts() {
+        return restarts;
+      },
+      /** Bytes in memory for devices that have not read them. */
+      held: () => [...sockets, ...leaving].reduce((sum, { seat }) => sum + seat.unread, 0),
       /** The machine puts the room to sleep: only the store and what the sockets carry are left. */
       sleep: () => {
         for (const socket of sockets) {

@@ -42,6 +42,8 @@ export interface LinkSocket {
   readonly close: () => void;
   /** Free at the relay, so an idle connection costs nothing. Without it a counted message is used. */
   readonly ping?: () => void;
+  /** Bytes that still wait to go out. Shows that a slow connection moves. */
+  readonly bufferedAmount?: number;
   readonly on?: (event: "pong", listener: () => void) => unknown;
 }
 
@@ -93,8 +95,11 @@ const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 5 * 60_000;
 /** Without a network, a try costs the relay nothing. */
 const LAST_OFFLINE_RETRY_MS = 60_000;
-/** When there is a reason to doubt a connection. */
+/** When there is a reason to doubt a connection. Also the shortest time between two such tries. */
 const DOUBT_MS = 5_000;
+/** An answer waits behind what was sent within this time. */
+const BUSY_MS = 60_000;
+const BUSY_BYTES = 16 * 1024;
 /** A connection that lasted this long was a good one; the next retry is quick again. */
 const STEADY_MS = 5 * 60_000;
 /** Also keeps the time within what a timer can hold. */
@@ -164,6 +169,9 @@ export class RelayLine {
   #reached = false;
   /** Whether an answer to a ping is due. */
   #asked = false;
+  /** When `retryNow` last did something. */
+  #urgedAt = -Infinity;
+  #sentMuchAt = -Infinity;
   #clockOffset = 0;
 
   /** Connects at once. `onStream` gets what the other device opens; its key is not proven yet. */
@@ -234,17 +242,35 @@ export class RelayLine {
   retryNow() {
     const { platform } = this.#options;
     if (this.#state.at === "over" || this.#state.at === "paused") return;
-    if (this.#socket !== undefined && this.#connectedAt !== undefined) {
-      if (!this.#asked) this.#ask(this.#socket, DOUBT_MS);
+    // Without a timer, the signature for a new try is being made.
+    if (this.#asked || this.#cancelTimer === undefined) return;
+    const socket = this.#connectedAt === undefined ? undefined : this.#socket;
+    // The absolute value, because a clock can be set back.
+    const since = (time: number) => Math.abs(platform.now() - time);
+    const last = Math.min(
+      since(this.#urgedAt),
+      socket === undefined ? since(this.#dialedAt) : Infinity,
+    );
+    if (last < DOUBT_MS) {
+      if (this.#socket === undefined) this.#retryIn(DOUBT_MS - last);
       return;
     }
-    const dialing = this.#socket !== undefined;
-    if (dialing && Math.abs(platform.now() - this.#dialedAt) < DOUBT_MS) return;
-    // Without a timer, the signature for a new try is being made.
-    if (this.#cancelTimer === undefined) return;
+    this.#urgedAt = platform.now();
+    if (socket !== undefined) {
+      const busy = (socket.bufferedAmount ?? 0) > 0 || since(this.#sentMuchAt) < BUSY_MS;
+      return this.#ask(socket, busy ? ANSWER_WITHIN_MS : DOUBT_MS);
+    }
     this.#drop();
     this.#retry = FIRST_RETRY_MS;
     void this.#connect();
+  }
+
+  #retryIn(milliseconds: number) {
+    this.#cancelTimer?.();
+    this.#cancelTimer = this.#options.platform.after(milliseconds, () => {
+      this.#cancelTimer = undefined;
+      void this.#connect();
+    });
   }
 
   stop() {
@@ -297,7 +323,9 @@ export class RelayLine {
       side: this.#side,
       start: new DataView(platform.random(4).slice().buffer).getUint32(0),
       send: (frame) => {
-        if (socket === this.#socket) socket.send(frame as Uint8Array<ArrayBuffer>);
+        if (socket !== this.#socket) return;
+        if (frame.length >= BUSY_BYTES) this.#sentMuchAt = platform.now();
+        socket.send(frame as Uint8Array<ArrayBuffer>);
       },
       onStream: this.#onStream,
       clock: platform,
@@ -340,8 +368,19 @@ export class RelayLine {
     this.#asked = true;
     if (socket.ping === undefined) socket.send("ping");
     else socket.ping();
+    this.#expectAnswer(socket, withinMs);
+  }
+
+  #expectAnswer(socket: LinkSocket, withinMs: number) {
+    const waiting = socket.bufferedAmount ?? 0;
     this.#cancelTimer?.();
-    this.#cancelTimer = this.#options.platform.after(withinMs, () => this.#closed(1006, ""));
+    this.#cancelTimer = this.#options.platform.after(withinMs, () => {
+      // Bytes went out in the meantime, so it is slow and not dead.
+      if ((socket.bufferedAmount ?? 0) < waiting) {
+        return this.#expectAnswer(socket, ANSWER_WITHIN_MS);
+      }
+      this.#closed(1006, "");
+    });
   }
 
   #closed(code: number, reason: string, relayNow?: number) {
@@ -352,6 +391,8 @@ export class RelayLine {
       this.#retry = FIRST_RETRY_MS;
     }
     this.#connectedAt = undefined;
+    this.#asked = false;
+    this.#sentMuchAt = -Infinity;
     switch (code) {
       case LINK_CLOSE.ended:
         return this.#over("ended");
@@ -371,10 +412,7 @@ export class RelayLine {
       Math.min(this.#retry, longest) * (0.5 + this.#options.platform.random(1)[0]! / 256);
     this.#retry = Math.min(this.#retry * 2, LAST_RETRY_MS);
     this.#set({ at: "connecting" });
-    this.#cancelTimer = this.#options.platform.after(wait, () => {
-      this.#cancelTimer = undefined;
-      void this.#connect();
-    });
+    this.#retryIn(wait);
   }
 
   #pause(asked: number) {

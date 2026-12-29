@@ -24,17 +24,15 @@ export interface GateSettings {
 }
 
 const INVITE_PREFIX = "INVITE_";
-/** Shorter words could be guessed, so they let nobody in. */
-const SHORTEST_INVITE = 20;
+/** Words that could be guessed let nobody in. */
+const isHardToGuess = (word: string) => word.length >= 20 && new Set(word).size >= 8;
 
 /** From environment variables; each `INVITE_<NAME>` is one word. */
 export const readSettings = (variables: Readonly<Record<string, unknown>>): GateSettings => ({
   on: variables.SERVICE === "on",
   access: variables.ACCESS === "open" ? "open" : "invite",
   invites: Object.entries(variables).flatMap(([name, word]) =>
-    name.startsWith(INVITE_PREFIX) &&
-    typeof word === "string" &&
-    word.trim().length >= SHORTEST_INVITE
+    name.startsWith(INVITE_PREFIX) && typeof word === "string" && isHardToGuess(word.trim())
       ? [{ name: name.slice(INVITE_PREFIX.length), word: word.trim() }]
       : [],
   ),

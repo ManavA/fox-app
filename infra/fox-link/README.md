@@ -58,7 +58,7 @@ curl https://relay.foxapp.us/                # answers: Fox link
 Run all commands further down in `infra/fox-link` too.
 
 Nobody can connect until there is a secret whose name starts with `INVITE_`. A word with fewer than 20
-characters lets nobody in. Give each device its own; the
+characters, or fewer than 8 different ones, lets nobody in. Give each device its own; the
 word goes into Fox next to the relay's address. The relay's counts and connections hold the name, so choose
 one that tells you enough and others little. To take one back, for example for a lost phone:
 
@@ -130,7 +130,7 @@ passed by that much per open connection. A code's room reports eight times as of
 
 Also: two connections per pair; 200 messages and 8 MiB a second per connection; 128 KiB per message; at
 most 24 MiB that a device was sent and has not shown to have read, or 48 MiB with what its replaced
-connections still hold. Tries a minute and Cloudflare location
+connections of the last three minutes still hold. Tries a minute and Cloudflare location
 (approximate): 60 per network without a valid invite, 120 per invite and network with one.
 With `ACCESS` set to `open` there is no invite to count by, and everybody shares the 60 per network.
 
