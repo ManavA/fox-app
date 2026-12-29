@@ -41,6 +41,7 @@ const fixture = Effect.gen(function* () {
   let runReplay = Effect.void;
   let storeRollback = Effect.void;
   let signedIn = true;
+  let blocked = false;
   let past = cases.length;
   let more: ReadonlyArray<ReplayCase> = [];
   const preparation: boolean[] = [];
@@ -102,18 +103,21 @@ const fixture = Effect.gen(function* () {
         Effect.andThen(
           Effect.sync(() => {
             visits.push(`${task.id}:${skill.instructions}:${attempt}`);
+            if (blocked) return { checks: {}, reason: "usage-limit" as const };
             return {
-              smoke:
-                regressions.has(task.id.split(":")[0]!) &&
-                skill.instructions === newSkill.instructions
-                  ? "failed"
-                  : "passed",
-              integration:
-                skill === oldSkill ||
-                skill.instructions === oldSkill.instructions ||
-                gains.get(task.id.split(":")[0]!) === false
-                  ? "failed"
-                  : "passed",
+              checks: {
+                smoke:
+                  regressions.has(task.id.split(":")[0]!) &&
+                  skill.instructions === newSkill.instructions
+                    ? "failed"
+                    : "passed",
+                integration:
+                  skill === oldSkill ||
+                  skill.instructions === oldSkill.instructions ||
+                  gains.get(task.id.split(":")[0]!) === false
+                    ? "failed"
+                    : "passed",
+              },
             } as const;
           }),
         ),
@@ -125,6 +129,9 @@ const fixture = Effect.gen(function* () {
     loop,
     useRecorded: () => {
       past = 2;
+    },
+    blockRuns(value: boolean) {
+      blocked = value;
     },
     addCases(added: ReadonlyArray<ReplayCase>, kept: number) {
       more = added;
@@ -347,10 +354,11 @@ it.effect("uses the kept version as the baseline for the next round", () =>
     expect(read()).toEqual(newSkill);
     addEvidence();
     nextWeek();
-    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({ status: "waiting" });
-    expect(yield* finishTrial("2")).toMatchObject({
+    // The skill now solves every task alone, which four runs show.
+    expect(yield* loop.round(projectId, oldSkill.name)).toMatchObject({
       status: "ready",
       verdict: "not-proven",
+      tooEasy: true,
       total: 0,
     });
     expect(read()).toEqual(newSkill);
@@ -475,5 +483,24 @@ it.effect("tests on made-up faults only without enough past work, and says so", 
     yield* loop.tryProposal("1");
     expect(yield* finishTrial()).toMatchObject({ testedOn: "made-up", candidate: 4 });
     expect(visits.every((visit) => visit.startsWith("fault-"))).toBe(true);
+  }),
+);
+
+it.effect("says why a test could not run, and lets the person try again", () =>
+  Effect.gen(function* () {
+    const { loop, finishTrial, blockRuns, visits } = yield* fixture;
+    blockRuns(true);
+    yield* loop.setMode("ask");
+    yield* loop.round(projectId, oldSkill.name);
+    expect(yield* loop.tryProposal("1")).toMatchObject({
+      status: "waiting",
+      problem: "usage-limit",
+    });
+    expect(visits).toHaveLength(3);
+    blockRuns(false);
+    yield* finishTrial();
+    const result = yield* finishTrial();
+    expect(result).toMatchObject({ status: "ready", verdict: "kept" });
+    expect(result?.problem).toBeUndefined();
   }),
 );

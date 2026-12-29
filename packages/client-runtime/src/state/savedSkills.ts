@@ -399,11 +399,27 @@ function inFamilyOrder(entries: ReadonlyArray<Entry>): ReadonlyArray<Entry> {
     .flatMap(branch);
 }
 
+const problemReasons = {
+  "agent-missing": msg("Codex is not installed."),
+  "agent-settings": msg("This computer has shared Codex settings."),
+  "sign-in": msg("Codex is not signed in."),
+  "usage-limit": msg("The Codex usage limit is reached."),
+  "agent-failed": msg("Codex stopped with an error."),
+  "agent-timeout": msg("Codex reached the time limit."),
+  sandbox: msg("The sandbox could not start."),
+  packages: msg("The project's packages could not be used."),
+  tools: msg("A program for the tests is missing."),
+  checkout: msg("Git could not prepare the files."),
+  "judge-timeout": msg("The tests took too long."),
+  "judge-silent": msg("The tests gave no result."),
+};
+
 /** The fewest tasks that can show a gain. */
 const MIN_TASKS = 8;
 
 function proofLines(entry: Entry, m: M): ReadonlyArray<string> {
   const { status, verdict, examSize, writer, candidate, baseline, total, testedOn } = entry;
+  const { problem, tooEasy } = entry;
   const result =
     status === "undone" || status === "reverted" || status === "reverting"
       ? m(msg("Undone"))
@@ -412,7 +428,9 @@ function proofLines(entry: Entry, m: M): ReadonlyArray<string> {
         : verdict === "refused"
           ? m(msg("Refused"))
           : verdict === "not-proven"
-            ? m(msg("No clear gain"))
+            ? tooEasy
+              ? m(msg("The tasks were too easy to show a gain"))
+              : m(msg("No clear gain"))
             : status === "ready" || status === "tested"
               ? m(msg("Passed"))
               : verdict === "kept"
@@ -422,6 +440,10 @@ function proofLines(entry: Entry, m: M): ReadonlyArray<string> {
     status === "waiting" && !writer && examSize !== undefined && examSize < MIN_TASKS
       ? m(msg`Tasks to test with: ${{ found: examSize }}. A test needs ${{ needed: MIN_TASKS }}.`)
       : undefined;
+  const blocked =
+    problem === undefined
+      ? undefined
+      : m(msg`The last test could not run: ${{ reason: m(problemReasons[problem]) }}`);
   const counts = !total
     ? []
     : writer
@@ -438,7 +460,7 @@ function proofLines(entry: Entry, m: M): ReadonlyArray<string> {
               : m(msg`Tested on made-up faults: ${{ candidate }} of ${{ total }}`),
             m(msg`Without it: ${{ baseline }} of ${{ total }}`),
           ];
-  return [result, few, ...counts].filter((line) => line !== undefined);
+  return [result, few, blocked, ...counts].filter((line) => line !== undefined);
 }
 
 export const skillLearningSuggestionLabel = msg("Did best on tests in this project");

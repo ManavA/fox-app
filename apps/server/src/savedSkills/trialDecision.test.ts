@@ -7,6 +7,7 @@ import {
   RUNS_PER_TRIAL,
   type RunOutcome,
   type TaskRecord,
+  type TrialEnd,
   type TrialVerdict,
 } from "./trialDecision.ts";
 
@@ -17,13 +18,14 @@ const tasks = (count: number) =>
 function play(
   count: number,
   solves: (id: number, change: boolean) => RunOutcome,
-): { verdict: TrialVerdict; runs: number; records: TaskRecord[] } {
+): { verdict: TrialVerdict; why?: TrialEnd; runs: number; records: TaskRecord[] } {
   const records = tasks(count);
   for (;;) {
     const step = nextTrialStep(records);
     if (step.kind === "done") {
       return {
         verdict: step.verdict,
+        ...(step.why ? { why: step.why } : {}),
         runs: records.reduce((sum, record) => sum + runsOf(record), 0),
         records,
       };
@@ -44,7 +46,7 @@ function play(
 }
 const says = (passed: boolean): RunOutcome => (passed ? "passed" : "failed");
 
-it("accepts four tasks solved only with the change, and checks tasks that already worked", () => {
+it("accepts four tasks solved only with the change, then checks tasks that already worked", () => {
   const { verdict, records } = play(12, (id, change) => says(change || id % 3 === 0));
   expect(verdict).toBe("helped");
   expect(countPairs(records)).toEqual({ total: 4, baseline: 0, candidate: 4 });
@@ -52,13 +54,25 @@ it("accepts four tasks solved only with the change, and checks tasks that alread
 });
 
 it("refuses a change that breaks a working task twice", () => {
-  expect(play(12, (id, change) => says(id === 0 ? !change : change)).verdict).toBe("harmed");
+  const breaks = (id: number, change: boolean) => says(id % 3 === 0 ? !change : change);
+  expect(play(12, breaks).verdict).toBe("harmed");
+});
+
+it("stops after four tasks that are too easy, each harder than the one before", () => {
+  const { why, runs, records } = play(16, () => "passed");
+  expect({ why, runs }).toEqual({ why: "too-easy", runs: 4 });
+  expect(records.flatMap(({ alone }, index) => (alone ? [index] : []))).toEqual([10, 12, 14, 15]);
+});
+
+it("goes to easier tasks when nobody solves the hard ones", () => {
+  const { verdict } = play(16, (id, change) => says(change && id < 10));
+  expect(verdict).toBe("helped");
 });
 
 it("stops early when nothing can be shown, and never passes the limit", () => {
-  expect(play(12, () => "failed")).toMatchObject({ verdict: "unclear", runs: 12 });
-  expect(play(3, (_, change) => says(change))).toMatchObject({ verdict: "unclear", runs: 0 });
-  expect(play(12, () => "unavailable").verdict).toBe("unclear");
+  expect(play(12, () => "failed")).toMatchObject({ why: "no-gain", runs: 12 });
+  expect(play(3, (_, change) => says(change))).toMatchObject({ why: "out-of-reach", runs: 0 });
+  expect(play(12, () => "unavailable")).toMatchObject({ why: "blocked", runs: 3 });
   const long = play(40, (id, change) => says(id % 2 === 0 ? change : !change));
   expect(long.runs).toBeLessThanOrEqual(RUNS_PER_TRIAL);
 });

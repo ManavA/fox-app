@@ -422,6 +422,10 @@
       "value": 1,
       "locked": true
     },
+    "swarmRunOn": {
+      "value": null,
+      "locked": true
+    },
     "swarmTellClashes": {
       "value": false,
       "locked": true
