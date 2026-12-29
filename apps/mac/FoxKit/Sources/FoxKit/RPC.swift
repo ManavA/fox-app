@@ -38,7 +38,7 @@ private final class Subscription {
         WireShellInput(
           afterSequence: shell.cursor.after, eventLogId: shell.cursor.log,
           requestCompletionMarker: true))
-    case .chat(let chat, _):
+    case .chat(let chat, _), .timeline(let chat, _):
       return try request(
         id, Wire.chat,
         WireChatInput(
@@ -76,6 +76,11 @@ private final class Subscription {
     case .shell:
       for item in try decoder.decode(Chunk<WireShell>.self, from: data).values {
         if shell.apply(item) { for c in observers.values { c.yield(shell.state) } }
+      }
+    case .timeline(_, let c):
+      for item in try decoder.decode(Chunk<WireChat>.self, from: data).values {
+        cursor.changes(item) { c.yield(.change($0)) }
+        if item.kind == "synchronized" { c.yield(.stale(false)) }
       }
     case .chat(_, let c):
       for item in try decoder.decode(Chunk<WireChat>.self, from: data).values {
@@ -166,6 +171,9 @@ actor Link {
       if feeds[shellKey] != nil { return }
       key = shellKey
     case .terminals(let c):
+      key = UUID()
+      c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
+    case .timeline(_, let c):
       key = UUID()
       c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
     case .chat(_, let c):
@@ -420,7 +428,10 @@ actor Link {
     shell.state.stale = true
     socket = nil
     for id in Array(pending.keys) { fail(id) }
-    for sub in feeds.values { sub.id = "" }
+    for sub in feeds.values {
+      if case .timeline(_, let c) = sub.feed { c.yield(.stale(true)) }
+      sub.id = ""
+    }
   }
   func close(_ error: FoxClientError = .disconnected) {
     stopped = error

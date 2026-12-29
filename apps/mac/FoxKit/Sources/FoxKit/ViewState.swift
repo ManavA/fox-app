@@ -96,46 +96,49 @@ public actor SnapshotCache {
   }
   public func run(_ server: any FoxServer, cache: SnapshotCache? = nil) async {
     stale = true
-    if let saved = await cache?.messages(id), !Task.isCancelled { apply(.snapshot(saved)) }
-    var feed: Task<Void, Never>?
-    defer {
-      feed?.cancel()
-      stale = true
+    error = nil
+    let remote = server as? RemoteServer
+    if let cache, remote?.expectedID != cache.environmentID {
+      apply(.snapshot([]))
+      error = .environmentChanged
+      return
     }
-    for await state in server.connection() {
-      feed?.cancel()
+    if let saved = await cache?.messages(id), !Task.isCancelled { apply(.snapshot(saved)) }
+    var save: Task<Void, Never>?
+    defer {
       stale = true
-      guard case .ready(let info) = state else { continue }
-      guard cache == nil || cache?.environmentID == info.environmentID else {
-        error = .environmentChanged
+      save?.cancel()
+    }
+    do {
+      guard let remote else {
+        for try await update in server.chat(id) {
+          apply(update)
+          if case .snapshot = update { stale = false }
+        }
         return
       }
-      feed = Task {
-        var save: Task<Void, Never>?
-        defer { save?.cancel() }
-        do {
-          for try await update in server.chat(id) {
+      let events = AsyncThrowingStream<TimelineEvent, Error> { [id] c in
+        Task { await remote.link.subscribe(.timeline(id, c)) }
+      }
+      for try await event in events {
+        guard !Task.isCancelled else { return }
+        switch event {
+        case .change(let update): apply(update)
+        case .stale(let flag): stale = flag
+        }
+        if let cache, !stale, save == nil {
+          save = Task {
+            try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
-            apply(update)
-            if case .snapshot = update {
-              stale = false
-              error = nil
-            }
-            if let cache, save == nil {
-              save = Task {
-                try? await Task.sleep(for: .milliseconds(350))
-                guard !Task.isCancelled else { return }
-                save = nil
-                try? await cache.save(rows.map(\.message), id: id)
-              }
-            }
-          }
-        } catch {
-          if !Task.isCancelled {
-            self.error = error as? FoxClientError ?? .disconnected
-            stale = true
+            save = nil
+            if !stale { try? await cache.save(rows.map(\.message), id: id) }
           }
         }
+      }
+    } catch {
+      if !Task.isCancelled {
+        self.error = error as? FoxClientError ?? .disconnected
+        if self.error == .environmentChanged || self.error == .needsPairing { apply(.snapshot([])) }
       }
     }
   }
@@ -148,6 +151,11 @@ public actor SnapshotCache {
   public init() {}
   public func run(_ server: any FoxServer, cache: SnapshotCache? = nil) async {
     stale = true
+    if let cache, (server as? RemoteServer)?.expectedID != cache.environmentID {
+      shell = ShellState()
+      connection = .failed(FoxClientError.environmentChanged.localizedDescription)
+      return
+    }
     if let saved = await cache?.shell(), !Task.isCancelled { shell = saved }
     var feed: Task<Void, Never>?
     defer {
@@ -156,6 +164,10 @@ public actor SnapshotCache {
     }
     for await state in server.connection() {
       connection = state
+      switch state {
+      case .needsPairing, .failed: shell = ShellState()
+      default: break
+      }
       stale = true
       feed?.cancel()
       guard case .ready(let info) = state else { continue }

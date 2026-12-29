@@ -33,7 +33,7 @@ public struct RelayClient: Sendable {
     return RemoteServer(
       link: Link(
         auth: SignIn(endpoint, expectedID: environmentID, store: store, proof: proof, relay: true),
-        model: model))
+        model: model), expectedID: environmentID)
   }
   func resolve(_ environmentID: String, _ identity: String, post: (URLRequest) async throws -> Data)
     async throws -> Endpoint

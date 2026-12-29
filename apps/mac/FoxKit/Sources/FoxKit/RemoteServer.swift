@@ -12,7 +12,11 @@ public struct FoxModel: Codable, Sendable, Equatable {
 
 public final class RemoteServer: FoxServer {
   let link: Link
-  init(link: Link) { self.link = link }
+  let expectedID: String?
+  init(link: Link, expectedID: String) {
+    self.link = link
+    self.expectedID = expectedID
+  }
 
   public convenience init(
     pairingLink: URL, model: FoxModel, expectedEnvironmentID: String? = nil,
@@ -30,6 +34,7 @@ public final class RemoteServer: FoxServer {
     base: URL, credential: FoxCredential, model: FoxModel, expectedEnvironmentID: String? = nil,
     store: (any SessionStore)? = nil
   ) throws {
+    expectedID = expectedEnvironmentID
     link = Link(
       auth: SignIn(
         try Endpoint(base: base, credential: credential), expectedID: expectedEnvironmentID,
@@ -105,7 +110,12 @@ struct WireNull: Codable, Sendable {
   }
 }
 
+enum TimelineEvent: Sendable {
+  case change(ChatUpdate)
+  case stale(Bool)
+}
 enum Feed: Sendable {
+  case timeline(String, AsyncThrowingStream<TimelineEvent, Error>.Continuation)
   case terminals(AsyncThrowingStream<[TerminalInfo], Error>.Continuation)
   case shell(AsyncThrowingStream<ShellState, Error>.Continuation)
   case chat(String, AsyncThrowingStream<ChatUpdate, Error>.Continuation)
@@ -115,6 +125,7 @@ enum Feed: Sendable {
     switch self {
     case .terminals(let c): c.finish(throwing: error)
     case .shell(let c): c.finish(throwing: error)
+    case .timeline(_, let c): c.finish(throwing: error)
     case .chat(_, let c): c.finish(throwing: error)
     case .terminal(_, _, let c): c.finish(throwing: error)
     }

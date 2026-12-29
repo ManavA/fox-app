@@ -204,3 +204,16 @@ private let frames = #"""
     cursor.apply(try decode(input.replacingOccurrences(of: "completed", with: "rolled_back")))
       == .snapshot([]))
 }
+
+@MainActor @Test func rejectUnboundPreview() async throws {
+  let root = URL(filePath: #filePath).deletingLastPathComponent()
+  let cache = try SnapshotCache(
+    directory: root, environmentID: "a", key: Data(repeating: 1, count: 32))
+  let view = ChatViewState("t")
+  view.apply(.snapshot([.init(id: "m", role: .user, text: "old", createdAt: .now)]))
+  let server = try RemoteServer(
+    base: #require(URL(string: "https://example.test")), credential: .stored,
+    model: .init(instanceId: "test", model: "test"), expectedEnvironmentID: "b")
+  await view.run(server, cache: cache)
+  #expect(view.rows.isEmpty && view.error == .environmentChanged)
+}
