@@ -27,6 +27,7 @@ import {
   canResumeThread,
   deriveLatestThreadRun,
   deriveResumableRunId,
+  deriveRestartStop,
   deriveThreadActivityRun,
   deriveThreadRuntime,
   formatSelectedEffort,
@@ -194,6 +195,25 @@ describe("thread execution presentation", () => {
       ],
     } as unknown as typeof v2Projection;
     expect(deriveResumableRunId(projection, null)).toBe(resumes ? stopped.id : null);
+
+    const cut = { ...stopped, status: "cancelled" as const, cutByRestart: true as const };
+    const message = { id: cut.userMessageId, text: "Fix the parser", attachments: [] };
+    const afterRestart = {
+      ...projection,
+      runs: [cut],
+      messages: [message],
+    } as unknown as typeof v2Projection;
+    expect(deriveRestartStop(afterRestart)).toEqual(
+      resumes
+        ? { action: "continue" }
+        : { action: "send-again", text: "Fix the parser", hasAttachments: false },
+    );
+    const { thread } = afterRestart;
+    const continued = [cut, run("continued", 2, "running")];
+    expect(deriveRestartStop({ ...afterRestart, runs: continued })).toBeNull();
+    const settled = { ...thread, settledOverride: "settled" as const };
+    expect(deriveRestartStop({ ...afterRestart, thread: settled })).toBeNull();
+    expect(deriveRestartStop(projection)).toBeNull();
   });
 
   it("keeps a subscription limit visible while later messages stay queued", () => {

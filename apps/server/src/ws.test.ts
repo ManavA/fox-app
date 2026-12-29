@@ -145,6 +145,7 @@ import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
+import * as IdleSwitch from "./background/IdleSwitch.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
@@ -526,6 +527,7 @@ const makeLayerConfigSources = () => {
   const platform = Layer.mergeAll(
     FeatureFlags.layer,
     ServerSelfUpdate.layerRefusedUpdates,
+    IdleSwitch.layerIdle,
     McpProviderSessions.layer,
     EventLoopMonitor.layer,
     Keybindings.layer,

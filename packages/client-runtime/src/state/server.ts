@@ -744,6 +744,7 @@ export interface ServerUpdateRunOptions {
  */
 const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerUpdateRunOptions) {
   const { target, setState } = options;
+  const input = { when: "idle" as const, ...target.input };
   let targetVersion = target.input.targetVersion;
   let fromVersion = options.currentConfig()?.environment.serverVersion ?? targetVersion;
   let currentStage: ServerUpdateStage = "downloading";
@@ -828,11 +829,7 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
             Stream.unwrap(
               acceptingSession.pipe(
                 Effect.map((session) =>
-                  runStreamInSession(
-                    session,
-                    WS_METHODS.serverUpdateServerWithProgress,
-                    target.input,
-                  ),
+                  runStreamInSession(session, WS_METHODS.serverUpdateServerWithProgress, input),
                 ),
               ),
             ),
@@ -874,7 +871,7 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
             target.environmentId,
             acceptingSession.pipe(
               Effect.flatMap((session) =>
-                requestInSession(session, WS_METHODS.serverUpdateServer, target.input),
+                requestInSession(session, WS_METHODS.serverUpdateServer, input),
               ),
             ),
           )
@@ -912,6 +909,7 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
       }
 
       targetVersion = updateResult.targetVersion;
+      if (updateResult.waiting === true) return updateResult;
 
       currentStage = "resuming";
       yield* setState({
@@ -923,6 +921,12 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
       });
       return updateResult;
     }).pipe(Effect.mapError(localizeServerSelfUpdateError));
+
+    // The server switches by itself later and says in its config what it waits for.
+    if (result.waiting === true) {
+      yield* setState(IDLE_SERVER_UPDATE_STATE);
+      return result;
+    }
 
     // A track switch's desktop host already on its track's newest build only saved the
     // track; nothing restarts.

@@ -166,6 +166,7 @@ import {
 } from "../../ui/ComposerEditor.tsx";
 import { useAppearanceTypography } from "../../ui/fonts.ts";
 import { Icon } from "../../ui/Icon.tsx";
+import { Button } from "../../ui/Button.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -485,6 +486,7 @@ function ComposerNotice(props: {
   readonly text: string;
   readonly detail?: string;
   readonly tone?: "danger";
+  readonly action?: { readonly label: string; readonly onPress: () => void };
   readonly onDismiss?: () => void;
 }) {
   const theme = useTheme();
@@ -511,6 +513,9 @@ function ComposerNotice(props: {
           </Text>
         ) : null}
       </View>
+      {props.action ? (
+        <Button compact label={props.action.label} onPress={props.action.onPress} />
+      ) : null}
       {props.onDismiss ? (
         <Pressable
           onPress={props.onDismiss}
@@ -1264,7 +1269,12 @@ export const Composer = memo(function Composer(props: {
   const onStop = props.run?.controls.interruptibleRunId != null ? props.run.onStop : null;
   const showStop = empty && onStop !== null && queuedEdit === null && !dictating;
   const showResume =
-    empty && !showStop && !workspaceBlocked && queuedEdit === null && controls?.canResume === true;
+    empty &&
+    !showStop &&
+    !workspaceBlocked &&
+    queuedEdit === null &&
+    controls?.restartStop === null &&
+    controls.canResume === true;
   const compaction = useCompactBeforeSend(props.threadRef, composerKey, {
     enabled:
       props.run !== undefined &&
@@ -1623,6 +1633,9 @@ export const Composer = memo(function Composer(props: {
     await props.run.onResume();
     setResuming(false);
   };
+  const restartStop = controls?.restartStop ?? null;
+  const sendAgain = (text: string) =>
+    writeDraft(composerKey, draftKey, [draft.trimEnd(), text].filter(Boolean).join("\n\n"));
 
   const placeholder = redirectsApproval
     ? props.run?.approvals[0]?.supportsFeedback
@@ -2053,6 +2066,20 @@ export const Composer = memo(function Composer(props: {
             ),
           )}
           onDismiss={() => setFreshSessionPending(composerKey, false)}
+        />
+      ) : null}
+      {restartStop !== null && queuedEdit === null && !workspaceBlocked ? (
+        <ComposerNotice
+          icon="arrow.clockwise"
+          text={m(msg("Fox restarted while this was running."))}
+          {...(restartStop.action === "send-again" && restartStop.hasAttachments
+            ? { detail: m(msg("Add the attachments again.")) }
+            : {})}
+          action={
+            restartStop.action === "continue"
+              ? { label: m(msg("Continue")), onPress: () => void resume() }
+              : { label: m(msg("Send again")), onPress: () => sendAgain(restartStop.text) }
+          }
         />
       ) : null}
       {usageOpenedAt === null ? null : (

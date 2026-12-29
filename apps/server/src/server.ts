@@ -267,6 +267,7 @@ import {
 } from "./cloud/managedTunnelStartup.ts";
 import * as CloudCliTokenManager from "./cloud/CliTokenManager.ts";
 import * as CloudCliState from "./cloud/CliState.ts";
+import * as IdleSwitch from "./background/IdleSwitch.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
@@ -1169,6 +1170,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerDesktopServiceActivityRoute,
     ServerHttp.layerPrepareDesktopHandoffRoute,
     ServerHttp.layerReleaseDesktopHandoffRoute,
+    ServerHttp.layerServiceRestartRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
@@ -1663,6 +1665,7 @@ export const layerApplication = Layer.unwrap(
 
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
+      Layer.provideMerge(IdleSwitch.layer),
       Layer.provideMerge(layerRuntimeServices),
       // Serve and session recovery can shut down together while the HTTP listener still owns its port.
       Layer.merge(layerTailscaleServe),

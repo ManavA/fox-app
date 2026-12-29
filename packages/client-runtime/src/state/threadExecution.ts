@@ -49,6 +49,7 @@ import {
   resolveSelectableModel,
   withLegacyUltracodeEffort,
 } from "@t3tools/shared/model";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
@@ -477,6 +478,7 @@ export function deriveResumableRunId(
   const failure = latestRootProviderFailure(run, projection.turnItems);
   const resumable =
     run?.status === "interrupted" ||
+    run?.cutByRestart === true ||
     (run?.status === "failed" &&
       ((runtime?.lastErrorClass === "usage_limit" && failure?.class === "usage_limit") ||
         // The provider never saw the message; once the folder is restored or moved, resend it.
@@ -490,6 +492,36 @@ export function deriveResumableRunId(
     return null;
   }
   return run.id;
+}
+
+/** Send again puts the message in the text field; the person sends it. */
+export type RestartStop =
+  | { readonly action: "continue" }
+  | { readonly action: "send-again"; readonly text: string; readonly hasAttachments: boolean };
+
+/** What a chat offers after the server stopped its last run; null once it goes on or is put away. */
+export function deriveRestartStop(
+  projection: Parameters<typeof deriveResumableRunId>[0] &
+    Pick<ThreadStructure, "thread" | "messages">,
+): RestartStop | null {
+  const run = latestExecutedRun(projection.runs);
+  const { thread } = projection;
+  if (
+    run?.cutByRestart !== true ||
+    thread.archivedAt !== null ||
+    thread.settledOverride === "settled"
+  ) {
+    return null;
+  }
+  if (deriveResumableRunId(projection, null) !== null) return { action: "continue" };
+  // An agent that cannot reopen its conversation can only get the message again.
+  const message = projection.messages.find(({ id }) => id === run.userMessageId);
+  if (message === undefined) return null;
+  return {
+    action: "send-again",
+    text: replaceComposerContextReferences(message.text, ({ label }) => label),
+    hasAttachments: message.attachments.length > 0,
+  };
 }
 
 function runProviderSession(

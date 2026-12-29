@@ -30,6 +30,8 @@ export class DesktopComputerHost extends Context.Service<
     readonly handleCommandLine: (line: string) => Effect.Effect<void>;
     /** The person pressed the button of a page in this app that explains computer control. */
     readonly allowFromPage: Effect.Effect<void>;
+    /** Whether an agent uses the computer now, so its indicator is on the screen. */
+    readonly inUse: Effect.Effect<boolean>;
   }
 >()("@t3tools/desktop/computerControl/DesktopComputerHost") {}
 
@@ -44,7 +46,12 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
 }) {
   const outbox = yield* PubSub.unbounded<DesktopComputerEvent>();
   const lineEncoder = new TextEncoder();
-  const hide = Effect.sync(ports.hide);
+  let inUse = false;
+  const hideNow = () => {
+    inUse = false;
+    ports.hide();
+  };
+  const hide = Effect.sync(hideNow);
   yield* Effect.addFinalizer(() => hide);
   const scope = yield* Effect.scope;
   const answering = (
@@ -97,6 +104,7 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
 
   return DesktopComputerHost.of({
     allowFromPage: ports.approval.allowFromPage,
+    inUse: Effect.sync(() => inUse),
     events: Stream.fromPubSub(outbox).pipe(
       Stream.map((event) => lineEncoder.encode(`${encodeEvent(event)}\n`)),
       Stream.ensuring(hide),
@@ -126,9 +134,10 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
       }
       const { title, superAgent = false } = command.value;
       const stop = () => {
-        ports.hide();
+        hideNow();
         PubSub.publishUnsafe<DesktopComputerEvent>(outbox, { type: "stop" });
       };
+      inUse = true;
       yield* ports.show(title, stop, superAgent).pipe(
         Effect.andThen(PubSub.publish<DesktopComputerEvent>(outbox, { type: "indicatorShown" })),
         Effect.catch((error) =>

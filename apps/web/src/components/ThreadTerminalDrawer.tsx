@@ -110,6 +110,7 @@ import { PaneSplit } from "../panes/PaneSplit";
 import type { PaneLayout } from "../panes/paneTree";
 import { normalizeTerminalGroups } from "../terminalUiStateStore";
 import { terminalPaneLayout } from "./terminal/terminalPanes";
+import { InterruptedCommandOffer } from "./terminal/InterruptedCommandOffer";
 import {
   endTerminalRename,
   startTerminalRename,
@@ -1065,6 +1066,10 @@ function TerminalSessionViewport({
       session.supportsSubmit &&
       session.pid !== null &&
       terminalMessageMatchesTarget(session, messageTarget),
+  );
+  const interruptedCommand = useAtomValue(
+    terminalSessionAtom,
+    (session) => session.summary?.interruptedCommand,
   );
   const insertFiles = async (
     entries: readonly WorkspaceFileDropEntry[],
@@ -2112,6 +2117,14 @@ function TerminalSessionViewport({
         showFind();
       }}
     >
+      {interruptedCommand !== undefined && canOperateTerminal ? (
+        <InterruptedCommandOffer
+          threadRef={threadRef}
+          terminalId={terminalId}
+          command={interruptedCommand}
+          onDone={() => terminalRef.current?.focus()}
+        />
+      ) : null}
       <div
         ref={attachContainer}
         tabIndex={-1}

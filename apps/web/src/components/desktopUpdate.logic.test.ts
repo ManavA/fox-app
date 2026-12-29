@@ -91,6 +91,24 @@ describe("desktop update button state", () => {
     expect(listeners.size).toBe(0);
   });
 
+  it("returns at once when the restart waits for running work", async () => {
+    const result = await installDesktopUpdate({
+      onUpdateState: () => () => {},
+      installUpdate: async () => ({
+        accepted: true,
+        completed: false,
+        state: {
+          ...baseState,
+          status: "downloaded",
+          downloadedVersion: "1.1.0",
+          waiting: { target: "app", since: "2026-01-01T00:00:00.000Z", blockers: [] },
+        },
+      }),
+    });
+    expect(result.state.waiting?.target).toBe("app");
+    expect(getDesktopUpdateActionError(result)).toBeNull();
+  });
+
   it("prefers a newly available release over a stale downloaded version", () => {
     const state: DesktopUpdateState = {
       ...baseState,

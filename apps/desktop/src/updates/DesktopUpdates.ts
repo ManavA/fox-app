@@ -33,11 +33,14 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { msg } from "gt-i18n";
 
 import * as DesktopAlwaysOn from "../backend/DesktopAlwaysOn.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
+import type { IdleAttempt } from "../backend/DesktopServerWork.ts";
+import * as DesktopWaitingSwitch from "../backend/DesktopWaitingSwitch.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
@@ -254,8 +257,10 @@ export class DesktopUpdates extends Context.Service<
     ) => Effect.Effect<DesktopUpdateCheckResult>;
     readonly download: Effect.Effect<DesktopUpdateActionResult>;
     readonly install: Effect.Effect<DesktopUpdateActionResult>;
+    /** Waits for running work, unless `now` says that the caller has dealt with it. */
     readonly installPrepared: (
       expectedVersion: string,
+      options?: { readonly now?: boolean },
     ) => Effect.Effect<DesktopPreparedUpdateInstallResult>;
   }
 >()("@t3tools/desktop/updates/DesktopUpdates") {}
@@ -484,6 +489,8 @@ export const make = Effect.gen(function* () {
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
   const published = yield* FoxReleasesPublished;
+  const waitingSwitch = yield* DesktopWaitingSwitch.DesktopWaitingSwitch;
+  const serviceScope = yield* Effect.scope;
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = config.mockUpdates && policy.message === null;
 
@@ -514,7 +521,13 @@ export const make = Effect.gen(function* () {
   // Serialize writes and publishes against subscription so snapshots cannot overlap the first change.
   const stateMutex = yield* Semaphore.make(1);
 
-  const emitState = Ref.get(updateStateRef).pipe(
+  const getState = Effect.gen(function* () {
+    const state = yield* Ref.get(updateStateRef);
+    const waiting = yield* SubscriptionRef.get(waitingSwitch.state);
+    return Option.isSome(waiting) ? { ...state, waiting: waiting.value } : state;
+  });
+
+  const emitState = getState.pipe(
     Effect.flatMap((state) => electronWindow.sendAll(IpcChannels.UPDATE_STATE_CHANNEL, state)),
   );
 
@@ -1363,6 +1376,43 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  // Installing stops this app's own servers, so it waits until nothing runs in them.
+  const installWhenIdle = Effect.fn("desktop.updates.installWhenIdle")(function* (
+    expectedVersion?: string,
+  ) {
+    let result: Effect.Success<ReturnType<typeof installWithExpectedVersion>> | undefined;
+    const install = (version?: string) =>
+      installWithExpectedVersion(version).pipe(
+        Effect.map((installed) => {
+          result = installed;
+        }),
+      );
+    const { downloadedVersion } = yield* Ref.get(updateStateRef);
+    const installable =
+      downloadedVersion !== null &&
+      (expectedVersion === undefined || expectedVersion === downloadedVersion);
+    const first: IdleAttempt = installable
+      ? yield* waitingSwitch.whileIdle(install(expectedVersion))
+      : { outcome: "switched" };
+    if (first.outcome === "switched") {
+      return result ?? (yield* installWithExpectedVersion(expectedVersion));
+    }
+    const current = yield* SubscriptionRef.get(waitingSwitch.state);
+    if (!Option.exists(current, ({ target }) => target === "app")) {
+      yield* waitingSwitch
+        .wait({
+          target: "app",
+          key: `app ${downloadedVersion}`,
+          first,
+          // A newer build can replace the download while this waits.
+          attempt: waitingSwitch.whileIdle(install()),
+          now: install(),
+        })
+        .pipe(Effect.forkIn(serviceScope, { startImmediately: true }));
+    }
+    return { accepted: true, completed: false, failed: false, state: yield* getState };
+  });
+
   // A check can fire before the network is back, as right after a wake. It gets one retry.
   const pollForUpdates = Effect.fn("desktop.updates.pollForUpdates")(function* (
     poller: DesktopUpdatePollerError["poller"],
@@ -1660,8 +1710,14 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  yield* SubscriptionRef.changes(waitingSwitch.state).pipe(
+    Stream.drop(1),
+    Stream.runForEach(() => emitState),
+    Effect.forkScoped,
+  );
+
   return DesktopUpdates.of({
-    getState: Ref.get(updateStateRef),
+    getState,
     isActionActive: activeUpdateAction.pipe(Effect.map(Option.isSome)),
     isInstallActive: activeUpdateAction.pipe(
       Effect.map((action) => Option.isSome(action) && action.value === "install"),
@@ -1883,12 +1939,16 @@ export const make = Effect.gen(function* () {
         state: yield* Ref.get(updateStateRef),
       };
     }).pipe(Effect.withSpan("desktop.updates.download")),
-    install: installWithExpectedVersion().pipe(
+    install: installWhenIdle().pipe(
       Effect.map(({ accepted, completed, state }) => ({ accepted, completed, state })),
     ),
-    installPrepared: Effect.fn("DesktopUpdates.installPrepared")(function (expectedVersion) {
-      return installWithExpectedVersion(expectedVersion);
-    }),
+    installPrepared: Effect.fn("DesktopUpdates.installPrepared")(
+      function (expectedVersion, options) {
+        return options?.now === true
+          ? installWithExpectedVersion(expectedVersion)
+          : installWhenIdle(expectedVersion);
+      },
+    ),
   });
 });
 

@@ -267,7 +267,8 @@ export function useUpdateEverything(
               server.environmentId,
               serverOutcome.status === "failed" ? serverOutcome.message : providerFailure,
               {
-                serverUpdated: serverOutcome.status !== "failed",
+                serverUpdated:
+                  serverOutcome.status !== "failed" && serverOutcome.status !== "waiting",
                 providerFailure,
               },
             );

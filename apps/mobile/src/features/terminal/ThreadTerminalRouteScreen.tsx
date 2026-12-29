@@ -507,6 +507,10 @@ function ThreadTerminal(props: {
   const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
   const clearTerminal = useAtomCommand(terminalEnvironment.clear, "terminal clear");
   const closeTerminal = useAtomCommand(terminalEnvironment.close, "terminal close");
+  const answerInterruptedCommand = useAtomCommand(
+    terminalEnvironment.interruptedCommand,
+    "interrupted command",
+  );
   const returnThread = useAtomCommand(terminalEnvironment.returnThread, { reportFailure: false });
   const [returningToFox, setReturningToFox] = useState(false);
   const retryEnvironment = useRetryEnvironment();
@@ -536,6 +540,12 @@ function ThreadTerminal(props: {
   const activeKnownSession =
     knownSessions?.find((session) => session.target.terminalId === terminalId) ?? null;
   const hasTerminalTarget = props.hasExplicitTerminalId || activeKnownSession !== null;
+  const interruptedCommand = activeKnownSession?.state.summary?.interruptedCommand;
+  const answerInterrupted = (action: "run" | "dismiss") =>
+    void answerInterruptedCommand({
+      environmentId: selectedThread.environmentId,
+      input: { threadId: selectedThread.id, terminalId, action },
+    });
   const [pendingLaunch] = useState<PendingTerminalLaunch | null>(() =>
     takePendingTerminalLaunch({
       environmentId: selectedThread.environmentId,
@@ -1168,6 +1178,23 @@ function ThreadTerminal(props: {
             <EmptyState title={gt`Terminal unavailable`} detail={terminal.error} />
           ) : (
             <>
+              {interruptedCommand !== undefined && canOperateTerminal ? (
+                <View className="flex-row items-center gap-2 border-b border-border bg-card-alt px-3">
+                  <Text className="flex-1 text-sm text-foreground-muted" numberOfLines={1}>
+                    {gt`${{ command: interruptedCommand }} was running`}
+                  </Text>
+                  <Button
+                    label={gt`Run again`}
+                    tone="text"
+                    onPress={() => answerInterrupted("run")}
+                  />
+                  <IconButton
+                    accessibilityLabel={gt`Dismiss`}
+                    icon="xmark"
+                    onPress={() => answerInterrupted("dismiss")}
+                  />
+                </View>
+              ) : null}
               <View
                 style={{
                   flex: 1,

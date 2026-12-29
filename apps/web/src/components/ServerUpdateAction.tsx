@@ -8,6 +8,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
+import type { ServerWaitingUpdate } from "@t3tools/contracts/server";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { environmentSession } from "~/state/session";
@@ -40,6 +41,7 @@ import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { confirmUpdateNow } from "./WaitingUpdate";
 
 const UPDATE_STAGE_LABELS: Record<ServerUpdateStage, string> = {
   downloading: msg("Downloading…"),
@@ -126,6 +128,14 @@ function serverUpdateErrorToast(title: string, message: string) {
   };
 }
 
+function waitingUpdateToast(serverLabel: string, m: M) {
+  return {
+    type: "info" as const,
+    title: m(msg`Update ready for ${{ serverLabel }}`),
+    description: m(msg("It restarts when its agents and terminals end.")),
+  };
+}
+
 export interface ServerUpdateTarget {
   readonly environmentId: EnvironmentId;
   readonly serverLabel: string;
@@ -138,6 +148,8 @@ export interface ServerUpdateTarget {
   readonly targetDatabaseMigration?: number;
   /** The host already runs its track's newest build and only saves the track. */
   readonly trackOnly?: boolean;
+  /** Stops what runs on the server instead of waiting for it. */
+  readonly now?: boolean;
 }
 
 type UpdateButtonProps = Pick<ComponentProps<typeof Button>, "variant" | "size" | "className"> & {
@@ -146,7 +158,7 @@ type UpdateButtonProps = Pick<ComponentProps<typeof Button>, "variant" | "size" 
 };
 
 export type ServerUpdateOutcome =
-  | { readonly status: "updated" | "skipped" }
+  | { readonly status: "updated" | "waiting" | "skipped" }
   | { readonly status: "failed"; readonly message: string };
 
 /** Toasts its success or failure unless `quiet`; never rejects. */
@@ -179,6 +191,7 @@ export function useServerUpdate() {
       environmentId,
       input: {
         targetVersion,
+        ...(target.now === true ? { when: "now" as const } : {}),
         ...(target.channel === undefined ? {} : { channel: target.channel }),
         ...(target.targetDatabaseMigration === undefined
           ? {}
@@ -194,6 +207,10 @@ export function useServerUpdate() {
       }
       return { status: "failed", message };
     }
+    if (result.value.waiting === true) {
+      if (!quiet) toastManager.add(waitingUpdateToast(serverLabel, m));
+      return { status: "waiting" };
+    }
     if (!quiet) {
       toastManager.add({
         type: "success",
@@ -205,6 +222,20 @@ export function useServerUpdate() {
       });
     }
     return { status: "updated" };
+  };
+}
+
+/** Asks before it stops the work that a waiting update waits for. */
+export function useServerUpdateNow() {
+  const update = useServerUpdate();
+  return async ({
+    waiting,
+    ...server
+  }: Pick<ServerUpdateTarget, "environmentId" | "serverLabel" | "selfUpdate"> & {
+    readonly waiting: ServerWaitingUpdate;
+  }) => {
+    if (!(await confirmUpdateNow(waiting.blockers))) return;
+    await update({ ...server, targetVersion: waiting.targetVersion, now: true });
   };
 }
 
@@ -334,6 +365,8 @@ export function ServerUpdateAction({
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
   const update = useServerUpdate();
+  const updateNow = useServerUpdateNow();
+  const waiting = serverConfig?.waitingUpdate;
 
   const handleUpdate = async () => {
     if (
@@ -371,6 +404,20 @@ export function ServerUpdateAction({
       </ManagedControl>
     ) : (
       <span className="text-muted-foreground text-xs">{updatesDenial}</span>
+    );
+  }
+
+  if (waiting !== undefined) {
+    return (
+      <Button
+        size={size}
+        variant={variant}
+        className={className}
+        disabled={!canUpdate}
+        onClick={() => void updateNow({ environmentId, serverLabel, selfUpdate, waiting })}
+      >
+        <T>Update now</T>
+      </Button>
     );
   }
 
@@ -482,6 +529,10 @@ export function OutdatedServerUpdateAction({
           updateFailureMessage(squashAtomCommandFailure(result), m),
         ),
       );
+      return;
+    }
+    if (result.value.waiting === true) {
+      toastManager.add(waitingUpdateToast(serverLabel, m));
       return;
     }
     toastManager.add({

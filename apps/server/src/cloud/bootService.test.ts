@@ -1060,6 +1060,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         `--property=StandardOutput=append:${plan.logPath}`,
         `--property=StandardError=append:${plan.logPath}`,
         "--setenv=T3_BOOT_SERVICE_UNIT=",
+        "--setenv=T3CODE_SERVICE_SWITCH_NOW=1",
         pinnedRuntimePaths(path, baseDir, "1.2.4", "linux").entryPath,
         "service",
         "install",

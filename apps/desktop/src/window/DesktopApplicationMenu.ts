@@ -116,7 +116,7 @@ const checkForUpdatesFromMenu = Effect.fn("desktop.menu.checkForUpdates")(functi
         version === null
           ? m(msg("A new version of Fox is ready to install."))
           : m(msg`Fox ${{ version }} is ready to install.`),
-      detail: m(msg("Fox will restart to install it. Any running tasks will be interrupted.")),
+      detail: m(msg("Fox will restart to install it, once no agent or terminal runs.")),
       buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,

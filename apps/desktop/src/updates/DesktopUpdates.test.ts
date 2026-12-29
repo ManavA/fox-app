@@ -566,6 +566,41 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+  it.effect("keeps its own server running until its work ends, then installs once", () => {
+    const blockers = [{ kind: "terminal" as const, title: "pnpm dev" }];
+    const installed = Deferred.makeUnsafe<void>();
+    let busy = true;
+    const harness = makeHarness({
+      quitAndInstall: Deferred.succeed(installed, undefined).pipe(Effect.asVoid),
+      whileIdle: (operation) =>
+        Effect.gen(function* () {
+          if (busy) return { outcome: "busy" as const, blockers };
+          yield* operation;
+          return { outcome: "switched" as const };
+        }),
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.5" })),
+      downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "1.2.5" })),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* updates.check("poll");
+        yield* updates.download;
+        const result = yield* updates.installPrepared("1.2.5");
+        assert.isTrue(result.accepted);
+        yield* TestClock.adjust("10 minutes");
+        assert.deepEqual((yield* updates.getState).waiting?.blockers, blockers);
+        assert.equal(harness.quitAndInstalls(), 0);
+        assert.notInclude(harness.installSteps, "closeSshTunnels");
+        busy = false;
+        yield* TestClock.adjust("30 seconds");
+        yield* Deferred.await(installed);
+        assert.equal(harness.quitAndInstalls(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("installs the retained download when a stale feed offers an older release", () => {
     let published: string | null = "1.2.5";
     let installedVersion: string | null | undefined;

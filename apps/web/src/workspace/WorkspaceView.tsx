@@ -384,6 +384,8 @@ export function WorkspaceView({
     : m(WORKSPACE_SPLIT_PANES.terminal.label);
   const standaloneTerminal = kind === "terminal" && tab?.terminalTabId !== undefined;
   const terminalStopped = terminalFailed || terminalSession?.state.status === "exited";
+  const conversationMissing =
+    terminalSession?.state.summary?.nativeConversationMissing === true && !terminalFailed;
   const terminalHeaderHidden =
     agentInTab ||
     (standaloneTerminal &&
@@ -651,7 +653,7 @@ export function WorkspaceView({
             }
           }}
         >
-          {gt`Try again`}
+          {conversationMissing ? gt`Start again` : gt`Try again`}
         </Button>
       ) : null}
       {terminalStopped && (nativeAgent || agentInTab) ? (
@@ -709,12 +711,19 @@ export function WorkspaceView({
         changeTab((value) => {
           if (value.panes.beside !== tabPane) return value;
           const { terminalId: _closed, ...rest } = setWorkspaceSecondPane(value, tabPane);
-          return rest;
+          if (rest.terminalTabId !== terminalId) return rest;
+          const { terminalTabId: _agent, ...chat } = rest;
+          return chat;
         }),
       {
         restore: () => {
           changeTab((value) =>
-            value.panes.beside ? value : setWorkspaceSecondPane(value, tabPane),
+            value.panes.beside
+              ? value
+              : {
+                  ...setWorkspaceSecondPane(value, tabPane),
+                  ...(tab?.terminalTabId === undefined ? {} : { terminalTabId: tab.terminalTabId }),
+                },
           );
           return (
             findWorkspaceTab(workspaceLayoutStore.getState().layout, project, active)?.panes.beside
@@ -1618,7 +1627,9 @@ export function WorkspaceView({
                 detailsMount,
                 paneActionsMount,
                 paneTitleMount,
-                terminalId: tabPane?.terminalId,
+                // Without an id the pane opens a new shell, which must not replace the agent.
+                terminalId:
+                  tabPane?.terminalId ?? (nativeAgent === null ? undefined : tab?.terminalTabId),
                 rememberTerminal,
                 showAgentTerminal,
                 focus: () => focusPane("beside"),
@@ -1781,7 +1792,9 @@ export function WorkspaceView({
                       <p role="status" className="shrink-0 px-3 py-1 text-xs text-muted-foreground">
                         {terminalFailed
                           ? gt`The program could not start.`
-                          : gt`The program exited.`}
+                          : conversationMissing
+                            ? gt`Fox could not find this conversation.`
+                            : gt`The program exited.`}
                       </p>
                     ) : null}
                     {kind === "output" && tabPane?.itemId ? (

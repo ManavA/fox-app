@@ -37,6 +37,7 @@ import {
   deriveProviderSubagentStatus,
   deriveProviderExtensionStatuses,
   deriveResumableRunId,
+  deriveRestartStop,
   deriveLatestThreadRun,
   deriveRunlessWorkStartedAt,
   deriveThreadActivityRun,
@@ -277,6 +278,9 @@ export function useThreadDraftForThread(input: {
   };
 }
 
+const selectRestartStop = (structure: ThreadStructure | null) =>
+  structure === null ? null : deriveRestartStop(structure);
+
 export function useThreadComposerState(input: {
   readonly workspaceMissing?: boolean;
   /** Forks the thread into a side chat that gets `message`; resolves false when it did not start. */
@@ -479,6 +483,7 @@ export function useThreadComposerState(input: {
     [lastErrorClass],
   );
   const resumableRunId = useThreadStructureValue(selectedThreadDetailRef, selectResumableRunId);
+  const restartStop = useThreadStructureValue(selectedThreadDetailRef, selectRestartStop);
   const canResume = selectedThreadProjection
     ? canResumeThread(selectedThreadProjection.projection, resumableRunId, queueHeld)
     : queueHeld;
@@ -1178,6 +1183,7 @@ export function useThreadComposerState(input: {
     canSteerActiveTurn,
     queueHeld,
     resumableRunId,
+    restartStop,
     canResume,
     queuedRunEdit,
     isSavingQueuedEdit,

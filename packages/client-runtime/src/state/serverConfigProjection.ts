@@ -383,6 +383,13 @@ export function applyServerConfigProjection(
         if (payload.refusedUpdates !== undefined) {
           next = { ...next, refusedUpdates: payload.refusedUpdates };
         }
+        if (payload.waitingUpdate !== undefined) {
+          const { waitingUpdate: _previous, ...rest } = next;
+          next =
+            payload.waitingUpdate === null
+              ? rest
+              : { ...rest, waitingUpdate: payload.waitingUpdate };
+        }
         if (payload.remoteOpenTargets !== undefined) {
           next = {
             ...next,

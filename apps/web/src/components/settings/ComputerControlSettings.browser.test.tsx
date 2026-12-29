@@ -89,6 +89,11 @@ it("says why it is unavailable without the desktop app", async () => {
   );
   await expect.element(screen.getByText("Not available on this environment")).toBeVisible();
   await expect.element(screen.getByText(/needs the desktop app running/)).toBeVisible();
+
+  const { props } = sections({ ...ready, availability: "no-desktop-app", permissions: [] }, []);
+  await screen.rerender(<ComputerControlStatusSections {...props} waits />);
+  await expect.element(screen.getByText(/starts once no agent or terminal/)).toBeVisible();
+  expect(screen.container.textContent).not.toContain("needs the desktop app running");
 });
 
 it("says why the switch stays off without the desktop app", async () => {

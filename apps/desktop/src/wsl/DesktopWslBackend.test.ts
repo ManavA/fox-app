@@ -107,6 +107,7 @@ describe("DesktopWslBackend", () => {
       list: Effect.sync(() => (registeredWsl === undefined ? [primary] : [primary, registeredWsl])),
       primary: Effect.succeed(primary),
       handoffPrimary: Effect.void,
+      reclaimPrimary: Effect.void,
       register: (spec) =>
         Effect.sync(() => {
           registeredSpec = spec;

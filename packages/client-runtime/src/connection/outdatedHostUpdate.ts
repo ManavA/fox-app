@@ -81,9 +81,10 @@ export const describeOutdatedHost = (environmentId: EnvironmentId) =>
 export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutdatedHost")(
   function* (
     environmentId: EnvironmentId,
-    input: ServerSelfUpdateInput,
+    requested: ServerSelfUpdateInput,
     onStage: (stage: OutdatedHostUpdateStage) => Effect.Effect<void>,
   ) {
+    const input = { when: "idle" as const, ...requested };
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
     const webSocketConstructor = yield* Socket.WebSocketConstructor;
     const httpClient = yield* HttpClient.HttpClient;
@@ -102,7 +103,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     // rejected with 426, so there is nothing to update.
     if (isCompatibleDescriptor(descriptor)) {
       yield* clearBlock;
-      return { targetVersion: descriptor.serverVersion };
+      return { targetVersion: descriptor.serverVersion, waiting: false };
     }
 
     const capabilities = descriptor.capabilities;
@@ -206,6 +207,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
         return updateResult;
       }),
     ).pipe(Effect.mapError(localizeServerSelfUpdateError));
+    if (result.waiting === true) return { targetVersion: result.targetVersion, waiting: true };
 
     yield* onStage("resuming");
     const pollUrls = [
@@ -242,7 +244,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     }
 
     yield* clearBlock;
-    return { ...result, targetVersion: resumed.value.serverVersion };
+    return { ...result, targetVersion: resumed.value.serverVersion, waiting: false };
   },
 );
 

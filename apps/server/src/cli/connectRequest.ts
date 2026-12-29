@@ -67,6 +67,7 @@ const ensureBackgroundServer = Effect.fn("cli.connect.request_service")(function
   baseDir: Option.Option<string>,
 ) {
   const serveCommand = yield* resolveHostCliHint("serve", baseDir);
+  const restartCommand = yield* resolveHostCliHint("service restart", baseDir, ["--now"]);
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
   return yield* (yield* BootService.BootService).status.pipe(
     Effect.flatMap((service) =>
@@ -74,7 +75,7 @@ const ensureBackgroundServer = Effect.fn("cli.connect.request_service")(function
         ? CliService.reconcileService().pipe(
             Effect.map((result) =>
               result.changed
-                ? CliService.formatServiceChange(result)
+                ? CliService.formatServiceChange(result, restartCommand)
                 : "Background service running.",
             ),
           )
