@@ -233,7 +233,12 @@ interface RightPanelStoreState {
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
-  openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
+  /** With `automatic` it is no choice of the person, and may join behind the tab they use. */
+  openLinkedThread: (
+    ref: ScopedThreadRef,
+    target: LinkedThreadTarget,
+    automatic?: "front" | "behind",
+  ) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
@@ -1298,11 +1303,11 @@ const rightPanelState = (rightPanelStorage: ReturnType<typeof createTabMergedSto
                 upsertSurface(current, threadSurface(threadId)),
               ),
         ),
-      openLinkedThread: (ref, target) =>
+      openLinkedThread: (ref, target, automatic) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
             const surface = linkedThreadSurface(target);
-            const next = upsertSurface(current, surface);
+            const next = upsertSurface(current, surface, automatic !== "behind");
             return {
               ...next,
               // A later click may know the title or label an earlier one did not.

@@ -801,7 +801,13 @@ const make = Effect.gen(function* () {
     const now = yield* DateTime.now;
     return links.flatMap((link) =>
       DateTime.isGreaterThan(link.expiresAt, now)
-        ? [{ environmentId: link.environmentId, label: link.label }]
+        ? [
+            {
+              environmentId: link.environmentId,
+              label: link.label,
+              ...(link.urls.every(isPairAddress) ? { paired: true as const } : {}),
+            },
+          ]
         : [],
     );
   });

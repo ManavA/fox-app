@@ -567,6 +567,7 @@ const migrationEntries = [
   [201, "ScheduledTaskLinkOrigin", () => import("./Migrations/201_ScheduledTaskLinkOrigin.ts")],
   [202, "ScheduledTaskWebhookSeen", () => import("./Migrations/202_ScheduledTaskWebhookSeen.ts")],
   [203, "AgentFolderAccess", () => import("./Migrations/203_AgentFolderAccess.ts")],
+  [204, "PairedAnswers", () => import("./Migrations/204_PairedAnswers.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

@@ -197,7 +197,8 @@ function WorkspaceTabItem({
     tab.terminalTabId,
   );
   const item = terminal ? terminalAttention : chatAttention;
-  const reason = item === undefined ? undefined : attentionReasonLabel(item.reason, item.name, m);
+  const reason =
+    item === undefined ? undefined : attentionReasonLabel(item.reason, item.name, m, item.computer);
   const status = shell ? resolveThreadListStatus(shell) : "ready";
   const working = status === "working" || status === "preparing";
   const unread =

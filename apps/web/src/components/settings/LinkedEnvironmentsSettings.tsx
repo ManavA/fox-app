@@ -1,3 +1,4 @@
+import { linksAsPaired } from "@t3tools/client-runtime/state/pairing";
 import { useAtomValue } from "@effect/atom-react";
 import {
   linkBackBlockLabel,
@@ -35,6 +36,7 @@ import { textDirection } from "../../textDirection";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironment } from "~/state/environments";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
+import { usePairedComputers } from "~/state/pairing";
 import {
   peerLinkEnvironment,
   useLinkableMachines,
@@ -117,6 +119,7 @@ export function LinkedEnvironmentsSettings({
     peerLinkEnvironment.list({ environmentId, input: {} }),
     useMessages(),
   );
+  const paired = usePairedComputers();
   // Links made outside this client bump nothing the shared list reads, so showing the panel
   // asks again. Listing probes every linked environment, too costly for a timer nobody asked for.
   // A list still loading counts as read now, so the next return to the window asks again.
@@ -169,7 +172,7 @@ export function LinkedEnvironmentsSettings({
           description={gt`Link another machine running Fox, such as a VPS, so agents here can launch and drive chats there.`}
         />
       ) : (
-        links.data.links.map((link) => (
+        linksAsPaired(links.data.links, paired.get(environmentId) ?? []).map((link) => (
           <LinkedEnvironmentRow
             key={link.environmentId}
             environmentId={environmentId}

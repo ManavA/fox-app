@@ -1,7 +1,13 @@
 import * as Schema from "effect/Schema";
 
 import { AuthEnvironmentScope, AuthMcpClientAccess } from "./auth.ts";
-import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import {
+  EnvironmentId,
+  RuntimeRequestId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "./baseSchemas.ts";
 
 /**
  * A link from this environment to another one (the peer). This environment
@@ -39,6 +45,8 @@ export type PeerLinkSummary = typeof PeerLinkSummary.Type;
 export const PeerLinkName = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
+  /** The person paired the two computers. */
+  paired: Schema.optionalKey(Schema.Literal(true)),
 });
 export type PeerLinkName = typeof PeerLinkName.Type;
 
@@ -113,6 +121,9 @@ export const PEER_LINK_THREAD_STREAM_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/s
 export const PEER_LINK_THREAD_HISTORY_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/history`;
 export const PEER_LINK_THREAD_ITEM_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/item`;
 
+/** Where a paired computer asks whether its person may answer for a worker, and sends the answer. */
+export const PEER_LINK_THREAD_REQUEST_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/request`;
+
 /** A thread on a linked environment, as a client of this environment names it. */
 export const PeerLinkThreadInput = Schema.Struct({
   /** The linked environment the thread lives in. */
@@ -176,6 +187,91 @@ export class PeerLinkThreadReadError extends Schema.TaggedError<PeerLinkThreadRe
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}
+
+/** Never more than this once: no lasting permission and no other access travels this way. */
+const PeerLinkRequestAnswer = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("decision"),
+    decision: Schema.Literals(["accept", "decline"]),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("answers"),
+    answers: Schema.Record(
+      Schema.String,
+      Schema.Union([Schema.String, Schema.Array(Schema.String)]),
+    ),
+  }),
+]);
+
+const peerLinkAnswer = {
+  requestId: RuntimeRequestId,
+  /** `requestContentHash` of what the person saw. */
+  contentHash: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  answer: PeerLinkRequestAnswer,
+};
+
+/** The person here answers what a worker of theirs waits for on a paired computer. */
+export const PeerLinkThreadAnswerInput = Schema.Struct({
+  ...PeerLinkThreadInput.fields,
+  ...peerLinkAnswer,
+});
+export type PeerLinkThreadAnswerInput = typeof PeerLinkThreadAnswerInput.Type;
+
+/** The longest answer that a paired computer takes, in bytes. */
+export const PEER_LINK_ANSWER_MAX_BYTES = 64 * 1024;
+
+/** That answer on its way to the paired computer. */
+export const PeerLinkAnswerRequest = Schema.Struct({
+  ...peerLinkAnswer,
+  /** The app it was given in, for the log there. */
+  client: Schema.String.check(Schema.isMaxLength(100)),
+});
+export type PeerLinkAnswerRequest = typeof PeerLinkAnswerRequest.Type;
+
+const cannotAnswer = [
+  /** The switch is off there. */
+  "off",
+  /** This computer did not start that work, or the person there took it over. */
+  "not_ours",
+  /** Fox there is too old. */
+  "older",
+  /** The link is no pair. */
+  "not_paired",
+] as const;
+
+export const PeerLinkAnswering = Schema.Literals(["allowed", ...cannotAnswer]);
+export type PeerLinkAnswering = typeof PeerLinkAnswering.Type;
+export const PeerLinkAnsweringResult = Schema.Struct({
+  answering: PeerLinkAnswering,
+  label: Schema.String,
+});
+
+export const PeerLinkAnswerRefusal = Schema.Literals([
+  ...cannotAnswer,
+  /** It waits for something else by now. */
+  "changed",
+  /** Someone answered already, or the worker no longer waits. */
+  "settled",
+  /** A question has no answer. */
+  "unanswered",
+  /** The answer does not belong to what was asked. */
+  "not_fitting",
+  "too_long",
+  /** Only an answer on that computer itself will do. */
+  "not_answerable",
+  /** An agent or another computer asked, not the person here. */
+  "not_a_person",
+]);
+export type PeerLinkAnswerRefusal = typeof PeerLinkAnswerRefusal.Type;
+
+export class PeerLinkAnswerError extends Schema.TaggedError<PeerLinkAnswerError>()(
+  "PeerLinkAnswerError",
+  { reason: PeerLinkAnswerRefusal, label: Schema.String },
+) {
+  override get message(): string {
+    return `${this.label} did not take the answer: ${this.reason}.`;
+  }
+}
 
 /** A client of this environment asks to pair with one it links to, without typing a code. */
 export const PeerLinkClientPairingInput = Schema.Struct({ environmentId: EnvironmentId });

@@ -161,6 +161,14 @@ it.live("less access ends the sign-in at once, and more gives a new one", () =>
   }),
 );
 
+it.live("a pair for memory alone answers for nobody", () =>
+  Effect.gen(function* () {
+    const { a, b } = yield* twoComputers;
+    yield* pairComputers(a, b, { asked: "memory" });
+    expect((yield* a.keys.list)[0]!.answersWork).toBe(false);
+  }),
+);
+
 it.live("removing a pair ends both links and both sign-ins", () =>
   Effect.gen(function* () {
     const { a, b } = yield* twoComputers;

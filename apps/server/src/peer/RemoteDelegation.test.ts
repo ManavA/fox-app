@@ -54,6 +54,7 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { makeTurnItem, turnItemUpdatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -1859,6 +1860,40 @@ it.effect("a task whose thread there waits on its own task ends with the answer 
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("the result tells the parent what the person refused the task there", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* setupDelegation();
+      const { taskId, remoteChild } = yield* delegateToBox(a);
+      const { environmentId } = box;
+      const { threadId } = remoteChild;
+      yield* a.orchestrator.dispatch({
+        type: "delegated_task.remote.approval",
+        commandId: CommandId.make("command:asks"),
+        parentThreadId,
+        taskId,
+        needsApprovalAt: "2026-01-01T00:00:00.000Z",
+        needsApprovalFor: "touch notes.md",
+        unreachable: false,
+      });
+      yield* a.remote.declined({ environmentId, threadId: ThreadId.make("thread:other") });
+      yield* a.remote.declined({ environmentId, threadId });
+      const refused = (yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+        (task) => task.id === taskId,
+      )?.remoteChild;
+      expect(refused).toMatchObject({ declined: ["touch notes.md"] });
+      expect(refused).not.toHaveProperty("needsApprovalAt");
+
+      yield* Ref.set(thread.reply, "Refused.");
+      yield* Ref.set(thread.status, "completed");
+      yield* Deferred.succeed(thread.finished, undefined);
+      expect((yield* taskResult(a, taskId))?.result).toBe(
+        "The person here declined what this task asked to do: touch notes.md\n\nRefused.",
+      );
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("the same key from another provider session is another task", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -2820,10 +2855,33 @@ it.effect.each([{ gone: "one kind of call fails" }, { gone: "the computer is off
           expect(JSON.stringify(shell?.pendingBackgroundTasks ?? [])).not.toContain(
             "needsUserAction",
           );
+        const asksFor = Effect.map(
+          a.orchestrator.getThreadProjection(parentThreadId),
+          ({ subagents }) =>
+            subagents.find((task) => task.id === started)?.remoteChild?.needsApprovalFor,
+        );
+        yield* a.sink.write({
+          events: [
+            turnItemUpdatedEvent(
+              "event:approval-item",
+              makeTurnItem(remoteThreadId, TurnItemId.make("item:commit"), now, {
+                type: "approval_request",
+                nodeId: run.rootNodeId!,
+                status: "waiting",
+                completedAt: null,
+                requestId: RuntimeRequestId.make("request:commit"),
+                requestKind: "command",
+                command: { text: "git commit -m Done" },
+              }),
+            ),
+          ],
+        });
         yield* asks("pending");
         expect((yield* shellAfter("asks"))?.pendingBackgroundTasks).toMatchObject(waits);
+        expect(yield* asksFor).toBe("git commit -m Done");
         yield* asks("resolved");
         waitsNot(yield* shellAfter("asks", "quiet"));
+        expect(yield* asksFor).toBeUndefined();
         yield* asks("pending");
         yield* shellAfter("asks", "quiet", "asks");
         unavailable = true;

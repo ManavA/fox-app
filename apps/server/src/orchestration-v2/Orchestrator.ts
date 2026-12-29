@@ -1329,6 +1329,9 @@ function legacyPullRequestLink(
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 const QUEUED_TURN_STEER_WINDOW_MS = 5 * 60_000;
 
+/** Refusals a remote task remembers for its parent, the newest ones. */
+const DECLINED_KEPT = 5;
+
 function delegatedCompletionWakeDetail(
   taskIds: ReadonlyArray<string>,
   tasks: ReadonlyArray<OrchestrationV2Subagent>,
@@ -13495,7 +13498,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (command.stopCount ?? 0) !== (task.remoteChild.stopCount ?? 0)
     )
       return;
-    const { needsApprovalAt: _answered, unreachable: _reached, ...endedChild } = task.remoteChild;
+    const {
+      needsApprovalAt: _answered,
+      needsApprovalFor: _asked,
+      unreachable: _reached,
+      ...endedChild
+    } = task.remoteChild;
     const remoteChild =
       command.stoppedThere === undefined ? endedChild : { ...endedChild, stoppedThere: true };
     // The first result stands; a repeated follower report records nothing, which
@@ -13726,10 +13734,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const task = subagents.find((candidate) => candidate.id === command.taskId);
     if (task?.remoteChild === undefined || task.result !== null) return;
-    const { needsApprovalAt: _before, unreachable: _wasUnreachable, ...child } = task.remoteChild;
+    const {
+      needsApprovalAt: _before,
+      needsApprovalFor: asked,
+      unreachable: _wasUnreachable,
+      ...child
+    } = task.remoteChild;
     const remoteChild = {
       ...child,
-      ...(command.needsApprovalAt === null ? {} : { needsApprovalAt: command.needsApprovalAt }),
+      ...(command.needsApprovalAt === null
+        ? {}
+        : {
+            needsApprovalAt: command.needsApprovalAt,
+            ...(command.needsApprovalFor === undefined
+              ? {}
+              : { needsApprovalFor: command.needsApprovalFor }),
+          }),
+      ...(command.declined === undefined
+        ? {}
+        : { declined: [...(child.declined ?? []), asked ?? ""].slice(-DECLINED_KEPT) }),
       ...(command.unreachable ? { unreachable: true as const } : {}),
     };
     const now = yield* DateTime.now;
@@ -14797,8 +14820,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
 
       const now = yield* DateTime.now;
+      const linkOrigin = yield* WorkOrigin;
       const resolvedRequest = {
         ...runtimeRequest,
+        ...(linkOrigin === undefined ? {} : { linkOrigin }),
         status: "resolved" as const,
         resolvedAt: now,
         ...(command.decision === undefined ? {} : { decision: command.decision }),

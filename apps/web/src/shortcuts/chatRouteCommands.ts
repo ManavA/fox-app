@@ -35,6 +35,7 @@ import {
   buildSidebarProjectSnapshots,
   resolveSidebarProjectScopeKeys,
 } from "../sidebarProjectGrouping";
+import { openAskingWorker } from "../lib/askingWorker";
 import { readNextAgentNeedingYou } from "../state/agentList";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
@@ -176,6 +177,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         const next = nextAgent(readRouteThreadRef());
         if (next === null) return;
         useAgentPeekStore.getState().close();
+        openAskingWorker(next);
         void router.navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(next),

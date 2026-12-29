@@ -124,6 +124,16 @@ describe("describeAgentRequest", () => {
     );
     expect(says({ hasPendingUserInput: true, ...asking("user_input") })).toBe("Asks a question");
     expect(says({ pendingSubagentRequest: "approval" })).toBe("A subagent needs approval");
+    const task = { taskId: "task", kind: "subagent", needsUserAction: true } as const;
+    const waits = (asksThere: object) =>
+      says({
+        hasPendingUserInput: true,
+        pendingBackgroundTasks: [{ ...task, ...asksThere }],
+      } as Partial<Thread>);
+    expect(waits({})).toBe("Waits for something only you can do");
+    expect(
+      waits({ asksThere: { environmentId: "mini", threadId: "worker", label: "Mac mini" } }),
+    ).toBe("Needs your approval on Mac mini");
     expect(says({ runtime: runtime("running") })).toBeNull();
   });
 

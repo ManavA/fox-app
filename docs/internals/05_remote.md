@@ -56,6 +56,32 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
   stays its own when the access changes. _Memory only_ and _Remove_ revoke it, and
   [`endedWork`](../../apps/server/src/pairing/endedWork.ts) stops its runs. The greeting names the live
   session; a computer that holds another one, or gets a 401, signs in again.
+- **A person answers across a pair, once.** `/api/links/thread/request`
+  ([`linkAnswerHttp`](../../apps/server/src/peer/linkAnswerHttp.ts)) takes an answer for a thread whose
+  `linkOrigin` is the pair's own session and not adopted. It takes `accept`, `decline` or a question's
+  answers, never a lasting decision. Both computers hash what the card shows
+  ([`requestContent`](../../packages/shared/src/requestContent.ts)), and another hash is refused as changed.
+  It also checks the answers against the questions itself. `PairedWorkers.mayAnswer` runs again right before
+  the dispatch and holds no lock, so ending the right waits for no answer. On the sending side only the
+  `peerLinks.answerThread` RPC offers it, and only to a session that `EnvironmentAuth.isPersonsClient`
+  accepts. That guards Fox's own ways, not the computer: a program that reads the pair's token in the state
+  folder, or that has `access:write` and pairs a client of its own, can answer too.
+  A refusal is kept in the task's `remoteChild.declined`, and its result to the parent starts with it.
+- **On or off comes from the pair.** The list of computers shows the pair's greeting, which the door
+  answers. A link asks the main server behind that door, over a request of its own on the same encrypted
+  way, and only once per listing. `linksAsPaired` lets the pushed answer of the pair win for paired links.
+  A computer that just went away is greeted at every `watch` for a minute, since it may be restarting, and
+  at once when work gets through to it.
+- **Each direction counts by itself.** A computer that greeted this one directly within one and a half
+  `contact` periods is on, even if this one's own greeting fails. `oneWay` is set only when it came by
+  after such a failure and another try then failed too; until then it may just have been switched off.
+- **macOS does not say that it blocks the local network.** A refused program gets `EHOSTUNREACH` at once,
+  while a computer that is off takes longer or gives another code.
+  [`macLocalNetwork`](../../apps/server/src/pairing/macLocalNetwork.ts) wants that from the computer and
+  from another address of the same Wi-Fi or Ethernet network, and the text still says "seems". A VPN that
+  cuts off the local network looks the same. The launch agent names the app in
+  `AssociatedBundleIdentifiers`, so macOS asks and decides for Fox.app. `NSBonjourServices` is not needed:
+  `PairFinder` sends its own multicast and uses no Bonjour.
 - **What a pair lets in ends with it.** Codes, clients and sessions made with a pair's session, or with
   one that it let in, carry `paired_session_id`, the pair's own session. They end when it does and when
   its access drops below _Full access_, and they work only while it has that. Dropping it also stops the

@@ -1093,7 +1093,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const attentionLabel =
     attention === undefined
       ? null
-      : attentionReasonLabel(attention.reason, attention.name, messages);
+      : attentionReasonLabel(attention.reason, attention.name, messages, attention.computer);
   const attentionMark =
     attentionLabel === null ? null : (
       <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
@@ -1998,7 +1998,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   if (variant !== "card") {
     const outline = variant === "outline";
     const agent = variant === "agent";
-    const agentDetail = agent ? (props.agentDetail ?? null) : null;
+    const agentDetail =
+      agent && props.agentDetail !== attentionLabel ? (props.agentDetail ?? null) : null;
     const workingSince =
       agent && agentDetail === null && activityLinesSupported ? agentWorkingSince(thread) : null;
     const multiline = variant === "folder-multiline" || outline;

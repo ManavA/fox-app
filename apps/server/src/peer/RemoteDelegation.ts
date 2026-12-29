@@ -177,6 +177,11 @@ export class RemoteDelegation extends Context.Service<
       scope: ThreadScope,
       task: OrchestrationV2Subagent,
     ) => Effect.Effect<OrchestratorMcpThreadRun["status"] | null>;
+    /** The person here refused what that thread asked, so its task's result can say so. */
+    readonly declined: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+    }) => Effect.Effect<void>;
     /**
      * Follows every open remote task until it ends, including after a
      * restart, and a finished one again when a Stop here owes it a stop there.
@@ -184,6 +189,16 @@ export class RemoteDelegation extends Context.Service<
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/peer/RemoteDelegation") {}
+
+/** Tells the parent that the person refused, which the worker's own answer may leave out. */
+const declinedNote = (asked: ReadonlyArray<string>) =>
+  asked
+    .map((what) =>
+      what === ""
+        ? "The person here declined a request of this task.\n\n"
+        : `The person here declined what this task asked to do: ${what}\n\n`,
+    )
+    .join("");
 
 /** The other side refused because the thread there runs above this caller's modes. */
 const isModeRefusal = (error: OrchestratorMcpFailure) =>
@@ -1184,7 +1199,9 @@ const make = Effect.gen(function* () {
     parentThreadId: ThreadId,
     taskId: NodeId,
     shown: ShownThere,
-    now: Pick<ShownThere, "needsApprovalAt" | "unreachable">,
+    now: Pick<ShownThere, "needsApprovalAt" | "unreachable"> & {
+      readonly needsApprovalFor?: string | undefined;
+    },
   ) {
     if (now.needsApprovalAt === shown.needsApprovalAt && now.unreachable === shown.unreachable)
       return;
@@ -1194,6 +1211,7 @@ const make = Effect.gen(function* () {
       parentThreadId,
       taskId,
       needsApprovalAt: now.needsApprovalAt,
+      needsApprovalFor: now.needsApprovalFor?.slice(0, 500),
       unreachable: now.unreachable,
     });
     shown.needsApprovalAt = now.needsApprovalAt;
@@ -1237,6 +1255,7 @@ const make = Effect.gen(function* () {
           request === undefined || request.kind === "user_input" || request.kind === "auth_refresh"
             ? null
             : DateTime.formatIso(request.createdAt),
+        needsApprovalFor: request?.summary,
         unreachable: false,
       });
     });
@@ -1449,11 +1468,14 @@ const make = Effect.gen(function* () {
           owner?.result == null
             ? yield* lastReply(scope, remote, runId, status === "failed", status === "completed")
             : { text: owner.result, executedModel: owner.executedModel };
+        const { task: ended } = yield* readTask(parentThreadId, taskId);
+        const refusals =
+          owner?.result == null ? declinedNote(ended?.remoteChild?.declined ?? []) : "";
         yield* complete(
           parentThreadId,
           taskId,
           terminalStatus(status),
-          reply.text ?? noReply,
+          `${refusals}${reply.text ?? noReply}`,
           "ran-out",
           undefined,
           { runId, executedModel: reply.executedModel },
@@ -1605,6 +1627,33 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 
+  const declined: RemoteDelegation["Service"]["declined"] = Effect.fn("RemoteDelegation.declined")(
+    function* ({ environmentId, threadId }) {
+      for (const { parentThreadId, taskId } of yield* projections.getOpenRemoteDelegatedTasks) {
+        const { task } = yield* readTask(parentThreadId, taskId);
+        const remote = task?.remoteChild;
+        // A queued follow-up shares the thread, and asked nothing yet.
+        if (
+          task?.status === "pending" ||
+          remote?.environmentId !== environmentId ||
+          remote.threadId !== threadId
+        ) {
+          continue;
+        }
+        yield* threads.dispatch({
+          type: "delegated_task.remote.approval",
+          commandId: CommandId.make(`command:remote-task-declined:${yield* random.uuidV4()}`),
+          parentThreadId,
+          taskId,
+          needsApprovalAt: null,
+          unreachable: false,
+          declined: true,
+        });
+      }
+    },
+    Effect.ignoreCause({ log: true }),
+  );
+
   const start: RemoteDelegation["Service"]["start"] = () =>
     forkParked(
       Effect.gen(function* () {
@@ -1688,6 +1737,7 @@ const make = Effect.gen(function* () {
     followUp,
     cancel,
     runStatus,
+    declined,
     start,
   });
 });

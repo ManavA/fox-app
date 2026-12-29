@@ -17,7 +17,7 @@ import {
   type PendingSubagentRequest,
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import { resolveAgentListState } from "@t3tools/client-runtime/state/agent-list";
+import { askedOnComputer, resolveAgentListState } from "@t3tools/client-runtime/state/agent-list";
 import {
   createAttentionAlerts,
   type AttentionAlertKind,
@@ -348,6 +348,7 @@ export function startThreadNotifications(
     if (mode === "off") return;
     const grouped = group.length > 1;
     const reason = chatAttentionReason(status);
+    const askedOn = askedOnComputer(status, thread);
     const projects = registry.get(environmentProjects.projectsAtom);
     const projectFor = (id: EnvironmentId, chat: EnvironmentThreadShell) =>
       projects.find((project) => project.environmentId === id && project.id === chat.projectId);
@@ -367,7 +368,7 @@ export function startThreadNotifications(
         : kind === "completion"
           ? m(msg`${{ name: thread.title }} completed`)
           : reason !== null
-            ? attentionReasonLabel(reason, thread.title, m)
+            ? attentionReasonLabel(reason, thread.title, m, askedOn)
             : m(msg`${{ name: thread.title }} needs input`);
     const threadRef = { environmentId, threadId: thread.id };
     const description = grouped
@@ -376,7 +377,9 @@ export function startThreadNotifications(
             [chat.title, context(id, chat)].filter(Boolean).join(" · "),
           )
           .join("\n")
-      : context(environmentId, thread);
+      : [askedOn === undefined ? null : thread.title, context(environmentId, thread)]
+          .filter(Boolean)
+          .join(" · ");
     const openThread = () => {
       if (grouped) {
         window.focus();

@@ -106,16 +106,21 @@ it.each([
   {
     name: "offers the approval that a subagent on another computer waits for",
     waits: true,
-    remote: { needsApprovalAt: "2026-11-09T00:00:00.000Z" },
+    remote: {
+      needsApprovalAt: "2026-11-09T00:00:00.000Z",
+      needsApprovalFor: "git commit -m Done",
+    },
     shows: "Open approval",
+    detail: "git commit -m Done",
   },
   {
     name: "says that the other computer of a subagent is not reachable",
     waits: false,
     remote: { unreachable: true as const },
     shows: "Computer not reachable",
+    detail: undefined,
   },
-])("$name", async ({ waits, remote, shows }) => {
+])("$name", async ({ waits, remote, shows, detail }) => {
   const remoteItemId = TurnItemId.make("subagent-item-1");
   await using screen = await render(
     <ThreadNow
@@ -133,7 +138,16 @@ it.each([
               nativeItemId: remoteItemId,
               kind: "subagent",
               description: "Implement Anzen",
-              ...(waits ? { needsUserAction: true } : {}),
+              ...(waits
+                ? {
+                    needsUserAction: true,
+                    asksThere: {
+                      environmentId: EnvironmentId.make("boat"),
+                      threadId: ThreadId.make("remote-child"),
+                      label: "Boat",
+                    },
+                  }
+                : {}),
             },
           ],
           turnItems: [
@@ -181,9 +195,11 @@ it.each([
     return;
   }
   await expect.element(screen.getByText("Waiting on you", { exact: false })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: shows, exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   const details = page.getByRole("region", { name: "Background work" });
   await expect.element(details.getByText(shows)).toBeVisible();
+  if (detail) await expect.element(details.getByText(detail)).toBeVisible();
   await expect.element(details.getByText("Running")).not.toBeInTheDocument();
 });
 
