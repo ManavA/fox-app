@@ -3,7 +3,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import type { ResourceMonitorProcessTableEntry } from "@t3tools/contracts/resourceTelemetry";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { PtyExitEvent, PtyProcess } from "@t3tools/shared/PtyAdapter";
+import {
+  type PtyAdapter,
+  type PtyExitEvent,
+  PtyHostBusyError,
+  type PtyProcess,
+} from "@t3tools/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -293,6 +298,275 @@ it.layer(services, { excludeTestServices: true })("terminals after a restart", (
       yield* TestClock.adjust("1 hour");
       expect(yield* idle).toBe(false);
       yield* stop;
+    }),
+  );
+});
+
+/** A terminal host with one shell that no restart of the server ends. */
+class LastingShell extends Shell {
+  /** ASCII only, so that offsets are string indexes. */
+  output = "";
+  keep: string | undefined;
+  adoptedFrom: number | null | undefined;
+  savedTo = 0;
+  kills = 0;
+  /** Another program holds the host. */
+  isBusy = false;
+  /** What the host has beside the shell itself: `keep` texts, the newest first. */
+  others: ReadonlyArray<string> = [];
+  discarded: string[] = [];
+  private listener: ((data: string, end: number) => void) | undefined;
+
+  override receive(data: string) {
+    this.output += data;
+    this.listener?.(data, this.output.length);
+  }
+
+  private readonly lastingProcess: PtyProcess = {
+    ...this.process,
+    lasting: {
+      id: "host-1",
+      saved: (offset) => void (this.savedTo = offset),
+      detach: () => void (this.listener = undefined),
+    },
+    kill: () => {
+      this.kills += 1;
+      this.exit({ exitCode: 0, signal: 1 });
+    },
+    onData: (listener) => {
+      this.listener = listener;
+      return () => void (this.listener = undefined);
+    },
+  };
+
+  readonly adapter: PtyAdapter["Service"] = {
+    spawn: ({ keep }) =>
+      this.isBusy
+        ? Effect.fail(new PtyHostBusyError({}))
+        : Effect.sync(() => {
+            this.keep = keep;
+            return this.lastingProcess;
+          }),
+    survivors: Effect.suspend(() =>
+      this.isBusy ? Effect.fail(new PtyHostBusyError({})) : this.found,
+    ),
+  };
+
+  private readonly found: NonNullable<PtyAdapter["Service"]["survivors"]> = Effect.sync(() =>
+    this.keep === undefined
+      ? []
+      : [this.keep, ...this.others].map((keep, index) => ({
+          id: `host-${index + 1}`,
+          keep,
+          discard: Effect.sync(() => void this.discarded.push(`host-${index + 1}`)),
+          cols: 90,
+          rows: 30,
+          adopt: (from) =>
+            Effect.sync(() => {
+              this.adoptedFrom = from;
+              return {
+                process: this.lastingProcess,
+                missed: this.output.slice(from ?? 0),
+                end: this.output.length,
+                lost: false,
+              };
+            }),
+        })),
+  );
+}
+
+it.layer(services, { excludeTestServices: true })("terminals in the terminal host", (it) => {
+  const makeLastingHost = Effect.gen(function* () {
+    const { logsDir, input } = yield* makeHost;
+    const shell = new LastingShell();
+    const start = Effect.fn("startWithTerminalHost")(function* (ends = false) {
+      const scope = yield* Scope.make();
+      const manager = yield* makeWithOptions({
+        logsDir,
+        shellResolver: () => "/bin/bash",
+        processKillGraceMs: 1,
+        processTable: Effect.succeed([]),
+        ptyAdapter: shell.adapter,
+        endsLastingTerminals: Effect.succeed(ends),
+        shellIntegration: {
+          directory: `${logsDir}-integration`,
+          enabled: Effect.succeed(true),
+        },
+      }).pipe(
+        Effect.provideService(SpawnExecutableResolution, (name) => name),
+        Scope.provide(scope),
+      );
+      const outputs = yield* Queue.unbounded<string>();
+      yield* manager.subscribe((event) =>
+        event.type === "output" ? Queue.offer(outputs, event.data) : Effect.void,
+      );
+      return {
+        manager,
+        emit: (data: string) =>
+          Effect.sync(() => shell.receive(data)).pipe(Effect.andThen(Queue.take(outputs))),
+        history: Effect.map(manager.open(input), ({ history }) => history),
+        stop: Scope.close(scope, Exit.void),
+      };
+    });
+    return { logsDir, input, shell, start };
+  });
+
+  it.effect("go on after a restart, with the output from in between", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      yield* before.emit("one\r\n\x1b[3");
+      expect(yield* before.manager.idleShells).toHaveLength(1);
+      yield* before.stop;
+      expect(shell.kills).toBe(0);
+      // Not after the sequence that is still open.
+      expect(shell.savedTo).toBe("one\r\n".length);
+      shell.receive("1mtwo\r\n");
+
+      const after = yield* start();
+      expect(yield* after.manager.listMetadata).toMatchObject([
+        { terminalId: input.terminalId, status: "running", pid: shell.pid },
+      ]);
+      expect(yield* after.history).toBe("one\r\n\x1b[31mtwo\r\n");
+      yield* after.emit("three\r\n");
+      expect(yield* after.history).toBe("one\r\n\x1b[31mtwo\r\nthree\r\n");
+      yield* after.manager.write({ ...input, data: "ls\r" });
+      expect(shell.writes).toEqual(["ls\r"]);
+      yield* after.manager.close(input);
+      yield* after.stop;
+      expect(shell.kills).toBeGreaterThan(0);
+    }),
+  );
+
+  it.effect("lose and repeat nothing after a crash in the middle of a save", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { logsDir, input, shell, start } = yield* makeLastingHost;
+      const first = yield* start();
+      yield* first.manager.open(input);
+      yield* first.emit("one\r\n");
+      yield* first.stop;
+      const [name] = (yield* fs.readDirectory(logsDir)).filter((name) => name.endsWith(".log"));
+      const file = path.join(logsDir, name!);
+      const saved = yield* fs.readFileString(file);
+
+      const second = yield* start();
+      // A color query that the second server passed on or answered.
+      yield* second.emit("two\x1b]11;?\x07\r\n");
+      yield* second.stop;
+      yield* fs.writeFileString(file, `${saved}tw`);
+
+      const third = yield* start();
+      expect(shell.adoptedFrom).toBe("one\r\n".length);
+      expect(yield* third.history).toBe("one\r\ntwo\r\n");
+      expect(shell.writes).toEqual([]);
+      yield* third.stop;
+    }),
+  );
+
+  it.effect("keep their title and the command that runs", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      yield* before.emit(`${command("make world")}\x1b]2;building\x07working\r\n`);
+      yield* before.stop;
+      yield* TestClock.adjust("20 seconds");
+
+      const after = yield* start();
+      expect(yield* after.manager.listMetadata).toMatchObject([{ programTitle: "building" }]);
+      yield* TestClock.adjust("5 seconds");
+      yield* after.emit(prompt(input.cwd, 2));
+      expect(yield* after.manager.listMetadata).toMatchObject([
+        { finishedCommand: { text: "make world", exitCode: 2, durationMs: 25_000 } },
+      ]);
+      yield* after.stop;
+      expect(shell.kills).toBe(0);
+    }),
+  );
+
+  it.effect("take no other terminal's place", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      yield* before.emit("one\r\n");
+      yield* before.stop;
+      shell.others = [shell.keep!, "not what a server wrote"];
+
+      const after = yield* start();
+      expect(yield* after.history).toBe("one\r\n");
+      expect(yield* after.manager.listMetadata).toHaveLength(1);
+      expect(shell.discarded.toSorted()).toEqual(["host-2", "host-3"]);
+      yield* after.stop;
+    }),
+  );
+
+  it.effect("say when another program holds the host, and come back on a new try", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      yield* before.emit("one\r\n");
+      yield* before.stop;
+      shell.isBusy = true;
+
+      const after = yield* start();
+      const started: string[] = [];
+      yield* after.manager.subscribe((event) =>
+        Effect.sync(() => {
+          if (event.type === "started") started.push(event.snapshot.history);
+        }),
+      );
+      for (const _ of [1, 2]) {
+        const refused = yield* after.manager.open(input);
+        expect(refused).toMatchObject({ status: "error", history: "one\r\n" });
+        expect(refused.error).toContain("Another program");
+      }
+      shell.isBusy = false;
+      shell.receive("two\r\n");
+      expect(yield* after.manager.open(input)).toMatchObject({
+        status: "running",
+        pid: shell.pid,
+        history: "one\r\ntwo\r\n",
+      });
+      expect(started).toEqual(["one\r\ntwo\r\n"]);
+      expect(yield* after.manager.listMetadata).toHaveLength(1);
+      expect(shell.discarded).toEqual([]);
+      yield* after.emit("three\r\n");
+      yield* after.stop;
+    }),
+  );
+
+  it.effect("cannot print a mark of their own", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      // The second one comes together only once history leaves out the query in it.
+      yield* before.emit("one\x1b]6973;host-1;0;\x07two\x1b]6\x1b[6n973;host-1;0;\x07three\r\n");
+      yield* before.stop;
+      const end = shell.output.length;
+
+      const after = yield* start();
+      expect(shell.adoptedFrom).toBe(end);
+      const history = yield* after.history;
+      for (const text of ["one", "two", "three"]) {
+        expect(history.split(text)).toHaveLength(2);
+      }
+      yield* after.stop;
+    }),
+  );
+
+  it.effect("end with a server that does not come back", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const server = yield* start(true);
+      yield* server.manager.open(input);
+      yield* server.stop;
+      expect(shell.kills).toBeGreaterThan(0);
     }),
   );
 });

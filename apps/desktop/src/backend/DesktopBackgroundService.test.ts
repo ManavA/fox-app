@@ -27,12 +27,14 @@ const run = <A, E>(
     readonly computerInUse?: boolean;
     readonly permissionCard?: boolean;
     readonly platform?: NodeJS.Platform;
+    readonly opensAgain?: boolean;
   },
   body: (seen: {
     readonly commands: string[];
     readonly questions: Ref.Ref<number>;
     readonly details: string[];
     readonly errors: string[];
+    readonly endsTerminals: Effect.Effect<boolean>;
   }) => Effect.Effect<
     A,
     E,
@@ -42,7 +44,7 @@ const run = <A, E>(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const home = yield* fs.makeTempDirectoryScoped({ prefix: "fox-background-service-" });
-    yield* fs.makeDirectory(`${home}/userdata`, { recursive: true });
+    yield* fs.makeDirectory(`${home}/userdata/terminal-host`, { recursive: true });
     if (input.computerControl) {
       yield* fs.writeFileString(`${home}/userdata/settings.json`, '{"enableComputerControl":true}');
     }
@@ -103,7 +105,12 @@ const run = <A, E>(
           }),
           Layer.effect(
             DesktopState.DesktopState,
-            Effect.tap(DesktopState.DesktopState, (state) => Ref.set(state.backendReady, true)),
+            Effect.tap(DesktopState.DesktopState, (state) =>
+              Effect.andThen(
+                Ref.set(state.backendReady, true),
+                Ref.set(state.quitClosedWindows, input.opensAgain !== true),
+              ),
+            ),
           ).pipe(Layer.provide(DesktopState.layer)),
           Layer.succeed(
             ChildProcessSpawner.ChildProcessSpawner,
@@ -134,13 +141,19 @@ const run = <A, E>(
         ),
       ),
     );
-    return yield* body({ commands, questions, details, errors }).pipe(Effect.provide(layer));
+    return yield* body({
+      commands,
+      questions,
+      details,
+      errors,
+      endsTerminals: fs.exists(`${home}/userdata/terminal-host/end-terminals`).pipe(Effect.orDie),
+    }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer));
 
 const quit = Effect.gen(function* () {
   const service = yield* DesktopBackgroundService.DesktopBackgroundService;
   const quits = yield* service.confirmQuit(Effect.succeed({ working: false }));
-  if (quits) yield* service.finishQuit;
+  if (quits) yield* Effect.andThen(service.prepareQuit, service.finishQuit);
   return quits;
 });
 
@@ -293,6 +306,21 @@ describe("quitting", () => {
         assert.isTrue(yield* quit);
         assert.equal(yield* Ref.get(questions), 0);
         assert.deepEqual(commands, []);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    { label: "keep working", answer: KEEP, ends: false },
+    { label: "stop everything", answer: STOP, ends: true },
+    { label: "a stop chosen before", action: "stop" as const, ends: true },
+    { label: "a restart of Fox", action: "stop" as const, opensAgain: true, ends: false },
+    { label: "the permission card", permissionCard: true, ends: false },
+  ])("ends the shells of its own server or not: $label", ({ ends, ...input }) =>
+    run(input, ({ endsTerminals }) =>
+      Effect.gen(function* () {
+        assert.isTrue(yield* quit);
+        assert.equal(yield* endsTerminals, ends);
       }),
     ),
   );

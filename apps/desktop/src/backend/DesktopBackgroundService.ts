@@ -1,6 +1,8 @@
 import {
   DESKTOP_SERVICE_SECRET_FILE,
   DesktopServiceOutcome,
+  END_TERMINALS_FILE,
+  TERMINAL_HOST_DIRECTORY,
 } from "@t3tools/contracts/desktopBootstrap";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Context from "effect/Context";
@@ -83,6 +85,7 @@ export class DesktopBackgroundService extends Context.Service<
     }) => Effect.Effect<DesktopServiceOutcome["outcome"], DesktopBackgroundServiceError>;
     readonly awaitRunning: Effect.Effect<RunningService, DesktopBackgroundServiceError>;
     readonly secret: Effect.Effect<string, DesktopBackgroundServiceError>;
+    /** For another server to take over: shells that outlive a server go on. */
     readonly remove: Effect.Effect<void, DesktopBackgroundServiceError>;
     /** Asks what to do with running work where the person has not chosen yet. False keeps Fox open. */
     readonly confirmQuit: (activity: Effect.Effect<ServiceActivity>) => Effect.Effect<boolean>;
@@ -96,6 +99,8 @@ export class DesktopBackgroundService extends Context.Service<
     ) => Effect.Effect<void>;
     /** Runs `operation` if this app still uses the service, and keeps it from moving meanwhile. */
     readonly whileJoined: <E, R>(operation: Effect.Effect<void, E, R>) => Effect.Effect<void, E, R>;
+    /** Before this app's own server stops: tells it whether shells that could go on end with it. */
+    readonly prepareQuit: Effect.Effect<void>;
     /** Does what the person chose, once this app's own server has stopped. */
     readonly finishQuit: Effect.Effect<void>;
   }
@@ -156,7 +161,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
 }) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
-  const { backendReady, quitting } = yield* DesktopState.DesktopState;
+  const { backendReady, quitting, quitClosedWindows } = yield* DesktopState.DesktopState;
   const fileSystem = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const homeOwnerContext = yield* Effect.context<
@@ -294,7 +299,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
       ),
     );
 
-  const remove = runCli(["uninstall"]).pipe(Effect.asVoid);
+  const remove = runCli(["uninstall", "--keep-terminals"]).pipe(Effect.asVoid);
 
   // macOS and the card restart Fox to apply a permission, so the person does not leave.
   const permissionCardOpen = fileSystem
@@ -399,6 +404,21 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
       ),
     );
 
+  const prepareQuit = Effect.gen(function* () {
+    // A restart, an update and the permission card open Fox again.
+    if (!(yield* Ref.get(quitClosedWindows)) || (yield* permissionCardOpen)) return;
+    if (yield* Ref.get(joined)) return;
+    const action = (yield* Ref.get(quitAction)) ?? (yield* settings.get).quitAction;
+    const directory = environment.path.join(environment.stateDir, TERMINAL_HOST_DIRECTORY);
+    if (action === "keep" || !(yield* fileSystem.exists(directory))) return;
+    yield* fileSystem.writeFileString(environment.path.join(directory, END_TERMINALS_FILE), "");
+  }).pipe(
+    Effect.catch((error) =>
+      logWarning("terminals may go on after quitting", { error: error.message }),
+    ),
+    Effect.withSpan("desktop.backgroundService.prepareQuit"),
+  );
+
   const finishQuit = Effect.gen(function* () {
     const action = yield* Ref.get(quitAction);
     if (action === "keep" && Option.isNone(yield* running)) {
@@ -412,7 +432,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
       );
     }
     if (action === "stop" && (yield* Ref.get(joined))) {
-      yield* remove.pipe(
+      yield* runCli(["uninstall"]).pipe(
         Effect.catch((error) =>
           ports.showError(
             m(msg("Fox could not stop its background service")),
@@ -435,6 +455,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
     confirmQuit,
     handoffWhenIdle,
     whileJoined,
+    prepareQuit,
     finishQuit,
   });
 });

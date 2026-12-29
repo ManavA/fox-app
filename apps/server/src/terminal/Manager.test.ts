@@ -436,6 +436,15 @@ it("preserves line and byte limits across arbitrary chunks, Unicode, ANSI sequen
   }
 });
 
+it.each(["\u001b]6973;mine;0;\u0007", "\u001b]6973;mine;0;x\u001b\\", "\u009d6973;mine;0;\u009c"])(
+  "keeps the mark of saved output out of what a program prints",
+  (mark) => {
+    const { visibleText } = TerminalManager.sanitizeTerminalHistoryChunk("", `one${mark}two`);
+    expect(visibleText).not.toContain("\u001b]6973");
+    expect(visibleText).toMatch(/^one.*two$/);
+  },
+);
+
 it("resends a stripped query without the controls history already ran", () => {
   const omitted: string[] = [];
   expect(TerminalManager.sanitizeTerminalHistoryChunk("", "a\u001b[6\nnb", omitted)).toEqual({

@@ -16,6 +16,7 @@ import * as ServiceProtection from "../cloud/serviceProtection.ts";
 import { compareExactServiceVersions, SERVICE_SWITCH_NOW_ENV } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { endHostedTerminals } from "../terminal/TerminalHostAdapter.ts";
 import { appServiceCommand } from "./appService.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { resolveEntryPath, resolveHostCliHint } from "./invocation.ts";
@@ -369,7 +370,13 @@ const serviceRestartCommand = Command.make("restart", {
   ),
 );
 
-const serviceUninstallCommand = Command.make("uninstall", projectLocationFlags).pipe(
+const serviceUninstallCommand = Command.make("uninstall", {
+  ...projectLocationFlags,
+  keepTerminals: Flag.Boolean("keep-terminals").pipe(
+    Flag.withDescription("Leave the shells of a terminal host running for the next Fox server."),
+    Flag.withDefault(false),
+  ),
+}).pipe(
   Command.withDescription("Stop and remove the Fox background service."),
   Command.withHandler((flags) =>
     runServiceCommand(
@@ -377,6 +384,9 @@ const serviceUninstallCommand = Command.make("uninstall", projectLocationFlags).
       Effect.gen(function* () {
         const service = yield* BootService.BootService;
         const removed = yield* service.uninstall;
+        if (!flags.keepTerminals) {
+          yield* endHostedTerminals((yield* ServerConfig.ServerConfig).stateDir);
+        }
         yield* Console.log(removed ? "Removed the Fox service." : "Fox service is not installed.");
       }),
     ),
