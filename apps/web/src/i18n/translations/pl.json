@@ -9975,6 +9975,8 @@
   "8701ea57bd50ced7": ["Ustawienia dostawcy: ", ["name"]],
   "a77f3a8c8a54e566": "Przygotowywanie wątku pull requesta",
   "a780192787ba0339": "Wyłącz",
+  "b2e13ecff5144c79": ["Działało polecenie ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }],
+  "2b81a1785a811cc2": "Uruchom ponownie",
   "5122889b69add56e": "Wiadomość terminala",
   "3961e59da786979f": "Wstaw bez wysyłania",
   "a780c1b51c861343": ["Uprawnienia: ", ["mode"]],

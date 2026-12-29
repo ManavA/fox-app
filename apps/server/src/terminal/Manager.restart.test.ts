@@ -1,0 +1,296 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it } from "@effect/vitest";
+import type { ResourceMonitorProcessTableEntry } from "@t3tools/contracts/resourceTelemetry";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import type { PtyExitEvent, PtyProcess } from "@t3tools/shared/PtyAdapter";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
+import * as TestClock from "effect/testing/TestClock";
+import { expect } from "vite-plus/test";
+
+import * as ProcessRunner from "../processRunner.ts";
+import { makeWithOptions } from "./Manager.ts";
+
+const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
+const services = Layer.mergeAll(
+  node,
+  ProcessRunner.layer.pipe(Layer.provide(node)),
+  TestClock.layer(),
+  Layer.succeed(HostProcess.Platform, "linux"),
+);
+
+const command = (text: string) => `\x1b]133;C;cmdline_url=${encodeURIComponent(text)}\x07`;
+const prompt = (directory: string, exitCode = 0) =>
+  `\x1b]133;D;${exitCode}\x07\x1b]133;A;redraw=0\x07\x1b]7;file://${encodeURI(directory)}\x07$ `;
+
+class Shell {
+  readonly pid = 4242;
+  readonly writes: string[] = [];
+  private readonly data = new Set<(data: string) => void>();
+  private readonly exits = new Set<(event: PtyExitEvent) => void>();
+  readonly process: PtyProcess = {
+    pid: this.pid,
+    write: (data) => void this.writes.push(data.toString()),
+    resize: () => {},
+    kill: () => this.exit({ exitCode: 0, signal: 1 }),
+    onData: (listener) => {
+      this.data.add(listener);
+      return () => this.data.delete(listener);
+    },
+    onExit: (listener) => {
+      this.exits.add(listener);
+      return () => this.exits.delete(listener);
+    },
+  };
+  exit(event: PtyExitEvent) {
+    for (const listener of this.exits) listener(event);
+  }
+  receive(data: string) {
+    for (const listener of this.data) listener(data);
+  }
+}
+
+/** One thread folder and one data folder, shared by each start of the server. */
+const makeHost = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.realPath(
+    yield* fs.makeTempDirectoryScoped({ prefix: "terminal-restart-" }),
+  );
+  const cwd = path.join(root, "project");
+  const web = path.join(cwd, "apps web");
+  yield* fs.makeDirectory(web, { recursive: true });
+  const logsDir = path.join(root, "logs");
+  const input = { threadId: "thread", terminalId: "term-1", cwd };
+  let processTable: ReadonlyArray<Pick<ResourceMonitorProcessTableEntry, "pid" | "ppid" | "name">> =
+    [];
+
+  const start = Effect.fn("startTerminalHost")(function* (
+    options: { readonly marks?: boolean } = {},
+  ) {
+    const scope = yield* Scope.make();
+    const shells: Array<Shell & { readonly cwd: string }> = [];
+    const manager = yield* makeWithOptions({
+      logsDir,
+      shellResolver: () => "/bin/bash",
+      processKillGraceMs: 1,
+      processTable: Effect.sync(() => processTable as never),
+      foregroundProcessGroup: (pid) => Effect.succeed(pid),
+      shellIntegration: {
+        directory: path.join(root, "shell-integration"),
+        enabled: Effect.succeed(options.marks ?? true),
+      },
+      ptyAdapter: {
+        spawn: ({ cwd }) =>
+          Effect.sync(() => {
+            const shell = Object.assign(new Shell(), { cwd });
+            shells.push(shell);
+            return shell.process;
+          }),
+      },
+    }).pipe(
+      Effect.provideService(SpawnExecutableResolution, (name) => name),
+      Scope.provide(scope),
+    );
+    const snapshot = yield* manager.open(input);
+    const shell = shells[0]!;
+    const outputs = yield* Queue.unbounded<string>();
+    yield* manager.subscribe((event) =>
+      event.type === "output" ? Queue.offer(outputs, event.data) : Effect.void,
+    );
+    return {
+      manager,
+      snapshot,
+      shell: {
+        cwd: shell.cwd,
+        pid: shell.pid,
+        writes: shell.writes,
+        /** Returns once the server has read the output. */
+        emit: (data: string) =>
+          Effect.sync(() => shell.receive(data)).pipe(Effect.andThen(Queue.take(outputs))),
+      },
+      offer: Effect.map(manager.listMetadata, ([terminal]) => terminal?.interruptedCommand),
+      stop: Scope.close(scope, Exit.void),
+    };
+  });
+  return {
+    cwd,
+    web,
+    logsDir,
+    input,
+    start,
+    setProcessTable: (table: typeof processTable) => {
+      processTable = table;
+    },
+  };
+});
+
+it.layer(services, { excludeTestServices: true })("terminals after a restart", (it) => {
+  it.effect("opens in the last folder and offers the command that was running, once", () =>
+    Effect.gen(function* () {
+      const host = yield* makeHost;
+      const before = yield* host.start();
+      yield* before.shell.emit(prompt(host.web));
+      yield* before.shell.emit(command("pnpm dev"));
+      // ssh and other programs can report folders of their own.
+      yield* before.shell.emit(`\x1b]7;file:///srv/other\x07ready`);
+      yield* before.stop;
+
+      const after = yield* host.start();
+      expect(after.shell.cwd).toBe(host.web);
+      expect(yield* after.offer).toBe("pnpm dev");
+      expect(after.shell.writes).toEqual([]);
+
+      const run = after.manager.interruptedCommand({ ...host.input, action: "run" });
+      yield* Effect.all([run, run], { concurrency: "unbounded" });
+      expect(after.shell.writes).toEqual(["pnpm dev\r"]);
+      expect(yield* after.offer).toBeUndefined();
+
+      // bash leaves a repeated command out of its history and so out of its report.
+      yield* after.shell.emit("\x1b]133;C\x07");
+      yield* after.stop;
+      const again = yield* host.start();
+      expect(yield* again.offer).toBe("pnpm dev");
+      yield* again.stop;
+    }),
+  );
+
+  it.effect.each([
+    { typed: "pnpm test", end: true },
+    { typed: " TOKEN=x pnpm dev", end: false },
+    { typed: "echo a\necho b", end: false },
+    { typed: "x".repeat(512), end: false },
+    { typed: "claude", end: false },
+  ])("offers nothing after $typed", ({ typed, end }) =>
+    Effect.gen(function* () {
+      const host = yield* makeHost;
+      const before = yield* host.start();
+      yield* before.shell.emit(prompt(host.web));
+      yield* before.shell.emit(command(typed));
+      if (end) yield* before.shell.emit(prompt(host.web, 1));
+      yield* before.stop;
+      const after = yield* host.start();
+      expect(yield* after.offer).toBeUndefined();
+      expect(after.shell.cwd).toBe(host.web);
+      yield* after.stop;
+    }),
+  );
+
+  it.effect("offers nothing after a full-screen program or once command marks are off", () =>
+    Effect.gen(function* () {
+      const host = yield* makeHost;
+      const editor = yield* host.start();
+      yield* editor.shell.emit(prompt(host.web));
+      yield* editor.shell.emit(command("vim notes"));
+      yield* editor.shell.emit("\x1b[?1049h");
+      yield* editor.stop;
+      const server = yield* host.start();
+      expect(yield* server.offer).toBeUndefined();
+      yield* server.shell.emit(prompt(host.web));
+      yield* server.shell.emit(command("pnpm dev"));
+      yield* server.stop;
+      const plain = yield* host.start({ marks: false });
+      expect(yield* plain.offer).toBeUndefined();
+      yield* plain.stop;
+    }),
+  );
+
+  it.effect("drops the offer when the person types, and keeps it until then", () =>
+    Effect.gen(function* () {
+      const host = yield* makeHost;
+      const first = yield* host.start();
+      yield* first.shell.emit(prompt(host.web));
+      yield* first.shell.emit(command("pnpm dev"));
+      yield* first.stop;
+      const second = yield* host.start();
+      yield* second.shell.emit(prompt(host.web));
+      yield* second.stop;
+      const third = yield* host.start();
+      expect(yield* third.offer).toBe("pnpm dev");
+      yield* third.manager.write({ ...host.input, data: "\x1b[?1;2c", reply: true });
+      expect(yield* third.offer).toBe("pnpm dev");
+      yield* third.manager.write({ ...host.input, data: "l" });
+      expect(yield* third.offer).toBeUndefined();
+      yield* third.manager.interruptedCommand({ ...host.input, action: "run" });
+      expect(third.shell.writes).toEqual(["\x1b[?1;2c", "l"]);
+      yield* third.stop;
+    }),
+  );
+
+  it.effect("starts in the project when the last folder is gone, and says so", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const host = yield* makeHost;
+      const before = yield* host.start();
+      yield* before.shell.emit(prompt(host.web));
+      yield* before.stop;
+      yield* fs.remove(host.web, { recursive: true });
+      const after = yield* host.start();
+      expect(after.shell.cwd).toBe(host.cwd);
+      expect(after.snapshot.history).toContain(host.web);
+      yield* after.stop;
+    }),
+  );
+
+  it.effect("keeps the record private and deletes it with the terminal", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const host = yield* makeHost;
+      const before = yield* host.start();
+      yield* before.shell.emit(prompt(host.web));
+      yield* before.shell.emit(command("pnpm dev"));
+      yield* before.stop;
+      const [record] = (yield* fs.readDirectory(host.logsDir)).filter((name) =>
+        name.endsWith(".last"),
+      );
+      expect((yield* fs.stat(path.join(host.logsDir, record!))).mode & 0o777).toBe(0o600);
+      const after = yield* host.start();
+      yield* after.manager.close({ ...host.input, deleteHistory: true });
+      yield* after.stop;
+      expect(yield* fs.readDirectory(host.logsDir)).toEqual([]);
+    }),
+  );
+
+  it.effect("calls a shell idle only after five quiet minutes at an empty prompt", () =>
+    Effect.gen(function* () {
+      const host = yield* makeHost;
+      const { manager, shell, stop } = yield* host.start();
+      const root = { pid: shell.pid, ppid: 1, name: "bash" };
+      const idle = Effect.map(manager.idleShells, (shells) => shells.length === 1);
+      host.setProcessTable([root]);
+      expect(yield* idle).toBe(false);
+      yield* shell.emit(prompt(host.cwd));
+      yield* TestClock.adjust("4 minutes");
+      expect(yield* idle).toBe(false);
+      yield* TestClock.adjust("1 minute");
+      expect(yield* idle).toBe(true);
+
+      // A stopped or background job is a child, even when it is a copy of the shell.
+      host.setProcessTable([root, { pid: 4243, ppid: shell.pid, name: "bash" }]);
+      expect(yield* idle).toBe(false);
+      host.setProcessTable([]);
+      expect(yield* idle).toBe(false);
+      host.setProcessTable([root]);
+
+      yield* manager.write({ ...host.input, data: "rm -r" });
+      yield* TestClock.adjust("1 hour");
+      expect(yield* idle).toBe(false);
+      yield* manager.write({ ...host.input, data: "\x03" });
+      yield* shell.emit(prompt(host.cwd, 130));
+      yield* TestClock.adjust("5 minutes");
+      expect(yield* idle).toBe(true);
+      yield* shell.emit(command("pnpm dev"));
+      yield* TestClock.adjust("1 hour");
+      expect(yield* idle).toBe(false);
+      yield* stop;
+    }),
+  );
+});

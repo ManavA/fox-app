@@ -9570,6 +9570,8 @@
   "8701ea57bd50ced7": ["Anbietereinstellungen für ", ["name"]],
   "a77f3a8c8a54e566": "Pull-Request-Thread wird vorbereitet",
   "a780192787ba0339": "Ausschalten",
+  "b2e13ecff5144c79": [{ "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, " lief gerade"],
+  "2b81a1785a811cc2": "Erneut ausführen",
   "5122889b69add56e": "Terminalnachricht",
   "3961e59da786979f": "Ohne Senden einfügen",
   "a780c1b51c861343": ["Berechtigungen: ", ["mode"]],

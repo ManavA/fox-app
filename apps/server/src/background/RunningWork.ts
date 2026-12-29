@@ -57,9 +57,13 @@ const terminalWork = (terminal: TerminalSummary): RunningWork => ({
 /** Everything a restart would stop. What cannot be read counts as work. */
 export const list = Effect.gen(function* () {
   const terminals = yield* TerminalManager.TerminalManager;
-  // The subprocess sample can lag behind PTY input, so every live terminal counts.
+  const idle = new Set(
+    (yield* terminals.idleShells).map(({ threadId, terminalId }) => `${threadId}\0${terminalId}`),
+  );
+  // Any other live terminal counts: what it runs can be newer than the last look at it.
   const live = (yield* terminals.listMetadata).filter(
-    ({ status }) => status === "starting" || status === "running",
+    ({ status, threadId, terminalId }) =>
+      (status === "starting" || status === "running") && !idle.has(`${threadId}\0${terminalId}`),
   );
   return [...(yield* runningChats), ...live.map(terminalWork)];
 }).pipe(Effect.withSpan("RunningWork.list"));

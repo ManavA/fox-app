@@ -123,7 +123,7 @@ for __fox_none in __iterm2_prompt_command __ghostty_precmd _ksi_prompt_command _
   ! declare -F "$__fox_none" >/dev/null || return 0
 done
 
-__fox_none= __fox_ran=0 __fox_code=0 __fox_history=
+__fox_none= __fox_ran=0 __fox_code=0 __fox_history= __fox_first=1
 
 __fox_before() {
   __fox_code=$?
@@ -159,7 +159,9 @@ __fox_after() {
   __fox_encode "$PWD"
   builtin printf '\e]7;file://%s%s\a' "$HOSTNAME" "$__fox_encoded"
   local number='\!'
-  __fox_history=\${number@P}
+  # At the first prompt this is the next entry's number, and later the last entry's.
+  __fox_history=$((\${number@P} - (__fox_first)))
+  __fox_first=0
   # bash-preexec takes the next command for the typed one once this has run, and the first time it
   # is set up before this runs. It must see the typed command and not this function.
   if declare -F __bp_interactive_mode >/dev/null; then __bp_interactive_mode force; fi
@@ -167,15 +169,16 @@ __fox_after() {
 
 # Prints the command that is about to run, unless history left it out.
 __fox_command() {
-  [[ $1 != "$__fox_history" ]] || return
   local LC_ALL=C text __fox_encoded
   text=$(HISTTIMEFORMAT= builtin history 1)
-  [[ $text =~ ^[[:space:]]*[0-9]+[*]?[[:space:]]+(.*)$ ]] || return
-  __fox_encode "\${BASH_REMATCH[1]:0:512}"
+  # One character marks an edited entry and one separates it, so typed spaces in front stay.
+  [[ $text =~ ^[[:space:]]*([0-9]+)[*[:space:]][[:space:]](.*)$ ]] || return
+  [[ \${BASH_REMATCH[1]} != "$__fox_history" ]] || return
+  __fox_encode "\${BASH_REMATCH[2]:0:512}"
   builtin printf ';cmdline_url=%s' "$__fox_encoded"
 }
 
-PS0=$PS0'\${__fox_none:$((__fox_ran=1,0)):0}\e]133;C$(__fox_command \!)\a'
+PS0=$PS0'\${__fox_none:$((__fox_ran=1,0)):0}\e]133;C$(__fox_command)\a'
 # bash-preexec rewrites the first element at the first prompt and puts its own hooks around what it
 # finds there, so ours go inside the elements that exist and add none.
 if ((\${#PROMPT_COMMAND[@]} > 1)); then

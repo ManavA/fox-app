@@ -68,6 +68,7 @@ import {
   type TerminalAttachInput,
   type TerminalAttachStreamEvent,
   type TerminalClearInput,
+  type TerminalInterruptedCommandInput,
   type TerminalRenameInput,
   type TerminalCloseInput,
   type TerminalEvent,
@@ -120,7 +121,14 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import { writeTerminalBrowserCommand } from "./browserCommand.ts";
-import { makeCommandTimer, timeCommands, type CommandTimer } from "./CommandTimer.ts";
+import { makeCommandTimer, noteTyping, timeCommands, type CommandTimer } from "./CommandTimer.ts";
+import {
+  decodeLastState,
+  encodeLastState,
+  followShell,
+  makeShellPosition,
+  type ShellPosition,
+} from "./LastState.ts";
 import {
   endProgram,
   makeProgramSignals,
@@ -188,6 +196,8 @@ const SHELL_LOOKUP_TIMEOUT = "2 seconds";
 const PROCESS_TABLE_QUERY_TIMEOUT = "15 seconds";
 // closeIdle queries while holding the thread lock, so it keeps a short budget
 // rather than stalling other operations on that thread behind a slow table.
+/** A shell this long at an empty prompt may close for an update and open again. */
+const IDLE_SHELL_MS = 5 * 60 * 1000;
 const CLOSE_IDLE_QUERY_TIMEOUT = { posix: "1 second", win32: "1500 millis" } as const;
 // Discover children started without terminal input or output.
 const QUIET_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 30;
@@ -359,6 +369,14 @@ export class TerminalManager extends Context.Service<
       presentation: TerminalPresentation,
     ) => Effect.Effect<void, TerminalError>;
     readonly rename: (input: TerminalRenameInput) => Effect.Effect<void, TerminalError>;
+    /** Runs or drops the command that a restart cut off. Does nothing once someone has. */
+    readonly interruptedCommand: (
+      input: TerminalInterruptedCommandInput,
+    ) => Effect.Effect<void, TerminalError>;
+    /** Shells that have waited at an empty prompt with no child process. Closing one loses nothing. */
+    readonly idleShells: Effect.Effect<
+      ReadonlyArray<{ readonly threadId: string; readonly terminalId: string }>
+    >;
 
     /** Omit terminalId to close all sessions for the thread. */
     readonly close: (
@@ -406,6 +424,8 @@ interface TerminalSubprocessInspectResult {
   readonly hasRunningSubprocess: boolean;
   readonly childCommand: string | null;
   readonly processIds: ReadonlyArray<number>;
+  /** False only when the shell is there and has no child at all, not even a copy of itself. */
+  readonly hasChildProcess?: boolean;
   readonly foregroundPid?: number;
   readonly codexLauncherChild?: number;
 }
@@ -502,6 +522,9 @@ interface TerminalSessionState {
   command: TerminalCommand | null;
   /** Null while the shell is not asked to report its commands. */
   commandTimer: CommandTimer | null;
+  position: ShellPosition;
+  /** What the file beside the history holds, or will once its write ends. */
+  lastState: string | null;
   finishedCommand: TerminalFinishedCommand | null;
   programSignals: ProgramSignals;
   nativeSessionId: string | null;
@@ -775,6 +798,9 @@ function summary(session: TerminalSessionState): TerminalSummary {
     ...(program != null ? { programName: truncateTerminalWireLabel(program) } : {}),
     updatedAt: session.updatedAt,
     ...(session.finishedCommand === null ? {} : { finishedCommand: session.finishedCommand }),
+    ...(session.position.interruptedCommand === null
+      ? {}
+      : { interruptedCommand: session.position.interruptedCommand }),
     ...(status === null ? {} : { programStatus: status }),
     ...(session.nativeSessionId === null ? {} : { nativeSessionAvailable: true }),
     ...(session.nativeModelSelection === undefined
@@ -1260,7 +1286,13 @@ function deriveSubprocessInspectResult(
           (foregroundProcessGroup !== undefined && foregroundProcessGroup !== terminalPid),
       );
   if (childPid === undefined) {
-    return { hasRunningSubprocess: false, childCommand: null, processIds: [] };
+    return {
+      hasRunningSubprocess: false,
+      childCommand: null,
+      processIds: [],
+      hasChildProcess:
+        !snapshot.commandById.has(terminalPid) || snapshot.childrenByParent.has(terminalPid),
+    };
   }
   const processIds = new Set<number>([terminalPid]);
   const pending = [terminalPid];
@@ -1989,9 +2021,7 @@ function snapshotHistory(
 // concatenated string makes V8 flatten it.
 class HeldString {
   private readonly chunks: string[];
-  // oxlint-disable-next-line no-unused-private-class-members -- `append` reads it through the union it narrows
   private readonly isOsc: boolean;
-  // oxlint-disable-next-line no-unused-private-class-members -- `append` reads it through the union it narrows
   private lastCodeUnit: string;
   length: number;
 
@@ -3854,10 +3884,55 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       Effect.orElseSucceed(() => null),
     );
 
+  const lastStatePath = (threadId: string, terminalId: string) =>
+    historyPath(threadId, terminalId).replace(/\.log$/, ".last");
+
+  const readLastState = (threadId: string, terminalId: string) =>
+    fileSystem.readFileString(lastStatePath(threadId, terminalId)).pipe(
+      Effect.map((text) => ({ text, state: Option.getOrNull(decodeLastState(text)) })),
+      Effect.orElseSucceed(() => ({ text: null, state: null })),
+    );
+
+  /** Writes in the order of the changes, and never after the terminal's files are deleted. */
+  const saveLastState = Effect.fn("terminal.saveLastState")(function* (
+    session: TerminalSessionState,
+    command: string | null,
+  ) {
+    const text = encodeLastState({
+      cwd: session.cwd,
+      directory: session.position.directory,
+      command,
+    });
+    if (text === session.lastState) return;
+    session.lastState = text;
+    const { threadId, terminalId } = session;
+    const filePath = lastStatePath(threadId, terminalId);
+    yield* historyWrites.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* getSession(threadId, terminalId);
+        const replaced = Option.isSome(current) && current.value !== session;
+        const closed = closedSessionKeys.has(toSessionKey(threadId, terminalId));
+        if (session.lastState !== text || replaced || closed) return;
+        yield* fileSystem.writeFileString(`${filePath}.next`, text, { mode: 0o600 });
+        yield* fileSystem.rename(`${filePath}.next`, filePath);
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("could not save where the terminal was", { terminalId, error }),
+        ),
+      ),
+    );
+  });
+
   const readNativeTitle = (threadId: string, terminalId: string) =>
     fileSystem.readFileString(nativeTitlePath(threadId, terminalId)).pipe(
       Effect.map((title) => truncateTerminalWireLabel(title.trim()) || null),
       Effect.orElseSucceed(() => null),
+    );
+
+  const isDirectory = (directory: string) =>
+    fileSystem.stat(directory).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.orElseSucceed(() => false),
     );
 
   /** Undefined when that terminal is gone, never told its folder, or the folder no longer exists. */
@@ -3868,12 +3943,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     if (terminalId === undefined) return undefined;
     const session = yield* getSession(threadId, terminalId);
     const directory = Option.getOrUndefined(session)?.programSignals.currentDirectory;
-    if (!directory) return undefined;
-    const isDirectory = yield* fileSystem.stat(directory).pipe(
-      Effect.map((info) => info.type === "Directory"),
-      Effect.orElseSucceed(() => false),
-    );
-    return isDirectory ? directory : undefined;
+    return directory && (yield* isDirectory(directory)) ? directory : undefined;
   });
 
   const deleteHistory = Effect.fn("terminal.deleteHistory")(function* (
@@ -3884,6 +3954,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       [
         ...historyPaths(threadId, terminalId),
         namePath(threadId, terminalId),
+        lastStatePath(threadId, terminalId),
         nativeRecordPath(threadId, terminalId),
         nativeHandoffPath(threadId, terminalId),
         nativeSessionPath(threadId, terminalId),
@@ -3923,7 +3994,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           (hasLegacyHistoryName(threadId) && name === legacyHistoryName(threadId)) ||
           threadParts.some(
             (part) =>
-              name === `${part}.log` || name === `${part}.tab` || name.startsWith(`${part}_`),
+              name === `${part}.log` ||
+              name === `${part}.tab` ||
+              name === `${part}.last` ||
+              name.startsWith(`${part}_`),
           ),
       ),
       (name) =>
@@ -4088,6 +4162,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             isProgramRunning: hasForegroundWork(session) || session.commandTimer?.running != null,
             hostname,
           });
+          if (session.commandTimer !== null) {
+            const { position, programSignals } = session;
+            const offered = position.interruptedCommand;
+            const command = followShell(
+              position,
+              session.commandTimer,
+              programSignals.currentDirectory,
+            );
+            runFork(saveLastState(session, command));
+            if (position.interruptedCommand !== offered) {
+              const { threadId, terminalId } = session;
+              enqueueMetadataChange({ type: "changed", threadId, terminalId });
+            }
+          }
           if (session.command?.nativeAgent === "claude") {
             readClaudeTrustPrompt(session.programSignals, nextEvent.data);
           }
@@ -4215,6 +4303,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }
 
       yield* clearKillFiber(action.process);
+      // A shell that ended by itself left nothing running. One that was killed did.
+      if (session.commandTimer !== null && action.exitCode === 0 && !action.exitSignal) {
+        session.position.interruptedCommand = null;
+        yield* saveLastState(session, null);
+      }
       if (readNativeTerminalId(action.terminalId) !== null) {
         yield* flushPersist(action.threadId, action.terminalId);
       }
@@ -4582,6 +4675,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             }
             const integrated = command === null && (yield* prepareShellIntegration);
             session.commandTimer = integrated ? makeCommandTimer() : null;
+            if (session.lastState !== null && session.commandTimer === null) {
+              session.position = makeShellPosition(session.position.directory);
+              yield* saveLastState(session, null);
+            }
             session.finishedCommand = null;
             session.programSignals = makeProgramSignals();
             session.nativeReportTime = -1;
@@ -4993,6 +5090,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           finishOutput(session.history);
           yield* persistHistory(session.threadId, session.terminalId, session.history);
         }
+        // A command that started just now is still on its way to the disk.
+        yield* historyWrites.withPermits(1)(Effect.void);
         if (!session.process) return;
         yield* clearKillFiber(session.process);
         yield* runKillEscalation(session.process, session.threadId, session.terminalId);
@@ -5089,6 +5188,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         startupError: null,
         command,
         commandTimer: null,
+        position: makeShellPosition(),
+        lastState: null,
         finishedCommand: null,
         programSignals: makeProgramSignals(),
         nativeSessionId: command?.nativeSessionId ?? null,
@@ -5104,7 +5205,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         signalReportPending: false,
       };
 
-      const startDirectory = yield* currentDirectoryOf(input.threadId, input.startIn);
+      const isShell = command === null && readNativeTerminalId(terminalId) === null;
+      let startDirectory = yield* currentDirectoryOf(input.threadId, input.startIn);
+      const last = isShell ? yield* readLastState(input.threadId, terminalId) : undefined;
+      if (last?.state) {
+        const { cwd, directory, command: interrupted } = last.state;
+        const saved = cwd === input.cwd ? directory : null;
+        const usable = saved !== null && (yield* isDirectory(saved));
+        if (usable) startDirectory ??= saved;
+        else if (saved !== null) {
+          session.history.append(`\r\n${saved} no longer exists. Starting in ${input.cwd}.\r\n`);
+        }
+        session.position = makeShellPosition(usable ? saved : null, interrupted);
+        session.lastState = last.text;
+      }
       const createdSession = session;
       // Once the session is visible as starting, finish startup even if the opener disconnects.
       yield* modifyManagerState((state) => {
@@ -5166,6 +5280,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
       liveSession.history.clear();
+      liveSession.position = makeShellPosition();
       liveSession.pendingHistoryControlSequence = "";
       liveSession.pendingProcessEvents = [];
       liveSession.pendingProcessEventIndex = 0;
@@ -5180,6 +5295,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
       liveSession.worktreePath = nextWorktreePath;
       liveSession.history.clear();
+      liveSession.position = makeShellPosition();
       liveSession.pendingHistoryControlSequence = "";
       liveSession.pendingProcessEvents = [];
       liveSession.pendingProcessEventIndex = 0;
@@ -6067,6 +6183,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
 
+  const dropInterruptedCommand = (session: TerminalSessionState) => {
+    if (session.position.interruptedCommand === null) return;
+    session.position.interruptedCommand = null;
+    runFork(saveLastState(session, null));
+    const { threadId, terminalId } = session;
+    enqueueMetadataChange({ type: "changed", threadId, terminalId });
+  };
+
   const writeInput = Effect.fnUntraced(function* (
     input: TerminalWriteInput,
     viewerId: string | undefined,
@@ -6136,6 +6260,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       Effect.try({
         try: () => {
           session.inputCount += 1;
+          if (!input.reply) {
+            if (session.commandTimer !== null) noteTyping(session.commandTimer, data);
+            dropInterruptedCommand(session);
+          }
           process.write(PtyAdapter.ptyInput(data, binary));
           if (
             !input.reply &&
@@ -6462,6 +6590,57 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
 
+  const interruptedCommand: TerminalManager["Service"]["interruptedCommand"] = Effect.fn(
+    "terminal.interruptedCommand",
+  )(function* (input) {
+    const { threadId, terminalId } = input;
+    const session = yield* requireSession(threadId, terminalId);
+    const command = session.position.interruptedCommand;
+    // Typing drops the offer, so while there is one the prompt is empty.
+    if (command === null) return;
+    if (session.status !== "running") return yield* new TerminalNotRunningError(input);
+    dropInterruptedCommand(session);
+    if (input.action === "dismiss") return;
+    yield* write({ threadId, terminalId, data: `${command}\r` }).pipe(
+      Effect.onError(() =>
+        Effect.sync(() => {
+          session.position.interruptedCommand = command;
+          enqueueMetadataChange({ type: "changed", threadId, terminalId });
+        }),
+      ),
+    );
+    if (session.commandTimer?.running === null) session.commandTimer.sent = command;
+  });
+
+  const idleShells = Effect.gen(function* () {
+    const { sessions } = yield* readManagerState;
+    const quiet = [...sessions.values()].filter((session) => {
+      const timer = session.commandTimer;
+      return (
+        session.status === "running" &&
+        session.command === null &&
+        timer !== null &&
+        timer.promptAt !== null &&
+        timer.typed === "nothing" &&
+        clock.currentTimeMillisUnsafe() - timer.promptAt >= IDLE_SHELL_MS
+      );
+    });
+    if (quiet.length === 0) return [];
+    const { inspector } = yield* acquireSubprocessInspector(
+      platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+    );
+    if (Result.isFailure(inspector)) return [];
+    return yield* Effect.filter(quiet, (session) => {
+      const mark = terminalActivityMark(session);
+      return inspector.success(session.pid!, session.shell).pipe(
+        Effect.map(
+          (result) => result.hasChildProcess === false && terminalActivityMark(session) === mark,
+        ),
+        Effect.orElseSucceed(() => false),
+      );
+    });
+  });
+
   const inspectSubprocessForClose = (session: TerminalSessionState) =>
     session.pid === null
       ? Effect.succeed(false)
@@ -6726,6 +6905,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     clear,
     present,
     rename,
+    interruptedCommand,
+    idleShells,
     close,
     closeIdle,
     handoffNative,

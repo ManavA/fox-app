@@ -304,6 +304,12 @@ function ThreadTerminal(props: {
   const activeKnownSession =
     knownSessions?.find((session) => session.target.terminalId === terminalId) ?? null;
   const hasTerminalTarget = props.hasExplicitTerminalId || activeKnownSession !== null;
+  const interruptedCommand = activeKnownSession?.state.summary?.interruptedCommand;
+  const answerInterrupted = (action: "run" | "dismiss") =>
+    void runAtomCommand(appAtomRegistry, terminalEnvironment.interruptedCommand, {
+      environmentId,
+      input: { threadId, terminalId, action },
+    });
 
   // Any new positive value triggers a capture; it only ever increases.
   const [captureRequest, setCaptureRequest] = useState(0);
@@ -982,6 +988,24 @@ function ThreadTerminal(props: {
           ? {}
           : { menu: { title: m(msg("Terminal options")), items: menuItems } })}
       />
+      {interruptedCommand !== undefined && canOperate && showsSurface ? (
+        <View
+          layout={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            paddingLeft: 12,
+            paddingRight: 8,
+          }}
+          style={{ background: theme.screen }}
+        >
+          <Text layout={{ flex: 1 }} fontSize={14} color={theme.muted} numberOfLines={1}>
+            {m(msg`${{ command: interruptedCommand }} was running`)}
+          </Text>
+          <Button compact label={m(msg("Run again"))} onPress={() => answerInterrupted("run")} />
+          <Button compact label={m(msg("Dismiss"))} onPress={() => answerInterrupted("dismiss")} />
+        </View>
+      ) : null}
       {content}
       {messageOpen ? (
         <View layout={{ padding: 8, gap: 8 }} style={{ background: theme.screen }}>

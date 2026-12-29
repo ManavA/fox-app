@@ -14,7 +14,7 @@ Fox 2 beta ships as a desktop app with manual updates. If an earlier installatio
 
 ## Updates wait for your agents
 
-An update never stops running agents or terminals. Fox downloads it, then restarts once nothing runs. **Settings → About** and **Settings → Environments** show what it waits for, with **Update now** to stop that work and restart at once. After a day, the same line also shows at the bottom of the sidebar.
+An update never stops running agents or terminals. Fox downloads it, then restarts once nothing runs. A terminal that has been idle at an empty prompt for 5 minutes does not hold it up; it [opens again](./terminal.md#after-a-restart) in the same folder with its text. **Settings → About** and **Settings → Environments** show what it waits for, with **Update now** to stop that work and restart at once. After a day, the same line also shows at the bottom of the sidebar.
 
 A machine that still runs an older version of Fox cannot wait: updating it stops its agents. A background service from an older version switches only when you choose **Update now**.
 

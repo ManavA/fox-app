@@ -121,7 +121,24 @@ it.live("bash reports each command after loading the person's own .bashrc", () =
     assert.deepEqual(ends(output), [0, 0, 3, 0, 0]);
     assert.include(output, "\x07mine-é");
     assert.include(output, "\x07code=3");
-    assert.deepEqual(commands(output).slice(1), ["echo $WHO-é", "(exit 3)", "echo code=$SEEN", ""]);
+    assert.deepEqual(commands(output), ["true", "echo $WHO-é", "(exit 3)", "echo code=$SEEN", ""]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("bash reports the first command and keeps the spaces typed before one", () =>
+  Effect.gen(function* () {
+    const output = yield* runShell({
+      shell: "/bin/bash",
+      startup: { ".bashrc": "PS1='READY> '", ".bash_history": "ls\nls -l\n" },
+      lines: ["echo first", "  echo spaced"],
+    });
+    assert.deepEqual(commands(output), ["echo first", "  echo spaced"]);
+    const hidden = yield* runShell({
+      shell: "/bin/bash",
+      startup: { ".bashrc": "HISTCONTROL=ignoreboth; PS1='READY> '", ".bash_history": "ls\n" },
+      lines: [" echo secret"],
+    });
+    assert.deepEqual(commands(hidden), [""]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -211,7 +228,7 @@ PS1='READY> '`,
       ["echo one", "sh -c 'exit 3'", "echo two"],
     );
     assert.deepEqual(ends(output), [0, 3, 0]);
-    assert.deepEqual(commands(output).slice(1), ["sh -c 'exit 3'", "echo two"]);
+    assert.deepEqual(commands(output), ["echo one", "sh -c 'exit 3'", "echo two"]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
