@@ -126,6 +126,7 @@ function importId(source: ReturnType<typeof candidate>) {
 const seedOwner = Effect.fn(function* (
   source: ReturnType<typeof candidate>,
   lifecycle: "active" | "archived" | "deleted" = "active",
+  historyOrigin?: OrchestrationV2AppThread["historyOrigin"],
 ) {
   const sink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
@@ -172,6 +173,7 @@ const seedOwner = Effect.fn(function* (
     settledOverride: null,
     settledAt: null,
     lastVisitedAt: null,
+    ...(historyOrigin === undefined ? {} : { historyOrigin }),
   };
   yield* sink.write({
     events: [
@@ -1039,7 +1041,11 @@ it.effect("repairs imported Codex context without replacing the surrounding mess
 it.effect("only marks empty native history as imported when the agent can replay it", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const threadId = yield* seedOwner(candidate(CODEX_MODEL_SELECTION, "resume-only"));
+    const threadId = yield* seedOwner(
+      candidate(CODEX_MODEL_SELECTION, "resume-only"),
+      "active",
+      "native_pending",
+    );
     let canReplay = false;
     const adapter = makeSnapshotAdapter((input) =>
       Effect.succeed(
