@@ -14517,7 +14517,6 @@
   "7a0c7fc12f70689e": "Cet ordinateur n’est pas sur un réseau privé.",
   "6f1d7fbb1b838425": "Cet ordinateur n’est plus associé.",
   "88af032db0be2663": "Fox n’a pas pu enregistrer. Vérifiez l’espace disque libre, puis réessayez.",
-  "90d422f336f25f6f": "Partage les notes de projet une fois la synchronisation de la mémoire activée. Ni discussions, ni agents.",
   "a8d05f7fed8580c2": "Les agents de chaque ordinateur peuvent aussi agir en votre nom sur l’autre.",
   "966a34482b7202fa": "Impossible de charger les ordinateurs associés",
   "8b94f86a175871f3": "Aucun ordinateur associé",
@@ -14561,7 +14560,6 @@
   "1bb42d428fcb6392": "Synchroniser maintenant",
   "dd12e2c1b84088be": "Relier à",
   "cb05619f8cce69a7": "Mémoire partagée",
-  "d0a30b07de2e6220": "Un projet est partagé quand il est activé sur les deux ordinateurs. Ce que l’autre ordinateur attribue à une personne compte aussi comme tel ici.",
   "5ab94e4cfcbdd9c6": "Notes qui n’appartiennent à aucun projet",
   "6be854d56b3b316f": "Installez d’abord fox-db sur cet ordinateur.",
   "f8fa3096e3d0a457": "Le fox-db de cet ordinateur ne peut pas encore synchroniser la mémoire. Il faut une version plus récente.",
@@ -14603,5 +14601,10 @@
   "75495a30609ad453": "Un ordinateur qui n'accepte aucun travail",
   "02395023ab420acb": "Exécuter les agents sur",
   "5a42afbd6757501c": "Agents",
-  "3251425d2aeb1c9f": "Exécuter les agents sur"
+  "3251425d2aeb1c9f": "Exécuter les agents sur",
+  "d0eaebec9cf50f79": "Il se reconnecte tout seul. Pour mettre fin à son accès, supprimez-le dans Paramètres → Environnements → Ordinateurs associés.",
+  "185dbf603198556b": "Partage les notes de projet une fois la synchronisation de la mémoire activée. Chaque ordinateur peut aussi modifier et supprimer les notes partagées. Aucun chat, aucun agent.",
+  "37b44498f7c98abd": "C'est un ordinateur associé. Modifiez-le ou supprimez-le dans Paramètres → Environnements → Ordinateurs associés.",
+  "7df3050508011f6a": "Si vous partagez déjà les notes de certains projets, cet ordinateur les reçoit aussi.",
+  "839bdc25b7800c9a": "Un projet est partagé avec chaque ordinateur associé où il est aussi activé, même avec ceux que vous associez plus tard. Chacun peut modifier et supprimer les notes partagées. Ce qu'une personne y a écrit affiche le nom de cet ordinateur."
 }

@@ -180,7 +180,7 @@ const make = Effect.gen(function* () {
       }
       const theirs = decodeAnswer(answer.body);
       if (Option.isNone(theirs)) return "failed";
-      const applied = yield* fox.apply(environmentId, theirs.value.packet);
+      const applied = yield* fox.apply(environmentId, row.pairedAs, theirs.value.packet);
       if (!applied.complete) return "failed";
       if (!applied.again && !theirs.value.again) return null;
     }
@@ -267,7 +267,9 @@ const make = Effect.gen(function* () {
         if (Option.isNone(request)) return { status: 400, body: { error: "bad_request" } };
         if (request.value.version !== VERSION) return refuse("old_fox");
         if (yield* sharesNothing) return refuse("off");
-        const { again } = yield* fox.apply(environmentId, request.value.packet);
+        const row = (yield* rows).find((known) => known.environmentId === environmentId);
+        if (row === undefined) return refuse("off");
+        const { again } = yield* fox.apply(environmentId, row.pairedAs, request.value.packet);
         const packet = yield* fox.changes(environmentId);
         const turn = turnOf(environmentId);
         turn.problem = null;

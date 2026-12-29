@@ -15289,7 +15289,6 @@
   "7a0c7fc12f70689e": "Ten komputer nie jest w sieci prywatnej.",
   "6f1d7fbb1b838425": "Ten komputer nie jest już sparowany.",
   "88af032db0be2663": "Fox nie mógł tego zapisać. Sprawdź wolne miejsce na dysku i spróbuj ponownie.",
-  "90d422f336f25f6f": "Udostępnia notatki projektu, gdy synchronizacja pamięci jest włączona. Bez czatów i agentów.",
   "a8d05f7fed8580c2": "Agenci na każdym komputerze mogą też działać jako Ty na drugim.",
   "966a34482b7202fa": "Nie udało się wczytać sparowanych komputerów",
   "8b94f86a175871f3": "Brak sparowanych komputerów",
@@ -15333,7 +15332,6 @@
   "1bb42d428fcb6392": "Synchronizuj teraz",
   "dd12e2c1b84088be": "Połącz z",
   "cb05619f8cce69a7": "Wspólna pamięć",
-  "d0a30b07de2e6220": "Projekt jest współdzielony, gdy jest włączony na obu komputerach. To, co według drugiego komputera napisał człowiek, także tutaj jest tak traktowane.",
   "5ab94e4cfcbdd9c6": "Notatki, które nie należą do żadnego projektu",
   "6be854d56b3b316f": "Najpierw zainstaluj fox-db na tym komputerze.",
   "f8fa3096e3d0a457": "fox-db na tym komputerze nie umie jeszcze synchronizować pamięci. Potrzebna jest nowsza wersja.",
@@ -15375,5 +15373,10 @@
   "75495a30609ad453": "Komputer, który nie przyjmuje pracy",
   "02395023ab420acb": "Uruchamiaj agentów na",
   "5a42afbd6757501c": "Agenci",
-  "3251425d2aeb1c9f": "Uruchamiaj agentów na"
+  "3251425d2aeb1c9f": "Uruchamiaj agentów na",
+  "d0eaebec9cf50f79": "Sam zaloguje się ponownie. Aby zakończyć jego dostęp, usuń go w Ustawienia → Środowiska → Sparowane komputery.",
+  "185dbf603198556b": "Udostępnia notatki projektów, gdy synchronizacja pamięci jest włączona. Każdy komputer może też zmieniać i usuwać wspólne notatki. Bez czatów i agentów.",
+  "37b44498f7c98abd": "To sparowany komputer. Zmień go lub usuń w Ustawienia → Środowiska → Sparowane komputery.",
+  "7df3050508011f6a": "Jeśli udostępniasz już notatki niektórych projektów, ten komputer też je otrzyma.",
+  "839bdc25b7800c9a": "Projekt jest udostępniany każdemu sparowanemu komputerowi, na którym też jest włączony, także sparowanemu później. Każdy może zmieniać i usuwać wspólne notatki. To, co napisał tam człowiek, pokazuje nazwę tamtego komputera."
 }

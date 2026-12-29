@@ -8526,5 +8526,7 @@
   "e1e946ea10b0cd62": [["label"], " : aucun projet avec ce dépôt Git"],
   "25cb6bd92aafaa1d": [["label"], " : n'accepte aucun travail de cet ordinateur"],
   "a86722f850a56f45": [["label"], " : mettez à jour Fox sur ", ["computer"]],
-  "f81918d37dbdd19a": ["En attente. ", ["reasons"]]
+  "f81918d37dbdd19a": ["En attente. ", ["reasons"]],
+  "d0eaebec9cf50f79": "Il se reconnecte tout seul. Pour mettre fin à son accès, supprimez-le dans Paramètres → Environnements → Ordinateurs associés.",
+  "37b44498f7c98abd": "C'est un ordinateur associé. Modifiez-le ou supprimez-le dans Paramètres → Environnements → Ordinateurs associés."
 }

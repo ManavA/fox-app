@@ -13929,7 +13929,6 @@
   "7a0c7fc12f70689e": "This computer is not on a private network.",
   "6f1d7fbb1b838425": "This computer is no longer paired.",
   "88af032db0be2663": "Fox could not save this. Check free disk space, then try again.",
-  "90d422f336f25f6f": "Shares project notes once memory sync is on. No chats, no agents.",
   "a8d05f7fed8580c2": "Agents on each computer can also act as you on the other one.",
   "966a34482b7202fa": "Could not load paired computers",
   "8b94f86a175871f3": "No paired computers",
@@ -13973,7 +13972,6 @@
   "1bb42d428fcb6392": "Sync now",
   "dd12e2c1b84088be": "Connect to",
   "cb05619f8cce69a7": "Shared memory",
-  "d0a30b07de2e6220": "A project is shared when it is on at both computers. What the other computer says a person wrote counts as that here too.",
   "5ab94e4cfcbdd9c6": "Notes that belong to no project",
   "6be854d56b3b316f": "Install fox-db on this computer first.",
   "f8fa3096e3d0a457": "fox-db on this computer cannot sync memory yet. It needs a newer version.",
@@ -14015,5 +14013,10 @@
   "75495a30609ad453": "A computer that takes no work",
   "02395023ab420acb": "Run workers on",
   "5a42afbd6757501c": "Workers",
-  "3251425d2aeb1c9f": "Run workers on"
+  "3251425d2aeb1c9f": "Run workers on",
+  "d0eaebec9cf50f79": "It signs in again by itself. To end its access, remove it in Settings → Environments → Paired computers.",
+  "185dbf603198556b": "Shares project notes once memory sync is on. Each computer can also change and delete the shared notes. No chats, no agents.",
+  "37b44498f7c98abd": "This is a paired computer. Change or remove it in Settings → Environments → Paired computers.",
+  "7df3050508011f6a": "If you already share the notes of some projects, this computer gets them too.",
+  "839bdc25b7800c9a": "A project is shared with every paired computer where it is on too, also with one you pair later. Each can change and delete the shared notes. What a person wrote there shows that computer's name."
 }

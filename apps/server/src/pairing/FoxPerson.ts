@@ -80,8 +80,10 @@ export class FoxPerson extends Context.Service<
     readonly set: (folder: string | null, on: boolean) => Effect.Effect<void, MemorySyncError>;
     readonly map: (folder: string, key: string) => Effect.Effect<void, MemorySyncError>;
     readonly changes: (peer: string) => Effect.Effect<string, MemorySyncError>;
+    /** `name` is what notes call the computer when they say that a person there wrote them. */
     readonly apply: (
       peer: string,
+      name: string,
       packet: string,
     ) => Effect.Effect<{ readonly again: boolean; readonly complete: boolean }, MemorySyncError>;
   }
@@ -116,13 +118,15 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => failed("failed")),
       );
 
-  // Its help opens no store: a newer fox-db upgrades the store it opens.
+  // Its help opens no store: a newer fox-db upgrades the store it opens. One without --name would
+  // store another computer's notes as this person's.
   const program = Effect.gen(function* () {
     const executable = yield* find("fox");
     if (executable === undefined) return yield* failed("missing");
     if (able.has(executable)) return executable;
     const { stdout, stderr } = yield* spawn(executable, stateDir, ["--help"]);
-    if (!`${stdout}${stderr}`.includes("mem sync")) return yield* failed("old");
+    const help = `${stdout}${stderr}`;
+    if (!help.includes("mem sync") || !help.includes("[--name NAME]")) return yield* failed("old");
     able.add(executable);
     return executable;
   });
@@ -182,8 +186,9 @@ const make = Effect.gen(function* () {
       yield* run(["map", key], { cwd: folder });
     }),
     changes: Effect.fn("FoxPerson.changes")((peer) => run(["changes", "--peer", peer])),
-    apply: Effect.fn("FoxPerson.apply")(function* (peer, packet) {
-      const applied = decodeApplied(yield* run(["apply", "--peer", peer], { stdin: packet }));
+    apply: Effect.fn("FoxPerson.apply")(function* (peer, name, packet) {
+      const args = ["apply", "--peer", peer, "--name", name];
+      const applied = decodeApplied(yield* run(args, { stdin: packet }));
       return Option.isSome(applied) ? applied.value : yield* failed("failed");
     }),
   });

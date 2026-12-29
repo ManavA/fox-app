@@ -14423,7 +14423,6 @@
   "7a0c7fc12f70689e": "Este computador não está em uma rede privada.",
   "6f1d7fbb1b838425": "Este computador não está mais pareado.",
   "88af032db0be2663": "O Fox não conseguiu salvar. Verifique o espaço livre em disco e tente de novo.",
-  "90d422f336f25f6f": "Compartilha notas do projeto quando a sincronização de memória está ativada. Sem chats, sem agentes.",
   "a8d05f7fed8580c2": "Agentes em cada computador também podem agir como você no outro.",
   "966a34482b7202fa": "Não foi possível carregar os computadores pareados",
   "8b94f86a175871f3": "Nenhum computador pareado",
@@ -14467,7 +14466,6 @@
   "1bb42d428fcb6392": "Sincronizar agora",
   "dd12e2c1b84088be": "Conectar a",
   "cb05619f8cce69a7": "Memória compartilhada",
-  "d0a30b07de2e6220": "Um projeto é compartilhado quando está ativado nos dois computadores. O que o outro computador atribui a uma pessoa também vale assim aqui.",
   "5ab94e4cfcbdd9c6": "Notas que não são de nenhum projeto",
   "6be854d56b3b316f": "Instale primeiro o fox-db neste computador.",
   "f8fa3096e3d0a457": "O fox-db deste computador ainda não consegue sincronizar a memória. É preciso uma versão mais nova.",
@@ -14509,5 +14507,10 @@
   "75495a30609ad453": "Um computador que não aceita trabalho",
   "02395023ab420acb": "Executar agentes em",
   "5a42afbd6757501c": "Agentes",
-  "3251425d2aeb1c9f": "Executar agentes em"
+  "3251425d2aeb1c9f": "Executar agentes em",
+  "d0eaebec9cf50f79": "Ele entra novamente sozinho. Para encerrar o acesso, remova-o em Configurações → Ambientes → Computadores pareados.",
+  "185dbf603198556b": "Compartilha notas do projeto quando a sincronização de memória está ativada. Cada computador também pode alterar e excluir as notas compartilhadas. Sem chats, sem agentes.",
+  "37b44498f7c98abd": "Este é um computador pareado. Altere ou remova em Configurações → Ambientes → Computadores pareados.",
+  "7df3050508011f6a": "Se você já compartilha as notas de alguns projetos, este computador também as recebe.",
+  "839bdc25b7800c9a": "Um projeto é compartilhado com cada computador pareado em que também esteja ativado, inclusive os que você parear depois. Todos podem alterar e excluir as notas compartilhadas. O que uma pessoa escreveu lá mostra o nome daquele computador."
 }

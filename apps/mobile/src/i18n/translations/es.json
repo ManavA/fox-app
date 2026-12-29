@@ -8506,5 +8506,7 @@
   "e1e946ea10b0cd62": [["label"], ": ningún proyecto con este repositorio Git"],
   "25cb6bd92aafaa1d": [["label"], ": no acepta trabajo de este equipo"],
   "a86722f850a56f45": [["label"], ": actualiza Fox en ", ["computer"]],
-  "f81918d37dbdd19a": ["En espera. ", ["reasons"]]
+  "f81918d37dbdd19a": ["En espera. ", ["reasons"]],
+  "d0eaebec9cf50f79": "Vuelve a iniciar sesión por sí solo. Para quitarle el acceso, elimínalo en Ajustes → Entornos → Equipos emparejados.",
+  "37b44498f7c98abd": "Es un equipo emparejado. Cámbialo o elimínalo en Ajustes → Entornos → Equipos emparejados."
 }

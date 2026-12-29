@@ -8266,5 +8266,7 @@
   "e1e946ea10b0cd62": [["label"], ": inget projekt med det här Git-repot"],
   "25cb6bd92aafaa1d": [["label"], ": tar inte emot arbete från den här datorn"],
   "a86722f850a56f45": [["label"], ": uppdatera Fox på ", ["computer"]],
-  "f81918d37dbdd19a": ["Väntar. ", ["reasons"]]
+  "f81918d37dbdd19a": ["Väntar. ", ["reasons"]],
+  "d0eaebec9cf50f79": "Den loggar in igen av sig själv. Ta bort den under Inställningar → Miljöer → Parkopplade datorer för att avsluta åtkomsten.",
+  "37b44498f7c98abd": "Det här är en parkopplad dator. Ändra eller ta bort den under Inställningar → Miljöer → Parkopplade datorer."
 }

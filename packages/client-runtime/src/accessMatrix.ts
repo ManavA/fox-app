@@ -345,6 +345,13 @@ export function clientPageNote(
       msg`May still have access to ${{ environments: labels([...new Set(unanswered)]) }}.`,
     );
   }
+  if (row.places.some(({ sessions }) => sessions.some((session) => session.pairedComputer))) {
+    lines.push(
+      msg(
+        "This is a paired computer. Change or remove it in Settings → Environments → Paired computers.",
+      ),
+    );
+  }
   const locked =
     revocation?.locked ??
     (row.kind === "sessions"

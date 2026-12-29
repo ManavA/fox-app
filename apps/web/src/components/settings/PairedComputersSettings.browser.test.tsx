@@ -95,6 +95,8 @@ it("asks for memory only unless the person picks more, and says what workers sen
   await expect.element(screen.getByText("0417")).toBeVisible();
   await expect.element(screen.getByText("macOS · Fox 0.4.0")).toBeVisible();
   await expect.element(screen.getByRole("radio", { name: /Memory only/ })).toBeChecked();
+  await expect.element(screen.getByText(/also change and delete the shared notes/)).toBeVisible();
+  await expect.element(screen.getByText(/this computer gets them too/)).toBeVisible();
   await expect.element(screen.getByText(/code and task text/i)).not.toBeInTheDocument();
   await screen.getByRole("radio", { name: /Memory and workers/ }).click();
   await expect.element(screen.getByText(/code and task text/i)).toBeVisible();

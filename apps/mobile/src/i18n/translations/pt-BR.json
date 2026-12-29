@@ -8470,5 +8470,7 @@
   "e1e946ea10b0cd62": [["label"], ": nenhum projeto com este repositório Git"],
   "25cb6bd92aafaa1d": [["label"], ": não aceita trabalho deste computador"],
   "a86722f850a56f45": [["label"], ": atualize o Fox em ", ["computer"]],
-  "f81918d37dbdd19a": ["Aguardando. ", ["reasons"]]
+  "f81918d37dbdd19a": ["Aguardando. ", ["reasons"]],
+  "d0eaebec9cf50f79": "Ele entra novamente sozinho. Para encerrar o acesso, remova-o em Configurações → Ambientes → Computadores pareados.",
+  "37b44498f7c98abd": "Este é um computador pareado. Altere ou remova em Configurações → Ambientes → Computadores pareados."
 }

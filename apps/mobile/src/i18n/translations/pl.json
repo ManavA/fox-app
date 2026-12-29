@@ -9146,5 +9146,7 @@
   "e1e946ea10b0cd62": [["label"], ": brak projektu z tym repozytorium Git"],
   "25cb6bd92aafaa1d": [["label"], ": nie przyjmuje pracy z tego komputera"],
   "a86722f850a56f45": [["label"], ": zaktualizuj Fox na komputerze ", ["computer"]],
-  "f81918d37dbdd19a": ["Oczekuje. ", ["reasons"]]
+  "f81918d37dbdd19a": ["Oczekuje. ", ["reasons"]],
+  "d0eaebec9cf50f79": "Sam zaloguje się ponownie. Aby zakończyć jego dostęp, usuń go w Ustawienia → Środowiska → Sparowane komputery.",
+  "37b44498f7c98abd": "To sparowany komputer. Zmień go lub usuń w Ustawienia → Środowiska → Sparowane komputery."
 }

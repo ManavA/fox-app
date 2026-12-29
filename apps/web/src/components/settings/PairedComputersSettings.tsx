@@ -55,7 +55,9 @@ const isPairingError = Schema.is(PairingError);
 const ANOTHER_ADDRESS = "";
 
 const accessDescriptions = {
-  memory: msg("Shares project notes once memory sync is on. No chats, no agents."),
+  memory: msg(
+    "Shares project notes once memory sync is on. Each computer can also change and delete the shared notes. No chats, no agents.",
+  ),
   workers: msg(
     "Agents on each computer can also start workers on the other one and read its chats.",
   ),
@@ -600,6 +602,11 @@ function ConfirmPair({
               </label>
             ))}
         </RadioGroup>
+      )}
+      {waiting ? null : (
+        <p className="text-xs text-muted-foreground">
+          <T>If you already share the notes of some projects, this computer gets them too.</T>
+        </p>
       )}
       {!waiting && access !== "memory" ? (
         <p className="text-xs text-muted-foreground">

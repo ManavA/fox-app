@@ -14691,7 +14691,6 @@
   "7a0c7fc12f70689e": "Dieser Computer ist in keinem privaten Netzwerk.",
   "6f1d7fbb1b838425": "Dieser Computer ist nicht mehr gekoppelt.",
   "88af032db0be2663": "Fox konnte das nicht speichern. Prüfe den freien Speicherplatz und versuche es erneut.",
-  "90d422f336f25f6f": "Teilt Projektnotizen, sobald die Memory-Synchronisierung an ist. Keine Chats, keine Agents.",
   "a8d05f7fed8580c2": "Agents auf jedem Computer können auf dem anderen auch in deinem Namen handeln.",
   "966a34482b7202fa": "Gekoppelte Computer konnten nicht geladen werden",
   "8b94f86a175871f3": "Keine gekoppelten Computer",
@@ -14735,7 +14734,6 @@
   "1bb42d428fcb6392": "Jetzt synchronisieren",
   "dd12e2c1b84088be": "Verbinden mit",
   "cb05619f8cce69a7": "Geteiltes Memory",
-  "d0a30b07de2e6220": "Ein Projekt wird geteilt, wenn es auf beiden Computern an ist. Was laut dem anderen Computer ein Mensch geschrieben hat, gilt auch hier als solches.",
   "5ab94e4cfcbdd9c6": "Notizen, die zu keinem Projekt gehören",
   "6be854d56b3b316f": "Installiere zuerst fox-db auf diesem Computer.",
   "f8fa3096e3d0a457": "fox-db auf diesem Computer kann Notizen noch nicht synchronisieren. Dafür braucht es eine neuere Version.",
@@ -14777,5 +14775,10 @@
   "75495a30609ad453": "Ein Computer, der keine Arbeit annimmt",
   "02395023ab420acb": "Worker ausführen auf",
   "5a42afbd6757501c": "Worker",
-  "3251425d2aeb1c9f": "Worker ausführen auf"
+  "3251425d2aeb1c9f": "Worker ausführen auf",
+  "d0eaebec9cf50f79": "Er meldet sich von selbst wieder an. Um seinen Zugriff zu beenden, entferne ihn unter Einstellungen → Umgebungen → Gekoppelte Computer.",
+  "185dbf603198556b": "Teilt Projektnotizen, sobald die Memory-Synchronisierung an ist. Jeder Computer kann die geteilten Notizen auch ändern und löschen. Keine Chats, keine Agents.",
+  "37b44498f7c98abd": "Das ist ein gekoppelter Computer. Ändere oder entferne ihn unter Einstellungen → Umgebungen → Gekoppelte Computer.",
+  "7df3050508011f6a": "Wenn du die Notizen mancher Projekte schon teilst, bekommt dieser Computer sie auch.",
+  "839bdc25b7800c9a": "Ein Projekt wird mit jedem gekoppelten Computer geteilt, auf dem es auch an ist, auch mit später gekoppelten. Jeder kann die geteilten Notizen ändern und löschen. Was ein Mensch dort geschrieben hat, zeigt den Namen jenes Computers."
 }

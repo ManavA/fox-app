@@ -8660,5 +8660,7 @@
   "e1e946ea10b0cd62": [["label"], ": kein Projekt mit diesem Git-Repository"],
   "25cb6bd92aafaa1d": [["label"], ": nimmt von diesem Computer keine Arbeit an"],
   "a86722f850a56f45": [["label"], ": Aktualisiere Fox auf ", ["computer"]],
-  "f81918d37dbdd19a": ["Wartet. ", ["reasons"]]
+  "f81918d37dbdd19a": ["Wartet. ", ["reasons"]],
+  "d0eaebec9cf50f79": "Er meldet sich von selbst wieder an. Um seinen Zugriff zu beenden, entferne ihn unter Einstellungen → Umgebungen → Gekoppelte Computer.",
+  "37b44498f7c98abd": "Das ist ein gekoppelter Computer. Ändere oder entferne ihn unter Einstellungen → Umgebungen → Gekoppelte Computer."
 }

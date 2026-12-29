@@ -135,8 +135,8 @@ This needs two Macs on one Wi-Fi and a third device. Give each Fox its own data 
 9. With the background service on, restart both Macs and open no window. The other Mac must show each as **On**. If not, note whether Local Network lists the service.
 10. Pair with **Memory and workers**. Open the same Git project on both. On A ask for a group of four workers. Some run on B, and their results come back to A. The other way round works too.
 11. Start a long worker on B from A, then set A to **Memory only** on B. B appears on A as unlinked within a minute, and new workers stay on A.
-12. Set it back to **Memory and workers**. A links again without a code. Start a long worker again and set A to **Full access** on B: it goes on. Remove A on B: it stops.
-13. Turn one Git project on under **Choose projects** on both. Save a note on A as a person, then choose **Sync now**. B has it. Delete it on B and sync: it is gone on A.
+12. Set it back to **Memory and workers**. A links again without a code. Start a long worker again and set A to **Full access** on B: it goes on. Set it back to **Memory and workers**: it goes on, but one that A started under **Full access** stops. Remove A on B: all stop.
+13. Turn one Git project on under **Choose projects** on both. Save a note on A as a person, then choose **Sync now**. B has it, and `fox mem list` on B names A as its author. Delete it on B and sync: it is gone on A.
 14. Quit Fox on B and choose **Sync now** on A. A says that B is off. Start B. The next note arrives without a click.
 15. Pair with **Memory only**. On B give A **Full access**. A still sends no work to B until **My work may go there** is on at A.
 16. Let B sleep for ten minutes while A shows a code. After waking, the old code is refused.

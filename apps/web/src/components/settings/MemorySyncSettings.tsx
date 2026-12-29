@@ -184,8 +184,9 @@ export function MemorySyncRows({
               </DialogTitle>
               <DialogDescription>
                 <T>
-                  A project is shared when it is on at both computers. What the other computer says
-                  a person wrote counts as that here too.
+                  A project is shared with every paired computer where it is on too, also with one
+                  you pair later. Each can change and delete the shared notes. What a person wrote
+                  there shows that computer's name.
                 </T>
               </DialogDescription>
             </DialogHeader>

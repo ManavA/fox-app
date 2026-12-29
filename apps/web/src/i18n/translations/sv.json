@@ -14203,7 +14203,6 @@
   "7a0c7fc12f70689e": "Den här datorn är inte på ett privat nätverk.",
   "6f1d7fbb1b838425": "Den här datorn är inte längre parkopplad.",
   "88af032db0be2663": "Fox kunde inte spara detta. Kontrollera ledigt diskutrymme och försök igen.",
-  "90d422f336f25f6f": "Delar projektanteckningar när minnessynken är på. Inga chattar, inga agenter.",
   "a8d05f7fed8580c2": "Agenter på varje dator kan också agera som du på den andra.",
   "966a34482b7202fa": "Det gick inte att läsa in parkopplade datorer",
   "8b94f86a175871f3": "Inga parkopplade datorer",
@@ -14247,7 +14246,6 @@
   "1bb42d428fcb6392": "Synka nu",
   "dd12e2c1b84088be": "Anslut till",
   "cb05619f8cce69a7": "Delat minne",
-  "d0a30b07de2e6220": "Ett projekt delas när det är på på båda datorerna. Det som den andra datorn säger att en människa skrev räknas så även här.",
   "5ab94e4cfcbdd9c6": "Anteckningar som inte hör till något projekt",
   "6be854d56b3b316f": "Installera fox-db på den här datorn först.",
   "f8fa3096e3d0a457": "fox-db på den här datorn kan inte synka minnet än. Det krävs en nyare version.",
@@ -14289,5 +14287,10 @@
   "75495a30609ad453": "En dator som inte tar emot arbete",
   "02395023ab420acb": "Kör agenter på",
   "5a42afbd6757501c": "Agenter",
-  "3251425d2aeb1c9f": "Kör agenter på"
+  "3251425d2aeb1c9f": "Kör agenter på",
+  "d0eaebec9cf50f79": "Den loggar in igen av sig själv. Ta bort den under Inställningar → Miljöer → Parkopplade datorer för att avsluta åtkomsten.",
+  "185dbf603198556b": "Delar projektanteckningar när minnessynk är på. Varje dator kan också ändra och ta bort de delade anteckningarna. Inga chattar, inga agenter.",
+  "37b44498f7c98abd": "Det här är en parkopplad dator. Ändra eller ta bort den under Inställningar → Miljöer → Parkopplade datorer.",
+  "7df3050508011f6a": "Om du redan delar anteckningar för vissa projekt får den här datorn dem också.",
+  "839bdc25b7800c9a": "Ett projekt delas med varje parkopplad dator där det också är på, även med dem du parkopplar senare. Alla kan ändra och ta bort de delade anteckningarna. Det som en person skrev där visar den datorns namn."
 }

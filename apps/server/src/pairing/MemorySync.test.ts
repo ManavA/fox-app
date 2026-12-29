@@ -40,7 +40,10 @@ const keyOf = (digit: string) => `k${digit.repeat(32)}`;
  * Stands in for the `fox` and `git` programs of one computer. `folders` maps each checkout to the
  * key of its history. It sends one note per packet.
  */
-const fakeFox = (folders: Readonly<Record<string, string>>, help = "fox mem sync on|off") => {
+const fakeFox = (
+  folders: Readonly<Record<string, string>>,
+  help = "fox mem sync apply --peer ID [--name NAME]",
+) => {
   const calls: Array<ProcessRunInput> = [];
   const on = new Map<string, Set<string>>();
   const notes = new Set<string>();
@@ -180,6 +183,12 @@ it.live("shares nothing until the person turns a project on at both ends, then a
     expect(done.projects).toMatchObject([{ title: "notes b", on: true }]);
     expect(done.computers).toMatchObject([{ environmentId: "a", problem: null }]);
     expect(done.computers[0]?.lastSyncAt).not.toBeNull();
+    const [{ pairedAs } = { pairedAs: "" }] = yield* b.keys.list;
+    const applied = b.fox.calls.filter(({ args }) => args[2] === "apply");
+    expect(pairedAs).not.toBe("");
+    expect(new Set(applied.map(({ args }) => args.slice(3).join(" ")))).toEqual(
+      new Set([`--peer a --name ${pairedAs}`]),
+    );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

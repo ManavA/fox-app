@@ -114,7 +114,7 @@ Pair two of your computers so they can share memory and start workers on each ot
 
 | Choice                 | What it allows on each computer                                                                                          |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Memory only**        | Shares project notes once memory sync is on. No chats, no agents.                                                        |
+| **Memory only**        | Shares project notes once memory sync is on, and can change and delete the shared notes. No chats, no agents.            |
 | **Memory and workers** | Agents on the other computer also start workers here and can read the chats here. Code and task text go between the two. |
 | **Full access**        | Agents on the other computer also act as you here.                                                                       |
 
@@ -123,7 +123,7 @@ Under **Paired computers** you can change this later. Two settings are yours alo
 - **What it may do here** is the menu beside each computer. The line under its name says what the other computer allows in return.
 - **My work may go there** lets your agents send code and tasks to it. **Memory and workers** turns it on when you pair. The other computer cannot turn it on.
 
-**Remove** ends it on both and stops the work that the other computer started here. If the other computer is off, it can no longer connect, and still lists this one until you remove it there. After **Full access**, also check **Sharing & access** for devices that it added.
+**Remove** ends it on both and stops the work that the other computer started here. If the other computer is off, it can no longer connect, and still lists this one until you remove it there. Devices that it let in with its own access under **Full access** lose theirs too, also when you lower it. Its agents acted as you, though, so still check **Sharing & access** for devices you do not know. That page lists the paired computer as well, but it signs in again after a revoke there.
 
 - **Connection**: everything between the two is encrypted, and each accepts only the key it saved when you paired. Fox listens on the network for this only while a code is shown or a computer is paired. It uses the first free port from 37730 to 37739; a firewall must let it in.
 - **The code** works once, for five minutes, and ends after five wrong tries from one device or 20 in total.
@@ -143,7 +143,8 @@ fox-db keeps notes per project. Paired computers can keep the notes of the proje
 
 Fox syncs when the computers meet, within about a minute after an agent finishes, every 15 minutes, and on **Sync now**. A computer that is off catches up later. Deleting a note on one computer deletes it on the other.
 
-- **Whose words**: a note keeps the author that the other computer names. If it says that you wrote or confirmed a note, that counts here too. This is one more reason to pair only computers you control.
+- **Who can change them**: every computer that shares a project can also change and delete its notes. A computer you pair later gets the projects that are already shared, once they are on there too.
+- **Whose words**: a note that you wrote or confirmed on another computer names that computer as its author, for example `person at "Desk"`. Agents see that too. Only what you wrote or confirmed here counts as yours here. Save the same text here to confirm it.
 - **What stays here**: notes that look private, chats, file paths and the rules that Fox learned. A learned rule's note can travel with its project, but no agent on the other computer gets it as a rule.
 - **Old fox-db**: Fox says so when fox-db on either computer cannot sync yet.
 - Only you can turn this on. Agents cannot, and fox-db refuses if an agent started Fox.

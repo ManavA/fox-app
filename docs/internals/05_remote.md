@@ -50,11 +50,16 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
   still checks the token. A connection must finish TLS in 3 seconds, and strangers cannot take the places
   of saved keys.
 - **A right received is no order to use it.** `theirAccess` is what the other computer says. Work goes
-  there only if `sendsWork`, which only the person here sets, is on too.
+  there only if `sendsWork`, which only the person here sets, is on too. That holds for a link made
+  another way as well, and an unreadable pair table counts as off.
 - **A pair keeps one session.** Its row, not its token, holds the access (claim `pair`), so running work
   stays its own when the access changes. _Memory only_ and _Remove_ revoke it, and
   [`endedWork`](../../apps/server/src/pairing/endedWork.ts) stops its runs. The greeting names the live
   session; a computer that holds another one, or gets a 401, signs in again.
+- **What a pair lets in ends with it.** Codes, clients and sessions made with a pair's session, or with
+  one that it let in, carry `paired_session_id`, the pair's own session. They end when it does and when
+  its access drops below _Full access_, and they work only while it has that. Dropping it also stops the
+  runs that the pair started with full access.
 - **Placement compares shares, not free places.** [`bestPlace`](../../apps/server/src/swarm/placementRule.ts)
   decides between the computers that fit. `run_on` of the group, or else the setting `swarmRunOn`, is the
   person's choice and beats the task's `machine`. A worker that another computer may already have
@@ -68,7 +73,9 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
   only record of what is shared. Each contact asks whether a sync is due, so there is no second timer.
 - **Fox runs fox-db as the person.** [`FoxPerson`](../../apps/server/src/pairing/FoxPerson.ts) clears the
   variables that name an agent. fox-db still looks at the parent processes; do not work around that. It
-  looks for `mem sync` in `fox --help`, which opens no store, and never at the version.
+  looks for `mem sync` and `--name` in `fox --help`, which opens no store, and never at the version.
+- **Another computer's person is not the person here.** `apply --name` gets the name that the person saw
+  when pairing. fox-db writes it into the author of every note that a person wrote there.
 - **No tool and no command pairs.** Only a client with `access:write` can, as its state holds the code.
 
 ## Peer links

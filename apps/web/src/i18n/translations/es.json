@@ -14469,7 +14469,6 @@
   "7a0c7fc12f70689e": "Este equipo no está en una red privada.",
   "6f1d7fbb1b838425": "Este equipo ya no está emparejado.",
   "88af032db0be2663": "Fox no ha podido guardarlo. Comprueba el espacio libre en disco y vuelve a intentarlo.",
-  "90d422f336f25f6f": "Comparte notas del proyecto cuando la sincronización de memoria está activada. Sin chats ni agentes.",
   "a8d05f7fed8580c2": "Los agentes de cada equipo también pueden actuar como tú en el otro.",
   "966a34482b7202fa": "No se han podido cargar los equipos emparejados",
   "8b94f86a175871f3": "No hay equipos emparejados",
@@ -14513,7 +14512,6 @@
   "1bb42d428fcb6392": "Sincronizar ahora",
   "dd12e2c1b84088be": "Conectar con",
   "cb05619f8cce69a7": "Memoria compartida",
-  "d0a30b07de2e6220": "Un proyecto se comparte cuando está activado en ambos equipos. Lo que el otro equipo atribuye a una persona también cuenta así aquí.",
   "5ab94e4cfcbdd9c6": "Notas que no son de ningún proyecto",
   "6be854d56b3b316f": "Instala primero fox-db en este equipo.",
   "f8fa3096e3d0a457": "El fox-db de este equipo aún no puede sincronizar la memoria. Hace falta una versión más reciente.",
@@ -14555,5 +14553,10 @@
   "75495a30609ad453": "Un equipo que no acepta trabajo",
   "02395023ab420acb": "Ejecutar agentes en",
   "5a42afbd6757501c": "Agentes",
-  "3251425d2aeb1c9f": "Ejecutar agentes en"
+  "3251425d2aeb1c9f": "Ejecutar agentes en",
+  "d0eaebec9cf50f79": "Vuelve a iniciar sesión por sí solo. Para quitarle el acceso, elimínalo en Ajustes → Entornos → Equipos emparejados.",
+  "185dbf603198556b": "Comparte notas del proyecto cuando la sincronización de memoria está activada. Cada equipo también puede cambiar y eliminar las notas compartidas. Sin chats ni agentes.",
+  "37b44498f7c98abd": "Es un equipo emparejado. Cámbialo o elimínalo en Ajustes → Entornos → Equipos emparejados.",
+  "7df3050508011f6a": "Si ya compartes las notas de algunos proyectos, este equipo también las recibe.",
+  "839bdc25b7800c9a": "Un proyecto se comparte con cada equipo emparejado donde también esté activado, incluso con los que emparejes después. Todos pueden cambiar y eliminar las notas compartidas. Lo que una persona escribió allí muestra el nombre de ese equipo."
 }
