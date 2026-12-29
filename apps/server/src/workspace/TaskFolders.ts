@@ -310,7 +310,7 @@ export class TaskFolderCheckoutBlockedError extends Schema.TaggedError<TaskFolde
 ) {
   override get message(): string {
     const folder = this.folder === "" ? "The thread's folder" : `The ${this.folder} folder`;
-    return `${folder} holds a separate checkout instead of the thread's worktree. Move it away and try again.`;
+    return `${folder} holds a separate checkout instead of the chat's worktree. Move it away and try again.`;
   }
 }
 
@@ -1827,10 +1827,10 @@ const make = Effect.gen(function* () {
         if (yield* isSubmodule(repositoryPath))
           return yield* refuse(`${folder.name} is a submodule, so it comes with its repository.`);
         if (taskFolder.repositories.some((entry) => entry.repositoryPath === repositoryPath))
-          return yield* refuse(`${folder.name} already has a worktree in this thread.`);
+          return yield* refuse(`${folder.name} already has a worktree in this chat.`);
         if (!isWithinRoot(path, repositoryPath, taskFolder.anchor))
           return yield* refuse(
-            `${folder.name} lies outside the folders this thread's worktree was laid out for. Start a new worktree thread to include it.`,
+            `${folder.name} lies outside the folders this chat's worktree was laid out for. Start a new worktree chat to include it.`,
           );
         const worktreePath = mapped(taskFolder, repositoryPath);
         const insideLinkedProject =
@@ -1998,7 +1998,7 @@ const make = Effect.gen(function* () {
       if (threadIds.length > 0) {
         return yield* new TaskFolderError({
           operation: "remove",
-          detail: "The worktree is still used by a thread.",
+          detail: "The worktree is still used by a chat.",
         });
       }
     });

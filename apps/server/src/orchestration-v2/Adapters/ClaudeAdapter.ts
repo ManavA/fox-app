@@ -968,7 +968,7 @@ export class ClaudeConversationNotFoundError extends Schema.TaggedError<ClaudeCo
   },
 ) {
   override get message(): string {
-    return "Claude Code could not find this conversation to resume. Send the message again to continue in a new Claude session with this thread's history.";
+    return "Claude Code could not find this conversation to resume. Send the message again to continue in a new Claude session with this chat's history.";
   }
 }
 
@@ -4790,7 +4790,7 @@ const decodeClaudeEnvSettings = Schema.decodeUnknownOption(
 export function claudeAutoModeUnavailableNotice(
   reason: ProviderRuntimeModeLimitReason | undefined,
 ): string {
-  const switchMode = "Switch this thread to Supervised or Auto-accept edits";
+  const switchMode = "Switch this chat to Supervised or Auto-accept edits";
   switch (reason) {
     case "managed-settings":
       return `Asking about each action: your organization's Claude settings turn auto mode off. ${switchMode}.`;
@@ -5962,7 +5962,7 @@ function resultUserFacingError(result: SDKResultMessage): string | undefined {
 }
 
 const CONTEXT_WINDOW_FULL_ERROR =
-  "Claude stopped: the prompt exceeds the model's context window. Run /compact or start a new thread.";
+  "Claude stopped: the prompt exceeds the model's context window. Run /compact or start a new chat.";
 
 function terminalResultError(
   reason: SDKResultMessage["terminal_reason"],

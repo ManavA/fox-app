@@ -756,7 +756,7 @@ it.effect(
           "Agent feedback is set to When I ask: send a report only when the user asks for one.",
         );
         expect(yield* refused({}, { source: "cli" })).toBe(
-          "Agent feedback is set to When I ask: ask your agent in a thread to send it, so you can approve what is sent.",
+          "Agent feedback is set to When I ask: ask your agent in a chat to send it, so you can approve what is sent.",
         );
         yield* setMode("auto");
         expect(yield* Ref.get(events)).toEqual([]);

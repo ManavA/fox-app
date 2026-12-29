@@ -383,7 +383,7 @@ const make = Effect.gen(function* () {
       return {
         projectId: null,
         projectSelectionRequired: true,
-        reason: "Choose the destination project for this thread.",
+        reason: "Choose the destination project for this chat.",
       } as const;
     }
     const rowsById = new Map<ProjectId, ProjectListRow>();
