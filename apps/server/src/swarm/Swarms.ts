@@ -27,13 +27,16 @@ import {
   SwarmCapacity,
   SwarmCommitBundle,
   SwarmGitCommit,
+  type SwarmListResult,
   type SwarmTask,
   type Swarm,
   type SwarmCounts,
+  type SwarmPlace,
   type SwarmSendFailure,
   type SwarmWaitReason,
   type SwarmWorker,
 } from "@t3tools/contracts/swarm";
+import type { SwarmRunOn } from "@t3tools/contracts/settings";
 import { commandLine } from "@t3tools/shared/recorded-checks";
 import { isSameOrInsideProjectPath } from "@t3tools/shared/path";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
@@ -95,6 +98,7 @@ import * as ServerConfig from "../config.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { bestPlace } from "./placementRule.ts";
 import * as SwarmStore from "./SwarmStore.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { projectFolders } from "../workspace/WorkspaceFolders.ts";
@@ -204,6 +208,11 @@ export interface SwarmsShape {
     OrchestratorMcpFailure,
     Effect.Services<ReturnType<typeof PeerBranchTransfer.stage>>
   >;
+  /** The person's choice for the workers of a group that have not started. */
+  readonly setRunOn: (
+    swarmId: string,
+    runOn: SwarmRunOn,
+  ) => Effect.Effect<void, OrchestratorMcpFailure>;
   readonly send: (
     scope: McpInvocationScope,
     input: { readonly workerId: string; readonly message: string },
@@ -246,7 +255,7 @@ export interface SwarmsShape {
     threadId?: ThreadId,
     options?: { readonly includeActivity?: boolean; readonly racesOnly?: boolean },
   ) => Effect.Effect<
-    { readonly swarms: ReadonlyArray<Swarm>; readonly running: number; readonly limit: number },
+    Pick<typeof SwarmListResult.Type, "swarms" | "running" | "limit" | "computers">,
     OrchestratorMcpFailure
   >;
   readonly raceStatuses: () => Effect.Effect<ReadonlyArray<RaceLeadStatus>, OrchestratorMcpFailure>;
@@ -530,6 +539,7 @@ const make = Effect.gen(function* () {
     Effect.map((current) => ({
       workers: current.swarmWorkerLimit,
       depth: current.swarmDepthLimit,
+      runOn: current.swarmRunOn,
     })),
     Effect.mapError((error) => invalid(`The settings could not be read: ${error.message}`)),
   );
@@ -645,6 +655,7 @@ const make = Effect.gen(function* () {
         : (peerMachines.get(row.environmentId) ??
           (link === undefined ? null : { label: link.label, os: "unknown" })),
       ...(disconnected ? { disconnected: true as const } : {}),
+      ...(includeFiles && row.places !== null ? { places: row.places } : {}),
       pendingRequest,
       threadId: row.threadId,
       taskId: row.taskId,
@@ -741,11 +752,12 @@ const make = Effect.gen(function* () {
         ? [clash]
         : [];
     });
-    const { race: state, ...group } = swarm;
+    const { race: state, runOn, ...group } = swarm;
     const race = state === null ? {} : { race: yield* raceView(state, swarm.leadThreadId, rows) };
     return {
       ...group,
       ...race,
+      ...(runOn === null ? {} : { runOn }),
       environmentId: hereId,
       counts,
       waitingFor: counts.queued === 0 ? null : waitingFor,
@@ -776,11 +788,11 @@ const make = Effect.gen(function* () {
   const startWorker = Effect.fn("Swarms.startWorker")(function* (
     row: SwarmStore.WorkerRow,
     parent: OrchestrationV2ThreadShell,
-    placementReason: string | null,
+    placement: Placement | undefined,
   ) {
     if (!(yield* store.claim(row.workerId))) return;
-    if (row.task.machine === "any" || row.task.machine === undefined) {
-      yield* store.place(row.workerId, row.environmentId, placementReason ?? row.placementReason);
+    if (placement !== undefined) {
+      yield* store.place(row.workerId, row.environmentId, placement.reason, placement.places);
     }
     const task = yield* Effect.result(
       Effect.gen(function* () {
@@ -956,11 +968,16 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const freePlaces = Effect.fn("Swarms.freePlaces")(function* () {
+  const roomHere = Effect.fn("Swarms.roomHere")(function* () {
     const { workers } = yield* limits;
     const used = yield* stored(Effect.flatMap(store.open, occupied));
     const { memory } = yield* host.readPressure;
-    return memory === "severe" ? 0 : Math.max(0, workers - used);
+    return {
+      free: memory === "severe" ? 0 : Math.max(0, workers - used),
+      used,
+      limit: workers,
+      memoryFree: (yield* host.read).availableMemoryBytes,
+    };
   });
 
   const peerCapacity: SwarmsShape["peerCapacity"] = Effect.fn("Swarms.peerCapacity")(
@@ -969,8 +986,8 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => invalid("Could not read this machine's settings.")),
       );
       if (!current.acceptRemoteSwarmWorkers) yield* requirePaired(sessionId);
-      const free = yield* freePlaces();
-      if (free > 0) {
+      const room = yield* roomHere();
+      if (room.free > 0) {
         const wanted =
           target ??
           (current.swarmWorkerModelSelection === null
@@ -981,19 +998,16 @@ const make = Effect.gen(function* () {
               });
         yield* orchestrator.selectSwarmWorker(projectId, wanted);
       }
-      return { free, machine: yield* localMachine };
+      return { ...room, machine: yield* localMachine };
     },
   );
 
   /** Paired computers that let this one start workers there, and that its person sends work to. */
+  const takesWork = (row: PairKeys.PairRow) =>
+    row.sendsWork && PairKeys.allowsWorkers(row.theirAccess);
   const workerComputers = pairedComputers.pipe(
     Effect.map(
-      (known) =>
-        new Set(
-          known.flatMap((row) =>
-            row.sendsWork && PairKeys.allowsWorkers(row.theirAccess) ? [row.environmentId] : [],
-          ),
-        ),
+      (known) => new Set(known.filter(takesWork).map(({ environmentId }) => environmentId)),
     ),
   );
   /** Paired computers that this one's person sends no work to, even when a task names them. */
@@ -1004,116 +1018,175 @@ const make = Effect.gen(function* () {
   );
 
   /** Two computers that do not understand each other: names the one that needs the update. */
-  const olderOf = Effect.fnUntraced(function* (
-    environmentId: EnvironmentId,
-    label: string,
-    message: string,
-  ) {
+  const olderOf = Effect.fnUntraced(function* (environmentId: EnvironmentId, label: string) {
     const peer = yield* links.resolve(environmentId).pipe(Effect.option);
-    if (Option.isNone(peer)) return "Could not reach this computer.";
+    if (Option.isNone(peer)) return "unreachable" as const;
     const theirs = peer.value.capabilities.swarmWorkers ?? 0;
-    if (theirs === SWARM_WORKERS_VERSION) return message;
-    return theirs < SWARM_WORKERS_VERSION
-      ? `Update Fox on ${label} to use its workers.`
-      : `Update Fox on ${(yield* localMachine).label} to use workers on ${label}.`;
+    if (theirs === SWARM_WORKERS_VERSION) return null;
+    return theirs < SWARM_WORKERS_VERSION ? label : (yield* localMachine).label;
   });
 
   const placement = Effect.fn("Swarms.placement")(function* (
     row: SwarmStore.WorkerRow,
     parent: OrchestrationV2ThreadShell,
+    pin: string | undefined,
   ) {
     const own = yield* localMachine;
     const askedSystem = row.task.system;
-    const systemReason = ({ os }: SwarmCapacity["machine"]) =>
-      askedSystem === undefined || os === askedSystem
-        ? null
-        : `Runs ${os}, but this worker needs ${askedSystem}.`;
     const target = taskInput(row).target;
-    const candidate = (
-      environmentId: EnvironmentId,
-      label: string,
-      free: number,
-      reason: string | null,
-    ) => ({ environmentId, label, free, reason });
-    const mismatch = systemReason(own);
-    let local = candidate(hereId, own.label, 0, mismatch ?? "No free worker slots.");
-    if (mismatch === null) {
-      const free = yield* freePlaces();
-      if (free > 0) {
-        const selected = yield* Effect.result(
-          orchestrator.selectSwarmWorker(parent.projectId, target),
-        );
-        local =
-          selected._tag === "Success"
-            ? candidate(hereId, own.label, free, null)
-            : candidate(hereId, own.label, 0, selected.failure.message);
-      }
-    }
-    const linked =
-      row.task.shared === true ? [] : yield* links.names.pipe(Effect.orElseSucceed(() => []));
-    const known = row.task.machine === undefined ? yield* workerComputers : undefined;
-    // A task that names no computer goes only where the person allowed workers by pairing.
-    const closed = yield* closedComputers;
-    const candidates = linked.filter(
-      ({ environmentId }) =>
-        !closed.has(environmentId) && (known === undefined || known.has(environmentId)),
-    );
+    type Found = SwarmPlace & { readonly free: number; readonly reason: string | null };
+    const place = (
+      at: Pick<SwarmPlace, "environmentId" | "label">,
+      state: SwarmPlace["state"],
+      reason: string,
+      detail?: string,
+    ): Found => ({
+      environmentId: at.environmentId,
+      label: at.label,
+      state,
+      ...(detail === undefined ? {} : { detail }),
+      free: 0,
+      reason,
+    });
+    const wrongSystem = (
+      at: Pick<SwarmPlace, "environmentId" | "label">,
+      { os }: SwarmCapacity["machine"],
+    ) =>
+      askedSystem === undefined || os === askedSystem
+        ? undefined
+        : place(at, "system", `Runs ${os}, but this worker needs ${askedSystem}.`, askedSystem);
+    const withRoom = (
+      at: Pick<SwarmPlace, "environmentId" | "label">,
+      { free, used, limit, memoryFree }: Omit<SwarmCapacity, "machine">,
+    ): Found => ({
+      ...place(at, "passed", "Another computer was chosen."),
+      ...(free > 0
+        ? {}
+        : used !== undefined && limit !== undefined && used < limit
+          ? { state: "memory" as const, reason: "Not enough memory." }
+          : { state: "full" as const, reason: "No free worker slots." }),
+      free,
+      ...(used === undefined ? {} : { used }),
+      ...(limit === undefined ? {} : { limit }),
+      ...(memoryFree === undefined ? {} : { memoryFree }),
+    });
+    const lookHere = Effect.fnUntraced(function* () {
+      const at = { environmentId: hereId, label: own.label };
+      const mismatch = wrongSystem(at, own);
+      if (mismatch !== undefined) return mismatch;
+      const room = withRoom(at, yield* roomHere());
+      if (room.free === 0) return room;
+      const selected = yield* Effect.result(
+        orchestrator.selectSwarmWorker(parent.projectId, target),
+      );
+      return selected._tag === "Success"
+        ? room
+        : place(at, "other", selected.failure.message, selected.failure.message);
+    });
     const scope = scopeOf(parent, row.workerId);
-    const peers = yield* Effect.forEach(
+    const lookThere = Effect.fnUntraced(function* (at: {
+      readonly environmentId: EnvironmentId;
+      readonly label: string;
+    }) {
+      const { environmentId, label } = at;
+      const unreachable = place(at, "unreachable", "Could not reach this computer.");
+      const project = yield* Effect.result(
+        remote.swarmProject(scope, environmentId, parent.projectId),
+      );
+      if (project._tag === "Failure") {
+        const { code, message } = project.failure;
+        return code === "invalid_request" && message.startsWith("No project there")
+          ? place(at, "no_project", "This computer has no matching project.")
+          : code === "orchestration_error"
+            ? unreachable
+            : place(at, "other", message, message);
+      }
+      const checked = yield* Effect.result(
+        forwarding.call(scope, PeerCapacityTool, environmentId, {
+          action: "capacity",
+          projectId: project.success,
+          ...(target === undefined ? {} : { target }),
+        }),
+      );
+      if (checked._tag === "Failure") {
+        const { code, message } = checked.failure;
+        if (code === "invalid_request" || message.includes("did not match this version")) {
+          const older = yield* olderOf(environmentId, label);
+          return older === "unreachable"
+            ? unreachable
+            : older === null
+              ? place(at, "other", message, message)
+              : place(
+                  at,
+                  "update",
+                  older === label
+                    ? `Update Fox on ${label} to use its workers.`
+                    : `Update Fox on ${older} to use workers on ${label}.`,
+                  older,
+                );
+        }
+        return code === "orchestration_error" ? unreachable : place(at, "other", message, message);
+      }
+      const { capacity } = checked.success;
+      peerMachines.set(environmentId, capacity.machine);
+      return wrongSystem(at, capacity.machine) ?? withRoom(at, capacity);
+    });
+
+    const closed = yield* closedComputers;
+    const linked =
+      row.task.shared === true || pin === "local"
+        ? []
+        : yield* links.names.pipe(Effect.orElseSucceed(() => []));
+    // A task that names no computer goes only where the person allowed workers by pairing.
+    const known =
+      pin === undefined && row.task.machine === undefined ? yield* workerComputers : undefined;
+    const candidates = linked.filter(({ environmentId }) =>
+      pin === undefined
+        ? !closed.has(environmentId) && (known === undefined || known.has(environmentId))
+        : environmentId === pin,
+    );
+    const here = pin === undefined || pin === "local" ? [yield* lookHere()] : [];
+    const there = yield* Effect.forEach(
       candidates,
-      Effect.fnUntraced(function* ({ environmentId, label }) {
-        const project = yield* Effect.result(
-          remote.swarmProject(scope, environmentId, parent.projectId),
-        );
-        if (project._tag === "Failure") {
-          const failure = project.failure;
-          const reason =
-            failure.code === "invalid_request" && failure.message.startsWith("No project there")
-              ? "This computer has no matching project."
-              : failure.code === "orchestration_error"
-                ? "Could not reach this computer."
-                : failure.message;
-          return candidate(environmentId, label, 0, reason);
-        }
-        const checked = yield* Effect.result(
-          forwarding.call(scope, PeerCapacityTool, environmentId, {
-            action: "capacity",
-            projectId: project.success,
-            ...(target === undefined ? {} : { target }),
-          }),
-        );
-        if (checked._tag === "Failure") {
-          const failure = checked.failure;
-          const reason =
-            failure.code === "invalid_request" ||
-            failure.message.includes("did not match this version")
-              ? yield* olderOf(environmentId, label, failure.message)
-              : failure.code === "orchestration_error"
-                ? "Could not reach this computer."
-                : failure.message;
-          return candidate(environmentId, label, 0, reason);
-        }
-        const { capacity } = checked.success;
-        peerMachines.set(environmentId, capacity.machine);
-        const mismatch = systemReason(capacity.machine);
-        return candidate(
-          environmentId,
-          label,
-          mismatch === null ? capacity.free : 0,
-          mismatch ?? (capacity.free === 0 ? "No free worker slots." : null),
-        );
-      }),
+      (at) =>
+        closed.has(at.environmentId)
+          ? Effect.succeed(place(at, "closed", "It takes no work from this computer."))
+          : lookThere(at),
       { concurrency: 4 },
     );
-    const best = peers.reduce(
-      (current, option) => (option.free > current.free ? option : current),
-      local,
-    );
-    const environmentId = best.free > 0 ? best.environmentId : undefined;
-    const reasons = [local, ...peers]
-      .filter((option) => option.environmentId !== environmentId)
-      .map((option) => `${option.label}: ${option.reason ?? "Another computer was chosen."}`);
-    return { environmentId, reason: reasons.length === 0 ? null : reasons.join("\n") };
+    const found = [...here, ...there];
+    if (found.length === 0 && pin !== undefined) {
+      const environmentId = EnvironmentId.make(pin);
+      const pair = (yield* pairedComputers).find((known) => known.environmentId === pin);
+      const at = { environmentId, label: pair?.label ?? pin };
+      found.push(
+        pair !== undefined && !takesWork(pair)
+          ? place(at, "closed", "It takes no work from this computer.")
+          : place(at, "unreachable", "Could not reach this computer."),
+      );
+    }
+    const best = bestPlace(found);
+    const reasons = found
+      .filter((option) => option !== best)
+      .map(({ label, reason }) => `${label}: ${reason}`);
+    return {
+      environmentId: best?.environmentId,
+      reason: reasons.length === 0 ? null : reasons.join("\n"),
+      places: found.map(({ free: _free, reason: _reason, ...option }): SwarmPlace =>
+        option.environmentId === best?.environmentId ? { ...option, state: "chosen" } : option,
+      ),
+    };
+  });
+  type Placement = Effect.Success<ReturnType<typeof placement>>;
+
+  /** Where the person wants this worker, if that still can and may be decided. */
+  const pinOf = Effect.fnUntraced(function* (row: SwarmStore.WorkerRow) {
+    // Another computer may already have accepted it, and a shared folder is only here.
+    const placed = row.environmentId !== anyMachine && row.baseCommit !== null;
+    if (row.raceTarget !== null || row.task.shared === true || placed) return undefined;
+    const group = yield* stored(store.swarm(row.swarmId));
+    const runOn = group?.runOn ?? (yield* limits).runOn;
+    return runOn === null || runOn === "any" ? undefined : runOn === hereId ? "local" : runOn;
   });
 
   let retryScheduled = false;
@@ -1359,6 +1432,8 @@ const make = Effect.gen(function* () {
     yield* reconcileStops();
     yield* reconcileResults();
     const waiting = new Map<string, SwarmWaitReason>();
+    // A place that frees meanwhile wakes the next round, so a later worker does not overtake.
+    let full = false;
     while (true) {
       const open = yield* store.open;
       activeWorkers = new Set(
@@ -1397,29 +1472,43 @@ const make = Effect.gen(function* () {
         yield* reconcileStops();
         continue;
       }
+      const pin = yield* pinOf(next);
+      const named = next.environmentId === anyMachine ? pin : (pin ?? next.environmentId);
       const chosen =
-        next.environmentId === anyMachine
-          ? yield* placement(next, parent)
-          : { environmentId: next.environmentId, reason: null };
-      const { environmentId } = chosen;
-      if (environmentId === undefined) {
-        yield* store.placementReason(next.workerId, chosen.reason);
-        waiting.set(next.workerId, "machine");
+        pin !== undefined ||
+        next.environmentId === anyMachine ||
+        (yield* closedComputers).has(next.environmentId)
+          ? yield* placement(next, parent, named)
+          : undefined;
+      const environmentId = chosen === undefined ? next.environmentId : chosen.environmentId;
+      if (chosen !== undefined && environmentId === undefined) {
+        yield* store.notPlaced(next.workerId, chosen.reason, chosen.places);
+        const [only] = chosen.places;
+        waiting.set(
+          next.workerId,
+          pin === "local" && only?.state === "full"
+            ? "limit"
+            : pin === "local" && only?.state === "memory"
+              ? "memory"
+              : "machine",
+        );
         continue;
       }
+      if (environmentId === undefined) continue;
       const row = { ...next, environmentId };
       const reason = yield* environmentId === hereId
         ? admission.withPermits(1)(
             Effect.gen(function* () {
               const { workers } = yield* limits;
-              if ((yield* occupied(open)) >= workers) return "limit" as const;
+              full ||= (yield* occupied(open)) >= workers;
+              if (full) return "limit" as const;
               if (row.task.shared === true && (yield* sharedFolderBusy(parent, open)))
                 return "limit" as const;
               if ((yield* host.readPressure).memory === "severe") return "memory" as const;
-              return yield* startWorker(row, parent, chosen.reason);
+              return yield* startWorker(row, parent, chosen);
             }),
           )
-        : startWorker(row, parent, chosen.reason);
+        : startWorker(row, parent, chosen);
       if (reason !== undefined) waiting.set(next.workerId, reason);
     }
   });
@@ -2161,8 +2250,30 @@ const make = Effect.gen(function* () {
       ),
       running,
       limit: racesOnly ? 0 : (yield* limits).workers,
+      ...(racesOnly || scope.thread !== undefined
+        ? {}
+        : {
+            computers: (yield* pairedComputers)
+              .filter(takesWork)
+              .map(({ environmentId, label }) => ({ environmentId, label })),
+          }),
     };
   });
+
+  const setRunOn: SwarmsShape["setRunOn"] = Effect.fn("Swarms.setRunOn")(
+    function* (swarmId, runOn) {
+      const known = new Set<string>(["any", "local", ...(yield* workerComputers)]);
+      if (runOn !== null && !known.has(runOn)) {
+        return yield* invalid("That computer takes no workers from this one.");
+      }
+      if ((yield* stored(store.swarm(swarmId))) === undefined) {
+        return yield* invalid(`No agent group ${swarmId}.`);
+      }
+      yield* stored(store.setRunOn(swarmId, runOn));
+      yield* announce;
+      yield* wake;
+    },
+  );
 
   const stopRunning = Effect.fnUntraced(function* (row: SwarmStore.WorkerRow) {
     if (row.environmentId !== hereId) {
@@ -2708,6 +2819,7 @@ const make = Effect.gen(function* () {
     wait,
     read,
     list,
+    setRunOn,
     stop,
     subscribeChanges: Effect.fn("Swarms.subscribeChanges")(function* (includeActivity = true) {
       const state = yield* PubSub.subscribe(changed);

@@ -8257,5 +8257,14 @@
   "ad9b7a41d3908b43": "De två Fox-versionerna passar inte ihop. Uppdatera båda.",
   "3fb3ef302fd673f3": "Den delar minne med den här datorn. Den tar inte emot agenter.",
   "d7a5b5865d7f3deb": "Den låter den här datorn starta agenter där.",
-  "05991773600375ba": "Den ger den här datorn full åtkomst."
+  "05991773600375ba": "Den ger den här datorn full åtkomst.",
+  "d24f3e79ef83228b": [["label"], ": ", ["used"], " av ", ["limit"], " platser används"],
+  "8a37d57e92a64775": [["label"], ": ", ["used"], " av ", ["limit"], " platser används, ", ["memory"], " GB ledigt"],
+  "94f47c0f0c0c6a4b": [["label"], ": för lite minne"],
+  "baf4dead52d2e9aa": [["label"], ": agenten behöver ett annat system"],
+  "6a4a6f6b722b9c41": [["label"], ": avstängd eller går inte att nå"],
+  "e1e946ea10b0cd62": [["label"], ": inget projekt med det här Git-repot"],
+  "25cb6bd92aafaa1d": [["label"], ": tar inte emot arbete från den här datorn"],
+  "a86722f850a56f45": [["label"], ": uppdatera Fox på ", ["computer"]],
+  "f81918d37dbdd19a": ["Väntar. ", ["reasons"]]
 }

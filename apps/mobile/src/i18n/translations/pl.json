@@ -9137,5 +9137,14 @@
   "ad9b7a41d3908b43": "Wersje Fox na obu komputerach nie pasują do siebie. Zaktualizuj obie.",
   "3fb3ef302fd673f3": "Udostępnia pamięć temu komputerowi. Nie przyjmuje agentów.",
   "d7a5b5865d7f3deb": "Pozwala temu komputerowi uruchamiać tam agentów.",
-  "05991773600375ba": "Daje temu komputerowi pełny dostęp."
+  "05991773600375ba": "Daje temu komputerowi pełny dostęp.",
+  "d24f3e79ef83228b": [["label"], ": zajęte miejsca ", ["used"], " z ", ["limit"]],
+  "8a37d57e92a64775": [["label"], ": zajęte miejsca ", ["used"], " z ", ["limit"], ", wolne ", ["memory"], " GB"],
+  "94f47c0f0c0c6a4b": [["label"], ": za mało pamięci"],
+  "baf4dead52d2e9aa": [["label"], ": agent wymaga innego systemu"],
+  "6a4a6f6b722b9c41": [["label"], ": wyłączony lub nieosiągalny"],
+  "e1e946ea10b0cd62": [["label"], ": brak projektu z tym repozytorium Git"],
+  "25cb6bd92aafaa1d": [["label"], ": nie przyjmuje pracy z tego komputera"],
+  "a86722f850a56f45": [["label"], ": zaktualizuj Fox na komputerze ", ["computer"]],
+  "f81918d37dbdd19a": ["Oczekuje. ", ["reasons"]]
 }

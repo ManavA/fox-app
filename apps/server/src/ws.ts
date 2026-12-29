@@ -1397,6 +1397,7 @@ const SWARM_WS_RPC_TAGS = [
   WS_METHODS.swarmSend,
   WS_METHODS.swarmTellClash,
   WS_METHODS.swarmStop,
+  WS_METHODS.swarmSetRunOn,
 ] as const;
 export const SwarmWsRpcGroup = pickServerWsRpcGroup(SWARM_WS_RPC_TAGS);
 const VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS = [
@@ -3711,6 +3712,7 @@ export const layerSwarmWsRpc = (
                 .pipe(Effect.map((worker) => ({ workers: [worker], failures: [] }))),
         [WS_METHODS.swarmTellClash]: ({ id }) => guard.tell(id),
 
+        [WS_METHODS.swarmSetRunOn]: ({ swarmId, runOn }) => swarms.setRunOn(swarmId, runOn),
         [WS_METHODS.swarmStop]: (input) => swarms.stop(scope, input).pipe(Effect.map(projectSwarm)),
       });
     }),
@@ -5787,16 +5789,21 @@ export const layer = Layer.unwrap(
           Layer.merge(
             connection.middleware,
             Layer.unwrap(
-              Effect.map(serverBrowser.profileReporter, (reportProfiles) =>
-                layerWsRpc(
-                  environmentId,
-                  connection.session,
-                  connection.clientAnalyticsProps,
-                  serverBrowser,
-                  reportProfiles,
-                  connection.settingsClient,
-                  connection.directFileAttachments,
+              Effect.map(
+                Effect.andThen(
+                  Effect.forkDetach(pairedComputers.wake),
+                  serverBrowser.profileReporter,
                 ),
+                (reportProfiles) =>
+                  layerWsRpc(
+                    environmentId,
+                    connection.session,
+                    connection.clientAnalyticsProps,
+                    serverBrowser,
+                    reportProfiles,
+                    connection.settingsClient,
+                    connection.directFileAttachments,
+                  ),
               ),
             ).pipe(
               // Handler-context reporters see only request defects, not server-wide defects.

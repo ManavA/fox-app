@@ -143,6 +143,9 @@ export const request = Effect.fn("PairClient.request")(
           },
         },
         (response) => {
+          // Without a length, a cut answer and a whole one end the same way.
+          const { "content-length": length, "transfer-encoding": coding } = response.headers;
+          if (length === undefined && coding !== "chunked") return fail("bad_answer");
           const chunks: Array<Buffer> = [];
           let size = 0;
           response.on("data", (chunk: Buffer) => {
@@ -152,6 +155,7 @@ export const request = Effect.fn("PairClient.request")(
           });
           response.on("error", () => fail("unreachable"));
           response.on("end", () => {
+            if (!response.complete) return fail("unreachable");
             try {
               const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
               resume(Effect.succeed({ status: response.statusCode ?? 0, body, ...proof }));

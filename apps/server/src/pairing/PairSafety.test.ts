@@ -2,6 +2,9 @@
 import * as NodeHttp from "node:http";
 import * as NodeDgram from "node:dgram";
 import * as NodeNet from "node:net";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- TLS runs over Node streams.
+import * as NodeStream from "node:stream";
+import * as NodeTls from "node:tls";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -20,6 +23,7 @@ import * as Stream from "effect/Stream";
 
 import { descriptorOf, servePeer } from "../peer/PeerLinks.testkit.ts";
 import * as PairClient from "./PairClient.ts";
+import { makeCertificate } from "./pairCertificate.ts";
 import {
   layerPairNetwork,
   makeComputer,
@@ -474,5 +478,53 @@ it.live("a removal from the other side ends that computer's open connections", (
       socket.once("close", () => resume(Effect.void));
       socket.resume();
     }).pipe(Effect.timeout("900 millis"));
+  }),
+);
+
+it.live("a computer that was off is asked again when the app opens or the network changes", () =>
+  Effect.gen(function* () {
+    let addresses = ["127.0.0.1"];
+    const timing = { watch: Duration.millis(20), contact: Duration.hours(1) };
+    const a = yield* makeComputer("a", timing, undefined, () => addresses);
+    const b = yield* makeComputer("b");
+    yield* pairComputers(a, b, { asked: "memory" });
+    const [row] = yield* eventually(a.keys.list, ([known]) => known!.addresses.length > 0);
+    const reachable = (at: ReadonlyArray<string>) => a.keys.setAddresses(row!.environmentId, at);
+    const isOff = Effect.gen(function* () {
+      yield* reachable(["127.0.0.1:1"]);
+      yield* a.pairs.refresh;
+      expect((yield* a.until(() => true)).computers[0]?.status).toBe("off");
+      yield* reachable(row!.addresses);
+    });
+    yield* isOff;
+    yield* a.pairs.wake;
+    expect((yield* a.until(() => true)).computers[0]?.status).toBe("on");
+    yield* isOff;
+    addresses = ["127.0.0.1", "127.0.0.2"];
+    yield* a
+      .until(({ computers }) => computers[0]?.status === "on")
+      .pipe(Effect.timeout("5 seconds"));
+  }),
+);
+
+it.live("takes an answer only when HTTP says that it is whole", () =>
+  Effect.gen(function* () {
+    const identity = makeCertificate();
+    const answered = Effect.fnUntraced(function* (text: string) {
+      const [near, far] = NodeStream.duplexPair();
+      const socket = new NodeTls.TLSSocket(far, {
+        ...PairClient.pairTlsOptions(identity),
+        isServer: true,
+        requestCert: true,
+      });
+      socket.on("error", () => undefined);
+      socket.once("data", () => socket.end(text));
+      return yield* PairClient.request({ identity, via: () => near, path: "/", body: {} });
+    });
+    const head = "HTTP/1.1 200 OK\r\n";
+    expect((yield* answered(`${head}content-length: 2\r\n\r\n{}`)).status).toBe(200);
+    for (const cut of [`${head}\r\n{}`, `${head}content-length: 9\r\n\r\n{}`]) {
+      expect((yield* Effect.flip(answered(cut)))._tag).toBe("PairRequestError");
+    }
   }),
 );

@@ -183,6 +183,7 @@ describe("runMigrations", () => {
           "SharedSessionSubagentIndexes",
           "LaunchNotices",
           "PairedComputers",
+          "SwarmPlaces",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

@@ -175,6 +175,7 @@ const makeMachine = Effect.fnUntraced(function* (
     readonly swarmWorkerLimit?: number;
     readonly swarmDepthLimit?: number;
     readonly acceptRemoteSwarmWorkers?: boolean;
+    readonly swarmRunOn?: string;
   } = {},
   providerSnapshots = [provider(claude), provider(codex)],
   descriptor = descriptorOf(environmentId, "Swarm"),
@@ -354,7 +355,13 @@ const makeMachine = Effect.fnUntraced(function* (
       Layer.provideMerge(DocumentText.layer),
       Layer.provide(
         Layer.succeed(HostResources.HostResources, {
-          read: Effect.die("unused"),
+          read: Effect.succeed({
+            sampledAt: 0,
+            cpuUtilization: null,
+            cpuCount: 8,
+            availableMemoryBytes: 16 * 1024 ** 3,
+            totalMemoryBytes: 32 * 1024 ** 3,
+          }),
           pressure: Stream.empty,
           readPressure: Effect.suspend(() => memory.reading).pipe(
             Effect.andThen(Effect.sync(() => ({ ...CALM_HOST_PRESSURE, memory: memory.level }))),
@@ -1307,6 +1314,82 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
         }
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.live("the person's choice of computer beats the agent's, and waits for one that is off", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        const mini = EnvironmentId.make("mini");
+        const pairs = yield* PairKeys.PairKeys.pipe(Effect.provide(PairKeys.layer));
+        yield* pairs.save(
+          {
+            environmentId: mini,
+            label: "Mac mini",
+            os: "darwin",
+            version: "1",
+            fingerprint: mini,
+            keyHash: mini,
+            sessionId: null,
+            theirSession: null,
+            sendsWork: true,
+            pairedAs: "Mac mini",
+            addresses: [],
+            access: "workers",
+            theirAccess: "workers",
+            pairedAt: DateTime.makeUnsafe(0),
+            lastSeenAt: null,
+          },
+          new Uint8Array(32),
+        );
+        const projects = yield* ProjectService.ProjectService;
+        yield* projects.create({
+          commandId: CommandId.make("create-project"),
+          projectId: ProjectId.make("project:swarm"),
+          title: "Swarm",
+          workspaceRoot: machine.cwd,
+        });
+        yield* openLead(machine);
+        const service = yield* swarms;
+        const { swarmId } = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [{ task: "Read it.", machine: "local" }],
+        });
+        const shown = yield* service.list(personScope("full-access"), lead);
+        expect(shown.computers).toEqual([{ environmentId: mini, label: "Mac mini" }]);
+        expect(shown.swarms[0]?.workers[0]).toMatchObject({
+          state: "queued",
+          reason: "Mac mini: Could not reach this computer.",
+          places: [{ environmentId: mini, label: "Mac mini", state: "unreachable" }],
+        });
+        yield* pairs.setSendsWork(mini, false);
+        yield* service.setRunOn(swarmId, null);
+        yield* eventually(
+          Effect.map(service.list(personScope("full-access"), lead), ({ swarms }) => swarms[0]),
+          (group) => group?.workers[0]?.places?.[0]?.state === "closed",
+        );
+        expect((yield* Effect.flip(service.setRunOn(swarmId, "stranger"))).message).toContain(
+          "takes no workers",
+        );
+
+        yield* service.setRunOn(swarmId, "local");
+        yield* eventually(
+          Effect.map(groupOf(lead), ({ workers }) => workers[0]),
+          (worker) => worker?.state === "working",
+        );
+        const [after] = (yield* service.list(personScope("full-access"), lead)).swarms;
+        expect(after).toMatchObject({
+          runOn: "local",
+          workers: [
+            {
+              environmentId,
+              places: [{ environmentId, state: "chosen", used: 0, memoryFree: 16 * 1024 ** 3 }],
+            },
+          ],
+        });
+      }),
+    { swarmRunOn: "mini" },
+  ),
 );
 
 it.live("a named machine must be paired before the group can start there", () =>

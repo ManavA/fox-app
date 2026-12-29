@@ -14761,5 +14761,21 @@
   "535038e62e03b391": "Er hatte vollen Zugriff. Prüfe deshalb auch unter „Freigabe & Zugriff“, ob er Geräte hinzugefügt hat.",
   "c2f9f1c43ded680b": "Meine Arbeit darf dorthin",
   "110f08250b84976c": "Du hast einen Computer mit dieser Kennung schon anders verknüpft. Diese Verknüpfung bleibt, wie sie ist. Entferne sie zuerst, wenn du stattdessen die Kopplung nutzen willst.",
-  "416e89ec6cd2a75b": ["Gekoppelt hast du ihn als ", ["name"], "."]
+  "416e89ec6cd2a75b": ["Gekoppelt hast du ihn als ", ["name"], "."],
+  "d24f3e79ef83228b": [["label"], ": ", ["used"], " von ", ["limit"], " Plätzen belegt"],
+  "8a37d57e92a64775": [["label"], ": ", ["used"], " von ", ["limit"], " Plätzen belegt, ", ["memory"], " GB frei"],
+  "94f47c0f0c0c6a4b": [["label"], ": nicht genug Arbeitsspeicher"],
+  "baf4dead52d2e9aa": [["label"], ": Der Worker braucht ein anderes System"],
+  "6a4a6f6b722b9c41": [["label"], ": aus oder nicht erreichbar"],
+  "e1e946ea10b0cd62": [["label"], ": kein Projekt mit diesem Git-Repository"],
+  "25cb6bd92aafaa1d": [["label"], ": nimmt von diesem Computer keine Arbeit an"],
+  "a86722f850a56f45": [["label"], ": Aktualisiere Fox auf ", ["computer"]],
+  "f81918d37dbdd19a": ["Wartet. ", ["reasons"]],
+  "ec4dfa31ba0a916d": "„Automatisch“ nimmt den Computer mit dem meisten Platz. Deine Wahl geht auch vor, wenn ein Agent etwas anderes verlangt.",
+  "8a214fac32610e18": "agent gruppe worker computer mac mini platz verteilung",
+  "b33170f529f000d0": "Dieser Computer",
+  "75495a30609ad453": "Ein Computer, der keine Arbeit annimmt",
+  "02395023ab420acb": "Worker ausführen auf",
+  "5a42afbd6757501c": "Worker",
+  "3251425d2aeb1c9f": "Worker ausführen auf"
 }

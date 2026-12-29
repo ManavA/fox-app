@@ -1,6 +1,13 @@
 import { EnvironmentId, MessageId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpTarget } from "@t3tools/contracts/orchestratorMcp";
-import { RaceEffort, RaceEvidence, type RaceStatus, SwarmTask } from "@t3tools/contracts/swarm";
+import {
+  RaceEffort,
+  RaceEvidence,
+  type RaceStatus,
+  SwarmPlace,
+  SwarmTask,
+} from "@t3tools/contracts/swarm";
+import type { SwarmRunOn } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -53,6 +60,7 @@ export interface SwarmRow {
   readonly title: string;
   readonly createdAt: string;
   readonly stoppedAt: string | null;
+  readonly runOn: SwarmRunOn;
 }
 
 export interface WorkerRow {
@@ -67,6 +75,7 @@ export interface WorkerRow {
   readonly state: WorkerRowState;
   readonly reason: string | null;
   readonly placementReason: string | null;
+  readonly places: ReadonlyArray<SwarmPlace> | null;
   /** The parent has seen how it ended. */
   readonly told: boolean;
   readonly pendingStop: boolean;
@@ -88,6 +97,7 @@ interface SwarmRecord {
   readonly title: string;
   readonly created_at: string;
   readonly stopped_at: string | null;
+  readonly run_on: string | null;
 }
 interface WorkerRecord {
   readonly race_target_json: string | null;
@@ -101,6 +111,7 @@ interface WorkerRecord {
   readonly state: WorkerRowState;
   readonly reason: string | null;
   readonly placement_reason: string | null;
+  readonly places_json: string | null;
   readonly told: number | bigint;
   readonly pending_stop: number | bigint;
   readonly returned_branch: string | null;
@@ -114,6 +125,9 @@ interface WorkerRecord {
   readonly ended_at: string | null;
 }
 
+const PlacesJson = Schema.fromJsonString(Schema.Array(SwarmPlace));
+const encodePlaces = Schema.encodeSync(PlacesJson);
+const decodePlaces = Schema.decodeUnknownSync(PlacesJson);
 const TaskJson = Schema.fromJsonString(SwarmTask);
 const RaceTarget = OrchestratorMcpTarget.mapFields((fields) => ({
   ...fields,
@@ -136,6 +150,7 @@ const swarmOf = (row: SwarmRecord): SwarmRow => ({
   title: row.title,
   createdAt: row.created_at,
   stoppedAt: row.stopped_at,
+  runOn: row.run_on,
 });
 const workerOf = (row: WorkerRecord): WorkerRow => ({
   raceTarget: row.race_target_json == null ? null : decodeRaceTarget(row.race_target_json),
@@ -149,6 +164,7 @@ const workerOf = (row: WorkerRecord): WorkerRow => ({
   state: row.state,
   reason: row.reason,
   placementReason: row.placement_reason,
+  places: row.places_json === null ? null : decodePlaces(row.places_json),
   told: Number(row.told) === 1,
   pendingStop: Number(row.pending_stop) === 1,
   returnedBranch: row.returned_branch,
@@ -396,9 +412,18 @@ const make = Effect.gen(function* () {
         UPDATE swarm_workers SET state = 'queued', reason = ${reason}
         WHERE worker_id = ${workerId} AND state = 'starting'
       `.pipe(Effect.asVoid),
-    place: (workerId: string, environmentId: EnvironmentId, reason: string | null) =>
+    setRunOn: (swarmId: string, runOn: SwarmRunOn) =>
+      sql`UPDATE swarms SET run_on = ${runOn} WHERE swarm_id = ${swarmId}`.pipe(Effect.asVoid),
+    place: (
+      workerId: string,
+      environmentId: EnvironmentId,
+      reason: string | null,
+      places: ReadonlyArray<SwarmPlace>,
+    ) =>
       sql`
-        UPDATE swarm_workers SET environment_id = ${environmentId}, placement_reason = ${reason}
+        UPDATE swarm_workers
+        SET environment_id = ${environmentId}, placement_reason = ${reason},
+          places_json = ${encodePlaces(places)}
         WHERE worker_id = ${workerId} AND state = 'starting'
       `.pipe(Effect.asVoid),
     setAutomaticTarget: (workerId: string, target: OrchestratorMcpTarget) =>
@@ -411,10 +436,11 @@ const make = Effect.gen(function* () {
         UPDATE swarm_workers SET base_commit = ${baseCommit}
         WHERE worker_id = ${workerId} AND state = 'starting'
       `.pipe(Effect.asVoid),
-    placementReason: (workerId: string, reason: string | null) =>
+    notPlaced: (workerId: string, reason: string | null, places: ReadonlyArray<SwarmPlace>) =>
       sql`
-        UPDATE swarm_workers SET placement_reason = ${reason}
-        WHERE worker_id = ${workerId} AND state = 'queued' AND placement_reason IS NOT ${reason}
+        UPDATE swarm_workers
+        SET placement_reason = ${reason}, places_json = ${encodePlaces(places)}
+        WHERE worker_id = ${workerId} AND state = 'queued'
       `.pipe(Effect.asVoid),
     started: (
       workerId: string,

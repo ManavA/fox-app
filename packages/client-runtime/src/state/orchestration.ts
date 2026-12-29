@@ -221,6 +221,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         label: "environment-data:swarm",
         tag: WS_METHODS.swarmSubscribe,
       }),
+      setRunOn: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:swarm:set-run-on",
+        tag: WS_METHODS.swarmSetRunOn,
+      }),
       tellClash: createEnvironmentRpcCommand(runtime, {
         label: "environment-data:swarm:tell-clash",
         tag: WS_METHODS.swarmTellClash,

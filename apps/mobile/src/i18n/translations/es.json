@@ -8497,5 +8497,14 @@
   "ad9b7a41d3908b43": "Las dos versiones de Fox no coinciden. Actualiza ambas.",
   "3fb3ef302fd673f3": "Comparte la memoria con este equipo. No acepta agentes.",
   "d7a5b5865d7f3deb": "Permite que este equipo inicie agentes ahí.",
-  "05991773600375ba": "Da acceso total a este equipo."
+  "05991773600375ba": "Da acceso total a este equipo.",
+  "d24f3e79ef83228b": [["label"], ": ", ["used"], " de ", ["limit"], " plazas en uso"],
+  "8a37d57e92a64775": [["label"], ": ", ["used"], " de ", ["limit"], " plazas en uso, ", ["memory"], " GB libres"],
+  "94f47c0f0c0c6a4b": [["label"], ": memoria insuficiente"],
+  "baf4dead52d2e9aa": [["label"], ": el agente necesita otro sistema"],
+  "6a4a6f6b722b9c41": [["label"], ": apagado o no accesible"],
+  "e1e946ea10b0cd62": [["label"], ": ningún proyecto con este repositorio Git"],
+  "25cb6bd92aafaa1d": [["label"], ": no acepta trabajo de este equipo"],
+  "a86722f850a56f45": [["label"], ": actualiza Fox en ", ["computer"]],
+  "f81918d37dbdd19a": ["En espera. ", ["reasons"]]
 }

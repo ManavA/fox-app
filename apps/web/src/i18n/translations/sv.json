@@ -14273,5 +14273,21 @@
   "535038e62e03b391": "Den hade full åtkomst, så kontrollera även under Delning och åtkomst vilka enheter den lade till.",
   "c2f9f1c43ded680b": "Mitt arbete får gå dit",
   "110f08250b84976c": "Du har redan länkat en dator med den här identiteten på ett annat sätt. Länken förblir som den är. Glöm länken först om du vill använda parkopplingen.",
-  "416e89ec6cd2a75b": ["Du parkopplade den som ", ["name"], "."]
+  "416e89ec6cd2a75b": ["Du parkopplade den som ", ["name"], "."],
+  "d24f3e79ef83228b": [["label"], ": ", ["used"], " av ", ["limit"], " platser används"],
+  "8a37d57e92a64775": [["label"], ": ", ["used"], " av ", ["limit"], " platser används, ", ["memory"], " GB ledigt"],
+  "94f47c0f0c0c6a4b": [["label"], ": för lite minne"],
+  "baf4dead52d2e9aa": [["label"], ": agenten behöver ett annat system"],
+  "6a4a6f6b722b9c41": [["label"], ": avstängd eller går inte att nå"],
+  "e1e946ea10b0cd62": [["label"], ": inget projekt med det här Git-repot"],
+  "25cb6bd92aafaa1d": [["label"], ": tar inte emot arbete från den här datorn"],
+  "a86722f850a56f45": [["label"], ": uppdatera Fox på ", ["computer"]],
+  "f81918d37dbdd19a": ["Väntar. ", ["reasons"]],
+  "ec4dfa31ba0a916d": "Automatiskt tar datorn med mest plats. Ditt val går också före det en agent ber om.",
+  "8a214fac32610e18": "agent grupp dator mac mini placering",
+  "b33170f529f000d0": "Den här datorn",
+  "75495a30609ad453": "En dator som inte tar emot arbete",
+  "02395023ab420acb": "Kör agenter på",
+  "5a42afbd6757501c": "Agenter",
+  "3251425d2aeb1c9f": "Kör agenter på"
 }

@@ -15359,5 +15359,21 @@
   "535038e62e03b391": "Miał pełny dostęp, więc sprawdź też w sekcji Udostępnianie i dostęp dodane przez niego urządzenia.",
   "c2f9f1c43ded680b": "Moja praca może tam trafiać",
   "110f08250b84976c": "Komputer o tej tożsamości jest już połączony w inny sposób. To połączenie pozostanie bez zmian. Aby użyć parowania, najpierw je usuń.",
-  "416e89ec6cd2a75b": ["Podczas parowania nazywał się ", ["name"], "."]
+  "416e89ec6cd2a75b": ["Podczas parowania nazywał się ", ["name"], "."],
+  "d24f3e79ef83228b": [["label"], ": zajęte miejsca ", ["used"], " z ", ["limit"]],
+  "8a37d57e92a64775": [["label"], ": zajęte miejsca ", ["used"], " z ", ["limit"], ", wolne ", ["memory"], " GB"],
+  "94f47c0f0c0c6a4b": [["label"], ": za mało pamięci"],
+  "baf4dead52d2e9aa": [["label"], ": agent wymaga innego systemu"],
+  "6a4a6f6b722b9c41": [["label"], ": wyłączony lub nieosiągalny"],
+  "e1e946ea10b0cd62": [["label"], ": brak projektu z tym repozytorium Git"],
+  "25cb6bd92aafaa1d": [["label"], ": nie przyjmuje pracy z tego komputera"],
+  "a86722f850a56f45": [["label"], ": zaktualizuj Fox na komputerze ", ["computer"]],
+  "f81918d37dbdd19a": ["Oczekuje. ", ["reasons"]],
+  "ec4dfa31ba0a916d": "Automatycznie wybiera komputer z największą ilością miejsca. Twój wybór ma też pierwszeństwo przed prośbą agenta.",
+  "8a214fac32610e18": "agent grupa komputer mac mini rozmieszczenie",
+  "b33170f529f000d0": "Ten komputer",
+  "75495a30609ad453": "Komputer, który nie przyjmuje pracy",
+  "02395023ab420acb": "Uruchamiaj agentów na",
+  "5a42afbd6757501c": "Agenci",
+  "3251425d2aeb1c9f": "Uruchamiaj agentów na"
 }

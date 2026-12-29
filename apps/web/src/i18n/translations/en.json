@@ -13999,5 +13999,21 @@
   "535038e62e03b391": "It had full access, so also check Sharing & access for devices it added.",
   "c2f9f1c43ded680b": "My work may go there",
   "110f08250b84976c": "You already linked a computer with this identity another way. That link stays as it is. To use the pair instead, forget the link first.",
-  "416e89ec6cd2a75b": ["You paired it as ", ["name"], "."]
+  "416e89ec6cd2a75b": ["You paired it as ", ["name"], "."],
+  "d24f3e79ef83228b": [["label"], ": ", ["used"], " of ", ["limit"], " places used"],
+  "8a37d57e92a64775": [["label"], ": ", ["used"], " of ", ["limit"], " places used, ", ["memory"], " GB free"],
+  "94f47c0f0c0c6a4b": [["label"], ": not enough memory"],
+  "baf4dead52d2e9aa": [["label"], ": the worker needs another system"],
+  "6a4a6f6b722b9c41": [["label"], ": off or not reachable"],
+  "e1e946ea10b0cd62": [["label"], ": no project with this Git repository"],
+  "25cb6bd92aafaa1d": [["label"], ": takes no work from this computer"],
+  "a86722f850a56f45": [["label"], ": update Fox on ", ["computer"]],
+  "f81918d37dbdd19a": ["Waiting. ", ["reasons"]],
+  "ec4dfa31ba0a916d": "Automatic takes the computer with the most room. Your choice also beats what an agent asks for.",
+  "8a214fac32610e18": "agent group worker computer mac mini placement",
+  "b33170f529f000d0": "This computer",
+  "75495a30609ad453": "A computer that takes no work",
+  "02395023ab420acb": "Run workers on",
+  "5a42afbd6757501c": "Workers",
+  "3251425d2aeb1c9f": "Run workers on"
 }

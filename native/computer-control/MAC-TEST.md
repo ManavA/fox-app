@@ -140,4 +140,6 @@ This needs two Macs on one Wi-Fi and a third device. Give each Fox its own data 
 14. Quit Fox on B and choose **Sync now** on A. A says that B is off. Start B. The next note arrives without a click.
 15. Pair with **Memory only**. On B give A **Full access**. A still sends no work to B until **My work may go there** is on at A.
 16. Let B sleep for ten minutes while A shows a code. After waking, the old code is refused.
-17. Start Fox from an agent's terminal and turn a project on. Fox says that an agent started it.
+17. In a group on A choose **Run workers on**: B, and quit Fox on B. New workers wait and say that B is off. Start B. They start there.
+18. Turn Wi-Fi off and on again on B. A shows it as **On** within about ten seconds.
+19. Start Fox from an agent's terminal and turn a project on. Fox says that an agent started it.

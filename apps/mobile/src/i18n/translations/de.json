@@ -8651,5 +8651,14 @@
   "ad9b7a41d3908b43": "Die beiden Fox-Versionen passen nicht zusammen. Aktualisiere beide.",
   "3fb3ef302fd673f3": "Er teilt Memory mit diesem Computer. Er nimmt keine Worker an.",
   "d7a5b5865d7f3deb": "Dieser Computer darf dort Worker starten.",
-  "05991773600375ba": "Er gibt diesem Computer vollen Zugriff."
+  "05991773600375ba": "Er gibt diesem Computer vollen Zugriff.",
+  "d24f3e79ef83228b": [["label"], ": ", ["used"], " von ", ["limit"], " Plätzen belegt"],
+  "8a37d57e92a64775": [["label"], ": ", ["used"], " von ", ["limit"], " Plätzen belegt, ", ["memory"], " GB frei"],
+  "94f47c0f0c0c6a4b": [["label"], ": nicht genug Arbeitsspeicher"],
+  "baf4dead52d2e9aa": [["label"], ": Der Worker braucht ein anderes System"],
+  "6a4a6f6b722b9c41": [["label"], ": aus oder nicht erreichbar"],
+  "e1e946ea10b0cd62": [["label"], ": kein Projekt mit diesem Git-Repository"],
+  "25cb6bd92aafaa1d": [["label"], ": nimmt von diesem Computer keine Arbeit an"],
+  "a86722f850a56f45": [["label"], ": Aktualisiere Fox auf ", ["computer"]],
+  "f81918d37dbdd19a": ["Wartet. ", ["reasons"]]
 }

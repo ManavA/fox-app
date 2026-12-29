@@ -8005,5 +8005,14 @@
   "ad9b7a41d3908b43": "The two Fox versions do not match. Update both.",
   "3fb3ef302fd673f3": "It shares memory with this computer. It takes no workers.",
   "d7a5b5865d7f3deb": "It lets this computer start workers there.",
-  "05991773600375ba": "It gives this computer full access."
+  "05991773600375ba": "It gives this computer full access.",
+  "d24f3e79ef83228b": [["label"], ": ", ["used"], " of ", ["limit"], " places used"],
+  "8a37d57e92a64775": [["label"], ": ", ["used"], " of ", ["limit"], " places used, ", ["memory"], " GB free"],
+  "94f47c0f0c0c6a4b": [["label"], ": not enough memory"],
+  "baf4dead52d2e9aa": [["label"], ": the worker needs another system"],
+  "6a4a6f6b722b9c41": [["label"], ": off or not reachable"],
+  "e1e946ea10b0cd62": [["label"], ": no project with this Git repository"],
+  "25cb6bd92aafaa1d": [["label"], ": takes no work from this computer"],
+  "a86722f850a56f45": [["label"], ": update Fox on ", ["computer"]],
+  "f81918d37dbdd19a": ["Waiting. ", ["reasons"]]
 }

@@ -1297,6 +1297,14 @@ const SETTINGS_ROWS = [
     environmentOnly: true,
   },
   {
+    id: "swarm-run-on",
+    title: msg("Run workers on"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("agent group worker computer mac mini placement")],
+    environmentOnly: true,
+  },
+  {
     id: "remote-swarm-workers",
     title: msg("Accept workers from paired machines"),
     to: "/settings/threads",

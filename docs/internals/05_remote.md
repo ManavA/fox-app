@@ -55,6 +55,12 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
   stays its own when the access changes. _Memory only_ and _Remove_ revoke it, and
   [`endedWork`](../../apps/server/src/pairing/endedWork.ts) stops its runs. The greeting names the live
   session; a computer that holds another one, or gets a 401, signs in again.
+- **Placement compares shares, not free places.** [`bestPlace`](../../apps/server/src/swarm/placementRule.ts)
+  decides between the computers that fit. `run_on` of the group, or else the setting `swarmRunOn`, is the
+  person's choice and beats the task's `machine`. A worker that another computer may already have
+  accepted is never moved. Fields that older computers do not send are optional.
+- **An answer is whole only when HTTP says so.** `PairClient.request` wants a length or chunks. A closed
+  stream proves nothing.
 - **An id is only a claim.** A pair never moves or replaces a link made another way, and an old token is
   sent only to the addresses that its link had.
 - **fox-db owns memory sync.** [`MemorySync`](../../apps/server/src/pairing/MemorySync.ts) only carries the

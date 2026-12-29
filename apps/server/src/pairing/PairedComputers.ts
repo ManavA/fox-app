@@ -15,6 +15,7 @@ import {
   type PairingSnapshot,
   type PairingStep,
 } from "@t3tools/contracts/pairing";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -55,6 +56,8 @@ const CODE_TRIES = 5;
 const CODE_TRIES_IN_ALL = 20;
 /** One 401 leads to one new sign-in, not to one per request. */
 const REFUSED_PAUSE = Duration.seconds(5);
+/** A look this late means that the computer slept. */
+const SLEPT = Duration.seconds(10);
 const ASK_TIMEOUT = Duration.seconds(40);
 /** How long a declined computer may still come to hear it. */
 const DECLINED_GRACE = Duration.seconds(10);
@@ -65,12 +68,15 @@ export interface PairTimings {
   readonly code: Duration.Duration;
   readonly poll: Duration.Duration;
   readonly contact: Duration.Duration;
+  /** How often to look whether the network changed or the computer slept. */
+  readonly watch: Duration.Duration;
 }
 export class PairTiming extends Context.Reference<PairTimings>("t3/pairing/PairTiming", {
   defaultValue: () => ({
     code: Duration.minutes(5),
     poll: Duration.seconds(1),
     contact: Duration.minutes(1),
+    watch: Duration.seconds(5),
   }),
 }) {}
 
@@ -199,6 +205,8 @@ export class PairedComputers extends Context.Service<
     /** `changes`, after asking every computer again whether it is on. */
     readonly subscribe: Stream.Stream<PairingSnapshot>;
     readonly refresh: Effect.Effect<void>;
+    /** Someone opened the app: tries at once those that did not answer last time. */
+    readonly wake: Effect.Effect<void>;
     /** Computers that show a code. It looks only while someone listens. */
     readonly nearby: Stream.Stream<ReadonlyArray<NearbyComputer>, PairingError>;
     readonly showCode: Effect.Effect<void, PairingError>;
@@ -306,6 +314,16 @@ const make = Effect.gen(function* () {
     yield* SubscriptionRef.set(snapshot, { step: stepOf(session), computers });
   });
 
+  /**
+   * The streams that may lead to a computer, the best first. Each request takes the first that works.
+   * A way without an address, such as a relay, goes after these.
+   */
+  const waysTo = (addresses: ReadonlyArray<string>) =>
+    addresses.flatMap((entry) => {
+      const at = parseAddress(entry);
+      return at === undefined ? [] : [() => PairClient.tcp(at.address, at.port)];
+    });
+
   /** Asks one computer at the addresses it gave, and trusts only its saved key. */
   const ask = Effect.fn("PairedComputers.ask")(function* (
     { addresses, fingerprint }: Pick<PairKeys.PairRow, "addresses" | "fingerprint">,
@@ -316,12 +334,10 @@ const make = Effect.gen(function* () {
     const identity = yield* keys.identity.pipe(Effect.option);
     if (Option.isNone(identity)) return null;
     const answer = yield* Effect.gen(function* () {
-      for (const entry of addresses) {
-        const at = parseAddress(entry);
-        if (at === undefined) continue;
+      for (const via of waysTo(addresses)) {
         const answered = yield* PairClient.request({
           identity: identity.value,
-          via: () => PairClient.tcp(at.address, at.port),
+          via,
           path: `${PairDoor.PAIR_PATH}${path}`,
           body,
           expected: fingerprint,
@@ -392,6 +408,31 @@ const make = Effect.gen(function* () {
   );
   const refresh = Effect.gen(function* () {
     yield* Effect.forEach(yield* rows, contact, { concurrency: 4, discard: true });
+    yield* publish;
+  });
+
+  /** Contacts at intervals, and at once when the network came back or the computer woke. */
+  const keepContact = Effect.gen(function* () {
+    let network = "";
+    let lookedAt = 0;
+    let contactAt = 0;
+    yield* Effect.gen(function* () {
+      const before = network;
+      network = (yield* door.addresses).join();
+      const now = yield* Clock.currentTimeMillis;
+      const late =
+        Math.abs(now - lookedAt) > Duration.toMillis(timing.watch) + Duration.toMillis(SLEPT);
+      if (now >= contactAt || late || network !== before) {
+        if ((yield* rows).length > 0) yield* refresh;
+        contactAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(timing.contact);
+      }
+      lookedAt = yield* Clock.currentTimeMillis;
+    }).pipe(Effect.repeat(Schedule.spaced(timing.watch)));
+  });
+  const wake = Effect.gen(function* () {
+    const silent = (yield* rows).filter(({ environmentId }) => status.get(environmentId) !== "on");
+    if (silent.length === 0) return;
+    yield* Effect.forEach(silent, contact, { concurrency: 4, discard: true });
     yield* publish;
   });
 
@@ -621,12 +662,10 @@ const make = Effect.gen(function* () {
           const row = (yield* keys.list).find((known) => pairOrigin(known.fingerprint) === origin);
           if (row === undefined) return yield* failed("unknown_computer");
           const identity = yield* keys.identity;
-          for (const entry of row.addresses) {
-            const at = parseAddress(entry);
-            if (at === undefined) continue;
+          for (const via of waysTo(row.addresses)) {
             const opened = yield* PairClient.connect({
               identity,
-              via: () => PairClient.tcp(at.address, at.port),
+              via,
               expected: row.fingerprint,
             }).pipe(Effect.option);
             if (Option.isSome(opened)) return opened.value.socket;
@@ -911,15 +950,7 @@ const make = Effect.gen(function* () {
   });
 
   if (!disabled) {
-    yield* forkParked(
-      syncDoor.pipe(
-        Effect.andThen(
-          Effect.gen(function* () {
-            if ((yield* rows).length > 0) yield* refresh;
-          }).pipe(Effect.repeat(Schedule.spaced(timing.contact))),
-        ),
-      ),
-    );
+    yield* forkParked(syncDoor.pipe(Effect.andThen(keepContact)));
   }
 
   return PairedComputers.of({
@@ -928,6 +959,7 @@ const make = Effect.gen(function* () {
       refresh.pipe(Effect.forkIn(scope), Effect.as(SubscriptionRef.changes(snapshot))),
     ),
     refresh,
+    wake,
     nearby: Stream.unwrap(
       Effect.gen(function* () {
         if (disabled) return yield* failed("disabled");

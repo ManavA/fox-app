@@ -12,6 +12,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
+import { SwarmRunOn } from "./settings.ts";
 import {
   OrchestrationV2ActivityLine,
   OrchestrationV2PendingRuntimeRequestSummary,
@@ -25,7 +26,17 @@ export const SwarmMachine = Schema.Struct({
   label: Schema.String,
   os: ExecutionEnvironmentPlatformOs,
 });
-export const SwarmCapacity = Schema.Struct({ free: Schema.Int, machine: SwarmMachine });
+/** How busy a computer is. Older ones give only `free`. */
+const SwarmRoom = {
+  used: Schema.optionalKey(Schema.Int),
+  limit: Schema.optionalKey(Schema.Int),
+  memoryFree: Schema.optionalKey(Schema.Number),
+};
+export const SwarmCapacity = Schema.Struct({
+  free: Schema.Int,
+  machine: SwarmMachine,
+  ...SwarmRoom,
+});
 export type SwarmCapacity = typeof SwarmCapacity.Type;
 export const SwarmGitCommit = Schema.String.check(
   Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u),
@@ -64,6 +75,30 @@ export type SwarmWorkerState = typeof SwarmWorkerState.Type;
 export const SwarmWaitReason = Schema.Literals(["limit", "memory", "machine"]);
 export type SwarmWaitReason = typeof SwarmWaitReason.Type;
 
+/** What Fox found on one computer when it looked for a place for a worker. */
+export const SwarmPlace = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+  state: Schema.Literals([
+    "chosen",
+    /** Another one had more room. */
+    "passed",
+    "full",
+    "memory",
+    "system",
+    "unreachable",
+    "no_project",
+    "closed",
+    "update",
+    /** Only `detail` says why. */
+    "other",
+  ]),
+  /** The system it needs, the computer to update, or what an agent program said. */
+  detail: Schema.optionalKey(Schema.String),
+  ...SwarmRoom,
+});
+export type SwarmPlace = typeof SwarmPlace.Type;
+
 export const RaceEffort = Schema.Struct({
   id: TrimmedNonEmptyString,
   value: TrimmedNonEmptyString,
@@ -82,6 +117,7 @@ export const SwarmWorker = Schema.Struct({
   environmentId: EnvironmentId,
   machine: Schema.NullOr(SwarmMachine),
   disconnected: Schema.optional(Schema.Literal(true)),
+  places: Schema.optionalKey(Schema.Array(SwarmPlace)),
   pendingRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
   /** Null until it starts. */
   threadId: Schema.NullOr(ThreadId),
@@ -164,6 +200,7 @@ export const Swarm = Schema.Struct({
   waitingFor: Schema.NullOr(SwarmWaitReason),
   workers: Schema.Array(SwarmWorker),
   clashes: Schema.optionalKey(CollisionClashes),
+  runOn: Schema.optionalKey(SwarmRunOn),
   race: Schema.optionalKey(RaceView),
 });
 export type Swarm = typeof Swarm.Type;
@@ -201,6 +238,10 @@ export const SwarmListResult = Schema.Struct({
   clashes: Schema.optionalKey(CollisionClashes),
   running: Schema.Int,
   limit: Schema.Int,
+  /** The other computers that take workers from this one. */
+  computers: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ environmentId: EnvironmentId, label: Schema.String })),
+  ),
 });
 export const SwarmSendResult = Schema.Struct({
   workers: Schema.Array(SwarmWorker),

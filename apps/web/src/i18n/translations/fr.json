@@ -14587,5 +14587,21 @@
   "535038e62e03b391": "Il avait un accès complet. Vérifiez donc aussi dans Partage et accès les appareils qu'il a ajoutés.",
   "c2f9f1c43ded680b": "Mon travail peut y aller",
   "110f08250b84976c": "Vous avez déjà lié autrement un ordinateur avec cette identité. Ce lien reste tel quel. Pour utiliser l'association, oubliez d'abord le lien.",
-  "416e89ec6cd2a75b": ["Vous l'avez associé sous le nom ", ["name"], "."]
+  "416e89ec6cd2a75b": ["Vous l'avez associé sous le nom ", ["name"], "."],
+  "d24f3e79ef83228b": [["label"], " : ", ["used"], " places sur ", ["limit"], " utilisées"],
+  "8a37d57e92a64775": [["label"], " : ", ["used"], " places sur ", ["limit"], " utilisées, ", ["memory"], " Go libres"],
+  "94f47c0f0c0c6a4b": [["label"], " : mémoire insuffisante"],
+  "baf4dead52d2e9aa": [["label"], " : l'agent a besoin d'un autre système"],
+  "6a4a6f6b722b9c41": [["label"], " : éteint ou injoignable"],
+  "e1e946ea10b0cd62": [["label"], " : aucun projet avec ce dépôt Git"],
+  "25cb6bd92aafaa1d": [["label"], " : n'accepte aucun travail de cet ordinateur"],
+  "a86722f850a56f45": [["label"], " : mettez à jour Fox sur ", ["computer"]],
+  "f81918d37dbdd19a": ["En attente. ", ["reasons"]],
+  "ec4dfa31ba0a916d": "Automatique choisit l'ordinateur le plus disponible. Votre choix prime aussi sur la demande d'un agent.",
+  "8a214fac32610e18": "agent groupe ordinateur mac mini emplacement",
+  "b33170f529f000d0": "Cet ordinateur",
+  "75495a30609ad453": "Un ordinateur qui n'accepte aucun travail",
+  "02395023ab420acb": "Exécuter les agents sur",
+  "5a42afbd6757501c": "Agents",
+  "3251425d2aeb1c9f": "Exécuter les agents sur"
 }

@@ -536,6 +536,7 @@ import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from ".
 import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
   MAX_SWARM_WORKERS,
+  SwarmRunOn,
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
@@ -670,6 +671,7 @@ export const WS_METHODS = {
   swarmSend: "swarm.send",
   swarmTellClash: "swarm.tellClash",
   swarmStop: "swarm.stop",
+  swarmSetRunOn: "swarm.setRunOn",
   projectsEnsureScratch: "projects.ensureScratch",
   foxdbStatus: "foxdb.status",
   foxdbUpdate: "foxdb.update",
@@ -3185,6 +3187,10 @@ const WsSwarmStopRpc = Rpc.make(WS_METHODS.swarmStop, {
   success: Swarm,
   error: SwarmRpcError,
 });
+const WsSwarmSetRunOnRpc = Rpc.make(WS_METHODS.swarmSetRunOn, {
+  payload: Schema.Struct({ swarmId: TrimmedNonEmptyString, runOn: SwarmRunOn }),
+  error: SwarmRpcError,
+});
 const WsOrchestrationV2SubscribePromptSuggestionRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion,
   {
@@ -3831,5 +3837,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsSwarmSendRpc,
   WsSwarmTellClashRpc,
   WsSwarmStopRpc,
+  WsSwarmSetRunOnRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
 ).middleware(RpcScopeAuthorization);

@@ -14539,5 +14539,21 @@
   "535038e62e03b391": "Tenía acceso total, así que revisa también en Compartir y acceso los dispositivos que añadió.",
   "c2f9f1c43ded680b": "Mi trabajo puede ir ahí",
   "110f08250b84976c": "Ya vinculaste de otra forma un equipo con esta identidad. Ese vínculo queda como está. Para usar el emparejamiento, olvida antes el vínculo.",
-  "416e89ec6cd2a75b": ["Lo emparejaste como ", ["name"], "."]
+  "416e89ec6cd2a75b": ["Lo emparejaste como ", ["name"], "."],
+  "d24f3e79ef83228b": [["label"], ": ", ["used"], " de ", ["limit"], " plazas en uso"],
+  "8a37d57e92a64775": [["label"], ": ", ["used"], " de ", ["limit"], " plazas en uso, ", ["memory"], " GB libres"],
+  "94f47c0f0c0c6a4b": [["label"], ": memoria insuficiente"],
+  "baf4dead52d2e9aa": [["label"], ": el agente necesita otro sistema"],
+  "6a4a6f6b722b9c41": [["label"], ": apagado o no accesible"],
+  "e1e946ea10b0cd62": [["label"], ": ningún proyecto con este repositorio Git"],
+  "25cb6bd92aafaa1d": [["label"], ": no acepta trabajo de este equipo"],
+  "a86722f850a56f45": [["label"], ": actualiza Fox en ", ["computer"]],
+  "f81918d37dbdd19a": ["En espera. ", ["reasons"]],
+  "ec4dfa31ba0a916d": "Automático usa el equipo con más espacio. Tu elección también prevalece sobre lo que pida un agente.",
+  "8a214fac32610e18": "agente grupo equipo mac mini ubicación",
+  "b33170f529f000d0": "Este equipo",
+  "75495a30609ad453": "Un equipo que no acepta trabajo",
+  "02395023ab420acb": "Ejecutar agentes en",
+  "5a42afbd6757501c": "Agentes",
+  "3251425d2aeb1c9f": "Ejecutar agentes en"
 }

@@ -48,6 +48,7 @@ export const layerPairNetwork = Layer.mergeAll(
     code: Duration.minutes(5),
     poll: Duration.millis(5),
     contact: Duration.minutes(1),
+    watch: Duration.minutes(1),
   }),
 );
 
@@ -99,7 +100,15 @@ export const makeComputer = Effect.fn("makeComputer")(function* (
   id: string,
   timing?: Partial<PairedComputers.PairTimings>,
   memory: MemoryLayer = layerNoFox,
+  addresses: () => ReadonlyArray<string> = () => ["127.0.0.1"],
 ) {
+  const layerNetwork = Layer.merge(
+    layerPairNetwork,
+    Layer.effect(
+      PairDoor.PairNetwork,
+      Effect.map(PairDoor.PairNetwork, (network) => ({ ...network, addresses })),
+    ).pipe(Layer.provide(layerPairNetwork)),
+  );
   const descriptor = descriptorOf(id, `Computer ${id}`);
   let main: NodeHttp.Server | undefined;
   const context = yield* PairedComputers.layer.pipe(
@@ -122,9 +131,9 @@ export const makeComputer = Effect.fn("makeComputer")(function* (
     Layer.provideMerge(layerEnvironmentAuth("fox-pair-")),
     Layer.provide(
       timing === undefined
-        ? layerPairNetwork
+        ? layerNetwork
         : Layer.merge(
-            layerPairNetwork,
+            layerNetwork,
             Layer.effect(
               PairedComputers.PairTiming,
               Effect.map(PairedComputers.PairTiming, (base) => ({ ...base, ...timing })),

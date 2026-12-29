@@ -8461,5 +8461,14 @@
   "ad9b7a41d3908b43": "As duas versões do Fox não combinam. Atualize as duas.",
   "3fb3ef302fd673f3": "Ele compartilha memória com este computador. Não aceita agentes.",
   "d7a5b5865d7f3deb": "Ele permite que este computador inicie agentes lá.",
-  "05991773600375ba": "Ele dá acesso total a este computador."
+  "05991773600375ba": "Ele dá acesso total a este computador.",
+  "d24f3e79ef83228b": [["label"], ": ", ["used"], " de ", ["limit"], " vagas em uso"],
+  "8a37d57e92a64775": [["label"], ": ", ["used"], " de ", ["limit"], " vagas em uso, ", ["memory"], " GB livres"],
+  "94f47c0f0c0c6a4b": [["label"], ": memória insuficiente"],
+  "baf4dead52d2e9aa": [["label"], ": o agente precisa de outro sistema"],
+  "6a4a6f6b722b9c41": [["label"], ": desligado ou inacessível"],
+  "e1e946ea10b0cd62": [["label"], ": nenhum projeto com este repositório Git"],
+  "25cb6bd92aafaa1d": [["label"], ": não aceita trabalho deste computador"],
+  "a86722f850a56f45": [["label"], ": atualize o Fox em ", ["computer"]],
+  "f81918d37dbdd19a": ["Aguardando. ", ["reasons"]]
 }

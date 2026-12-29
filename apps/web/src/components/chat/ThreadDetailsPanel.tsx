@@ -24,6 +24,7 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
+import { SwarmPlaces } from "./SwarmPlaces";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import type { TaskListPlan } from "../../session-logic";
@@ -90,6 +91,7 @@ function ThreadDetailsRows(props: ThreadDetailsPanelProps) {
       ) : null}
       <ThreadServersPanel environmentId={environmentId} threadId={threadId} />
       <ThreadAutomationsPanel environmentId={environmentId} threadId={threadId} />
+      <SwarmPlaces environmentId={environmentId} threadId={threadId} />
       <ThreadRelationshipsPanel
         environmentId={environmentId}
         threadId={threadId}

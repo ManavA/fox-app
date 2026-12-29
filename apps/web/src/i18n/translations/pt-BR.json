@@ -14493,5 +14493,21 @@
   "535038e62e03b391": "Ele tinha acesso total, então confira também em Compartilhamento e acesso os dispositivos que ele adicionou.",
   "c2f9f1c43ded680b": "Meu trabalho pode ir para lá",
   "110f08250b84976c": "Você já vinculou de outra forma um computador com esta identidade. Esse vínculo fica como está. Para usar o pareamento, esqueça o vínculo antes.",
-  "416e89ec6cd2a75b": ["Você o pareou como ", ["name"], "."]
+  "416e89ec6cd2a75b": ["Você o pareou como ", ["name"], "."],
+  "d24f3e79ef83228b": [["label"], ": ", ["used"], " de ", ["limit"], " vagas em uso"],
+  "8a37d57e92a64775": [["label"], ": ", ["used"], " de ", ["limit"], " vagas em uso, ", ["memory"], " GB livres"],
+  "94f47c0f0c0c6a4b": [["label"], ": memória insuficiente"],
+  "baf4dead52d2e9aa": [["label"], ": o agente precisa de outro sistema"],
+  "6a4a6f6b722b9c41": [["label"], ": desligado ou inacessível"],
+  "e1e946ea10b0cd62": [["label"], ": nenhum projeto com este repositório Git"],
+  "25cb6bd92aafaa1d": [["label"], ": não aceita trabalho deste computador"],
+  "a86722f850a56f45": [["label"], ": atualize o Fox em ", ["computer"]],
+  "f81918d37dbdd19a": ["Aguardando. ", ["reasons"]],
+  "ec4dfa31ba0a916d": "Automático usa o computador com mais espaço. Sua escolha também vale mais do que o pedido de um agente.",
+  "8a214fac32610e18": "agente grupo computador mac mini posicionamento",
+  "b33170f529f000d0": "Este computador",
+  "75495a30609ad453": "Um computador que não aceita trabalho",
+  "02395023ab420acb": "Executar agentes em",
+  "5a42afbd6757501c": "Agentes",
+  "3251425d2aeb1c9f": "Executar agentes em"
 }
