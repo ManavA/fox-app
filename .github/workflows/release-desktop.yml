@@ -241,6 +241,14 @@ jobs:
           path: native/computer-control/target/${{ inputs.rust_target }}/release/t3-computer-control
           key: computer-control-${{ inputs.rust_target }}-${{ hashFiles('native/computer-control/Cargo.lock', 'native/computer-control/Cargo.toml', 'native/computer-control/src/**') }}
 
+      - name: Cache terminal host
+        if: inputs.platform != 'win'
+        id: terminal_host_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/terminal-host/target/${{ inputs.rust_target }}/release/fox-terminal-host
+          key: terminal-host-${{ inputs.rust_target }}-${{ hashFiles('native/terminal-host/Cargo.lock', 'native/terminal-host/Cargo.toml', 'native/terminal-host/build.rs', 'native/terminal-host/src/**') }}
+
       - name: Cache Linux capture helpers
         if: inputs.platform == 'linux'
         id: capture_helper_cache
@@ -252,7 +260,7 @@ jobs:
           key: linux-capture-helpers-${{ inputs.rust_target }}-${{ hashFiles('native/kde-snap-shot/Cargo.lock', 'native/kde-snap-shot/Cargo.toml', 'native/kde-snap-shot/src/**', 'native/hyprland-snap-shot/Cargo.lock', 'native/hyprland-snap-shot/Cargo.toml', 'native/hyprland-snap-shot/src/**', 'native/hyprland-snap-shot/protocols/**') }}
 
       - name: Setup Rust
-        if: steps.resource_monitor_cache.outputs.cache-hit != 'true' || (inputs.platform != 'win' && steps.computer_control_cache.outputs.cache-hit != 'true') || (inputs.platform == 'linux' && steps.capture_helper_cache.outputs.cache-hit != 'true')
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true' || (inputs.platform != 'win' && (steps.computer_control_cache.outputs.cache-hit != 'true' || steps.terminal_host_cache.outputs.cache-hit != 'true')) || (inputs.platform == 'linux' && steps.capture_helper_cache.outputs.cache-hit != 'true')
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -281,6 +289,14 @@ jobs:
         background: true
         shell: bash
         run: cargo build --locked --release --manifest-path native/computer-control/Cargo.toml --target "${{ inputs.rust_target }}"
+
+      # Ends at "Wait for background setup".
+      - name: Build terminal host
+        id: build_terminal_host
+        if: inputs.platform != 'win' && steps.terminal_host_cache.outputs.cache-hit != 'true'
+        background: true
+        shell: bash
+        run: cargo build --locked --release --manifest-path native/terminal-host/Cargo.toml --target "${{ inputs.rust_target }}"
 
       # Polls instead of using `needs` so the setup below overlaps the bundle build
       # and its download. Ends at "Wait for background setup".
@@ -476,7 +492,7 @@ jobs:
           unzip -p "$dir/$name.zip" "$name/node.exe" > "$dest/node.exe"
 
       - name: Wait for background setup
-        wait: [build_resource_monitor, build_computer_control, js_bundle]
+        wait: [build_resource_monitor, build_computer_control, build_terminal_host, js_bundle]
 
       # The artifact root is `apps/` (upload-artifact keeps the least common
       # ancestor of its paths), so extracting into `apps` restores

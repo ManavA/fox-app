@@ -1158,6 +1158,10 @@ const COMPUTER_CONTROL_EXECUTABLE = "t3-computer-control";
 export const COMPUTER_CONTROL_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/computer-control", to: "computer-control" },
 ] as const;
+const TERMINAL_HOST_EXECUTABLE = "fox-terminal-host";
+export const TERMINAL_HOST_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/terminal-host", to: "terminal-host" },
+] as const;
 export const LINUX_CAPTURE_EXTRA_RESOURCES = [
   {
     from: "apps/desktop/prod-resources/hyprland-capture",
@@ -1179,6 +1183,7 @@ export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
 export const LINUX_REQUIRED_RESOURCE_EXECUTABLES = [
   `resource-monitor/${resourceMonitorExecutableName("linux")}`,
   `computer-control/${COMPUTER_CONTROL_EXECUTABLE}`,
+  `terminal-host/${TERMINAL_HOST_EXECUTABLE}`,
   "kde-capture/t3-kde-snap-shot",
   "hyprland-capture/t3-hyprland-snap-shot",
   "browser-secret/t3-browser-secret",
@@ -2678,6 +2683,16 @@ export const stageComputerControl = (input: StageHelperInput) =>
         executableName: COMPUTER_CONTROL_EXECUTABLE,
       });
 
+/** On Windows the server runs the terminals itself. */
+export const stageTerminalHost = (input: StageHelperInput) =>
+  input.platform === "win"
+    ? Effect.void
+    : stageRustHelper({
+        ...input,
+        directory: "terminal-host",
+        executableName: TERMINAL_HOST_EXECUTABLE,
+      });
+
 export const stageBrowserSecret = Effect.fn("stageBrowserSecret")(function* (input: {
   readonly repoRoot: string;
   readonly stageResourcesDir: string;
@@ -3131,7 +3146,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             ...FOXDB_EXTRA_RESOURCES,
           ]
         : []),
-      ...(platform === "win" ? [] : COMPUTER_CONTROL_EXTRA_RESOURCES),
+      ...(platform === "win"
+        ? []
+        : [...COMPUTER_CONTROL_EXTRA_RESOURCES, ...TERMINAL_HOST_EXTRA_RESOURCES]),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? [...MAC_APPLE_SPEECH_EXTRA_RESOURCES, MAC_ICON_RESOURCE] : []),
@@ -4431,6 +4448,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     verbose: options.verbose,
   });
   yield* stageComputerControl({
+    repoRoot,
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    verbose: options.verbose,
+  });
+  yield* stageTerminalHost({
     repoRoot,
     stageResourcesDir,
     platform: options.platform,
