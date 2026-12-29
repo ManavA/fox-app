@@ -115,15 +115,15 @@
       guard fcntl(fd, F_GETLK, &query) == 0, query.l_type == F_WRLCK, query.l_pid == r.pid else {
         throw FoxClientError.invalidEndpoint
       }
-      let ps = try output("/bin/ps", ["-p", String(r.pid), "-o", "uid=,lstart="])
-      let fields = ps.split(whereSeparator: { $0.isWhitespace })
-      guard fields.count == 6, UInt32(fields[0]) == getuid() else {
-        throw FoxClientError.invalidEndpoint
-      }
-      let formatter = DateFormatter()
-      formatter.locale = Locale(identifier: "en_US_POSIX")
-      formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
-      let started = formatter.date(from: fields.dropFirst().joined(separator: " "))
+      var process = kinfo_proc()
+      var length = MemoryLayout<kinfo_proc>.size
+      var queryPID = [CTL_KERN, KERN_PROC, KERN_PROC_PID, r.pid]
+      let result = sysctl(&queryPID, 4, &process, &length, nil, 0)
+      guard result == 0, length == MemoryLayout<kinfo_proc>.size,
+        process.kp_eproc.e_ucred.cr_uid == getuid()
+      else { throw FoxClientError.invalidEndpoint }
+      let started = Date(
+        timeIntervalSince1970: TimeInterval(process.kp_proc.p_un.__p_starttime.tv_sec))
       let listeners = try output(
         "/usr/sbin/lsof", ["-nP", "-a", "-i4TCP:\(r.port)", "-sTCP:LISTEN", "-Fpn"])
       let lines = listeners.split(separator: "\n")

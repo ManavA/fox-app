@@ -28,7 +28,12 @@ import Testing
   @Test(
     .enabled(if: ProcessInfo.processInfo.environment["FOX_KIT_LIVE"] == "1"),
     .timeLimit(.minutes(1)))
-  func liveReplay() async throws {
+  func liveReplay() async throws { try await launch(development: true) }
+  @Test(
+    .enabled(if: ProcessInfo.processInfo.environment["FOX_KIT_LIVE"] == "1"),
+    .timeLimit(.minutes(1)))
+  func discoverRunningOwner() async throws { try await launch(development: false) }
+  private func launch(development: Bool) async throws {
     let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       .deletingLastPathComponent().deletingLastPathComponent()
     let tmp = mac.appending(path: ".build/replay-" + UUID().uuidString)
@@ -40,10 +45,12 @@ import Testing
     let process = Process()
     process.currentDirectoryURL = mac.deletingLastPathComponent().deletingLastPathComponent()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = [
-      "node", "apps/server/src/bin.ts", "--host", "127.0.0.1", "--port", String(port),
-      "--dev-url", base, "--auto-bootstrap-project-from-cwd", work.path,
-    ]
+    process.arguments =
+      [
+        "node", "apps/server/src/bin.ts", "--host", "127.0.0.1", "--port", String(port),
+      ] + (development ? ["--dev-url", base] : []) + [
+        "--auto-bootstrap-project-from-cwd", work.path,
+      ]
     process.environment = [
       "PATH": ProcessInfo.processInfo.environment["PATH"] ?? "",
       "HOME": tmp.path, "TMPDIR": tmp.path, "SHELL": "/bin/sh",
@@ -63,6 +70,12 @@ import Testing
       let raw = String(line[range.upperBound...])
       guard raw.hasPrefix(base + "/pair#token="), let link = URL(string: raw) else {
         throw FoxClientError.invalidEndpoint
+      }
+      if !development {
+        let owner = try await LocalOwner.discover(override: tmp.appending(path: "server").path)
+        #expect(owner?.pid == process.processIdentifier)
+        #expect(owner?.base.port == port)
+        return
       }
       try await exercise(link)
       return
