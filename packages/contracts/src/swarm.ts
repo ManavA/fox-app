@@ -129,6 +129,8 @@ export const SwarmWorker = Schema.Struct({
   effort: Schema.optionalKey(RaceEffort),
   /** The repository's commit hooks that Fox did not run for its commits. */
   hooksNotRun: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The person signs commits, and Fox did not sign these. */
+  notSigned: Schema.optionalKey(Schema.Literal(true)),
   branch: Schema.NullOr(Schema.String),
   lastLine: Schema.NullOr(Schema.String),
   lastActivity: Schema.optional(OrchestrationV2ActivityLine),

@@ -134,7 +134,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
-import { makeHooksNotRun } from "./WorktreeCommits.ts";
+import { makeCommitsLeftOut } from "./WorktreeCommits.ts";
 import { RaceWorkerPrompt } from "../orchestration-v2/Orchestrator.ts";
 import * as ContextHandoffService from "../orchestration-v2/ContextHandoffService.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -1846,7 +1846,7 @@ function threadListRowsWithinBudget(
 
 const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
-  const hooksNotRun = yield* makeHooksNotRun;
+  const commitsLeftOut = yield* makeCommitsLeftOut;
   const observe = yield* HistoryReads.HistoryReads;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
@@ -4732,7 +4732,6 @@ const make = Effect.gen(function* () {
         input.afterPosition === undefined &&
         input.itemId === undefined &&
         (input.beforePosition === undefined || input.beforePosition >= timeline.totalItems);
-      const notRun = scope.client?.linked === true ? yield* hooksNotRun.read(target.thread.id) : [];
       const thread = {
         ...threadDetail(
           scope,
@@ -4743,7 +4742,7 @@ const make = Effect.gen(function* () {
           yield* Clock.currentTimeMillis,
           firstPage,
         ),
-        ...(notRun.length === 0 ? {} : { hooksNotRun: notRun }),
+        ...(scope.client?.linked === true ? yield* commitsLeftOut.read(target.thread.id) : {}),
       };
       const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
       const recentRuns =

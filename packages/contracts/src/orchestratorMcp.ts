@@ -619,6 +619,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   pendingRuntimeRequest: Schema.optional(OrchestrationV2PendingRuntimeRequestSummaryJson),
   /** For a linked environment: the commit hooks Fox did not run for this thread's commits. */
   hooksNotRun: Schema.optional(Schema.Array(Schema.String)),
+  /** Fox did not sign them, although the person signs commits there. */
+  notSigned: Schema.optional(Schema.Literal(true)),
   /** Live questions the active turn waits on; answer them with `t3_pending_request`. Absent when none. */
   pendingQuestionRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
   archived: Schema.Boolean,

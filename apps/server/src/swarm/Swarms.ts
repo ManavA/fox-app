@@ -99,7 +99,7 @@ import { suggestRaceWinner } from "./raceComparison.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerConfig from "../config.ts";
-import { makeHooksNotRun } from "../mcp/WorktreeCommits.ts";
+import { makeCommitsLeftOut } from "../mcp/WorktreeCommits.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -438,7 +438,7 @@ const make = Effect.gen(function* () {
   );
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
-  const hooksNotRun = yield* makeHooksNotRun;
+  const commitsLeftOut = yield* makeCommitsLeftOut;
   const changedIn = Effect.fn("Swarms.changedIn")(function* (cwd: string, baseCommit: string) {
     const [tracked, untracked] = yield* Effect.all(
       [
@@ -727,10 +727,10 @@ const make = Effect.gen(function* () {
         : undefined;
     const model = shell?.modelSelection.model ?? peer?.thread.model ?? row.task.model ?? null;
     const { wantedModel } = row.task;
-    const notRun =
+    const { hooksNotRun, notSigned } =
       local && row.threadId !== null
-        ? yield* hooksNotRun.read(row.threadId)
-        : (peer?.thread.hooksNotRun ?? []);
+        ? yield* commitsLeftOut.read(row.threadId)
+        : (peer?.thread ?? {});
     const lastActivity =
       row.raceTarget !== null && activity?.kind === "command"
         ? { ...activity, text: commandLine(activity.text) }
@@ -780,7 +780,8 @@ const make = Effect.gen(function* () {
       ...(wantedModel === undefined || peer == null || model === wantedModel
         ? {}
         : { wantedModel }),
-      ...(notRun.length === 0 ? {} : { hooksNotRun: notRun }),
+      ...(hooksNotRun === undefined ? {} : { hooksNotRun }),
+      ...(notSigned === undefined ? {} : { notSigned }),
       ...(row.raceTarget?.effort ? { effort: row.raceTarget.effort } : {}),
       branch: local ? (shell?.branch ?? null) : row.returnedBranch,
       changedFiles:

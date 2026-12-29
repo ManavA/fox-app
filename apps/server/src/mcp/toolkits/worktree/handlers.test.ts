@@ -4,7 +4,7 @@
 import * as NodeChildProcess from "node:child_process";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
@@ -528,10 +528,61 @@ describe("t3_worktree_commit", () => {
         assert.equal(yield* fs.exists(`${project}/ran-pre-commit`), runs);
         assert.equal(yield* fs.exists(`${project}/ran-post-commit`), runs);
         assert.deepEqual(result.hooksNotRun, runs ? undefined : ["pre-commit", "post-commit"]);
-        const kept = yield* (yield* WorktreeCommits.makeHooksNotRun).read(threadId);
-        assert.deepEqual(kept, runs ? [] : ["pre-commit", "post-commit"]);
+        assert.deepEqual(result.fileNames, ["new.txt"]);
         if (!runs) assert.include(result.note, "did not run");
+
+        for (const hook of ["pre-commit", "post-commit"]) {
+          yield* fs.remove(`${project}/.git/hooks/${hook}`);
+        }
+        const later = `${project}/.git/hooks/reference-transaction`;
+        yield* fs.writeFileString(later, "#!/bin/sh\nexit 0\n");
+        yield* fs.chmod(later, 0o755);
+        yield* fs.writeFileString(`${worktreePath}/new.txt`, "newer\n");
+        const second = yield* commit({ message: "With another hook" });
+        assert.deepEqual(second.hooksNotRun, runs ? undefined : ["reference-transaction"]);
+        const kept = yield* (yield* WorktreeCommits.makeCommitsLeftOut).read(threadId);
+        assert.deepEqual(
+          kept,
+          runs ? {} : { hooksNotRun: ["pre-commit", "post-commit", "reference-transaction"] },
+        );
       }),
+    ),
+  );
+
+  it.live.each([
+    { modes: workerModes, signs: false },
+    { modes: fullAccess, signs: true },
+  ])("signs with the person's key in $modes.runtimeMode: $signs", ({ modes, signs }) =>
+    handoffFrom(modes, ({ handoff, commit, project, run }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { worktreePath } = yield* handoff;
+        const signer = `${project}/.git/signer`;
+        yield* fs.writeFileString(
+          signer,
+          `#!/bin/sh\ntouch "${project}/signed"\ncat > /dev/null\necho "[GNUPG:] SIG_CREATED " >&2\necho signature\n`,
+        );
+        yield* fs.chmod(signer, 0o755);
+        yield* run(project, "config", "gpg.program", signer);
+        // The test setup turns signing off through the environment, which outranks a repository.
+        const setting = Object.keys(process.env).find(
+          (name) => process.env[name] === "commit.gpgsign",
+        );
+        yield* Effect.acquireRelease(
+          Effect.sync(() => vi.stubEnv(setting!.replace("KEY", "VALUE"), "true")),
+          () => Effect.sync(() => vi.unstubAllEnvs()),
+        );
+        yield* fs.writeFileString(`${worktreePath}/new.txt`, "new\n");
+
+        const result = yield* commit({ message: "Signed or not" });
+
+        assert.isString(result.commit, result.message);
+        assert.equal(yield* fs.exists(`${project}/signed`), signs);
+        assert.equal(result.notSigned, signs ? undefined : true);
+        if (!signs) assert.include(result.note, "not signed");
+        const kept = yield* (yield* WorktreeCommits.makeCommitsLeftOut).read(threadId);
+        assert.deepEqual(kept, signs ? {} : { notSigned: true });
+      }).pipe(Effect.scoped),
     ),
   );
 

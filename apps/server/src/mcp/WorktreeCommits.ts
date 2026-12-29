@@ -1,5 +1,6 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  CommitsLeftOut,
   WorktreeMcpFailure,
   type WorktreeMcpCommitInput,
   type WorktreeMcpCommitResult,
@@ -20,6 +21,7 @@ import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { BoundRepository } from "../vcs/nestedRepositories.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import { PAUSED_OPERATION_STATES } from "../vcs/worktreeRemoval.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -27,14 +29,22 @@ import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 
 const COMMIT_TIMEOUT_MS = 10 * 60_000;
-const COMMIT_HOOKS = ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"];
+const COMMIT_HOOKS = [
+  "pre-commit",
+  "prepare-commit-msg",
+  "commit-msg",
+  "post-commit",
+  "reference-transaction",
+  "post-index-change",
+];
+const MAX_FILE_NAMES = 50;
 /** A worktree's own settings may say which files it shows, and nothing that starts a program. */
 const HARMLESS_WORKTREE_SETTING =
   /^(?:core\.(?:bare|sparsecheckout|sparsecheckoutcone|worktree)|index\.sparse)$/;
 
-const HookNames = Schema.fromJsonString(Schema.Array(Schema.String));
-const encodeHookNames = Schema.encodeEffect(HookNames);
-const decodeHookNames = Schema.decodeEffect(HookNames);
+const LeftOut = Schema.fromJsonString(Schema.Struct(CommitsLeftOut));
+const encodeLeftOut = Schema.encodeEffect(LeftOut);
+const decodeLeftOut = Schema.decodeEffect(LeftOut);
 
 const refuse = (message: string) => new WorktreeMcpFailure({ code: "invalid_request", message });
 const failed = (prefix: string) =>
@@ -49,25 +59,35 @@ const changed = refuse(
   "This worktree's Git files are not as Fox made them, so Fox does not commit here. Tell the person.",
 );
 
-/** The hooks that commits of a thread did not run, kept for the line that shows the worker. */
-export const makeHooksNotRun = Effect.gen(function* () {
+/** What Fox left out of a thread's commits, kept for the line that shows the worker. */
+export const makeCommitsLeftOut = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
-  const folder = path.join(stateDir, "commits-without-hooks");
+  const folder = path.join(stateDir, "commits-left-out");
   const fileOf = (threadId: ThreadId) => path.join(folder, `${encodeURIComponent(threadId)}.json`);
+  const read = (threadId: ThreadId) =>
+    fs.readFileString(fileOf(threadId)).pipe(
+      Effect.flatMap(decodeLeftOut),
+      Effect.orElseSucceed((): CommitsLeftOut => ({})),
+    );
   return {
-    read: (threadId: ThreadId) =>
-      fs.readFileString(fileOf(threadId)).pipe(
-        Effect.flatMap(decodeHookNames),
-        Effect.orElseSucceed((): ReadonlyArray<string> => []),
-      ),
-    write: Effect.fn("WorktreeCommits.writeHooksNotRun")(function* (
+    read,
+    add: Effect.fn("WorktreeCommits.addLeftOut")(function* (
       threadId: ThreadId,
-      hooks: ReadonlyArray<string>,
+      leftOut: CommitsLeftOut,
     ) {
+      const before = yield* read(threadId);
+      const hooks = new Set([...(before.hooksNotRun ?? []), ...(leftOut.hooksNotRun ?? [])]);
       yield* fs.makeDirectory(folder, { recursive: true });
-      yield* fs.writeFileString(fileOf(threadId), yield* encodeHookNames(hooks));
+      yield* fs.writeFileString(
+        fileOf(threadId),
+        yield* encodeLeftOut({
+          ...before,
+          ...leftOut,
+          ...(hooks.size === 0 ? {} : { hooksNotRun: [...hooks] }),
+        }),
+      );
     }),
   };
 });
@@ -93,7 +113,7 @@ const make = Effect.gen(function* () {
   const statuses = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
   const platform = yield* HostProcess.Platform;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
-  const hooksNotRun = yield* makeHooksNotRun;
+  const commitsLeftOut = yield* makeCommitsLeftOut;
 
   const read = (cwd: string, args: ReadonlyArray<string>) =>
     git
@@ -301,11 +321,15 @@ const make = Effect.gen(function* () {
               // Else the reads see Git's hooks folder as switched off.
               Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "all" }),
             );
+        const signs =
+          !runsHooks &&
+          (yield* read(workTree, ["config", "--type=bool", "commit.gpgSign"])).trim() === "true";
         const [subject = "", ...body] = input.message.split("\n");
         const { commitSha } = yield* git.commit(workTree, subject.trimEnd(), body.join("\n"), {
           expectedBranch: branch,
           stage: { unverified: true, ...(filePaths === undefined ? {} : { filePaths }) },
           timeoutMs: COMMIT_TIMEOUT_MS,
+          unsigned: !runsHooks,
         });
         const files = (yield* read(workTree, [
           "diff-tree",
@@ -316,10 +340,22 @@ const make = Effect.gen(function* () {
           "-r",
           "-z",
           commitSha,
-        ])).split("\0").length;
-        return { commit: commitSha, branch, files: files - 1, skipped };
+        ]))
+          .split("\0")
+          .slice(0, -1);
+        const leftOut: CommitsLeftOut = {
+          ...(skipped.length === 0 ? {} : { hooksNotRun: skipped }),
+          ...(signs ? { notSigned: true } : {}),
+        };
+        const result = {
+          commit: commitSha,
+          branch,
+          files: files.length,
+          fileNames: files.slice(0, MAX_FILE_NAMES),
+        };
+        return { result, leftOut };
       }).pipe(
-        Effect.provideService(GitVcsDriver.BoundRepository, repository),
+        Effect.provideService(BoundRepository, repository),
         Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: runsHooks ? "all" : "none" }),
         Effect.catchTags({
           GitNothingToCommitError: () => Effect.fail(refuse("There is nothing to commit.")),
@@ -327,23 +363,31 @@ const make = Effect.gen(function* () {
         Effect.catchTags({
           GitCommandError: (error) => failed("Git could not commit")(Effect.fail(error)),
         }),
-        Effect.tap(({ skipped }) =>
-          skipped.length === 0
+        Effect.tap(({ leftOut }) =>
+          Object.keys(leftOut).length === 0
             ? Effect.void
-            : hooksNotRun.write(threadId, skipped).pipe(Effect.ignore({ log: true })),
+            : commitsLeftOut.add(threadId, leftOut).pipe(Effect.ignore({ log: true })),
         ),
         Effect.tap(() =>
           statuses.refreshLocalStatus(worktreePath).pipe(Effect.ignore({ log: true })),
         ),
-        Effect.map(({ skipped, ...result }) =>
-          skipped.length === 0
+        Effect.map(({ result, leftOut }) => {
+          const notes = [
+            ...(leftOut.hooksNotRun === undefined
+              ? []
+              : [
+                  `This repository's commit hooks did not run: ${leftOut.hooksNotRun.join(", ")}. Fox runs them only for chats with Full access, because you can edit what they start. Run the same checks yourself.`,
+                ]),
+            ...(leftOut.notSigned === undefined
+              ? []
+              : [
+                  "This commit is not signed. Fox signs with the person's key only for chats with Full access.",
+                ]),
+          ];
+          return notes.length === 0
             ? result
-            : {
-                ...result,
-                hooksNotRun: skipped,
-                note: `This repository's commit hooks did not run: ${skipped.join(", ")}. Fox runs them only for chats with Full access, because you can edit what they start. Run the same checks yourself and say in your result that the hooks did not run.`,
-              },
-        ),
+            : { ...result, ...leftOut, note: `${notes.join(" ")} Say this in your result.` };
+        }),
       );
     },
   );

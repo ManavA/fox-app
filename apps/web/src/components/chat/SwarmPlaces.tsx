@@ -61,6 +61,9 @@ export function SwarmRunOnSelect({
   );
 }
 
+const leftOutOfCommits = ({ hooksNotRun, notSigned }: Swarm["workers"][number]) =>
+  hooksNotRun !== undefined || notSigned !== undefined;
+
 const isOpen = ({ counts }: Swarm) => counts.queued + counts.working + counts.blocked > 0;
 
 /**
@@ -86,7 +89,7 @@ export function SwarmPlaces({
     (group) =>
       group.leadThreadId === threadId &&
       group.race === undefined &&
-      (group.workers.some(({ hooksNotRun }) => hooksNotRun !== undefined) ||
+      (group.workers.some(leftOutOfCommits) ||
         (isOpen(group) &&
           (computers.length > 0 ||
             group.runOn !== undefined ||
@@ -172,8 +175,8 @@ export function SwarmPlacesSection({
         {group.workers.map((worker) => {
           const place = worker.endedAt === null ? swarmPlaceText(worker, m) : null;
           const ask = askOf(worker);
-          const { threadId, model, wantedModel, hooksNotRun } = worker;
-          return place === null && ask === null && hooksNotRun === undefined ? null : (
+          const { threadId, model, wantedModel, hooksNotRun, notSigned } = worker;
+          return place === null && ask === null && !leftOutOfCommits(worker) ? null : (
             <li key={worker.workerId} className="text-xs">
               <span className="block truncate" dir={textDirection(worker.title)}>
                 {worker.title}
@@ -205,6 +208,11 @@ export function SwarmPlacesSection({
               {hooksNotRun === undefined ? null : (
                 <span className="block text-2xs text-muted-foreground">
                   {gt`Fox did not run the commit hooks: ${{ hooks: hooksNotRun.join(", ") }}`}
+                </span>
+              )}
+              {notSigned === undefined ? null : (
+                <span className="block text-2xs text-muted-foreground">
+                  <T>Fox did not sign the commits</T>
                 </span>
               )}
             </li>

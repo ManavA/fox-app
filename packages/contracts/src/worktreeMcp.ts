@@ -94,12 +94,25 @@ export const WorktreeMcpCommitInput = Schema.Struct({
 });
 export type WorktreeMcpCommitInput = typeof WorktreeMcpCommitInput.Type;
 
+/** What Fox leaves out of a commit in a chat without Full access. */
+export const CommitsLeftOut = {
+  /** The repository's commit hooks that did not run. */
+  hooksNotRun: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The person signs commits; this one has no signature. */
+  notSigned: Schema.optionalKey(Schema.Literal(true)),
+};
+export interface CommitsLeftOut {
+  readonly hooksNotRun?: ReadonlyArray<string>;
+  readonly notSigned?: true;
+}
+
 export const WorktreeMcpCommitResult = Schema.Struct({
   commit: Schema.String,
   branch: GitRefName,
   files: Schema.Int,
-  /** The repository's commit hooks that this commit did not run. */
-  hooksNotRun: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The first of them. */
+  fileNames: Schema.Array(Schema.String),
+  ...CommitsLeftOut,
   note: Schema.optionalKey(Schema.String),
 });
 export type WorktreeMcpCommitResult = typeof WorktreeMcpCommitResult.Type;
