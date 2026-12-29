@@ -28,14 +28,26 @@ export function ptyInput(data: string, binary: boolean | undefined): string | Bu
   return binary ? Buffer.from(data, "latin1") : data;
 }
 
+/** A terminal that outlives the server that opened it. */
+export interface LastingPty {
+  /** The same for every server that adopts it. */
+  readonly id: string;
+  /** Tells that everything before this offset is stored, so that it need not be kept. */
+  saved(offset: number): void;
+  /** Stops listening and leaves the terminal running for the next server. */
+  detach(): void;
+}
+
 export interface PtyProcess {
   readonly pid: number;
+  readonly lasting?: LastingPty | undefined;
   /** Path of the terminal device the shell reads, where the host has one. */
   readonly device?: string | undefined;
   write(data: string | Buffer): void;
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;
-  onData(callback: (data: string) => void): () => void;
+  /** `end` is the offset after `data` in the bytes of a lasting terminal. */
+  onData(callback: (data: string, end?: number) => void): () => void;
   onExit(callback: (event: PtyExitEvent) => void): () => void;
 }
 
@@ -46,11 +58,33 @@ export interface PtySpawnInput {
   cols: number;
   rows: number;
   env: NodeJS.ProcessEnv;
+  /** What the next server needs to adopt this terminal. Without it, it ends with this server. */
+  keep?: string | undefined;
+}
+
+export interface PtySurvivor {
+  readonly id: string;
+  readonly keep: string;
+  readonly cols: number;
+  readonly rows: number;
+  /** Continues after `from`, or with everything that is left when that is null. */
+  readonly adopt: (from: number | null) => Effect.Effect<AdoptedPty, PtySpawnError>;
+}
+
+export interface AdoptedPty {
+  readonly process: PtyProcess;
+  /** Output since `from`. `onData` begins after it. */
+  readonly missed: string;
+  readonly end: number;
+  /** Some output after `from` no longer exists; `missed` starts with the screen it left. */
+  readonly lost: boolean;
 }
 
 export class PtyAdapter extends Context.Service<
   PtyAdapter,
   {
     readonly spawn: (input: PtySpawnInput) => Effect.Effect<PtyProcess, PtySpawnError>;
+    /** Terminals of an earlier server that still run. */
+    readonly survivors?: Effect.Effect<ReadonlyArray<PtySurvivor>>;
   }
 >()("@t3tools/shared/PtyAdapter") {}

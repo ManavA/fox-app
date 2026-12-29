@@ -3,7 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import type { ResourceMonitorProcessTableEntry } from "@t3tools/contracts/resourceTelemetry";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { PtyExitEvent, PtyProcess } from "@t3tools/shared/PtyAdapter";
+import type { PtyAdapter, PtyExitEvent, PtyProcess } from "@t3tools/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -293,6 +293,156 @@ it.layer(services, { excludeTestServices: true })("terminals after a restart", (
       yield* TestClock.adjust("1 hour");
       expect(yield* idle).toBe(false);
       yield* stop;
+    }),
+  );
+});
+
+/** A terminal host with one shell that no restart of the server ends. */
+class LastingShell extends Shell {
+  /** ASCII only, so that offsets are string indexes. */
+  output = "";
+  keep: string | undefined;
+  adoptedFrom: number | null | undefined;
+  savedTo = 0;
+  kills = 0;
+  private listener: ((data: string, end: number) => void) | undefined;
+
+  override receive(data: string) {
+    this.output += data;
+    this.listener?.(data, this.output.length);
+  }
+
+  private readonly lastingProcess: PtyProcess = {
+    ...this.process,
+    lasting: {
+      id: "host-1",
+      saved: (offset) => void (this.savedTo = offset),
+      detach: () => void (this.listener = undefined),
+    },
+    kill: () => {
+      this.kills += 1;
+      this.exit({ exitCode: 0, signal: 1 });
+    },
+    onData: (listener) => {
+      this.listener = listener;
+      return () => void (this.listener = undefined);
+    },
+  };
+
+  readonly adapter: PtyAdapter["Service"] = {
+    spawn: ({ keep }) =>
+      Effect.sync(() => {
+        this.keep = keep;
+        return this.lastingProcess;
+      }),
+    survivors: Effect.sync(() =>
+      this.keep === undefined
+        ? []
+        : [
+            {
+              id: "host-1",
+              keep: this.keep,
+              cols: 90,
+              rows: 30,
+              adopt: (from) =>
+                Effect.sync(() => {
+                  this.adoptedFrom = from;
+                  return {
+                    process: this.lastingProcess,
+                    missed: this.output.slice(from ?? 0),
+                    end: this.output.length,
+                    lost: false,
+                  };
+                }),
+            },
+          ],
+    ),
+  };
+}
+
+it.layer(services, { excludeTestServices: true })("terminals in the terminal host", (it) => {
+  const makeLastingHost = Effect.gen(function* () {
+    const { logsDir, input } = yield* makeHost;
+    const shell = new LastingShell();
+    const start = Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const manager = yield* makeWithOptions({
+        logsDir,
+        shellResolver: () => "/bin/bash",
+        processKillGraceMs: 1,
+        processTable: Effect.succeed([]),
+        ptyAdapter: shell.adapter,
+      }).pipe(
+        Effect.provideService(SpawnExecutableResolution, (name) => name),
+        Scope.provide(scope),
+      );
+      const outputs = yield* Queue.unbounded<string>();
+      yield* manager.subscribe((event) =>
+        event.type === "output" ? Queue.offer(outputs, event.data) : Effect.void,
+      );
+      return {
+        manager,
+        emit: (data: string) =>
+          Effect.sync(() => shell.receive(data)).pipe(Effect.andThen(Queue.take(outputs))),
+        history: Effect.map(manager.open(input), ({ history }) => history),
+        stop: Scope.close(scope, Exit.void),
+      };
+    });
+    return { logsDir, input, shell, start };
+  });
+
+  it.effect("go on after a restart, with the output from in between", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start;
+      yield* before.manager.open(input);
+      yield* before.emit("one\r\n\x1b[3");
+      expect(yield* before.manager.idleShells).toHaveLength(1);
+      yield* before.stop;
+      expect(shell.kills).toBe(0);
+      // Not after the sequence that is still open.
+      expect(shell.savedTo).toBe("one\r\n".length);
+      shell.receive("1mtwo\r\n");
+
+      const after = yield* start;
+      expect(yield* after.manager.listMetadata).toMatchObject([
+        { terminalId: input.terminalId, status: "running", pid: shell.pid },
+      ]);
+      expect(yield* after.history).toBe("one\r\n\x1b[31mtwo\r\n");
+      yield* after.emit("three\r\n");
+      expect(yield* after.history).toBe("one\r\n\x1b[31mtwo\r\nthree\r\n");
+      yield* after.manager.write({ ...input, data: "ls\r" });
+      expect(shell.writes).toEqual(["ls\r"]);
+      yield* after.manager.close(input);
+      yield* after.stop;
+      expect(shell.kills).toBeGreaterThan(0);
+    }),
+  );
+
+  it.effect("lose and repeat nothing after a crash in the middle of a save", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { logsDir, input, shell, start } = yield* makeLastingHost;
+      const first = yield* start;
+      yield* first.manager.open(input);
+      yield* first.emit("one\r\n");
+      yield* first.stop;
+      const [name] = (yield* fs.readDirectory(logsDir)).filter((name) => name.endsWith(".log"));
+      const file = path.join(logsDir, name!);
+      const saved = yield* fs.readFileString(file);
+
+      const second = yield* start;
+      // A color query that the second server passed on or answered.
+      yield* second.emit("two\x1b]11;?\x07\r\n");
+      yield* second.stop;
+      yield* fs.writeFileString(file, `${saved}tw`);
+
+      const third = yield* start;
+      expect(shell.adoptedFrom).toBe("one\r\n".length);
+      expect(yield* third.history).toBe("one\r\ntwo\r\n");
+      expect(shell.writes).toEqual([]);
+      yield* third.stop;
     }),
   );
 });
