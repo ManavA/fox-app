@@ -841,6 +841,7 @@ jobs:
             /native/computer-control/
             /native/kde-snap-shot/
             /native/hyprland-snap-shot/
+            /native/terminal-host/
           sparse-checkout-cone-mode: false
 
       - name: Setup Rust
@@ -852,7 +853,7 @@ jobs:
 
       - name: Check Rust formatting
         run: |
-          for crate in resource-monitor computer-control kde-snap-shot hyprland-snap-shot; do
+          for crate in resource-monitor computer-control kde-snap-shot hyprland-snap-shot terminal-host; do
             cargo fmt --manifest-path "native/$crate/Cargo.toml" -- --check
           done
 
@@ -864,22 +865,24 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             .cargo-target
-          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust_toolchain.outputs.cachekey }}-${{ hashFiles('native/resource-monitor/Cargo.lock', 'native/computer-control/Cargo.lock', 'native/kde-snap-shot/Cargo.lock', 'native/hyprland-snap-shot/Cargo.lock') }}
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust_toolchain.outputs.cachekey }}-${{ hashFiles('native/resource-monitor/Cargo.lock', 'native/computer-control/Cargo.lock', 'native/kde-snap-shot/Cargo.lock', 'native/hyprland-snap-shot/Cargo.lock', 'native/terminal-host/Cargo.lock') }}
           # Same toolchain only: older toolchains' artifacts are dead weight every later save would keep.
           restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust_toolchain.outputs.cachekey }}-
 
       - name: Test Rust crates
         run: |
-          for crate in resource-monitor computer-control kde-snap-shot hyprland-snap-shot; do
+          for crate in resource-monitor computer-control kde-snap-shot hyprland-snap-shot terminal-host; do
             cargo test --locked --manifest-path "native/$crate/Cargo.toml"
           done
 
       # Type-checks the macOS side, which the tests above leave out.
-      - name: Check computer control for macOS
+      - name: Check the crates with macOS code
         run: |
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             rustup target add "$target"
-            cargo check --locked --manifest-path native/computer-control/Cargo.toml --target "$target"
+            for crate in computer-control terminal-host; do
+              cargo check --locked --manifest-path "native/$crate/Cargo.toml" --target "$target"
+            done
           done
 
   mobile_native_static_analysis:
