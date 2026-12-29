@@ -190,7 +190,7 @@ it("shows writer versions in family order and undoes the active one", async () =
   expect(screen.onAction).toHaveBeenCalledWith({ id: "2", action: "undo" });
 });
 
-it("says why a test could not run, and when its tasks were too easy", async () => {
+it("says why a test could not run, and what decided one that did", async () => {
   await using screen = await renderPage({
     mode: "ask",
     entries: [{ ...proposal, problem: "usage-limit" }],
@@ -200,9 +200,18 @@ it("says why a test could not run, and when its tasks were too easy", async () =
     .element(screen.getByText("The last test could not run: The Codex usage limit is reached."))
     .toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Try it", exact: false })).toBeEnabled();
+  const decided = { measure: { by: "work", count: 9, of: 10, percent: -30 } } as const;
   await screen.show({
     mode: "ask",
-    entries: [{ ...proposal, status: "ready", verdict: "not-proven", tooEasy: true }],
+    entries: [{ ...proposal, status: "ready", verdict: "kept", ...decided }],
   });
-  await expect.element(screen.getByText("The tasks were too easy to show a gain")).toBeVisible();
+  await expect
+    .element(screen.getByText("Same result with 30% less work in 9 of 10 tasks"))
+    .toBeVisible();
+  const costly = { ...decided, measure: { ...decided.measure, percent: 40 } };
+  await screen.show({
+    mode: "ask",
+    entries: [{ ...proposal, status: "ready", verdict: "costs-more", ...costly }],
+  });
+  await expect.element(screen.getByText("Costs more")).toBeVisible();
 });

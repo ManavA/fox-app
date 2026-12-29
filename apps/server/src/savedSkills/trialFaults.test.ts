@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 
-import { possibleFaults, withFaults } from "./trialFaults.ts";
+import { possibleFaults } from "./trialFaults.ts";
 
 const change = (file: string, source: string) =>
   possibleFaults(file, source).map(({ kind, text }) => [kind, text]);
@@ -46,12 +46,4 @@ it("removes a whole branch only where the code around it still reads", () => {
   expect(branches("a.go", go.replace("\t}\n\te()", "\t} else {\n\t\te()\n\t}"))).toEqual([]);
   const python = "def a():\n    if b:\n        c()\n        d()\n        e()\n    return 1\n";
   expect(branches("a.py", python).map(({ text }) => text)).toEqual(["def a():\n    return 1\n"]);
-});
-
-it("puts two faults into one file", () => {
-  const go = "a\nif b {\n\tc()\n\td()\n}\ne\nif (x == 1) {\n\ty()\n}\nz\n";
-  const [branch, comparison] = (["removed-branch", "comparison"] as const).map((kind) =>
-    possibleFaults("a.go", go).find((fault) => fault.kind === kind)!,
-  );
-  expect(withFaults(go, [branch!, comparison!])).toBe("a\ne\nif (x != 1) {\n\ty()\n}\nz\n");
 });

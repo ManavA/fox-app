@@ -417,9 +417,31 @@ const problemReasons = {
 /** The fewest tasks that can show a gain. */
 const MIN_TASKS = 8;
 
+/** What decided a test, in one plain line. */
+function measureLine(
+  { by, count, of, without = 0, percent = 0 }: NonNullable<Entry["measure"]>,
+  verdict: Entry["verdict"],
+  m: M,
+) {
+  if (by === "result") {
+    return m(msg`Solved ${{ count }} of ${{ total: of }} tasks with it, ${{ without }} without it`);
+  }
+  if (by === "habit") {
+    return m(
+      msg`Kept to it in ${{ count }} of ${{ total: of }} tasks, and in ${{ without }} without it`,
+    );
+  }
+  if (verdict === "not-proven") return m(msg("Same result, no clear difference in work"));
+  return percent > 0
+    ? m(msg`Same result with ${{ percent }}% more work in ${{ count }} of ${{ total: of }} tasks`)
+    : m(
+        msg`Same result with ${{ percent: -percent }}% less work in ${{ count }} of ${{ total: of }} tasks`,
+      );
+}
+
 function proofLines(entry: Entry, m: M): ReadonlyArray<string> {
   const { status, verdict, examSize, writer, candidate, baseline, total, testedOn } = entry;
-  const { problem, tooEasy } = entry;
+  const { problem, measure, uncheckable } = entry;
   const result =
     status === "undone" || status === "reverted" || status === "reverting"
       ? m(msg("Undone"))
@@ -428,14 +450,14 @@ function proofLines(entry: Entry, m: M): ReadonlyArray<string> {
         : verdict === "refused"
           ? m(msg("Refused"))
           : verdict === "not-proven"
-            ? tooEasy
-              ? m(msg("The tasks were too easy to show a gain"))
-              : m(msg("No clear gain"))
-            : status === "ready" || status === "tested"
-              ? m(msg("Passed"))
-              : verdict === "kept"
-                ? undefined
-                : m(msg("Not tested"));
+            ? m(msg("No clear gain"))
+            : verdict === "costs-more"
+              ? m(msg("Costs more"))
+              : status === "ready" || status === "tested"
+                ? m(msg("Passed"))
+                : verdict === "kept"
+                  ? undefined
+                  : m(msg("Not tested"));
   const few =
     status === "waiting" && !writer && examSize !== undefined && examSize < MIN_TASKS
       ? m(msg`Tasks to test with: ${{ found: examSize }}. A test needs ${{ needed: MIN_TASKS }}.`)
@@ -444,6 +466,7 @@ function proofLines(entry: Entry, m: M): ReadonlyArray<string> {
     problem === undefined
       ? undefined
       : m(msg`The last test could not run: ${{ reason: m(problemReasons[problem]) }}`);
+  const decided = measure && measure.of > 0 ? measureLine(measure, verdict, m) : undefined;
   const counts = !total
     ? []
     : writer
@@ -458,9 +481,12 @@ function proofLines(entry: Entry, m: M): ReadonlyArray<string> {
             testedOn === "past"
               ? m(msg`Tested on past work: ${{ candidate }} of ${{ total }}`)
               : m(msg`Tested on made-up faults: ${{ candidate }} of ${{ total }}`),
-            m(msg`Without it: ${{ baseline }} of ${{ total }}`),
+            ...(decided ? [] : [m(msg`Without it: ${{ baseline }} of ${{ total }}`)]),
           ];
-  return [result, few, blocked, ...counts].filter((line) => line !== undefined);
+  const untested = uncheckable
+    ? m(msg("Cannot be tested further: Fox cannot see whether agents keep to it."))
+    : undefined;
+  return [result, few, blocked, decided, ...counts, untested].filter((line) => line !== undefined);
 }
 
 export const skillLearningSuggestionLabel = msg("Did best on tests in this project");

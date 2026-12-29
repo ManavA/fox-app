@@ -17,7 +17,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { countTrialCases } from "../savedSkills/countTrialCases.ts";
 import { findWorkTasks } from "../savedSkills/findWorkTasks.ts";
 import type { CaseGap } from "../savedSkills/trialCases.ts";
-import { RUNS_PER_TRIAL, type TrialEnd, type TrialVerdict } from "../savedSkills/trialDecision.ts";
+import { RUNS_PER_TRIAL } from "../savedSkills/trialDecision.ts";
 import { tryRule } from "../savedSkills/tryRule.ts";
 import type { WorkGap } from "../savedSkills/workTasks.ts";
 import { authLocationFlags, resolveCliAuthConfig } from "./config.ts";
@@ -92,8 +92,6 @@ const workReasons: Record<WorkGap, string> = {
   "passes-before": "its tests pass without the change",
   "fails-after": "its tests fail with the change",
   "no-example": "its failing tests cannot be put into words",
-  "too-easy": "one small fault would be too easy",
-  "shown-elsewhere": "too many other tests show the faults",
   unstable: "its tests change their mind",
   "no-fault": "tests notice no small fault",
   "found-by-build": "the build finds the fault",
@@ -131,22 +129,42 @@ const tasksCommand = Command.make("tasks", {
   ),
 );
 
-const resultText = ({
-  verdict,
-  why,
-}: {
-  readonly verdict: TrialVerdict;
-  readonly why?: TrialEnd;
-}) =>
-  verdict === "helped"
-    ? "The rule helped."
-    : verdict === "harmed"
-      ? "The rule broke work."
-      : why === "too-easy"
-        ? "The tasks are too easy: Codex solved them without the rule, so they cannot show a gain."
-        : why === "blocked"
-          ? "Nothing was tested, because no run gave a result. The reasons are above."
-          : "No clear gain.";
+type TryResult = Effect.Success<ReturnType<typeof tryRule>>;
+
+/** The verdict and what decided it, in one or two plain lines. */
+function resultLines(result: TryResult): ReadonlyArray<string> {
+  if (result.why === "cannot-be-tested") {
+    return [
+      "Cannot be tested: Fox has no check that shows whether an agent keeps to this rule.",
+      "You can still turn it on yourself.",
+    ];
+  }
+  const { verdict, why, measure } = result;
+  const { by, count, of, without = 0, percent = 0 } = measure;
+  const amount = `${Math.abs(percent)}% ${percent > 0 ? "more" : "less"} work`;
+  const line =
+    by === "result"
+      ? `Solved ${count} of ${of} tasks with it, ${without} without it.`
+      : by === "habit"
+        ? `Done as the rule asks in ${count} of ${of} tasks with it, ${without} without it.`
+        : verdict === "unclear"
+          ? "Same result, no clear difference in work."
+          : `Same result with ${amount} in ${count} of ${of} tasks.`;
+  const heading = {
+    helped: "The rule helps.",
+    harmed: "The rule breaks work.",
+    "costs-more": "The rule costs more.",
+    unclear:
+      why === "blocked"
+        ? "Nothing was tested, because no run gave a result. The reasons are above."
+        : why === "already"
+          ? "Codex already does this without the rule."
+          : why === "out-of-reach"
+            ? "Too few runs or solved tasks to tell."
+            : "No clear gain.",
+  }[verdict];
+  return why === "blocked" || of === 0 ? [heading] : [heading, line];
+}
 
 const tryCommand = Command.make("try", {
   folder: Argument.String("folder").pipe(Argument.withDescription("A Git project.")),
@@ -156,26 +174,32 @@ const tryCommand = Command.make("try", {
     Flag.withDescription("The most Codex runs to use, up to 40."),
     Flag.withDefault(RUNS_PER_TRIAL),
   ),
+  measure: Flag.Literals("measure", ["work", "habit"]).pipe(
+    Flag.withDescription(
+      "What decides: the work at the same result, or whether Codex does as the rule asks. Without it, Fox takes the habit if it can check it.",
+    ),
+    Flag.optional,
+  ),
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
     "Test one rule: Codex does tasks of a project with and without it. This uses your Codex subscription. It turns nothing on.",
   ),
   Command.withHandler(
-    Effect.fn("cli.learning.try")(function* ({ folder, rule, source, runs, json }) {
+    Effect.fn("cli.learning.try")(function* ({ folder, rule, source, runs, measure, json }) {
       const result = yield* tryRule({
         folder,
         rule,
         source,
         runs: Math.min(RUNS_PER_TRIAL, runs),
+        measure: Option.getOrUndefined(measure),
       }).pipe(Effect.provide(ProcessRunner.layer));
       if (json) return yield* printJson(result);
       const place = source === "past" ? "past work" : "made-up faults";
       yield* Console.log(
         [
-          `Tested on ${place}: ${result.candidate} of ${result.total}`,
-          `Without the rule: ${result.baseline} of ${result.total}`,
-          resultText(result),
+          ...resultLines(result),
+          ...(result.runs > 0 ? [`Tested on ${place}.`] : []),
           `Codex runs: ${result.runs}`,
         ].join("\n"),
       );

@@ -216,27 +216,31 @@ checks the connection. To use a different port, set
   suggestion also has **Try it**.
 - **Test with the local model** runs Codex with the model on the host in place of your subscription.
 - Tasks come from two places. Past work is a commit that changed code and its tests: Codex starts at
-  the commit before it, and the new tests stay hidden. For made-up faults, Fox puts one to three
-  mistakes into code that your tests cover, such as a missing branch. Codex gets a report of what goes
-  wrong. The report names no file, and the tests that show the mistakes are taken out.
+  the commit before it, and the new tests stay hidden. For made-up faults, Fox puts one mistake into
+  code that your tests cover. Codex gets a report of what goes wrong, without the name of the file.
 - Fox proves each task three times without a model. The tests must fail without the solution and pass
-  with it. The report has the code and the result of every test that fails, so it can be followed by
-  hand. This needs the packages of the project to be installed, because the tests run without network.
+  with it. This needs the packages of the project to be installed, because the tests run without
+  network.
 - It works with Vitest, Jest, `node --test`, pytest, `cargo test` and `go test`. `swift test` works for
   past work only, and nobody has tried it yet.
 - A test needs 8 tasks from one place. Fox takes past work first. It never adds the two results, and a
   result on made-up faults is no proof for real work.
-- **Passed** means at least four tasks worked only with the change, and it broke none that worked before.
-  Each task that worked only without it needs about four more. A change that breaks a working task twice
-  is **Refused**. Fox stops early when a gain is out of reach.
-- Fox tries harder tasks when Codex solves the first ones alone. After four of four it stops and says
-  that **the tasks were too easy to show a gain**.
+- Codex does each task with the change and without it, up to 12 tasks. One line says what decided:
+  - Tasks solved. A change that keeps breaking work is **Refused**.
+  - The habit, if the change asks for something that Fox can check in the commands or the changed
+    lines. It can check "use pnpm, never npm", "add no comment blocks" and "run the tests".
+  - The work, if there is no such check: the tokens for the same result. A change can save work, or
+    be marked **Costs more**.
+- **Passed** also means that no result got worse. A change that does nothing passes in about 1 of 30
+  tests. Small gains mostly end as **No clear gain**.
 - If the test could not run, the row says why, for example that the Codex usage limit is reached.
 - **Start tests without asking** never changes a skill by itself.
 - `.env` files, `.npmrc` and private keys are not in the copy that Codex works on.
 - `fox-app learning tasks <folder>` finds tasks in a project and says why it left others out.
   `fox-app learning count` does it for your past chats. Both start no model.
 - `fox-app learning try <folder> --rule "<text>"` tests one rule with Codex. It turns nothing on.
+  Add `--measure work` or `--measure habit` to choose what decides. If Fox has no check for a habit, it
+  says that the rule cannot be tested.
 - **Improve how Fox writes changes** compares two ways to write them. It is off, and it needs far more
   past tasks than most people have.
 

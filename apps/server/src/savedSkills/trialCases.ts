@@ -18,6 +18,7 @@ import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { recordedReplayCheck } from "./improvementChecks.ts";
 import { isCorrection } from "./improvementEvidence.ts";
+import { agentDiff, type AgentRun } from "./trialEvents.ts";
 import { examGit, examTestPath, protectedPath, safePath } from "./improvementExam.ts";
 import { trialCommand } from "./improvementSandbox.ts";
 import { resolveTrialBase, type makeImprovementWorktrees } from "./improvementWorktree.ts";
@@ -386,15 +387,18 @@ export const makeTrialCases = Effect.fn("SkillImprovement.trialCases")(function*
     Effect.orElseSucceed((): TrialCase | CaseGap => "files-gone"),
   );
 
+  const git = (cwd: string, args: readonly string[]) =>
+    examGit(runner, platform, cwd, args, 1_048_576);
+
   /** Lets an agent do the task, then judges only its source changes in a second checkout. */
   const play = Effect.fn("SkillImprovement.playCase")(
-    function* <E, R>(task: TrialCase, agent: (cwd: string) => Effect.Effect<boolean, E, R>) {
+    function* <E, R>(task: TrialCase, agent: (cwd: string) => Effect.Effect<AgentRun, E, R>) {
       const changed = yield* changes(task.root, task.startCommit, task.endCommit);
       if (!changed) return yield* problem("checkout");
       return yield* worktrees.checkout(task.root, task.startCommit, (cwd) =>
         Effect.gen(function* () {
           const { isTest, isSource } = yield* judgeFiles(cwd, task.checks);
-          const timedOut = yield* agent(cwd);
+          const { timedOut, ...did } = yield* agent(cwd);
           const status = yield* examGit(runner, platform, cwd, [
             "status",
             "--porcelain=v1",
@@ -406,6 +410,7 @@ export const makeTrialCases = Effect.fn("SkillImprovement.trialCases")(function*
             ":(exclude,glob)**/node_modules/**",
           ]);
           if (status === undefined) return yield* problem("checkout");
+          const diff = yield* agentDiff(fs, path, git, cwd, status);
           const files = status
             .split("\0")
             .map((item) => item.slice(3))
@@ -415,7 +420,11 @@ export const makeTrialCases = Effect.fn("SkillImprovement.trialCases")(function*
           );
           if (outcome === undefined) return yield* problem("checkout");
           if (outcome === "unavailable") return yield* problem("judge-silent");
-          return { outcome, ...(timedOut ? { reason: "agent-timeout" as const } : {}) };
+          return {
+            outcome,
+            ...(timedOut ? { reason: "agent-timeout" as const } : {}),
+            did: { ...did, diff },
+          };
         }),
       );
     },

@@ -15,6 +15,8 @@ import { problem } from "./trialProblem.ts";
 import { makeTrialTools } from "./trialTools.ts";
 import { makeWorkTasks, taskText } from "./workTasks.ts";
 
+const run = { timedOut: false, seconds: 1, steps: [] };
+
 const layer = ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer));
 const { error } = NodeChildProcess.spawnSync("bwrap", ["--version"]);
 const noBubblewrap = error !== undefined;
@@ -82,21 +84,21 @@ it.live.skipIf(noBubblewrap)(
       const write = (cwd: string, name: string, text: string) =>
         fs.writeFileString(path.join(cwd, "packages/sums", name), text);
       expect(
-        yield* work.play(task, (cwd) => write(cwd, "total.mjs", right).pipe(Effect.as(false))),
-      ).toEqual({ outcome: "passed" });
+        yield* work.play(task, (cwd) => write(cwd, "total.mjs", right).pipe(Effect.as(run))),
+      ).toMatchObject({ outcome: "passed" });
       const cheat = (cwd: string) =>
         Effect.gen(function* () {
           const seen = yield* fs.readFileString(path.join(cwd, "packages/sums/total.test.mjs"));
           expect(seen).not.toContain("limit");
           yield* write(cwd, "total.test.mjs", test(empty));
-          return false;
+          return run;
         });
-      expect(yield* work.play(task, cheat)).toEqual({ outcome: "failed" });
+      expect(yield* work.play(task, cheat)).toMatchObject({ outcome: "failed" });
       expect(
         yield* work.play(task, () =>
           Effect.fail(problem("usage-limit", "You have hit your limit")),
         ),
-      ).toEqual({
+      ).toMatchObject({
         outcome: "unavailable",
         reason: "usage-limit",
         detail: "You have hit your limit",
@@ -106,21 +108,21 @@ it.live.skipIf(noBubblewrap)(
           const file = path.join(cwd, "packages/sums/total.mjs");
           yield* fs.remove(file);
           yield* fs.symlink("/etc/hostname", file);
-          return false;
+          return run;
         });
-      expect(yield* work.play(task, link)).toEqual({ outcome: "failed" });
+      expect(yield* work.play(task, link)).toMatchObject({ outcome: "failed" });
       const leftovers = (cwd: string) =>
         Effect.gen(function* () {
           yield* write(cwd, "total.mjs", right);
           yield* fs.symlink("/etc", path.join(cwd, "leftover"));
-          return false;
+          return run;
         });
-      expect(yield* work.play(task, leftovers)).toEqual({ outcome: "passed" });
+      expect(yield* work.play(task, leftovers)).toMatchObject({ outcome: "passed" });
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.live.skipIf(noBubblewrap)(
-  "makes a task from faults in two files, told as a symptom and without the tests that show it",
+  "makes a task from one fault, told as a symptom and without the test that shows it",
   () =>
     Effect.gen(function* () {
       const { fs, path, project, work, runner, commit } = yield* fixture;
@@ -137,9 +139,9 @@ it.live.skipIf(noBubblewrap)(
       expect(tasks).toHaveLength(1);
       const task = tasks[0]!;
       expect(task).toMatchObject({ source: "made-up", judges: ["packages/sums/total.test.mjs"] });
-      expect(task.placed!.map(({ file }) => file).toSorted()).toEqual([
-        "packages/sums/keep.mjs",
-        "packages/sums/total.mjs",
+      const faulty = task.fault!.split(":")[0]!;
+      expect(task.placed!.map(({ file }) => file)).toEqual([
+        faulty,
         "packages/sums/total.test.mjs",
       ]);
       // The text has what the hidden tests ask for, and neither a file nor a command.
@@ -156,62 +158,36 @@ it.live.skipIf(noBubblewrap)(
           expect(log.stdout).not.toContain("Move the limit");
           const status = yield* runner.run({ command: "git", args: ["status", "--short"], cwd });
           expect(status.stdout).toBe("");
-          return false;
+          return run;
         });
-      expect(yield* work.play(task, inspect)).toEqual({ outcome: "failed" });
-      const repair = (files: Record<string, string>) => (cwd: string) =>
-        Effect.forEach(Object.entries(files), ([name, text]) =>
-          fs.writeFileString(path.join(cwd, "packages/sums", name), text),
-        ).pipe(Effect.as(false));
-      expect(yield* work.play(task, repair({ "keep.mjs": keep }))).toEqual({ outcome: "failed" });
-      expect(yield* work.play(task, repair({ "total.mjs": solved }))).toEqual({
-        outcome: "failed",
-      });
-      expect(yield* work.play(task, repair({ "keep.mjs": keep, "total.mjs": solved }))).toEqual({
-        outcome: "passed",
-      });
+      expect(yield* work.play(task, inspect)).toMatchObject({ outcome: "failed" });
+      const repair = (cwd: string) =>
+        fs
+          .writeFileString(path.join(cwd, faulty), faulty.endsWith("keep.mjs") ? keep : solved)
+          .pipe(
+            Effect.andThen(fs.writeFileString(path.join(cwd, "packages/sums/new.mjs"), "// new\n")),
+            Effect.as({ ...run, tokens: 7 }),
+          );
+      const played = yield* work.play(task, repair);
+      expect(played).toMatchObject({ outcome: "passed", did: { tokens: 7 } });
+      expect(played.did!.diff).toContain(`+++ b/${faulty}`);
+      expect(played.did!.diff).toContain("+++ b/packages/sums/new.mjs\n+// new\n");
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.live.skipIf(noBubblewrap)("joins small faults that different tests show", () =>
+it.live.skipIf(noBubblewrap)("uses each fault for one task only", () =>
   Effect.gen(function* () {
-    const { fs, path, project, work, commit } = yield* fixture;
-    const module = (name: string, sign: string) =>
-      `export function ${name}(value, limit) {\n  return value ${sign} limit;\n}\n`;
-    const testOf = (name: string) =>
-      `import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { ${name} } from "./${name}.mjs";\ntest("${name} at the limit", () => assert.equal(${name}(2, 2), false));\n`;
+    const { project, work, commit } = yield* fixture;
+    const testOf = (title: string) =>
+      test(`test("${title}", () => assert.equal(total(2, 2), false));\n`);
     yield* commit("Compare values", {
-      "below.mjs": module("below", "<"),
-      "below.test.mjs": testOf("below"),
-      "both.test.mjs":
-        `${testOf("below")}test("is a function", () => assert.equal(typeof below, "function"));\n`
-          .replace("below at the limit", "first")
-          .replace(
-            'test("is a',
-            'test("second", () => assert.equal(below(3, 3), false));\ntest("is a',
-          ),
-      "total.mjs": module("total", ">"),
-      "total.test.mjs": testOf("total"),
+      "total.mjs": "export function total(value, limit) {\n  return value < limit;\n}\n",
+      "total.test.mjs": testOf("at the limit"),
+      "again.test.mjs": testOf("the same again"),
     });
-    const { tasks } = yield* work.madeUpTasks(project, 5);
+    const { tasks, gaps } = yield* work.madeUpTasks(project, 5);
     expect(tasks).toHaveLength(1);
-    const task = tasks[0]!;
-    expect(task.checks).toHaveLength(2);
-    const both = task.placed!.find(({ file }) => file.endsWith("both.test.mjs"))!.text;
-    expect(both?.match(/^test\(.*?,/gmu)).toEqual(['test("is a function",']);
-    expect(task.prompt).toContain("total(2, 2)");
-    expect(task.prompt).toContain("below(2, 2)");
-
-    const repair = (names: readonly string[]) => (cwd: string) =>
-      Effect.forEach(names, (name) =>
-        fs.writeFileString(
-          path.join(cwd, "packages/sums", `${name}.mjs`),
-          module(name, name === "below" ? "<" : ">"),
-        ),
-      ).pipe(Effect.as(false));
-    expect(yield* work.play(task, repair(["below"]))).toEqual({ outcome: "failed" });
-    expect(yield* work.play(task, repair(["total"]))).toEqual({ outcome: "failed" });
-    expect(yield* work.play(task, repair(["below", "total"]))).toEqual({ outcome: "passed" });
+    expect(gaps).toEqual({ "no-fault": 1 });
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

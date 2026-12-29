@@ -115,6 +115,18 @@ export const SkillTrialProblem = Schema.Literals([
 ]);
 export type SkillTrialProblem = typeof SkillTrialProblem.Type;
 
+/** What decided a test, and its numbers. */
+export const SkillTrialMeasure = Schema.Struct({
+  by: Schema.Literals(["result", "work", "habit"]),
+  /** Tasks solved or done as the rule asks with it, or tasks that show the change in work. */
+  count: Schema.Number,
+  without: Schema.optionalKey(Schema.Number),
+  of: Schema.Number,
+  /** Tokens with the rule against tokens without it, in the middle task. */
+  percent: Schema.optionalKey(Schema.Number),
+});
+export type SkillTrialMeasure = typeof SkillTrialMeasure.Type;
+
 export const SkillImprovementEntry = Schema.Struct({
   id: Schema.String,
   projectId: ProjectId,
@@ -126,14 +138,15 @@ export const SkillImprovementEntry = Schema.Struct({
   examSize: Schema.optionalKey(Schema.Number),
   /** Results on made-up faults never count as proof for real work. */
   testedOn: Schema.optionalKey(Schema.Literals(["past", "made-up"])),
-  /** Codex solved the tasks without the change, so they could not show a gain. */
-  tooEasy: Schema.optionalKey(Schema.Boolean),
+  measure: Schema.optionalKey(SkillTrialMeasure),
+  /** No program can see whether an agent keeps to it. */
+  uncheckable: Schema.optionalKey(Schema.Boolean),
   /** The last test could not run. */
   problem: Schema.optionalKey(SkillTrialProblem),
   parentId: Schema.optionalKey(Schema.String),
   depth: Schema.optionalKey(Schema.Number),
   writer: Schema.optionalKey(Schema.Boolean),
-  verdict: Schema.optionalKey(Schema.Literals(["kept", "refused", "not-proven"])),
+  verdict: Schema.optionalKey(Schema.Literals(["kept", "refused", "costs-more", "not-proven"])),
   removed: Schema.optionalKey(Schema.String),
   added: Schema.optionalKey(Schema.String),
   summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(180))),
