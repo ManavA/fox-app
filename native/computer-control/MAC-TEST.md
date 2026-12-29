@@ -89,6 +89,17 @@ Needs a signed Fox in `/Applications`, because macOS keeps permissions for the a
 4. Drag the icon into the list. The screen must go dark except the card and the list, and turn bright on the drop. **Granted** must show within half a second of the password.
 5. Repeat with Reduce Motion on, with System Settings closed during a drag, and with the card moved by hand.
 
-## 8. Remove it
+## 8. Kept approvals
+
+Needs a signed Fox in `/Applications`, at the Mac, with Super agent mode off.
+
+1. Turn on Super agent mode. After Fox's question, macOS must ask for Touch ID or the password. Press **Cancel** there: the mode must stay off. Repeat and confirm: it must be on. Repeat on a Mac without Touch ID.
+2. In Keychain Access, `Fox super-agent` must exist, and `security find-generic-password -s "Fox approval" -a super-agent -w` must make macOS ask before it shows anything.
+3. Quit and open Fox. The mode must be on, without a question.
+4. Copy `super-agent-approval.bin` from Fox's state folder, turn the mode off, put the copy back and restart. The mode must be off, and the keychain item gone.
+5. Repeat 3 and 4 with computer control. macOS must not ask there.
+6. Install a newer build with the same certificate. Both must still be on.
+
+## 9. Remove it
 
 Take `Fox Computer Test.app` out of both permission lists, then delete the folder.

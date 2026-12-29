@@ -1,3 +1,4 @@
+mod approval;
 mod ax;
 mod capture;
 mod card;
@@ -1531,6 +1532,9 @@ pub fn run() {
     let mode = std::env::args().nth(1);
     if mode.as_deref() == Some(MAY_RECORD) {
         std::process::exit(i32::from(!CGPreflightScreenCaptureAccess()));
+    }
+    if mode.as_deref() == Some(approval::APPROVAL) {
+        std::process::exit(approval::run(std::env::args().skip(2)));
     }
     if mode.as_deref() == Some(card::PERMISSIONS) {
         return card::print_permissions();

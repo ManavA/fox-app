@@ -6,6 +6,7 @@ import * as Electron from "electron";
 import { getLocale, msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { resolveHelperPath } from "../app/DesktopHelperPath.ts";
 import * as DesktopLifecycle from "../app/DesktopLifecycle.ts";
 import { escapeHtml, renderHtml } from "../DesktopHtml.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
@@ -20,6 +21,7 @@ import {
 } from "../snapShot/KdeSnapShot.ts";
 import { isWaylandSession } from "../snapShot/snapShot.ts";
 import indicatorTemplate from "./computerIndicator.html?raw";
+import * as ApprovalSecrets from "./ApprovalSecrets.ts";
 import * as ComputerApproval from "./ComputerApproval.ts";
 import * as DesktopComputerHost from "./DesktopComputerHost.ts";
 import { helpWithMacPermission } from "./MacPermissionHelp.ts";
@@ -166,6 +168,19 @@ export const layer = Layer.effect(
       );
       return response === 0;
     });
+    const helper =
+      environment.platform === "darwin"
+        ? yield* resolveHelperPath("computer-control", "t3-computer-control")
+        : Option.none<string>();
+    const mac = {
+      secrets: Option.isSome(helper) ? yield* ApprovalSecrets.make(helper.value) : undefined,
+      // macOS shows it after the name of the program that asks.
+      reason: Effect.sync(() => m(msg("turn on Super agent mode in Fox"))),
+    };
+    const endsWithFox = (untilQuit: boolean) =>
+      untilQuit
+        ? ["", m(msg("When Fox closes, this turns off. Fox asks you again the next time."))]
+        : [];
     const warnStillKept = Effect.suspend(() =>
       dialog.showMessageBox({
         type: "warning",
@@ -180,19 +195,21 @@ export const layer = Layer.effect(
       Effect.asVoid,
     );
     // Suspended, so each question is in the language of the moment it is asked.
-    const confirmComputerControl = Effect.suspend(() =>
+    const confirmComputerControl = (untilQuit: boolean) =>
       confirm({
         type: "question",
         message: m(msg("Let agents control this computer?")),
-        detail: m(
-          msg(
-            "Agents in threads with Full access will see this screen and use its apps without asking for each step. You can stop them at any time.",
+        detail: [
+          m(
+            msg(
+              "Agents in threads with Full access will see this screen and use its apps without asking for each step. You can stop them at any time.",
+            ),
           ),
-        ),
+          ...endsWithFox(untilQuit),
+        ].join("\n"),
         yes: m(msg("Turn on computer control")),
-      }),
-    );
-    const confirmSuperAgent = Effect.suspend(() =>
+      });
+    const confirmSuperAgent = (untilQuit: boolean) =>
       confirm({
         type: "warning",
         message: m(msg("Turn on Super agent mode?")),
@@ -218,15 +235,20 @@ export const layer = Layer.effect(
             ),
           ),
           "",
-          m(
-            msg(
-              "It stays on until you turn it off. Fox's tools do not let agents use Fox's own windows, but a program that an agent writes itself can click anything you can.",
-            ),
-          ),
+          untilQuit
+            ? m(
+                msg(
+                  "When Fox closes, this turns off. A program that an agent writes can click this question, because this system has no safe way to check that it is you.",
+                ),
+              )
+            : m(
+                msg(
+                  "It stays on until you turn it off. Next, your Mac asks for Touch ID or your password, so that no program can turn it on for you.",
+                ),
+              ),
         ].join("\n"),
         yes: m(msg("Turn on Super agent mode")),
-      }),
-    );
+      });
 
     const openMacCard = Effect.fn("desktop.computerHost.openMacCard")(function* (
       permission: MacPermission,
@@ -271,8 +293,14 @@ export const layer = Layer.effect(
         "computer-control",
         confirmComputerControl,
         warnStillKept,
+        mac,
       ),
-      superAgent: yield* ComputerApproval.make("super-agent", confirmSuperAgent, warnStillKept),
+      superAgent: yield* ComputerApproval.make(
+        "super-agent",
+        confirmSuperAgent,
+        warnStillKept,
+        mac,
+      ),
       show: (title, onStop, superAgent) => attempt(() => indicator.show(title, onStop, superAgent)),
       nameApp: (app) => indicator.nameApp(app),
       setPaused: (paused) => indicator.setPaused(paused),
