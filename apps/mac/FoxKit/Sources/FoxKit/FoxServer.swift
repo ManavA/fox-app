@@ -24,6 +24,7 @@ public struct ServerInfo: Sendable, Equatable {
   public var environmentID = ""
   public var protocolVersion = 2
   public var permissions: Set<String> = []
+  public var sessionID: String?
 }
 
 public enum ConnectionState: Sendable, Equatable {

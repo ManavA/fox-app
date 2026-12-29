@@ -291,6 +291,13 @@ actor Link {
     let heartbeat = Task {
       while !Task.isCancelled {
         try await Task.sleep(for: .seconds(15))
+        do { try await auth.renewIfNeeded() } catch FoxClientError.needsPairing {
+          try? await signOut()
+          return
+        } catch {
+          ws.cancel()
+          return
+        }
         if awaitingPong {
           ws.cancel()
           return
@@ -340,6 +347,19 @@ actor Link {
         }
         try await ws.send(.string(#"{"_tag":"Ack","requestId":"\#(id)"}"#))
       }
+    }
+  }
+  func signOut() async throws {
+    state = .needsPairing
+    close(.needsPairing)
+    try await auth.forget()
+  }
+  func pairingToken() async throws -> String { try await auth.pairingToken() }
+  func revoke(_ id: String) async throws { try await auth.revoke(id) }
+  func refresh() async throws {
+    do { _ = try await auth.refresh() } catch FoxClientError.needsPairing {
+      try await signOut()
+      throw FoxClientError.needsPairing
     }
   }
   func cut() { socket?.cancel() }

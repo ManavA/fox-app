@@ -10,6 +10,7 @@ public enum FoxClientError: Error, Equatable {
 }
 
 public enum FoxCredential: Sendable {
+  case stored
   case bearer(String)
   case pairing(String)
   /// Supply the short-lived token issued by the desktop host, never its signing secret.
@@ -72,10 +73,22 @@ extension WireDescriptor {
 actor SignIn {
   private let endpoint: Endpoint
   private let session: URLSession
-  private var bearer: String?
+  private var grant: SessionGrant?
+  private let store: (any SessionStore)?
+  private var proof: ProofKey?
+  private var consumed = false
+  private var signedOut = false
+  private var renewal: Task<SessionGrant, Error>?
+  private let relay: Bool
   private var environment: String?
 
-  init(_ endpoint: Endpoint, expectedID: String?) {
+  init(
+    _ endpoint: Endpoint, expectedID: String?, store: (any SessionStore)? = nil,
+    proof: ProofKey? = nil, relay: Bool = false
+  ) {
+    self.store = store
+    self.proof = proof
+    self.relay = relay
     self.endpoint = endpoint
     environment = expectedID
     let config = URLSessionConfiguration.ephemeral
@@ -86,69 +99,163 @@ actor SignIn {
   }
   deinit { session.invalidateAndCancel() }
 
-  private func fetch<T: Decodable>(_ path: String, token: String? = nil, form: Data? = nil)
+  private func fetch<T: Decodable>(
+    _ path: String, token: String? = nil, form: Data? = nil, json: Data? = nil
+  )
     async throws -> T
   {
     var req = URLRequest(url: endpoint.base.appending(path: path), timeoutInterval: 12)
     if let token {
       req.httpMethod = path == "api/auth/session" ? "GET" : "POST"
-      req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+      req.setValue(
+        (proof == nil ? "Bearer " : "DPoP ") + token, forHTTPHeaderField: "Authorization")
     }
     if let form {
-      req.httpMethod = path == "api/auth/session" ? "GET" : "POST"
+      req.httpMethod = "POST"
       req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
       req.httpBody = form
+    }
+    if let json {
+      req.httpBody = json
+      req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    }
+    if let proof, token != nil || form != nil {
+      req.setValue(
+        try proof.sign(req.httpMethod ?? "GET", url: req.url!, token: token),
+        forHTTPHeaderField: "DPoP")
     }
     let (data, response) = try await session.data(for: req)
     switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
     case 200..<300: return try JSONDecoder().decode(T.self, from: data)
-    case 400, 401, 403: throw FoxClientError.needsPairing
+    case 401: throw FoxClientError.needsPairing
+    case 400 where form != nil, 403 where form != nil: throw FoxClientError.needsPairing
+    case 403: throw FoxClientError.rejected("Permission")
     case 300..<400, 404: throw FoxClientError.invalidEndpoint
     default: throw FoxClientError.disconnected
     }
   }
 
-  private func accessToken() async throws -> String {
-    if let bearer { return bearer }
-    let value: String
-    switch endpoint.credential {
-    case .bearer(let token): return token
-    case .pairing(let token): value = token
-    case .desktopBootstrap(let issue): value = try await issue()
-    }
+  private func exchange(_ value: String, renew: Bool = false) async throws -> SessionGrant {
     var form = URLComponents()
     form.queryItems = [
       .init(name: "grant_type", value: Wire.grant), .init(name: "subject_token", value: value),
-      .init(name: "subject_token_type", value: Wire.bootstrap),
+      .init(name: "subject_token_type", value: renew ? Wire.access : Wire.bootstrap),
       .init(name: "requested_token_type", value: Wire.access),
       .init(name: "client_label", value: "Fox Native"),
     ]
     let body = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
     let result: WireToken = try await fetch("oauth/token", form: body?.data(using: .utf8))
-    guard result.token_type == "Bearer" else { throw FoxClientError.needsPairing }
-    bearer = result.access_token
-    return result.access_token
+    guard result.token_type == (proof == nil ? "Bearer" : "DPoP"), result.expires_in > 0 else {
+      throw FoxClientError.needsPairing
+    }
+    let saved = SessionGrant(
+      token: result.access_token, expires: Date().addingTimeInterval(result.expires_in),
+      signingKey: proof?.key.rawRepresentation, renewable: proof != nil && !relay)
+    guard let environment, !signedOut else { throw FoxClientError.needsPairing }
+    grant = saved
+    if case .desktopBootstrap = endpoint.credential { return saved }
+    try await store?.save(
+      JSONEncoder().encode(saved), base: endpoint.base, environmentID: environment)
+    if signedOut {
+      try await forget()
+      throw FoxClientError.needsPairing
+    }
+    return saved
+  }
+  func forget() async throws {
+    signedOut = true
+    grant = nil
+    renewal?.cancel()
+    if let environment {
+      try await store?.save(nil, base: endpoint.base, environmentID: environment)
+    }
+  }
+  func pairingToken() async throws -> String {
+    struct Pair: Decodable { let credential: String }
+    guard let grant else { throw FoxClientError.disconnected }
+    let response: Pair = try await fetch(
+      "api/auth/pairing-token", token: grant.token, json: Data("{}".utf8))
+    return response.credential
+  }
+  func revoke(_ id: String) async throws {
+    struct Revoked: Decodable { let revoked: Bool }
+    guard let grant else { throw FoxClientError.disconnected }
+    let result: Revoked = try await fetch(
+      "api/auth/clients/revoke", token: grant.token, json: JSONEncoder().encode(["sessionId": id]))
+    guard result.revoked else { throw FoxClientError.rejected("Session") }
+  }
+  func refresh() async throws -> SessionGrant {
+    if let renewal { return try await renewal.value }
+    guard let grant, !signedOut else { throw FoxClientError.needsPairing }
+    let task = Task {
+      if case .desktopBootstrap(let issue) = endpoint.credential {
+        return try await exchange(issue())
+      }
+      guard grant.renewable else { throw FoxClientError.needsPairing }
+      return try await exchange(grant.token, renew: true)
+    }
+    renewal = task
+    defer { renewal = nil }
+    return try await task.value
+  }
+  func renewIfNeeded() async throws {
+    if let grant, grant.expires.timeIntervalSinceNow < 60, grant.renewable {
+      _ = try await refresh()
+    }
+  }
+  private func credential() async throws -> SessionGrant {
+    guard !signedOut, let environment else { throw FoxClientError.needsPairing }
+    if let grant { return grant }
+    switch endpoint.credential {
+    case .stored:
+      guard let data = try await store?.load(base: endpoint.base, environmentID: environment),
+        let saved = try? JSONDecoder().decode(SessionGrant.self, from: data)
+      else { throw FoxClientError.needsPairing }
+      proof = try saved.signingKey.map(ProofKey.init)
+      grant = saved
+      return saved
+    case .bearer(let value):
+      let saved = SessionGrant(
+        token: value, expires: .distantFuture, signingKey: nil, renewable: false)
+      grant = saved
+      return saved
+    case .desktopBootstrap(let issue): return try await exchange(issue())
+    case .pairing(let token):
+      guard !consumed else { throw FoxClientError.needsPairing }
+      consumed = true
+      if proof == nil { proof = ProofKey() }
+      return try await exchange(token)
+    }
   }
 
+  private struct Session: Decodable {
+    let authenticated: Bool
+    let permissions, scopes: [String]?
+    let sessionId: String?
+  }
+  private func authorize(_ token: String) async throws -> (Session, WireTicket) {
+    let identity: Session = try await fetch("api/auth/session", token: token)
+    guard identity.authenticated else { throw FoxClientError.needsPairing }
+    return (identity, try await fetch("api/auth/websocket-ticket/rpc", token: token))
+  }
   func open() async throws -> (URLSessionWebSocketTask, ServerInfo) {
     let descriptor: WireDescriptor = try await fetch(".well-known/t3/environment")
     try descriptor.validate(expectedID: environment)
     environment = descriptor.environmentId
-    struct Session: Decodable {
-      let authenticated: Bool
-      let permissions, scopes: [String]?
-    }
-    let identity: Session = try await fetch("api/auth/session", token: accessToken())
-    guard identity.authenticated else { throw FoxClientError.needsPairing }
+    let identity: Session
     let ticket: WireTicket
     do {
-      ticket = try await fetch("api/auth/websocket-ticket/rpc", token: accessToken())
-    } catch FoxClientError.needsPairing {
-      guard case .desktopBootstrap = endpoint.credential, bearer != nil else {
-        throw FoxClientError.needsPairing
+      let saved = try await credential()
+      if saved.expires.timeIntervalSinceNow < 60 && saved.renewable {
+        (identity, ticket) = try await authorize(refresh().token)
+      } else {
+        do { (identity, ticket) = try await authorize(saved.token) } catch FoxClientError
+          .needsPairing
+        { (identity, ticket) = try await authorize(refresh().token) }
       }
-      bearer = nil
-      ticket = try await fetch("api/auth/websocket-ticket/rpc", token: accessToken())
+    } catch FoxClientError.needsPairing {
+      try? await forget()
+      throw FoxClientError.needsPairing
     }
     var url = URLComponents(
       url: endpoint.base.appending(path: "ws"), resolvingAgainstBaseURL: false)
@@ -157,6 +264,11 @@ actor SignIn {
       .init(name: Wire.protocolKey, value: String(Wire.version)),
       .init(name: "wsTicket", value: ticket.ticket),
     ]
+    if let proof {
+      let signature = try proof.sign(
+        "GET", url: endpoint.base.appending(path: "ws"), token: ticket.ticket)
+      url?.queryItems?.append(.init(name: "dpop", value: signature))
+    }
     guard let target = url?.url else { throw FoxClientError.invalidEndpoint }
     let socket = session.webSocketTask(with: target)
     socket.maximumMessageSize = 64 * 1024 * 1024
@@ -166,7 +278,8 @@ actor SignIn {
       ServerInfo(
         name: descriptor.label, version: descriptor.serverVersion,
         environmentID: descriptor.environmentId, protocolVersion: Wire.version,
-        permissions: Set(identity.permissions ?? identity.scopes ?? []))
+        permissions: Set(identity.permissions ?? identity.scopes ?? []),
+        sessionID: identity.sessionId)
     )
   }
 }

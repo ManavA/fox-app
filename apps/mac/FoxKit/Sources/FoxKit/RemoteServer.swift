@@ -13,23 +13,32 @@ public struct FoxModel: Codable, Sendable, Equatable {
 public final class RemoteServer: FoxServer {
   let link: Link
 
-  public convenience init(pairingLink: URL, model: FoxModel, expectedEnvironmentID: String? = nil)
+  public convenience init(
+    pairingLink: URL, model: FoxModel, expectedEnvironmentID: String? = nil,
+    store: (any SessionStore)? = nil
+  )
     throws
   {
     let endpoint = try Endpoint(link: pairingLink)
     try self.init(
       base: endpoint.base, credential: endpoint.credential, model: model,
-      expectedEnvironmentID: expectedEnvironmentID)
+      expectedEnvironmentID: expectedEnvironmentID, store: store)
   }
 
   public init(
-    base: URL, credential: FoxCredential, model: FoxModel, expectedEnvironmentID: String? = nil
+    base: URL, credential: FoxCredential, model: FoxModel, expectedEnvironmentID: String? = nil,
+    store: (any SessionStore)? = nil
   ) throws {
     link = Link(
       auth: SignIn(
-        try Endpoint(base: base, credential: credential), expectedID: expectedEnvironmentID),
+        try Endpoint(base: base, credential: credential), expectedID: expectedEnvironmentID,
+        store: store),
       model: model)
   }
+  public func pairingToken() async throws -> String { try await link.pairingToken() }
+  public func signOut() async throws { try await link.signOut() }
+  public func revoke(sessionID: String) async throws { try await link.revoke(sessionID) }
+  public func refresh() async throws { try await link.refresh() }
   deinit { Task { [link] in await link.close() } }
 
   public func connection() -> AsyncStream<ConnectionState> {

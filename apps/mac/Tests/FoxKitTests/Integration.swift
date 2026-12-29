@@ -162,5 +162,43 @@ import Testing
     #expect(history.filter { $0.role == .user }.map(\.id) == messages.map(\.id))
     try await server.send(.archive(id))
     try await server.send(.unarchive(id))
+    let base = try Endpoint(link: link).base
+    let store = MemoryStore()
+    let token = try await server.pairingToken()
+    let model = FoxModel(instanceId: "devReplay", model: "multi-turn")
+    let other = try RemoteServer(
+      base: base, credential: .pairing(token), model: model, store: store)
+    var second = other.connection().makeAsyncIterator()
+    var info: ServerInfo?
+    while let state = await second.next() {
+      if case .ready(let value) = state {
+        info = value
+        break
+      }
+    }
+    let session = try #require(info?.sessionID)
+    try await other.refresh()
+    let restored = try RemoteServer(
+      base: base, credential: .stored, model: model, expectedEnvironmentID: info?.environmentID,
+      store: store)
+    var third = restored.shell().makeAsyncIterator()
+    #expect(try await third.next() != nil)
+    try await server.revoke(sessionID: session)
+    let expired = try RemoteServer(
+      base: base, credential: .stored, model: model, expectedEnvironmentID: info?.environmentID,
+      store: store)
+    var last = ConnectionState.connecting
+    for await state in expired.connection() {
+      last = state
+      if case .ready = state { break }
+    }
+    #expect(last == .needsPairing)
+    #expect(await store.data == nil)
   }
 #endif
+
+private actor MemoryStore: SessionStore {
+  var data: Data?
+  func load(base: URL, environmentID: String) -> Data? { data }
+  func save(_ value: Data?, base: URL, environmentID: String) { data = value }
+}
