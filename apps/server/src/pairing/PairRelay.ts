@@ -20,7 +20,9 @@ import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
@@ -34,6 +36,8 @@ const SECRET = "pair-relay";
 const PUBLIC_RELAY = "https://relay.foxapp.us";
 /** The relay is a stranger, so what it may make this computer hold is small. */
 const MAX_MESSAGE_BYTES = 1024 * 1024;
+/** The longest true answer is one line. */
+const MAX_ANSWER_BYTES = 4 * 1024;
 const POST_TIMEOUT = Duration.seconds(15);
 /** Between two tries to use a line that the relay refused. */
 const REFUSED_PAUSE = Duration.toMillis(Duration.minutes(1));
@@ -166,10 +170,21 @@ const make = Effect.gen(function* () {
             ),
           )
           .pipe(
-            Effect.flatMap(({ status, text }) =>
-              Effect.map(text, (said) => ({ status, text: said })),
+            Effect.flatMap(({ status, stream }) =>
+              stream.pipe(
+                Stream.runFoldEffect(
+                  () => Buffer.alloc(0),
+                  (read, chunk) =>
+                    read.length + chunk.length > MAX_ANSWER_BYTES
+                      ? Effect.fail(new PairClient.PairRequestError({ reason: "bad_answer" }))
+                      : Effect.succeed(Buffer.concat([read, chunk])),
+                ),
+                Effect.map((said) => ({ status, text: said.toString("utf8") })),
+              ),
             ),
             Effect.scoped,
+            // Else the invite word would follow to wherever the relay points.
+            Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
             Effect.timeout(POST_TIMEOUT),
           ),
       ),

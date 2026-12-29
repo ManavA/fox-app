@@ -56,6 +56,7 @@ import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
 import * as Duration from "effect/Duration";
 import * as Metric from "effect/Metric";
+import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -2473,8 +2474,22 @@ export const layer = Layer.effect(
 
     yield* scheduler.register("scheduled-tasks", runDueTasks());
 
+    /** Whoever holds the address starts agents, also once that computer is gone. */
+    const forCaller = <T extends ScheduledTask | null>(task: T) =>
+      Effect.map(WorkOrigin, (origin): T => {
+        if (origin === undefined || task === null) return task;
+        const { webhook: _webhook, ...shown } = task;
+        return shown as T;
+      });
+    const answerForCaller = <E>(change: Effect.Effect<ScheduledTaskMutationResult, E>) =>
+      change.pipe(
+        Effect.flatMap(({ task }) => forCaller(task)),
+        Effect.map((task) => ({ task })),
+      );
+
     const list: ScheduledTaskService["Service"]["list"] = () =>
       listRows().pipe(
+        Effect.flatMap(Effect.forEach(forCaller)),
         Effect.map((tasks) => ({
           tasks,
           timeZone: DateTime.zoneToString(DateTime.zoneMakeLocal()),
@@ -2734,6 +2749,28 @@ export const layer = Layer.effect(
     )(function* (sessionId) {
       const now = iso(yield* localNow);
       const idle = sql`(pending_outcome_message_id IS NULL AND last_run_status != 'running')`;
+      const known = yield* sql<{ readonly id: ScheduledTaskId }>`
+        SELECT task_id AS id FROM scheduled_tasks
+        WHERE webhook_token IS NOT NULL
+          AND (webhook_seen = 1 OR json_extract(link_origin_json, '$.sessionId') = ${sessionId})
+      `.pipe(
+        Effect.mapError((cause) => taskError("Could not read a computer's webhooks.", { cause })),
+      );
+      yield* Effect.forEach(
+        known,
+        Effect.fnUntraced(function* ({ id }) {
+          const token = yield* newWebhookToken;
+          yield* sql`
+            UPDATE scheduled_tasks SET webhook_token = ${token}, webhook_seen = 0
+            WHERE task_id = ${id}
+          `.pipe(
+            Effect.mapError((cause) =>
+              taskError("Could not replace a webhook token.", { taskId: id, cause }),
+            ),
+          );
+        }),
+        { discard: true },
+      );
       const ended = yield* sql<{
         readonly threadId: ThreadId | null;
         readonly messageId: MessageId | null;
@@ -2752,7 +2789,7 @@ export const layer = Layer.effect(
           taskError("Could not end a computer's schedule tasks.", { cause }),
         ),
       );
-      if (ended.length === 0) return;
+      if (ended.length + known.length === 0) return;
       yield* notifyChanged;
       yield* Effect.forEach(
         ended,
@@ -2961,6 +2998,11 @@ export const layer = Layer.effect(
     const rotateWebhookToken: ScheduledTaskService["Service"]["rotateWebhookToken"] = Effect.fn(
       "ScheduledTaskService.rotateWebhookToken",
     )(function* (input) {
+      if ((yield* WorkOrigin) !== undefined) {
+        return yield* taskError("Only this computer can change a webhook's URL.", {
+          taskId: input.id,
+        });
+      }
       const task = yield* loadTask(input.id);
       if (task.schedule.type !== "webhook") {
         return yield* taskError("Only webhook tasks have a URL token.", { taskId: input.id });
@@ -3917,11 +3959,11 @@ export const layer = Layer.effect(
     return ScheduledTaskService.of({
       endLinked,
       list,
-      find: findTask,
-      findSettled,
+      find: Effect.fn("ScheduledTaskService.find")((id) => Effect.flatMap(findTask(id), forCaller)),
+      findSettled: Function.flow(findSettled, Effect.flatMap(forCaller)),
       subscribeList,
-      upsert,
-      setEnabled,
+      upsert: Function.flow(upsert, answerForCaller),
+      setEnabled: Function.flow(setEnabled, answerForCaller),
       delete: deleteTask,
       deleteForThread,
       moveThreadTasks,

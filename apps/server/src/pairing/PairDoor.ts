@@ -119,6 +119,8 @@ const isProxyHeader = (name: string) =>
   name.startsWith("cf-");
 
 export interface PairDoorRequest extends PeerProof {
+  /** It came over the relay, where no code may be used, not even by a paired computer. */
+  readonly relayed: boolean;
   readonly path: string;
   readonly body: unknown;
 }
@@ -138,7 +140,7 @@ export interface PairDoorHandler {
 /**
  * The only way in for paired computers, apart from the server's own port. It listens only between
  * `open` and `close`. Private addresses are a rule of the TCP listener. What comes over the relay
- * must show the key of the pair it came for before anything else, so nobody can pair that way.
+ * must show the key of the pair it came for before anything else, and has no part in pairing.
  */
 export class PairDoor extends Context.Service<
   PairDoor,
@@ -172,6 +174,10 @@ const answer = (response: NodeHttp.ServerResponse, { status, body }: PairDoorAns
 
 const refused: PairDoorAnswer = { status: 403, body: { error: "not_paired" } };
 
+const PAIRING_STEPS = new Set(
+  ["join", "confirm", "cancel", "result"].map((step) => PAIR_PATH + step),
+);
+
 /** Null when it is too large or too slow. */
 const readBody = (
   request: NodeHttp.IncomingMessage,
@@ -192,8 +198,9 @@ const readBody = (
 const answerPairRequest = Effect.fnUntraced(function* (
   request: NodeHttp.IncomingMessage,
   proof: PeerProof,
-  handler: PairDoorHandler,
+  { handler, relayed }: { readonly handler: PairDoorHandler; readonly relayed: boolean },
 ) {
+  if (relayed && PAIRING_STEPS.has(request.url ?? "")) return refused;
   const large =
     request.url === `${PAIR_PATH}${MEMORY_ROUTE}` && (yield* handler.knows(proof.fingerprint));
   const bytes = yield* readBody(
@@ -203,7 +210,7 @@ const answerPairRequest = Effect.fnUntraced(function* (
   if (bytes === null) return { status: 413, body: { error: "too_large" } };
   const body = decodeBody(bytes.toString("utf8"));
   if (Option.isNone(body)) return { status: 400, body: { error: "bad_request" } };
-  return yield* handler.answer({ path: request.url ?? "", body: body.value, ...proof });
+  return yield* handler.answer({ path: request.url ?? "", body: body.value, relayed, ...proof });
 });
 
 const make = Effect.gen(function* () {
@@ -299,6 +306,7 @@ const make = Effect.gen(function* () {
     const secureContext = NodeTls.createSecureContext(pairTlsOptions(identity));
     const asked = new WeakSet<NodeNet.Socket>();
     const below = new WeakMap<NodeNet.Socket, NodeStream.Duplex>();
+    const overRelay = new WeakSet<NodeNet.Socket>();
     const http = NodeHttp.createServer({ maxHeaderSize: MAX_BODY_BYTES });
     http.on("request", (request, response) => {
       asked.add(request.socket);
@@ -316,7 +324,9 @@ const make = Effect.gen(function* () {
       if (request.method !== "POST" || !request.url?.startsWith(PAIR_PATH)) {
         return answer(response, refused);
       }
-      void runPromise(answerPairRequest(request, caller, handler)).then(
+      void runPromise(
+        answerPairRequest(request, caller, { handler, relayed: overRelay.has(request.socket) }),
+      ).then(
         (result) => {
           answer(response, result);
           if (result.ends !== true) return;
@@ -339,6 +349,7 @@ const make = Effect.gen(function* () {
         rejectUnauthorized: false,
       });
       below.set(socket, stream);
+      if (expected !== undefined) overRelay.add(socket);
       // TLS over a stream that is no socket does not close it.
       socket.once("close", () => {
         callers.delete(socket);

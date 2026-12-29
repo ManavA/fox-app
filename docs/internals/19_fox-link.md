@@ -50,8 +50,9 @@ are no accounts, and it never holds a credential for an environment.
 person has it switched on. The phone and pairing by code do not use the relay yet.
 
 - **The relay decides nothing.** What it says is shown to the person and tells when to try again. A stream
-  must show the pair's key right after TLS, before a request is read. So nobody can use a code that is on
-  show, or meet the door as a stranger, by way of the relay.
+  must show the pair's key right after TLS, before a request is read, so no stranger meets the door by way of
+  the relay. The door also refuses every step of pairing there. So a code that is on show cannot be tried
+  over the relay, not even by a computer that is paired already.
 - **Direct first.** `connectTo` in [`PairedComputers`](../../apps/server/src/pairing/PairedComputers.ts) tries
   the saved addresses side by side for 4 seconds, then the relay. It does not use `openToPeer`, because a
   direct way is a plain socket there. Where only the relay worked, requests go there at once and each

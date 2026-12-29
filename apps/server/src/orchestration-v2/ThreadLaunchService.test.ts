@@ -1,6 +1,12 @@
 import { assert, it } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  AuthSessionId,
+  CommandId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -11,6 +17,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
@@ -18,10 +25,13 @@ import * as Stream from "effect/Stream";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { LinkedWork, WorkOrigin } from "../auth/WorkOrigin.ts";
 import * as ServerConfig from "../config.ts";
+import * as EndedWork from "../pairing/endedWork.ts";
+import * as PairedWorkers from "../pairing/PairedWorkers.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -667,6 +677,69 @@ it.live("a chat that a paired computer's app starts carries that computer, a for
     }).pipe(Effect.provideService(WorkOrigin, pairedComputer));
   }).pipe(Effect.provide(fixture.layer));
 });
+
+it.live(
+  "turns that a paired computer's app started in the person's chat end with its access",
+  () => {
+    const fixture = makeLaunchFixture({ workspaceRoot: process.cwd() });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const send = (thread: string, text: string) =>
+        threads.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`command:${text}`),
+          threadId: ThreadId.make(thread),
+          messageId: MessageId.make(text),
+          text,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+      const asPaired = Effect.provideService(WorkOrigin, pairedComputer);
+      yield* launches.launch(
+        launchInput({ command: "command:busy", thread: "busy", message: "mine" }),
+      );
+      yield* send("busy", "theirs-queued").pipe(asPaired);
+      yield* send("busy", "mine-queued");
+      yield* launches.launch(launchInput({ command: "command:quiet", thread: "quiet" }));
+      yield* send("quiet", "theirs-running").pipe(asPaired);
+      const statuses = Effect.fnUntraced(function* (thread: string) {
+        const { runs, thread: chat } = yield* threads.getThreadRecords(ThreadId.make(thread), [
+          "runs",
+        ]);
+        assert.isUndefined(chat.linkOrigin);
+        return runs.map(({ status }) => status);
+      });
+      const busy = yield* statuses("busy");
+
+      const ended = yield* Queue.unbounded<PairedWorkers.EndedWork>();
+      yield* EndedWork.layer.pipe(
+        Layer.provide(
+          Layer.merge(
+            // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The ended session is the input; the pair itself has its own tests.
+            Layer.mock(PairedWorkers.PairedWorkers)({ ended: Stream.fromQueue(ended) }),
+            // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- That schedules end has its own tests.
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({ endLinked: () => Effect.void }),
+          ),
+        ),
+        Layer.build,
+      );
+      yield* Queue.offer(ended, {
+        sessionId: AuthSessionId.make(pairedComputer.sessionId),
+        work: "full-access",
+      });
+      yield* threads.streamStoredEventsFrom({ threadId: ThreadId.make("quiet") }).pipe(
+        Stream.filter(
+          ({ event }) => event.type === "run.updated" && event.payload.status === "interrupted",
+        ),
+        Stream.runHead,
+      );
+      assert.deepEqual(yield* statuses("busy"), [busy[0], "cancelled", "queued"]);
+    }).pipe(Effect.scoped, Effect.provide(fixture.layer), Effect.timeout("10 seconds"));
+  },
+);
 
 it.live("a launch whose computer lost its access meanwhile starts no agent", () =>
   withGitRepo("launch-ended-origin-", ({ repo }) =>

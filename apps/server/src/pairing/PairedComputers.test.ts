@@ -20,7 +20,7 @@ import * as ServerConfig from "../config.ts";
 import * as PairClient from "./PairClient.ts";
 import * as PairDoor from "./PairDoor.ts";
 import { makeCertificate, type PairIdentity } from "./pairCertificate.ts";
-import { attemptOf, codeKey, proofOf } from "./pairProof.ts";
+import { codeKey, proofOf } from "./pairProof.ts";
 import {
   layerPairNetwork,
   makeComputer,
@@ -372,27 +372,27 @@ it.live("speaks the same over the relay, but only with the key of the pair it is
     const b = yield* makeComputer("b");
     yield* pairComputers(a, b, { asked: "memory" });
     const { fingerprint } = (yield* b.keys.list)[0]!;
-    const secret = Option.getOrThrow(yield* b.keys.pairSecret(fingerprint));
     const own = yield* b.keys.identity;
-    const overStream = (identity: PairIdentity, expected: string) => {
+    const overStream = (identity: PairIdentity, expected: string, path = "memory") => {
       const [near, far] = socketPair();
       return Effect.andThen(
         a.door.accept(far, own.fingerprint),
         PairClient.request({
           identity,
           via: (secure) => tlsOver(near, secure),
-          path: "/api/pair/result",
-          body: { attempt: attemptOf(secret) },
+          path: `/api/pair/${path}`,
+          body: {},
           expected,
         }),
       );
     };
-    expect(yield* overStream(own, fingerprint)).toMatchObject({
-      status: 200,
-      body: { state: "paired", access: "memory" },
-    });
-    // A code is on show, and still nobody else gets as far as asking.
+    const refused = { status: 403, body: { error: "not_paired" } };
+    expect(yield* overStream(own, fingerprint)).not.toMatchObject(refused);
+    // A code is on show: this computer gets nothing of it, and nobody else as far as asking.
     yield* a.pairs.showCode;
+    for (const path of ["hello", "join", "confirm", "result", "cancel"]) {
+      expect(yield* overStream(own, fingerprint, path)).toMatchObject(refused);
+    }
     const stranger = overStream(makeCertificate(), fingerprint);
     expect((yield* Effect.flip(stranger)).reason).toBe("unreachable");
     const wrongKey = overStream(own, makeCertificate().fingerprint);

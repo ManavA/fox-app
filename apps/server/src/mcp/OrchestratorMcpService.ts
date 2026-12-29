@@ -1999,6 +1999,24 @@ const make = Effect.gen(function* () {
     return { ...caller, target } as const;
   });
 
+  /** Whom the caller works for: its link, or the computer whose message its turn answers. */
+  const turnOrigin = Effect.fn("OrchestratorMcpService.turnOrigin")(function* (
+    scope: McpInvocationScope,
+    parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs"> | undefined,
+  ) {
+    const origin = callerWorkOrigin({ scope, caller: parent?.thread });
+    if (origin !== undefined || parent === undefined) return origin;
+    const run = ThreadManagementService.latestActiveRun(parent);
+    if (run === undefined) return;
+    const { messages } = yield* threadManagement
+      .getThreadRecords(parent.thread.id, ["messages"], {
+        messageRunIds: [run.id],
+        messageRoles: ["user"],
+      })
+      .pipe(Effect.mapError(threadManagementFailure));
+    return messages.find(({ linkOrigin }) => linkOrigin !== undefined)?.linkOrigin;
+  });
+
   /** Cross-thread writes require a live caller run; stale session credentials cannot authorize them. */
   const assertLiveCallerForOtherThread = (
     scope: McpInvocationScope,
@@ -3121,7 +3139,7 @@ const make = Effect.gen(function* () {
         if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
       }
       const { task } = yield* scheduledTasks.upsert(upsertInput).pipe(
-        Effect.provideService(WorkOrigin, callerWorkOrigin({ scope, caller: parent?.thread })),
+        Effect.provideService(WorkOrigin, yield* turnOrigin(scope, parent)),
         Effect.mapError((error) =>
           failure("orchestration_error", `Could not schedule task: ${error.message}`),
         ),
@@ -3225,7 +3243,7 @@ const make = Effect.gen(function* () {
           creationSource: existing.creationSource,
         };
         const { task } = yield* scheduledTasks.upsert(upsertInput).pipe(
-          Effect.provideService(WorkOrigin, callerWorkOrigin({ scope, caller: parent?.thread })),
+          Effect.provideService(WorkOrigin, yield* turnOrigin(scope, parent)),
           Effect.mapError((error) =>
             failure("orchestration_error", `Could not update scheduled task: ${error.message}`),
           ),
@@ -3876,6 +3894,7 @@ const make = Effect.gen(function* () {
               ...(input.afterParentRun === true ? { afterParentRun: true as const } : {}),
             })
             .pipe(
+              Effect.provideService(WorkOrigin, yield* turnOrigin(scope, parent)),
               Effect.provideService(
                 RaceWorkerPrompt,
                 input.raceMessageId === undefined
@@ -3919,12 +3938,7 @@ const make = Effect.gen(function* () {
                 threadId: childThreadId,
                 runId: childRunEvent.event.payload.id,
               })
-              .pipe(
-                Effect.provideService(
-                  WorkOrigin,
-                  callerWorkOrigin({ scope, caller: parent.thread }),
-                ),
-              );
+              .pipe(Effect.provideService(WorkOrigin, yield* turnOrigin(scope, parent)));
           }
           return yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
@@ -4279,6 +4293,7 @@ const make = Effect.gen(function* () {
                   ...(initialMessage === undefined ? {} : { initialMessage }),
                 })
                 .pipe(
+                  Effect.provideService(WorkOrigin, yield* turnOrigin(scope, parent)),
                   Effect.mapError((error) =>
                     failure(
                       "orchestration_error",
@@ -4813,6 +4828,7 @@ const make = Effect.gen(function* () {
           creationSource: "mcp",
         })
         .pipe(
+          Effect.provideService(WorkOrigin, yield* turnOrigin(scope, parent)),
           Effect.mapError((error) =>
             isThreadManagementError(error)
               ? threadManagementFailure(error)

@@ -58,6 +58,7 @@ it.effect.each([
           // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Which chats stop is the output; the real service needs the whole orchestrator.
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getShellSnapshot: () => Effect.succeed({ threads } as never),
+            getThreadRecords: () => Effect.succeed({ runs: [], messages: [] } as never),
             interruptThread: ({ threadId, commandId }) =>
               Queue.offer(stops, { id: threadId, command: commandId }).pipe(Effect.as({} as never)),
           }),

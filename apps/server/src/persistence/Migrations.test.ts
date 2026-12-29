@@ -186,6 +186,7 @@ describe("runMigrations", () => {
           "SwarmPlaces",
           "PairedSessionTree",
           "ScheduledTaskLinkOrigin",
+          "ScheduledTaskWebhookSeen",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);
@@ -312,6 +313,48 @@ describe("runMigrations", () => {
         [
           "orchestration_v2_projection_messages_latest_authored_idx",
           "orchestration_v2_projection_messages_resuming_idx",
+        ],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect.each([true, false])("marks webhooks a paired computer could read: %s", (paired) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 201 });
+      const columns = yield* sql<{
+        readonly name: string;
+        readonly notnull: number;
+        readonly dflt_value: string | null;
+      }>`PRAGMA table_info(scheduled_tasks)`;
+      const needed = columns.filter((column) => column.notnull === 1 && column.dflt_value === null);
+      for (const token of ["secret", null]) {
+        yield* sql`INSERT INTO scheduled_tasks ${sql.insert({
+          ...Object.fromEntries(needed.map(({ name }) => [name, `${token}`])),
+          webhook_token: token,
+        })}`;
+      }
+      if (paired) {
+        yield* sql`INSERT INTO paired_computers ${sql.insert({
+          environment_id: "b",
+          key_fingerprint: "f",
+          key_hash: "h",
+          paired_as: "s",
+          label: "b",
+          os: "linux",
+          version: "1",
+          addresses_json: "[]",
+          access: "workers",
+          their_access: "workers",
+          paired_at: "2026-01-01",
+        })}`;
+      }
+      yield* runMigrations({ toMigrationInclusive: 202 });
+      assert.deepEqual(
+        yield* sql`SELECT webhook_token AS token, webhook_seen AS seen FROM scheduled_tasks ORDER BY token`,
+        [
+          { token: null, seen: 0 },
+          { token: "secret", seen: paired ? 1 : 0 },
         ],
       );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),

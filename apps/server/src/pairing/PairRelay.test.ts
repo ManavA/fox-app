@@ -1,9 +1,14 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A relay that misbehaves, which no Effect server does.
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
+
 import { expect, it } from "@effect/vitest";
 import type { PairingRelay } from "@t3tools/contracts/pairing";
 import { startWorker } from "@t3tools/fox-link/testkit/localWorker";
 import { linkPairSecrets, linkRoomId } from "@t3tools/shared/foxLink/protocol";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -24,6 +29,30 @@ const WORD = "a-long-enough-word-for-laptop";
 
 const relayWorker = (settings?: Record<string, string>) =>
   Effect.acquireDisposable(Effect.promise(() => startWorker(settings)));
+
+/** Something at a relay's address that answers each post like this. */
+const fakeRelay = Effect.fnUntraced(function* (
+  answer: (response: NodeHttp.ServerResponse) => void,
+) {
+  let posts = 0;
+  const server = yield* Effect.acquireRelease(
+    Effect.callback<NodeHttp.Server>((resume) => {
+      const made = NodeHttp.createServer((request, response) => {
+        if (request.method === "POST") posts += 1;
+        response.on("error", () => undefined);
+        answer(response);
+      });
+      made.listen(0, "127.0.0.1", () => resume(Effect.succeed(made)));
+    }),
+    (made) =>
+      Effect.sync(() => {
+        made.closeAllConnections();
+        made.close();
+      }),
+  );
+  const { port } = server.address() as NodeNet.AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, posts: () => posts };
+});
 
 /** Two paired computers that no longer share a network, unless `near`. */
 const twoComputers = Effect.fnUntraced(function* (
@@ -135,6 +164,63 @@ it.live("asks at its address a computer that is on the same network", () =>
     yield* a.pairs.refresh;
     expect(yield* statusAt(a)).toBe("on");
     expect(open).not.toHaveBeenCalled();
+  }),
+);
+
+it.live("goes back to the addresses once they answer again", () =>
+  Effect.gen(function* () {
+    const worker = yield* relayWorker();
+    const { a, b } = yield* twoComputers("workers");
+    for (const each of [a, b]) yield* each.pairs.setRelay({ on: true, address: worker.url });
+    for (const each of [a, b]) {
+      yield* isAt(each, "connected");
+      yield* each.until(({ computers }) => computers[0]?.status === "on");
+    }
+    const { fingerprint } = (yield* a.keys.list)[0]!;
+    const relay = Context.get(a.context, PairRelay.PairRelay);
+    const open = vi.spyOn((yield* relay.line(fingerprint))!, "open");
+    const http = Context.get(a.context, HttpClient.HttpClient);
+    const ask = http.get(`${pairOrigin(fingerprint)}/.well-known/t3/environment`);
+
+    yield* a.keys.setAddresses(b.id, [`127.0.0.1:${yield* b.door.port}`]);
+    yield* a.pairs.refresh;
+    open.mockClear();
+    expect((yield* ask).status).toBe(200);
+    expect(open).not.toHaveBeenCalled();
+  }),
+);
+
+it.live("tells nothing to where a relay points, and reads only a short answer", () =>
+  Effect.gen(function* () {
+    const elsewhere = yield* fakeRelay((response) => response.end("{}"));
+    const pointing = yield* fakeRelay((response) =>
+      response.writeHead(307, { location: elsewhere.url }).end(),
+    );
+    const { a, b } = yield* twoComputers("memory");
+    yield* a.pairs.setRelay({ on: true, address: pointing.url });
+    yield* a.pairs.remove(b.id);
+    yield* eventually(
+      Effect.sync(() => pointing.posts()),
+      (posts) => posts > 0,
+    );
+
+    let taken = 0;
+    const cut = yield* Deferred.make<void>();
+    const endless = yield* fakeRelay((response) => {
+      const chunk = Buffer.alloc(64 * 1024, 97);
+      const more = () => {
+        while (taken < 50_000_000 && response.write(chunk)) taken += chunk.length;
+      };
+      response.on("drain", more);
+      response.on("close", () => Deferred.doneUnsafe(cut, Effect.void));
+      more();
+    });
+    const two = yield* twoComputers("memory");
+    yield* two.a.pairs.setRelay({ on: true, address: endless.url });
+    yield* two.a.pairs.remove(two.b.id);
+    yield* Deferred.await(cut).pipe(Effect.timeout("5 seconds"));
+    expect(taken).toBeLessThan(20_000_000);
+    expect(elsewhere.posts()).toBe(0);
   }),
 );
 

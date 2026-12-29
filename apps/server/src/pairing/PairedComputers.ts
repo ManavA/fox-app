@@ -664,7 +664,7 @@ const make = Effect.gen(function* () {
             return ok(yield* greetingFor(row));
           }
           const computer = yield* own;
-          if (session.kind !== "code") return refuse("not_paired");
+          if (session.kind !== "code" || request.relayed) return refuse("not_paired");
           const { salt, nonce } = session;
           return ok({ pairing: PAIRING_PROTOCOL, computer, salt, nonce });
         }

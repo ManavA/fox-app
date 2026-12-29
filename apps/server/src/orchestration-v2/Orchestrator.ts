@@ -2376,8 +2376,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) =>
       Effect.gen(function* () {
         const withId = yield* makeEvent(command, event);
-        yield* Ref.update(events, (existing) => [...existing, withId]);
-        return withId;
+        const linkOrigin = yield* WorkOrigin;
+        const stored: Event =
+          linkOrigin !== undefined &&
+          withId.type === "message.updated" &&
+          withId.payload.role === "user"
+            ? { ...withId, payload: { ...withId.payload, linkOrigin } }
+            : withId;
+        yield* Ref.update(events, (existing) => [...existing, stored]);
+        return stored;
       });
 
   // Detaching kills background work running inside the provider process.
@@ -4831,6 +4838,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               commandId: CommandId.make(`command:unread-steer-retry:${run.id}:${message.id}`),
             }),
         }),
+        Effect.provideService(WorkOrigin, message.linkOrigin),
         Effect.retry({ times: 1, while: (cause) => cause._tag === "OrchestratorProjectionError" }),
         Effect.catchCause((cause) =>
           Effect.logWarning("Failed to requeue an unread steer", {
@@ -20090,6 +20098,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   type PendingRestartStop = Pick<Parameters<typeof markStoppedRun>[0], "thread" | "run">;
 
+  /** What the server continues by itself still works for whoever started it. */
+  const continuedOrigin = Effect.fn("Orchestrator.continuedOrigin")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+  ) {
+    const asked = yield* WorkOrigin;
+    const sourceRunId =
+      command.restartContinuationOfRunId ??
+      command.usageLimitContinuationOfRunId ??
+      command.delegatedCompletion?.parentRunId;
+    if (asked !== undefined || sourceRunId === undefined) return asked;
+    const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
+      messageRunIds: [sourceRunId],
+      messageRoles: ["user"],
+    });
+    return messages.find(({ linkOrigin }) => linkOrigin !== undefined)?.linkOrigin;
+  });
+
   const dispatchOnce = Effect.fn("orchestrationV2.dispatch.once")(function* (
     command: DispatchCommand,
     cascadeIds: ReadonlyArray<ThreadId>,
@@ -20503,7 +20528,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 text: guestSend.text,
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
-        cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
+        cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects).pipe(
+          Effect.provideService(WorkOrigin, yield* continuedOrigin(dispatched)),
+        );
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }

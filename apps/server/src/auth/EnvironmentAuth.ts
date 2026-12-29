@@ -939,6 +939,19 @@ export const make = Effect.gen(function* () {
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const devAuth = resolveReusableDevAuth(config);
 
+  /** Only full access lets others in, so what they start ends with it. */
+  const originOf = Effect.fnUntraced(function* (sessionId: AuthSessionId | undefined) {
+    if (sessionId === undefined) return {};
+    const label = yield* sessions.labelOf(sessionId).pipe(mapSessionVerificationErrors);
+    return {
+      origin: {
+        sessionId,
+        label: label?.replace(LINK_CLIENT_NAME_PREFIX, "") ?? "",
+        access: "full-access",
+      } satisfies OrchestrationV2LinkOrigin,
+    };
+  });
+
   const authenticateToken = (
     token: string,
   ): Effect.Effect<
@@ -957,15 +970,18 @@ export const make = Effect.gen(function* () {
       ),
       mapSessionVerificationErrors,
       Effect.flatMap(rejectMcpClientAudience),
-      Effect.map((session) => ({
-        sessionId: session.sessionId,
-        subject: session.subject,
-        method: session.method,
-        scopes: scopesInUse(session),
-        ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
-        ...(session.pairedSessionId ? { pairedSessionId: session.pairedSessionId } : {}),
-        ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
-      })),
+      Effect.flatMap((session) =>
+        Effect.map(originOf(session.pairedSessionId), (origin) => ({
+          sessionId: session.sessionId,
+          subject: session.subject,
+          method: session.method,
+          scopes: scopesInUse(session),
+          ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
+          ...(session.pairedSessionId ? { pairedSessionId: session.pairedSessionId } : {}),
+          ...origin,
+          ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
+        })),
+      ),
     );
 
   const resolveRequestCredential = (request: HttpServerRequest.HttpServerRequest) => {
@@ -1087,19 +1103,6 @@ export const make = Effect.gen(function* () {
       ),
       connectTrustLock.withPermits(1),
     );
-
-  /** Only full access lets others in, so what they start ends with it. */
-  const originOf = Effect.fnUntraced(function* (sessionId: AuthSessionId | undefined) {
-    if (sessionId === undefined) return {};
-    const label = yield* sessions.labelOf(sessionId).pipe(mapSessionVerificationErrors);
-    return {
-      origin: {
-        sessionId,
-        label: label?.replace(LINK_CLIENT_NAME_PREFIX, "") ?? "",
-        access: "full-access",
-      } satisfies OrchestrationV2LinkOrigin,
-    };
-  });
 
   /** Runs under `connectTrustLock`, so the paired computer cannot lose its access meanwhile. */
   const whilePairLetsIn = Effect.fnUntraced(function* <A, E, R>(
