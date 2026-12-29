@@ -722,6 +722,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
         message: TrimmedNonEmptyString,
         /** Programs that kept files from being written. Empty when Fox cannot look. */
         programs: Schema.optional(Schema.Array(AgentProgram)),
+        /** No files were undone, but the agent already forgot the later messages. */
+        agentForgot: Schema.optional(Schema.Boolean),
       }),
     ),
   ),
@@ -4617,6 +4619,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     requestId: CommandId,
     message: TrimmedNonEmptyString,
     programs: Schema.optional(Schema.Array(AgentProgram)),
+    agentForgot: Schema.optional(Schema.Boolean),
   }),
   /** Delivering the answer to request `requestId` failed on its last attempt. */
   Schema.Struct({

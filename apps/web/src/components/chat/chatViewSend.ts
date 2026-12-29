@@ -425,9 +425,14 @@ export async function rewindToMessage(input: {
     return { error: null, prompt: nextPrompt };
   } catch (error) {
     if (isRewindProgramsRunning(error)) {
-      const { programs } = error;
+      const { programs, agentForgot } = error;
+      const state = agentForgot
+        ? msg(
+            "The agent has forgotten the later messages, but no files were undone. Rewind again to finish.",
+          )
+        : msg("No files were undone.");
       return {
-        error: `${m(msg("No files were undone."))} ${resolveMarkedText(programsRunningText(programs), m)}`,
+        error: `${m(state)} ${resolveMarkedText(programsRunningText(programs), m)}`,
         programs,
       };
     }

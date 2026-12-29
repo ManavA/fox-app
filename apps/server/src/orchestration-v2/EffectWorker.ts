@@ -645,6 +645,10 @@ export const layerExecutor: Layer.Layer<
                               CheckpointRollbackService.rollbackFailurePrograms,
                             ),
                           ),
+                          agentForgot: Option.exists(
+                            Cause.findErrorOption(cause),
+                            CheckpointRollbackService.rollbackFailureAfterConversation,
+                          ),
                         })
                         .pipe(
                           Effect.catchCause((recordCause) =>

@@ -18744,6 +18744,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             requestId: command.requestId,
             message: command.message,
             ...(command.programs === undefined ? {} : { programs: command.programs }),
+            ...(command.agentForgot === true ? { agentForgot: true } : {}),
           },
           updatedAt: now,
         },

@@ -607,10 +607,54 @@ it.live("prepares every folder with the person's answer before it writes files",
       yield* thread.rewind(1, undefined, { programsAnswer: answer });
 
       const prepared = { folders: 3, answer, threadId, text: "3" };
-      assert.deepEqual(steps, [prepared, "conversation", prepared]);
+      assert.deepEqual(steps, [prepared, prepared, "conversation", prepared]);
       assert.equal(yield* thread.read(file), "1");
     }),
   ),
+);
+
+it.live(
+  "says that the agent forgot the messages when a program starts after that, and finishes",
+  () =>
+    withThread({ projectIsRepository: true }, (thread) =>
+      Effect.gen(function* () {
+        const file = thread.path.join(thread.folders.shop, "a.txt");
+        yield* thread.turn(1, thread.write(file, "1"));
+        yield* thread.turn(2, thread.write(file, "2"));
+        let conversations = 0;
+        const program = {
+          pid: 7,
+          startedAt: "1",
+          name: "npm run dev",
+          command: "npm run dev",
+          chat: "Shop",
+          since: "2026-01-01T00:00:00.000Z",
+        };
+        thread.onRollbackThread(() => Effect.sync(() => conversations++));
+        thread.onPrepareFolders((_folders, { answer } = {}) =>
+          conversations === 1 && answer === undefined
+            ? Effect.fail(new FolderProgramsRunningError({ programs: [program] }))
+            : Effect.void,
+        );
+
+        const error = yield* Effect.flip(thread.rewind(1));
+
+        assert.equal(conversations, 1);
+        assert.isTrue(CheckpointRollbackService.rollbackFailureAfterConversation(error));
+        assert.deepEqual(CheckpointRollbackService.rollbackFailurePrograms(error), [program]);
+        assert.equal(
+          CheckpointRollbackService.rollbackFailureClientMessage(error),
+          "The agent has forgotten the later messages, but no files were undone. Rewind again to finish. These programs still run and can change this folder: npm run dev.",
+        );
+        assert.equal(yield* thread.read(file), "2");
+
+        yield* thread.rewind(1, undefined, {
+          programsAnswer: { stop: [{ pid: 7, startedAt: "1" }] },
+        });
+        assert.equal(yield* thread.read(file), "1");
+        assert.deepEqual((yield* thread.recorded).runs, ["completed", "rolled_back"]);
+      }),
+    ),
 );
 
 it.live("changes nothing and names the programs when one keeps running", () =>
@@ -641,6 +685,7 @@ it.live("changes nothing and names the programs when one keeps running", () =>
         "No files were undone. These programs still run and can change this folder: npm run dev.",
       );
       assert.equal(conversations, 0);
+      assert.isFalse(CheckpointRollbackService.rollbackFailureAfterConversation(error));
       assert.equal(yield* thread.read(file), "2");
       assert.deepEqual((yield* thread.recorded).runs, ["completed", "completed"]);
     }),

@@ -82,6 +82,7 @@ export class CheckpointRollbackExecutionError extends Schema.TaggedError<Checkpo
       "unexpected-failure",
       "shared-workspace",
       "programs-running",
+      "programs-running-after-conversation",
     ]),
     threadId: ThreadId,
     providerThreadId: ProviderThreadId,
@@ -103,6 +104,10 @@ export class CheckpointRollbackExecutionError extends Schema.TaggedError<Checkpo
         return isFolderProgramsRunningError(this.cause)
           ? `No files were undone. ${this.cause.message}`
           : ROLLBACK_FAILED_MESSAGE;
+      case "programs-running-after-conversation":
+        return isFolderProgramsRunningError(this.cause)
+          ? `The agent has forgotten the later messages, but no files were undone. Rewind again to finish. ${this.cause.message}`
+          : ROLLBACK_FAILED_MESSAGE;
       case "unexpected-failure":
         return ROLLBACK_FAILED_MESSAGE;
     }
@@ -120,7 +125,11 @@ const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingErro
  * output, so they fall back to the generic message.
  */
 export function rollbackFailureClientMessage(error: CheckpointRollbackExecutionError): string {
-  if (error.reason === "shared-workspace" || error.reason === "programs-running") {
+  if (
+    error.reason === "shared-workspace" ||
+    error.reason === "programs-running" ||
+    error.reason === "programs-running-after-conversation"
+  ) {
     return error.message;
   }
   if (isRuntimePolicyAboveCeilingError(error.cause)) return error.cause.message;
@@ -135,6 +144,10 @@ export const rollbackFailurePrograms = (error: CheckpointRollbackExecutionError)
   isFolderProgramsRunningError(error.cause) && error.cause.chats === undefined
     ? error.cause.programs
     : undefined;
+
+/** The files are still to be undone, but the provider's conversation already ends earlier. */
+export const rollbackFailureAfterConversation = (error: CheckpointRollbackExecutionError) =>
+  error.reason === "programs-running-after-conversation";
 
 /** Clients cut a notice to one line, so what was and was not done comes first. */
 const INTERRUPTED_REWIND_MESSAGES: Record<RewindProgress, string> = {
@@ -153,7 +166,6 @@ export interface CheckpointRollbackServiceV2Shape {
     readonly checkpointId: CheckpointId;
     readonly scopeId: CheckpointScopeId;
     readonly restoreFiles?: boolean;
-    /** Also stops programs that only may be an agent's: the person saw their names. */
     readonly programsAnswer?: AgentProgramsAnswer | undefined;
     /** The rewind command: names the request when repositories are reported as left unrestored. */
     readonly requestId?: CommandId;
@@ -470,7 +482,9 @@ export const layer: Layer.Layer<
       });
 
       // Another chat, or a program an agent left behind, could swap a folder during the restore.
-      const prepareFolders =
+      const prepareFolders = (
+        reason: "programs-running" | "programs-running-after-conversation" = "programs-running",
+      ) =>
         restoreFiles && worktreePath !== null && progress !== "files-restored"
           ? folderPrograms
               .prepare(rewindFolders(worktreePath, taskFolder), {
@@ -481,7 +495,7 @@ export const layer: Layer.Layer<
                 Effect.mapError(
                   (cause) =>
                     new CheckpointRollbackExecutionError({
-                      reason: "programs-running",
+                      reason,
                       threadId: input.threadId,
                       providerThreadId: input.providerThreadId,
                       checkpointId: input.checkpointId,
@@ -491,7 +505,7 @@ export const layer: Layer.Layer<
               )
           : Effect.void;
       if (restoreFiles && !(yield* isolated)) return yield* sharedWorkspace();
-      yield* prepareFolders;
+      yield* prepareFolders();
 
       if (taskFolder !== null && branch != null) {
         yield* ensureProviderCanOpen;
@@ -711,17 +725,19 @@ export const layer: Layer.Layer<
       // Work an earlier rewind to this point left running could overwrite the restored files.
       const endsKeptWork =
         nothingToDiscard && restoreFiles && providerThread.rollbackKeptBackgroundWork === true;
-      const snapshot =
-        (nothingToDiscard && !endsKeptWork) || providerNeverStarted
-          ? { providerThread }
-          : session === undefined
-            ? clearedNonTruncatingThread()
-            : yield* session.rollbackThread({
-                providerThread,
-                target: rollbackTarget,
-                providerThreadTurns,
-                restoreFiles,
-              });
+      const keepsConversation = (nothingToDiscard && !endsKeptWork) || providerNeverStarted;
+      // The checkouts can take minutes; a refusal after the provider's rollback costs the messages.
+      if (!keepsConversation) yield* prepareFolders();
+      const snapshot = keepsConversation
+        ? { providerThread }
+        : session === undefined
+          ? clearedNonTruncatingThread()
+          : yield* session.rollbackThread({
+              providerThread,
+              target: rollbackTarget,
+              providerThreadTurns,
+              restoreFiles,
+            });
       let submodulesLeft: ReadonlyArray<SubmoduleLeft> = submoduleTargets.map((target) => ({
         cwd: target.scope.cwd,
         snapshot: null,
@@ -729,7 +745,9 @@ export const layer: Layer.Layer<
       // A retry in the same process must not restore again what an earlier attempt finished.
       if (restoreFiles && progress !== "files-restored") {
         // Closing the conversation can leave programs behind too.
-        yield* prepareFolders;
+        yield* prepareFolders(
+          keepsConversation ? "programs-running" : "programs-running-after-conversation",
+        );
         yield* setProgress("files");
         const left = yield* checkpoints.restore({
           targets: restoreTargets,

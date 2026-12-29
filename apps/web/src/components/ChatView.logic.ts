@@ -1009,7 +1009,7 @@ export function getStartedThreadModelChangeBlockReason(
 /** No files were undone, because these programs of agents could still change the files. */
 export class RewindProgramsRunningError extends Schema.TaggedError<RewindProgramsRunningError>()(
   "RewindProgramsRunningError",
-  { message: Schema.String, programs: Schema.Array(AgentProgram) },
+  { message: Schema.String, programs: Schema.Array(AgentProgram), agentForgot: Schema.Boolean },
 ) {}
 
 export const isRewindProgramsRunning = Schema.is(RewindProgramsRunningError);
@@ -1071,6 +1071,7 @@ export async function waitForRevertedMessage(
             : new RewindProgramsRunningError({
                 message: failure.message,
                 programs: failure.programs,
+                agentForgot: failure.agentForgot === true,
               }),
         );
         return;
