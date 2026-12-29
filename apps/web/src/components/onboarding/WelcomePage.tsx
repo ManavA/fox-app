@@ -24,6 +24,7 @@ import { useImportSourcesLabel } from "../import/ImportCandidateList";
 import { toastManager } from "../ui/toast";
 import { useOffersPhonePairing } from "./PhonePairing";
 import { AgentsStep } from "./steps/AgentsStep";
+import { FoxAgentProblem } from "../fox/FoxAgentProblem";
 import { MacPermissionsTile, useOffersMacPermissions } from "./steps/MacPermissionsTile";
 import { LookStep } from "./steps/LookStep";
 import { AgentsDrawing } from "./steps/SetupDrawings";
@@ -142,7 +143,10 @@ export function WelcomePage({
 
     holdPageRef.current = true;
     setIsFinishing(true);
-    const completion = completeOnboarding({ throughSetup: true })
+    const completion = completeOnboarding({
+      throughSetup: true,
+      passedPermissions: step !== "look",
+    })
       .then(async () => {
         if (completionErrorToastIdRef.current !== null) {
           toastManager.close(completionErrorToastIdRef.current);
@@ -396,6 +400,9 @@ export function WelcomePage({
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
+            <div className="mt-4 empty:hidden">
+              <FoxAgentProblem environmentId={environmentId} />
+            </div>
           </div>
           {offersPermissions && onlyStep === null ? (
             <MacPermissionsTile environmentId={environmentId} />

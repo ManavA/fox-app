@@ -471,7 +471,10 @@ it("leaves setup at once with Skip setup", async () => {
   await using _screen = await mountWelcome({ step: "look" });
   await click("Skip setup");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
-  expect(state.completeOnboarding).toHaveBeenCalledOnce();
+  expect(state.completeOnboarding).toHaveBeenCalledExactlyOnceWith({
+    throughSetup: true,
+    passedPermissions: false,
+  });
 });
 
 it("completes accepted imports when permission is revoked after the final server write", async () => {

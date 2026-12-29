@@ -33,9 +33,11 @@ Codex on another device shows a code instead: copy it, then enter it on the page
 
 Installs and sign-ins go on while you look at other steps. **Continue** works once one agent is ready. **Skip this step** goes on without one.
 
+Every supported agent gets FoxDB and the Fox skills by itself, with no question and no change to the agent's own configuration files. This also holds after **Skip setup**. If FoxDB does not run on this computer, or Fox could not save its skills, this step and **Settings → Providers** say so and tell you what to do. Turn either off in **Settings → Providers**.
+
 ## Permissions of this Mac
 
-In the desktop app on a Mac, a tile beside the agents counts the permissions Fox has. **Grant** opens System Settings with a small Fox card next to it, which leads you through what is missing. It is optional, and you find it again in **Settings → Computer control**. On Linux, computer control is set up there too. See [Computer control](./computer-control.md).
+In the desktop app on a Mac, a tile beside the agents counts the permissions Fox has. **Grant** opens System Settings with a small Fox card next to it, which leads you through what is missing. It is optional, and you find it again in **Settings → Computer control**. If you chose **Skip setup**, Fox offers it once at a later start. On Linux, computer control is set up there too. See [Computer control](./computer-control.md).
 
 ## Phone and tablet
 

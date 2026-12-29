@@ -2968,7 +2968,7 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`Fox has no built-in usage data collector.`
+              ? gt`Fox sends no usage data unless you set that up.`
               : telemetryOff
           }
           control={

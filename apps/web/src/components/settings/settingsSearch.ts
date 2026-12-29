@@ -2246,7 +2246,7 @@ const SETTINGS_SUBSECTIONS = {
     rows: ["automatic-pull", "remove-agent-credits-on-merge", "pull-request-merge-method"],
   },
   "project-defaults": {
-    title: msg("New threads"),
+    title: msg("New chats"),
     rows: [
       "project-defaults",
       "default-model",

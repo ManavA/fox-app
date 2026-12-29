@@ -279,7 +279,9 @@ const make = Effect.gen(function* () {
           ? "off"
           : skillOrder === "only-pack" && native.skillPacks.length > 0
             ? "other-pack"
-            : "fox";
+            : (yield* skillFolders) === undefined
+              ? "unsupported"
+              : "fox";
     const foxFirst = skills === "fox" && skillOrder === "fox-first";
     const supportsSkillRules = ["claudeAgent", "codex", "opencode"].includes(instance.driver);
     // Claude's skillOverrides applies to loose skills. Plugin skills ignore it.

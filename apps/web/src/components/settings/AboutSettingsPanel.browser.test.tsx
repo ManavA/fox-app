@@ -50,7 +50,9 @@ it("offers updates, automatic updates and beta versions, and the usage data guid
   await expect.element(screen.getByRole("switch", { name: "Automatic updates" })).toBeChecked();
   await expect.element(screen.getByRole("switch", { name: "Beta versions" })).not.toBeChecked();
   await expect.element(screen.getByRole("button", { name: "Up to Date" })).toBeEnabled();
-  await expect.element(screen.getByText(/Fox has no built-in usage data collector/)).toBeVisible();
+  await expect
+    .element(screen.getByText(/Fox sends no usage data unless you set that up/))
+    .toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: "View guide" }))
     .toHaveAttribute("href", "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md");
