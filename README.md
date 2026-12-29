@@ -40,10 +40,14 @@ Type these in a chat, or change them for your own project.
 ### Mix and match agents
 
 - _"Start a group: Codex writes the API, Claude writes the settings page, and a second Claude reviews both."_ Each worker has its own branch, and the lead brings the work together.
-- Give one bug to Codex and Claude as a race. Compare the two changes and keep the better one.
+- Race up to four agents on one task: _"Build a beautiful Flappy Bird game with a fox."_ Each works on its own branch, Fox runs the tests on every result, and you keep the one you like.
 - Plan with Claude, then change the same chat to Codex to build it. Go back for the review.
 - Let one agent write the code, and give a different model the job of finding its bugs.
 - Put Sol on ten small fixes, and keep your strongest model for the lead.
+
+![Three Flappy Bird games with a fox play by themselves beside the race results](./docs/images/fox-demo-race.gif)
+
+_One prompt, three agents. Codex finished in 2 minutes, Claude in 3 and DeepSeek in 7, and all three passed the tests. Here the games play by themselves in Fox's browser._
 
 ![Codex and Claude workers of one group at work](./docs/images/fox-example-mix.webp)
 
@@ -55,7 +59,12 @@ _Codex writes the code and the tests while Claude writes the guide._
 - _"Send four read-only workers through this repository. How does a payment get from the button to the database?"_
 - Change direction once for everyone: _"Tell the whole group that we keep the old endpoint."_
 - Open **Map** to see which worker changes which part of the code. Before you merge, let **Ready** find the branches that will conflict.
+- Let two companies' models play chess: _"Codex plays White, Claude plays Black. Say one short, funny line to the opponent with every move."_
 - Send the slow half of the work to another Mac or a Linux server, and follow it in the same window.
+
+![Codex and Claude play chess and make jokes about rent until Claude wins by checkmate](./docs/images/fox-demo-chess.gif)
+
+_Codex against Claude, as two workers of one group, about three times faster than real time. A small script in the project checks every move. "Eviction complete. Please leave the begonias."_
 
 ![The lead's report: each worker, its model, its branch and its result](./docs/images/fox-example-swarm.webp)
 
@@ -95,9 +104,13 @@ _The left pane started Codex on the right, asked it a question, and waited for `
 
 - _"Pick parts for a whole gaming PC on Amazon, about $2,000 with the GPU. Add each part to the cart, then show me the cart. Do not sign in or buy."_ In our test, all eight parts were in the cart after about three minutes.
 - _"Find a USB-C hub under $40 with 4 stars or more. Compare the top three and put the best one in the cart."_
-- _"Fill in the Trip Request app and submit it."_ Fox sends the fields together, so a form of 13 fields took about a second to fill in our sample app.
+- _"Fill in the Trip Request app and submit it."_ Fox sends all the fields together and does not take a screenshot for each one.
 - _"Open my site at phone width, go through the checkout with test data and list each step that breaks."_
 - Click an element in the preview and say what to change. The agent gets the element with your message.
+
+<img src="./docs/images/fox-demo-form.gif" alt="A Mac form fills in all at once and is submitted" width="480" />
+
+_Computer control in real time, in our sample app: ten text fields, three options and the seat in one second, then Submit._
 
 ### Use what was learned before
 
