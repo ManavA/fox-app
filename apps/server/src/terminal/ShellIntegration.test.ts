@@ -139,6 +139,12 @@ it.live("bash reports the first command and keeps the spaces typed before one", 
       lines: [" echo secret"],
     });
     assert.deepEqual(commands(hidden), [""]);
+    const fresh = yield* runShell({
+      shell: "/bin/bash",
+      startup: { ".bashrc": "HISTCONTROL=ignoreboth; PS1='READY> '" },
+      lines: [" echo secret", "echo shown"],
+    });
+    assert.deepEqual(commands(fresh), ["", "echo shown"]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
