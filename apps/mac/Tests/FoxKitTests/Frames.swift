@@ -155,3 +155,21 @@ private let frames = #"""
     directory: root, environmentID: "a", key: Data(repeating: 2, count: 32))
   #expect(await rotated.shell() == nil)
 }
+
+@Test func sharedSupervisor() async throws {
+  let pool = ServerPool()
+  let base = try #require(URL(string: "https://example.test"))
+  let model = FoxModel(instanceId: "devReplay", model: "multi-turn")
+  let first = try await pool.server(
+    environmentID: "a", base: base, credential: .stored, model: model)
+  let second = try await pool.server(
+    environmentID: "a", base: base, credential: .stored, model: model)
+  #expect(first === second)
+  await pool.notify(.background)
+  await pool.notify(.sleep)
+  await pool.notify(.wake)
+  await pool.notify(.networkChanged)
+  var states = first.connection().makeAsyncIterator()
+  #expect(await states.next() == .waiting(retryAt: .distantFuture))
+  await pool.remove("a")
+}

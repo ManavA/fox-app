@@ -162,6 +162,10 @@ import Testing
     #expect(history.filter { $0.role == .user }.map(\.id) == messages.map(\.id))
     try await server.send(.archive(id))
     try await server.send(.unarchive(id))
+    await server.notify(.sleep)
+    await server.notify(.wake)
+    while let state = await states.next() { if case .ready = state { break } }
+    await server.notify(.networkChanged)
     let base = try Endpoint(link: link).base
     let store = MemoryStore()
     let token = try await server.pairingToken()

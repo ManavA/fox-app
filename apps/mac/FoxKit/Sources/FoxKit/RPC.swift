@@ -116,6 +116,11 @@ actor Link {
   private var listeners: [UUID: AsyncStream<ConnectionState>.Continuation] = [:]
   private var feeds: [UUID: Subscription] = [:]
   private var socket: URLSessionWebSocketTask?
+  private var asleep = false
+  private var background = false
+  private var paused: CheckedContinuation<Void, Never>?
+  private var retry: Task<Void, Error>?
+  private var probe: Task<Void, Never>?
   private var runner: Task<Void, Never>?
   private var state: ConnectionState = .connecting {
     didSet { for c in listeners.values { c.yield(state) } }
@@ -250,6 +255,32 @@ actor Link {
   private func fail(_ id: String) {
     pending.removeValue(forKey: id)?.resume(throwing: FoxClientError.disconnected)
   }
+  func notify(_ signal: ServerSignal) async {
+    guard stopped == nil else { return }
+    switch signal {
+    case .sleep: asleep = true
+    case .background: background = true
+    case .wake: asleep = false
+    case .foreground: background = false
+    case .networkChanged: break
+    }
+    retry?.cancel()
+    if asleep || background {
+      state = .waiting(retryAt: .distantFuture)
+      disconnect()
+      return
+    }
+    paused?.resume()
+    paused = nil
+    guard let socket else { return }
+    probe?.cancel()
+    awaitingPong = true
+    probe = Task {
+      do { try await Task.sleep(for: .seconds(3)) } catch { return }
+      if awaitingPong && self.socket === socket { socket.cancel() }
+    }
+    do { try await socket.send(.string(#"{"_tag":"Ping"}"#)) } catch { socket.cancel() }
+  }
   private func connect() {
     guard runner == nil else { return }
     runner = Task { await run() }
@@ -258,6 +289,12 @@ actor Link {
   private func run() async {
     var delay = 0.25
     while !Task.isCancelled {
+      if asleep || background {
+        state = .waiting(retryAt: .distantFuture)
+        await withCheckedContinuation { paused = $0 }
+        guard stopped == nil else { return }
+        continue
+      }
       state = .connecting
       let began = ContinuousClock.now
       do {
@@ -265,6 +302,10 @@ actor Link {
         guard stopped == nil else {
           ws.cancel()
           return
+        }
+        if asleep || background {
+          ws.cancel()
+          continue
         }
         try await serve(ws, info)
       } catch let failure as FoxClientError where failure != .disconnected {
@@ -280,10 +321,13 @@ actor Link {
       }
       disconnect()
       guard stopped == nil else { return }
+      if asleep || background { continue }
       if began.duration(to: .now) > .seconds(30) { delay = 0.25 }
       let pause = Double.random(in: delay / 2...delay)
       state = .waiting(retryAt: Date().addingTimeInterval(pause))
-      try? await Task.sleep(for: .seconds(pause))
+      retry = Task { try await Task.sleep(for: .seconds(pause)) }
+      try? await retry?.value
+      retry = nil
       delay = min(delay * 2, 15)
     }
   }
@@ -323,8 +367,11 @@ actor Link {
       case .data(let bytes): data = bytes
       @unknown default: continue
       }
+      guard !asleep, !background, stopped == nil else { return }
       let frame = try JSONDecoder().decode(Frame.self, from: data)
       if frame._tag == "Pong" {
+        probe?.cancel()
+        probe = nil
         awaitingPong = false
         if socket == nil {
           socket = ws
@@ -367,6 +414,8 @@ actor Link {
   }
   func cut() { socket?.cancel() }
   private func disconnect() {
+    probe?.cancel()
+    probe = nil
     cut()
     shell.state.stale = true
     socket = nil
@@ -376,6 +425,9 @@ actor Link {
   func close(_ error: FoxClientError = .disconnected) {
     stopped = error
     runner?.cancel()
+    retry?.cancel()
+    paused?.resume()
+    paused = nil
     disconnect()
     for key in Array(feeds.keys) { finish(key, error) }
     for c in listeners.values { c.finish() }
