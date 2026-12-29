@@ -113,6 +113,50 @@ it("leaves it out of the title of a window", () => {
   );
 });
 
+it.each([
+  [
+    "a short code in other text",
+    [type("pw9"), type("123")],
+    '+ t1 seen "Code pw9 sent"\n~ e1 field "Note" = "the code 123 is old"',
+    /pw9|123/,
+  ],
+  [
+    "a number in groups",
+    [type("4111222233334444")],
+    '~ e1 field "Card" = "4111 2222 3333 4444"\n+ e2 button "Pay with 4111-2222-3333-4444"',
+    /4111|3333/,
+  ],
+  ["capitals", [type("maria lopez")], '+ t1 seen "Dear MARIA LOPEZ, hello"', /maria|lopez/i],
+  [
+    "a text wrapped into short pieces",
+    [type("a big red fox ran")],
+    '+ t1 seen "a big"\n+ t2 seen "red"\n+ t3 seen "fox"\n+ t4 seen "ran"',
+    /big|red|fox|ran/,
+  ],
+])("leaves it out where an app shows it in another form: %s", (_, typed, text, secret) => {
+  for (const output of [text, changes(text), `Error: ${JSON.stringify({ text })}`]) {
+    expect(call(typed, output)).not.toMatch(secret);
+  }
+});
+
+it.each([
+  ["7 - Notes", "[not recorded] - Notes"],
+  ["Notes: pw9", "Notes: [not recorded]"],
+  ["7 windows - Notes 7", "7 windows - Notes 7"],
+])("leaves a short text out of the title of a window: %s", (title, expected) => {
+  const typed = [type("7"), type("pw9")];
+  expect(call(typed, { window: { id: "w1", title } })).toContain(JSON.stringify(expected));
+  expect(call(typed, `Error: ${JSON.stringify({ window: { title } })}`)).toContain(expected);
+});
+
+it("keeps ordinary text that is only like what was typed", () => {
+  const text =
+    '+ e1 button "Save changes"\n+ t1 seen "12 results"\n+ t2 seen "to do"\n~ e2 field "City" = "Paris on 4 May"';
+  expect(
+    call([type("save changes"), type("12"), type("to"), type("on"), type("4")], { text }),
+  ).toBe(JSON.stringify({ text }));
+});
+
 it("keeps the rest of a result", () => {
   const text =
     '~ e1 field "Name" = "[not recorded]"\n+ e2 button "Save as" (focused)\n+ e3 field "City" = "Paris"\nThe window closed.';

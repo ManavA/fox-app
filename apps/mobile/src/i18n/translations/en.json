@@ -2110,6 +2110,7 @@
   "08cbda46f4044edb": "Not bound",
   "15c195c21d74e854": [["tracker"], " ", ["scope"], " for ", ["project"]],
   "0aa4351f9b03a0f4": ["Pick one or more ", ["tracker"], " ", ["scope"], "s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another."],
+  "ef7674fcc311bbf9": "On for all threads until Fox closes on that computer: every agent has all permissions and Fox does not ask.",
   "b2163af1bdcc432e": "On for all threads: every agent has all permissions and Fox does not ask.",
   "f1077897df2b5717": "You can turn it on only in the Fox desktop app, on the computer it is for.",
   "e6c774f715d65012": "Link date unavailable",

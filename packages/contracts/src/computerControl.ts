@@ -21,6 +21,8 @@ export const ComputerControlStatus = Schema.Struct({
   availability: Schema.Literals(["ready", "no-desktop-app", "no-helper"]),
   /** Whether a person allowed it in the desktop app. The setting alone turns nothing on. */
   approved: Schema.Boolean,
+  /** The approval ends when the desktop app closes, because this computer cannot keep it safely. */
+  untilQuit: Schema.optionalKey(Schema.Boolean),
   platform: Schema.String,
   /** macOS only, such as `27.2`. Apple renamed a permission between versions. */
   systemVersion: Schema.optionalKey(Schema.String),
@@ -135,6 +137,8 @@ export const SuperAgentStatus = Schema.Struct({
   /** `managed`: the organization's policy keeps chats below full access. */
   availability: Schema.Literals(["ready", "no-desktop-app", "managed"]),
   on: Schema.Boolean,
+  /** It turns off when the desktop app closes, because this computer cannot keep it safely. */
+  untilQuit: Schema.optionalKey(Schema.Boolean),
 });
 export type SuperAgentStatus = typeof SuperAgentStatus.Type;
 
@@ -152,11 +156,13 @@ export const DesktopComputerEvent = Schema.Union([
     approved: Schema.Boolean,
     /** Repeats the command's `ask`. */
     asked: Schema.Boolean,
+    untilQuit: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("superAgent"),
     on: Schema.Boolean,
     asked: Schema.Boolean,
+    untilQuit: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export type DesktopComputerEvent = typeof DesktopComputerEvent.Type;

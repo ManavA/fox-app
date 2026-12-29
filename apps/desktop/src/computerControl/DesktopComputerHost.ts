@@ -15,6 +15,8 @@ export interface ComputerApproval {
   /** Asks the person in this app's own window. */
   readonly ask: Effect.Effect<boolean>;
   readonly forget: Effect.Effect<void>;
+  /** Whether a yes ends when Fox closes, because nothing here can keep it safely. */
+  readonly untilQuit?: Effect.Effect<boolean>;
 }
 
 const decodeCommand = Schema.decodeUnknownOption(Schema.fromJsonString(DesktopComputerCommand));
@@ -47,12 +49,22 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
   const scope = yield* Effect.scope;
   const answering = (
     approval: ComputerApproval,
-    event: (yes: boolean, asked: boolean) => DesktopComputerEvent,
+    event: (
+      yes: boolean,
+      asked: boolean,
+    ) => DesktopComputerEvent & { type: "approval" | "superAgent" },
   ) => {
     let asking = false;
+    const answer = Effect.fnUntraced(function* (yes: boolean, asked: boolean) {
+      const untilQuit = approval.untilQuit !== undefined && (yield* approval.untilQuit);
+      yield* PubSub.publish(outbox, {
+        ...event(yes, asked),
+        ...(untilQuit ? { untilQuit } : {}),
+      });
+    });
     return Effect.fnUntraced(function* (ask: boolean) {
       if (!ask) {
-        yield* PubSub.publish(outbox, event(yield* approval.read, false));
+        yield* answer(yield* approval.read, false);
         return;
       }
       if (asking) return;
@@ -64,7 +76,7 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
             asking = false;
           }),
         ),
-        Effect.flatMap((yes) => PubSub.publish(outbox, event(yes, true))),
+        Effect.flatMap((yes) => answer(yes, true)),
         Effect.forkIn(scope),
       );
     });

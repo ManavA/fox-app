@@ -17,7 +17,8 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 export function SuperAgentSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const messages = useMessages();
-  const on = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.superAgent?.on;
+  const status = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.superAgent;
+  const on = status?.on;
   const mayTurnOff = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const turnOff = useAtomCommand(computerControlEnvironment.turnOffSuperAgent, {
     reportFailure: false,
@@ -30,7 +31,9 @@ export function SuperAgentSection({ environmentId }: { readonly environmentId: E
         label={gt`Super agent mode`}
         subtitle={
           on
-            ? gt`On for all threads: every agent has all permissions and Fox does not ask.`
+            ? status?.untilQuit
+              ? gt`On for all threads until Fox closes on that computer: every agent has all permissions and Fox does not ask.`
+              : gt`On for all threads: every agent has all permissions and Fox does not ask.`
             : gt`You can turn it on only in the Fox desktop app, on the computer it is for.`
         }
         value={on}

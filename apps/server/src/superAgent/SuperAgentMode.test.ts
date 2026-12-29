@@ -18,11 +18,12 @@ const setup = Effect.fnUntraced(function* (
   options: {
     readonly kept?: boolean | "silent";
     readonly click?: boolean;
+    readonly untilQuit?: true;
     readonly available?: boolean;
     readonly maxRuntimeMode?: "auto" | "full-access";
   } = {},
 ) {
-  const { kept = false, click = true, available = true, maxRuntimeMode } = options;
+  const { kept = false, click = true, untilQuit, available = true, maxRuntimeMode } = options;
   const events = yield* PubSub.unbounded<DesktopComputerEvent>();
   const sent: Array<DesktopComputerCommand> = [];
   const base = yield* ServerSettings.ServerSettingsService.pipe(
@@ -42,6 +43,7 @@ const setup = Effect.fnUntraced(function* (
                 type: "superAgent",
                 on: command.ask ? click : kept,
                 asked: command.ask,
+                ...(untilQuit === undefined ? {} : { untilQuit }),
               });
             }),
         }),
@@ -89,6 +91,13 @@ it.effect("stays off after Cancel, and on after a restart with a kept yes", () =
     expect(yield* kept.mode.active).toBe(true);
     yield* kept.mode.turnOn;
     expect(kept.sent).toEqual([{ type: "checkSuperAgent", ask: false }]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("says when it ends with the desktop app", () =>
+  Effect.gen(function* () {
+    const { mode } = yield* setup({ untilQuit: true });
+    expect(yield* mode.turnOn).toEqual({ availability: "ready", on: true, untilQuit: true });
   }).pipe(Effect.scoped),
 );
 

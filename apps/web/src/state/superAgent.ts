@@ -17,6 +17,7 @@ import { useAtomCommand } from "./use-atom-command";
 export interface SuperAgentControl {
   readonly on: boolean;
   readonly availability: SuperAgentStatus["availability"];
+  readonly untilQuit?: boolean;
   /** The desktop app's question waits for the person. */
   readonly asking: boolean;
   readonly error: string | null;

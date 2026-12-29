@@ -64,7 +64,13 @@ export function SuperAgentSettingsSection({
       <SettingsRow
         {...searchable("super-agent-mode")}
         description={gt`Gives every agent all permissions without asking.`}
-        status={hint === null ? null : <span role="status">{hint}</span>}
+        status={
+          hint !== null ? (
+            <span role="status">{hint}</span>
+          ) : mode.on && mode.untilQuit ? (
+            <T>It turns off when Fox closes. This computer cannot keep it on safely.</T>
+          ) : null
+        }
         control={
           <Switch
             checked={mode.on}

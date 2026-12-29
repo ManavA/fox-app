@@ -16,7 +16,8 @@ import { ToggleRow } from "./controls.tsx";
 /** A phone turns the mode off; only the desktop app on that computer turns it on. */
 export function SuperAgentSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const m = useMessages();
-  const on = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.superAgent?.on;
+  const status = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.superAgent;
+  const on = status?.on;
   const mayTurnOff = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   if (on === undefined) return null;
   const turnOff = async () => {
@@ -39,7 +40,13 @@ export function SuperAgentSection({ environmentId }: { readonly environmentId: E
         title={m(msg("Super agent mode"))}
         description={
           on
-            ? m(msg("On for all threads: every agent has all permissions and Fox does not ask."))
+            ? status?.untilQuit
+              ? m(
+                  msg(
+                    "On for all threads until Fox closes on that computer: every agent has all permissions and Fox does not ask.",
+                  ),
+                )
+              : m(msg("On for all threads: every agent has all permissions and Fox does not ask."))
             : m(msg("You can turn it on only in the Fox desktop app, on the computer it is for."))
         }
         value={on}

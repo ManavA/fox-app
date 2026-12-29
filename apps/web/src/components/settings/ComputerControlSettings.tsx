@@ -369,7 +369,9 @@ function PermissionList({
               ? gt`Computer control needs the desktop app running on the computer that agents control.`
               : gt`This version cannot control this computer. It works on macOS and Linux.`
             : isComplete
-              ? undefined
+              ? status?.untilQuit
+                ? gt`It turns off when Fox closes, because this computer has no keyring where Fox can keep your permission safely.`
+                : undefined
               : macCard
                 ? undefined
                 : onSetUp === null
