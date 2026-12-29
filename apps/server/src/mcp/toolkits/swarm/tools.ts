@@ -48,6 +48,8 @@ export const SwarmWorkerRow = Schema.Struct({
   reason: Schema.optional(Schema.String),
   model: Schema.optional(Schema.String),
   wantedModel: Schema.optional(Schema.String),
+  hooksNotRun: Schema.optional(Schema.Array(Schema.String)),
+  notSigned: Schema.optional(Schema.Literal(true)),
   lastLine: Schema.optional(Schema.String),
   result: Schema.optional(Schema.String),
   resultCut: Schema.optional(Schema.Literal(true)),

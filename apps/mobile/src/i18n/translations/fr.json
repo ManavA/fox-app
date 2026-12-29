@@ -8584,5 +8584,12 @@
   "f5f162928cddc1c2": "Le relais est réservé aux personnes invitées. Saisissez votre mot d'invitation.",
   "beffd1a023a55f78": "Le relais a refusé le mot d'invitation.",
   "6afcd0e29cc75900": "Un autre Fox avec la clé de cet ordinateur est connecté à sa place.",
-  "627e004dc9531583": "L'autre ordinateur a mis fin à cette association. Retirez-le, puis associez-le à nouveau."
+  "627e004dc9531583": "L'autre ordinateur a mis fin à cette association. Retirez-le, puis associez-le à nouveau.",
+  "35afceec98134e30": "Le point de contrôle de ce tour ne contient pas les fichiers de tous les sous-modules. Un retour en arrière laisse ces sous-modules tels quels.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["", ["count"], " commit créé"], "other": ["", ["count"], " commits créés"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Tentative de création de ", ["count"], " commit"], "other": ["Tentative de création de ", ["count"], " commits"] }]],
+  "18c5dacff2dfe02b": ["Hooks de commit non exécutés : ", ["hooks"]],
+  "125e23451a487f44": "Non signé",
+  "4f1819c14a3f6d80": "Attend ton action",
+  "0484217642b48861": "Ordinateur injoignable"
 }

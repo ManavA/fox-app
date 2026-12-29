@@ -8555,5 +8555,12 @@
   "f5f162928cddc1c2": "O relay é só para convidados. Digite sua palavra de convite.",
   "beffd1a023a55f78": "O relay recusou a palavra de convite.",
   "6afcd0e29cc75900": "Outro Fox com a chave deste computador está conectado no lugar.",
-  "627e004dc9531583": "O outro computador encerrou este pareamento. Remova-o e pareie de novo."
+  "627e004dc9531583": "O outro computador encerrou este pareamento. Remova-o e pareie de novo.",
+  "35afceec98134e30": "O checkpoint deste turno não contém os arquivos de todos os submódulos. Ao voltar a conversa, esses submódulos ficam como estão.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["", ["count"], " commit feito"], "other": ["", ["count"], " commits feitos"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Tentou fazer ", ["count"], " commit"], "other": ["Tentou fazer ", ["count"], " commits"] }]],
+  "18c5dacff2dfe02b": ["Hooks de commit não executados: ", ["hooks"]],
+  "125e23451a487f44": "Sem assinatura",
+  "4f1819c14a3f6d80": "Precisa de você",
+  "0484217642b48861": "Computador inacessível"
 }

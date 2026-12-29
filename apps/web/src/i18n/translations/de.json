@@ -14778,5 +14778,17 @@
   "f5f162928cddc1c2": "Das Relay ist nur für Eingeladene. Gib dein Einladungswort ein.",
   "beffd1a023a55f78": "Das Relay hat das Einladungswort abgelehnt.",
   "6afcd0e29cc75900": "Stattdessen ist ein anderes Fox mit dem Schlüssel dieses Computers verbunden.",
-  "627e004dc9531583": "Der andere Computer hat die Kopplung beendet. Entferne ihn und kopple neu."
+  "627e004dc9531583": "Der andere Computer hat die Kopplung beendet. Entferne ihn und kopple neu.",
+  "2be19f89b1a85d29": "Fox hat die Commits nicht signiert",
+  "5645eb3a60d6759b": ["Fox setzt Dateien in diesen Submodulen nicht zurück, weil hier vielleicht ein Agent ohne Vollzugriff gearbeitet hat: ", { "i": 1, "v": "v" }, ". Falls sie sich geändert haben, zeigt Fox dir, wie du sie wiederherstellst."],
+  "0484217642b48861": "Computer nicht erreichbar",
+  "35afceec98134e30": "Der Checkpoint dieses Turns enthält nicht die Dateien aller Submodule. Beim Zurückspulen bleiben diese Submodule, wie sie sind.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["", ["count"], " Commit erstellt"], "other": ["", ["count"], " Commits erstellt"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Versucht, ", ["count"], " Commit zu erstellen"], "other": ["Versucht, ", ["count"], " Commits zu erstellen"] }]],
+  "18c5dacff2dfe02b": ["Commit-Hooks nicht ausgeführt: ", ["hooks"]],
+  "125e23451a487f44": "Nicht signiert",
+  "6756d30d1612e335": "Submodule wurden nicht zurückgespult",
+  "36dcbdfecc0d78f1": ["Diese haben noch ihre Änderungen: ", ["names"], ". Prüfe sie selbst."],
+  "f98f2bbd187874ad": ["Diese haben noch ihre Änderungen: ", ["names"], ". Um sie rückgängig zu machen, stoppe zuerst jeden Agenten in diesem Ordner und führe dann das hier in einem Terminal aus. Seitdem hinzugefügte Dateien bleiben."],
+  "4546893ce077a93f": ["Fox hat die Commit-Hooks nicht ausgeführt: ", ["hooks"]]
 }

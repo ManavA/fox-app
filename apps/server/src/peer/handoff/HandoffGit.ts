@@ -18,6 +18,8 @@ import * as Schema from "effect/Schema";
 
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
 import { EXCLUDE_NUL_FILES, isNulFileFailure } from "../../vcs/gitNulFiles.ts";
+import { makeNestedInspection } from "../../vcs/nestedInspection.ts";
+import * as NestedRepositories from "../../vcs/nestedRepositories.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 
 /** A bundle larger than one upload can carry is refused; push the branch first. */
@@ -413,6 +415,7 @@ const make = Effect.gen(function* () {
       readonly allowNonZeroExit?: boolean;
       readonly onStdoutChunk?: (chunk: Uint8Array) => void;
       readonly timeoutMs?: number;
+      readonly maxOutputBytes?: number;
       readonly outputMode?: "error" | "truncate";
       readonly classifyFailure?: VcsProcess.VcsProcessInput["classifyFailure"];
     } = {},
@@ -428,6 +431,7 @@ const make = Effect.gen(function* () {
         ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
         ...(options.onStdoutChunk === undefined ? {} : { onStdoutChunk: options.onStdoutChunk }),
         ...(options.outputMode === undefined ? {} : { outputMode: options.outputMode }),
+        ...(options.maxOutputBytes === undefined ? {} : { maxOutputBytes: options.maxOutputBytes }),
         ...(options.classifyFailure === undefined
           ? {}
           : { classifyFailure: options.classifyFailure }),
@@ -489,6 +493,16 @@ const make = Effect.gen(function* () {
         ),
       );
     });
+
+  const nestedInspection = makeNestedInspection({
+    git: (cwd, args, env) =>
+      git(cwd, args, {
+        maxOutputBytes: Number.POSITIVE_INFINITY,
+        ...(env === undefined ? {} : { env }),
+      }).pipe(Effect.map((result) => result.stdout)),
+    fileSystem,
+    path,
+  });
 
   const listTreeGitlinks = (repoRoot: string, tree: string) =>
     Effect.suspend(() => {
@@ -977,6 +991,7 @@ const make = Effect.gen(function* () {
     readonly depth: number;
   }) => Effect.Effect<void, HandoffGitError> = Effect.fn("HandoffGit.verifyTreeGitlinks")(
     function* ({ dir, gitlinks, declaredByPath, tipGitlinks, parentPrefix, depth }) {
+      const gitDir = yield* outPath(dir, ["rev-parse", "--absolute-git-dir"]);
       for (const [subPath, sha] of gitlinks) {
         const subDir = path.join(dir, ...subPath.split("/"));
         const displayPath = parentPrefix === "" ? subPath : `${parentPrefix}/${subPath}`;
@@ -994,12 +1009,20 @@ const make = Effect.gen(function* () {
         } else {
           yield* requireValidDeclaration(decl, displayPath);
           if (hasGit) {
+            // Its settings can start programs, and an agent can write those of a `.git` folder.
+            const repository = yield* nestedInspection.bind(subDir, gitDir, dir);
+            if (repository === null) {
+              return yield* new HandoffGitStepError({
+                step: "submodule",
+                detail: `Submodule ${displayPath} keeps its own .git folder, so Fox does not look inside. Commit and push the work in it, or copy its folder to another place. Then remove the folder, run \`git submodule update --init\` and move again.`,
+              });
+            }
             yield* verifyCleanSubmodule(
               subDir,
               displayPath,
               parentPrefix === "" ? sha : null,
               depth,
-            );
+            ).pipe(Effect.provideService(NestedRepositories.BoundRepository, repository));
             continue;
           }
         }
@@ -1097,25 +1120,11 @@ const make = Effect.gen(function* () {
       });
       if (topLevel.exitCode !== 0) return;
       if (topLevel.stdout.replace(/\r?\n$/, "") === packedTopLevel) return;
-      const status = yield* git(
-        folder.path,
-        [
-          "--no-optional-locks",
-          "-c",
-          // A stash header is not a change in the working tree.
-          "status.showStash=false",
-          "status",
-          "--porcelain=v2",
-          "-z",
-          "--ignore-submodules=none",
-          "--untracked-files=normal",
-        ],
-        { env: { GIT_OPTIONAL_LOCKS: "0" }, outputMode: "truncate" },
-      );
-      if (status.stdout !== "" || status.stdoutTruncated) {
+      // It can lie in the folder the agent works in, with settings the agent wrote.
+      if (!(yield* nestedInspection.isCleanWithoutItsSettings(folder.path))) {
         return yield* new HandoffGitStepError({
           step: "status",
-          detail: `Tracked repository ${folder.name} has uncommitted changes that a move would leave behind. Commit and push them there, then move again.`,
+          detail: `Tracked repository ${folder.name} has uncommitted changes that a move would leave behind, or Fox could not check it. Commit and push them there, then move again.`,
         });
       }
     },
@@ -1277,7 +1286,21 @@ const make = Effect.gen(function* () {
         }
       }
       // `:/` is the whole working tree, wherever in it the thread's checkout sits.
-      const addAll = [...NO_HOOKS_ARGS, "add", "--all", "--", ":/"];
+      const indexGit = (args: ReadonlyArray<string>, options?: { readonly stdin?: string }) =>
+        git(topLevel, [...NO_HOOKS_ARGS, ...args], {
+          env,
+          maxOutputBytes: Number.POSITIVE_INFINITY,
+          ...options,
+        }).pipe(Effect.map((result) => result.stdout));
+      const gitlinks = [...(yield* listIndexGitlinks(topLevel, env)).staged.keys()];
+      const addAll = [
+        ...NO_HOOKS_ARGS,
+        "add",
+        "--all",
+        "--",
+        ":/",
+        ...NestedRepositories.excludeGitlinks(gitlinks),
+      ];
       let nulFile = false;
       yield* git(topLevel, addAll, {
         env,
@@ -1291,6 +1314,7 @@ const make = Effect.gen(function* () {
           () => git(topLevel, [...addAll, EXCLUDE_NUL_FILES], { env }),
         ),
       );
+      yield* NestedRepositories.recordGitlinks(indexGit, gitlinks);
       // `add --all` skips ignored paths that HEAD lacks, even when the user force-added them.
       // A directory now at a force-added path would pull in every ignored file beneath it.
       const onDisk = yield* Effect.filter(forceAdded, (entry) =>

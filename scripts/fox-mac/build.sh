@@ -14,7 +14,7 @@ ssh=(ssh -o BatchMode=yes "$FOX_MAC_HOST")
 
 # Every Rust helper a Mac build packages; a missing one is not part of this checkout.
 # Rust writes source paths into programs, so the builder's home folder is replaced.
-for helper in resource-monitor computer-control; do
+for helper in resource-monitor computer-control terminal-host; do
   [[ -f native/$helper/Cargo.toml ]] || continue
   env SDKROOT=/dev/null \
     CC_aarch64_apple_darwin="$here/remote-clang.sh" \

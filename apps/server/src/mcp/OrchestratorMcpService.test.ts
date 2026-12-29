@@ -4854,6 +4854,15 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const prompt = taskPrompt({ task: "/echo-probe alpha", role: "research" });
       assert.isTrue(prompt.startsWith("/echo-probe alpha"), JSON.stringify(prompt));
     });
+    it("tells a worker in its own worktree which tool commits", () => {
+      const task = "Fix the parser.";
+      assert.equal(taskPrompt({ task }), task);
+      assert.equal(taskPrompt({ task, isolation: "shared" }), task);
+      assert.match(
+        taskPrompt({ task, isolation: "worktree" }),
+        /^Fix the parser\.\n\n.*`t3_worktree_commit`, not with git/,
+      );
+    });
   });
 });
 

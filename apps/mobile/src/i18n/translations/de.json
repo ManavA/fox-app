@@ -8680,5 +8680,12 @@
   "f5f162928cddc1c2": "Das Relay ist nur für Eingeladene. Gib dein Einladungswort ein.",
   "beffd1a023a55f78": "Das Relay hat das Einladungswort abgelehnt.",
   "6afcd0e29cc75900": "Stattdessen ist ein anderes Fox mit dem Schlüssel dieses Computers verbunden.",
-  "627e004dc9531583": "Der andere Computer hat die Kopplung beendet. Entferne ihn und kopple neu."
+  "627e004dc9531583": "Der andere Computer hat die Kopplung beendet. Entferne ihn und kopple neu.",
+  "35afceec98134e30": "Der Checkpoint dieses Turns enthält nicht die Dateien aller Submodule. Beim Zurückspulen bleiben diese Submodule, wie sie sind.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["", ["count"], " Commit erstellt"], "other": ["", ["count"], " Commits erstellt"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Versucht, ", ["count"], " Commit zu erstellen"], "other": ["Versucht, ", ["count"], " Commits zu erstellen"] }]],
+  "18c5dacff2dfe02b": ["Commit-Hooks nicht ausgeführt: ", ["hooks"]],
+  "125e23451a487f44": "Nicht signiert",
+  "4f1819c14a3f6d80": "Braucht dich",
+  "0484217642b48861": "Computer nicht erreichbar"
 }

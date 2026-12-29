@@ -8546,5 +8546,12 @@
   "f5f162928cddc1c2": "El relé es solo para invitados. Escribe tu palabra de invitación.",
   "beffd1a023a55f78": "El relé rechazó la palabra de invitación.",
   "6afcd0e29cc75900": "En su lugar está conectado otro Fox con la clave de este equipo.",
-  "627e004dc9531583": "El otro equipo terminó este emparejamiento. Quítalo y vuelve a emparejarlo."
+  "627e004dc9531583": "El otro equipo terminó este emparejamiento. Quítalo y vuelve a emparejarlo.",
+  "35afceec98134e30": "El punto de control de este turno no contiene los archivos de todos los submódulos. Al volver atrás, esos submódulos se quedan como están.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["Se hizo ", ["count"], " commit"], "other": ["Se hicieron ", ["count"], " commits"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Se intentó hacer ", ["count"], " commit"], "other": ["Se intentó hacer ", ["count"], " commits"] }]],
+  "18c5dacff2dfe02b": ["Hooks de commit no ejecutados: ", ["hooks"]],
+  "125e23451a487f44": "Sin firmar",
+  "4f1819c14a3f6d80": "Te necesita",
+  "0484217642b48861": "No se puede conectar con el ordenador"
 }

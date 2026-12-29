@@ -50,6 +50,11 @@ export const DESKTOP_UPDATE_RESTART_MARKER_FILE = "desktop-update-restart";
 export const DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE = "desktop-update-in-progress";
 export const DESKTOP_UPDATE_IN_PROGRESS_TTL_MS = 60_000;
 
+/** In the server's state folder: what the terminal host needs, and the note below. */
+export const TERMINAL_HOST_DIRECTORY = "terminal-host";
+/** The desktop app leaves it there before it stops its server for good: the terminals end too. */
+export const END_TERMINALS_FILE = "end-terminals";
+
 /** In the server's `secrets` directory. The desktop app signs in to the background service with it. */
 export const DESKTOP_SERVICE_SECRET_FILE = "desktop-service";
 

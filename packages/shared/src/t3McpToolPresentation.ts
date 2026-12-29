@@ -42,6 +42,7 @@ export type T3McpToolSummaryAction =
   | "question-read"
   | "question-respond"
   | "secret-request"
+  | "worktree-commit"
   | "worktree-handoff"
   | "worktree-list"
   | "worktree-status"
@@ -275,6 +276,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_worktree_handoff: tool(
     ["Hand off", "Handing off", "Handed off", "chat to a git worktree"],
     "worktree-handoff",
+  ),
+  t3_worktree_commit: tool(
+    ["Commit", "Committing", "Committed", "in the chat's worktree"],
+    "worktree-commit",
   ),
   t3_worktree_status: tool(["Get", "Getting", "Got", "chat worktree status"], "worktree-status"),
   preview_status: tool(["Get", "Getting", "Got", "preview browser status"], "browser", "browser"),

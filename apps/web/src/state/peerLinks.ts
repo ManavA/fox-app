@@ -12,9 +12,11 @@ import {
 } from "@t3tools/client-runtime/state/peerLinks";
 import { AuthAccessReadScope, AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PairedComputer } from "@t3tools/contracts/pairing";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
-import { useContext, useEffect, useEffectEvent } from "react";
+import { useContext, useEffect, useEffectEvent, useRef } from "react";
 
 import { useNowMinute } from "../hooks/useNowMinute";
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -32,6 +34,26 @@ export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtom
 export const peerLinkListsAtom = environmentAtomList("peer-links:lists", (environmentId) =>
   peerLinkEnvironment.list({ environmentId, input: {} }),
 );
+
+/** Pairing makes and ends links on the server, which pushes the computers but not the links. */
+export function useLinksFollowPairing(
+  environmentId: EnvironmentId,
+  computers: ReadonlyArray<Pick<PairedComputer, "environmentId" | "status" | "access">> | undefined,
+) {
+  const registry = useContext(RegistryContext);
+  const paired = computers
+    ?.map((computer) => `${computer.environmentId} ${computer.status} ${computer.access}`)
+    .toSorted()
+    .join("\n");
+  const seen = useRef(paired);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a server push that changes the pairs makes another query stale
+  useEffect(() => {
+    if (paired === undefined || paired === seen.current) return;
+    const first = seen.current === undefined;
+    seen.current = paired;
+    if (!first) Effect.runSync(peerLinkEnvironment.refreshLinks(registry, environmentId));
+  }, [environmentId, paired, registry]);
+}
 
 /** Whether `environmentId` offers links, so its threads may name another machine. */
 export const offersLinkedEnvironmentsAtom = Atom.family((environmentId: EnvironmentId) =>

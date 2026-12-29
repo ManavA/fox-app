@@ -56,6 +56,7 @@ const fixture = vi.hoisted(() => ({
   ) => {},
   setPendingSession: (_thread: ScopedThreadRef) => {},
   setInterruptedCommand: (_thread: ScopedThreadRef, _command: string | undefined) => {},
+  setStartFailed: (_thread: ScopedThreadRef, _failed: boolean) => {},
   sessionEvent: (
     _thread: ScopedThreadRef,
     _type: "snapshot" | "restarted" | "closed" | "output",
@@ -78,6 +79,7 @@ const fixture = vi.hoisted(() => ({
   resizeCommand: {},
   clearCommand: {},
   interruptedCommand: {},
+  openCommand: {},
   answers: [] as unknown[],
   alternateScreen: false,
   localApi: null as {
@@ -222,6 +224,15 @@ vi.mock("../state/terminalSessions", async () => {
       },
     });
   };
+  fixture.setStartFailed = (thread, failed) => {
+    const atom = session(thread.environmentId, thread.threadId);
+    const status = failed ? "error" : "running";
+    appAtomRegistry.set(atom, {
+      ...appAtomRegistry.get(atom),
+      status,
+      summary: { ...summary(thread.threadId, 123), status },
+    });
+  };
   fixture.setPendingSession = (thread) => {
     const key = JSON.stringify([thread.environmentId, thread.threadId]);
     const atom = session(thread.environmentId, thread.threadId);
@@ -305,7 +316,8 @@ vi.mock("../state/use-atom-command", () => ({
       };
     }) => {
       if (command === fixture.resizeCommand) return fixture.runResize(args);
-      if (command === fixture.interruptedCommand) fixture.answers.push(args.input);
+      if (command === fixture.interruptedCommand || command === fixture.openCommand)
+        fixture.answers.push(args.input);
       if (command === fixture.clearCommand) fixture.writes.push({ ...args.input, data: "CLEAR" });
       if (args.input.data !== undefined) {
         const { threadId, data, expectedPid, plainWrite, bracketedPaste } = args.input;
@@ -348,6 +360,7 @@ vi.mock("../state/terminal", () => ({
     resize: fixture.resizeCommand,
     clear: fixture.clearCommand,
     interruptedCommand: fixture.interruptedCommand,
+    open: fixture.openCommand,
     metadata: ({ environmentId }: { environmentId: EnvironmentId }) =>
       fixture.terminalMetadata(environmentId),
   },
@@ -511,6 +524,26 @@ it("runs an interrupted command only when asked", async () => {
   ]);
   fixture.setInterruptedCommand(original, undefined);
   await expect.element(screen.getByText("pnpm dev was running")).not.toBeInTheDocument();
+});
+
+it("offers a new try when a terminal could not open", async () => {
+  const { original } = setup("running");
+  fixture.answers = [];
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <Drawer threadRef={original} onCloseTerminal={() => {}} />
+    </AppAtomRegistryProvider>,
+  );
+  const button = screen.getByRole("button", { name: "Try again" });
+  // The connection to the server can fail too, and comes back by itself.
+  await expect.element(button).not.toBeInTheDocument();
+  fixture.setStartFailed(original, true);
+  await button.click();
+  expect(fixture.answers).toEqual([
+    expect.objectContaining({ threadId: original.threadId, terminalId: "term-1" }),
+  ]);
+  fixture.setStartFailed(original, false);
+  await expect.element(button).not.toBeInTheDocument();
 });
 
 it("accepts focus reports when a terminal finishes loading while focused", async () => {

@@ -13,6 +13,9 @@ import type {
   VcsCheckpointRange,
   VcsPreparedRestore,
   VcsPrepareRestoreInput,
+  VcsRestoreCheckpointInput,
+  VcsSubmodulesUnlikeInput,
+  VcsSubmoduleUnlike,
 } from "../vcs/VcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -43,6 +46,8 @@ export interface RestoreCheckpointInput {
   readonly currentCheckpointRef?: CheckpointRef;
   /** Read-only workspace probe collected under the same lock by `prepareRestore`. */
   readonly prepared?: VcsPreparedRestore;
+  /** Restores submodules too; see `VcsRestoreCheckpointInput`. */
+  readonly submodules?: NonNullable<VcsRestoreCheckpointInput["submodules"]>;
 }
 
 export interface DiffCheckpointsInput {
@@ -120,6 +125,10 @@ export class CheckpointStore extends Context.Service<
     readonly restoreCheckpoint: (
       input: RestoreCheckpointInput,
     ) => Effect.Effect<boolean, CheckpointStoreError>;
+
+    readonly submodulesUnlike: (
+      input: VcsSubmodulesUnlikeInput,
+    ) => Effect.Effect<ReadonlyArray<VcsSubmoduleUnlike>, CheckpointStoreError>;
 
     readonly saveIndex: VcsCheckpointOps["saveIndex"];
 
@@ -263,6 +272,13 @@ export const make = Effect.gen(function* () {
     return yield* checkpoints.restoreCheckpoint(input);
   });
 
+  const submodulesUnlike: CheckpointStore["Service"]["submodulesUnlike"] = Effect.fn(
+    "CheckpointStore.submodulesUnlike",
+  )(function* (input) {
+    const checkpoints = yield* resolveCheckpoints(input.cwd);
+    return yield* checkpoints.submodulesUnlike?.(input) ?? Effect.succeed([]);
+  });
+
   const saveIndex: CheckpointStore["Service"]["saveIndex"] = Effect.fn("CheckpointStore.saveIndex")(
     function* (cwd) {
       const checkpoints = yield* resolveCheckpoints(cwd);
@@ -306,6 +322,7 @@ export const make = Effect.gen(function* () {
     prepareRestore,
     isIndexLocked,
     restoreCheckpoint,
+    submodulesUnlike,
     saveIndex,
     diffCheckpoints,
     listAuthoredPaths,

@@ -227,9 +227,9 @@ export function RevertConfirmHost(props: {
   const pending = useThreadOverlay(revertConfirmAtom, props.threadKey);
   const checkpoint =
     pending === null ? undefined : findRevertCheckpoint(props.projection, pending.turnCount);
-  // Only a missing snapshot depends on the task folder: its repositories may still restore.
+  // Also names the submodules that files are not restored in.
   const taskFolderQuery = useEnvironmentQuery(
-    checkpoint?.status === "missing" && props.taskFolderPath !== null
+    checkpoint !== undefined && props.taskFolderPath !== null
       ? filesystemEnvironment.taskFolder({
           environmentId: props.environmentId,
           input: { worktreePath: props.taskFolderPath },
@@ -245,6 +245,7 @@ export function RevertConfirmHost(props: {
           checkpoint,
           taskFolder: taskFolderQuery.data?.taskFolder,
         });
+  const submodulesLeft = taskFolderQuery.data?.submodulesARewindLeaves ?? [];
   const confirm = (restoreFiles: boolean) => {
     if (pending === null || (restoreFiles && fileRestore === null)) return;
     closeThreadOverlay(revertConfirmAtom);
@@ -276,6 +277,15 @@ export function RevertConfirmHost(props: {
               </T>
             )}
           </AlertDialogDescription>
+          {fileRestore === null || submodulesLeft.length === 0 ? null : (
+            <AlertDialogDescription>
+              <T>
+                Fox does not revert files in these submodules, because an agent without full access
+                may have worked here: <Var>{submodulesLeft.join(", ")}</Var>. If they changed, Fox
+                shows you how to restore them.
+              </T>
+            </AlertDialogDescription>
+          )}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>

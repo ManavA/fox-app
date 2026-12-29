@@ -14314,5 +14314,17 @@
   "f5f162928cddc1c2": "Reläet är för inbjudna. Ange ditt inbjudningsord.",
   "beffd1a023a55f78": "Reläet nekade inbjudningsordet.",
   "6afcd0e29cc75900": "En annan Fox med den här datorns nyckel är ansluten i stället.",
-  "627e004dc9531583": "Den andra datorn avslutade parkopplingen. Ta bort den och parkoppla igen."
+  "627e004dc9531583": "Den andra datorn avslutade parkopplingen. Ta bort den och parkoppla igen.",
+  "2be19f89b1a85d29": "Fox signerade inte commits",
+  "5645eb3a60d6759b": ["Fox återställer inte filer i de här undermodulerna, eftersom en agent utan full åtkomst kan ha arbetat här: ", { "i": 1, "v": "v" }, ". Om de har ändrats visar Fox hur du återställer dem."],
+  "0484217642b48861": "Datorn kan inte nås",
+  "35afceec98134e30": "Kontrollpunkten för den här turen innehåller inte filerna från alla undermoduler. Vid tillbakaspolning lämnas de undermodulerna som de är.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["Gjorde ", ["count"], " commit"], "other": ["Gjorde ", ["count"], " commits"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Försökte göra ", ["count"], " commit"], "other": ["Försökte göra ", ["count"], " commits"] }]],
+  "18c5dacff2dfe02b": ["Commit-hooks som inte kördes: ", ["hooks"]],
+  "125e23451a487f44": "Inte signerad",
+  "6756d30d1612e335": "Undermodulerna spolades inte tillbaka",
+  "36dcbdfecc0d78f1": ["De här har kvar sina ändringar: ", ["names"], ". Kontrollera dem själv."],
+  "f98f2bbd187874ad": ["De här har kvar sina ändringar: ", ["names"], ". För att ångra dem, stoppa först alla agenter i den här mappen och kör sedan detta i en terminal. Filer som lagts till sedan dess blir kvar."],
+  "4546893ce077a93f": ["Fox körde inte commit-hooks: ", ["hooks"]]
 }

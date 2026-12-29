@@ -555,7 +555,8 @@ const scopedProgram = Effect.scoped(
 
     yield* Effect.addFinalizer(() =>
       // Quit can outrun layer finalizers; stop pooled backends here so they receive SIGTERM before OS teardown.
-      stopAllPoolInstances().pipe(
+      backgroundService.prepareQuit.pipe(
+        Effect.andThen(stopAllPoolInstances()),
         Effect.andThen(backgroundService.finishQuit),
         Effect.ensuring(rendererHistory.shutdown),
         Effect.ensuring(shutdown.markComplete),

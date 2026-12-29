@@ -68,6 +68,7 @@ import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
 import * as WatchWorker from "./process/WatchWorker.ts";
 import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
+import * as TerminalHostAdapter from "./terminal/TerminalHostAdapter.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
 import * as PreviewHttp from "./preview/http.ts";
 import * as ThreadBrowser from "./preview/ThreadBrowser.ts";
@@ -328,6 +329,7 @@ import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe, MayUseTailscaleApp } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
 import * as AgentPrograms from "./superAgent/AgentPrograms.ts";
+import * as AgentFolderAccess from "./orchestration-v2/AgentFolderAccess.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as SuperAgentReactor from "./superAgent/SuperAgentReactor.ts";
 
@@ -365,12 +367,15 @@ const layerProviderEventLoggers = Layer.effect(
   }),
 );
 
-const layerPtyAdapter = NodePtyAdapter.layer;
-
 const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
   Layer.provideMerge(ManagedPolicy.layer),
   Layer.provideMerge(SqlitePersistence.layerConfig),
+);
+
+const layerPtyAdapter = TerminalHostAdapter.layer.pipe(
+  Layer.provide(NodePtyAdapter.layer),
+  Layer.provide(layerServerSettings),
 );
 
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(
@@ -664,6 +669,8 @@ const layerComputerControl = ComputerControl.layer.pipe(
   Layer.provide(DesktopComputerChannel.layer),
   Layer.provide(layerServerSettings),
 );
+
+const layerAgentFolderAccess = AgentFolderAccess.layer.pipe(Layer.provide(layerPersistence));
 
 const layerFoxAgents = FoxAgents.layer.pipe(
   // Its own copy, without the icons: a new session must not wait for downloads.
@@ -999,6 +1006,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       layerPreview,
       layerDevice,
       layerComputerControl,
+      layerAgentFolderAccess,
       layerFoxAgents,
       LessonMemory.layer,
     ),

@@ -53,6 +53,7 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import { readGitText } from "../vcs/agentFiles.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -515,9 +516,9 @@ const make = Effect.gen(function* () {
       owner = path.dirname(owner)
     ) {
       if (!(yield* isRepository(owner))) continue;
-      const declared = yield* fileSystem
-        .readFileString(path.join(owner, ".gitmodules"))
-        .pipe(Effect.orElseSucceed(() => ""));
+      const declared = yield* readGitText(path.join(owner, ".gitmodules")).pipe(
+        Effect.orElseSucceed(() => ""),
+      );
       return parseGitmodulesPaths(declared).includes(
         path.relative(owner, folder).split(path.sep).join("/"),
       );
@@ -663,9 +664,9 @@ const make = Effect.gen(function* () {
 
   /** Where a folder's `.git` file points, or null when `.git` is a directory or absent. */
   const gitDirPointer = Effect.fnUntraced(function* (folder: string) {
-    const pointer = yield* fileSystem
-      .readFileString(path.join(folder, ".git"))
-      .pipe(Effect.orElseSucceed(() => ""));
+    const pointer = yield* readGitText(path.join(folder, ".git")).pipe(
+      Effect.orElseSucceed(() => ""),
+    );
     const prefix = "gitdir: ";
     const gitDir = pointer.startsWith(prefix)
       ? pointer.slice(prefix.length).replace(/[\r\n]+$/u, "")
@@ -676,9 +677,9 @@ const make = Effect.gen(function* () {
   const commonGitDir = Effect.fnUntraced(function* (repositoryPath: string) {
     const gitDir = yield* gitDirPointer(repositoryPath);
     if (gitDir === null) return path.join(repositoryPath, ".git");
-    const common = (yield* fileSystem
-      .readFileString(path.join(gitDir, "commondir"))
-      .pipe(Effect.orElseSucceed(() => ""))).trim();
+    const common = (yield* readGitText(path.join(gitDir, "commondir")).pipe(
+      Effect.orElseSucceed(() => ""),
+    )).trim();
     return common === "" ? gitDir : path.resolve(gitDir, common);
   });
 

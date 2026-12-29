@@ -16,6 +16,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { AgentFolderAccess } from "./AgentFolderAccess.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
@@ -147,6 +148,7 @@ export const layerFromProjectStore: Layer.Layer<
     const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     const superAgent = yield* SuperAgentMode.SuperAgentMode;
+    const access = yield* AgentFolderAccess;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
@@ -187,6 +189,18 @@ export const layerFromProjectStore: Layer.Layer<
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
         };
+        const noteAccess = (folders: ReadonlyArray<string>) =>
+          access.note(folders, policy.runtimeMode).pipe(
+            Effect.mapError(
+              (cause) =>
+                new RuntimePolicyResolveError({
+                  projectId: input.thread.projectId,
+                  providerInstanceId: input.modelSelection.instanceId,
+                  cause,
+                }),
+            ),
+          );
+        yield* noteAccess([cwd]);
         if (input.includeWorkspace === false)
           return ProviderAdapter.ProviderAdapterRuntimePolicy.make(policy);
         // The turn can still run in its own cwd, as a single-folder thread does.
@@ -217,6 +231,7 @@ export const layerFromProjectStore: Layer.Layer<
         const [workspace, environment] = yield* Effect.all([readWorkspace, readEnvironment], {
           concurrency: 2,
         });
+        yield* noteAccess((workspace?.folders ?? []).map((folder) => folder.path));
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),

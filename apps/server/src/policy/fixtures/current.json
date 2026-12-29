@@ -446,6 +446,10 @@
       "value": 5000,
       "locked": true
     },
+    "terminalHost": {
+      "value": false,
+      "locked": true
+    },
     "terminalInputHighlighting": {
       "value": false,
       "locked": true

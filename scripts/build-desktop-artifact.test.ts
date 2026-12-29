@@ -41,6 +41,7 @@ import {
   verifyPackagedBundleIsSelfContained,
   WindowsPackagedPayloadValidationError,
   stageComputerControl,
+  stageTerminalHost,
   stageCursorSdkPlatformPackages,
   stageFoxdb,
   WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT,
@@ -1348,7 +1349,14 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
   );
 
-  it.effect("stages the computer control helper on macOS and Linux, not on Windows", () =>
+  it.effect.each([
+    {
+      directory: "computer-control",
+      executable: "t3-computer-control",
+      stage: stageComputerControl,
+    },
+    { directory: "terminal-host", executable: "fox-terminal-host", stage: stageTerminalHost },
+  ])("stages $directory on macOS and Linux, not on Windows", ({ directory, executable, stage }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -1357,21 +1365,21 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ["mac", "aarch64-apple-darwin"],
         ["linux", "aarch64-unknown-linux-gnu"],
       ] as const) {
-        const built = path.join(repoRoot, "native/computer-control/target", target, "release");
+        const built = path.join(repoRoot, "native", directory, "target", target, "release");
         yield* fs.makeDirectory(built, { recursive: true });
-        yield* fs.writeFileString(path.join(built, "t3-computer-control"), platform);
+        yield* fs.writeFileString(path.join(built, executable), platform);
         const stageResourcesDir = path.join(repoRoot, platform);
-        yield* stageComputerControl({
+        yield* stage({
           repoRoot,
           stageResourcesDir,
           platform,
           arch: "arm64",
           verbose: false,
         });
-        const staged = path.join(stageResourcesDir, "computer-control/t3-computer-control");
+        const staged = path.join(stageResourcesDir, directory, executable);
         assert.equal(yield* fs.readFileString(staged), platform);
       }
-      yield* stageComputerControl({
+      yield* stage({
         repoRoot,
         stageResourcesDir: path.join(repoRoot, "win"),
         platform: "win",

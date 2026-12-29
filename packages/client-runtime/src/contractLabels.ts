@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts/managedPolicy";
 import {
   CHECKPOINT_TOO_LARGE_NOTICE,
+  CHECKPOINT_WITHOUT_SUBMODULE_NOTICE,
   RESTART_CONTINUED_SUMMARY,
   RESTART_CUT_NOTICE,
   RESTART_STOPPED_WORK_SUMMARY,
@@ -57,6 +58,13 @@ export function runStopReasonLabel(reason: string, resolve: M = mSource): string
 /** Other notices are the server's or an agent's own words and show as written. */
 export function systemNoticeLabel(message: string, resolve: M = mSource): string {
   if (message === RESTART_CUT_NOTICE) return resolve(msg("Fox restarted while this was running."));
+  if (message === CHECKPOINT_WITHOUT_SUBMODULE_NOTICE) {
+    return resolve(
+      msg(
+        "The checkpoint of this turn does not hold the files of every submodule. A rewind leaves those submodules as they are.",
+      ),
+    );
+  }
   return message === CHECKPOINT_TOO_LARGE_NOTICE
     ? resolve(
         msg(

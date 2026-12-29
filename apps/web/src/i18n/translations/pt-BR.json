@@ -14569,5 +14569,17 @@
   "f5f162928cddc1c2": "O relay é só para convidados. Digite sua palavra de convite.",
   "beffd1a023a55f78": "O relay recusou a palavra de convite.",
   "6afcd0e29cc75900": "Outro Fox com a chave deste computador está conectado no lugar.",
-  "627e004dc9531583": "O outro computador encerrou este pareamento. Remova-o e pareie de novo."
+  "627e004dc9531583": "O outro computador encerrou este pareamento. Remova-o e pareie de novo.",
+  "2be19f89b1a85d29": "O Fox não assinou os commits",
+  "5645eb3a60d6759b": ["O Fox não reverte arquivos nestes submódulos, porque um agente sem acesso total pode ter trabalhado aqui: ", { "i": 1, "v": "v" }, ". Se eles mudaram, o Fox mostra como restaurá-los."],
+  "0484217642b48861": "Computador inacessível",
+  "35afceec98134e30": "O checkpoint deste turno não contém os arquivos de todos os submódulos. Ao voltar a conversa, esses submódulos ficam como estão.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["", ["count"], " commit feito"], "other": ["", ["count"], " commits feitos"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Tentou fazer ", ["count"], " commit"], "other": ["Tentou fazer ", ["count"], " commits"] }]],
+  "18c5dacff2dfe02b": ["Hooks de commit não executados: ", ["hooks"]],
+  "125e23451a487f44": "Sem assinatura",
+  "6756d30d1612e335": "Os submódulos não voltaram atrás",
+  "36dcbdfecc0d78f1": ["Estes ainda têm suas alterações: ", ["names"], ". Confira você mesmo."],
+  "f98f2bbd187874ad": ["Estes ainda têm suas alterações: ", ["names"], ". Para desfazê-las, primeiro pare todos os agentes nesta pasta e depois execute isto em um terminal. Os arquivos adicionados desde então permanecem."],
+  "4546893ce077a93f": ["O Fox não executou os hooks de commit: ", ["hooks"]]
 }

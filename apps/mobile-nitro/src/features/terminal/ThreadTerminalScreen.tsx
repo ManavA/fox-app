@@ -32,6 +32,7 @@ import {
   AGENT_TERMINAL_ID,
   DEFAULT_TERMINAL_ID,
   type TerminalWriteInput,
+  readNativeTerminalId,
 } from "@t3tools/contracts/terminal";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
@@ -899,7 +900,29 @@ function ThreadTerminal(props: {
       );
     }
     if (terminal.error !== null && (!canOperate || terminal.status === "error")) {
-      return <TerminalMessage title={m(msg("Terminal unavailable"))} detail={terminal.error} />;
+      const { summary } = terminal;
+      const canRetry =
+        canOperate &&
+        summary?.status === "error" &&
+        summary.programName === undefined &&
+        readNativeTerminalId(terminalId) === null;
+      return (
+        <TerminalMessage
+          title={m(msg("Terminal unavailable"))}
+          detail={terminal.error}
+          onRetry={
+            canRetry && terminalAttachInput
+              ? () => {
+                  const { cwd, worktreePath, cols, rows } = terminalAttachInput;
+                  void runAtomCommand(appAtomRegistry, terminalEnvironment.open, {
+                    environmentId,
+                    input: { threadId, terminalId, cwd, worktreePath, cols, rows },
+                  });
+                }
+              : undefined
+          }
+        />
+      );
     }
     return (
       <TerminalSurface
@@ -1065,7 +1088,12 @@ function TerminalSpinner() {
   );
 }
 
-function TerminalMessage(props: { readonly title: string; readonly detail: string }) {
+function TerminalMessage(props: {
+  readonly title: string;
+  readonly detail: string;
+  readonly onRetry?: (() => void) | undefined;
+}) {
+  const m = useMessages();
   const theme = useTheme();
   const insets = useSafeArea("left", "right");
   return (
@@ -1087,6 +1115,9 @@ function TerminalMessage(props: { readonly title: string; readonly detail: strin
       <Text fontSize={14} color={theme.muted} textAlign="center" numberOfLines={0}>
         {props.detail}
       </Text>
+      {props.onRetry ? (
+        <Button compact label={m(msg("Try again"))} onPress={props.onRetry} />
+      ) : null}
     </View>
   );
 }

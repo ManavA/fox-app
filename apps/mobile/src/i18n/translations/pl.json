@@ -9180,5 +9180,12 @@
   "f5f162928cddc1c2": "Przekaźnik jest dla zaproszonych. Wpisz swoje słowo zaproszenia.",
   "beffd1a023a55f78": "Przekaźnik odrzucił słowo zaproszenia.",
   "6afcd0e29cc75900": "Zamiast tego połączony jest inny Fox z kluczem tego komputera.",
-  "627e004dc9531583": "Drugi komputer zakończył to parowanie. Usuń go i sparuj ponownie."
+  "627e004dc9531583": "Drugi komputer zakończył to parowanie. Usuń go i sparuj ponownie.",
+  "35afceec98134e30": "Checkpoint tej tury nie zawiera plików wszystkich submodułów. Cofnięcie pozostawia te submoduły bez zmian.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["Utworzono ", ["count"], " commit"], "few": ["Utworzono ", ["count"], " commity"], "many": ["Utworzono ", ["count"], " commitów"], "other": ["Utworzono ", ["count"], " commity"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Próbowano utworzyć ", ["count"], " commit"], "few": ["Próbowano utworzyć ", ["count"], " commity"], "many": ["Próbowano utworzyć ", ["count"], " commitów"], "other": ["Próbowano utworzyć ", ["count"], " commity"] }]],
+  "18c5dacff2dfe02b": ["Nieuruchomione hooki commita: ", ["hooks"]],
+  "125e23451a487f44": "Bez podpisu",
+  "4f1819c14a3f6d80": "Czeka na ciebie",
+  "0484217642b48861": "Komputer nieosiągalny"
 }

@@ -17,7 +17,7 @@ Implement in vertical slices, each proven by a test you watched fail and then pa
 
 1. Write one test at the agreed seam. Run it and check it fails on its assertion, not on an import error or zero tests run. Cases that differ only in input and expected value share one table-driven test.
 2. Write the least code that passes. Run that test again.
-3. Commit when the repo's rules allow. Refactor only once green.
+3. Commit when the repo's rules allow, with the tool `t3_worktree_commit` if you have it, not with git. Refactor only once green.
 
 If the code came first, keep it. Write its test, then break the line under test once to show the test can fail, and reverse that edit by hand (`git checkout` would drop uncommitted work).
 

@@ -321,6 +321,7 @@ import * as ComputerControl from "./computerControl/ComputerControl.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
+import { submodulesARewindLeaves } from "./orchestration-v2/AgentFolderAccess.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
@@ -5251,7 +5252,16 @@ const layerWsRpc = (
           [WS_METHODS.workspaceListFolders]: (input) => workspaceFolders.list(input),
           [WS_METHODS.workspaceScanFolders]: (input) => workspaceFolders.scan(input),
           [WS_METHODS.workspaceTaskFolder]: (input) =>
-            taskFolders.find(input.worktreePath).pipe(Effect.map((taskFolder) => ({ taskFolder }))),
+            taskFolders.find(input.worktreePath).pipe(
+              Effect.flatMap((taskFolder) =>
+                submodulesARewindLeaves(input.worktreePath, taskFolder).pipe(
+                  Effect.map((submodules) => ({
+                    taskFolder,
+                    submodulesARewindLeaves: submodules,
+                  })),
+                ),
+              ),
+            ),
           [WS_METHODS.workspaceAddTaskFolderRepository]: (input) =>
             taskFolders.addRepository(input),
           [WS_METHODS.workspaceLayoutCommands]: (input) =>

@@ -8318,5 +8318,12 @@
   "f5f162928cddc1c2": "Reläet är för inbjudna. Ange ditt inbjudningsord.",
   "beffd1a023a55f78": "Reläet nekade inbjudningsordet.",
   "6afcd0e29cc75900": "En annan Fox med den här datorns nyckel är ansluten i stället.",
-  "627e004dc9531583": "Den andra datorn avslutade parkopplingen. Ta bort den och parkoppla igen."
+  "627e004dc9531583": "Den andra datorn avslutade parkopplingen. Ta bort den och parkoppla igen.",
+  "35afceec98134e30": "Kontrollpunkten för den här turen innehåller inte filerna från alla undermoduler. Vid tillbakaspolning lämnas de undermodulerna som de är.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["Gjorde ", ["count"], " commit"], "other": ["Gjorde ", ["count"], " commits"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Försökte göra ", ["count"], " commit"], "other": ["Försökte göra ", ["count"], " commits"] }]],
+  "18c5dacff2dfe02b": ["Commit-hooks som inte kördes: ", ["hooks"]],
+  "125e23451a487f44": "Inte signerad",
+  "4f1819c14a3f6d80": "Behöver dig",
+  "0484217642b48861": "Datorn kan inte nås"
 }

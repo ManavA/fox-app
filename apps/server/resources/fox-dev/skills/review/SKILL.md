@@ -14,7 +14,7 @@ This skill checks Spec, Standards and Blast radius. The bug hunt belongs to the 
    - Spec: a path the user gave, issue refs in commits, or a spec/plan under `docs/`; else "no spec".
    - Standards: CLAUDE.md, AGENTS.md, REVIEW.md, CONTRIBUTING, CODING_STANDARDS, style guides, lint and format config, and [axes.md](axes.md). Include ignored and symlinked standards for local review.
    - Blast radius: callers and consumers of every changed public symbol, config key, schema, flag or format.
-   - Tests: the result that already exists for this tree, from `fox_graph rel=ready`, `fox ready` or CI. None: say so in the report. Do not repeat a passing run on an unchanged tree.
+   - Tests: the result that already exists for this tree, from the MCP tool `fox_graph rel=ready` or CI. None: say so in the report. Do not repeat a passing run on an unchanged tree.
 3. **Review**, in proportion to the size:
    - under about 100 changed lines, yourself;
    - above that, one `fox-dev:reviewer` agent (`fox_dev_reviewer` in Codex; without either, a fresh worker or yourself) for both parts below, or two in one message, one per part, when there is a spec or more than about 1,000 lines.

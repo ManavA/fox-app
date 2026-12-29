@@ -8032,5 +8032,12 @@
   "f5f162928cddc1c2": "The relay is for invited people. Enter your invite word.",
   "beffd1a023a55f78": "The relay refused the invite word.",
   "6afcd0e29cc75900": "Another Fox with this computer's key is connected instead.",
-  "627e004dc9531583": "The other computer ended this pair. Remove it and pair again."
+  "627e004dc9531583": "The other computer ended this pair. Remove it and pair again.",
+  "35afceec98134e30": "The checkpoint of this turn does not hold the files of every submodule. A rewind leaves those submodules as they are.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["Made ", ["count"], " commit"], "other": ["Made ", ["count"], " commits"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Tried to make ", ["count"], " commit"], "other": ["Tried to make ", ["count"], " commits"] }]],
+  "18c5dacff2dfe02b": ["Commit hooks not run: ", ["hooks"]],
+  "125e23451a487f44": "Not signed",
+  "4f1819c14a3f6d80": "Needs you",
+  "0484217642b48861": "Computer not reachable"
 }

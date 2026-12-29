@@ -1880,6 +1880,8 @@ export const ServerSettings = Schema.Struct({
   /** zsh, bash and fish terminals report where each command starts and how it ended. New terminals follow a change; open ones keep how they started. */
   terminalInputHighlighting: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   terminalCommandMarks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** New terminals run in a separate program and survive a restart of the server. Not on Windows. */
+  terminalHost: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Lines each terminal keeps. A terminal takes the value in force when it opens. */
   terminalHistoryLines: TerminalHistoryLines.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_TERMINAL_HISTORY_LINES)),
@@ -2681,6 +2683,7 @@ export const ServerSettingsPatch = Schema.Struct({
   swarmDepthLimit: Schema.optionalKey(SwarmDepthLimit),
   terminalInputHighlighting: Schema.optionalKey(Schema.Boolean),
   terminalCommandMarks: Schema.optionalKey(Schema.Boolean),
+  terminalHost: Schema.optionalKey(Schema.Boolean),
   terminalHistoryLines: Schema.optionalKey(TerminalHistoryLines),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),

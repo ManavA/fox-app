@@ -187,6 +187,7 @@ describe("runMigrations", () => {
           "PairedSessionTree",
           "ScheduledTaskLinkOrigin",
           "ScheduledTaskWebhookSeen",
+          "AgentFolderAccess",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

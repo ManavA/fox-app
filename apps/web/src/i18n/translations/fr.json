@@ -14641,5 +14641,17 @@
   "f5f162928cddc1c2": "Le relais est réservé aux personnes invitées. Saisissez votre mot d'invitation.",
   "beffd1a023a55f78": "Le relais a refusé le mot d'invitation.",
   "6afcd0e29cc75900": "Un autre Fox avec la clé de cet ordinateur est connecté à sa place.",
-  "627e004dc9531583": "L'autre ordinateur a mis fin à cette association. Retirez-le, puis associez-le à nouveau."
+  "627e004dc9531583": "L'autre ordinateur a mis fin à cette association. Retirez-le, puis associez-le à nouveau.",
+  "2be19f89b1a85d29": "Fox n’a pas signé les commits",
+  "5645eb3a60d6759b": ["Fox n’annule pas les fichiers de ces sous-modules, car un agent sans accès complet a peut-être travaillé ici : ", { "i": 1, "v": "v" }, ". S’ils ont changé, Fox vous montre comment les restaurer."],
+  "0484217642b48861": "Ordinateur injoignable",
+  "35afceec98134e30": "Le point de contrôle de ce tour ne contient pas les fichiers de tous les sous-modules. Un retour en arrière laisse ces sous-modules tels quels.",
+  "9ed229af07f63567": [["count", "plural", { "one": ["", ["count"], " commit créé"], "other": ["", ["count"], " commits créés"] }]],
+  "862c60aaacfbe4f2": [["count", "plural", { "one": ["Tentative de création de ", ["count"], " commit"], "other": ["Tentative de création de ", ["count"], " commits"] }]],
+  "18c5dacff2dfe02b": ["Hooks de commit non exécutés : ", ["hooks"]],
+  "125e23451a487f44": "Non signé",
+  "6756d30d1612e335": "Les sous-modules n’ont pas été restaurés",
+  "36dcbdfecc0d78f1": ["Ceux-ci gardent leurs modifications : ", ["names"], ". Vérifiez-les vous-même."],
+  "f98f2bbd187874ad": ["Ceux-ci gardent leurs modifications : ", ["names"], ". Pour les annuler, arrêtez d’abord tous les agents de ce dossier, puis exécutez ceci dans un terminal. Les fichiers ajoutés depuis restent."],
+  "4546893ce077a93f": ["Fox n’a pas exécuté les hooks de commit : ", ["hooks"]]
 }
