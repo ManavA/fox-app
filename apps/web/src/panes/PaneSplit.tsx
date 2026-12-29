@@ -1,9 +1,16 @@
 import { useGT } from "gt-react";
-import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 
 import { createPortal } from "react-dom";
 import { usePaneReorder, type PaneReorder } from "./usePaneReorder";
 
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import {
@@ -188,36 +195,45 @@ function PaneSplitDivider({
   readonly onResizeEnd: (ratio: number | "reset" | null) => void;
 }) {
   const horizontal = direction === "horizontal";
-  const drag = useRef<{ pointerId: number; start: number; pixels: number; moved: boolean } | null>(
-    null,
-  );
+  const drag = useRef<{
+    pointerId: number;
+    start: number;
+    pixels: number;
+    last: { ratio: number; collapse: boolean } | null;
+    stopListening: () => void;
+  } | null>(null);
   const extent = horizontal ? area.width * size.width : area.height * size.height;
   const minimum = Math.min(extent / 2, Math.max(MIN_PANE_PX, extent / 10));
   const min = limits?.min ?? minimum;
   const max = limits?.max ?? extent - minimum;
   const pixels = ratio * extent;
   const coordinate = (event: ReactPointerEvent) => (horizontal ? event.clientX : event.clientY);
-  const resizeAt = (event: ReactPointerEvent, active: NonNullable<typeof drag.current>) => {
-    const delta = coordinate(event) - active.start;
-    if (Math.abs(delta) >= 2) active.moved = true;
-    const raw = active.pixels + delta;
-    return {
-      ratio: Math.min(max, Math.max(min, raw)) / extent,
-      collapse: limits?.collapseAtEnd !== undefined && raw > max + 8,
-    };
-  };
-  const finish = (event: ReactPointerEvent, keep: boolean) => {
+  const follow = (event: ReactPointerEvent) => {
     const active = drag.current;
-    if (active?.pointerId !== event.pointerId) return;
-    drag.current = null;
-    const next = resizeAt(event, active);
-    if (keep && active.moved && next.collapse) {
-      onResizeEnd(null);
-      limits?.collapseAtEnd?.();
-    } else {
-      onResizeEnd(keep && active.moved ? next.ratio : null);
+    if (active?.pointerId !== event.pointerId) return null;
+    const delta = coordinate(event) - active.start;
+    if (active.last || Math.abs(delta) >= 2) {
+      const raw = active.pixels + delta;
+      active.last = {
+        ratio: Math.min(max, Math.max(min, raw)) / extent,
+        collapse: limits?.collapseAtEnd !== undefined && raw > max + 8,
+      };
     }
+    return active;
   };
+  // The release can be lost, for example with a program that controls the pointer. What the person
+  // sees is then what counts, so every end except a cancel keeps the last size.
+  const finish = useStableCallback((end: "release" | "interrupted" | "cancel") => {
+    const active = drag.current;
+    if (!active) return;
+    drag.current = null;
+    active.stopListening();
+    const collapse = end === "release" && active.last?.collapse === true;
+    onResizeEnd(end === "cancel" || collapse ? null : (active.last?.ratio ?? null));
+    if (collapse) limits?.collapseAtEnd?.();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes the window listeners of a drag whose divider goes away
+  useLayoutEffect(() => () => drag.current?.stopListening(), []);
 
   return (
     <div
@@ -248,26 +264,52 @@ function PaneSplitDivider({
             }
       }
       onPointerDown={(event) => {
+        if (drag.current) {
+          finish("interrupted");
+          return;
+        }
         if (!container.current || extent === 0 || event.button !== 0) return;
+        // Keeps the keyboard in the pane the person was typing in.
         event.preventDefault();
-        event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
+        const view = event.currentTarget.ownerDocument.defaultView!;
+        const listeners = new AbortController();
+        const { signal } = listeners;
+        view.addEventListener("blur", () => finish("interrupted"), { signal });
+        view.addEventListener(
+          "keydown",
+          (key) => {
+            if (key.key !== "Escape") {
+              finish("interrupted");
+              return;
+            }
+            key.preventDefault();
+            key.stopImmediatePropagation();
+            finish("cancel");
+          },
+          { signal, capture: true },
+        );
         drag.current = {
           pointerId: event.pointerId,
           start: coordinate(event),
           pixels,
-          moved: false,
+          last: null,
+          stopListening: () => listeners.abort(),
         };
       }}
       onPointerMove={(event) => {
-        const active = drag.current;
-        if (active?.pointerId !== event.pointerId) return;
-        const next = resizeAt(event, active);
-        if (active.moved) onResize(next.ratio, next.collapse);
+        const last = follow(event)?.last;
+        if (last) onResize(last.ratio, last.collapse);
       }}
-      onPointerUp={(event) => finish(event, true)}
-      onPointerCancel={(event) => finish(event, false)}
-      onLostPointerCapture={(event) => finish(event, false)}
+      onPointerUp={(event) => {
+        if (follow(event)) finish("release");
+      }}
+      onPointerCancel={(event) => {
+        if (drag.current?.pointerId === event.pointerId) finish("cancel");
+      }}
+      onLostPointerCapture={(event) => {
+        if (drag.current?.pointerId === event.pointerId) finish("interrupted");
+      }}
       onDoubleClick={() => onResizeEnd("reset")}
       onKeyDown={(event) => {
         const smaller = horizontal ? "ArrowLeft" : "ArrowUp";

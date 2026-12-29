@@ -74,6 +74,8 @@ interface ChatHeaderProps {
   /** The origin thread, for its own menu. Omitted when the thread came from a workflow run. */
   originThreadEnvironmentId?: EnvironmentId | undefined;
   originThreadId?: ThreadId | undefined;
+  /** Beside the tabs, whose selected one already shows the title. */
+  inTitleRow: boolean;
   rightPanelOpen: boolean;
   reservePanelControls?: boolean;
   /** Omitted where the project is a plain label. */
@@ -105,6 +107,7 @@ export const ChatHeader = memo(function ChatHeader({
   onOpenOrigin,
   originThreadEnvironmentId,
   originThreadId,
+  inTitleRow,
   rightPanelOpen,
   reservePanelControls = false,
   onNewThreadInProject,
@@ -331,7 +334,9 @@ export const ChatHeader = memo(function ChatHeader({
       </span>
       <MiddleTruncate
         data-slot="workspace-breadcrumb-text"
-        className={terminalPath ? "max-sm:hidden" : undefined}
+        className={
+          terminalPath ? "max-sm:hidden" : inTitleRow ? "@max-3xl/title-row:hidden" : undefined
+        }
         value={terminalPath ?? activeProjectName ?? ""}
         showTitle={false}
         variant="cap-aligned"
@@ -352,18 +357,24 @@ export const ChatHeader = memo(function ChatHeader({
       data-chat-title-panel-open={rightPanelOpen ? "" : undefined}
       ref={breadcrumbContainerRef}
       className={cn(
-        "chat-content-lane @container/chat-header flex items-center gap-2 sm:gap-3",
+        "flex items-center",
+        inTitleRow ? "min-w-0 gap-1" : "chat-content-lane @container/chat-header gap-2 sm:gap-3",
         reservePanelControls && (rightPanelOpen ? "pr-10" : "pr-24"),
       )}
       onContextMenu={handleHeaderContextMenu}
     >
       <WorkspaceBreadcrumb
         ariaLabel={gt`Chat breadcrumb`}
-        className="flex-1 overflow-clip [overflow-clip-margin:2px]"
+        className={cn(
+          "[overflow-clip-margin:2px]",
+          inTitleRow ? "max-w-72 overflow-x-clip" : "flex-1 overflow-clip",
+        )}
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink max-sm:app-terminal-look:max-w-[38%]">
+            <WorkspaceBreadcrumbItem
+              className={cn("shrink max-sm:app-terminal-look:max-w-[38%]", inTitleRow && "text-xs")}
+            >
               {onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
                   render={
@@ -396,9 +407,11 @@ export const ChatHeader = memo(function ChatHeader({
                 </SharedTooltipTrigger>
               )}
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
-              <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
-            </WorkspaceBreadcrumbSeparator>
+            {inTitleRow && originTitle === null ? null : (
+              <WorkspaceBreadcrumbSeparator>
+                <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+              </WorkspaceBreadcrumbSeparator>
+            )}
           </>
         ) : null}
         {originTitle !== null ? (
@@ -431,12 +444,14 @@ export const ChatHeader = memo(function ChatHeader({
                 ) : null}
               </SharedTooltipTrigger>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
-              <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
-            </WorkspaceBreadcrumbSeparator>
+            {inTitleRow ? null : (
+              <WorkspaceBreadcrumbSeparator>
+                <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+              </WorkspaceBreadcrumbSeparator>
+            )}
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem current className={inTitleRow ? "shrink-0" : "min-w-10 flex-1"}>
           {renamingTitle !== null ? (
             <input
               autoFocus
@@ -474,13 +489,21 @@ export const ChatHeader = memo(function ChatHeader({
               }
               label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
             >
-              <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
+              <h2
+                className={inTitleRow ? "sr-only" : "min-w-0"}
+                dir={textDirection(activeThreadTitle)}
+              >
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </h2>
               <ChevronDownIcon
                 aria-hidden
                 data-thread-title-chevron
-                className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
+                className={cn(
+                  "size-3.5 shrink-0 text-muted-foreground",
+                  inTitleRow
+                    ? "group-hover/thread-title:text-foreground"
+                    : "opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100",
+                )}
               />
             </SharedTooltipTrigger>
           ) : (
@@ -488,7 +511,7 @@ export const ChatHeader = memo(function ChatHeader({
               render={
                 <h2
                   aria-label={activeThreadTitle}
-                  className="min-w-0 flex-1"
+                  className={inTitleRow ? "sr-only" : "min-w-0 flex-1"}
                   dir={textDirection(activeThreadTitle)}
                 />
               }
@@ -536,15 +559,18 @@ export const ChatHeader = memo(function ChatHeader({
           label={gt`Check & search`}
         >
           <RadarIcon />
-          <span aria-hidden className="max-[1200px]:hidden @max-lg/chat-header:hidden">
-            {gt`Check & search`}
-          </span>
+          {inTitleRow ? null : (
+            <span aria-hidden className="max-[1200px]:hidden @max-lg/chat-header:hidden">
+              {gt`Check & search`}
+            </span>
+          )}
         </SharedTooltipTrigger>
       ) : null}
       {isServerThread ? (
         <ChatDetailMenu
           threadRef={activeThreadRef}
           shortcut={shortcutLabelForCommand(keybindings, "chat.cycleDetail")}
+          iconOnly={inTitleRow}
         />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

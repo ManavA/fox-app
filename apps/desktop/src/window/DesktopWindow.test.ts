@@ -1225,7 +1225,7 @@ describe("DesktopWindow", () => {
   );
 
   it.effect.each([
-    { platform: "linux" as const, expectedHeight: 52 },
+    { platform: "linux" as const, expectedHeight: 44 },
     { platform: "win32" as const, expectedHeight: 40 },
   ])(
     "sets titleBarOverlay height to $expectedHeight on $platform",

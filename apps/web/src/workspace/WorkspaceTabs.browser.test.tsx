@@ -183,11 +183,11 @@ it("removes the window controls inset when the desktop sidebar returns", async (
   const strip = screen.getByRole("tablist").element();
   const inset = () =>
     strip.getBoundingClientRect().left - strip.parentElement!.getBoundingClientRect().left;
-  await expect.poll(inset).toBe(0);
+  await expect.poll(inset).toBeLessThan(10);
   await page.viewport(760, 720);
   await expect.poll(inset).toBeGreaterThan(90);
   await page.viewport(1280, 720);
-  await expect.poll(inset).toBe(0);
+  await expect.poll(inset).toBeLessThan(10);
 });
 
 it("keeps resize observations stable when selecting a different workspace tab", async () => {

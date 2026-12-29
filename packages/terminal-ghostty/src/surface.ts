@@ -48,6 +48,8 @@ const DEFAULT_TERMINAL_FONT_FAMILY =
 const CONTENT_PADDING = 4;
 // Wide enough for the command marks to stand clear of the text.
 const SIDE_PADDING = 10;
+/** How long the server has to answer a resize before its grid counts as another viewer's. */
+const SHARED_SIZE_SETTLE_MS = 1_000;
 const MIN_SCROLLBAR_THUMB_HEIGHT = 18;
 const CURSOR_BLINK_INTERVAL_MS = 500;
 const TERMINAL_LINK_HOVER_DELAY_MS = 250;
@@ -704,6 +706,8 @@ export interface GhosttyTerminalSurfaceOptions {
   /** The terminal's own answers to queries from the PTY (DA, DSR, DECRQM), never typed input. */
   readonly onReply: (data: string) => void;
   readonly onResize: (cols: number, rows: number) => void;
+  /** Whether the shared grid stays different from the one that would fill this surface. */
+  readonly onSharedSizeChange?: (differs: boolean) => void;
   readonly onSelectionChange: () => void;
   readonly beforeKey: (event: KeyboardEvent) => boolean;
   /**
@@ -739,7 +743,7 @@ export class GhosttyTerminalSurface {
   readonly canvas: HTMLCanvasElement;
   readonly input: HTMLTextAreaElement;
   readonly scrollbar: HTMLDivElement;
-  /** The drawn grid: the shared PTY grid, clamped per axis to the measured one. */
+  /** The drawn grid: the shared PTY grid, clamped to the measured one until a resize of ours lands. */
   cols = 1;
   rows = 1;
 
@@ -749,6 +753,14 @@ export class GhosttyTerminalSurface {
   private measuredCols = 1;
   private measuredRows = 1;
   private sharedGrid: { readonly cols: number; readonly rows: number } | null = null;
+  /** Sizes this surface reported and the server has not answered yet, oldest first. */
+  private reportedGrids: string[] = [];
+  /** Another viewer decides the size, so a grid larger than this surface is panned. */
+  private followsShared = false;
+  private sharedSizeDiffers = false;
+  /** Panning by hand stops the view following the cursor until the next key. */
+  private pansToCursor = true;
+  private sharedSizeTimer: number | null = null;
   private readonly context: CanvasRenderingContext2D;
   private readonly core: GhosttyTerminalCore;
   private readonly options: GhosttyTerminalSurfaceOptions;
@@ -1204,6 +1216,11 @@ export class GhosttyTerminalSurface {
     this.applyFontMetrics();
   };
 
+  /** The grid that would fill this surface, which can differ from the shared one it draws. */
+  get fittingGrid(): { readonly cols: number; readonly rows: number } {
+    return { cols: this.measuredCols, rows: this.measuredRows };
+  }
+
   resendSize(): void {
     this.resizeNotified = false;
     this.fit();
@@ -1220,9 +1237,14 @@ export class GhosttyTerminalSurface {
       return false;
     }
     this.hasSize = true;
+    const grid = terminalGridSize(width, height, this.metrics, SIDE_PADDING, CONTENT_PADDING);
+    const measuredChanged = grid.cols !== this.measuredCols || grid.rows !== this.measuredRows;
+    this.measuredCols = grid.cols;
+    this.measuredRows = grid.rows;
+    const content = this.layOutContent(width, height);
     const ratio = this.view.devicePixelRatio || 1;
-    const pixelWidth = Math.max(1, Math.round(width * ratio));
-    const pixelHeight = Math.max(1, Math.round(height * ratio));
+    const pixelWidth = Math.max(1, Math.round(content.width * ratio));
+    const pixelHeight = Math.max(1, Math.round(content.height * ratio));
     let shouldRender = false;
     // First fit must install DPR even if backing size matches the canvas default.
     if (
@@ -1241,19 +1263,10 @@ export class GhosttyTerminalSurface {
       // A resize can return to the painted size before its queued frame runs.
       this.pendingCanvasConfiguration = null;
     }
-    const grid = terminalGridSize(width, height, this.metrics, SIDE_PADDING, CONTENT_PADDING);
-    this.mountHeight = height;
+    this.mountHeight = content.height;
     // onResize is the only PTY resize channel, so the first successful fit must
     // notify even when the measured grid equals the 1x1 construction sentinel.
-    if (
-      grid.cols !== this.measuredCols ||
-      grid.rows !== this.measuredRows ||
-      !this.resizeNotified
-    ) {
-      this.measuredCols = grid.cols;
-      this.measuredRows = grid.rows;
-      this.notifyResize();
-    }
+    if (measuredChanged || !this.resizeNotified) this.notifyResize();
     if (this.applyGrid()) shouldRender = true;
     // Repaint synchronously before paint so resize never stretches the old backing store.
     if (shouldRender || this.forceFullRender) this.renderFrame();
@@ -1262,20 +1275,109 @@ export class GhosttyTerminalSurface {
 
   /**
    * Other clients can share this PTY, so the server owns its grid. Drawing that grid
-   * keeps wrapping and cursor positions in step with the PTY. Each axis is clamped to
-   * this surface's own fit: the server's grid lags a local resize, and read-only
-   * observers never constrain it.
+   * keeps wrapping and cursor positions in step with the PTY. While it answers our own
+   * resize it lags, so it is clamped to this surface's fit; another viewer's grid is
+   * drawn whole, and panned where it does not fit.
    */
   setSharedGrid(grid: { readonly cols: number; readonly rows: number } | null): void {
     if (this.disposed) return;
     if (this.sharedGrid?.cols === grid?.cols && this.sharedGrid?.rows === grid?.rows) return;
     this.sharedGrid = grid;
-    if (this.hasSize && this.applyGrid()) this.requestRender();
+    const answered = grid ? this.reportedGrids.indexOf(`${grid.cols}x${grid.rows}`) : -1;
+    this.followsShared = grid !== null && answered === -1;
+    if (answered !== -1) this.reportedGrids.splice(0, answered);
+    this.settleSharedSize();
+    if (!this.hasSize) return;
+    if (this.visible) this.fit();
+    else this.applyGrid();
+  }
+
+  private readonly settleSharedSize = () => {
+    if (this.sharedSizeTimer !== null) window.clearTimeout(this.sharedSizeTimer);
+    this.sharedSizeTimer = null;
+    if (!this.sharedGridDiffers()) {
+      this.reportSharedSize(false);
+      return;
+    }
+    this.sharedSizeTimer = window.setTimeout(() => {
+      this.sharedSizeTimer = null;
+      const differs = this.sharedGridDiffers();
+      if (differs && !this.followsShared) {
+        this.followsShared = true;
+        this.fit();
+      }
+      this.reportSharedSize(differs);
+    }, SHARED_SIZE_SETTLE_MS);
+  };
+
+  private sharedGridDiffers(): boolean {
+    return (
+      this.sharedGrid !== null &&
+      (this.sharedGrid.cols !== this.measuredCols || this.sharedGrid.rows !== this.measuredRows)
+    );
+  }
+
+  private reportSharedSize(differs: boolean): void {
+    if (this.sharedSizeDiffers === differs) return;
+    this.sharedSizeDiffers = differs;
+    this.options.onSharedSizeChange?.(differs);
+  }
+
+  private drawnGrid(): { readonly cols: number; readonly rows: number } {
+    const measured = this.fittingGrid;
+    if (this.sharedGrid === null) return measured;
+    if (this.followsShared) return this.sharedGrid;
+    return {
+      cols: Math.min(this.sharedGrid.cols, measured.cols),
+      rows: Math.min(this.sharedGrid.rows, measured.rows),
+    };
+  }
+
+  private pans(): boolean {
+    const { cols, rows } = this.drawnGrid();
+    return cols > this.measuredCols || rows > this.measuredRows;
+  }
+
+  /** Sizes the canvas to the drawn grid, or to the mount when all of it fits. */
+  private layOutContent(width: number, height: number): { width: number; height: number } {
+    const pans = this.pans();
+    const { cols, rows } = this.drawnGrid();
+    const content = {
+      width: Math.max(width, pans ? Math.ceil(cols * this.metrics.width) + SIDE_PADDING * 2 : 0),
+      height: Math.max(height, pans ? this.heightForRows(rows) : 0),
+    };
+    this.mount.style.overflow = pans ? "auto" : "";
+    this.mount.style.scrollbarWidth = pans ? "none" : "";
+    this.canvas.style.width = pans ? `${content.width}px` : "";
+    this.canvas.style.height = pans ? `${content.height}px` : "";
+    return content;
+  }
+
+  private canPan(deltaY: number): boolean {
+    if (!this.pans()) return false;
+    const { scrollTop, scrollHeight, clientHeight } = this.mount;
+    return deltaY < 0 ? scrollTop > 0 : scrollTop + clientHeight < scrollHeight - 1;
+  }
+
+  private readonly onPan = () => {
+    this.scrollbar.style.translate = `${this.mount.scrollLeft}px ${this.mount.scrollTop}px`;
+  };
+
+  private panToCursor(left: number, top: number): void {
+    const { mount, metrics } = this;
+    const x = Math.max(
+      left + metrics.width + SIDE_PADDING - mount.clientWidth,
+      Math.min(mount.scrollLeft, left - SIDE_PADDING),
+    );
+    const y = Math.max(
+      top + metrics.height + CONTENT_PADDING - mount.clientHeight,
+      Math.min(mount.scrollTop, top - CONTENT_PADDING),
+    );
+    mount.scrollTo(x, y);
   }
 
   private applyGrid(): boolean {
-    const cols = Math.min(this.sharedGrid?.cols ?? this.measuredCols, this.measuredCols);
-    const rows = Math.min(this.sharedGrid?.rows ?? this.measuredRows, this.measuredRows);
+    const { cols, rows } = this.drawnGrid();
     if (cols === this.cols && rows === this.rows) return false;
     this.cols = cols;
     this.rows = rows;
@@ -1296,8 +1398,15 @@ export class GhosttyTerminalSurface {
     if (this.resizeNotifyTimer !== null) window.clearTimeout(this.resizeNotifyTimer);
     this.resizeNotifyTimer = window.setTimeout(() => {
       this.resizeNotifyTimer = null;
-      if (!this.disposed) this.options.onResize(this.measuredCols, this.measuredRows);
+      if (!this.disposed) this.reportSize();
     }, 150);
+  }
+
+  private reportSize(): void {
+    const { cols, rows } = this.fittingGrid;
+    this.reportedGrids.push(`${cols}x${rows}`);
+    this.options.onResize(cols, rows);
+    this.settleSharedSize();
   }
 
   // Flush on release so immediate typing reaches a shell with the settled width.
@@ -1307,7 +1416,7 @@ export class GhosttyTerminalSurface {
     if (this.resizeNotifyTimer === null) return;
     window.clearTimeout(this.resizeNotifyTimer);
     this.resizeNotifyTimer = null;
-    this.options.onResize(this.measuredCols, this.measuredRows);
+    this.reportSize();
   };
 
   focus(): void {
@@ -1809,6 +1918,7 @@ export class GhosttyTerminalSurface {
       this.resizeNotifyTimer = null;
       this.options.onResize(this.measuredCols, this.measuredRows);
     }
+    if (this.sharedSizeTimer !== null) window.clearTimeout(this.sharedSizeTimer);
     this.cancelRender();
     if (this.compositionSuppressionTimer !== null) {
       window.clearTimeout(this.compositionSuppressionTimer);
@@ -1831,6 +1941,7 @@ export class GhosttyTerminalSurface {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent) => {
+    this.pansToCursor = true;
     // A consumed repeat still owes the original encoded press a release.
     if (!event.repeat) this.encodedKeyCodes.delete(event.code);
     this.setHardwareKeys(isTerminalHardwareKey(event, this.composing));
@@ -2276,6 +2387,7 @@ export class GhosttyTerminalSurface {
     if (event.pointerType === "touch") {
       event.preventDefault();
       if (!event.isPrimary || this.touchScroll !== null) return;
+      this.pansToCursor = false;
       this.touchScroll = {
         pointerId: event.pointerId,
         startX: event.clientX,
@@ -2386,6 +2498,12 @@ export class GhosttyTerminalSurface {
         Math.hypot(event.clientX - touch.startX, event.clientY - touch.startY) >
         TERMINAL_LINK_DRAG_THRESHOLD_PX;
       if (!touch.moved) return;
+      const panned = touch.lastY - event.clientY;
+      if (this.canPan(panned)) {
+        this.mount.scrollTop += panned;
+        touch.lastY = event.clientY;
+        return;
+      }
       const delta = terminalWheelDeltaRows(
         { deltaY: touch.lastY - event.clientY, deltaMode: 0 },
         this.metrics.height,
@@ -2688,7 +2806,8 @@ export class GhosttyTerminalSurface {
   };
 
   private readonly onWheel = (event: WheelEvent) => {
-    if (event.deltaY === 0) return;
+    this.pansToCursor = false;
+    if (event.deltaY === 0 || this.canPan(event.deltaY)) return;
     event.preventDefault();
     const target = this.wheelScrollTarget(event);
     const remainder = target === this.wheelTarget ? this.wheelRemainder : 0;
@@ -2859,6 +2978,7 @@ export class GhosttyTerminalSurface {
     this.canvas.addEventListener("pointerup", this.onPointerUp);
     this.canvas.addEventListener("pointercancel", this.onPointerUp);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    this.mount.addEventListener("scroll", this.onPan, { passive: true });
     this.canvas.addEventListener("mousedown", this.onMouseDown);
     this.canvas.addEventListener("mouseup", this.onMouseUp);
     this.canvas.addEventListener("auxclick", this.onAuxClick);
@@ -2892,6 +3012,7 @@ export class GhosttyTerminalSurface {
     this.canvas.removeEventListener("pointerup", this.onPointerUp);
     this.canvas.removeEventListener("pointercancel", this.onPointerUp);
     this.canvas.removeEventListener("wheel", this.onWheel);
+    this.mount.removeEventListener("scroll", this.onPan);
     this.canvas.removeEventListener("mousedown", this.onMouseDown);
     this.canvas.removeEventListener("mouseup", this.onMouseUp);
     this.canvas.removeEventListener("auxclick", this.onAuxClick);
@@ -3151,6 +3272,7 @@ export class GhosttyTerminalSurface {
     this.input.style.left = `${left}px`;
     this.input.style.top = `${top}px`;
     this.input.style.height = `${this.metrics.height}px`;
+    if (this.focused && this.pansToCursor && this.pans()) this.panToCursor(left, top);
   }
 
   private cellAt(clientX: number, clientY: number): { x: number; y: number } {

@@ -2586,6 +2586,7 @@ export const layerServerConfigWsRpc = (options: {
           threadFind: true,
           threadFindProgressive: true,
           threadFindServerSkills: true,
+          terminalSizeTakeOver: true,
           secretProviderSettings: true,
           secretReferences: true,
           secretRequestReferences: true,
@@ -3515,67 +3516,71 @@ export const layerVcsStatusAndWorkspaceWsRpc = VcsStatusAndWorkspaceWsRpcGroup.t
   }),
 );
 
-export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
-  Effect.gen(function* () {
-    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-    const terminalManager = yield* TerminalManager.TerminalManager;
-    const threadTerminal = yield* ThreadTerminalService.ThreadTerminalService;
-    const random = yield* SecureRandom.SecureRandom;
-    // RPC client ids are only unique within one socket; terminals share viewers across sockets.
-    const terminalViewerPrefix = yield* random.uuidV4();
-    const terminalViewerId = (metadata: { readonly client: { readonly id: number } }) =>
-      `${terminalViewerPrefix}:${metadata.client.id}`;
-    const prepareTerminalLaunch = yield* makePrepareTerminalLaunch(threadManagement.getThreadShell);
-    return TerminalWsRpcGroup.of({
-      [WS_METHODS.terminalOpen]: (input) =>
-        prepareTerminalLaunch(input).pipe(
-          Effect.flatMap((launch) =>
-            terminalManager
-              .open(launch.input)
-              .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
-          ),
-        ),
-      [WS_METHODS.terminalAttach]: (input, metadata) =>
-        Stream.unwrap(
+export const layerTerminalWsRpc = (handheld: boolean) =>
+  TerminalWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+      const terminalManager = yield* TerminalManager.TerminalManager;
+      const threadTerminal = yield* ThreadTerminalService.ThreadTerminalService;
+      const random = yield* SecureRandom.SecureRandom;
+      // RPC client ids are only unique within one socket; terminals share viewers across sockets.
+      const terminalViewerPrefix = yield* random.uuidV4();
+      const terminalViewerId = (metadata: { readonly client: { readonly id: number } }) =>
+        `${terminalViewerPrefix}:${metadata.client.id}`;
+      const prepareTerminalLaunch = yield* makePrepareTerminalLaunch(
+        threadManagement.getThreadShell,
+      );
+      return TerminalWsRpcGroup.of({
+        [WS_METHODS.terminalOpen]: (input) =>
           prepareTerminalLaunch(input).pipe(
-            Effect.map((launch) =>
+            Effect.flatMap((launch) =>
               terminalManager
-                .attachOutputStream(launch.input, terminalViewerId(metadata))
-                .pipe(Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+                .open(launch.input)
+                .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
             ),
           ),
-        ),
-      [WS_METHODS.terminalWrite]: (input, metadata) =>
-        Effect.serviceOption(SkillLearning.SkillLearning).pipe(
-          Effect.flatMap((learning) => Option.getOrUndefined(learning)?.stop ?? Effect.void),
-          Effect.andThen(terminalManager.write(input, terminalViewerId(metadata))),
-        ),
-      [WS_METHODS.terminalResize]: (input, metadata) =>
-        terminalManager.resize(input, terminalViewerId(metadata)),
-      [WS_METHODS.terminalClear]: (input) => terminalManager.clear(input),
-      [WS_METHODS.terminalRename]: (input) => terminalManager.rename(input),
-      [WS_METHODS.terminalInterruptedCommand]: (input) => terminalManager.interruptedCommand(input),
-      [WS_METHODS.terminalClose]: (input) => terminalManager.close(input),
-      [WS_METHODS.terminalContinueThread]: (input) => threadTerminal.continueInTerminal(input),
-      [WS_METHODS.terminalReturnThread]: (input) => threadTerminal.returnToFox(input.threadId),
-      [WS_METHODS.terminalInspectTab]: (input) => terminalManager.inspectTab(input),
-      [WS_METHODS.terminalObserve]: (input) =>
-        terminalOutputStream(
-          (listener, registerCleanup) =>
-            terminalManager.observeStream(input, listener, registerCleanup),
-          (listener, registerCleanup) =>
-            terminalManager.resyncStream(input, listener, registerCleanup),
-        ),
-      [WS_METHODS.subscribeTerminalMetadata]: (_input) =>
-        Stream.callback<TerminalMetadataStreamEvent>((queue) =>
-          Effect.acquireRelease(
-            terminalManager.subscribeMetadata((event) => Queue.offer(queue, event)),
-            (unsubscribe) => Effect.sync(unsubscribe),
+        [WS_METHODS.terminalAttach]: (input, metadata) =>
+          Stream.unwrap(
+            prepareTerminalLaunch(input).pipe(
+              Effect.map((launch) =>
+                terminalManager
+                  .attachOutputStream(launch.input, terminalViewerId(metadata), handheld)
+                  .pipe(Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+              ),
+            ),
           ),
-        ),
-    });
-  }),
-);
+        [WS_METHODS.terminalWrite]: (input, metadata) =>
+          Effect.serviceOption(SkillLearning.SkillLearning).pipe(
+            Effect.flatMap((learning) => Option.getOrUndefined(learning)?.stop ?? Effect.void),
+            Effect.andThen(terminalManager.write(input, terminalViewerId(metadata))),
+          ),
+        [WS_METHODS.terminalResize]: (input, metadata) =>
+          terminalManager.resize(input, terminalViewerId(metadata)),
+        [WS_METHODS.terminalClear]: (input) => terminalManager.clear(input),
+        [WS_METHODS.terminalRename]: (input) => terminalManager.rename(input),
+        [WS_METHODS.terminalInterruptedCommand]: (input) =>
+          terminalManager.interruptedCommand(input),
+        [WS_METHODS.terminalClose]: (input) => terminalManager.close(input),
+        [WS_METHODS.terminalContinueThread]: (input) => threadTerminal.continueInTerminal(input),
+        [WS_METHODS.terminalReturnThread]: (input) => threadTerminal.returnToFox(input.threadId),
+        [WS_METHODS.terminalInspectTab]: (input) => terminalManager.inspectTab(input),
+        [WS_METHODS.terminalObserve]: (input) =>
+          terminalOutputStream(
+            (listener, registerCleanup) =>
+              terminalManager.observeStream(input, listener, registerCleanup),
+            (listener, registerCleanup) =>
+              terminalManager.resyncStream(input, listener, registerCleanup),
+          ),
+        [WS_METHODS.subscribeTerminalMetadata]: (_input) =>
+          Stream.callback<TerminalMetadataStreamEvent>((queue) =>
+            Effect.acquireRelease(
+              terminalManager.subscribeMetadata((event) => Queue.offer(queue, event)),
+              (unsubscribe) => Effect.sync(unsubscribe),
+            ),
+          ),
+      });
+    }),
+  );
 
 export const layerSwarmWsRpc = (
   environmentId: EnvironmentId,
@@ -3758,7 +3763,9 @@ const layerWsRpc = (
       clientAnalyticsProps,
     }).pipe(Layer.provide(Layer.effect(Swarms.PeerSwarmAdmission, Swarms.Swarms))),
     layerVcsStatusAndWorkspaceWsRpc,
-    layerTerminalWsRpc,
+    layerTerminalWsRpc(
+      currentSession.deviceType === "mobile" || currentSession.deviceType === "tablet",
+    ),
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;

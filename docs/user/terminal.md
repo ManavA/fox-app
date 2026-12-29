@@ -80,12 +80,12 @@ To turn this off, use **Settings → Threads → Command marks**. Terminals that
 
 A program can tell Fox what it is doing. Claude Code and Codex do this by themselves, and so does OpenCode. The icon of the terminal's tab and the terminal icon on its thread in the sidebar then show it:
 
-| Color | Meaning                                                       |
-| ----- | ------------------------------------------------------------- |
-| Teal  | Working. The drawer's list adds a percentage if there is one. |
-| Amber | Needs you: a permission, an answer or a sign-in               |
-| Green | Done                                                          |
-| Red   | Failed                                                        |
+| Color | Meaning                                                                 |
+| ----- | ----------------------------------------------------------------------- |
+| Teal  | Working. The name above the terminal adds a percentage if there is one. |
+| Amber | Needs you: a permission, an answer or a sign-in                         |
+| Green | Done                                                                    |
+| Red   | Failed                                                                  |
 
 Point at the icon in the sidebar to read what the program says, and click it to open that terminal. "Done" and "Failed" go away when you type in the terminal or the program reports something new.
 
@@ -95,23 +95,29 @@ Programs report with these terminal sequences: OSC 7501 for status, OSC 9;4 for 
 
 ## Splits
 
-On web and desktop, a terminal tab starts with one pane. **Split** opens a second terminal beside it. To put one below, use **Split down** in the command palette or its shortcut.
+On web and desktop, a terminal tab starts with one pane. **Split Terminal** opens a second terminal beside it. Next to a chat it opens below instead if each side would have fewer than 80 columns. **Split right** and **Split down**, in the command palette or by shortcut, always do what they say.
 
 - Drag the line between two panes to resize them, or select it and use the arrow keys.
 - **Full-size pane on or off** lets the pane you are in fill the tab. The others keep running behind it.
 - When you close a pane, its neighbor takes the space.
+- With more than one terminal, each pane shows its name and its running program or folder. The highlighted name is the pane that receives the keys.
+- **3 terminals** (the number changes) lists the terminals of every tab. On a wide window you can pin the list. A full-size pane hides it.
 
 A tab holds up to four panes; after that, a split opens a new tab. Fox keeps your layout when you restart it. A tab from an older version that has more panes keeps them all.
 
 To move between panes, search the command palette for **Focus pane left**, **Focus pane right**, **Focus pane up**, or **Focus pane down**. In a workspace tab, these commands also reach chat, files, and previews. A full-size pane stays full size as you move. Set a shortcut for each direction in **Settings → Keybindings**, or [enable a prefix key](./keybindings.md#terminal-prefix).
 
-Drag a terminal by its name. When the name is hidden, hold **Command+Shift** on macOS or **Ctrl+Shift** on Windows and Linux, then drag inside the pane. Drop on a highlighted side to move the pane there, in the center to swap, or on the tab bar to open the pane in its own tab. Press **Esc** or drop outside to cancel. Programs keep running while you drag.
+Drag a terminal by its name. When the name is hidden, hold **Command+Shift** on macOS or **Ctrl+Shift** on Windows and Linux, then drag inside the pane. Drop on a highlighted side to move the pane there, in the center to swap, or on the tab bar or the number of terminals to open the pane in its own tab. To bring in a terminal from another tab, open the list and drag its name. Press **Esc** or drop outside to cancel. Programs keep running while you drag.
 
 The palette also offers **Swap with next pane**, **Move pane to new tab**, and **Make panes equal**. Three panes in a row get a third of the row each. You can assign keys to these commands too.
 
+## One terminal on several devices
+
+A terminal has one size, even when several devices show it. The first computer that opened it decides. Every other device shows that size, and you scroll to see the rest. To fit the terminal to your own window, select **Use my size** in its corner. When the device that decides closes the terminal, another one takes over: a computer before a phone or tablet, and the one that has been open longest first. The phone apps cannot scroll sideways in a terminal yet. While one shows the terminal, the size stays small enough for it.
+
 ## Names and folders
 
-A terminal's tab shows the title its program sets, or else the program's name. To choose the name yourself, double-click the tab, or right-click it and pick **Rename**. If the drawer has only one terminal and shows no tab, use **Rename** in the command palette under **Terminal**. Your name stays until you close the terminal. Clear it to go back to the automatic one.
+A terminal's tab shows the title its program sets, or else the program's name. To choose the name yourself, double-click it, or right-click it and pick **Rename**. If the drawer has only one terminal and shows no name, use **Rename** in the command palette under **Terminal**. Your name stays until you close the terminal. Clear it to go back to the automatic one.
 
 When you close a terminal, Fox offers **Undo** for 10 seconds. Until then its program keeps running, and undo puts the terminal back in its tab or split. After that the program stops and the history is deleted. If you quit or reload Fox in those 10 seconds, the terminal stays open. A terminal whose shell has ended closes without the offer.
 

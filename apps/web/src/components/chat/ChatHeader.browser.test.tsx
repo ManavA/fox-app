@@ -43,6 +43,7 @@ function header(title: string) {
   return (
     <>
       <ChatHeader
+        inTitleRow={false}
         activeThreadEnvironmentId={environmentId}
         activeThreadId={ThreadId.make("thread")}
         activeThreadTitle={title}
@@ -138,6 +139,7 @@ it("does not open the current thread's menu when the parent is right-clicked", a
   openMenu.mockClear();
   await using screen = await render(
     <ChatHeader
+      inTitleRow={false}
       activeThreadEnvironmentId={EnvironmentId.make("environment")}
       activeThreadId={ThreadId.make("thread")}
       activeThreadTitle="Child thread"
@@ -193,6 +195,7 @@ it("keeps chat controls as labelled icons in a narrow pane", async () => {
   await using screen = await render(
     <div style={{ display: "flex", width: 430 }}>
       <ChatHeader
+        inTitleRow={false}
         activeThreadEnvironmentId={environmentId}
         activeThreadId={ThreadId.make("thread")}
         activeThreadTitle="Fix login redirects"

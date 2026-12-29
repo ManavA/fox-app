@@ -43,7 +43,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -831,8 +831,6 @@ it.layer(
     }),
   );
 
-  // Which client owns the shared PTY size is left open by the issue, so this only asserts
-  // that every attached renderer is told the grid the PTY actually has.
   it.effect("tells every attached stream the shared PTY size when attaches disagree", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();
@@ -874,44 +872,88 @@ it.layer(
     }),
   );
 
-  it.effect("gives the PTY back to the remaining viewer when the narrowest one detaches", () =>
+  it.effect("lets one viewer decide the size, a computer before a phone, until it leaves", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();
-      const restored = yield* Deferred.make<void>();
-      const stopWide = yield* manager.attachStream(
-        openInput({ cols: 130, rows: 15 }),
-        (event) =>
-          event.type === "activity" && event.cols === 130 && event.rows === 15
-            ? Deferred.succeed(restored, undefined).pipe(Effect.asVoid)
-            : Effect.void,
-        undefined,
-        "wide",
-      );
-      yield* Effect.addFinalizer(() => Effect.sync(stopWide));
-      const stopNarrow = yield* manager.attachStream(
-        openInput({ cols: 54, rows: 15 }),
-        () => Effect.void,
-        undefined,
-        "narrow",
-      );
-      const process = ptyAdapter.processes[0]!;
+      const sizes = new Map<string, string>();
+      const attach = (
+        viewerId: string,
+        cols: number,
+        rows: number,
+        handheld = false,
+        pansSharedGrid = true,
+      ) =>
+        manager
+          .attachStream(
+            { ...openInput({ cols, rows }), ...(pansSharedGrid ? { pansSharedGrid } : {}) },
+            (event) =>
+              Effect.sync(() => {
+                const source = event.type === "snapshot" ? event.snapshot : event;
+                if ("cols" in source && source.cols !== undefined) {
+                  sizes.set(viewerId, `${source.cols}x${source.rows}`);
+                }
+              }),
+            undefined,
+            viewerId,
+            handheld,
+          )
+          .pipe(Effect.tap((stop) => Effect.addFinalizer(() => Effect.sync(stop))));
+      const resize = (
+        viewerId: string | undefined,
+        cols: number,
+        rows: number,
+        takeOver?: boolean,
+      ) =>
+        manager.resize(
+          {
+            threadId: "thread-1",
+            terminalId: DEFAULT_TERMINAL_ID,
+            cols,
+            rows,
+            ...(takeOver ? { takeOver } : {}),
+          },
+          viewerId,
+        );
+      const everyoneSees = (size: string) =>
+        Effect.promise(() =>
+          vi.waitFor(() => expect(new Set(sizes.values())).toEqual(new Set([size]))),
+        );
 
-      yield* manager.resize(
-        { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID, cols: 80, rows: 12 },
-        "narrow",
-      );
-      // A resize from a client with no attached stream cannot override attached viewers.
-      yield* manager.resize({
-        threadId: "thread-1",
-        terminalId: DEFAULT_TERMINAL_ID,
-        cols: 200,
-        rows: 50,
-      });
-      expect(process.resizeCalls.at(-1)).toEqual({ cols: 80, rows: 12 });
+      yield* attach("phone", 45, 20, true);
+      yield* everyoneSees("45x20");
+      const stopMac = yield* attach("mac", 130, 40);
+      yield* everyoneSees("130x40");
+      yield* resize("phone", 45, 12);
+      // A client with no attached stream cannot override the viewers.
+      yield* resize(undefined, 200, 50);
+      const stopSecond = yield* attach("second", 90, 30);
+      const { resizeCalls } = ptyAdapter.processes[0]!;
+      expect(resizeCalls.at(-1)).toEqual({ cols: 130, rows: 40 });
 
-      stopNarrow();
-      yield* Deferred.await(restored);
-      expect(process.resizeCalls.at(-1)).toEqual({ cols: 130, rows: 15 });
+      yield* resize("second", 90, 30, true);
+      yield* everyoneSees("90x30");
+      yield* resize("mac", 140, 41);
+      expect(resizeCalls.at(-1)).toEqual({ cols: 90, rows: 30 });
+
+      // A client that cannot pan keeps the grid inside its own view, even against a takeover.
+      const stopOldPhone = yield* attach("old phone", 45, 60, true, false);
+      yield* everyoneSees("45x30");
+      yield* resize("second", 92, 31, true);
+      yield* everyoneSees("45x31");
+      const stopOldTablet = yield* attach("old tablet", 80, 20, true, false);
+      yield* everyoneSees("45x20");
+      sizes.delete("old tablet");
+      stopOldTablet();
+      sizes.delete("old phone");
+      stopOldPhone();
+      yield* everyoneSees("92x31");
+
+      sizes.delete("second");
+      stopSecond();
+      yield* everyoneSees("140x41");
+      sizes.delete("mac");
+      stopMac();
+      yield* everyoneSees("45x12");
     }),
   );
 

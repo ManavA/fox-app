@@ -2389,7 +2389,7 @@ it("opens Check & search beside chat from the workspace header", async () => {
   );
   await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   const headerButton = page
-    .getByRole("region", { name: "Chat", exact: true })
+    .elementLocator(document.querySelector(".workspace-titlebar")!)
     .getByRole("button", { name: "Check & search", exact: true });
   const pane = page.getByRole("region", { name: "Panel", exact: true });
   await expect.element(headerButton, { timeout: 8_000 }).toBeVisible();
@@ -2456,7 +2456,7 @@ it("reopens a closed panel tab and presents it on request in a narrow workspace"
   using _environment = installFakeEnvironment([thread]);
   await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   const header = page
-    .getByRole("region", { name: "Chat", exact: true })
+    .elementLocator(document.querySelector(".workspace-titlebar")!)
     .getByRole("button", { name: "Check & search", exact: true });
   const pane = page.getByRole("region", { name: "Panel", exact: true });
   await header.click();
@@ -2600,8 +2600,9 @@ it("fits a new chat at 1100 by 780", async () => {
   expect(column.scrollHeight).toBe(column.clientHeight);
   expect(canvas.scrollHeight).toBe(canvas.clientHeight);
   expect(document.documentElement.scrollHeight).toBe(document.documentElement.clientHeight);
-  const header = column.querySelector("[data-chat-header]")!;
-  expect(header.textContent).toContain("New chat");
+  const titleRow = document.querySelector(".workspace-titlebar")!;
+  expect(titleRow.querySelector("[data-chat-header] h2")).toHaveAccessibleName("New chat");
+  expect(column.getBoundingClientRect().top).toBe(titleRow.getBoundingClientRect().bottom);
   const overlay = column.querySelector<HTMLElement>("[data-chat-composer-overlay]")!;
   expect(overlay.scrollHeight).toBe(overlay.clientHeight);
   await page.viewport(1100, 180);
@@ -4459,9 +4460,9 @@ it(
     const chat = page.getByTestId("composer-editor");
     const separator = page.getByRole("separator", { name: "Resize pane width" });
     const details = () =>
-      page.elementLocator(
-        document.querySelector<HTMLButtonElement>('[data-thread-details-panel="docked"] button')!,
-      );
+      page
+        .elementLocator(document.querySelector('[data-workspace-pane="beside"] header')!)
+        .getByRole("button", { name: "Chat details", exact: true });
     let customWidth = 0;
     {
       await using app = await openTabsApp(path);
@@ -4480,8 +4481,11 @@ it(
       (separator.element() as HTMLElement).focus();
       await userEvent.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
       customWidth = width();
-      await details().click();
+      expect(document.querySelector("[data-thread-details-panel]")).toBeNull();
+      (details().element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
       await expect.element(details()).toHaveAttribute("aria-expanded", "true");
+      await expect.element(details()).toHaveFocus();
       expect(document.querySelectorAll("[data-thread-details-panel]")).toHaveLength(1);
       await files.getByRole("button", { name: "Maximize panel" }).click();
       await expect.element(chat).not.toBeVisible();
@@ -4692,6 +4696,62 @@ it("moves between a workspace terminal and the draft, including full size", asyn
   } finally {
     await act(async () => updateClientSettings({ terminalPrefixKey: "off" }));
   }
+});
+
+it("stacks a narrow terminal beside a chat, and keeps Split right literal", async () => {
+  await import("~/index.css");
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("workspace-terminal-stack", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    keybindings: compileResolvedKeybindingsConfig([
+      { key: "ctrl+shift+e", command: "terminal.split", when: "terminalFocus" },
+    ]),
+  });
+  const opened = new Map<string, TerminalSessionSnapshot>();
+  using _open = answerRpc(WS_METHODS.terminalOpen, (input: TerminalOpenInput) => {
+    const snapshot: TerminalSessionSnapshot = {
+      threadId: input.threadId,
+      terminalId: input.terminalId,
+      cwd: input.cwd,
+      worktreePath: null,
+      status: "running",
+      pid: 42,
+      history: "",
+      exitCode: null,
+      exitSignal: null,
+      label: "Terminal",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    opened.set(input.terminalId, snapshot);
+    return Effect.succeed(snapshot);
+  });
+  using _attach = answerRpc(WS_METHODS.terminalAttach, (input: { terminalId: string }) => {
+    const snapshot = opened.get(input.terminalId);
+    return snapshot ? Stream.make({ type: "snapshot" as const, snapshot }) : Stream.empty;
+  });
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Terminal", exact: true }).click();
+  await expect.element(page.getByLabelText("Terminal input", { exact: true })).toBeVisible();
+  const boxes = () =>
+    [...document.querySelectorAll("[data-thread-terminal-drawer] [data-pane]")].map((pane) =>
+      pane.getBoundingClientRect(),
+    );
+  await page.getByRole("button", { name: /^Split Terminal/ }).click();
+  await vi.waitFor(() => expect(boxes()).toHaveLength(2));
+  const [top, bottom] = boxes();
+  expect(bottom!.top).toBeGreaterThanOrEqual(top!.bottom);
+  expect(bottom!.width).toBe(top!.width);
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest("[data-pane]")).toBe(
+      document.querySelector("[data-active-terminal]")?.closest("[data-pane]"),
+    ),
+  );
+  await userEvent.keyboard("{Control>}{Shift>}e{/Shift}{/Control}");
+  await vi.waitFor(() => expect(boxes()).toHaveLength(3));
+  const rights = boxes().filter((box) => box.left > top!.left + 10);
+  expect(rights).toHaveLength(1);
 });
 
 it("checks open panes in Split and closes the selected pane", async () => {

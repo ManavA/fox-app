@@ -166,6 +166,20 @@ export function terminalProgramStatuses(
   );
 }
 
+/** What each terminal runs, or else the folder it was opened in, by terminal id. */
+export function terminalDetails(
+  sessions: ReadonlyArray<KnownTerminalSession>,
+): ReadonlyMap<string, string> {
+  return new Map(
+    sessions.flatMap(({ target, state: { summary } }) => {
+      if (!summary) return [];
+      const program = summary.hasRunningSubprocess ? summary.programName : undefined;
+      const folder = summary.cwd.split(/[\\/]/).findLast(Boolean) ?? summary.cwd;
+      return [[target.terminalId, program ?? folder] as const];
+    }),
+  );
+}
+
 export const EMPTY_TERMINAL_BUFFER_STATE = Object.freeze<TerminalBufferState>({
   pid: null,
   supportsConditionalWrites: false,
