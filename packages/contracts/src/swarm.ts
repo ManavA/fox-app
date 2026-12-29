@@ -300,8 +300,13 @@ export const RaceAction = Schema.Struct({
       workerId: TrimmedNonEmptyString,
       discard: Schema.Boolean,
       discardWorkerIds: Schema.optionalKey(Schema.Array(Schema.String)),
+      stopPrograms: Schema.optionalKey(Schema.Boolean),
     }),
-    Schema.Struct({ type: Schema.Literal("undo") }),
+    Schema.Struct({
+      type: Schema.Literal("undo"),
+      /** The person agreed to stop the programs an earlier answer named. */
+      stopPrograms: Schema.optionalKey(Schema.Boolean),
+    }),
   ]),
 });
 export type RaceAction = typeof RaceAction.Type;
@@ -309,5 +314,7 @@ export type RaceAction = typeof RaceAction.Type;
 export const RaceActionResult = Schema.Union([
   Schema.Literals(["done", "confirm-discard"]),
   Schema.Struct({ discardWorkerIds: Schema.Array(Schema.String) }),
+  /** Nothing was changed: these programs of agents can still write in the checkout. */
+  Schema.Struct({ programs: Schema.Array(Schema.String) }),
 ]);
 export type RaceActionResult = typeof RaceActionResult.Type;

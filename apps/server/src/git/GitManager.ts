@@ -79,6 +79,7 @@ import {
   normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,
 } from "../sourceControl/threadPullRequests.ts";
+import { FolderPrograms } from "../orchestration-v2/FolderPrograms.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
 import {
@@ -923,6 +924,7 @@ function toPullRequestHeadRemoteInfo(pr: {
 
 export const make = Effect.gen(function* () {
   const gitCore = yield* GitVcsDriver.GitVcsDriver;
+  const folderPrograms = yield* FolderPrograms;
   const sourceControlProviders = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -4443,13 +4445,22 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  /** Leaves the files as they are while an agent, or a program one left behind, can write there. */
+  const refreshCheckedOutBranch = (input: Parameters<typeof gitCore.refreshCheckedOutBranch>[0]) =>
+    folderPrograms.prepare([input.cwd], { stop: false }).pipe(
+      Effect.matchEffect({
+        onFailure: () => Effect.succeed({ moved: false, onTarget: false }),
+        onSuccess: () => gitCore.refreshCheckedOutBranch(input),
+      }),
+    );
+
   // Some hosts only switch branches on checkout; use the existing lossless refresh to advance them.
   const moveToPullRequestHead = (cwd: string, headSha: string | undefined) =>
     headSha === undefined || !isCommitSha(headSha)
       ? Effect.succeed(false)
       : gitCore.resolveCommit({ cwd, revision: headSha }).pipe(
           Effect.flatMap(({ commitSha }) =>
-            gitCore.refreshCheckedOutBranch({ cwd, targetCommit: commitSha }),
+            refreshCheckedOutBranch({ cwd, targetCommit: commitSha }),
           ),
           Effect.map((refreshed) => refreshed.onTarget),
           Effect.orElseSucceed(() => false),
@@ -4626,7 +4637,7 @@ export const make = Effect.gen(function* () {
             }),
           ),
           Effect.flatMap((target) =>
-            gitCore.refreshCheckedOutBranch({
+            refreshCheckedOutBranch({
               cwd: worktreePath,
               branch: localPullRequestBranch,
               targetCommit: target.commitSha,
@@ -4762,14 +4773,12 @@ export const make = Effect.gen(function* () {
           (yield* gitLines(["log", "--walk-reflogs", "--format=%H", "@{upstream}"])).includes(
             headCommit,
           );
-        return yield* gitCore
-          .refreshCheckedOutBranch({
-            cwd,
-            branch: localPullRequestBranch,
-            targetCommit: target.commitSha,
-            resetWhenHeadCommit: publishedHead ? headCommit : upstreamCommitBeforeFetch,
-          })
-          .pipe(Effect.map((result) => result.onTarget));
+        return yield* refreshCheckedOutBranch({
+          cwd,
+          branch: localPullRequestBranch,
+          targetCommit: target.commitSha,
+          resetWhenHeadCommit: publishedHead ? headCommit : upstreamCommitBeforeFetch,
+        }).pipe(Effect.map((result) => result.onTarget));
       });
 
       // Git keeps a branch reserved for a worktree whose folder was deleted by hand. Only that entry

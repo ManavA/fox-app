@@ -5397,6 +5397,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           command: "git status",
           cwd,
           detail: `${name} is not a normal file, so Git cannot read this folder. Remove it and try again.`,
+          reason: "special_file",
+          file: name,
         });
       }
     }

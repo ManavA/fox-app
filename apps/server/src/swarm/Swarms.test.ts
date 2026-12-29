@@ -81,6 +81,7 @@ import { descriptorOf, linkTo, servePeer } from "../peer/PeerLinks.testkit.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { FoxWorkspace } from "../project/FoxWorkspace.ts";
+import { FolderPrograms, FolderProgramsRunningError } from "../orchestration-v2/FolderPrograms.ts";
 import { exited, layerFoxWorkspace } from "../project/FoxWorkspace.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
@@ -361,6 +362,8 @@ const makeMachine = Effect.fnUntraced(function* (
       ),
     ),
   );
+  /** Of agents, still running in the checkout. */
+  const programs: Array<string> = [];
   /** A server on this machine; the next one finds what the last one left. */
   const runtimeLayer = () =>
     Swarms.layer.pipe(
@@ -375,6 +378,19 @@ const makeMachine = Effect.fnUntraced(function* (
         ),
       ),
       Layer.provide(noChecks),
+      Layer.provide(
+        Layer.succeed(FolderPrograms, {
+          running: () => Effect.succeed(programs),
+          end: () => Effect.void,
+          prepare: (_folders, { stop }) =>
+            Effect.suspend(() => {
+              if (stop) programs.length = 0;
+              return programs.length === 0
+                ? Effect.void
+                : Effect.fail(new FolderProgramsRunningError({ programs: [...programs] }));
+            }),
+        }),
+      ),
       Layer.provide(FetchHttpClient.layer),
       Layer.provideMerge(DocumentText.layer),
       Layer.provide(
@@ -415,7 +431,7 @@ const makeMachine = Effect.fnUntraced(function* (
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(AssetSigner.layer.pipe(Layer.provideMerge(runtimeLayer()))),
     );
-  return { cwd, turns, memory, end, serverLayer, runtimeLayer };
+  return { cwd, turns, programs, memory, end, serverLayer, runtimeLayer };
 });
 type Machine = Effect.Success<ReturnType<typeof makeMachine>>;
 
@@ -2321,6 +2337,7 @@ const raceAlternativesForKeepAndUndo = [
   "lead-changed",
   "winner-changed",
   "late-checkout",
+  "program-running",
   "undo-new-run",
 ] as const;
 
@@ -2520,6 +2537,26 @@ it.live.each(raceAlternativesForKeepAndUndo)(
             );
             expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
 
+            if (alternative === "program-running") {
+              machine.programs.push("python3 watch.py");
+              expect(yield* service.raceAction(scope, confirmed)).toEqual({
+                programs: ["python3 watch.py"],
+              });
+              expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
+              const { action } = confirmed;
+              expect(
+                yield* service.raceAction(scope, {
+                  ...input,
+                  action: { ...action, stopPrograms: true },
+                }),
+              ).toBe("done");
+              expect(machine.programs).toEqual([]);
+              expect(yield* service.raceAction(scope, { ...input, action: { type: "undo" } })).toBe(
+                "done",
+              );
+              return;
+            }
+
             if (alternative === "winner-changed") {
               yield* fs.writeFileString(path.join(selected!, "fix.txt"), "edited after comparison");
               expect(yield* Effect.result(service.raceAction(scope, confirmed))).toMatchObject({
@@ -2610,6 +2647,13 @@ it.live.each(raceAlternativesForKeepAndUndo)(
             }
 
             expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+            machine.programs.push("python3 watch.py");
+            const undoRace = { ...input, action: { type: "undo" } } as const;
+            expect(yield* service.raceAction(scope, undoRace)).toEqual({
+              programs: ["python3 watch.py"],
+            });
+            expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+            machine.programs.length = 0;
             expect(yield* service.raceStatuses()).toEqual([]);
             if (alternative === "working") {
               const outside = ThreadId.make("thread:other-checkout");

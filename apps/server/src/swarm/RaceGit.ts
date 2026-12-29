@@ -146,5 +146,7 @@ export const makeRaceGit = Effect.gen(function* () {
     }
     yield* apply(cwd, base, tree, true);
   });
-  return { cleanBase, treeOf, snapshot, hasDiscardableWork, keep, undo };
+  const rootOf = (cwd: string) =>
+    run(cwd, ["rev-parse", "--show-toplevel"]).pipe(Effect.map((root) => root.trimEnd()));
+  return { rootOf, cleanBase, treeOf, snapshot, hasDiscardableWork, keep, undo };
 });

@@ -34,7 +34,12 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { repositoryIdentityResolverTestLayer } from "../../testkit/PullRequestFixtures.ts";
 import * as GitWorkflowService from "./GitWorkflowService.ts";
-import { assertCheckoutIdle, busyThreadsInCheckout } from "./sharedCheckoutGuard.ts";
+import { FolderPrograms, FolderProgramsRunningError } from "../orchestration-v2/FolderPrograms.ts";
+import {
+  assertCheckoutIdle,
+  busyThreadsInCheckout,
+  prepareCheckout,
+} from "./sharedCheckoutGuard.ts";
 
 const projectId = ProjectId.make("project-a");
 const otherProjectId = ProjectId.make("project-b");
@@ -632,5 +637,35 @@ describe("assertCheckoutIdle", () => {
         }),
       ),
     ),
+  );
+
+  it.effect("names the programs of agents for the whole repository, and ends them when told", () =>
+    Effect.gen(function* () {
+      const asked: Array<unknown> = [];
+      const prepare = (stopPrograms?: boolean) =>
+        prepareCheckout("test", "/repo/src", { stopPrograms }).pipe(
+          Effect.provide(guardLayer({ repositoryRoot: "/repo", threads: [] })),
+          Effect.provideService(FolderPrograms, {
+            running: () => Effect.succeed([]),
+            end: () => Effect.void,
+            prepare: (folders, options) => {
+              asked.push([folders, options]);
+              return options.stop
+                ? Effect.void
+                : Effect.fail(new FolderProgramsRunningError({ programs: ["python3 watch.py"] }));
+            },
+          }),
+        );
+      expect(yield* Effect.flip(prepare())).toMatchObject({
+        reason: "programs_running",
+        programs: ["python3 watch.py"],
+        cwd: "/repo/src",
+      });
+      yield* prepare(true);
+      expect(asked).toEqual([
+        [["/repo"], { stop: false }],
+        [["/repo"], { stop: true }],
+      ]);
+    }),
   );
 });

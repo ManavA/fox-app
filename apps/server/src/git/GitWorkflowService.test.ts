@@ -13,6 +13,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
+import { FolderPrograms, FolderProgramsRunningError } from "../orchestration-v2/FolderPrograms.ts";
 import * as ServerConfig from "../config.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as GitWorkflowService from "./GitWorkflowService.ts";
@@ -55,6 +56,62 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
       );
       assert.deepEqual(found, [true, true, true, true, false, false]);
     }).pipe(Effect.scoped, Effect.provide(layerGitWorkflow())),
+  );
+
+  it.effect("leaves an automatic pull for later while a program of an agent can write there", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.realPath(
+        yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-auto-pull-" }),
+      );
+      const cwd = path.join(root, "work");
+      let programs: ReadonlyArray<string> = ["python3 watch.py"];
+      const asked: Array<unknown> = [];
+      yield* Effect.gen(function* () {
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const workflow = yield* GitWorkflowService.GitWorkflowService;
+        const git = (folder: string, ...args: ReadonlyArray<string>) =>
+          driver.execute({
+            operation: "test.setupRepo",
+            cwd: folder,
+            args: ["-c", "user.email=t@t", "-c", "user.name=t", ...args],
+          });
+        yield* git(root, "init", "--bare", "-b", "main", "remote.git");
+        yield* git(root, "init", "-b", "main", "work");
+        yield* git(cwd, "commit", "--allow-empty", "-m", "first");
+        yield* git(cwd, "remote", "add", "origin", path.join(root, "remote.git"));
+        yield* fileSystem.writeFileString(path.join(cwd, "new.txt"), "new");
+        yield* git(cwd, "add", ".");
+        yield* git(cwd, "commit", "-m", "second");
+        yield* git(cwd, "push", "-u", "origin", "main");
+        yield* git(cwd, "reset", "--hard", "HEAD~1");
+
+        assert.equal(yield* workflow.autoPullDefaultBranch(cwd, "main"), "agent-programs");
+        assert.isFalse(yield* fileSystem.exists(path.join(cwd, "new.txt")));
+        assert.deepEqual(asked, [[[cwd], { stop: false }]]);
+
+        programs = [];
+        yield* workflow.autoPullDefaultBranch(cwd, "main");
+        assert.isTrue(yield* fileSystem.exists(path.join(cwd, "new.txt")));
+      }).pipe(
+        Effect.provide(
+          layerGitWorkflow(
+            Layer.succeed(FolderPrograms, {
+              running: () => Effect.succeed(programs),
+              end: () => Effect.void,
+              prepare: (...input) =>
+                Effect.suspend(() => {
+                  asked.push(input);
+                  return programs.length === 0
+                    ? Effect.void
+                    : Effect.fail(new FolderProgramsRunningError({ programs }));
+                }),
+            }),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped),
   );
 
   // Status polls on a WSL drive mount relax the stat check while the index refresh runs.

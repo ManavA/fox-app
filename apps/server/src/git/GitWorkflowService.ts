@@ -30,6 +30,7 @@ import {
 } from "@t3tools/contracts/git";
 import type { VcsError } from "@t3tools/contracts/vcs";
 
+import { FolderPrograms } from "../orchestration-v2/FolderPrograms.ts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -81,12 +82,19 @@ export class GitWorkflowService extends Context.Service<
     readonly invalidateStatus: (cwd: string) => Effect.Effect<void, never>;
     /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
     readonly headPath: (cwd: string) => Effect.Effect<string | null, never>;
-    readonly pullCurrentBranch: (cwd: string) => Effect.Effect<VcsPullResult, GitCommandError>;
+    readonly pullCurrentBranch: (
+      cwd: string,
+      options?: GitWorkflowCheckoutOptions,
+    ) => Effect.Effect<VcsPullResult, GitCommandError>;
     readonly autoPullDefaultBranch: (
       cwd: string,
       expectedBranch: string,
     ) => Effect.Effect<
-      VcsPullResult | "checkout-changed" | "not-on-default-branch" | "working-tree-changes",
+      | VcsPullResult
+      | "checkout-changed"
+      | "not-on-default-branch"
+      | "working-tree-changes"
+      | "agent-programs",
       GitCommandError
     >;
     readonly runStackedAction: (
@@ -239,6 +247,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
+  const folderPrograms = yield* FolderPrograms;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const checkoutRoot = (rootPath: string) =>
@@ -289,9 +298,15 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     return handle;
   });
 
-  const withPullCheckoutLease = <A, E>(operation: string, cwd: string, pull: Effect.Effect<A, E>) =>
+  const withPullCheckoutLease = <A, E>(
+    operation: string,
+    cwd: string,
+    pull: (root: string) => Effect.Effect<A, E>,
+  ) =>
     ensureGitCommand(operation, cwd).pipe(
-      Effect.flatMap(({ repository }) => withCheckoutLease(repository.rootPath, pull)),
+      Effect.flatMap(({ repository }) =>
+        withCheckoutLease(repository.rootPath, pull(repository.rootPath)),
+      ),
     );
 
   const detectGitRepositoryForStatus = Effect.fn("GitWorkflowService.detectGitRepositoryForStatus")(
@@ -472,11 +487,9 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
           Effect.orElseSucceed(() => null),
         );
     }),
-    pullCurrentBranch: Effect.fn("GitWorkflowService.pullCurrentBranch")(function (cwd) {
-      return withPullCheckoutLease(
-        "GitWorkflowService.pullCurrentBranch",
-        cwd,
-        git.pullCurrentBranch(cwd),
+    pullCurrentBranch: Effect.fn("GitWorkflowService.pullCurrentBranch")(function (cwd, options) {
+      return withPullCheckoutLease("GitWorkflowService.pullCurrentBranch", cwd, () =>
+        (options?.beforeCheckout ?? Effect.void).pipe(Effect.andThen(git.pullCurrentBranch(cwd))),
       );
     }),
     autoPullDefaultBranch: Effect.fn("GitWorkflowService.autoPullDefaultBranch")(
@@ -484,7 +497,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
         return withPullCheckoutLease(
           "GitWorkflowService.autoPullDefaultBranch",
           cwd,
-          Effect.gen(function* () {
+          Effect.fnUntraced(function* (root) {
             const local = yield* git.statusDetailsLocal(cwd, {
               includeNumstat: false,
               fullStatCheck: true,
@@ -499,6 +512,9 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               return "checkout-changed" as const;
             if (!local.isDefaultBranch) return "not-on-default-branch" as const;
             if (local.hasWorkingTreeChanges) return "working-tree-changes" as const;
+            // Nobody is there to ask, so the next automatic pull tries again.
+            const free = yield* folderPrograms.prepare([root], { stop: false }).pipe(Effect.result);
+            if (free._tag === "Failure") return "agent-programs" as const;
             return yield* git.pullCurrentBranch(cwd);
           }),
         );

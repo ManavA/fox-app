@@ -93,6 +93,7 @@ import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { layer as processRunnerLayer } from "../processRunner.ts";
 import { FoxWorkspace } from "../project/FoxWorkspace.ts";
 import { checkRaceResult, recordedRaceChecks } from "./RaceChecks.ts";
+import { FolderPrograms } from "../orchestration-v2/FolderPrograms.ts";
 import { makeRaceGit } from "./RaceGit.ts";
 import { clashWorkers, type RaceMember, visibleClash } from "./raceClashes.ts";
 import { suggestRaceWinner } from "./raceComparison.ts";
@@ -423,6 +424,7 @@ const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fox = Option.getOrUndefined(yield* Effect.serviceOption(FoxWorkspace));
   const raceGit = yield* makeRaceGit;
+  const folderPrograms = yield* FolderPrograms;
   const raceLock = yield* Semaphore.make(1);
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const projections = yield* ProjectionStoreV2;
@@ -2741,6 +2743,19 @@ const make = Effect.gen(function* () {
           );
         }
       });
+      const { stopPrograms = false } = input.action;
+      /** The programs that keep the checkout's files from being written, or null when none do. */
+      const programsRunning = Effect.gen(function* () {
+        const root = yield* raceGit.rootOf(cwd);
+        return yield* folderPrograms.prepare([root], { stop: stopPrograms }).pipe(
+          Effect.as(null),
+          Effect.catch((error) =>
+            error.chats === undefined
+              ? Effect.succeed({ programs: error.programs })
+              : Effect.fail(invalid(error.message)),
+          ),
+        );
+      });
       if (input.action.type === "undo") {
         const kept = race.kept;
         if (race.undone || kept === null || kept.lastMessageAt !== lastMessageAt(lead)) {
@@ -2753,6 +2768,8 @@ const make = Effect.gen(function* () {
               lead.id,
               Effect.gen(function* () {
                 yield* checkLeadCheckout;
+                const running = yield* programsRunning;
+                if (running !== null) return running;
                 yield* raceGit.undo(cwd, race.base, kept.tree);
                 yield* stored(
                   store.updateRace(swarm.swarmId, {
@@ -2909,6 +2926,8 @@ const make = Effect.gen(function* () {
         if (discardWorkerIds.some((id) => !approved.includes(id))) return { discardWorkerIds };
         let kept = prior;
         if (selectedTree !== undefined) {
+          const running = yield* programsRunning;
+          if (running !== null) return running;
           yield* raceGit.keep(cwd, race.base, selectedTree);
           kept = {
             workerId,

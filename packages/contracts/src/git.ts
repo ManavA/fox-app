@@ -129,8 +129,12 @@ export const VcsStatusSubscriptionInput = Schema.Struct({
 });
 export type VcsStatusSubscriptionInput = typeof VcsStatusSubscriptionInput.Type;
 
+/** Set after the person agreed to stop the programs an earlier `programs_running` error named. */
+const StopPrograms = Schema.optional(Schema.Boolean);
+
 export const VcsPullInput = Schema.Struct({
   cwd: NonBlankString,
+  stopPrograms: StopPrograms,
 });
 export type VcsPullInput = typeof VcsPullInput.Type;
 
@@ -183,6 +187,7 @@ export const GitPreparePullRequestThreadInput = Schema.Struct({
   cwd: NonBlankString,
   reference: GitPullRequestReference,
   mode: GitPreparePullRequestThreadMode,
+  stopPrograms: StopPrograms,
   threadId: Schema.optional(ThreadId),
 });
 export type GitPreparePullRequestThreadInput = typeof GitPreparePullRequestThreadInput.Type;
@@ -198,6 +203,7 @@ export const VcsCreateRefInput = Schema.Struct({
   cwd: NonBlankString,
   refName: GitRefName,
   switchRef: Schema.optional(Schema.Boolean),
+  stopPrograms: StopPrograms,
 });
 export type VcsCreateRefInput = typeof VcsCreateRefInput.Type;
 
@@ -209,6 +215,7 @@ export type VcsCreateRefResult = typeof VcsCreateRefResult.Type;
 export const VcsSwitchRefInput = Schema.Struct({
   cwd: NonBlankString,
   refName: GitRefName,
+  stopPrograms: StopPrograms,
 });
 export type VcsSwitchRefInput = typeof VcsSwitchRefInput.Type;
 
@@ -398,12 +405,14 @@ export const GitCommandFailureReason = Schema.Literals([
   "host_key_unverified",
   "not_a_repository",
   "path_already_exists",
+  "programs_running",
   "push_hook_failed",
   "push_rejected_by_remote",
   "push_rejected_non_fast_forward",
   "ref_name_conflict",
   "ref_not_found",
   "remote_unreachable",
+  "special_file",
   "tag_would_be_clobbered",
 ]);
 export type GitCommandFailureReason = typeof GitCommandFailureReason.Type;
@@ -420,6 +429,10 @@ export class GitCommandError extends Schema.TaggedError<GitCommandError>()("GitC
   reason: ForwardCompatibleOptional(GitCommandFailureReason),
   /** A temporary network failure: the same command can succeed later with nothing changed. */
   retryable: Schema.optional(Schema.Boolean),
+  /** With `programs_running`: what the person can stop to let Git write files. */
+  programs: Schema.optional(Schema.Array(Schema.String)),
+  /** With `special_file`: the file to remove. */
+  file: Schema.optional(Schema.String),
   detail: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {

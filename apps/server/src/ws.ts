@@ -321,7 +321,8 @@ import * as ComputerControl from "./computerControl/ComputerControl.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
-import { submodulesARewindLeaves } from "./orchestration-v2/AgentFolderAccess.ts";
+import { rewindFolders, submodulesARewindLeaves } from "./orchestration-v2/AgentFolderAccess.ts";
+import { FolderPrograms } from "./orchestration-v2/FolderPrograms.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
@@ -346,7 +347,7 @@ import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
-import { assertCheckoutIdle } from "./git/sharedCheckoutGuard.ts";
+import { assertCheckoutIdle, prepareCheckout } from "./git/sharedCheckoutGuard.ts";
 import { refreshPushedPullRequests } from "./git/refreshPushedPullRequests.ts";
 import { linkCreatedPullRequest } from "./git/linkCreatedPullRequest.ts";
 import * as ReviewService from "./review/ReviewService.ts";
@@ -2342,9 +2343,17 @@ export const refreshGitStatus = (
     .refreshStatus(cwd)
     .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
-const captureBeforeCheckout = (operation: string, cwd: string) =>
+const captureBeforeCheckout = (
+  operation: string,
+  { cwd, stopPrograms }: { readonly cwd: string; readonly stopPrograms?: boolean | undefined },
+) =>
   Effect.context<Effect.Services<ReturnType<typeof assertCheckoutIdle>>>().pipe(
-    Effect.map((services) => assertCheckoutIdle(operation, cwd).pipe(Effect.provide(services))),
+    Effect.map((services) =>
+      assertCheckoutIdle(operation, cwd).pipe(
+        Effect.andThen(prepareCheckout(operation, cwd, { stopPrograms })),
+        Effect.provide(services),
+      ),
+    ),
   );
 
 export const runGitStackedActionStream = (
@@ -3886,6 +3895,7 @@ const layerWsRpc = (
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
         const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
         const taskFolders = yield* TaskFolders.TaskFolders;
+        const folderPrograms = yield* FolderPrograms;
         const layoutCommandApprovalWrites =
           yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -5259,6 +5269,10 @@ const layerWsRpc = (
                     taskFolder,
                     submodulesARewindLeaves: submodules,
                   })),
+                  Effect.zipWith(
+                    folderPrograms.running(rewindFolders(input.worktreePath, taskFolder)),
+                    (result, programsARewindStops) => ({ ...result, programsARewindStops }),
+                  ),
                 ),
               ),
             ),
@@ -5395,7 +5409,16 @@ const layerWsRpc = (
                 ),
               ),
           [WS_METHODS.vcsPull]: (input) =>
-            gitWorkflow.pullCurrentBranch(input.cwd).pipe(
+            Effect.context<Effect.Services<ReturnType<typeof prepareCheckout>>>().pipe(
+              Effect.flatMap((services) =>
+                gitWorkflow.pullCurrentBranch(input.cwd, {
+                  beforeCheckout: prepareCheckout(
+                    "GitWorkflowService.pullCurrentBranch",
+                    input.cwd,
+                    input,
+                  ).pipe(Effect.provide(services)),
+                }),
+              ),
               Effect.matchCauseEffect({
                 onFailure: (cause) => Effect.failCause(cause),
                 onSuccess: (result) =>
@@ -5451,10 +5474,7 @@ const layerWsRpc = (
           [WS_METHODS.gitResolvePullRequest]: (input) => gitWorkflow.resolvePullRequest(input),
           [WS_METHODS.gitPreparePullRequestThread]: (input) =>
             (input.mode === "local"
-              ? captureBeforeCheckout(
-                  "GitWorkflowService.preparePullRequestThread",
-                  input.cwd,
-                ).pipe(
+              ? captureBeforeCheckout("GitWorkflowService.preparePullRequestThread", input).pipe(
                   Effect.flatMap((beforeCheckout) =>
                     gitWorkflow.preparePullRequestThread(input, { beforeCheckout }),
                   ),
@@ -5513,7 +5533,7 @@ const layerWsRpc = (
               ),
           [WS_METHODS.vcsCreateRef]: (input) =>
             (input.switchRef
-              ? captureBeforeCheckout("GitWorkflowService.createRef", input.cwd).pipe(
+              ? captureBeforeCheckout("GitWorkflowService.createRef", input).pipe(
                   Effect.flatMap((beforeCheckout) =>
                     gitWorkflow.createRef(input, { beforeCheckout }),
                   ),
@@ -5527,7 +5547,7 @@ const layerWsRpc = (
               ),
             ),
           [WS_METHODS.vcsSwitchRef]: (input) =>
-            captureBeforeCheckout("GitWorkflowService.switchRef", input.cwd).pipe(
+            captureBeforeCheckout("GitWorkflowService.switchRef", input).pipe(
               Effect.flatMap((beforeCheckout) => gitWorkflow.switchRef(input, { beforeCheckout })),
               Effect.tap(() => vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)),
             ),

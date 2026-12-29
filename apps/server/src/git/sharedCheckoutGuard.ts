@@ -7,6 +7,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Semaphore from "effect/Semaphore";
 
 import * as GitWorkflowService from "./GitWorkflowService.ts";
+import {
+  describeBusyCheckout,
+  FolderPrograms,
+  type FolderProgramsRunningError,
+} from "../orchestration-v2/FolderPrograms.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -39,18 +44,22 @@ export function busyThreadsInCheckout<T extends CheckoutThread>(input: {
   });
 }
 
-function describeBusyCheckout(titles: ReadonlyArray<string>): string {
-  const quoted = titles.map((title) => `'${title}'`);
-  const names =
-    quoted.length <= 2
-      ? quoted.join(" and ")
-      : `${quoted.slice(0, 2).join(", ")} and ${quoted.length - 2} more`;
-  return `${names} ${quoted.length === 1 ? "is" : "are"} still working in this checkout. Wait for ${quoted.length === 1 ? "it" : "them"} to finish, or use a worktree for a separate branch.`;
-}
-
 // Every realPath call shares Node's 4 libuv workers; cap probes so guards never starve other I/O.
 const realPathPermits = Semaphore.makeUnsafe(2);
 const PROJECT_PROBE_CONCURRENCY = 4;
+
+export const programsRunningError = (
+  operation: string,
+  cwd: string,
+  error: FolderProgramsRunningError,
+) =>
+  new GitCommandError({
+    operation,
+    command: "git checkout",
+    cwd,
+    detail: error.message,
+    ...(error.chats === undefined ? { reason: "programs_running", programs: error.programs } : {}),
+  });
 
 /** Switching a shared checkout's ref moves every thread working in it, mid-turn included. */
 export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutIdle")(function* (
@@ -188,4 +197,21 @@ export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutI
     cwd,
     detail: describeBusyCheckout(titles),
   });
+});
+
+/**
+ * Before Fox moves the files of a checkout: no agent works there, and none left a program behind
+ * that could swap a folder while Git writes. `stopPrograms` ends such programs first.
+ */
+export const prepareCheckout = Effect.fn("sharedCheckoutGuard.prepareCheckout")(function* (
+  operation: string,
+  cwd: string,
+  options: { readonly stopPrograms?: boolean | undefined } = {},
+) {
+  const { prepare } = yield* FolderPrograms;
+  const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
+  const root = yield* gitWorkflow.repositoryRoot(cwd).pipe(Effect.orElseSucceed(() => null));
+  yield* prepare([root ?? cwd], { stop: options.stopPrograms === true }).pipe(
+    Effect.mapError((error) => programsRunningError(operation, cwd, error)),
+  );
 });
