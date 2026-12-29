@@ -15211,6 +15211,8 @@
   "0f50fb9f56cfb67d": "Utwórz link parowania na komputerze: Ustawienia → Udostępnianie i dostęp → Klienci → Utwórz link parowania, a potem wklej tutaj jego kod.",
   "2dda864ac26b7a41": ["Utwórz link parowania na ", { "i": 1, "v": "v" }, ": Ustawienia → Udostępnianie i dostęp → Klienci → Utwórz link parowania, a potem wklej tutaj jego kod."],
   "f8f6f073d678ce29": "Pominięto checkpoint: ponad 256 MB nowych danych w folderze projektu. Jego zmian z tej tury nie można wyświetlić jako diff, a cofnięcie może go nie przywrócić. Aby znów zapisywać checkpointy, dodaj duże foldery kompilacji lub pamięci podręcznej do .gitignore.",
+  "9485822e461ac159": "Fox uruchomił się ponownie i kontynuował.",
+  "f1de537c2e056822": "Fox uruchomił się ponownie i zatrzymał pracę w tle",
   "850ba6fd38377f70": "Nie udało się przestać udostępniać",
   "5c77c39ac18de9b7": [["count", "plural", { "few": ["Próbowano zmienić ", ["count"], " pliki"], "many": ["Próbowano zmienić ", ["count"], " plików"], "one": ["Próbowano zmienić ", ["count"], " plik"], "other": ["Próbowano zmienić ", ["count"], " plików"] }]],
   "8d57cc63381c466a": [["count", "plural", { "few": ["Próbowano wykonać ", ["count"], " polecenia"], "many": ["Próbowano wykonać ", ["count"], " poleceń"], "one": ["Próbowano wykonać ", ["count"], " polecenie"], "other": ["Próbowano wykonać ", ["count"], " poleceń"] }]],

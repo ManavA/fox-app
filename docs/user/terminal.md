@@ -125,7 +125,7 @@ When Fox restarts, each terminal opens again with its text, in the folder it was
 
 If a command was running, a line above the terminal names it, such as "`pnpm dev` was running". Select **Run again** to start it, or close the line. Fox never starts it by itself. The line also goes when you type or run something else. It needs [command marks](#command-marks). Agents, commands typed with a leading space, and commands that take several lines or are very long are not offered.
 
-A Codex, Claude Code or other agent that you opened from **New tab** comes back as that agent, with the same conversation. If Fox cannot find the conversation, the tab says so and offers **Start again**, which begins a new one. An agent that you started by typing its name does not come back; the terminal says that it was running.
+A Codex, Claude Code or other agent that you opened from **New tab** comes back as that agent, with the same conversation. One without a message starts afresh. If Fox cannot find the conversation, the tab says so and offers **Start again**, which begins a new one. An agent that you started by typing its name does not come back; the terminal says that it was running.
 
 Fox keeps the folder and the command next to the terminal's history on the server and deletes them with it.
 

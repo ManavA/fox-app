@@ -65,8 +65,12 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
       ];
       const writes: string[] = [];
 
+      const conversations = path.join(cwd, "claude", "projects", "-project");
+      yield* fs.makeDirectory(conversations, { recursive: true });
+      yield* fs.writeFileString(path.join(conversations, `${sessionId}.jsonl`), '{"type":"user"}');
       const manager = makeWithOptions({
         logsDir: cwd,
+        env: { CLAUDE_CONFIG_DIR: path.join(cwd, "claude") },
         shellResolver: () => "fallback-shell",
         ptyAdapter: {
           spawn: ({ shell, args, cwd }) =>
@@ -294,59 +298,160 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
   );
 
   it.effect.each([
-    { name: "resumes the only conversation begun in", others: 0, folder: "same" },
-    { name: "asks when two panes could own the conversation of", others: 1, folder: "same" },
-    { name: "leaves out a conversation from another folder than", others: 0, folder: "other" },
-  ])("$name a Codex pane stopped before its id was saved", ({ others, folder }) =>
+    { does: "resumes", when: "it began the only conversation", result: "resume" },
+    { does: "asks for", when: "two panes could own it", others: 1, result: "page" },
+    {
+      does: "asks for",
+      when: "its title is saved but nothing else",
+      title: true,
+      folder: null,
+      result: "page",
+    },
+    {
+      does: "starts",
+      when: "the only conversation is of another folder",
+      folder: "other",
+      result: "fresh",
+    },
+    { does: "starts", when: "nobody wrote in it", folder: null, result: "fresh" },
+    { does: "starts", when: "nobody wrote in two panes", others: 1, folder: null, result: "fresh" },
+  ] as ReadonlyArray<{
+    does: string;
+    when: string;
+    others?: number;
+    title?: boolean;
+    folder?: "other" | null;
+    result: "resume" | "page" | "fresh";
+  }>)(
+    "$does a Codex pane stopped before its id was saved when $when",
+    ({ others = 0, title, folder = "same", result }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "native-codex-stop-" });
+        const cwd = path.join(root, "project");
+        const other = path.join(root, "other");
+        const logsDir = path.join(root, "logs");
+        yield* Effect.forEach([cwd, other], (folder) => fs.makeDirectory(folder));
+        const pane = (terminalId: string) => ({ cwd, threadId: terminalId, terminalId });
+        const input = pane("native-codex-a23c32d7-a8a0-40f2-b453-bfb5c615335d");
+        const idle = pane("native-codex-1c2b32d7-a8a0-40f2-b453-bfb5c615335d");
+        const sessionId = "aa897612-7df9-426c-8937-f1f16fa18e09";
+        const launches: Array<readonly string[]> = [];
+        const manager = makeWithOptions({
+          logsDir,
+          env: { CODEX_HOME: path.join(root, "codex") },
+          codexRolloutPaths: () => Effect.succeed([]),
+          ptyAdapter: {
+            spawn: ({ args }) =>
+              Effect.sync(() => {
+                launches.push(args ?? []);
+                return {
+                  ...fakePtyProcess(),
+                  onData: (listener) => {
+                    listener("Codex\r\n");
+                    return () => {};
+                  },
+                };
+              }),
+          },
+        }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const terminals = yield* manager;
+            yield* terminals.open({ ...input, nativeAgentAction: "start" });
+            if (others > 0) yield* terminals.open({ ...idle, nativeAgentAction: "start" });
+            const timestamp = DateTime.formatIso(yield* DateTime.now);
+            if (title) {
+              const record = (yield* fs.readDirectory(logsDir)).find((name) =>
+                name.endsWith(".native"),
+              );
+              yield* fs.writeFileString(path.join(logsDir, `${record}-title`), "Fix the tests");
+            }
+            if (folder === null) return;
+            const day = path.join(root, "codex", "sessions", ...timestamp.slice(0, 10).split("-"));
+            yield* fs.makeDirectory(day, { recursive: true });
+            yield* fs.writeFileString(
+              path.join(day, `rollout-2026-03-17T19-12-28-${sessionId}.jsonl`),
+              JSON.stringify({
+                type: "session_meta",
+                payload: { id: sessionId, cwd: folder === "same" ? cwd : other, timestamp },
+              }) + "\n",
+            );
+          }),
+        );
+        launches.length = 0;
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const terminals = yield* manager;
+            const stop = yield* terminals.attachStream(input, () => Effect.void);
+            stop();
+            const [terminal] = yield* terminals.listMetadata;
+            if (result !== "page") {
+              if (result === "resume")
+                expect(launches[0]?.slice(0, 2)).toEqual(["resume", sessionId]);
+              else expect(launches[0]).not.toContain("resume");
+              expect(launches).toHaveLength(1);
+              expect(terminal?.status).toBe("running");
+              expect(terminal?.nativeConversationMissing).toBeUndefined();
+              return;
+            }
+            expect(launches).toEqual([]);
+            expect(terminal).toMatchObject({ status: "exited", nativeConversationMissing: true });
+            yield* terminals.open({ ...input, nativeAgentAction: "retry" });
+            expect(launches[0]).not.toContain("resume");
+            const [again] = yield* terminals.listMetadata;
+            expect(again).toMatchObject({ status: "running" });
+            expect(again?.nativeConversationMissing).toBeUndefined();
+          }),
+        );
+      }),
+  );
+
+  it.effect.each([
+    { does: "resumes", lines: ['{"type":"user"}'], title: false, args: "--resume" },
+    {
+      does: "starts afresh, for lack of a message,",
+      lines: ['{"type":"mode"}'],
+      title: false,
+      args: "--session-id",
+    },
+    { does: "starts afresh, for lack of a file,", lines: null, title: false, args: "--session-id" },
+    { does: "asks for, as its conversation is lost,", lines: null, title: true, args: null },
+  ])("$does a Claude pane after a restart", ({ lines, title, args }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "native-codex-stop-" });
-      const cwd = path.join(root, "project");
-      const other = path.join(root, "other");
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "native-claude-stop-" });
       const logsDir = path.join(root, "logs");
-      yield* Effect.forEach([cwd, other], (folder) => fs.makeDirectory(folder));
-      const pane = (terminalId: string) => ({ cwd, threadId: terminalId, terminalId });
-      const input = pane("native-codex-a23c32d7-a8a0-40f2-b453-bfb5c615335d");
-      const idle = pane("native-codex-1c2b32d7-a8a0-40f2-b453-bfb5c615335d");
-      const sessionId = "aa897612-7df9-426c-8937-f1f16fa18e09";
+      const id = "a23c32d7-a8a0-40f2-b453-bfb5c615335d";
+      const input = { cwd: root, threadId: "claude-draft", terminalId: `native-claude-${id}` };
       const launches: Array<readonly string[]> = [];
       const manager = makeWithOptions({
         logsDir,
-        env: { CODEX_HOME: path.join(root, "codex") },
-        codexRolloutPaths: () => Effect.succeed([]),
+        env: { CLAUDE_CONFIG_DIR: path.join(root, "claude") },
         ptyAdapter: {
           spawn: ({ args }) =>
             Effect.sync(() => {
               launches.push(args ?? []);
-              return {
-                ...fakePtyProcess(),
-                onData: (listener) => {
-                  listener("Codex\r\n");
-                  return () => {};
-                },
-              };
+              return fakePtyProcess();
             }),
         },
       }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
-
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const terminals = yield* manager;
-          yield* terminals.open({ ...input, nativeAgentAction: "start" });
-          if (others > 0) yield* terminals.open({ ...idle, nativeAgentAction: "start" });
-          const timestamp = DateTime.formatIso(yield* DateTime.now);
-          const day = path.join(root, "codex", "sessions", ...timestamp.slice(0, 10).split("-"));
-          yield* fs.makeDirectory(day, { recursive: true });
-          yield* fs.writeFileString(
-            path.join(day, `rollout-2026-03-17T19-12-28-${sessionId}.jsonl`),
-            JSON.stringify({
-              type: "session_meta",
-              payload: { id: sessionId, cwd: folder === "same" ? cwd : other, timestamp },
-            }) + "\n",
-          );
+          yield* (yield* manager).open({ ...input, nativeAgentAction: "start" });
         }),
       );
+      const project = path.join(root, "claude", "projects", "-project");
+      yield* fs.makeDirectory(project, { recursive: true });
+      if (lines) yield* fs.writeFileString(path.join(project, `${id}.jsonl`), lines.join("\n"));
+      if (title) {
+        const record = (yield* fs.readDirectory(logsDir)).find((name) => name.endsWith(".native"));
+        yield* fs.writeFileString(path.join(logsDir, `${record}-title`), "Fix the tests");
+      }
       launches.length = 0;
 
       yield* Effect.scoped(
@@ -355,18 +460,14 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
           const stop = yield* terminals.attachStream(input, () => Effect.void);
           stop();
           const [terminal] = yield* terminals.listMetadata;
-          if (others === 0 && folder === "same") {
-            expect(launches[0]?.slice(0, 2)).toEqual(["resume", sessionId]);
-            expect(terminal?.status).toBe("running");
-            return;
-          }
-          expect(launches).toEqual([]);
-          expect(terminal).toMatchObject({ status: "exited", nativeConversationMissing: true });
-          yield* terminals.open({ ...input, nativeAgentAction: "retry" });
-          expect(launches[0]).not.toContain("resume");
-          const [again] = yield* terminals.listMetadata;
-          expect(again).toMatchObject({ status: "running" });
-          expect(again?.nativeConversationMissing).toBeUndefined();
+          if (args === null) {
+            expect(launches).toEqual([]);
+            expect(terminal).toMatchObject({ status: "exited", nativeConversationMissing: true });
+            yield* terminals.open({ ...input, nativeAgentAction: "retry" });
+          } else expect(terminal?.nativeConversationMissing).toBeUndefined();
+          expect(launches.map((launch) => launch.slice(0, 2))).toEqual([
+            [args ?? "--session-id", id],
+          ]);
         }),
       );
     }),

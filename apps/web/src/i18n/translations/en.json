@@ -13861,6 +13861,8 @@
   "0f50fb9f56cfb67d": "Create a link on a machine: Settings → Sharing & access → Clients → Create link, then paste its code here.",
   "2dda864ac26b7a41": ["Create a link on ", { "i": 1, "v": "v" }, ": Settings → Sharing & access → Clients → Create link, then paste its code here."],
   "f8f6f073d678ce29": "Checkpoint skipped: over 256 MB of new data in a project folder. Its changes in this turn can't be shown as a diff, and a rewind may not restore it. To save checkpoints again, add large build or cache folders to .gitignore.",
+  "9485822e461ac159": "Fox restarted and continued.",
+  "f1de537c2e056822": "Fox restarted and stopped background work",
   "850ba6fd38377f70": "Could not stop sharing",
   "5c77c39ac18de9b7": [["count", "plural", { "one": ["Tried to change ", ["count"], " file"], "other": ["Tried to change ", ["count"], " files"] }]],
   "8d57cc63381c466a": [["count", "plural", { "one": ["Tried to run ", ["count"], " command"], "other": ["Tried to run ", ["count"], " commands"] }]],

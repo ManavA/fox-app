@@ -278,7 +278,7 @@ function makeSubcommandEntries(
       name: "up",
       shortDescription: "Set up remote access and the Fox background service.",
       description:
-        "Set up remote access and the Fox background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart runs without asking and stops running agent turns.",
+        "Set up remote access and the Fox background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart waits until no agent or terminal runs.",
       load: () => import("./cli/up.ts").then((m) => m.upCommand),
     },
     {

@@ -15,6 +15,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
+  RESTART_CUT_NOTICE,
 } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -1069,7 +1070,8 @@ export const make = Effect.gen(function* () {
                   type: "system_notice" as const,
                   status: "completed" as const,
                   title: trigger === "startup" ? "Server restarted" : "Server shut down",
-                  message: detail,
+                  message: cutByRestart ? RESTART_CUT_NOTICE : detail,
+                  ...(cutByRestart ? { level: "info" as const } : {}),
                 }),
           },
         });

@@ -34,7 +34,8 @@ import {
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveMirrorVersion, resolveNewestVersion } from "../cli/update.ts";
-import { describeRunningWork, IdleSwitch, RunningWorkError } from "../background/IdleSwitch.ts";
+import { describeRunningWork } from "../background/describeRunningWork.ts";
+import { IdleSwitch, RunningWorkError } from "../background/IdleSwitch.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
@@ -61,14 +62,6 @@ import {
 } from "./serviceProtocol.ts";
 
 const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
-
-export function resolveServerSelfUpdateCapability(input: {
-  readonly desktopManaged: boolean;
-  readonly launcherManaged: boolean;
-}): ServerSelfUpdateCapability | null {
-  if (input.desktopManaged) return "desktop-managed" as const;
-  return input.launcherManaged ? ("boot-service" as const) : null;
-}
 
 export class ServerSelfUpdate extends Context.Service<
   ServerSelfUpdate,

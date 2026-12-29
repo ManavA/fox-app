@@ -21,3 +21,13 @@ it("shows the chat label for a tool from the direct server", async () => {
     .element(screen.getByTestId("agent-activity-line"))
     .toHaveTextContent("Delegating a child task");
 });
+
+it("shows the start of a loop in the short form", async () => {
+  const text = "/bin/zsh -lc 'for i in $(seq 1 90); do echo step $i; sleep 1; done'";
+  await using screen = await render(
+    <AgentActivityText condensed line={{ kind: "command", text }} />,
+  );
+  await expect
+    .element(screen.getByTestId("agent-activity-line"))
+    .toHaveTextContent("for i in $(seq 1 90); do echo step $i; sleep 1; done");
+});

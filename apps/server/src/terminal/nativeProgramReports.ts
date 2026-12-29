@@ -67,7 +67,7 @@ const decodeCodexSessionMeta = Schema.decodeUnknownOption(
     }),
   ),
 );
-export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSession")(function* (
+const readCodexRollouts = Effect.fn("terminal.readCodexRollouts")(function* (
   files: readonly string[],
   cwd: string,
   knownId: string | null,
@@ -75,7 +75,8 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const rollouts = new Map<string, string>();
+  const rollouts = new Map<string, { id: string; file: string; startedAt: number }>();
+  let unreadable = false;
   for (const file of new Set(files)) {
     const match = /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-([a-f0-9-]{36})\.jsonl$/u.exec(
       path.basename(file),
@@ -90,14 +91,18 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
         return Option.getOrUndefined(yield* handle.readAlloc(1024 * 1024));
       }),
     ).pipe(Effect.orElseSucceed(() => undefined));
-    if (!record) continue;
+    if (!record) {
+      unreadable = true;
+      continue;
+    }
     const line = new TextDecoder().decode(record).split("\n", 1)[0]!;
     const meta = decodeCodexSessionMeta(line);
     if (Option.isNone(meta) || meta.value.payload.id !== id) continue;
-    if (!accepts({ id, startedAt: Date.parse(meta.value.payload.timestamp ?? "") })) continue;
+    const rollout = { id, file, startedAt: Date.parse(meta.value.payload.timestamp ?? "") };
+    if (!accepts(rollout)) continue;
     const reportedCwd = path.resolve(meta.value.payload.cwd);
     if (reportedCwd === cwd) {
-      rollouts.set(id, file);
+      rollouts.set(id, rollout);
       continue;
     }
     const canonical = yield* fs.realPath(reportedCwd).pipe(Effect.option);
@@ -107,17 +112,25 @@ export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSessi
       Option.isSome(canonicalCwd) &&
       canonical.value === canonicalCwd.value
     ) {
-      rollouts.set(id, file);
+      rollouts.set(id, rollout);
     }
   }
-  if (rollouts.size !== 1) return null;
-  const [id, file] = [...rollouts][0]!;
-  return { id, file };
+  return { rollouts: [...rollouts.values()], unreadable };
+});
+/** The one conversation of this folder among these files, unless there are several. */
+export const readCodexRolloutSession = Effect.fn("terminal.readCodexRolloutSession")(function* (
+  files: readonly string[],
+  cwd: string,
+  knownId: string | null,
+) {
+  const { rollouts } = yield* readCodexRollouts(files, cwd, knownId);
+  return rollouts.length === 1 ? rollouts[0]! : null;
 });
 const DAY_MS = 86_400_000;
+const CLAUDE_START_BYTES = 1024 * 1024;
 
-/** The one conversation that Codex began in this folder and time, unless there are several. */
-export const findCodexSession = Effect.fn("terminal.findCodexSession")(function* (input: {
+/** The conversations that Codex began in this folder since `from`. */
+export const findCodexSessions = Effect.fn("terminal.findCodexSessions")(function* (input: {
   readonly home: string;
   readonly cwd: string;
   readonly from: number;
@@ -133,16 +146,45 @@ export const findCodexSession = Effect.fn("terminal.findCodexSession")(function*
       .slice(0, 10)
       .split("-");
     const folder = path.join(input.home, "sessions", year!, month!, date!);
-    const names = yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => []));
+    const names = yield* fs.readDirectory(folder).pipe(
+      Effect.catchTags({
+        PlatformError: (error) =>
+          error.reason._tag === "NotFound" ? Effect.succeed([]) : Effect.fail(error),
+      }),
+    );
     files.push(...names.map((name) => path.join(folder, name)));
   }
-  return yield* readCodexRolloutSession(
+  return yield* readCodexRollouts(
     files,
     input.cwd,
     null,
     ({ id, startedAt }) =>
       startedAt >= input.from && startedAt <= input.until && !input.taken.has(id),
   );
+});
+
+/** Whether Claude Code keeps a conversation with this id. It cannot resume one without a message. */
+export const hasClaudeConversation = Effect.fn("terminal.hasClaudeConversation")(function* (
+  configDirectory: string,
+  id: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const projects = path.join(configDirectory, "projects");
+  if (!(yield* fs.exists(projects))) return false;
+  for (const project of yield* fs.readDirectory(projects)) {
+    const file = path.join(projects, project, `${id}.jsonl`);
+    if (!(yield* fs.exists(file))) continue;
+    const start = yield* Effect.scoped(
+      fs
+        .open(file, { flag: "r" })
+        .pipe(Effect.flatMap((handle) => handle.readAlloc(CLAUDE_START_BYTES))),
+    );
+    if (Option.isNone(start)) continue;
+    if (start.value.length >= CLAUDE_START_BYTES) return true;
+    if (/"type":\s*"user"/u.test(new TextDecoder().decode(start.value))) return true;
+  }
+  return false;
 });
 
 const decodeCodexPrompt = Schema.decodeUnknownOption(
