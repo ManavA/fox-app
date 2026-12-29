@@ -1144,6 +1144,42 @@ it("/race opens the race picker outside the Terminal look, above matching skills
   await expect.element(editor).toHaveTextContent("");
 });
 
+it("the race picker lists an agent that is not ready, and opens its settings", async () => {
+  const thread = threadWithHistory("race-unready", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    settings: { providerInstances: { antigravity: { driver: "antigravity", enabled: true } } },
+    providers: [
+      CODEX_PROVIDER,
+      {
+        ...CLAUDE_PROVIDER,
+        instanceId: "antigravity",
+        driver: "antigravity",
+        displayName: "Antigravity",
+        status: "warning",
+        auth: { status: "unknown" },
+      },
+    ],
+  });
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("/race");
+  await expect.element(page.getByRole("option", { name: "/race", exact: false })).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  const picker = page.getByRole("dialog", { name: "Race this task" });
+  const row = picker.getByRole("checkbox", { name: /Antigravity.*Sign-in not checked/ });
+  await expect.element(row).toBeDisabled();
+  await userEvent.click(
+    picker.getByRole("button", { name: "Provider settings for Antigravity", exact: true }),
+  );
+  await expect
+    .poll(() => app.router.state.location)
+    .toMatchObject({
+      pathname: "/settings/providers",
+      search: { environmentId: ENVIRONMENT_ID, instanceId: "antigravity" },
+    });
+});
+
 it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
   const thread = threadWithHistory("side-popout", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);

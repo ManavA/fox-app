@@ -18,8 +18,10 @@ it("insets the title, options and actions from the edges of the race dialog", as
         },
       ]}
       initial={[]}
+      unavailable={[]}
       onClose={() => undefined}
       onChoose={() => undefined}
+      onOpenProvider={() => undefined}
     />,
   );
   const dialog = page.getByRole("dialog", { name: "Race this task" });
@@ -68,8 +70,10 @@ it("puts chosen models first and keeps each racer's selected effort", async () =
     <RacePicker
       options={options}
       initial={[options[12]!, options[13]!]}
+      unavailable={[]}
       onClose={() => {}}
       onChoose={onChoose}
+      onOpenProvider={() => undefined}
     />,
   );
   const dialog = page.getByRole("dialog", { name: "Race this task" });

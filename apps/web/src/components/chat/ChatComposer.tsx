@@ -424,6 +424,7 @@ import {
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
 import { getProviderModelCapabilities } from "../../providerModels";
+import { getProviderInstanceSummary } from "@t3tools/client-runtime/provider-status";
 import { type RaceAgentOption, RacePicker, raceAgentKey } from "./RacePicker";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
@@ -1456,11 +1457,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const raceAgents = raceSelection?.threadId === activeThreadId ? raceSelection.agents : [];
   const currentRaceAgent = { instanceId: selectedInstanceId, model: selectedModel };
   const currentRaceKey = raceAgentKey(currentRaceAgent);
+  const raceEntries = providerInstanceEntries.filter((entry) => entry.enabled && entry.installed);
+  const raceReadyEntries = raceEntries.filter(
+    (entry) => entry.isAvailable && entry.status === "ready",
+  );
+  const raceUnavailable = racePickerOpen
+    ? raceEntries
+        .filter((entry) => !raceReadyEntries.includes(entry))
+        .map(({ instanceId, displayName, enabled, snapshot }) => ({
+          instanceId,
+          name: displayName,
+          reason: getProviderInstanceSummary(snapshot, enabled, m).headline,
+        }))
+    : [];
   const raceOptions = racePickerOpen
-    ? providerInstanceEntries
+    ? raceReadyEntries
         .flatMap((entry) => {
-          if (!entry.enabled || !entry.installed || !entry.isAvailable || entry.status !== "ready")
-            return [];
           return (modelOptionsByInstance.get(entry.instanceId) ?? [])
             .filter((option) => !option.isUnavailable && !option.isLegacy)
             .map((model): RaceAgentOption => {
@@ -3352,6 +3364,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) {
       event?.preventDefault();
       if (raceStarting.current) return false;
+      const isReady = (agent: (typeof raceAgents)[number]) =>
+        raceReadyEntries.some((entry) => entry.instanceId === agent.instanceId);
+      if (!raceAgents.every(isReady)) {
+        setRacePickerOpen(true);
+        return false;
+      }
       raceStarting.current = true;
       void onRaceSend(raceAgents, () => {
         setRaceSelection((current) => (current?.threadId === activeThreadId ? null : current));
@@ -3702,6 +3720,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         <RacePicker
           key={activeThreadId}
           options={raceOptions}
+          unavailable={raceUnavailable}
+          onOpenProvider={(instanceId) => {
+            setRacePickerOpen(false);
+            void navigate({ to: "/settings/providers", search: { environmentId, instanceId } });
+          }}
           initial={raceAgents.length > 0 ? raceAgents : defaultRaceAgents}
           onClose={() => setRacePickerOpen(false)}
           onChoose={(agents) => {
