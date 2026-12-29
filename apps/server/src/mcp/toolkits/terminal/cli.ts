@@ -1,5 +1,3 @@
-import * as Context from "effect/Context";
-import * as Fiber from "effect/Fiber";
 import {
   State,
   Row,
@@ -83,12 +81,7 @@ const TerminalCliTool = Tool.make("t3_terminal_cli", {
     Path.Path,
     FileSystem.FileSystem,
   ],
-}).annotate(McpSchema.EnabledWhen, () => {
-  const fiber = Fiber.getCurrent();
-  const scope =
-    fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-  return scope !== undefined && localTerminalClient(scope);
-});
+}).annotate(McpSchema.EnabledWhen, McpInvocationContext.localTerminalOnly);
 export const TerminalCliToolkit = Toolkit.make(TerminalCliTool);
 
 const reportedState = {

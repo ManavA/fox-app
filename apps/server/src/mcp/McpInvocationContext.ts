@@ -297,6 +297,13 @@ export const linkedCallersOnly = (): boolean => {
   return scope?.client?.linked === true;
 };
 
+/** `McpSchema.EnabledWhen` for the tool that only `fox-app terminal` on this computer calls. */
+export const localTerminalOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.client?.localTerminal === true && scope.client.linked !== true;
+};
+
 /** `McpSchema.EnabledWhen` for tools that only serve links, hidden while a policy turns them off. */
 export const hiddenWhileLinksOff = (): boolean => {
   const fiber = Fiber.getCurrent();
