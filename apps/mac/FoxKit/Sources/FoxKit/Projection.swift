@@ -140,7 +140,9 @@ struct ShellProjection {
     if item.kind == "synchronized" {
       if let log = item.eventLogId { cursor.log = log }
       _ = cursor.advance(item.throughSequence)
-      return false
+      let changed = state.stale
+      state.stale = false
+      return changed
     }
     if let s = item.snapshot {
       // Repository identity refreshes carry no chat rows and do not move the replay cursor.

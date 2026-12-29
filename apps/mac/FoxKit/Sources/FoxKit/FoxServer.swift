@@ -63,6 +63,7 @@ public struct ChatGroup: Codable, Sendable, Identifiable, Equatable {
 }
 
 public struct ShellState: Codable, Sendable, Equatable {
+  public internal(set) var stale = false
   public var projects: [Project]
   public var chats: [Chat]
   public var groups: [ChatGroup]

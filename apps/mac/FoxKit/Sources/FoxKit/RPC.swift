@@ -181,7 +181,10 @@ actor Link {
 
   private func remove(_ key: UUID) async {
     if observers.removeValue(forKey: key) != nil {
-      if observers.isEmpty { await remove(shellKey) }
+      if observers.isEmpty {
+        shell.state.stale = true
+        await remove(shellKey)
+      }
       return
     }
     listeners[key] = nil
@@ -365,6 +368,7 @@ actor Link {
   func cut() { socket?.cancel() }
   private func disconnect() {
     cut()
+    shell.state.stale = true
     socket = nil
     for id in Array(pending.keys) { fail(id) }
     for sub in feeds.values { sub.id = "" }

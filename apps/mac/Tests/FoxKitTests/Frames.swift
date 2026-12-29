@@ -130,3 +130,28 @@ private let frames = #"""
   }
   #expect(row.state == .running)
 }
+
+@MainActor @Test func isolatedCache() async throws {
+  let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().appending(path: ".build/" + UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let key = Data(repeating: 1, count: 32)
+  let cache = try SnapshotCache(directory: root, environmentID: "a", key: key)
+  let view = ChatViewState("chat")
+  let item = ChatMessage(id: "x", role: .assistant, text: "Hi", createdAt: Date())
+  try await cache.save([item], id: view.id)
+  try await cache.save(ShellState())
+  #expect(await cache.shell()?.stale == true)
+  let saved = try #require(await cache.messages(view.id))
+  view.apply(.snapshot(saved))
+  let original = try #require(view.rows.first)
+  var next = item
+  next.text = "Hi there"
+  view.apply(.upsert(next))
+  #expect(view.stale && view.rows.first === original && original.message.text == next.text)
+  let other = try SnapshotCache(directory: root, environmentID: "b", key: key)
+  #expect(await other.messages(view.id) == nil)
+  let rotated = try SnapshotCache(
+    directory: root, environmentID: "a", key: Data(repeating: 2, count: 32))
+  #expect(await rotated.shell() == nil)
+}
