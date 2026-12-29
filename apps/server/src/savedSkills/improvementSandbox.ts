@@ -138,7 +138,7 @@ export function trialCommand(
         cwd,
         chdir,
       );
-      env = { PATH: linuxPath, HOME: "/tmp", ...judgeEnvironment };
+      env = { PATH: `/usr/local/bin:${linuxPath}`, HOME: "/tmp", ...judgeEnvironment };
       break;
     case "git":
       isolation.push("--ro-bind", "/", "/", ...mounts);

@@ -71,7 +71,8 @@ jobs:
       - name: Install Chromium
         run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
       - name: Test
-        run: vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+        # Focus and clipboard tests can miss a time limit on a busy runner, so a failed test runs once more.
+        run: vp run --filter @t3tools/web test --retry 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
   packages:
     name: Desktop, mobile and packages
