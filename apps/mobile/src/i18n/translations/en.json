@@ -1,6 +1,7 @@
 {
   "4a315b5961cba6d7": "Could not return to Fox",
   "5efd7ec793b1e740": "Continue in Fox view",
+  "89b6927269e01f9d": "Your home folder is in this project, so agents can change files that run when you open a terminal.",
   "a26a46c274b18a09": "Write message",
   "0790045604eb5316": "Sign out of Fox Connect and sign in again.",
   "08329bedfc48c6a3": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Fox Connect for a public URL.",

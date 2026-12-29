@@ -1,6 +1,7 @@
 {
   "4a315b5961cba6d7": "Rückkehr zu Fox nicht möglich",
   "5efd7ec793b1e740": "In der Fox-Ansicht fortsetzen",
+  "89b6927269e01f9d": "Dein Benutzerordner liegt in diesem Projekt. Agenten können deshalb Dateien ändern, die beim Öffnen eines Terminals ausgeführt werden.",
   "a26a46c274b18a09": "Nachricht schreiben",
   "0790045604eb5316": "Melde dich bei Fox Connect ab und wieder an.",
   "08329bedfc48c6a3": "Funktioniert überall, wo die Adresse dieser Umgebung erreichbar ist, zum Beispiel über Tailscale oder deinen eigenen Proxy. Verknüpfe Fox Connect für eine öffentliche URL.",

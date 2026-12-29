@@ -46,6 +46,8 @@
   "2670fe65b60c9671": "Loading archived chats",
   "274c6b14d2f5df52": "このアドレスを呼び出せるのはこのコンピューターだけです。公開 URL を使うには Fox Connect をリンクしてください。",
   "27cef0630898ea5a": "ask before chat second click inline action",
+  "5e3add7df7032180": "このプロジェクトにはホームフォルダーが含まれるため、エージェントはターミナルを開いたときに実行されるファイルを変更できます。",
+  "7db7251d8f8c4783": "ホームフォルダーの警告を閉じる",
   "b6a6e5e1a8cc8ac4": "ask before chat history",
   "29802e916105bb77": ["現在 Fox Connect に接続できません。トンネルが復旧すると、ホスト型エージェントでこの URL を使用できます: ", ["url"]],
   "2aed9a06eed9e6dd": "このデバイスがホストと同じ Fox Connect アカウントにサインインしているか確認してください。",

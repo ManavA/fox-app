@@ -1,6 +1,7 @@
 {
   "4a315b5961cba6d7": "Nie udało się wrócić do Fox",
   "5efd7ec793b1e740": "Kontynuuj w widoku Fox",
+  "89b6927269e01f9d": "Twój folder domowy jest w tym projekcie, więc agenci mogą zmieniać pliki uruchamiane przy otwieraniu terminala.",
   "a26a46c274b18a09": "Napisz wiadomość",
   "0790045604eb5316": "Wyloguj się z Fox Connect i zaloguj ponownie.",
   "08329bedfc48c6a3": "Działa wszędzie tam, gdzie adres tego środowiska jest osiągalny, na przykład przez Tailscale lub własny proxy. Połącz Fox Connect, aby uzyskać publiczny URL.",

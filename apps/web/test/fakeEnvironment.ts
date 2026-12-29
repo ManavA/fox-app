@@ -727,6 +727,7 @@ export function installFakeEnvironment(
     readonly dshInstalled?: boolean;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    readonly homeDirectory?: string;
     readonly cloudVoiceTranscription?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
@@ -745,6 +746,7 @@ export function installFakeEnvironment(
   );
   baseServerConfig = {
     ...config,
+    ...(options?.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory }),
     environment: {
       ...config.environment,
       capabilities: {

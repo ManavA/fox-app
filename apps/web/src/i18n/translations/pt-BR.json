@@ -46,6 +46,8 @@
   "2670fe65b60c9671": "Loading archived chats",
   "274c6b14d2f5df52": "Só este computador pode acessar este endereço. Vincule o Fox Connect para ter uma URL pública.",
   "27cef0630898ea5a": "ask before chat second click inline action",
+  "5e3add7df7032180": "Sua pasta pessoal está neste projeto, então os agentes podem alterar arquivos executados quando você abre um terminal.",
+  "7db7251d8f8c4783": "Dispensar aviso da pasta pessoal",
   "b6a6e5e1a8cc8ac4": "ask before chat history",
   "29802e916105bb77": ["O Fox Connect está inacessível no momento. Um agente hospedado poderá usar esta URL quando o túnel se recuperar: ", ["url"]],
   "2aed9a06eed9e6dd": "Verifique se este dispositivo está conectado à mesma conta do Fox Connect que o host.",

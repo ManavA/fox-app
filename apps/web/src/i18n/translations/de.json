@@ -46,6 +46,8 @@
   "2670fe65b60c9671": "Loading archived chats",
   "274c6b14d2f5df52": "Nur dieser Computer kann diese Adresse aufrufen. Verknüpfe Fox Connect für eine öffentliche URL.",
   "27cef0630898ea5a": "ask before chat second click inline action",
+  "5e3add7df7032180": "Dein Benutzerordner liegt in diesem Projekt. Agenten können deshalb Dateien ändern, die beim Öffnen eines Terminals ausgeführt werden.",
+  "7db7251d8f8c4783": "Warnung zum Benutzerordner schließen",
   "b6a6e5e1a8cc8ac4": "ask before chat history",
   "29802e916105bb77": ["Fox Connect ist derzeit nicht erreichbar. Ein gehosteter Agent kann diese URL verwenden, sobald der Tunnel wieder funktioniert: ", ["url"]],
   "2aed9a06eed9e6dd": "Check that this device is signed in to the same Fox Connect account as the host.",

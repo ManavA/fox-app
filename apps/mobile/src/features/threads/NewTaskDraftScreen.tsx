@@ -56,6 +56,7 @@ import {
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
+import { isSameOrInsideProjectPath } from "@t3tools/shared/path";
 
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 
@@ -1075,6 +1076,12 @@ export function NewTaskDraftScreen(props: {
     </View>
   );
 
+  const homeDirectory = selectedEnvironmentServerConfig?.homeDirectory;
+  const holdsHomeFolder =
+    flow.workspaceMode === "local" &&
+    flow.workspaceCwd !== null &&
+    homeDirectory !== undefined &&
+    isSameOrInsideProjectPath(flow.workspaceCwd, homeDirectory);
   const draftControls = (viewportHeight: number) => (
     <View className="pb-1">
       {projectClone && projectClone.phase !== "done" && selectedProject ? (
@@ -1100,6 +1107,14 @@ export function NewTaskDraftScreen(props: {
             onRemove={() => void removeClonedProject()}
           />
         </View>
+      ) : null}
+      {holdsHomeFolder ? (
+        <Text className="px-2 pb-2 text-sm text-foreground-muted">
+          <T>
+            Your home folder is in this project, so agents can change files that run when you open a
+            terminal.
+          </T>
+        </Text>
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
       {flow.canChooseWorkspace ? workspaceControls : null}

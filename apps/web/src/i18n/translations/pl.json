@@ -46,6 +46,8 @@
   "2670fe65b60c9671": "Loading archived chats",
   "274c6b14d2f5df52": "Tylko ten komputer może wywołać ten adres. Powiąż środowisko z Fox Connect, aby uzyskać publiczny adres URL.",
   "27cef0630898ea5a": "ask before chat second click inline action",
+  "5e3add7df7032180": "Twój folder domowy jest w tym projekcie, więc agenci mogą zmieniać pliki uruchamiane przy otwieraniu terminala.",
+  "7db7251d8f8c4783": "Zamknij ostrzeżenie o folderze domowym",
   "b6a6e5e1a8cc8ac4": "ask before chat history",
   "29802e916105bb77": ["Fox Connect jest teraz nieosiągalny, więc hostowany agent będzie mógł użyć tego URL, gdy tunel zostanie przywrócony: ", ["url"]],
   "2aed9a06eed9e6dd": "Sprawdź, czy to urządzenie jest zalogowane na to samo konto Fox Connect co host.",

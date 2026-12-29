@@ -46,6 +46,8 @@
   "2670fe65b60c9671": "Loading archived chats",
   "274c6b14d2f5df52": "只有本机可以访问此地址。关联 Fox Connect 可获取公网 URL。",
   "27cef0630898ea5a": "ask before chat second click inline action",
+  "5e3add7df7032180": "此项目包含你的主目录，因此智能体可以更改打开终端时运行的文件。",
+  "7db7251d8f8c4783": "关闭主目录警告",
   "b6a6e5e1a8cc8ac4": "ask before chat history",
   "29802e916105bb77": ["Fox Connect 目前无法访问。隧道恢复后，托管智能体即可使用此 URL：", ["url"]],
   "2aed9a06eed9e6dd": "请确认此设备与主机登录了同一个 Fox Connect 账户。",

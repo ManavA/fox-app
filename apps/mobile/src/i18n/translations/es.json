@@ -1,6 +1,7 @@
 {
   "4a315b5961cba6d7": "No se pudo volver a Fox",
   "5efd7ec793b1e740": "Continuar en la vista de Fox",
+  "89b6927269e01f9d": "Tu carpeta personal está en este proyecto, así que los agentes pueden cambiar archivos que se ejecutan al abrir una terminal.",
   "a26a46c274b18a09": "Escribir mensaje",
   "0790045604eb5316": "Cierra sesión en Fox Connect y vuelve a iniciarla.",
   "08329bedfc48c6a3": "Funciona donde se pueda acceder a la dirección de este entorno, por ejemplo a través de Tailscale o de tu propio proxy. Vincula Fox Connect para tener una URL pública.",

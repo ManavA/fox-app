@@ -46,6 +46,8 @@
   "2670fe65b60c9671": "Loading archived chats",
   "274c6b14d2f5df52": "Bara den här datorn kan anropa den här adressen. Länka Fox Connect för en publik URL.",
   "27cef0630898ea5a": "ask before chat second click inline action",
+  "5e3add7df7032180": "Din hemmapp ingår i det här projektet, så agenter kan ändra filer som körs när du öppnar en terminal.",
+  "7db7251d8f8c4783": "Stäng varningen om hemmappen",
   "b6a6e5e1a8cc8ac4": "ask before chat history",
   "29802e916105bb77": ["Fox Connect kan inte nås just nu. En molnbaserad agent kan använda denna URL när tunneln fungerar igen: ", ["url"]],
   "2aed9a06eed9e6dd": "Kontrollera att den här enheten är inloggad på samma Fox Connect-konto som värden.",
