@@ -51,3 +51,12 @@ Rewrites of a marked file must be atomic, and only a finished write may be repor
 The protocol number is part of the socket's name and of the first message. A server that speaks another
 protocol starts its own host next to the old one, which keeps its terminals until they end. So keep
 protocol changes rare: they hide running terminals. Adding an optional field does not need one.
+
+## What it costs and gains
+
+`node native/terminal-host/bench.mjs` puts the same load on the host and on `node-pty` and prints both.
+On Linux Node spends less than half the processor time on output that comes from the host. Throughput
+is about the same without the `screen` feature; with it a burst that overflows the buffer takes about
+a third longer. A key typed beside a flooding terminal comes back later than with `node-pty`, but
+within a few milliseconds, because all terminals share one socket. The host does not make the server
+smaller: the history stays there. The reason to use it is that terminals outlive the server.
