@@ -44,6 +44,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -572,10 +573,8 @@ const make = Effect.gen(function* () {
       },
       client: undefined,
     }) satisfies McpInvocationScope;
-  const peerThread = yield* Cache.make({
-    capacity: 512,
-    timeToLive: "2 seconds",
-    lookup: Effect.fn("Swarms.peerThread")(function* (key: string) {
+  const peerThread = yield* Cache.makeWith(
+    Effect.fn("Swarms.peerThread")(function* (key: string) {
       const [environmentId, threadId, parentId, workerId] = key.split("\0");
       const parent = yield* shellOf(ThreadId.make(parentId!));
       if (parent === null) return null;
@@ -585,8 +584,40 @@ const make = Effect.gen(function* () {
           limit: 1,
           runLimit: 1,
         })
-        .pipe(Effect.orElseSucceed(() => null));
+        .pipe(
+          Effect.timeout("3 seconds"),
+          Effect.catch((error) =>
+            Effect.as(
+              Effect.logInfo("reading a worker on another computer failed", {
+                workerId,
+                message: error.message,
+              }),
+              null,
+            ),
+          ),
+        );
     }),
+    {
+      capacity: 512,
+      timeToLive: (read) =>
+        Exit.isSuccess(read) && read.value !== null ? "2 seconds" : "5 seconds",
+    },
+  );
+  type PeerThread = NonNullable<Effect.Success<ReturnType<typeof forwarding.readThread>>>;
+  /** What each remote worker's computer last said. It stays shown while that computer is silent. */
+  const lastPeerThreads = new Map<string, PeerThread>();
+  const readPeer = Effect.fnUntraced(function* (row: SwarmStore.WorkerRow) {
+    if (row.threadId === null) return null;
+    const read = yield* Cache.get(
+      peerThread,
+      [row.environmentId, row.threadId, row.parentThreadId, row.workerId].join("\0"),
+    );
+    if (read !== null) {
+      if (lastPeerThreads.size >= 512 && !lastPeerThreads.has(row.workerId))
+        lastPeerThreads.clear();
+      lastPeerThreads.set(row.workerId, read);
+    }
+    return read;
   });
 
   const depthOf = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -651,19 +682,15 @@ const make = Effect.gen(function* () {
           Effect.map(Option.getOrUndefined),
           Effect.orElseSucceed(() => undefined),
         );
+    const answer = link === undefined ? null : yield* readPeer(row);
+    // One cut call marks the computer unreachable, so an answer now counts for more.
     const disconnected =
       !local &&
       row.environmentId !== anyMachine &&
       (link === undefined ||
-        link.lastError !== null ||
-        (yield* links.lastReachable(row.environmentId)) === false);
-    const peer =
-      !local && !disconnected && row.threadId !== null
-        ? yield* Cache.get(
-            peerThread,
-            [row.environmentId, row.threadId, row.parentThreadId, row.workerId].join("\0"),
-          )
-        : null;
+        (answer === null &&
+          (link.lastError !== null || (yield* links.lastReachable(row.environmentId)) === false)));
+    const peer = answer ?? (local ? null : (lastPeerThreads.get(row.workerId) ?? null));
     const pendingRequest =
       shell?.pendingRuntimeRequest ?? peer?.thread.pendingRuntimeRequest ?? null;
     const blocked =
@@ -1239,12 +1266,12 @@ const make = Effect.gen(function* () {
       );
     }
     const best = bestPlace(found);
-    const reasons = found
-      .filter((option) => option !== best)
-      .map(({ label, reason }) => `${label}: ${reason}`);
     return {
       environmentId: best?.environmentId,
-      reason: reasons.length === 0 ? null : reasons.join("\n"),
+      reason:
+        best !== undefined || found.length === 0
+          ? null
+          : found.map(({ label, reason }) => `${label}: ${reason}`).join("\n"),
       places: found.map(({ free: _free, reason: _reason, ...option }): SwarmPlace =>
         option.environmentId === best?.environmentId ? { ...option, state: "chosen" } : option,
       ),
@@ -1775,6 +1802,40 @@ const make = Effect.gen(function* () {
   yield* forkParked(
     Stream.fromPubSub(yield* links.reachabilityChanges).pipe(
       Stream.runForEach(() => Effect.andThen(PubSub.publish(outputChanged, undefined), wake)),
+    ),
+  );
+
+  /** Another computer sends no word when its worker starts to wait for an approval. */
+  const peerRequests = new Map<string, string>();
+  const lookForPeerRequests = Effect.fn("Swarms.lookForPeerRequests")(function* () {
+    const remote = (yield* store.open).filter(
+      (row) => row.environmentId !== hereId && row.state === "running",
+    );
+    const reads = yield* Effect.forEach(
+      remote,
+      (row) => Effect.map(readPeer(row), (read) => ({ workerId: row.workerId, read })),
+      { concurrency: 4 },
+    );
+    let news = false;
+    for (const { workerId, read } of reads) {
+      const request =
+        read === null ? "no answer" : (read.thread.pendingRuntimeRequest?.id ?? "none");
+      if (request !== (peerRequests.get(workerId) ?? "none")) news = true;
+      peerRequests.set(workerId, request);
+    }
+    const open = new Set(remote.map(({ workerId }) => workerId));
+    for (const workerId of peerRequests.keys()) {
+      if (!open.has(workerId)) peerRequests.delete(workerId);
+    }
+    if (news) yield* announce;
+  });
+  yield* forkParked(
+    lookForPeerRequests().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("looking for waiting workers on other computers failed", { cause }),
+      ),
+      Effect.andThen(Effect.sleep("5 seconds")),
+      Effect.forever,
     ),
   );
 

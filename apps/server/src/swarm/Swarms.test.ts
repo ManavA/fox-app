@@ -1146,6 +1146,43 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
         }
         const resultTip = yield* git.resolveCommit({ cwd: worktree, revision: "HEAD" });
         if (machineChoice === "Box") {
+          const { turn, events } = box.turns.find((entry) => entry.turn.threadId === first)!;
+          const asks = (status: "pending" | "resolved") =>
+            Effect.flatMap(DateTime.now, (now) =>
+              Queue.offer(events, {
+                type: "runtime_request.updated",
+                driver: turn.providerThread.driver,
+                runtimeRequest: {
+                  id: RuntimeRequestId.make("request:commit"),
+                  nodeId: turn.rootNodeId,
+                  providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+                  nativeRequestRef: null,
+                  kind: "command",
+                  status,
+                  responseCapability: {
+                    type: "live",
+                    providerSessionId: turn.providerThread.providerSessionId!,
+                  },
+                  createdAt: now,
+                  resolvedAt: status === "resolved" ? now : null,
+                },
+              }),
+            );
+          yield* asks("pending");
+          // Any cut call to that computer says this, though it still answers.
+          yield* (yield* PeerLinks.PeerLinks).markReachability(descriptor.environmentId, false);
+          const waiting = yield* eventually(
+            groupOf(lead),
+            ({ workers }) => workers[0]?.state === "blocked",
+          );
+          expect(waiting.workers[0]).toMatchObject({
+            pendingRequest: { kind: "command" },
+            provider: codex.instanceId,
+            model: codex.model,
+          });
+          expect(waiting.workers[0]).not.toHaveProperty("disconnected");
+          yield* asks("resolved");
+          yield* eventually(statesOf(lead), (states) => states.startsWith("working"));
           yield* Ref.set(peer.offline, true);
           yield* service
             .send(scopeOf(lead), {
@@ -1153,16 +1190,17 @@ it.live.each(["Box", "any", "no machine named, but paired"] as const)(
               message: "This cannot be delivered while the link is down.",
             })
             .pipe(Effect.flip);
-          const disconnected = yield* groupOf(lead);
-          expect(disconnected.workers[0]).toMatchObject({ state: "working", disconnected: true });
+          const silent = yield* eventually(
+            groupOf(lead),
+            ({ workers }) => workers[0]?.disconnected === true,
+          );
+          expect(silent.workers[0]).toMatchObject({ state: "working", model: codex.model });
         }
         yield* box.end(first, "completed", "Peer tests pass.");
         yield* Ref.set(peer.offline, false);
         yield* eventually(statesOf(lead), (states) => states === "done working");
         const after = yield* groupOf(lead);
-        if (machineChoice === "any") {
-          expect(after.workers[0]?.reason).toBe("Swarm: Runs linux, but this worker needs darwin.");
-        }
+        expect(after.workers[0]?.reason).toBeNull();
         expect((yield* service.read(scopeOf(lead), after.workers[0]!.workerId)).result).toBe(
           "Peer tests pass.",
         );
