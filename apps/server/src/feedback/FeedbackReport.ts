@@ -207,6 +207,8 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "fox-app swarm stop",
   "fox-app learning",
   "fox-app learning count",
+  "fox-app learning tasks",
+  "fox-app learning try",
   "fox-app terminal",
   "fox-app terminal whoami",
   "fox-app terminal list",
