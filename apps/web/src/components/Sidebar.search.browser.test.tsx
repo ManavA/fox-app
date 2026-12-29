@@ -487,3 +487,33 @@ it("signs in to Tailscale from the phone page, and cancelling ends the wait", as
   signIn.push({ state: "signed-in" });
   await expect.element(dialog.getByText(/Waiting for the phone/)).toBeVisible();
 });
+
+const KEEP_TERMINALS = "Keep terminals running when Fox restarts";
+
+it("keeps terminals running once turned on, after saying what ends and that running terminals stay", async () => {
+  using _environment = installFakeEnvironment([], { terminalHost: "available" });
+  const patches: unknown[] = [];
+  using _update = answerRpc("server.updateSettings", (input) => {
+    patches.push(input);
+    return Effect.never;
+  });
+  await using app = await openApp("/settings/maintenance");
+  const control = app.getByRole("switch", { name: KEEP_TERMINALS });
+  await expect.element(control).toHaveAttribute("aria-checked", "false");
+  await expect.element(page.getByText(/agents in a terminal end/)).toBeVisible();
+  await expect.element(page.getByText(/never ends a running one/)).toBeVisible();
+  await control.click();
+  await expect.poll(() => patches).toMatchObject([{ patch: { terminalHost: true } }]);
+});
+
+it("shows that switch off with the reason where terminals cannot be kept", async () => {
+  using _environment = installFakeEnvironment([], {
+    terminalHost: "old-linux",
+    settings: { terminalHost: true },
+  });
+  await using app = await openApp("/settings/maintenance");
+  const control = app.getByRole("switch", { name: KEEP_TERMINALS });
+  await expect.element(page.getByText("Needs Linux 6.5 or later.")).toBeVisible();
+  await expect.element(control).toHaveAttribute("aria-disabled", "true");
+  await expect.element(control).toHaveAttribute("aria-checked", "false");
+});

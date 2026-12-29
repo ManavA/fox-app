@@ -3,7 +3,9 @@
 [`native/terminal-host`](../../native/terminal-host) is a small program that owns PTYs so that they
 outlive the server. The server uses it through
 [`TerminalHostAdapter`](../../apps/server/src/terminal/TerminalHostAdapter.ts) when the server setting
-`terminalHost` is on. It is off by default; `node-pty` stays the only way on Windows and the fallback
+`terminalHost` is on (**Settings → Maintenance → Keep terminals running when Fox restarts**). The server
+reports in the `terminalHost` capability whether the host can run, so that the switch can say why not;
+`terminalHostSupport.ts` has to follow the conditions in `peer.rs`. The setting is off by default; `node-pty` stays the only way on Windows and the fallback
 everywhere else. The browser protocol does not know which of the two runs a terminal.
 
 ## Who owns what

@@ -26,8 +26,8 @@ import {
   TERMINAL_HOST_PROTOCOL,
   TerminalHostConnection,
 } from "./terminalHostClient.ts";
+import { TERMINAL_HOST_BINARY as BINARY, terminalHostCandidates } from "./terminalHostSupport.ts";
 
-const BINARY = "fox-terminal-host";
 const SOCKET = `v${TERMINAL_HOST_PROTOCOL}.sock`;
 const ANSWER_TIMEOUT = "10 seconds";
 const ANY_SOCKET = /^v\d+\.sock$/;
@@ -127,13 +127,8 @@ const make = Effect.gen(function* () {
     Effect.promise(async () => connection?.close()).pipe(Effect.timeoutOption("2 seconds")),
   );
 
+  const candidates = yield* terminalHostCandidates;
   const findBinary = Effect.gen(function* () {
-    const candidates = [
-      ...(environment.FOX_TERMINAL_HOST_PATH ? [environment.FOX_TERMINAL_HOST_PATH] : []),
-      // Beside the desktop app's app.asar, which holds this file in apps/server/dist.
-      path.resolve(import.meta.dirname, "../../../../terminal-host", BINARY),
-      path.resolve(import.meta.dirname, "../../../../native/terminal-host/target/release", BINARY),
-    ];
     for (const candidate of candidates) {
       if (yield* fs.exists(candidate)) return candidate;
     }

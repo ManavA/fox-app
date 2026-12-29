@@ -1213,6 +1213,13 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "keep-terminals-running",
+    title: msg("Keep terminals running when Fox restarts"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+    searchTerms: [msg("terminal shell survive persist restart update crash quit background")],
+  },
+  {
     id: "keep-awake-while-agents-work",
     title: msg("Keep awake while agents work"),
     to: "/settings/maintenance",
@@ -2203,7 +2210,11 @@ const SETTINGS_SUBSECTIONS = {
   },
   updates: {
     title: msg("Updates"),
-    rows: ["provider-update-checks", "continue-threads-after-server-update"],
+    rows: [
+      "provider-update-checks",
+      "continue-threads-after-server-update",
+      "keep-terminals-running",
+    ],
   },
   background: {
     title: msg("Background activity"),

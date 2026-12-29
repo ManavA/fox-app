@@ -116,6 +116,9 @@ describe("searchSettings", () => {
     expect(ids("updates")).toEqual(
       expect.arrayContaining(["provider-update-checks", "continue-threads-after-server-update"]),
     );
+    for (const query of ["keep terminals running", "shell survive restart"]) {
+      expect(ids(query)).toContain("keep-terminals-running");
+    }
     const german = (message: string | Msg) =>
       mSource(message) === "Background activity" ? "Hintergrundaktivität" : mSource(message);
     for (const query of ["Background activity", "Hintergrundaktivität"]) {
