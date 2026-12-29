@@ -143,6 +143,30 @@ describe("Room", () => {
     expect(computer.closed).toBeNull();
   });
 
+  it("does not forget what an old connection has not read when a new one replaces it", async () => {
+    const { relay, place, computer, phone } = await connected();
+    const again = async () => (await place.open(relay.caller("phone", PHONE))) as FakeSocket;
+    const fill = (mebibytes: number) => {
+      for (let sent = 0; sent < mebibytes * 8; sent++) {
+        relay.clock.now += 1_000;
+        place.room.message(computer, bytes(128 * 1024));
+      }
+    };
+    fill(20);
+    const second = await again();
+    fill(20);
+    expect(second.closed).toBeNull();
+    place.sleep();
+    const third = await again();
+    fill(20);
+    expect(third.closed?.code).toBe(LINK_CLOSE.limit);
+
+    for (const gone of [phone, second, third]) gone.vanish();
+    const honest = await again();
+    fill(20);
+    expect(honest.closed).toBeNull();
+  });
+
   it("does not take an invented sign of reading", async () => {
     const { place, phone } = await connected();
     place.room.message(phone, linkMarkAnswer("guess"));

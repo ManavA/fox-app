@@ -8,7 +8,7 @@ import { Room, type RoomHost, type RoomSocket, type Seat } from "../src/core/roo
 import type { AlertSender } from "../src/core/apns.ts";
 import type { Store } from "../src/core/store.ts";
 
-export const memoryStore = (): Store & { readonly clear: () => void } => {
+const memoryStore = (): Store & { readonly clear: () => void } => {
   let database = new NodeSqlite.DatabaseSync(":memory:");
   return {
     run: <Row>(sql: string, ...values: ReadonlyArray<string | number | null>) =>
@@ -22,6 +22,8 @@ export const memoryStore = (): Store & { readonly clear: () => void } => {
 export interface FakeSocket extends RoomSocket {
   readonly got: Array<string | ArrayBuffer>;
   readonly closed: { code: number; reason: string } | null;
+  /** The device has answered the close, or its connection broke. Until then its buffers stay. */
+  readonly vanish: () => void;
   readonly ended: Promise<{ code: number; reason: string }>;
 }
 
@@ -42,6 +44,7 @@ export const makeRelay = (
 
   const makeRoom = () => {
     const sockets = new Set<FakeSocket>();
+    const leaving = new Set<FakeSocket>();
     const store = memoryStore();
     const wake = { at: null as number | null };
     const host: RoomHost = {
@@ -50,6 +53,7 @@ export const makeRelay = (
       on: () => service.on,
       invited: (invite) => invite === null || invite !== service.revoked,
       sockets: () => [...sockets],
+      leaving: () => [...leaving],
       spend: (input) => budget.spend(input, clock.now),
       alerts: options.alerts ?? null,
       wakeAt: (time) => void (wake.at = time),
@@ -81,6 +85,7 @@ export const makeRelay = (
           seat: structuredClone(seat) as Seat,
           save: () => undefined,
           got: [],
+          vanish: () => void leaving.delete(socket),
           get closed() {
             return closed;
           },
@@ -89,6 +94,7 @@ export const makeRelay = (
             closed ??= { code, reason };
             end(closed);
             sockets.delete(socket);
+            leaving.add(socket);
           },
         };
         sockets.add(socket);

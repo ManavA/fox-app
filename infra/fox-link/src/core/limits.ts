@@ -75,6 +75,8 @@ export const PORTION = { messages: 512, bytes: 16 * MIB };
 export const MARK_BYTES = 4 * MIB;
 /** More than all windows of an honest client together (16 MiB) with one mark on its way. */
 export const MAX_UNREAD_BYTES = 24 * MIB;
+/** With what replaced connections of the same device still hold. A device that changed networks fits. */
+export const MAX_UNREAD_IN_ALL_BYTES = 48 * MIB;
 
 const DAY_MS = 86_400_000;
 export const CODE_ROOM_LIFE_MS = 10 * 60_000;

@@ -102,17 +102,36 @@ describe("admit", () => {
   it("lets nobody in by invite until there is one, and takes one back without the others", async () => {
     const settings = (words: Record<string, string>) =>
       readSettings({ SERVICE: "on", ACCESS: "invite", ...words });
-    const token = await signedClaim(computer, { ...claim, invite: "friend" });
-    const both = settings({ INVITE_ANNA: "friend", INVITE_BEN: "other" });
+    const token = await signedClaim(computer, {
+      ...claim,
+      invite: "a-long-enough-word-for-friend",
+    });
+    const both = settings({
+      INVITE_ANNA: "a-long-enough-word-for-friend",
+      INVITE_BEN: "a-long-enough-word-for-other",
+    });
     expect(await ask(token, {}, settings({}))).toEqual({ reason: "refused" });
-    expect(await ask(token, {}, settings({ INVITE_BEN: "other" }))).toEqual({ reason: "refused" });
+    expect(await ask(token, {}, settings({ INVITE_BEN: "a-long-enough-word-for-other" }))).toEqual({
+      reason: "refused",
+    });
     const { invite } = (await ask(token, {}, both)) as Caller;
     expect(stillInvited(both, invite)).toBe(true);
-    expect(stillInvited(settings({ INVITE_ANNA: "new word", INVITE_BEN: "other" }), invite)).toBe(
-      false,
-    );
+    expect(
+      stillInvited(
+        settings({
+          INVITE_ANNA: "a-long-enough-word-for-a-new-one",
+          INVITE_BEN: "a-long-enough-word-for-other",
+        }),
+        invite,
+      ),
+    ).toBe(false);
     const request = { credential: `${LINK_PROTOCOL}, ${token}`, socket: true } as GateRequest;
     expect(inviteOf(request, both)).toBe(invite);
-    expect(inviteOf(request, settings({ INVITE_BEN: "other" }))).toBeNull();
+    expect(inviteOf(request, settings({ INVITE_BEN: "a-long-enough-word-for-other" }))).toBeNull();
+  });
+  it("does not take a word that is short enough to guess", async () => {
+    const settings = readSettings({ SERVICE: "on", ACCESS: "invite", INVITE_ANNA: "summer2027" });
+    const token = await signedClaim(computer, { ...claim, invite: "summer2027" });
+    expect(await ask(token, {}, settings)).toEqual({ reason: "refused" });
   });
 });

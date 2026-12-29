@@ -194,6 +194,58 @@ describe("the relay in Cloudflare's local runtime", () => {
     expect(seen.length).toBeLessThan((size / (128 * 1024)) * 2);
   });
 
+  it.each(["client ends first", "server ends first", "server leaves at once"])(
+    "gives a slow reader over TLS everything, or an error: %s",
+    async (how) => {
+      await using worker = await startWorker();
+      const pair = makePair();
+      const size = 300 * 1024;
+      using _phone = connect(worker, pair.phone, pair.phoneRoom, {
+        onStream: (stream) =>
+          void answerTls(stream, pair.phone, pair.computer).then((socket) => {
+            socket.resume();
+            if (how === "client ends first") {
+              socket.once("end", () => socket.end(Buffer.alloc(size)));
+            } else if (how === "server ends first") socket.end(Buffer.alloc(size));
+            else {
+              socket.write(Buffer.alloc(size));
+              socket.destroySoon();
+            }
+          }),
+      });
+      using computer = connect(worker, pair.computer, pair.computerRoom);
+      await computer.until("ready");
+      const socket = await dialTls(await computer.line.open(), pair.computer, pair.phone);
+      if (how === "client ends first") socket.end("GET");
+      let received = 0;
+      // Leaving out the end is an error here, so a loss cannot pass for a short answer.
+      for await (const chunk of socket) {
+        received += (chunk as Buffer).length;
+        await new Promise<void>((resolve) => void platform.after(30, resolve));
+      }
+      expect(received).toBe(size);
+    },
+  );
+
+  it("gives an error over TLS when the line drops in the middle", async () => {
+    await using worker = await startWorker();
+    const pair = makePair();
+    using phone = connect(worker, pair.phone, pair.phoneRoom, {
+      onStream: (stream) =>
+        void answerTls(stream, pair.phone, pair.computer).then((socket) => {
+          socket.on("error", () => undefined);
+          socket.write(Buffer.alloc(1_000));
+        }),
+    });
+    using computer = connect(worker, pair.computer, pair.computerRoom);
+    await computer.until("ready");
+    const socket = await dialTls(await computer.line.open(), pair.computer, pair.phone);
+    const read = async () => {
+      for await (const _ of socket) phone.line.stop();
+    };
+    await expect(read()).rejects.toThrow("The other device was away.");
+  });
+
   it("lets two devices with only a code meet, and nobody third", async () => {
     await using worker = await startWorker();
     const room = linkCodeRoom(NodeCrypto.scryptSync("K7QF2M9XR4TD", "fox-link", 32));
@@ -232,20 +284,37 @@ describe("the relay in Cloudflare's local runtime", () => {
   });
 
   it("takes back one invite and leaves the other", async () => {
-    const words = { ACCESS: "invite", INVITE_LAPTOP: "word-one", INVITE_PHONE: "word-two" };
+    const words = {
+      ACCESS: "invite",
+      INVITE_LAPTOP: "a-long-enough-word-for-laptop",
+      INVITE_PHONE: "a-long-enough-word-for-phone",
+    };
     await using worker = await startWorker(words);
     const [first, second] = [makePair(), makePair()];
-    using lost = connect(worker, first.phone, first.phoneRoom, { invite: "word-two" });
-    using kept = connect(worker, second.computer, second.computerRoom, { invite: "word-one" });
+    using lost = connect(worker, first.phone, first.phoneRoom, {
+      invite: "a-long-enough-word-for-phone",
+    });
+    using kept = connect(worker, second.computer, second.computerRoom, {
+      invite: "a-long-enough-word-for-laptop",
+    });
     await Promise.all([lost.until("alone"), kept.until("alone")]);
-    await worker.change({ ACCESS: "invite", INVITE_LAPTOP: "word-one", INVITE_PHONE: "" });
+    await worker.change({
+      ACCESS: "invite",
+      INVITE_LAPTOP: "a-long-enough-word-for-laptop",
+      INVITE_PHONE: "",
+    });
     expect(await lost.until("over")).toEqual({ at: "over", why: "refused" });
-    using again = connect(worker, second.computer, second.computerRoom, { invite: "word-one" });
+    using again = connect(worker, second.computer, second.computerRoom, {
+      invite: "a-long-enough-word-for-laptop",
+    });
     await again.until("alone");
   });
 
   it("slows strangers down by network without slowing down an invited device beside them", async () => {
-    await using worker = await startWorker({ ACCESS: "invite", INVITE_LAPTOP: "word-one" });
+    await using worker = await startWorker({
+      ACCESS: "invite",
+      INVITE_LAPTOP: "a-long-enough-word-for-laptop",
+    });
     const statuses = [];
     for (let host = 1; host <= 61; host++) {
       // oxlint-disable-next-line effecttsgo/global-fetch -- A stranger without the client.
@@ -258,7 +327,9 @@ describe("the relay in Cloudflare's local runtime", () => {
     expect(statuses.slice(0, 60)).not.toContain(429);
     expect(statuses.at(-1)).toBe(429);
     const pair = makePair();
-    using computer = connect(worker, pair.computer, pair.computerRoom, { invite: "word-one" });
+    using computer = connect(worker, pair.computer, pair.computerRoom, {
+      invite: "a-long-enough-word-for-laptop",
+    });
     await computer.until("alone");
   });
 

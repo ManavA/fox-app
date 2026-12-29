@@ -22,8 +22,14 @@ const HOUR = 3_600_000;
 /** Two ends of a connection whose messages arrive a little later, in order. */
 const connected = () => {
   const phoneGot: Array<ByteStream> = [];
-  const wire = { open: true };
-  const clock = { now, after };
+  const wire = { open: true, clockSetBack: 0, timers: 0 };
+  const clock = {
+    now: () => now() - wire.clockSetBack,
+    after: (milliseconds: number, run: () => void) => {
+      wire.timers++;
+      return after(milliseconds, run);
+    },
+  };
   const send = (to: () => Streams) => (frame: Uint8Array) => {
     const copy = frame.slice();
     after(1, () => wire.open && to().receive(copy));
@@ -42,7 +48,7 @@ const connected = () => {
     onStream: (stream) => void phoneGot.push(stream),
     send: send(() => computer),
   });
-  return { computer, phoneGot, wire };
+  return { computer, phone, phoneGot, wire };
 };
 
 const countOf = async (stream: ByteStream) => {
@@ -113,6 +119,62 @@ describe("Streams", () => {
     }
   });
 
+  it.each(["close", "lost"] as const)(
+    "lets a slow reader finish what ended before the %s",
+    async (how) => {
+      useClock();
+      const { computer, phone, phoneGot } = connected();
+      const stream = computer.open();
+      await vi.advanceTimersByTimeAsync(5);
+      const other = phoneGot[0]!;
+      const writer = other.writable.getWriter();
+      for (let sent = 0; sent < 4; sent++) await writer.write(new Uint8Array(75 * 1024));
+      const closing = writer.close();
+      await vi.advanceTimersByTimeAsync(50);
+      await closing;
+      if (how === "close") other.close();
+      else {
+        phone.failAll("lost");
+        computer.failAll("lost");
+      }
+      await vi.advanceTimersByTimeAsync(50);
+      await expect(stream.writable.getWriter().closed).rejects.toThrow();
+      expect(await countOf(stream)).toBe(300 * 1024);
+    },
+  );
+
+  it("does not take a reset before the end for an end", async () => {
+    useClock();
+    const { computer, phoneGot } = connected();
+    const stream = computer.open();
+    await vi.advanceTimersByTimeAsync(5);
+    void phoneGot[0]!.writable.getWriter().write(new Uint8Array(1_000));
+    await vi.advanceTimersByTimeAsync(50);
+    phoneGot[0]!.close();
+    await vi.advanceTimersByTimeAsync(50);
+    await expect(countOf(stream)).rejects.toThrow("closed the stream");
+  });
+
+  it("stays calm when the clock is set back, and still notices a sleeping device", async () => {
+    useClock();
+    const { computer, wire } = connected();
+    const stream = computer.open();
+    let failed = false;
+    stream.readable
+      .getReader()
+      .read()
+      .catch(() => (failed = true));
+    await vi.advanceTimersByTimeAsync(5);
+    wire.clockSetBack = 30 * 24 * HOUR;
+    wire.timers = 0;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(wire.timers).toBeLessThan(100);
+    expect(failed).toBe(false);
+    wire.open = false;
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(failed).toBe(true);
+  });
+
   it("gives an error when the other device falls asleep, and not when it is only quiet", async () => {
     useClock();
     const { computer, wire } = connected();
@@ -131,18 +193,27 @@ describe("Streams", () => {
 });
 
 describe("RelayLine", () => {
-  it.each(["not json", "null", "[]", '{"peer":"yes"}', '{"close":"x"}', '{"close":4429}'])(
-    "drops a relay that says %s, and tries again",
-    async (nonsense) => {
-      useClock();
-      const { line, sockets, say } = await fakeRelay();
-      expect(() => say(nonsense)).not.toThrow();
-      expect(line.state).toEqual({ at: "connecting" });
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(sockets).toHaveLength(2);
-      line.stop();
-    },
-  );
+  it.each([
+    "not json",
+    "null",
+    "[]",
+    '{"peer":"yes"}',
+    '{"close":"x"}',
+    '{"close":4429}',
+    '{"close":4408,"reason":"x","now":1e999}',
+    '{"close":4408,"reason":"x","now":-1}',
+    '{"close":4429,"reason":"Infinity","now":1799150400000}',
+    '{"close":4429,"reason":"soon","now":1799150400000}',
+    '{"close":1e999,"reason":"","now":1799150400000}',
+  ])("drops a relay that says %s, and tries again", async (nonsense) => {
+    useClock();
+    const { line, sockets, say } = await fakeRelay();
+    expect(() => say(nonsense)).not.toThrow();
+    expect(line.state).toEqual({ at: "connecting" });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sockets).toHaveLength(2);
+    line.stop();
+  });
 
   it("waits a day at most, however far away the time it is told", async () => {
     useClock();
@@ -180,6 +251,58 @@ describe("RelayLine", () => {
       await vi.advanceTimersByTimeAsync(1_000);
     }
     expect(sockets.length).toBeLessThan(600);
+    line.stop();
+  });
+
+  it("is back soon after a time without network, and at once when it is told", async () => {
+    useClock();
+    const { line, sockets, say, drop } = await fakeRelay();
+    const offline = async (minutes: number) => {
+      const end = now() + minutes * 60_000;
+      while (now() < end) {
+        if (sockets.at(-1)!.onclose !== null) drop();
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+    };
+    say('{"peer":true}');
+    await offline(60);
+    const before = sockets.length;
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(sockets.length).toBeGreaterThan(before);
+
+    await offline(60);
+    const last = sockets.length;
+    line.retryNow();
+    line.retryNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(last + 1);
+    say('{"peer":true}');
+    expect(line.state).toEqual({ at: "ready" });
+    line.stop();
+  });
+
+  it("asks a connection that may be dead when it is told that the network is back", async () => {
+    useClock();
+    const { line, sockets, say } = await fakeRelay();
+    say('{"peer":true}');
+    line.retryNow();
+    expect(sockets[0]!.sent).toEqual(["ping"]);
+    say("pong");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sockets).toHaveLength(1);
+    line.retryNow();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sockets).toHaveLength(2);
+    line.stop();
+  });
+
+  it("keeps to a wait the relay asked for, also when it is told to retry", async () => {
+    useClock();
+    const { line, sockets, say } = await fakeRelay();
+    say(JSON.stringify({ close: LINK_CLOSE.limit, reason: String(NOW + HOUR), now: NOW }));
+    line.retryNow();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sockets).toHaveLength(1);
     line.stop();
   });
 

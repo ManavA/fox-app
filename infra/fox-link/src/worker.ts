@@ -100,6 +100,11 @@ export class Room extends DurableObject<Env> {
           .getWebSockets()
           .filter((socket) => socket.readyState === WebSocket.OPEN)
           .map((socket) => this.#wrap(socket)),
+      leaving: () =>
+        ctx
+          .getWebSockets()
+          .filter((socket) => socket.readyState !== WebSocket.OPEN)
+          .map((socket) => this.#wrap(socket)),
       spend: (input) => env.BUDGET.getByName("day").spend(input),
       alerts: alertsOf(env),
       wakeAt: (time) => void ctx.storage.setAlarm(time),

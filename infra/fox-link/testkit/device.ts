@@ -1,9 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Test keys and certificates.
 import * as NodeCrypto from "node:crypto";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Test helper outside Effect.
-import * as NodeStream from "node:stream";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test helper outside Effect.
-import type * as NodeStreamWeb from "node:stream/web";
+import type * as NodeStream from "node:stream";
 import * as NodeTls from "node:tls";
 import {
   encodeLinkClaim,
@@ -14,6 +12,7 @@ import {
   type LinkClaim,
 } from "@t3tools/shared/foxLink/protocol";
 import type { ByteStream, LinkIdentity, LinkPlatform } from "@t3tools/shared/foxLink/client";
+import { nodeStreamOf } from "@t3tools/shared/foxLink/nodeStream";
 import * as NodeWs from "ws";
 
 const der = (tag: number, ...parts: ReadonlyArray<Uint8Array>) => {
@@ -113,12 +112,6 @@ export const nodePlatform = (seen: Array<Buffer | string> = []): LinkPlatform =>
   random: (length) => new Uint8Array(NodeCrypto.randomBytes(length)),
 });
 
-const duplexOf = ({ readable, writable }: ByteStream) =>
-  NodeStream.Duplex.fromWeb({
-    readable: readable as unknown as NodeStreamWeb.ReadableStream,
-    writable: writable as unknown as NodeStreamWeb.WritableStream,
-  });
-
 const checked = (socket: NodeTls.TLSSocket, event: string, expected: Device) =>
   new Promise<NodeTls.TLSSocket>((resolve, reject) => {
     socket.once("error", reject);
@@ -134,18 +127,24 @@ const checked = (socket: NodeTls.TLSSocket, event: string, expected: Device) =>
 const tlsOptions = ({ tls }: Device) =>
   ({ ...tls, minVersion: "TLSv1.3", rejectUnauthorized: false }) as const;
 
+/** Node's TLS does not close a stream below it that is no socket. */
+const closing = (socket: NodeTls.TLSSocket, below: NodeStream.Duplex) => {
+  socket.once("close", () => below.destroy());
+  return socket;
+};
+
 /** TLS as the pairing does it: both sides show a certificate, and each accepts only the one it knows. */
-export const dialTls = (stream: ByteStream, own: Device, expected: Device) =>
-  checked(
-    NodeTls.connect({ ...tlsOptions(own), socket: duplexOf(stream) }),
-    "secureConnect",
-    expected,
-  );
+export const dialTls = (stream: ByteStream, own: Device, expected: Device) => {
+  const below = nodeStreamOf(stream);
+  const socket = NodeTls.connect({ ...tlsOptions(own), socket: below });
+  return checked(closing(socket, below), "secureConnect", expected);
+};
 export const answerTls = (stream: ByteStream, own: Device, expected: Device) => {
-  const socket = new NodeTls.TLSSocket(duplexOf(stream), {
+  const below = nodeStreamOf(stream);
+  const socket = new NodeTls.TLSSocket(below, {
     ...tlsOptions(own),
     isServer: true,
     requestCert: true,
   });
-  return checked(socket, "secure", expected);
+  return checked(closing(socket, below), "secure", expected);
 };

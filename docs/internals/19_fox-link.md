@@ -31,7 +31,8 @@ are no accounts, and it never holds a credential for an environment.
   them. Computers use protocol pings, which are free; other clients send a counted `ping`.
 - **The relay has no back pressure.** The client's window per stream is what keeps its memory small. The
   relay also asks each reader every 4 MiB to return a random mark, and cuts it off at 24 MiB without
-  one. Other messages, such as a ping, prove nothing: a device can send while it does not read.
+  one. Other messages, such as a ping, prove nothing: a device can send while it does not read. What
+  replaced connections still hold counts too, so reconnecting gives no fresh allowance.
 - **A limit names what ran out.** Only connections, messages or data may stop new connections for everybody.
   When only new pairs or alerts run out, known pairs must not notice.
 - **One pace per connection to the relay,** not per visit of the other device. The relay counts by connection.
@@ -45,6 +46,15 @@ are no accounts, and it never holds a credential for an environment.
 
 Not wired yet. The pairing code (`apps/server/src/pairing`) needs:
 
+- **The stream below TLS:** always `nodeStreamOf` (`@t3tools/shared/foxLink/nodeStream`), never
+  `Duplex.fromWeb`. Node drops decrypted data that nobody has read yet when the stream below TLS
+  closes, without an error. `nodeStreamOf` never closes by itself, so the owner must call its `destroy()`
+  when the TLS socket closes. `PairClient.connect` and `PairDoor` already do.
+- **When an answer is complete:** only when HTTP says so, by `content-length` or the last chunk. A TLS socket
+  that closes without `end` has failed. A plain `end` proves nothing either: the relay can end a stream
+  early, and Node reports that as a normal end. A finished write does not prove that anything arrived; the
+  other side's answer does. `PairClient.request` waits for the response's `end` and fails on `close`; keep that.
+- **Network is back, app opened:** call `RelayLine.retryNow`. Without it, a device can take 90 seconds to return.
 - **Out:** `PairedComputers.ask` tries the saved addresses. After them it opens a stream with
   `RelayLine.open` and gives it to `PairClient.request` as the socket below TLS.
 - **In:** a `RelayLine` per pair while pairs exist. Its `onStream` hands each stream to the TLS server in

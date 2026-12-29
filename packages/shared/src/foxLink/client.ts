@@ -89,7 +89,12 @@ const PING_EVERY_MS = 50_000;
 const ANSWER_WITHIN_MS = 20_000;
 const OPEN_WITHIN_MS = 10_000;
 const FIRST_RETRY_MS = 1_000;
+/** When the relay answers but the connections do not last. */
 const LAST_RETRY_MS = 5 * 60_000;
+/** Without a network, a try costs the relay nothing. */
+const LAST_OFFLINE_RETRY_MS = 60_000;
+/** When there is a reason to doubt a connection. */
+const DOUBT_MS = 5_000;
 /** A connection that lasted this long was a good one; the next retry is quick again. */
 const STEADY_MS = 5 * 60_000;
 /** Also keeps the time within what a timer can hold. */
@@ -107,14 +112,18 @@ const parse = (text: string): unknown => {
 const fieldsOf = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 
+/** Between 2020 and 2100. Another time would only do harm to whatever counts with it. */
+const isTime = (value: unknown): value is number =>
+  typeof value === "number" && value > 1_577_836_800_000 && value < 4_102_444_800_000;
+
 /** Null for anything a relay of this protocol does not say. */
 const readNotice = (text: string): LinkNotice | null => {
   const { peer, mark, close, reason, now } = fieldsOf(parse(text));
   if (typeof peer === "boolean") return { peer };
   if (typeof mark === "string") return { mark };
-  return typeof close === "number" && typeof reason === "string" && typeof now === "number"
-    ? { close, reason, now }
-    : null;
+  if (!Number.isInteger(close) || typeof reason !== "string" || !isTime(now)) return null;
+  const waits = close === LINK_CLOSE.limit;
+  return waits && !isTime(Number(reason)) ? null : { close: close as number, reason, now };
 };
 
 const credential = async (
@@ -150,6 +159,11 @@ export class RelayLine {
   #cancelTimer: (() => void) | undefined;
   #retry = FIRST_RETRY_MS;
   #connectedAt: number | undefined;
+  #dialedAt = 0;
+  /** Whether this try got through to the relay. */
+  #reached = false;
+  /** Whether an answer to a ping is due. */
+  #asked = false;
   #clockOffset = 0;
 
   /** Connects at once. `onStream` gets what the other device opens; its key is not proven yet. */
@@ -213,6 +227,26 @@ export class RelayLine {
     }
   }
 
+  /**
+   * For "the network is back" and "the app was opened": tries at once, or finds out whether the
+   * present connection still works. A wait the relay asked for stays.
+   */
+  retryNow() {
+    const { platform } = this.#options;
+    if (this.#state.at === "over" || this.#state.at === "paused") return;
+    if (this.#socket !== undefined && this.#connectedAt !== undefined) {
+      if (!this.#asked) this.#ask(this.#socket, DOUBT_MS);
+      return;
+    }
+    const dialing = this.#socket !== undefined;
+    if (dialing && Math.abs(platform.now() - this.#dialedAt) < DOUBT_MS) return;
+    // Without a timer, the signature for a new try is being made.
+    if (this.#cancelTimer === undefined) return;
+    this.#drop();
+    this.#retry = FIRST_RETRY_MS;
+    void this.#connect();
+  }
+
   stop() {
     this.#over("stopped");
   }
@@ -257,6 +291,8 @@ export class RelayLine {
     url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
     const socket = platform.socket(url.href, [LINK_PROTOCOL, token]);
     this.#socket = socket;
+    this.#dialedAt = platform.now();
+    this.#reached = false;
     this.#streams = new Streams({
       side: this.#side,
       start: new DataView(platform.random(4).slice().buffer).getUint32(0),
@@ -268,6 +304,7 @@ export class RelayLine {
     });
     socket.binaryType = "arraybuffer";
     socket.onerror = () => undefined;
+    socket.onopen = () => void (this.#reached = true);
     socket.onmessage = ({ data }) => this.#receive(socket, data);
     socket.onclose = ({ code, reason }) => this.#closed(code, reason);
     socket.on?.("pong", () => this.#alive(socket));
@@ -275,6 +312,7 @@ export class RelayLine {
   }
 
   #receive(socket: LinkSocket, data: unknown) {
+    this.#reached = true;
     this.#alive(socket);
     if (typeof data !== "string") {
       return this.#streams?.receive(new Uint8Array(data as ArrayBuffer));
@@ -291,13 +329,19 @@ export class RelayLine {
 
   #alive(socket: LinkSocket) {
     if (socket !== this.#socket) return;
-    const { platform } = this.#options;
+    this.#asked = false;
     this.#cancelTimer?.();
-    this.#cancelTimer = platform.after(PING_EVERY_MS, () => {
-      if (socket.ping === undefined) socket.send("ping");
-      else socket.ping();
-      this.#cancelTimer = platform.after(ANSWER_WITHIN_MS, () => this.#closed(1006, ""));
-    });
+    this.#cancelTimer = this.#options.platform.after(PING_EVERY_MS, () =>
+      this.#ask(socket, ANSWER_WITHIN_MS),
+    );
+  }
+
+  #ask(socket: LinkSocket, withinMs: number) {
+    this.#asked = true;
+    if (socket.ping === undefined) socket.send("ping");
+    else socket.ping();
+    this.#cancelTimer?.();
+    this.#cancelTimer = this.#options.platform.after(withinMs, () => this.#closed(1006, ""));
   }
 
   #closed(code: number, reason: string, relayNow?: number) {
@@ -318,12 +362,19 @@ export class RelayLine {
         return this.#over("refused");
       case LINK_CLOSE.limit:
       case LINK_CLOSE.off:
-        return this.#pause((Number(reason) || 0) - (now + this.#clockOffset));
+        return this.#pause(
+          (isTime(Number(reason)) ? Number(reason) : 0) - (now + this.#clockOffset),
+        );
     }
-    const wait = this.#retry * (0.5 + this.#options.platform.random(1)[0]! / 256);
+    const longest = this.#reached ? LAST_RETRY_MS : LAST_OFFLINE_RETRY_MS;
+    const wait =
+      Math.min(this.#retry, longest) * (0.5 + this.#options.platform.random(1)[0]! / 256);
     this.#retry = Math.min(this.#retry * 2, LAST_RETRY_MS);
     this.#set({ at: "connecting" });
-    this.#cancelTimer = this.#options.platform.after(wait, () => void this.#connect());
+    this.#cancelTimer = this.#options.platform.after(wait, () => {
+      this.#cancelTimer = undefined;
+      void this.#connect();
+    });
   }
 
   #pause(asked: number) {
@@ -331,6 +382,7 @@ export class RelayLine {
     const wait = Math.min(Math.max(asked, LAST_RETRY_MS), LONGEST_PAUSE_MS);
     this.#set({ at: "paused", until: platform.now() + wait });
     this.#cancelTimer = platform.after(wait + platform.random(1)[0]! * 1_000, () => {
+      this.#cancelTimer = undefined;
       this.#set({ at: "connecting" });
       void this.#connect();
     });
@@ -352,7 +404,7 @@ const ask = async (options: RelayOptions, action: LinkAction, input?: object) =>
   };
   let result = await send(0);
   const { reason, now } = result.answer;
-  if (reason === "clock" && typeof now === "number") {
+  if (reason === "clock" && isTime(now)) {
     result = await send(now - options.platform.now());
   }
   const { status, answer } = result;

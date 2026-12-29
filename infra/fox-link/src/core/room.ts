@@ -19,6 +19,7 @@ import {
   ENDED_ROOM_LIFE_MS,
   MARK_BYTES,
   MAX_UNREAD_BYTES,
+  MAX_UNREAD_IN_ALL_BYTES,
   PORTION,
   UNUSED_ROOM_LIFE_MS,
   dayOf,
@@ -62,6 +63,8 @@ export interface RoomHost {
   /** Whether a connection that came with this invite may go on. */
   readonly invited: (invite: string | null) => boolean;
   readonly sockets: () => ReadonlyArray<RoomSocket>;
+  /** Closed from here, but the device has not answered that. What it has not read is still in memory. */
+  readonly leaving: () => ReadonlyArray<RoomSocket>;
   readonly spend: (input: Spend) => Promise<Decision>;
   readonly alerts: AlertSender | null;
   /** Calls `wake` at that time, instead of any earlier wish. */
@@ -197,7 +200,11 @@ export class Room {
     const partner = this.#partner(socket);
     if (partner === undefined) return socket.send(JSON.stringify({ peer: false }));
     partner.seat.unread += size;
-    if (partner.seat.unread > MAX_UNREAD_BYTES) {
+    const held = this.#host
+      .leaving()
+      .filter(({ seat }) => seat.slot === partner.seat.slot)
+      .reduce((sum, { seat }) => sum + seat.unread, partner.seat.unread);
+    if (partner.seat.unread > MAX_UNREAD_BYTES || held > MAX_UNREAD_IN_ALL_BYTES) {
       return this.#leave(partner, LINK_CLOSE.limit, this.#soon());
     }
     partner.send(data);

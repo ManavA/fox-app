@@ -43,18 +43,22 @@ Cloudflare can restore a Durable Object's database for up to 30 days, so deleted
 
 ## Set it up
 
-You need a Cloudflare account that holds the domain. Run everything in this folder.
+You need a Cloudflare account that holds the domain. Start in the top folder of this repository:
 
 ```sh
 pnpm install --filter @t3tools/fox-link
 cd infra/fox-link
 npx wrangler login
 npx wrangler deploy                          # also connects relay.foxapp.us and gets its certificate
-npx wrangler secret put INVITE_ANNA_PHONE    # asks for the word: long and random
+openssl rand -base64 32                      # prints an invite word; copy it
+npx wrangler secret put INVITE_ANNA_PHONE    # asks for the word; paste it
 curl https://relay.foxapp.us/                # answers: Fox link
 ```
 
-Nobody can connect until there is a secret whose name starts with `INVITE_`. Give each device its own; the
+Run all commands further down in `infra/fox-link` too.
+
+Nobody can connect until there is a secret whose name starts with `INVITE_`. A word with fewer than 20
+characters lets nobody in. Give each device its own; the
 word goes into Fox next to the relay's address. The relay's counts and connections hold the name, so choose
 one that tells you enough and others little. To take one back, for example for a lost phone:
 
@@ -125,7 +129,8 @@ A connection reports what it used every 512 messages or 16 MiB and when it close
 passed by that much per open connection. A code's room reports eight times as often.
 
 Also: two connections per pair; 200 messages and 8 MiB a second per connection; 128 KiB per message; at
-most 24 MiB that a device was sent and has not shown to have read. Tries a minute and Cloudflare location
+most 24 MiB that a device was sent and has not shown to have read, or 48 MiB with what its replaced
+connections still hold. Tries a minute and Cloudflare location
 (approximate): 60 per network without a valid invite, 120 per invite and network with one.
 With `ACCESS` set to `open` there is no invite to count by, and everybody shares the 60 per network.
 
