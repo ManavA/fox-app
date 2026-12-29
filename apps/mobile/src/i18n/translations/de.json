@@ -8623,6 +8623,8 @@
   "a60208f1fdcada43": "Er kennt diesen Computer nicht mehr. Kopple ihn erneut.",
   "83ec857159f1aad4": "Aus",
   "3915c4858e01f8b7": ["Aus. Zuletzt gesehen: ", ["time"]],
+  "7c6c6ebcecb1e77e": "macOS scheint Fox den Zugriff auf dein lokales Netzwerk zu verwehren. Erlaube Fox unter Systemeinstellungen, Datenschutz & Sicherheit, Lokales Netzwerk.",
+  "14635c1075a0f6e7": [["label"], " erreicht diesen Computer, aber umgekehrt geht es nicht. Von hier kann keine Arbeit dorthin gehen."],
   "5e21198448343fe5": [["label"], " ist aus. Dort steht dieser Computer noch in der Liste, er kann sich aber nicht mehr verbinden."],
   "34227faea5044459": "Der Code ist falsch.",
   "5d1f0d3b81bfd3e3": [["count", "plural", { "one": "Der Code ist falsch. Noch ein Versuch.", "other": ["Der Code ist falsch. Noch ", ["count"], " Versuche."] }]],

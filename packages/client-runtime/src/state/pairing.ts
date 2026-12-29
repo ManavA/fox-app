@@ -142,6 +142,25 @@ export function pairedComputerStatus(computer: PairedComputer, m: M, now: string
   return m(msg`Off. Last seen ${{ time }}`);
 }
 
+const localNetworkBlocked = msg(
+  "macOS seems to block Fox from your local network. Allow Fox in System Settings, Privacy & Security, Local Network.",
+);
+
+/** What keeps this computer from the other one, where Fox can tell. */
+export const pairedComputerProblems = (
+  computer: Pick<PairedComputer, "label" | "oneWay" | "localNetworkBlocked">,
+  m: M,
+): ReadonlyArray<string> => [
+  ...(computer.oneWay === true
+    ? [
+        m(
+          msg`${{ label: computer.label }} reaches this computer, but this computer cannot reach it. No work can go there from here.`,
+        ),
+      ]
+    : []),
+  ...(computer.localNetworkBlocked === true ? [m(localNetworkBlocked)] : []),
+];
+
 /**
  * The links, with a paired computer on or off as its pair says. The pair is pushed at each change,
  * while a link was asked once, and its server can be slower to answer than the pair itself.
@@ -217,6 +236,8 @@ export function pairingFailureText(
           "The other computer does not answer. Both must be on the same Wi-Fi or Tailscale. On a Mac, allow Fox under Local Network. Guest Wi-Fi can block this.",
         ),
       );
+    case "local_network":
+      return m(localNetworkBlocked);
     case "declined":
       return m(msg("The other computer said no."));
     case "self":

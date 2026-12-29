@@ -1183,7 +1183,7 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
   pcm: Schema.Uint8Array,
 });
 
-export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
+export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access", "local-network"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
 export const DesktopApprovalCommand = Schema.String.check(

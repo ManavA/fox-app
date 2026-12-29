@@ -9101,6 +9101,8 @@
   "a60208f1fdcada43": "Nie zna już tego komputera. Sparuj ponownie.",
   "83ec857159f1aad4": "Wyłączony",
   "3915c4858e01f8b7": ["Wyłączony. Ostatnio widziany: ", ["time"]],
+  "7c6c6ebcecb1e77e": "Wygląda na to, że macOS blokuje Fox dostęp do sieci lokalnej. Zezwól Fox w: Ustawienia systemowe, Prywatność i ochrona, Sieć lokalna.",
+  "14635c1075a0f6e7": [["label"], " łączy się z tym komputerem, ale ten komputer nie może połączyć się z tamtym. Nie można stąd wysłać tam pracy."],
   "5e21198448343fe5": [["label"], " jest wyłączony. Nadal pokazuje ten komputer, ale nie może się już połączyć."],
   "34227faea5044459": "Kod jest nieprawidłowy.",
   "5d1f0d3b81bfd3e3": [["count", "plural", { "one": "Kod jest nieprawidłowy. Została jedna próba.", "few": ["Kod jest nieprawidłowy. Zostały ", ["count"], " próby."], "many": ["Kod jest nieprawidłowy. Zostało ", ["count"], " prób."], "other": ["Kod jest nieprawidłowy. Zostało ", ["count"], " próby."] }]],

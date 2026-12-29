@@ -47,6 +47,10 @@ export const PairedComputer = Schema.Struct({
   pairedAs: Schema.String,
   /** `removed`: it answers, but no longer knows this computer. */
   status: Schema.Literals(["on", "off", "removed", "other_version"]),
+  /** It is on because it reaches this computer, but this computer cannot reach it. */
+  oneWay: Schema.optionalKey(Schema.Boolean),
+  /** macOS seems to keep Fox on this computer off the local network. */
+  localNetworkBlocked: Schema.optionalKey(Schema.Boolean),
   pairedAt: Schema.DateTimeUtc,
   lastSeenAt: Schema.NullOr(Schema.DateTimeUtc),
 });
@@ -59,6 +63,8 @@ export const PairingFailureReason = Schema.Literals([
   /** The address is no private address of another computer. */
   "address",
   "unreachable",
+  /** macOS seems to keep Fox on this computer off the local network. */
+  "local_network",
   /** It answers, but shows no code. */
   "no_code",
   "wrong_code",

@@ -174,6 +174,73 @@ it("lists a paired computer with its state, rights and removal", async () => {
   await expect.element(screen.getByText(/no longer knows this computer/)).toBeVisible();
 });
 
+it("says when it cannot reach a computer that is on, and opens the macOS page", async () => {
+  const opened: Array<string> = [];
+  const row = (more: Partial<PairedComputer>, onOpenLocalNetwork?: () => void) => (
+    <PairedComputerRow
+      computer={{
+        ...mini,
+        access: "workers",
+        theirAccess: "workers",
+        sendsWork: true,
+        pairedAs: "Mac mini",
+        status: "on",
+        pairedAt: later,
+        lastSeenAt: null,
+        ...more,
+      }}
+      busy={false}
+      onAccess={() => {}}
+      onSendsWork={() => {}}
+      onAnswersWork={() => {}}
+      onRemove={() => {}}
+      onOpenLocalNetwork={onOpenLocalNetwork}
+    />
+  );
+  const button = { name: "Open System Settings" };
+  await using screen = await render(row({ oneWay: true }, () => opened.push("page")));
+  await expect.element(screen.getByText(/On · macOS/)).toBeVisible();
+  await expect.element(screen.getByText(/this computer cannot reach it/)).toBeVisible();
+  await expect.element(screen.getByRole("button", button)).not.toBeInTheDocument();
+  await screen.rerender(row({ localNetworkBlocked: true }, () => opened.push("page")));
+  await expect.element(screen.getByText(/macOS seems to block Fox/)).toBeVisible();
+  await screen.getByRole("button", button).click();
+  expect(opened).toEqual(["page"]);
+  await screen.rerender(row({ localNetworkBlocked: true }));
+  await expect.element(screen.getByText(/macOS seems to block Fox/)).toBeVisible();
+  await expect.element(screen.getByRole("button", button)).not.toBeInTheDocument();
+});
+
+it("explains the macOS question before Fox looks for computers", async () => {
+  const done: Array<string> = [];
+  const dialog = (mac: boolean, blocked = false) => (
+    <PairingSteps
+      step={{ step: "idle" }}
+      nearby={[]}
+      problem={blocked ? "macOS seems to block Fox." : null}
+      mac={mac}
+      onOpenLocalNetwork={blocked ? () => done.push("page") : undefined}
+      busy={false}
+      onEnterCode={() => done.push("look")}
+      onShowCode={() => {}}
+      onJoin={() => {}}
+      onConfirm={() => {}}
+      onCancel={() => {}}
+      onClose={() => {}}
+    />
+  );
+  await using screen = await render(dialog(false));
+  const question = screen.getByText(/macOS may then ask/);
+  await expect.element(question).not.toBeInTheDocument();
+  await screen.rerender(dialog(true));
+  await expect.element(question).toBeVisible();
+  expect(done).toEqual([]);
+  await screen.getByRole("button", { name: "Enter a code" }).click();
+  await screen.rerender(dialog(true, true));
+  await screen.getByRole("button", { name: "Open System Settings" }).click();
+  expect(done).toEqual(["look", "page"]);
+});
+
 it("asks for an invite word only when the relay wants one", async () => {
   const done: Array<unknown> = [];
   const rows = (relay: Partial<PairingRelay>, problem: string | null = null) => (

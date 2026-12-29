@@ -8498,6 +8498,8 @@
   "a60208f1fdcada43": "Ele não conhece mais este computador. Pareie de novo.",
   "83ec857159f1aad4": "Desligado",
   "3915c4858e01f8b7": ["Desligado. Visto por último: ", ["time"]],
+  "7c6c6ebcecb1e77e": "Parece que o macOS está bloqueando o acesso do Fox à sua rede local. Permita o Fox em Ajustes do Sistema, Privacidade e Segurança, Rede Local.",
+  "14635c1075a0f6e7": [["label"], " alcança este computador, mas este computador não alcança o outro. Não é possível enviar trabalho daqui para lá."],
   "5e21198448343fe5": [["label"], " está desligado. Ele ainda lista este computador, mas não pode mais se conectar."],
   "34227faea5044459": "O código está errado.",
   "5d1f0d3b81bfd3e3": [["count", "plural", { "one": "O código está errado. Resta uma tentativa.", "other": ["O código está errado. Restam ", ["count"], " tentativas."] }]],

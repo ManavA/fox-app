@@ -36,6 +36,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isPrivateNetworkAddress } from "../startupAccess.ts";
 import * as MemorySync from "./MemorySync.ts";
+import { MacLocalNetwork } from "./macLocalNetwork.ts";
 import * as PairClient from "./PairClient.ts";
 import * as PairDoor from "./PairDoor.ts";
 import * as PairFinder from "./PairFinder.ts";
@@ -258,6 +259,7 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
   const timing = yield* PairTiming;
+  const blockedByMac = yield* MacLocalNetwork;
   const scope = yield* Effect.scope;
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const doorLock = yield* Semaphore.make(1);
@@ -272,6 +274,20 @@ const make = Effect.gen(function* () {
   /** Keys of the computers that only the relay reaches, and when they were last greeted over it. */
   const far = new Map<string, number>();
   let lookOutUntil = 0;
+  /** When each computer last greeted this one directly. It does so once per `contact`. */
+  const reachedUs = new Map<EnvironmentId, number>();
+  const reachedLately = (computer: EnvironmentId, now: number) =>
+    Math.abs(now - (reachedUs.get(computer) ?? 0)) < Duration.toMillis(timing.contact) * 1.5;
+  /** The computers that did not answer this one last time, and since when. */
+  const unreached = new Map<
+    EnvironmentId,
+    { readonly since: number; readonly oneWay: boolean; readonly blocked: boolean }
+  >();
+  const forgetStatus = (computer: EnvironmentId) => {
+    status.delete(computer);
+    reachedUs.delete(computer);
+    unreached.delete(computer);
+  };
   const snapshot = yield* SubscriptionRef.make<PairingSnapshot>({
     step: { step: "idle" },
     computers: [],
@@ -329,10 +345,16 @@ const make = Effect.gen(function* () {
         theirSession: _theirSession,
         addresses: _addresses,
         ...row
-      }): PairedComputer => ({
-        ...row,
-        status: status.get(row.environmentId) ?? "off",
-      }),
+      }): PairedComputer => {
+        const now = status.get(row.environmentId) ?? "off";
+        const failure = unreached.get(row.environmentId);
+        return {
+          ...row,
+          status: now,
+          ...(now === "on" && failure?.oneWay === true ? { oneWay: true } : {}),
+          ...(failure?.blocked === true ? { localNetworkBlocked: true } : {}),
+        };
+      },
     );
     const step = stepOf(session);
     yield* SubscriptionRef.set(snapshot, { step, computers, relay: yield* relay.view });
@@ -459,6 +481,17 @@ const make = Effect.gen(function* () {
       });
       if (answer === null && spared) return;
       if (answer !== null && far.has(fingerprint)) far.set(fingerprint, now);
+      if (answer === null) {
+        const blocked = yield* blockedByMac(row.addresses);
+        const failedAt = yield* Clock.currentTimeMillis;
+        const since = unreached.get(row.environmentId)?.since ?? failedAt;
+        // One that came by before the first failure may just have been switched off.
+        const oneWay = (reachedUs.get(row.environmentId) ?? 0) > since;
+        unreached.set(row.environmentId, { since, oneWay, blocked });
+        if (reachedLately(row.environmentId, failedAt)) return;
+      } else {
+        unreached.delete(row.environmentId);
+      }
       const greeting = decodeGreeting(answer?.body);
       const refusal = Option.getOrUndefined(decodeRefusal(answer?.body));
       if (answer?.status === 200 && Option.isSome(greeting)) {
@@ -490,13 +523,18 @@ const make = Effect.gen(function* () {
     if (row !== undefined) {
       const ready = (yield* relay.line(fingerprint))?.state.at === "ready";
       if (ready && status.get(row.environmentId) !== "on") yield* contact(row);
-      if (!ready && far.delete(fingerprint)) status.set(row.environmentId, "off");
+      if (!ready && far.delete(fingerprint)) {
+        const now = yield* Clock.currentTimeMillis;
+        if (!reachedLately(row.environmentId, now)) status.set(row.environmentId, "off");
+      }
     }
     yield* publish;
   });
 
   const greetSilent = Effect.gen(function* () {
-    const silent = (yield* rows).filter(({ environmentId }) => status.get(environmentId) !== "on");
+    const silent = (yield* rows).filter(
+      ({ environmentId }) => status.get(environmentId) !== "on" || unreached.has(environmentId),
+    );
     if (silent.length === 0) return;
     yield* Effect.forEach(silent, (row) => contact(row), { concurrency: 4, discard: true });
     yield* publish;
@@ -521,7 +559,12 @@ const make = Effect.gen(function* () {
       if (now >= contactAt || woke) {
         if ((yield* rows).length > 0) yield* greetAll(!woke);
         contactAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(timing.contact);
-      } else if (now < lookOutUntil) {
+      } else if (
+        now < lookOutUntil ||
+        [...unreached.keys()].some(
+          (computer) => status.get(computer) === "on" && !reachedLately(computer, now),
+        )
+      ) {
         yield* greetSilent;
       }
       lookedAt = yield* Clock.currentTimeMillis;
@@ -587,7 +630,7 @@ const make = Effect.gen(function* () {
     if (room !== null) yield* relay.leave(room, last);
     yield* routes.drop(row.fingerprint);
     yield* workers.leave(row.environmentId).pipe(Effect.forkIn(scope));
-    status.delete(row.environmentId);
+    forgetStatus(row.environmentId);
     yield* memory.refresh.pipe(Effect.forkIn(scope));
     yield* syncDoor;
     yield* publish;
@@ -676,8 +719,15 @@ const make = Effect.gen(function* () {
           const greeting = decodeGreeting(body);
           if (row !== undefined && Option.isSome(greeting)) {
             if (greeting.value.pairing !== PAIRING_PROTOCOL) return refuse("needs_update");
+            if (!request.relayed) {
+              reachedUs.set(row.environmentId, yield* Clock.currentTimeMillis);
+            }
             yield* recordGreeting(row, greeting.value);
             yield* publish;
+            // It is there now, so this shows whether only its direction works.
+            if (unreached.has(row.environmentId)) {
+              yield* contact(row).pipe(Effect.andThen(publish), Effect.forkIn(scope));
+            }
             return ok(yield* greetingFor(row));
           }
           const computer = yield* own;
@@ -769,7 +819,7 @@ const make = Effect.gen(function* () {
           if (row === undefined) return yield* failed("unknown_computer");
           const { socket } = yield* connectTo(row);
           // Work got through, so the list must not go on calling it off.
-          if (status.get(row.environmentId) === "off") {
+          if (status.get(row.environmentId) === "off" || unreached.has(row.environmentId)) {
             yield* contact(row).pipe(Effect.andThen(publish), Effect.forkIn(scope));
           }
           return socket;
@@ -855,7 +905,13 @@ const make = Effect.gen(function* () {
         body,
         ...(expected === undefined ? {} : { expected }),
       }).pipe(Effect.mapError(() => failed("unreachable")));
-    const hello = yield* send("hello", {});
+    const hello = yield* send("hello", {}).pipe(
+      Effect.catch((cause) =>
+        Effect.flatMap(blockedByMac([`${at.address}:${at.port}`]), (blocked) =>
+          Effect.fail(blocked ? failed("local_network") : cause),
+        ),
+      ),
+    );
     if (hello.fingerprint === identity.fingerprint) return yield* failed("self");
     const invitation = decodeInvitation(hello.body);
     if (hello.status !== 200 || Option.isNone(invitation)) return yield* failed("no_code");
@@ -944,7 +1000,7 @@ const make = Effect.gen(function* () {
     for (const room of rooms) if (room !== null) yield* relay.leave(room, Effect.void);
     for (const row of known.filter(drops)) {
       if (row.environmentId !== environmentId) {
-        status.delete(row.environmentId);
+        forgetStatus(row.environmentId);
         yield* workers.leave(row.environmentId).pipe(Effect.forkIn(scope));
       }
       if (row.fingerprint !== agreed.fingerprint) {
@@ -952,7 +1008,7 @@ const make = Effect.gen(function* () {
         yield* routes.drop(row.fingerprint);
       }
     }
-    status.delete(environmentId);
+    forgetStatus(environmentId);
     yield* memory.refresh.pipe(Effect.forkIn(scope));
     yield* end({ step: "paired", environmentId });
   });

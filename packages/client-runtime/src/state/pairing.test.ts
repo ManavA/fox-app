@@ -5,7 +5,12 @@ import * as DateTime from "effect/DateTime";
 import { mSource } from "gt-i18n";
 import { expect, it } from "vite-plus/test";
 
-import { linksAsPaired, pairedComputerStatus, pairingFailureText } from "./pairing.ts";
+import {
+  linksAsPaired,
+  pairedComputerProblems,
+  pairedComputerStatus,
+  pairingFailureText,
+} from "./pairing.ts";
 
 const computer: PairedComputer = {
   environmentId: EnvironmentId.make("mini"),
@@ -59,4 +64,18 @@ it("shows a paired computer's link on or off as the pair says, and leaves other 
       link("box", pair, "unreachable"),
     ]),
   ).toEqual(["unreachable", "unreachable"]);
+});
+
+it("says when only the other direction works, and when macOS seems to be why", () => {
+  const problems = (more: Partial<PairedComputer>) =>
+    pairedComputerProblems({ ...computer, ...more }, mSource);
+  const macOS =
+    "macOS seems to block Fox from your local network. Allow Fox in System Settings, Privacy & Security, Local Network.";
+  expect(problems({})).toEqual([]);
+  expect(problems({ oneWay: true, localNetworkBlocked: true })).toEqual([
+    "Mac mini reaches this computer, but this computer cannot reach it. No work can go there from here.",
+    macOS,
+  ]);
+  expect(problems({ localNetworkBlocked: true })).toEqual([macOS]);
+  expect(pairingFailureText({ reason: "local_network" }, mSource)).toBe(macOS);
 });

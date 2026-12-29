@@ -3209,7 +3209,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
-          "Fox connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
+          "Fox connects to your paired computers and other devices on your local network, also for commands run by terminals and coding agents.",
         NSCalendarsUsageDescription: "Commands you run in Fox may need access to your calendars.",
         NSCalendarsFullAccessUsageDescription:
           "Commands you run in Fox may need to read and write your calendar events.",

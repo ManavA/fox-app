@@ -1,4 +1,5 @@
 import type { MacPermissionId } from "@t3tools/contracts/computerControl";
+import type { SystemSettingsPane } from "@t3tools/contracts/ipc";
 import { msg } from "gt-i18n";
 
 import { m } from "../i18n/messages.ts";
@@ -10,6 +11,12 @@ export const MAC_PERMISSION_SETTINGS_URLS = {
   "screen-recording": privacyPage("ScreenCapture"),
   accessibility: privacyPage("Accessibility"),
   "full-disk-access": privacyPage("AllFiles"),
+};
+
+/** The pages that the app itself can open. No program can read or ask for the local network. */
+export const MAC_SETTINGS_PAGES: Record<SystemSettingsPane, string> = {
+  "full-disk-access": MAC_PERMISSION_SETTINGS_URLS["full-disk-access"],
+  "local-network": privacyPage("LocalNetwork"),
 };
 
 export type MacPermission = keyof typeof MAC_PERMISSION_SETTINGS_URLS;

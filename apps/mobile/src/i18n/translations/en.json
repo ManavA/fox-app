@@ -7975,6 +7975,8 @@
   "a60208f1fdcada43": "It no longer knows this computer. Pair again.",
   "83ec857159f1aad4": "Off",
   "3915c4858e01f8b7": ["Off. Last seen ", ["time"]],
+  "7c6c6ebcecb1e77e": "macOS seems to block Fox from your local network. Allow Fox in System Settings, Privacy & Security, Local Network.",
+  "14635c1075a0f6e7": [["label"], " reaches this computer, but this computer cannot reach it. No work can go there from here."],
   "5e21198448343fe5": [["label"], " is off. It still lists this computer, but can no longer connect."],
   "34227faea5044459": "The code is wrong.",
   "5d1f0d3b81bfd3e3": [["count", "plural", { "one": "The code is wrong. One try left.", "other": ["The code is wrong. ", ["count"], " tries left."] }]],

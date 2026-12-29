@@ -8489,6 +8489,8 @@
   "a60208f1fdcada43": "Ya no conoce este equipo. Vuelve a emparejarlo.",
   "83ec857159f1aad4": "Apagado",
   "3915c4858e01f8b7": ["Apagado. Visto por última vez: ", ["time"]],
+  "7c6c6ebcecb1e77e": "Parece que macOS bloquea el acceso de Fox a tu red local. Permite Fox en Ajustes del Sistema, Privacidad y seguridad, Red local.",
+  "14635c1075a0f6e7": [["label"], " llega a este equipo, pero este equipo no llega al otro. Desde aquí no se puede enviar trabajo allí."],
   "5e21198448343fe5": [["label"], " está apagado. Aún muestra este equipo, pero ya no puede conectarse."],
   "34227faea5044459": "El código es incorrecto.",
   "5d1f0d3b81bfd3e3": [["count", "plural", { "one": "El código es incorrecto. Queda un intento.", "other": ["El código es incorrecto. Quedan ", ["count"], " intentos."] }]],

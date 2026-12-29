@@ -1,4 +1,4 @@
-import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
+import { MAC_SETTINGS_PAGES } from "../permissions/MacPermission.ts";
 import {
   isLocalEditorFileUrl,
   REMOTE_CAPABLE_EDITOR_IDS,
@@ -99,7 +99,7 @@ export const make = ElectronShell.of({
   }),
   openSystemSettings: Effect.fn("ElectronShell.openSystemSettings")(function (pane) {
     return Effect.promise(() =>
-      Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS[pane]).then(
+      Electron.shell.openExternal(MAC_SETTINGS_PAGES[pane]).then(
         () => true,
         () => false,
       ),

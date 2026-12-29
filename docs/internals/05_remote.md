@@ -72,6 +72,16 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
   way, and only once per listing. `linksAsPaired` lets the pushed answer of the pair win for paired links.
   A computer that just went away is greeted at every `watch` for a minute, since it may be restarting, and
   at once when work gets through to it.
+- **Each direction counts by itself.** A computer that greeted this one directly within one and a half
+  `contact` periods is on, even if this one's own greeting fails. `oneWay` is set only when it came by
+  after such a failure and another try then failed too; until then it may just have been switched off.
+- **macOS does not say that it blocks the local network.** A refused program gets `EHOSTUNREACH` at once,
+  while a computer that is off takes longer or gives another code.
+  [`macLocalNetwork`](../../apps/server/src/pairing/macLocalNetwork.ts) wants that from the computer and
+  from another address of the same Wi-Fi or Ethernet network, and the text still says "seems". A VPN that
+  cuts off the local network looks the same. The launch agent names the app in
+  `AssociatedBundleIdentifiers`, so macOS asks and decides for Fox.app. `NSBonjourServices` is not needed:
+  `PairFinder` sends its own multicast and uses no Bonjour.
 - **What a pair lets in ends with it.** Codes, clients and sessions made with a pair's session, or with
   one that it let in, carry `paired_session_id`, the pair's own session. They end when it does and when
   its access drops below _Full access_, and they work only while it has that. Dropping it also stops the

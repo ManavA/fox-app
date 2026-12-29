@@ -8,17 +8,20 @@ import { tlsOver } from "@t3tools/shared/foxLink/nodeStream";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as PairClient from "./PairClient.ts";
+import { MacLocalNetwork } from "./macLocalNetwork.ts";
 import * as PairDoor from "./PairDoor.ts";
 import * as PairRoutes from "./PairRoutes.ts";
 import { makeCertificate, type PairIdentity } from "./pairCertificate.ts";
@@ -308,6 +311,78 @@ it.live("calls a computer on as soon as work reaches it", () =>
     yield* here
       .until(({ computers }) => computers[0]?.status === "on")
       .pipe(Effect.timeout("5 seconds"));
+  }),
+);
+
+/** `other` reaches `here`, but gives an address at which nobody answers. */
+const pairOneWay = Effect.fn("pairOneWay")(function* () {
+  const here = yield* makeComputer("a", {
+    contact: Duration.seconds(1),
+    watch: Duration.millis(50),
+  });
+  const scope = yield* Scope.make();
+  const other = yield* makeComputer(
+    "b",
+    { contact: Duration.millis(100), watch: Duration.millis(50) },
+    undefined,
+    () => ["127.0.0.2"],
+  ).pipe(Scope.provide(scope));
+  yield* pairComputers(here, other, { asked: "memory" });
+  return { here, other, shutDown: Scope.close(scope, Exit.void) };
+});
+
+it.live("keeps a computer on that reaches this one, though this one cannot reach it", () =>
+  Effect.gen(function* () {
+    const { here, shutDown } = yield* pairOneWay();
+    yield* here.until(({ computers }) => computers[0]?.status === "on");
+    for (let tries = 0; tries < 5; tries++) {
+      yield* here.pairs.refresh;
+      const { computers } = yield* here.until(() => true);
+      expect(computers[0]?.status).toBe("on");
+    }
+    yield* here
+      .until(({ computers }) => computers[0]?.oneWay === true)
+      .pipe(Effect.timeout("5 seconds"));
+    yield* shutDown;
+    const { computers } = yield* here
+      .until(({ computers: [computer] }) => computer?.status === "off")
+      .pipe(Effect.timeout("5 seconds"));
+    expect(computers[0]?.oneWay).toBeUndefined();
+  }),
+);
+
+it.live("says that macOS seems to block the local network, until it lets Fox through", () =>
+  Effect.gen(function* () {
+    let blocked = true;
+    const asked: Array<ReadonlyArray<string>> = [];
+    const other = yield* makeComputer("a");
+    const here = yield* makeComputer("b").pipe(
+      Effect.provideService(MacLocalNetwork, (addresses) =>
+        Effect.sync(() => {
+          asked.push(addresses);
+          return blocked;
+        }),
+      ),
+    );
+    yield* pairComputers(other, here, { asked: "memory" });
+    yield* here.until(({ computers }) => computers[0]?.status === "on");
+    const { addresses } = (yield* here.keys.list)[0]!;
+    yield* here.keys.setAddresses(other.id, ["127.0.0.1:1"]);
+    yield* here.pairs.refresh;
+    yield* here.until(({ computers }) => computers[0]?.localNetworkBlocked === true);
+    expect(asked[0]).toEqual(["127.0.0.1:1"]);
+    blocked = false;
+    yield* here.pairs.refresh;
+    yield* here.until(({ computers }) => computers[0]?.localNetworkBlocked === undefined);
+    blocked = true;
+    yield* here.keys.setAddresses(other.id, addresses);
+    yield* here.pairs.refresh;
+    const { computers } = yield* here.until(({ computers: [known] }) => known?.status === "on");
+    expect(computers[0]?.localNetworkBlocked).toBeUndefined();
+    const failure = yield* here.pairs
+      .join({ code: "K7QF2M9XR4TD", address: "127.0.0.1:1" })
+      .pipe(Effect.flip);
+    expect(failure.reason).toBe("local_network");
   }),
 );
 
