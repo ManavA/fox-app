@@ -1,12 +1,14 @@
 # Updating Fox
 
-Fox looks for a new version when it starts and every hour, and downloads it in the background. When it is ready, an update button shows at the bottom of the sidebar. Choose it to restart into the new version. Your threads and settings stay.
+On a Mac, Fox looks for a new version when it starts and every hour, and downloads it in the background. When it is ready, an update button shows at the bottom of the sidebar. Choose it to restart into the new version. Your chats and settings stay.
 
 **Settings → About** has a switch for **Automatic updates**. With it off, Fox looks only when you choose **Check for Updates**. Fox does not download by itself on a connection that your system marks as metered.
 
 **Beta versions** in the same place gives you new versions early. It is on if you have used a beta, and stays on when a stable version comes out. Turn it off to wait for the next stable version. Fox never goes back to an older version.
 
-Fox installs an update only if the download is complete and unchanged. On a Mac, it must also come from the same developer as your copy.
+Fox installs an update only if the download is complete and unchanged, holds the version that the release names, and comes from the same developer as your copy. If a download fails, Fox tries again after 1 hour, then after longer and longer waits of up to 3 days. **Check for Updates** tries at once.
+
+"Move Fox to Applications to update" means that Fox runs from the disk image or from a folder it cannot write to. Nothing was stopped. Move Fox to Applications, open it there, and update again.
 
 ## Fox 2 beta 3 and older
 
@@ -14,7 +16,9 @@ These versions cannot update themselves. Once, download the disk image from [Fox
 
 ## Linux
 
-The AppImage updates itself. A copy that you installed from the `.deb` asks for your password before it installs an update. Either works only when the release has a Linux package; otherwise Fox reports that it is up to date.
+Fox does not update itself on Linux. It looks for a new version when it starts and every hour, and shows a button that opens the release page. Download the new AppImage or `.deb` there and replace your copy. Fox downloads and installs nothing by itself. Turn off **Settings → About → Look for new versions** to look only when you choose **Check for Updates**.
+
+A release without a Linux package is not announced. If an administrator set an update source for your computer, or your distribution packages Fox, update through them.
 
 ## Updating from an older version
 

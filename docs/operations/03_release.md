@@ -76,12 +76,31 @@ The public beta ships for Apple silicon: a DMG for new users, and the files that
 
 1. On Apple silicon, build a local checkout of FoxDB with `scripts/fox-mac/build-foxdb.sh <foxdb-source> <output>`. This remaps Rust source paths in both executables. Copy the output folder to the build host if needed.
 2. Run `scripts/fox-mac/build.sh --foxdb-dir <output>` with `FOX_MAC_HOST` and `FOX_MAC_DIR` set. It checks the unsigned app and transfers it to the Mac.
-3. On the Mac, use `release-mac.sh --identity "Developer ID Application" Fox.app <output>` with the notarization configuration in that script. If running a copied script, set `FOX_RELEASE_CHECK` to `scripts/fox-release-check.sh` in the Fox checkout.
+3. On the Mac, use `release-mac.sh --identity "Developer ID Application" Fox.app <output>` with the notarization configuration in that script. If running a copied script, copy all of `scripts/fox-mac` and set `FOX_RELEASE_CHECK` to `scripts/fox-release-check.sh` in the Fox checkout.
 4. The signing script verifies the mounted disk image before saving it. If it was built under a different account, set `FOX_BUILD_USER` and `FOX_BUILD_ROOT` to that account name and checkout path for the scan.
-5. Copy the DMG and ZIP from the Mac into one empty folder and run `node scripts/fox-mac/update-files.ts <folder>`. It adds a block map for each and the feed file: `beta-mac.yml` for a beta, `latest-mac.yml` for a stable version. The feed holds the hashes, so run it again whenever a file changes.
-6. Upload all five files to the release with the tag `v<version>`, and mark a beta as a prerelease. Upload the feed file last: Fox offers the update as soon as it is there. Without it, Fox reports that it is up to date.
-7. Copy the DMG's SHA-256 into the version's file in [release notes](../releases/). Use those notes and the checked DMG for the public release.
+5. Copy the DMG, ZIP and JSON from the Mac into one empty folder and run `node scripts/fox-mac/update-files.ts <folder>`. The JSON holds the version, sizes and hashes of the notarized files, and the script stops if a file differs, or if the ZIP holds another version. It adds a block map for each and the feed file: `beta-mac.yml` for a beta, `latest-mac.yml` for a stable version. Any other version is refused.
+6. For Linux, run the **Build Fox Linux packages** workflow. Take the AppImage, the `.deb` and the `*-linux.yml` file. Fox installs nothing on Linux; it reads that file only to name the new version. Without it, Fox on Linux reports that it is up to date.
+7. Create a **draft** release with the tag `v<version>`, and mark a beta as a prerelease. Upload every file except the JSON, compare the list with your folder, and only then publish. The tag must equal the version in the feed, or Fox refuses the release.
+8. Copy the DMG's SHA-256 into the version's file in [release notes](../releases/). Use those notes and the checked DMG for the public release.
+
+If the newest release has no Mac files, Fox offers the next older one that is newer than the installed version.
 
 An installed Fox accepts an update only if its hash matches the feed, its version is higher, and macOS confirms the same signing team. Never sign a release with another team: every installed copy would refuse it.
 
 The app exposes the full release version from its package manifest. The two standard macOS bundle version fields use the numeric version, and the DMG name uses the full version carried in `FoxReleaseVersion`.
+
+### Checks of the update on a Mac
+
+Do these before you publish the first release that can update, and after a change to the updater. You need a test build **A** with a lower version, made with `build.sh --mock-updates` and signed with your Developer ID by `release-mac.sh --test`, and a notarized build **B** with a higher version. A build made with `--mock-updates` reads updates from `http://localhost:3000`; the release check refuses it, and no other build can be pointed there. Copy A to Applications.
+
+1. `codesign -d -r- /Applications/Fox.app` names `com.foxapp.desktop` and your team in `certificate leaf[subject.OU]`.
+2. Unpack B's ZIP with `ditto -x -k`. `codesign --verify --deep --strict`, `spctl --assess --type execute -v` and `xcrun stapler validate` accept the app, and its `FoxReleaseVersion` is B's version.
+3. **Update:** serve B's ZIP, block map and feed file with `python3 -m http.server 3000 --bind 127.0.0.1`, open A and update. B opens under the same app name, and Accessibility and Screen Recording are still granted.
+4. **Other team:** sign B with another certificate and write the feed for it by hand. A refuses it, stays intact, and its server runs again.
+5. **Changed app:** alter one file in B without signing it again, and write the feed for it. A refuses it.
+6. **Swapped file:** download the good B, then replace the ZIP in `~/Library/Caches/fox-desktop-updater/pending` with the one from step 4 before you choose the update. Fox downloads again and never installs the replacement.
+7. **Old version under a new name:** give an older signed ZIP a higher version in its name and feed. A says which version it contains and stays.
+8. **Places:** run A from the disk image, and from Downloads with quarantine. It says "Move Fox to Applications to update", and running work goes on.
+9. **Full disk:** fill the volume after the download, then update. A stays intact.
+10. **Interrupted:** `kill -9` Fox during the download, and again right after you choose the update. A or B opens, never neither.
+11. **Busy:** start an agent and a long terminal command, then update. Fox waits and names them; **Update now** names what it stops.

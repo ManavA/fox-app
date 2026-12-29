@@ -120,6 +120,10 @@ class ReleaseCheckTest(unittest.TestCase):
         (self.resources / "app-update.yml").write_text("provider: github\nowner: other\nrepo: app\n")
         self.check("app-update.yml")
 
+    def test_rejects_build_for_mock_updates(self):
+        (self.resources / "app-update.yml").write_text("provider: generic\nurl: http://localhost:3000\n")
+        self.check("app-update.yml")
+
     def test_rejects_missing_foxdb_executable(self):
         (self.resources / "foxdb/foxd").unlink()
         self.check("missing executable Contents/Resources/foxdb/foxd")

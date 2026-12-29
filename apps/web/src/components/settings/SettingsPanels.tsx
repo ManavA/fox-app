@@ -65,6 +65,7 @@ import {
   canCheckForUpdate,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateDisabledReason,
+  getDesktopUpdateReleaseUrl,
   isDesktopUpdateButtonDisabled,
   manualUpdateGuidance,
   resolveDesktopUpdateButtonAction,
@@ -210,12 +211,19 @@ function UpdatePreferences({ state }: { readonly state: DesktopUpdateState }) {
     <>
       <SettingsRow
         {...setting("automatic-updates")}
-        description={gt`Download new versions in the background. You choose when to restart.`}
+        {...(state.enabled
+          ? {
+              description: gt`Download new versions in the background. You choose when to restart.`,
+            }
+          : {
+              title: gt`Look for new versions`,
+              description: gt`Fox tells you when there is one.`,
+            })}
         control={
           <Switch
             checked={state.automatic !== false}
             onCheckedChange={(automatic) => change({ automatic })}
-            aria-label={gt`Automatic updates`}
+            aria-label={state.enabled ? gt`Automatic updates` : gt`Look for new versions`}
           />
         }
       />
@@ -384,9 +392,13 @@ function AboutVersionSection() {
         <Button
           size="xs"
           variant="link"
-          onClick={() => void ensureLocalApi().shell.openExternal(FOX_RELEASES_PAGE_URL)}
+          onClick={() =>
+            void ensureLocalApi().shell.openExternal(
+              getDesktopUpdateReleaseUrl(updateState.availableVersion) ?? FOX_RELEASES_PAGE_URL,
+            )
+          }
         >
-          <T>Open downloads</T>
+          <T>Open release page</T>
         </Button>
       </>
     ) : updateState?.enabled === false && disabledReason === null ? (

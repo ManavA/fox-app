@@ -4,9 +4,11 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 
+// The modules read the bridge once, as in the desktop app.
+let updateState: DesktopUpdateState;
+
 it("offers updates, automatic updates and beta versions, and the usage data guide", async () => {
-  // The modules read this once, as in the desktop app.
-  const updateState: DesktopUpdateState = {
+  updateState = {
     enabled: true,
     automatic: true,
     beta: false,
@@ -58,4 +60,41 @@ it("offers updates, automatic updates and beta versions, and the usage data guid
     .toHaveAttribute("href", "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md");
   await expect.element(screen.getByText("Update track")).not.toBeInTheDocument();
   expect(searchSettings("update track").map(({ id }) => id)).not.toContain("update-track");
+});
+
+it("names a new version on Linux and links its release, without an install", async () => {
+  const openExternal = vi.fn(async () => true);
+  updateState = {
+    ...updateState,
+    enabled: false,
+    status: "manual",
+    availableVersion: "2.0.1",
+  };
+  vi.stubGlobal("desktopBridge", {
+    ...window.desktopBridge,
+    getLocalEnvironmentBootstraps: () => [],
+    getSystemLocale: () => "en",
+    getUpdateState: async () => updateState,
+    onUpdateState: (listener: (state: DesktopUpdateState) => void) => {
+      listener(updateState);
+      return () => undefined;
+    },
+    openExternal,
+  });
+  vi.resetModules();
+  const { AboutSettingsPanel } = await import("./SettingsPanels");
+  await using screen = await render(
+    <RegistryProvider>
+      <AboutSettingsPanel />
+    </RegistryProvider>,
+  );
+  await expect.element(screen.getByText(/Update 2.0.1 available/)).toBeVisible();
+  await expect.element(screen.getByText(/does not install updates on Linux/)).toBeVisible();
+  await expect.element(screen.getByRole("switch", { name: "Look for new versions" })).toBeChecked();
+  await expect.element(screen.getByText(/in the background/)).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Install" })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Open release page" }).click();
+  expect(openExternal).toHaveBeenCalledWith(
+    "https://github.com/ManavA/fox-app/releases/tag/v2.0.1",
+  );
 });

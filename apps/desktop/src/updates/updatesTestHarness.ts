@@ -10,6 +10,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -57,6 +58,12 @@ export interface UpdatesHarnessOptions {
   readonly installRecord?: string | undefined;
   readonly policy?: DesktopUpdatePolicy.UpdatePolicy;
   readonly appVersion?: string;
+  /** The baked update feed; Fox's own releases by default. */
+  readonly appUpdateYml?: string;
+  readonly executablePath?: string;
+  readonly readOnlyPaths?: ReadonlyArray<string>;
+  /** Bytes of the downloaded archive, and the version of the app inside it. */
+  readonly archive?: { readonly contents: string; readonly appVersion: string };
   /** Starts from in-memory settings with this track saved, as after a restart. */
   readonly savedChannel?: DesktopAppSettings.DesktopSettings["updateChannel"];
   /** Adds a WSL backend beside the primary, as on a Windows host with WSL enabled. */
@@ -70,6 +77,7 @@ export interface UpdatesHarnessOptions {
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
   let checkCount = 0;
+  let downloadedVersion = "";
   let quitAndInstallCount = 0;
   let downloadCount = 0;
   let allowDowngrade = false;
@@ -236,8 +244,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         NodePath.layerPosix,
         DesktopConfig.layerTest({
           T3CODE_HOME: `/tmp/t3-desktop-updates-test-${process.pid}`,
-          T3CODE_DESKTOP_MOCK_UPDATES: "true",
-          T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
           ...options.env,
         }),
       ),
@@ -294,6 +300,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const installRecords = new Map<string, string>();
   const deletedFiles = new Set<string>();
   const packageFiles: Record<string, string | undefined> = {
+    "/missing/resources/app-update.yml":
+      options.appUpdateYml ?? "provider: github\nowner: ManavA\nrepo: fox-app\n",
     "/missing/resources/package-type": options.packageType,
     "/var/lib/dpkg/info/fox-desktop.list": options.dpkgFileList,
   };
@@ -334,6 +342,18 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
             }),
           );
     },
+    access: (path) =>
+      options.readOnlyPaths?.includes(path)
+        ? Effect.fail(
+            PlatformError.systemError({
+              module: "FileSystem",
+              method: "access",
+              _tag: "PermissionDenied",
+              pathOrDescriptor: path,
+            }),
+          )
+        : Effect.void,
+    stream: () => Stream.make(new TextEncoder().encode(options.archive?.contents ?? "")),
     exists: (path) => Effect.succeed(!deletedFiles.has(path)),
     makeDirectory: () => Effect.void,
     writeFileString: (path, data) =>
@@ -352,6 +372,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       }),
     remove: (path) =>
       Effect.sync(() => {
+        if (path.startsWith("/cache/")) deletedFiles.add(path);
         updateRestartMarkers.delete(path);
         updateMarkerContents.delete(path);
         installRecords.delete(path);
@@ -364,11 +385,20 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {
         exitCode: () =>
           Effect.succeed(ChildProcessSpawner.ExitCode(options.dpkgSearchFinds ? 0 : 1)),
+        string: () =>
+          Effect.succeed(
+            `<key>FoxReleaseVersion</key>\n<string>${options.archive?.appVersion ?? downloadedVersion}</string>`,
+          ),
       }),
     ),
     Layer.provide(Layer.succeed(HostProcess.UserId, 1000)),
     Layer.provide(Layer.succeed(FoxReleasesPublished, options.published !== false)),
-    Layer.provide(Layer.succeed(HostProcess.ExecutablePath, "/srv/opt/T3 Code/t3code")),
+    Layer.provide(
+      Layer.succeed(
+        HostProcess.ExecutablePath,
+        options.executablePath ?? "/srv/opt/T3 Code/t3code",
+      ),
+    ),
     Layer.provide(layerFileSystem),
     Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
     Layer.provide(
@@ -418,8 +448,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     Layer.provideMerge(
       DesktopConfig.layerTest({
         T3CODE_HOME: `/tmp/t3-desktop-updates-test-${process.pid}`,
-        T3CODE_DESKTOP_MOCK_UPDATES: "true",
-        T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
         ...options.env,
       }),
     ),
@@ -456,6 +484,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       ),
     sentStates,
     emit: (eventName: string, payload?: unknown) => {
+      if (eventName === "update-downloaded") {
+        downloadedVersion = (payload as { readonly version: string }).version;
+      }
       for (const listener of listeners.get(eventName) ?? []) {
         listener(payload);
       }

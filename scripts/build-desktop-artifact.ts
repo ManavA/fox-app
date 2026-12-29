@@ -3061,6 +3061,8 @@ export function resolveDesktopProductName(version: string): string {
     : (desktopPackageJson.productName ?? "Fox");
 }
 
+const MOCK_UPDATE_FEED_RESOURCE = "apps/desktop/prod-resources/app-update.yml";
+
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
@@ -3133,7 +3135,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             ...(platform === "mac"
               ? [
                   {
-                    from: path.join(repoRoot, "scripts/fox-mac/app-update.yml"),
+                    from: mockUpdates
+                      ? MOCK_UPDATE_FEED_RESOURCE
+                      : path.join(repoRoot, "scripts/fox-mac/app-update.yml"),
                     to: "app-update.yml",
                   },
                 ]
@@ -4596,6 +4600,15 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       electron: electronVersion,
     },
   };
+
+  if (options.mockUpdates) {
+    const mockFeed = path.join(stageAppDir, MOCK_UPDATE_FEED_RESOURCE);
+    yield* fs.makeDirectory(path.dirname(mockFeed), { recursive: true });
+    yield* fs.writeFileString(
+      mockFeed,
+      `provider: generic\nurl: ${resolveMockUpdateServerUrl(options.mockUpdateServerPort)}\nupdaterCacheDirName: fox-desktop-updater\n`,
+    );
+  }
 
   const stagePackageJsonString = yield* encodeJsonString(stagePackageJson);
   yield* fs.writeFileString(path.join(stageAppDir, "package.json"), `${stagePackageJsonString}\n`);

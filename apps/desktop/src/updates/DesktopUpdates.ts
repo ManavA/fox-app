@@ -24,6 +24,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as PubSub from "effect/PubSub";
@@ -54,6 +55,8 @@ import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
+import { FoxReleaseProvider } from "./FoxReleaseProvider.ts";
+import { canReplaceMacApp, sha512Of, versionInMacArchive } from "./installChecks.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
@@ -80,7 +83,8 @@ const CHANNEL_CHANGE_RETRIES = 30;
 const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
 const AUTO_UPDATE_POLL_INTERVAL = "1 hour";
 const AUTO_UPDATE_RETRY_DELAY = "2 minutes";
-const DOWNLOAD_RETRY_DELAY_MS = 24 * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
+const downloadRetryDelayMs = (failures: number) => Math.min(4 ** (failures - 1), 72) * HOUR_MS;
 const DOWNLOAD_HISTORY_LIMIT = 8;
 const UPDATE_CHECK_WAIT = Duration.seconds(90);
 // The Windows installer can take over a minute to replace the app (Defender scans the payload), and
@@ -103,6 +107,7 @@ const UpdateInfo = Schema.Struct({
   releaseName: Schema.optional(Schema.NullOr(Schema.String)),
   releaseDate: Schema.optional(Schema.String),
   downloadedFile: Schema.optional(Schema.String),
+  files: Schema.optional(Schema.Array(Schema.Struct({ sha512: Schema.String }))),
 });
 
 const DownloadProgressInfo = Schema.Struct({
@@ -124,9 +129,10 @@ const SquirrelInstallState = Schema.fromJsonString(Schema.Record(Schema.String, 
 const decodeSquirrelInstallState = Schema.decodeUnknownEffect(SquirrelInstallState);
 const encodeSquirrelInstallState = Schema.encodeEffect(SquirrelInstallState);
 
-// A null retry time means both attempts were used. Only an explicit retry can try again.
 const DownloadAttempts = Schema.fromJsonString(
-  Schema.Array(Schema.Struct({ version: Schema.String, retryAt: Schema.NullOr(Schema.Number) })),
+  Schema.Array(
+    Schema.Struct({ version: Schema.String, retryAt: Schema.Number, failures: Schema.Number }),
+  ),
 );
 const decodeDownloadAttempts = Schema.decodeUnknownOption(DownloadAttempts);
 const encodeDownloadAttempts = Schema.encodeEffect(DownloadAttempts);
@@ -431,7 +437,6 @@ function getAutoUpdateDisabledReason(args: {
   isDevelopment: boolean;
   isPackaged: boolean;
   platform: NodeJS.Platform;
-  canInstallLinuxPackage: boolean;
   manualInstall: boolean;
   disabledByEnv: boolean;
   hasUpdateFeedConfig: boolean;
@@ -455,7 +460,8 @@ function getAutoUpdateDisabledReason(args: {
     return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
   }
   if (args.manualInstall) return null;
-  if (args.platform === "linux" && !args.canInstallLinuxPackage) {
+  if (args.platform === "linux") {
+    if (args.policy.feedUrl !== undefined) return args.policy.message;
     return m(
       msg(
         "If you extracted an AppImage, point your shortcut to the original AppImage or install the .deb on Ubuntu or Debian. If you used a package manager, update through it.",
@@ -506,8 +512,9 @@ export const make = Effect.gen(function* () {
   const published = yield* FoxReleasesPublished;
   const waitingSwitch = yield* DesktopWaitingSwitch.DesktopWaitingSwitch;
   const serviceScope = yield* Effect.scope;
-  // Any user can set the mock flag, so it never replaces an administrator's update source.
-  const mockUpdates = config.mockUpdates && policy.message === null;
+  const installCheckServices = yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+  >();
 
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const installRunningBackendsRef = yield* Ref.make<
@@ -519,7 +526,9 @@ export const make = Effect.gen(function* () {
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
   const notAppliedVersionRef = yield* Ref.make(Option.none<string>());
   let previousInstallTarget: string | undefined;
-  const downloadedFileRef = yield* Ref.make(Option.none<string>());
+  const downloadedFileRef = yield* Ref.make(
+    Option.none<{ readonly path: string; readonly hashes: ReadonlyArray<string> }>(),
+  );
   // The release a track switch's database check cleared. A build crosses to another track only
   // through such a switch, and never below that release: version order alone cannot tell whether
   // a Stable knows a Nightly's migrations.
@@ -574,7 +583,6 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  // electron-updater uses this marker to install .deb updates with dpkg.
   const hasDebMarker =
     environment.platform === "linux" && environment.isPackaged
       ? yield* fileSystem
@@ -585,7 +593,7 @@ export const make = Effect.gen(function* () {
           )
       : false;
 
-  const canInstallLinuxPackage = hasDebMarker
+  const isFoxPackage = hasDebMarker
     ? yield* dpkgOwnsExecutable()
     : Option.isSome(config.appImagePath);
 
@@ -594,22 +602,28 @@ export const make = Effect.gen(function* () {
     (feed) =>
       feed.provider === "github" && `${feed.owner}/${feed.repo}` === FOX_RELEASES_REPOSITORY,
   );
-  // AUR also unpacks AppImages. Leave system-owned copies to their package manager.
+  // Only a build made with --mock-updates has such a feed.
+  const mockFeed = Option.exists(
+    appUpdateYmlConfig,
+    (feed) => feed.provider === "generic" && feed.url?.startsWith("http://localhost:") === true,
+  );
   const userId = yield* HostProcess.UserId;
-  const manualInstall =
-    (mockUpdates || officialFeed) &&
-    environment.platform === "linux" &&
-    environment.isPackaged &&
+  // AUR also unpacks AppImages. Leave system-owned copies to their package manager.
+  const isOwnExtractedAppImage =
     !hasDebMarker &&
-    Option.isNone(config.appImagePath) &&
-    policy.message === null &&
-    policy.feedUrl === undefined &&
     userId !== undefined &&
     userId !== 0 &&
     (yield* fileSystem.stat(environment.path.join(environment.resourcesPath, "..", "AppRun")).pipe(
       Effect.map((info) => info.type === "File" && Option.contains(info.uid, userId)),
       Effect.orElseSucceed(() => false),
     ));
+  // Linux packages carry no signature, so Fox only names a new version there.
+  const manualInstall =
+    environment.platform === "linux" &&
+    environment.isPackaged &&
+    (officialFeed || mockFeed) &&
+    policy.feedUrl === undefined &&
+    (isFoxPackage || isOwnExtractedAppImage);
 
   const resolveDisabledReason = Effect.sync(() => {
     return Option.fromNullishOr(
@@ -618,12 +632,10 @@ export const make = Effect.gen(function* () {
         isDevelopment: environment.isDevelopment,
         isPackaged: environment.isPackaged,
         platform: environment.platform,
-        canInstallLinuxPackage,
         manualInstall,
         disabledByEnv: config.disableAutoUpdate,
         published,
-        hasUpdateFeedConfig:
-          Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
+        hasUpdateFeedConfig: Option.isSome(appUpdateYmlConfig) || policy.feedUrl !== undefined,
       }),
     );
   });
@@ -851,15 +863,10 @@ export const make = Effect.gen(function* () {
       const remaining = attempts.filter((attempt) => attempt.version !== version);
       if (action !== "complete") {
         const now = DateTime.toEpochMillis(yield* DateTime.now);
-        if (
-          action === "background" &&
-          previous &&
-          (previous.retryAt === null || now < previous.retryAt)
-        ) {
-          return false;
-        }
-        // A lagging mirror can alternate between failed offers. Keep each one's retry budget.
-        remaining.unshift({ version, retryAt: previous ? null : now + DOWNLOAD_RETRY_DELAY_MS });
+        if (action === "background" && previous && now < previous.retryAt) return false;
+        // A lagging mirror can alternate between failed offers. Each one keeps its own waits.
+        const failures = (previous?.failures ?? 0) + 1;
+        remaining.unshift({ version, retryAt: now + downloadRetryDelayMs(failures), failures });
       }
       if (remaining.length === 0) {
         yield* fileSystem.remove(path, { force: true });
@@ -1329,18 +1336,54 @@ export const make = Effect.gen(function* () {
       }),
     ).pipe(Effect.withSpan("desktop.updates.installDownloadedUpdate"));
 
-  const downloadedFileMissing = Ref.get(downloadedFileRef).pipe(
+  // The file waited on disk since its download, so compare it with the feed's hashes again.
+  const downloadedFileLost = Ref.get(downloadedFileRef).pipe(
     Effect.flatMap(
       Option.match({
         onNone: () => Effect.succeed(false),
-        onSome: (path) =>
-          fileSystem.exists(path).pipe(
-            Effect.map((exists) => !exists),
-            Effect.orElseSucceed(() => false),
-          ),
+        onSome: Effect.fnUntraced(function* ({ path, hashes }) {
+          if (!(yield* fileSystem.exists(path))) return true;
+          if (hashes.length === 0 || hashes.includes(yield* sha512Of(path))) return false;
+          yield* logUpdaterWarning("the downloaded update file has changed");
+          yield* fileSystem.remove(path, { force: true });
+          return true;
+        }),
       }),
     ),
+    Effect.orElseSucceed(() => true),
+    Effect.provideContext(installCheckServices),
   );
+
+  const wrongVersionInDownload = Effect.fn("desktop.updates.wrongVersionInDownload")(function* (
+    version: string,
+  ) {
+    const file = yield* Ref.get(downloadedFileRef);
+    if (environment.platform !== "darwin" || Option.isNone(file)) return null;
+    const found = yield* versionInMacArchive(file.value.path).pipe(
+      Effect.provideContext(installCheckServices),
+    );
+    return found === version ? null : (found ?? "?");
+  });
+
+  const refuseInstall = Effect.fn("desktop.updates.refuseInstall")(function* (
+    reduce: (state: DesktopUpdateState) => DesktopUpdateState,
+  ) {
+    const state = yield* updateState(reduce);
+    yield* logUpdaterWarning("the update was not installed", { reason: state.message });
+    return { accepted: true, completed: false, failed: true, state };
+  });
+
+  const refuseUnlessReplaceable = Effect.gen(function* () {
+    if (environment.platform !== "darwin") return null;
+    if ((yield* Ref.get(updateStateRef)).downloadedVersion === null) return null;
+    if (yield* canReplaceMacApp) return null;
+    return yield* refuseInstall((state) =>
+      reduceDesktopUpdateStateOnInstallFailure(
+        state,
+        m(msg("Move Fox to Applications to update.")),
+      ),
+    );
+  }).pipe(Effect.provideContext(installCheckServices));
 
   const installWithExpectedVersion = Effect.fn("desktop.updates.install")(function* (
     expectedVersion?: string,
@@ -1353,13 +1396,15 @@ export const make = Effect.gen(function* () {
         state: yield* Ref.get(updateStateRef),
       };
     }
+    const refused = yield* refuseUnlessReplaceable;
+    if (refused !== null) return refused;
     const retained = yield* Ref.get(updateStateRef);
     const retainedVersion = retained.downloadedVersion;
     const retainsExpectedDownload =
       retainedVersion !== null &&
       (expectedVersion === undefined || retainedVersion === expectedVersion);
     // A cache cleaner can delete the archive; Squirrel.Mac would then fail every install attempt.
-    if (retainsExpectedDownload && (yield* downloadedFileMissing)) {
+    if (retainsExpectedDownload && (yield* downloadedFileLost)) {
       const admission = yield* Effect.scoped(
         admitAfterCheck(
           Effect.gen(function* () {
@@ -1388,9 +1433,12 @@ export const make = Effect.gen(function* () {
         };
       }
       yield* emitState;
-      yield* logUpdaterWarning("the downloaded update file is gone; downloading it again", {
-        version: retainedVersion,
-      });
+      yield* logUpdaterWarning(
+        "the downloaded update file is gone or changed; downloading it again",
+        {
+          version: retainedVersion,
+        },
+      );
       const download = yield* downloadAvailableUpdate("explicit", retainedVersion);
       if (!download.completed) {
         return {
@@ -1399,6 +1447,27 @@ export const make = Effect.gen(function* () {
           failed: download.accepted,
           state: yield* Ref.get(updateStateRef),
         };
+      }
+    }
+    const { downloadedVersion } = yield* Ref.get(updateStateRef);
+    if (downloadedVersion !== null) {
+      // A download that was changed twice is not a broken cache. Leave the running app alone.
+      if (yield* downloadedFileLost) {
+        return yield* refuseInstall((state) =>
+          reduceDesktopUpdateStateOnDownloadFailure(
+            reduceDesktopUpdateStateOnDownloadLost(state),
+            m(msg("The downloaded update does not match its release.")),
+          ),
+        );
+      }
+      const found = yield* wrongVersionInDownload(downloadedVersion);
+      if (found !== null) {
+        return yield* refuseInstall((state) =>
+          reduceDesktopUpdateStateOnDownloadFailure(
+            reduceDesktopUpdateStateOnDownloadLost(state),
+            m(msg`The update to ${{ version: downloadedVersion }} contains Fox ${{ found }}.`),
+          ),
+        );
       }
     }
     const result = yield* installDownloadedUpdate(expectedVersion ?? retainedVersion ?? undefined);
@@ -1421,6 +1490,8 @@ export const make = Effect.gen(function* () {
           result = installed;
         }),
       );
+    const refused = yield* refuseUnlessReplaceable;
+    if (refused !== null) return refused;
     const { downloadedVersion } = yield* Ref.get(updateStateRef);
     const installable =
       downloadedVersion !== null &&
@@ -1707,7 +1778,13 @@ export const make = Effect.gen(function* () {
             }
             return;
           }
-          yield* Ref.set(downloadedFileRef, Option.fromNullishOr(info.downloadedFile));
+          yield* Ref.set(
+            downloadedFileRef,
+            Option.map(Option.fromNullishOr(info.downloadedFile), (path) => ({
+              path,
+              hashes: info.files?.map(({ sha512 }) => sha512) ?? [],
+            })),
+          );
           yield* setState(reduceDesktopUpdateStateOnDownloadComplete(state, info.version));
           yield* logUpdaterInfo("update downloaded", { version: info.version });
         }),
@@ -1794,16 +1871,19 @@ export const make = Effect.gen(function* () {
         }
       }
 
-      if (mockUpdates) {
-        yield* electronUpdater.setFeedURL({
-          provider: "generic",
-          url: `http://localhost:${config.mockUpdateServerPort}`,
-        } as ElectronUpdater.ElectronUpdaterFeedUrl);
-      } else if (policy.feedUrl !== undefined) {
+      if (policy.feedUrl !== undefined) {
         // The administrator's mirror replaces the GitHub feed baked into app-update.yml.
         yield* electronUpdater.setFeedURL({
           provider: "generic",
           url: policy.feedUrl,
+        } as ElectronUpdater.ElectronUpdaterFeedUrl);
+      } else if (officialFeed) {
+        const [owner, repo] = FOX_RELEASES_REPOSITORY.split("/");
+        yield* electronUpdater.setFeedURL({
+          provider: "custom",
+          updateProvider: FoxReleaseProvider,
+          owner,
+          repo,
         } as ElectronUpdater.ElectronUpdaterFeedUrl);
       }
 

@@ -40,46 +40,161 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
-  it.effect("updates dpkg-owned Linux installs but leaves repackaged copies off", () =>
-    Effect.gen(function* () {
-      const linuxState = (options: UpdatesHarnessOptions) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const updates = yield* DesktopUpdates.DesktopUpdates;
-            const desktopState = yield* DesktopState.DesktopState;
-            yield* updates.configure;
-            return {
-              state: yield* updates.getState,
-              canInstallUpdates: yield* Ref.get(desktopState.canInstallUpdates),
-            };
-          }),
-        ).pipe(Effect.provide(makeHarness({ platform: "linux", ...options }).layer));
-
-      const listed = yield* linuxState({
+  it.effect.each([
+    ["an AppImage", { env: { APPIMAGE: "/home/me/Fox.AppImage" } }, "manual"],
+    ["an extracted AppImage", { extractedAppImage: true }, "manual"],
+    [
+      "a .deb",
+      {
         packageType: "deb\n",
         dpkgFileList: "/usr/share/doc/t3code\n/opt/T3 Code/t3code\n",
+      },
+      "manual",
+    ],
+    ["a .deb that dpkg finds", { packageType: "deb\n", dpkgSearchFinds: true }, "manual"],
+    [
+      "a repackaged .deb",
+      { packageType: "deb\n", dpkgFileList: "/opt/T3 Code (Nightly)/t3code\n" },
+      "disabled",
+    ],
+    ["a distribution's copy", { dpkgSearchFinds: true }, "disabled"],
+    [
+      "an AppImage with an administrator's feed",
+      {
+        env: { APPIMAGE: "/home/me/Fox.AppImage" },
+        policy: {
+          ...DesktopUpdatePolicy.unmanagedUpdatePolicy,
+          message: "Managed.",
+          feedUrl: "https://updates.example.com/fox",
+        },
+      },
+      "disabled",
+    ],
+  ] as const satisfies ReadonlyArray<readonly [string, UpdatesHarnessOptions, string]>)(
+    "never downloads or installs on Linux: %s",
+    ([_name, options, status]) => {
+      const harness = makeHarness({
+        platform: "linux",
+        ...options,
+        checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.4" })),
       });
-      assert.equal(listed.state.status, "idle");
-      assert.isTrue(listed.canInstallUpdates);
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          const desktopState = yield* DesktopState.DesktopState;
+          yield* updates.configure;
+          yield* TestClock.adjust("2 hours");
+          assert.equal((yield* updates.getState).status, status);
+          assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
+          assert.isFalse((yield* updates.download).accepted);
+          assert.isFalse((yield* updates.install).accepted);
+          assert.isFalse((yield* updates.installPrepared("1.2.4", { now: true })).accepted);
+          assert.equal(harness.downloadCount(), 0);
+          assert.equal(harness.quitAndInstalls(), 0);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
 
-      const deb = yield* linuxState({ packageType: "deb\n", dpkgSearchFinds: true });
-      assert.equal(deb.state.status, "idle");
-      assert.isTrue(deb.canInstallUpdates);
-
-      const repackaged = yield* linuxState({
-        packageType: "deb\n",
-        dpkgFileList: "/opt/T3 Code (Nightly)/t3code\n",
-      });
-      assert.equal(repackaged.state.status, "disabled");
-      assert.isFalse(repackaged.canInstallUpdates);
-
-      const unmarked = yield* linuxState({ dpkgSearchFinds: true });
-      assert.equal(unmarked.state.status, "disabled");
-      assert.isFalse(unmarked.canInstallUpdates);
+  it.effect("ignores the mock update settings unless the build was made for them", () =>
+    Effect.gen(function* () {
+      const env = {
+        T3CODE_DESKTOP_MOCK_UPDATES: "true",
+        T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
+      };
+      for (const appUpdateYml of [undefined, "provider: generic\nurl: http://localhost:3000\n"]) {
+        const harness = makeHarness({ env, ...(appUpdateYml && { appUpdateYml }) });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* (yield* DesktopUpdates.DesktopUpdates).configure;
+            assert.notInclude(JSON.stringify(harness.feedUrls()), "localhost");
+          }),
+        ).pipe(Effect.provide(harness.layer));
+      }
     }),
   );
 
-  it.effect("checks an extracted AppImage without allowing a local or remote install", () => {
+  it.effect.each([
+    ["a disk image", "/Volumes/Fox/Fox.app", ["/Volumes/Fox/Fox.app", "/Volumes/Fox"]],
+    ["a translocated copy", "/private/var/folders/x/AppTranslocation/A/d/Fox.app", []],
+    ["a read-only folder", "/Users/me/tools/Fox.app", ["/Users/me/tools"]],
+    ["Applications", "/Applications/Fox.app", ["/Applications", "/Applications/Fox.app"]],
+    ["a folder of one's own", "/Users/me/tools/Fox.app", []],
+  ] as const)(
+    "stops nothing when Fox cannot replace itself: %s",
+    ([name, bundle, readOnlyPaths]) => {
+      const blocked = !name.startsWith("Applications") && !name.startsWith("a folder");
+      const harness = makeHarness({
+        executablePath: `${bundle}/Contents/MacOS/Fox`,
+        readOnlyPaths,
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* nextPublishedState(() =>
+            harness.emit("update-downloaded", {
+              version: "1.2.4",
+              downloadedFile: "/cache/update",
+            }),
+          );
+          const result = yield* updates.install;
+          if (blocked) {
+            assert.equal(result.state.message, "Move Fox to Applications to update.");
+            assert.equal(result.state.errorContext, "install");
+            assert.deepEqual(harness.installSteps, []);
+          } else {
+            assert.equal(harness.quitAndInstalls(), 1);
+          }
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("downloads again when the archive changed after the download", () => {
+    const update = {
+      version: "1.2.4",
+      downloadedFile: "/cache/update",
+      files: [{ url: "Fox-1.2.4-arm64.zip", sha512: "bm90IHRoaXM=" }],
+    };
+    const harness = makeHarness({
+      archive: { contents: "swapped", appVersion: "1.2.4" },
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", update)),
+      downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", update)),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* nextPublishedState(() => harness.emit("update-downloaded", update));
+        const result = yield* updates.install;
+        assert.isTrue(harness.deletedFiles.has("/cache/update"));
+        assert.equal(harness.downloadCount(), 1);
+        // The second archive is wrong as well, so Fox keeps running.
+        assert.equal(result.state.errorContext, "download");
+        assert.deepEqual(harness.installSteps, []);
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("refuses an archive that holds another version than the feed says", () => {
+    const harness = makeHarness({ archive: { contents: "", appVersion: "1.2.2" } });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* nextPublishedState(() =>
+          harness.emit("update-downloaded", { version: "1.2.4", downloadedFile: "/cache/update" }),
+        );
+        const result = yield* updates.install;
+        assert.equal(result.state.status, "available");
+        assert.include(result.state.message ?? "", "1.2.2");
+        assert.deepEqual(harness.installSteps, []);
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("follows the saved track on Linux and only names the new version", () => {
     const harness = makeHarness({
       platform: "linux",
       extractedAppImage: true,
@@ -272,7 +387,7 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("limits retries for alternating failed offers across restarts", () => {
+  it.effect("tries a failed download again after longer and longer waits, across restarts", () => {
     let version = "1.2.4";
     const harness = makeHarness({
       platform: "win32",
@@ -314,23 +429,28 @@ describe("DesktopUpdates", () => {
         Effect.gen(function* () {
           const updates = yield* startup;
           assert.equal(harness.downloadCount(), 2);
-          yield* TestClock.adjust("23 hours");
-          assert.equal(harness.downloadCount(), 2);
-          yield* TestClock.adjust("1 hour");
-          assert.equal(harness.downloadCount(), 3);
-          yield* TestClock.adjust("25 hours");
-          assert.equal(harness.downloadCount(), 3);
+          const waited: Array<number> = [];
+          let hours = 0;
+          while (harness.downloadCount() < 7) {
+            const before = harness.downloadCount();
+            yield* TestClock.adjust("1 hour");
+            hours += 1;
+            if (harness.downloadCount() === before) continue;
+            waited.push(hours);
+            hours = 0;
+          }
+          assert.deepEqual(waited, [1, 4, 16, 64, 72]);
           assert.isTrue((yield* updates.getState).canRetry);
           assert.isFalse((yield* updates.download).completed);
-          assert.equal(harness.downloadCount(), 4);
+          assert.equal(harness.downloadCount(), 8);
           yield* wake("1.2.6");
-          assert.equal(harness.downloadCount(), 5);
+          assert.equal(harness.downloadCount(), 9);
         }),
       ).pipe(Effect.provide(harness.layer));
     }).pipe(Effect.provide(TestClock.layer()));
   });
 
-  it.effect("retries an interrupted transfer after a day without installing", () => {
+  it.effect("retries an interrupted transfer after an hour without installing", () => {
     const version = "1.2.4";
     const harness = makeHarness({
       platform: "win32",
@@ -354,7 +474,7 @@ describe("DesktopUpdates", () => {
         Effect.gen(function* () {
           const updates = yield* startup;
           assert.equal(harness.downloadCount(), 1);
-          yield* TestClock.adjust("24 hours");
+          yield* TestClock.adjust("1 hour");
           assert.equal(harness.downloadCount(), 2);
           assert.equal((yield* updates.getState).downloadedVersion, version);
           assert.equal(harness.quitAndInstalls(), 0);
@@ -1316,8 +1436,6 @@ describe("DesktopUpdates under a managed policy", () => {
 
   it.effect("updates from the administrator's feed", () => {
     const harness = makeHarness({
-      // Any user can set the mock flag; it must not redirect a managed feed.
-      env: { T3CODE_DESKTOP_MOCK_UPDATES: "true" },
       policy: managed({ feedUrl: "https://updates.example.com/t3code" }),
     });
 

@@ -462,15 +462,28 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("uploads the file that lets Fox on Linux name a new version", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const workflow = yield* fs.readFileString(
+        NodePath.resolve(import.meta.dirname, "../.github/workflows/fox-release.yml"),
+      );
+      const upload = workflow.slice(workflow.indexOf("upload-artifact@"));
+      for (const file of ["Fox-*.AppImage", "Fox-*.deb", "*-linux.yml"]) {
+        assert.include(upload, `release/fox-linux/${file}\n`);
+      }
+    }),
+  );
+
   it.effect("packages Fox for macOS under its own id with its own update feed", () =>
     Effect.gen(function* () {
-      const fox = (host: NodeJS.Platform) =>
+      const fox = (host: NodeJS.Platform, mockUpdates = false) =>
         createBuildConfig(
           "mac",
           "dir",
           "0.0.37",
           false,
-          false,
+          mockUpdates,
           undefined,
           undefined,
           false,
@@ -488,6 +501,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       // electron-builder writes the feed address only into apps that it also packs for download.
       assert.deepInclude(config.extraResources as Array<object>, {
         from: NodePath.resolve(import.meta.dirname, "fox-mac/app-update.yml"),
+        to: "app-update.yml",
+      });
+      const mock = yield* fox("linux", true);
+      assert.deepInclude(mock.extraResources as Array<object>, {
+        from: "apps/desktop/prod-resources/app-update.yml",
         to: "app-update.yml",
       });
       // Only a Mac has codesign and a compiler for macOS modules.
