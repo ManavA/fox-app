@@ -14,6 +14,12 @@ everywhere else. The browser protocol does not know which of the two runs a term
 - **A terminal without `keep` ends with the server that opened it.** Agent programs and one-off
   commands are such terminals: they hold tokens and callbacks of that server.
 
+There is one host per Fox state folder. It holds a lock file, listens on a socket in a folder only its
+user can enter, and checks the user id of every caller. It ends by itself when no server is connected
+and no terminal runs. The server copies the binary into the state folder before it starts it, because
+an update can remove the original while the host still runs, and an AppImage unmounts on exit. Under
+systemd it starts in its own scope; in the service's cgroup a service restart would kill it.
+
 ## When shells end
 
 Shells outlive a server that restarts, updates or crashes. They end when no server comes back:
@@ -25,12 +31,6 @@ Shells outlive a server that restarts, updates or crashes. They end when no serv
   host to end its terminals. When the desktop app only moves back to a server of its own, it passes
   `--keep-terminals`.
 - Someone stops a server that they run by hand with `fox-app serve` or `pnpm dev`.
-
-There is one host per Fox state folder. It holds a lock file, listens on a socket in a folder only its
-user can enter, and checks the user id of every caller. It ends by itself when no server is connected
-and no terminal runs. The server copies the binary into the state folder before it starts it, because
-an update can remove the original while the host still runs, and an AppImage unmounts on exit. Under
-systemd it starts in its own scope; in the service's cgroup a service restart would kill it.
 
 ## No gap and no repeat
 
