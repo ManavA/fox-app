@@ -265,7 +265,11 @@ it.effect(
           nodeId: scope.nodeId,
           capturedAt: scope.createdAt,
         });
-        yield* checkpoints.restore({ targets: [{ scope, checkpoint: start }], scopes: [scope] });
+        yield* checkpoints.restore({
+          targets: [{ scope, checkpoint: start }],
+          scopes: [scope],
+          submodules: true,
+        });
         assert.deepEqual(yield* Ref.get(captures), ["1", "pre-rewind"]);
 
         // A tracked repository's next turn is recorded even when it ends clean, or a rewind past it

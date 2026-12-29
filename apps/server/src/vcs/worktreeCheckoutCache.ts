@@ -14,6 +14,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { readGitText } from "./agentFiles.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
 import { indexEntryStat, parseIndex, restatIndex, type IndexEntryStat } from "./gitIndexStat.ts";
@@ -544,10 +545,7 @@ export const makeWorktreeCheckoutCache = Effect.fn("WorktreeCheckoutCache.make")
     Effect.forkIn(Effect.uninterruptible(cleanup), scope, { startImmediately: true });
 
   const gitDirOf = Effect.fn("WorktreeCheckoutCache.gitDirOf")(function* (worktreePath: string) {
-    const contents = (yield* fileSystem.readFileString(path.join(worktreePath, ".git"))).replace(
-      /[\r\n]+$/u,
-      "",
-    );
+    const contents = (yield* readGitText(path.join(worktreePath, ".git"))).replace(/[\r\n]+$/u, "");
     const prefix = "gitdir: ";
     if (!contents.startsWith(prefix) || contents.length === prefix.length) {
       return yield* new WorktreeCheckoutCacheError({

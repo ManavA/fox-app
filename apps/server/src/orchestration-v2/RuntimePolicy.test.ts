@@ -24,6 +24,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { AgentFolderAccess } from "./AgentFolderAccess.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import { controllable } from "../superAgent/SuperAgentMode.testkit.ts";
@@ -386,5 +387,39 @@ it.layer(
       assert.equal(allowed.runtimeMode, "auto-accept-edits");
       assert.equal(allowed.maxRuntimeMode, "auto-accept-edits");
     }),
+  );
+});
+
+it.effect("records the access a session gets to its folders before it starts", () => {
+  const noted: Array<readonly [ReadonlyArray<string>, RuntimeMode]> = [];
+  return Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const thread = { ...makeThread({ now: yield* DateTime.now, worktreePath: null }) };
+    yield* policy.resolve({
+      thread: { ...thread, runtimeMode: "full-access" },
+      modelSelection: { ...thread.modelSelection, instanceId: grokInstanceId },
+    });
+    // An agent without this mode runs with less, and that is what counts.
+    yield* policy.resolve({
+      thread: { ...thread, runtimeMode: "auto-accept-edits" },
+      modelSelection: { ...thread.modelSelection, instanceId: grokInstanceId },
+      includeWorkspace: false,
+    });
+    assert.deepEqual(noted, [
+      [["/project-root"], "full-access"],
+      [["/project-root/api", "/elsewhere/docs"], "full-access"],
+      [["/project-root"], "approval-required"],
+    ]);
+  }).pipe(
+    Effect.provide(
+      layerWithPolicy().pipe(
+        Layer.provide(
+          Layer.succeed(AgentFolderAccess, {
+            note: (folders, mode) => Effect.sync(() => void noted.push([folders, mode])),
+            alwaysFull: () => Effect.succeed(false),
+          }),
+        ),
+      ),
+    ),
   );
 });

@@ -30,6 +30,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { readGitText } from "../vcs/agentFiles.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -241,7 +242,7 @@ const folderProbes = Effect.fnUntraced(function* (declaredSubmodules?: DeclaredS
     if (info?.type === "Directory") return true;
     // Git itself only reads gitfiles up to 1 MiB.
     if (info?.type !== "File" || info.size > 1024n * 1024n) return false;
-    const target = yield* probe(fileSystem.readFileString(path.join(folder, ".git"))).pipe(
+    const target = yield* probe(readGitText(path.join(folder, ".git"))).pipe(
       Effect.map(parseGitfileTarget),
       Effect.orElseSucceed(() => undefined),
     );
@@ -630,7 +631,7 @@ const make = Effect.gen(function* () {
     root: { readonly path: string; readonly identity: string },
     budget: { left: number; readonly visited: Set<string> },
   ): Effect.Effect<ReadonlyArray<ThreadFolder>> =>
-    fileSystem.readFileString(path.join(root.path, ".gitmodules")).pipe(
+    readGitText(path.join(root.path, ".gitmodules")).pipe(
       Effect.orElseSucceed(() => ""),
       Effect.flatMap((text) =>
         Effect.forEach(

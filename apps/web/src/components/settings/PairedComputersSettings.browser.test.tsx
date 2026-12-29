@@ -1,10 +1,13 @@
+import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PairedComputer, PairingRelay, PairingStep } from "@t3tools/contracts/pairing";
 import * as DateTime from "effect/DateTime";
 import * as Redacted from "effect/Redacted";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import "../../index.css";
+import { peerLinkEnvironment, useLinksFollowPairing } from "../../state/peerLinks";
 import { render } from "../../../test/render";
 import { PeerLinkRoute } from "./LinkedEnvironmentsSettings";
 import { PairedComputerRow, PairingSteps } from "./PairedComputersSettings";
@@ -219,4 +222,41 @@ it("names a paired computer without its address, and marks a link that others ca
   await expect.element(screen.getByText("Not encrypted. Pair again.")).toBeVisible();
   await screen.rerender(link("http://box.tailnet.ts.net:3773"));
   expect(screen.container.textContent).toBe("http://box.tailnet.ts.net:3773");
+});
+
+it("reads the links again after a computer was paired or removed", async () => {
+  const here = EnvironmentId.make("here");
+  const links = peerLinkEnvironment.list({ environmentId: here, input: {} });
+  const refreshed: Array<unknown> = [];
+  const registry = Object.assign(AtomRegistry.make(), {
+    refresh: (atom: unknown) => void refreshed.push(atom),
+  });
+  function Follow({ computers }: { readonly computers: Array<PairedComputer> | undefined }) {
+    useLinksFollowPairing(here, computers);
+    return null;
+  }
+  const follow = (computers: Array<PairedComputer> | undefined) => (
+    <RegistryContext value={registry}>
+      <Follow computers={computers} />
+    </RegistryContext>
+  );
+  await using screen = await render(follow(undefined));
+  await screen.rerender(follow([]));
+  expect(refreshed).toEqual([]);
+  const computer: PairedComputer = {
+    ...mini,
+    access: "workers",
+    theirAccess: "workers",
+    sendsWork: true,
+    pairedAs: "Mac mini",
+    status: "on",
+    pairedAt: later,
+    lastSeenAt: null,
+  };
+  await screen.rerender(follow([computer]));
+  expect(refreshed.filter((atom) => atom === links)).toHaveLength(1);
+  await screen.rerender(follow([{ ...computer }]));
+  expect(refreshed.filter((atom) => atom === links)).toHaveLength(1);
+  await screen.rerender(follow([]));
+  expect(refreshed.filter((atom) => atom === links)).toHaveLength(2);
 });

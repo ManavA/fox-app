@@ -1,7 +1,10 @@
 // `t3_worktree_handoff` through its real access declaration, the real WorktreeMcpService,
 // the real TaskFolders, real ProjectService, and real ThreadManagement over real Git.
+// oxlint-disable effecttsgo/node-builtin-import -- an agent's changes to Git's files, as shell commands
+import * as NodeChildProcess from "node:child_process";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
@@ -14,18 +17,24 @@ import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
-import type { WorktreeMcpHandoffResult } from "@t3tools/contracts/worktreeMcp";
+import type {
+  WorktreeMcpCommitResult,
+  WorktreeMcpHandoffResult,
+} from "@t3tools/contracts/worktreeMcp";
 import * as DateTime from "effect/DateTime";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as McpSchema from "effect/ai/McpSchema";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as BackgroundPolicy from "../../../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../../../background/HostPowerMonitor.ts";
+import * as ServerConfig from "../../../config.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import type * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -40,6 +49,7 @@ import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
+import * as WorktreeCommits from "../../WorktreeCommits.ts";
 import * as WorktreeMcpService from "../../WorktreeMcpService.ts";
 import * as WorktreeHandlers from "./handlers.ts";
 import { WorktreeToolkit } from "./tools.ts";
@@ -63,7 +73,10 @@ type HandoffServices =
   | McpInvocationContext.McpInvocationContext
   | ThreadManagementService.ThreadManagementService
   | WorktreeMcpService.WorktreeMcpService
+  | WorktreeCommits.WorktreeCommits
   | TaskFolders.TaskFolders
+  | ServerConfig.ServerConfig
+  | Path.Path
   | FileSystem.FileSystem;
 
 /**
@@ -82,6 +95,16 @@ const handoffFrom = <A, E>(
     readonly approveLayout: Effect.Effect<void, never, HandoffServices>;
     readonly layoutRan: Effect.Effect<boolean>;
     readonly setupScriptRuns: ReadonlyArray<string>;
+    readonly project: string;
+    readonly run: (cwd: string, ...args: ReadonlyArray<string>) => Effect.Effect<string>;
+    readonly commit: (input: {
+      readonly message: string;
+      readonly paths?: Array<string>;
+    }) => Effect.Effect<
+      WorktreeMcpCommitResult & { readonly message?: string },
+      never,
+      HandoffServices
+    >;
   }) => Effect.Effect<A, E, HandoffServices>,
   managedPolicy?: ManagedPolicySummary,
   options?: { readonly plainFolderRepositories?: number },
@@ -167,7 +190,21 @@ const handoffFrom = <A, E>(
     ),
     Layer.provide(layerWithSetupRecorder),
   );
-  const layerWorktree = WorktreeMcpService.layer.pipe(
+  const layerWorktree = Layer.merge(
+    WorktreeMcpService.layer,
+    WorktreeCommits.layer.pipe(
+      // The base layer's git workflow has no status.
+      Layer.provide(
+        Layer.effect(
+          VcsStatusBroadcaster.VcsStatusBroadcaster,
+          Effect.map(VcsStatusBroadcaster.VcsStatusBroadcaster, (real) => ({
+            ...real,
+            refreshLocalStatus: () => Effect.succeed({} as never),
+          })),
+        ),
+      ),
+    ),
+  ).pipe(
     Layer.provideMerge(layerVcsStatusBroadcaster),
     Layer.provideMerge(layerWithSetupRecorder),
     Layer.provideMerge(Layer.succeed(McpInvocationContext.McpInvocationContext, scope)),
@@ -261,6 +298,7 @@ const handoffFrom = <A, E>(
     ];
     yield* eventSink.write({ events });
 
+    const settings = yield* ServerSettings.ServerSettingsService;
     const marker = path.join(tmp, "ran");
 
     const toolkit = yield* WorktreeToolkit.pipe(
@@ -275,6 +313,14 @@ const handoffFrom = <A, E>(
           Effect.map(
             (results) =>
               results.at(-1)?.result as WorktreeMcpHandoffResult & { readonly message?: string },
+          ),
+          // The git driver and the tools have a server config each here, so settings name its folder.
+          Effect.tap(({ worktreePath }) =>
+            worktreePath === undefined
+              ? Effect.void
+              : settings.updateSettings({
+                  worktreesDirectory: path.dirname(path.dirname(worktreePath)),
+                }),
           ),
           Effect.orDie,
         ),
@@ -291,6 +337,22 @@ const handoffFrom = <A, E>(
       approveLayout: Ref.set(approvedRef, true),
       layoutRan: fileSystem.exists(marker).pipe(Effect.orDie),
       setupScriptRuns,
+      project,
+      run: (cwd, ...args) =>
+        run(cwd, ...args).pipe(
+          Effect.map(({ stdout }) => stdout.trim()),
+          Effect.orDie,
+        ),
+      commit: (input) =>
+        toolkit.handle("t3_worktree_commit", input).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map(
+            (results) =>
+              results.at(-1)?.result as WorktreeMcpCommitResult & { readonly message?: string },
+          ),
+          Effect.orDie,
+        ),
     });
   }).pipe(Effect.provide(layerWorktree), Effect.scoped);
 };
@@ -412,3 +474,282 @@ it.live(
       { plainFolderRepositories: 9 },
     ),
 );
+
+const workerModes: Modes = { runtimeMode: "auto-accept-edits", interactionMode: "default" };
+
+describe("t3_worktree_commit", () => {
+  it.live("commits chosen files, then the rest, on the worktree's branch", () =>
+    handoffFrom(workerModes, ({ handoff, commit, run, project }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { worktreePath } = yield* handoff;
+        const main = yield* run(project, "rev-parse", "main");
+        yield* fs.writeFileString(`${worktreePath}/README.md`, "changed\n");
+        yield* fs.writeFileString(`${worktreePath}/new.txt`, "new\n");
+
+        const first = yield* commit({ message: "--amend", paths: ["new.txt"] });
+        assert.equal(first.branch, "handed-off");
+        assert.equal(first.files, 1);
+        assert.isUndefined(first.hooksNotRun);
+        assert.equal(yield* run(worktreePath, "log", "-1", "--format=%s"), "--amend");
+        assert.equal(yield* run(worktreePath, "rev-parse", "HEAD^"), main);
+        assert.equal(yield* run(worktreePath, "status", "--porcelain"), "M README.md");
+
+        const second = yield* commit({ message: "Change the text\n\nWhy it changed" });
+        assert.equal(yield* run(project, "rev-parse", "handed-off"), second.commit);
+        assert.equal(yield* run(worktreePath, "log", "-1", "--format=%b"), "Why it changed");
+        assert.equal(yield* run(project, "rev-parse", "main"), main);
+
+        assert.include((yield* commit({ message: "Again" })).message, "nothing to commit");
+      }),
+    ),
+  );
+
+  it.live.each([
+    { modes: workerModes, runs: false },
+    { modes: fullAccess, runs: true },
+  ])("runs the repository's hooks in $modes.runtimeMode: $runs", ({ modes, runs }) =>
+    handoffFrom(modes, ({ handoff, commit, project }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { worktreePath } = yield* handoff;
+        for (const hook of ["pre-commit", "post-commit"]) {
+          yield* fs.writeFileString(
+            `${project}/.git/hooks/${hook}`,
+            `#!/bin/sh\ntouch "${project}/ran-${hook}"\n`,
+          );
+          yield* fs.chmod(`${project}/.git/hooks/${hook}`, 0o755);
+        }
+        yield* fs.writeFileString(`${worktreePath}/new.txt`, "new\n");
+
+        const result = yield* commit({ message: "With hooks" });
+
+        assert.isString(result.commit, result.message);
+        assert.equal(yield* fs.exists(`${project}/ran-pre-commit`), runs);
+        assert.equal(yield* fs.exists(`${project}/ran-post-commit`), runs);
+        assert.deepEqual(result.hooksNotRun, runs ? undefined : ["pre-commit", "post-commit"]);
+        assert.deepEqual(result.fileNames, ["new.txt"]);
+        if (!runs) assert.include(result.note, "did not run");
+
+        for (const hook of ["pre-commit", "post-commit"]) {
+          yield* fs.remove(`${project}/.git/hooks/${hook}`);
+        }
+        const later = `${project}/.git/hooks/reference-transaction`;
+        yield* fs.writeFileString(later, "#!/bin/sh\nexit 0\n");
+        yield* fs.chmod(later, 0o755);
+        yield* fs.writeFileString(`${worktreePath}/new.txt`, "newer\n");
+        const second = yield* commit({ message: "With another hook" });
+        assert.deepEqual(second.hooksNotRun, runs ? undefined : ["reference-transaction"]);
+        const kept = yield* (yield* WorktreeCommits.makeCommitsLeftOut).read(threadId);
+        assert.deepEqual(
+          kept,
+          runs ? {} : { hooksNotRun: ["pre-commit", "post-commit", "reference-transaction"] },
+        );
+      }),
+    ),
+  );
+
+  it.live.each([
+    { modes: workerModes, signs: false },
+    { modes: fullAccess, signs: true },
+  ])("signs with the person's key in $modes.runtimeMode: $signs", ({ modes, signs }) =>
+    handoffFrom(modes, ({ handoff, commit, project, run }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { worktreePath } = yield* handoff;
+        const signer = `${project}/.git/signer`;
+        yield* fs.writeFileString(
+          signer,
+          `#!/bin/sh\ntouch "${project}/signed"\ncat > /dev/null\necho "[GNUPG:] SIG_CREATED " >&2\necho signature\n`,
+        );
+        yield* fs.chmod(signer, 0o755);
+        yield* run(project, "config", "gpg.program", signer);
+        // The test setup turns signing off through the environment, which outranks a repository.
+        const setting = Object.keys(process.env).find(
+          (name) => process.env[name] === "commit.gpgsign",
+        );
+        yield* Effect.acquireRelease(
+          Effect.sync(() => vi.stubEnv(setting!.replace("KEY", "VALUE"), "true")),
+          () => Effect.sync(() => vi.unstubAllEnvs()),
+        );
+        yield* fs.writeFileString(`${worktreePath}/new.txt`, "new\n");
+
+        const result = yield* commit({ message: "Signed or not" });
+
+        assert.isString(result.commit, result.message);
+        assert.equal(yield* fs.exists(`${project}/signed`), signs);
+        assert.equal(result.notSigned, signs ? undefined : true);
+        if (!signs) assert.include(result.note, "not signed");
+        const kept = yield* (yield* WorktreeCommits.makeCommitsLeftOut).read(threadId);
+        assert.deepEqual(kept, signs ? {} : { notSigned: true });
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.live.each([
+    { runtimeMode: "approval-required", interactionMode: "default" },
+    { runtimeMode: "auto-accept-edits", interactionMode: "plan" },
+  ] as const)("refuses a $runtimeMode/$interactionMode chat", (modes) =>
+    handoffFrom(modes, ({ handoff, commit }) =>
+      Effect.gen(function* () {
+        yield* handoff;
+        assert.include((yield* commit({ message: "No" })).message, "wants to approve");
+      }),
+    ),
+  );
+
+  it.live("refuses a chat without a worktree of its own", () =>
+    handoffFrom(workerModes, ({ commit }) =>
+      Effect.gen(function* () {
+        assert.include((yield* commit({ message: "No" })).message, "no worktree of its own");
+      }),
+    ),
+  );
+
+  it.live.each(["read-only", "full-access"] as const)(
+    "is not offered to a link with %s, and refuses it",
+    (access) =>
+      handoffFrom(
+        { runtimeMode: "full-access", interactionMode: "default" },
+        ({ handoff, commit }) =>
+          Effect.gen(function* () {
+            yield* handoff;
+            const asLink = Effect.provideService(McpInvocationContext.McpInvocationContext, {
+              environmentId,
+              requestNamespace: "client:link",
+              thread: undefined,
+              client: { sessionId: "link", label: "Other computer", access },
+              capabilities: new Set(["orchestration", "worktree"]),
+              issuedAt: 0,
+            } satisfies McpInvocationContext.McpInvocationScope);
+            const listed = Context.getOrUndefined(
+              WorktreeToolkit.tools.t3_worktree_commit.annotations,
+              McpSchema.EnabledWhen,
+            );
+            const offered = Effect.sync(() => listed?.({} as never));
+            assert.strictEqual(yield* offered, true);
+            assert.strictEqual(yield* offered.pipe(asLink), false);
+            assert.isUndefined((yield* commit({ message: "No" }).pipe(asLink)).commit);
+          }),
+      ),
+  );
+
+  it.live("refuses paths outside the worktree, Git's own, and those behind a link", () =>
+    handoffFrom(workerModes, ({ handoff, commit, project, run }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { worktreePath } = yield* handoff;
+        yield* fs.symlink(project, `${worktreePath}/out`);
+        const head = yield* run(worktreePath, "rev-parse", "HEAD");
+        for (const paths of [["../x"], [`${project}/README.md`], [".git"], ["a/.GIT/config"]]) {
+          assert.match((yield* commit({ message: "No", paths })).message ?? "", /outside|belongs/);
+        }
+        const linked = yield* commit({ message: "No", paths: ["out/README.md"] });
+        assert.include(linked.message, "Git could not commit");
+        assert.equal(yield* run(worktreePath, "rev-parse", "HEAD"), head);
+      }),
+    ),
+  );
+
+  it.live.each([
+    {
+      name: "another branch",
+      says: "not on its branch",
+      change: "git switch -q -c other",
+    },
+    {
+      name: "a detached HEAD",
+      says: "not on its branch",
+      change: "git checkout -q --detach",
+    },
+    {
+      name: "a .git file that names another repository",
+      says: "not as Fox made them",
+      change: `git init -q ../evil; echo "gitdir: $(realpath ../evil)/.git" > .git`,
+    },
+    {
+      name: "a .git file that is a link",
+      says: "not as Fox made them",
+      change: "mv .git moved; ln -s moved .git",
+    },
+    {
+      name: "another common folder",
+      says: "not as Fox made them",
+      change: `git init -q ../evil; echo "$(realpath ../evil)/.git" > "$ADMIN/commondir"`,
+    },
+    {
+      name: "a linked log",
+      says: "not as Fox made them",
+      change: `rm "$ADMIN/logs/HEAD"; ln -s "$PWD/victim" "$ADMIN/logs/HEAD"`,
+    },
+    {
+      name: "a linked message file",
+      says: "not as Fox made them",
+      change: `ln -sf "$PWD/victim" "$ADMIN/COMMIT_EDITMSG"`,
+    },
+    {
+      name: "a linked branch",
+      says: "not as Fox made them",
+      change: `mv "$COMMON/refs/heads/handed-off" b; ln -s "$PWD/b" "$COMMON/refs/heads/handed-off"`,
+    },
+    {
+      name: "settings of its own that start a program",
+      says: "not as Fox made them",
+      change: `git config extensions.worktreeConfig true; git config --worktree gpg.program ./evil`,
+    },
+    {
+      name: "a merge in progress",
+      says: "in progress",
+      change: `git rev-parse HEAD > "$ADMIN/MERGE_HEAD"`,
+    },
+    {
+      name: "a rebase in progress",
+      says: "in progress",
+      change: `mkdir "$ADMIN/rebase-merge"`,
+    },
+  ])("refuses $name", ({ says, change }) =>
+    handoffFrom(workerModes, ({ handoff, commit, run, project }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { worktreePath } = yield* handoff;
+        const admin = yield* run(worktreePath, "rev-parse", "--absolute-git-dir");
+        yield* fs.writeFileString(`${worktreePath}/new.txt`, "new\n");
+        NodeChildProcess.execSync(change, {
+          cwd: worktreePath,
+          env: { ...process.env, ADMIN: admin, COMMON: `${project}/.git` },
+          stdio: "pipe",
+        });
+
+        const refused = yield* commit({ message: "No" });
+
+        assert.include(refused.message, says);
+        assert.isUndefined(refused.commit);
+        assert.isFalse(yield* fs.exists(`${worktreePath}/victim`));
+      }),
+    ),
+  );
+
+  it.live("starts no program of a nested repository", () =>
+    handoffFrom(workerModes, ({ handoff, commit, run }) =>
+      Effect.gen(function* () {
+        const { worktreePath } = yield* handoff;
+        NodeChildProcess.execSync(
+          `mkdir sub; cd sub; git init -q; echo '* filter=x' > .gitattributes; echo f > f; git add .; git -c user.name=T -c user.email=t@example.com commit -qm sub`,
+          { cwd: worktreePath, stdio: "pipe" },
+        );
+        assert.isString((yield* commit({ message: "Add sub" })).commit);
+        NodeChildProcess.execSync(
+          `git config core.fsmonitor "touch ../started; false"; git config filter.x.clean "touch ../started; cat"; echo g > f; touch -d '1 hour ago' f`,
+          { cwd: `${worktreePath}/sub`, stdio: "pipe" },
+        );
+        NodeChildProcess.execSync("echo more > more.txt", { cwd: worktreePath });
+
+        assert.isString((yield* commit({ message: "More" })).commit);
+
+        const fs = yield* FileSystem.FileSystem;
+        assert.isFalse(yield* fs.exists(`${worktreePath}/started`));
+        assert.equal(yield* run(worktreePath, "log", "-1", "--format=%s"), "More");
+      }),
+    ),
+  );
+});

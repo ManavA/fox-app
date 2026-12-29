@@ -65,6 +65,18 @@ function ThreadNowLine({
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const textRef = useRef<HTMLSpanElement>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows how far opened details reach below the message box
+  useLayoutEffect(() => {
+    const details = detailsRef.current;
+    if (!open || !details) return;
+    let height = 0;
+    return observeResize(details, () => {
+      const next = details.offsetHeight;
+      if (next > height) details.scrollIntoView({ block: "nearest" });
+      height = next;
+    });
+  }, [open]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the text fits, and new text can overflow without a resize; actions that only repeat the text show when it does not fit
   useLayoutEffect(() => {
     const text = textRef.current;
@@ -108,7 +120,11 @@ function ThreadNowLine({
             <span className="ms-1.5 flex shrink-0 items-baseline gap-2.5">{item.actions}</span>
           ) : null}
         </div>
-        {item.details}
+        {item.details ? (
+          <div ref={detailsRef} className="scroll-mb-(--timeline-end-inset)">
+            {item.details}
+          </div>
+        ) : null}
       </div>
     </ThreadNowDisclosureContext>
   );

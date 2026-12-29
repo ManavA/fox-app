@@ -72,6 +72,8 @@ import { isFilesystemRoot, managedWorktreesDirectories } from "./worktreesDirect
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
+import { makeNestedInspection } from "./vcs/nestedInspection.ts";
+import { boundFoldersStayed, BoundRepository } from "./vcs/nestedRepositories.ts";
 import {
   isLinkedWorktree,
   linkedAdminDir,
@@ -396,6 +398,19 @@ const make = Effect.gen(function* () {
   const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const nestedInspection = makeNestedInspection({
+    git: (cwd, args, env) =>
+      git
+        .execute({
+          operation: "StorageCleanup.nestedRepositories",
+          cwd,
+          args,
+          ...(env === undefined ? {} : { env }),
+        })
+        .pipe(Effect.map((result) => result.stdout)),
+    fileSystem: fs,
+    path,
+  });
   const taskFolders = yield* TaskFolders.TaskFolders;
   const orphanSizes = new Map<string, number | null>();
 
@@ -1473,7 +1488,8 @@ const make = Effect.gen(function* () {
       const admin = yield* inspect(["rev-parse", "--absolute-git-dir"]);
       if (admin.stdoutTruncated || admin.stderrTruncated)
         return { force: false, reason: "submodule inspection exceeded the limit" };
-      const modules = path.join(admin.stdout.replace(/\n$/, ""), "modules");
+      const gitDir = admin.stdout.replace(/\n$/, "");
+      const modules = path.join(gitDir, "modules");
       const stored = yield* fs.exists(modules);
       let paths: string[] = [];
       if (stored || (yield* fs.exists(path.join(cwd, ".gitmodules")))) {
@@ -1491,11 +1507,14 @@ const make = Effect.gen(function* () {
         return { force: false, reason: null };
       }
       const pending = [modules];
+      const submodules: Array<NonNullable<(typeof BoundRepository)["Service"]>> = [];
       for (const submodule of paths) {
-        const directory = yield* inspect(["-C", submodule, "rev-parse", "--absolute-git-dir"]);
-        if (directory.stdoutTruncated || directory.stderrTruncated)
-          return { force: false, reason: "submodule inspection exceeded the limit" };
-        pending.push(directory.stdout.replace(/\n$/, ""));
+        const repository = yield* nestedInspection.bind(submodule, gitDir, cwd);
+        // Looking for changes runs the repository's own settings, which an agent may have written.
+        if (repository === null)
+          return { force: false, reason: "a repository inside it keeps its own git folder" };
+        submodules.push(repository);
+        pending.push(repository.gitDir);
       }
       const visited = new Set<string>();
       while (pending.length > 0) {
@@ -1544,9 +1563,19 @@ const make = Effect.gen(function* () {
         }
       }
       // Check files after walking stored history to shorten the gap before forced removal.
-      for (const submodule of paths) {
-        const changes = yield* localChangesReason(submodule, rules, undefined, gitlinks);
+      for (const repository of submodules) {
+        const changes = yield* localChangesReason(
+          repository.workTree,
+          rules,
+          undefined,
+          gitlinks,
+        ).pipe(Effect.provideService(BoundRepository, repository));
         if (changes !== null) return { force: false, reason: `submodule ${changes}` };
+        const stayed = yield* boundFoldersStayed.pipe(
+          Effect.provideService(BoundRepository, repository),
+        );
+        if (!stayed)
+          return { force: false, reason: "a submodule was replaced while it was checked" };
       }
       const force = stored || paths.length > 0;
       if (gitlinks.length > 0) {

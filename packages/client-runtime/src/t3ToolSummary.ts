@@ -124,7 +124,8 @@ export function computerToolSentence(
   );
 }
 
-// A row's static past-tense verb ("Opened a pull request") is wrong when the call reports another outcome.
+// A row's static past-tense verb ("Opened a pull request") is wrong when the call reports another
+// outcome, and a commit's says nothing of what Fox left out.
 export function t3ToolOutcomeLabel(
   action: T3McpToolSummaryAction,
   call: T3ToolSummaryCall,
@@ -136,7 +137,8 @@ export function t3ToolOutcomeLabel(
     action !== "create-pr" &&
     action !== "merge-pr" &&
     action !== "write-pr-guides" &&
-    action !== "ci-rerun"
+    action !== "ci-rerun" &&
+    action !== "worktree-commit"
   ) {
     return undefined;
   }
@@ -163,9 +165,11 @@ export function t3ToolOutcomeLabel(
           : action === "write-pr-guides"
             ? Array.isArray(output?.guides) &&
               output.guides.some((guide) => asRecord(guide)?.outcome === "failed")
-            : Array.isArray(output?.checks) &&
-              (output.checks.length === 0 ||
-                output.checks.some((check) => asRecord(check)?.rerun !== true));
+            : action === "worktree-commit"
+              ? output?.hooksNotRun !== undefined || output?.notSigned === true
+              : Array.isArray(output?.checks) &&
+                (output.checks.length === 0 ||
+                  output.checks.some((check) => asRecord(check)?.rerun !== true));
   return contradicted ? summarizeT3ToolCalls(action, [call], resolve).label : undefined;
 }
 
@@ -667,6 +671,40 @@ export function summarizeT3ToolCalls(
               },
             )}`,
           );
+      break;
+    }
+    case "worktree-commit": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Made ${{ count }} commit`,
+                other: part`Made ${{ count }} commits`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to make ${{ count }} commit`,
+                other: part`Tried to make ${{ count }} commits`,
+              },
+            )}`,
+          );
+      const hooks = new Set(
+        completed.flatMap((call) =>
+          Array.isArray(call.output?.hooksNotRun) ? call.output.hooksNotRun.map(String) : [],
+        ),
+      );
+      if (hooks.size > 0) {
+        label += ` · ${resolve(msg`Commit hooks not run: ${{ hooks: [...hooks].join(", ") }}`)}`;
+      }
+      if (completed.some((call) => call.output?.notSigned === true)) {
+        label += ` · ${resolve(msg`Not signed`)}`;
+      }
       break;
     }
     case "worktree-handoff": {

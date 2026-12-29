@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { summarizeT3ToolCalls, type T3ToolSummaryCall } from "./t3ToolSummary.ts";
+import {
+  summarizeT3ToolCalls,
+  t3ToolOutcomeLabel,
+  type T3ToolSummaryCall,
+} from "./t3ToolSummary.ts";
 
 function completed(input: unknown, output?: unknown): T3ToolSummaryCall {
   return { input, output, outcome: "completed" };
@@ -27,6 +31,18 @@ describe("summarizeT3ToolCalls", () => {
       label: "Tried to send 1 message to 1 thread",
       failedCount: 1,
     });
+  });
+
+  it("says what Fox left out of a commit, alone and in a group", () => {
+    const plain = completed({}, { commit: "a", files: 1 });
+    const without = completed({}, { commit: "b", hooksNotRun: ["pre-commit"], notSigned: true });
+    expect(t3ToolOutcomeLabel("worktree-commit", plain)).toBeUndefined();
+    expect(t3ToolOutcomeLabel("worktree-commit", without)).toBe(
+      "Made 1 commit · Commit hooks not run: pre-commit · Not signed",
+    );
+    expect(summarizeT3ToolCalls("worktree-commit", [plain, without]).label).toBe(
+      "Made 2 commits · Commit hooks not run: pre-commit · Not signed",
+    );
   });
 
   it("does not confuse a child's failure or wait timeout with failure of the orchestration call", () => {

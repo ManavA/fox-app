@@ -102,6 +102,91 @@ it("offers to open a subagent running in a linked environment", async () => {
   await expect.element(details).not.toBeInTheDocument();
 });
 
+it.each([
+  {
+    name: "offers the approval that a subagent on another computer waits for",
+    waits: true,
+    remote: { needsApprovalAt: "2026-11-09T00:00:00.000Z" },
+    shows: "Open approval",
+  },
+  {
+    name: "says that the other computer of a subagent is not reachable",
+    waits: false,
+    remote: { unreachable: true as const },
+    shows: "Computer not reachable",
+  },
+])("$name", async ({ waits, remote, shows }) => {
+  const remoteItemId = TurnItemId.make("subagent-item-1");
+  await using screen = await render(
+    <ThreadNow
+      attention={null}
+      goal={null}
+      work={
+        backgroundWorkNowItems({
+          environmentId: EnvironmentId.make("mac"),
+          threadId: ThreadId.make("parent"),
+          locale: undefined,
+          tasks: [
+            {
+              taskId: "remote-task",
+              itemId: remoteItemId,
+              nativeItemId: remoteItemId,
+              kind: "subagent",
+              description: "Implement Anzen",
+              ...(waits ? { needsUserAction: true } : {}),
+            },
+          ],
+          turnItems: [
+            {
+              id: remoteItemId,
+              threadId: ThreadId.make("parent"),
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: "running",
+              title: "Implement Anzen",
+              startedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
+              completedAt: null,
+              updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
+              type: "subagent",
+              subagentId: NodeId.make("subagent-1"),
+              origin: "app_owned",
+              driver: ProviderDriverKind.make("remote"),
+              providerInstanceId: ProviderInstanceId.make("remote"),
+              childThreadId: null,
+              remoteChild: {
+                environmentId: EnvironmentId.make("boat"),
+                threadId: ThreadId.make("remote-child"),
+                label: "Boat",
+                ...remote,
+              },
+              prompt: "",
+              result: null,
+            },
+          ],
+          stopDisabled: false,
+          stopping: false,
+          onStop: async () => undefined,
+          onOpenThread: () => undefined,
+        })[waits ? "userAction" : "background"]
+      }
+    />,
+  );
+  if (!waits) {
+    await expect.element(screen.getByText(shows, { exact: false })).toBeVisible();
+    return;
+  }
+  await expect.element(screen.getByText("Waiting on you", { exact: false })).toBeVisible();
+  await screen.getByRole("button", { name: "Details", exact: true }).click();
+  const details = page.getByRole("region", { name: "Background work" });
+  await expect.element(details.getByText(shows)).toBeVisible();
+  await expect.element(details.getByText("Running")).not.toBeInTheDocument();
+});
+
 it("offers Details for a task the line already shows only when the line is cut off", async () => {
   const view = (width: number) => (
     <div style={{ width }}>

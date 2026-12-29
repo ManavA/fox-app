@@ -3,15 +3,20 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { Swarm } from "@t3tools/contracts/swarm";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as TestConsole from "effect/testing/TestConsole";
 import * as Command from "effect/cli/Command";
 
 import type { McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import { SwarmToolkit } from "../mcp/toolkits/swarm/tools.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
@@ -157,5 +162,61 @@ it.effect("list says how many workers run", () =>
   Effect.gen(function* () {
     const { lines } = yield* runCli(["list"], answering({ ...none, running: 3 }));
     assert.include(lines, "3 of 16 workers run now.");
+  }),
+);
+
+it.effect("lists a worker that waits for an approval, from the answer as the server sends it", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("environment-lead");
+    const threadId = ThreadId.make("thread-1");
+    const swarm: Swarm = {
+      swarmId: "swarm-1",
+      leadThreadId: threadId,
+      environmentId,
+      title: "Two tasks",
+      createdAt: "2026-06-21T00:00:00.000Z",
+      stoppedAt: null,
+      waitingFor: null,
+      counts: { queued: 0, working: 0, blocked: 1, done: 0, failed: 0, stopped: 0 },
+      workers: [
+        {
+          workerId: "worker-1",
+          title: "Fix the parser",
+          state: "blocked",
+          reason: null,
+          depth: 1,
+          parentThreadId: threadId,
+          environmentId: EnvironmentId.make("environment-other"),
+          machine: { label: "Other computer", os: "darwin" },
+          pendingRequest: {
+            id: RuntimeRequestId.make("request-1"),
+            kind: "command",
+            createdAt: DateTime.makeUnsafe("2026-06-21T00:01:00.000Z"),
+            summary: "git commit",
+          },
+          threadId: ThreadId.make("thread-2"),
+          taskId: null,
+          provider: "codex",
+          model: null,
+          branch: null,
+          lastLine: null,
+          changedFiles: null,
+          createdAt: "2026-06-21T00:00:00.000Z",
+          startedAt: null,
+          endedAt: null,
+        },
+      ],
+    };
+    const { successSchema } = SwarmToolkit.tools.t3_swarm;
+    const sent = JSON.parse(
+      JSON.stringify(
+        yield* Schema.encodeEffect(successSchema)({ swarms: [swarm], running: 1, limit: 4 }),
+      ),
+    ) as object;
+    for (const flags of [[], ["--json"]]) {
+      const { error, lines } = yield* runCli(["list", ...flags], answering(sent));
+      assert.isUndefined(error);
+      assert.include(lines.join("\n"), "blocked");
+    }
   }),
 );

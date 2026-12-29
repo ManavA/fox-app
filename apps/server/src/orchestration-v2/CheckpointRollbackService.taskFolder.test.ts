@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- runs a shown command the way a person pastes it
+import * as NodeChildProcess from "node:child_process";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -37,6 +40,7 @@ import {
   type TaskFoldersTestState,
 } from "../workspace/TaskFolders.testkit.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { AgentFolderAccess } from "./AgentFolderAccess.ts";
 import * as CheckpointCaptureService from "./CheckpointCaptureService.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
@@ -60,6 +64,8 @@ const branch = "feature/rewind";
 interface Options {
   /** The project folder is a repository, so the task folder checks it out; otherwise it is linked. */
   readonly projectIsRepository: boolean;
+  /** Every agent that ever worked in the folders had full access. */
+  readonly alwaysFullAccess?: boolean;
 }
 
 /** What the test supplies before the layer is built; the last commit's events land in `committed`. */
@@ -68,7 +74,7 @@ interface State extends TaskFoldersTestState {
   onRollbackThread?: () => Effect.Effect<void>;
 }
 
-const layerFor = (state: State) => {
+const layerFor = (state: State, options: Options) => {
   const layerNode = NodeServices.layer;
   const layerConfig = Layer.effect(
     ServerConfig.ServerConfig,
@@ -181,6 +187,12 @@ const layerFor = (state: State) => {
       ),
     ),
     Layer.fresh(CheckpointRollbackService.layer).pipe(
+      Layer.provide(
+        Layer.succeed(AgentFolderAccess, {
+          note: () => Effect.void,
+          alwaysFull: () => Effect.succeed(options.alwaysFullAccess === true),
+        }),
+      ),
       Layer.provide(
         Layer.mergeAll(
           layerRuntime,
@@ -469,7 +481,7 @@ const withThread = <A, E>(
   const state: State = { workspaceRoot: "/unset", trackedFolders: [], thread: null, committed: [] };
   return taskFolderThread(state, options).pipe(
     Effect.flatMap(test),
-    Effect.provide(layerFor(state)),
+    Effect.provide(layerFor(state, options)),
     Effect.scoped,
   );
 };
@@ -635,6 +647,53 @@ it.live("names the repositories a rewind could not restore when a baseline is lo
       });
     }),
   ),
+);
+
+it.live.each([{ alwaysFullAccess: false }, { alwaysFullAccess: true }])(
+  "restores a submodule only where every agent had full access: $alwaysFullAccess",
+  ({ alwaysFullAccess }) =>
+    withThread({ projectIsRepository: true, alwaysFullAccess }, (thread) =>
+      Effect.gen(function* () {
+        const { path, folders, write, read, run } = thread;
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const name = "it's";
+        yield* run(
+          folders.shop,
+          "-c",
+          "protocol.file.allow=always",
+          "submodule",
+          "add",
+          folders.web,
+          name,
+        );
+        yield* run(folders.shop, "commit", "-m", "submodule");
+        const inSubmodule = path.join(folders.shop, name, "README.md");
+        const inMain = path.join(folders.shop, "a.txt");
+        const edit = (contents: string) =>
+          Effect.all([write(inMain, contents), write(inSubmodule, contents)]);
+        yield* thread.turn(1, edit("1"));
+        yield* thread.turn(2, edit("2"));
+        const requestId = CommandId.make("command:rewind:submodule");
+
+        yield* thread.rewind(1, requestId);
+
+        const { rollbackUnrestored } = yield* store.getThread(threadId);
+        assert.strictEqual(yield* read(inMain), "1");
+        if (alwaysFullAccess) {
+          assert.strictEqual(yield* read(inSubmodule), "1");
+          assert.isUndefined(rollbackUnrestored);
+          return;
+        }
+        assert.strictEqual(yield* read(inSubmodule), "2");
+        assert.deepEqual(
+          rollbackUnrestored?.submodules?.map((submodule) => submodule.path),
+          [name],
+        );
+        const command = rollbackUnrestored!.submodules![0]!.command!;
+        NodeChildProcess.execSync(command, { cwd: "/", stdio: "pipe" });
+        assert.strictEqual(yield* read(inSubmodule), "1");
+      }),
+    ),
 );
 
 it.live("puts restored folders back when a later folder's restore fails", () =>

@@ -15,7 +15,7 @@ import { ExecutionEnvironmentPlatformOs } from "./environment.ts";
 import { SwarmRunOn } from "./settings.ts";
 import {
   OrchestrationV2ActivityLine,
-  OrchestrationV2PendingRuntimeRequestSummary,
+  OrchestrationV2PendingRuntimeRequestSummaryJson,
   OrchestrationV2ThreadLaunchInput,
 } from "./orchestrationV2.ts";
 
@@ -118,7 +118,7 @@ export const SwarmWorker = Schema.Struct({
   machine: Schema.NullOr(SwarmMachine),
   disconnected: Schema.optional(Schema.Literal(true)),
   places: Schema.optionalKey(Schema.Array(SwarmPlace)),
-  pendingRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
+  pendingRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummaryJson),
   /** Null until it starts. */
   threadId: Schema.NullOr(ThreadId),
   taskId: Schema.NullOr(NodeId),
@@ -127,6 +127,10 @@ export const SwarmWorker = Schema.Struct({
   /** The model it should have had, when its computer took another one. */
   wantedModel: Schema.optionalKey(Schema.String),
   effort: Schema.optionalKey(RaceEffort),
+  /** The repository's commit hooks that Fox did not run for its commits. */
+  hooksNotRun: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The person signs commits, and Fox did not sign these. */
+  notSigned: Schema.optionalKey(Schema.Literal(true)),
   branch: Schema.NullOr(Schema.String),
   lastLine: Schema.NullOr(Schema.String),
   lastActivity: Schema.optional(OrchestrationV2ActivityLine),

@@ -120,6 +120,7 @@ import {
 } from "./toolkits/preview/tools.ts";
 import * as WorktreeHandlers from "./toolkits/worktree/handlers.ts";
 import { WorktreeToolkit } from "./toolkits/worktree/tools.ts";
+import * as WorktreeCommits from "./WorktreeCommits.ts";
 import * as WorktreeMcpService from "./WorktreeMcpService.ts";
 import * as PullRequestsHandlers from "./toolkits/pullRequests/handlers.ts";
 import * as ToolSearchHandlers from "./toolkits/toolSearch/handlers.ts";
@@ -1889,7 +1890,7 @@ export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, Mes
 const layerWorktreeToolkitRegistration = servedToolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
-).pipe(Layer.provide(WorktreeMcpService.layer));
+).pipe(Layer.provide(Layer.merge(WorktreeMcpService.layer, WorktreeCommits.layer)));
 
 const layerPreviewControlsRegistration = servedToolkitRegistration(
   PreviewControlsToolkit,

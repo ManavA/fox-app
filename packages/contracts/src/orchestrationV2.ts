@@ -728,6 +728,15 @@ export const OrchestrationV2AppThread = Schema.Struct({
       Schema.Struct({
         requestId: CommandId,
         repositories: Schema.Array(TrimmedNonEmptyString),
+        /** Submodules that keep their changes, with the command that restores each one's snapshot. */
+        submodules: Schema.optional(
+          Schema.Array(
+            Schema.Struct({
+              path: Schema.NonEmptyString,
+              command: Schema.NullOr(Schema.NonEmptyString),
+            }),
+          ),
+        ),
       }),
     ),
   ),
@@ -785,6 +794,10 @@ export const RESTART_STOPPED_WORK_SUMMARY = "Fox restarted and stopped backgroun
 /** The notice of a turn whose start or end was over the checkpoint size limit. Clients show it translated. */
 export const CHECKPOINT_TOO_LARGE_NOTICE =
   "Checkpoint skipped: over 256 MB of new data in a project folder. Its changes in this turn can't be shown as a diff, and a rewind may not restore it. To save checkpoints again, add large build or cache folders to .gitignore.";
+
+/** The notice of a turn whose checkpoint lacks a submodule's files. Clients show it translated. */
+export const CHECKPOINT_WITHOUT_SUBMODULE_NOTICE =
+  "The checkpoint of this turn does not hold the files of every submodule. A rewind leaves those submodules as they are.";
 
 interface CompactionMessageFields {
   readonly role: string;
@@ -1255,6 +1268,10 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
    * one owed, so each reaches the thread there once however often it is sent.
    */
   stopCount: Schema.optional(NonNegativeInt),
+  /** Since when the thread there waits for the person to approve something. */
+  needsApprovalAt: Schema.optional(IsoDateTime),
+  /** The computer there has not answered for a while, so what the thread waits for is not known. */
+  unreachable: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
@@ -4525,6 +4542,15 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     parentThreadId: ThreadId,
     taskId: NodeId,
+  }),
+  /** The thread there started to wait for an approval, or no longer does. */
+  Schema.Struct({
+    type: Schema.Literal("delegated_task.remote.approval"),
+    commandId: CommandId,
+    parentThreadId: ThreadId,
+    taskId: NodeId,
+    needsApprovalAt: Schema.NullOr(IsoDateTime),
+    unreachable: Schema.Boolean,
   }),
   /**
    * Completes a delegated task that ran in a linked environment, with what its

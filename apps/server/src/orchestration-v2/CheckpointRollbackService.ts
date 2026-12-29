@@ -32,11 +32,16 @@ import {
   withCheckpointRestoreReservation,
   withWorkspaceLease,
 } from "../workspace/workspaceLease.ts";
+import { AgentFolderAccess, rewindFolders } from "./AgentFolderAccess.ts";
 import {
   isCheckpointRestoreIsolated,
   SHARED_WORKSPACE_RESTORE_MESSAGE,
 } from "./CheckpointRestoreSafety.ts";
-import { CheckpointRestoreError, CheckpointServiceV2 } from "./CheckpointService.ts";
+import {
+  CheckpointRestoreError,
+  CheckpointServiceV2,
+  type SubmoduleLeft,
+} from "./CheckpointService.ts";
 import type { EffectOutboxError, RewindProgress } from "./EffectOutbox.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -47,6 +52,18 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { RuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+
+const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+/** Names the submodule's own Git folder: its `.git` file is where an agent can write. */
+export const restoreCommand = (
+  cwd: string,
+  snapshot: NonNullable<SubmoduleLeft["snapshot"]>,
+): string | null =>
+  // A pasted line break would run what follows it.
+  /[\u0000-\u001f\u007f]/.test(cwd + snapshot.gitDir)
+    ? null
+    : `git --git-dir=${shellQuote(snapshot.gitDir)} --work-tree=${shellQuote(cwd)} restore --source=${snapshot.ref} --worktree -- :/`;
 
 export const ROLLBACK_FAILED_MESSAGE =
   "The provider could not roll back this conversation. Try again; if it keeps failing, check the provider and server logs.";
@@ -256,6 +273,7 @@ export const layer: Layer.Layer<
       },
     );
 
+    const folderAccess = yield* AgentFolderAccess;
     const execute = Effect.fn("orchestrationV2.checkpointRollback.execute")(function* (input: {
       readonly threadId: ThreadId;
       readonly providerThreadId: ProviderThreadId;
@@ -537,11 +555,31 @@ export const layer: Layer.Layer<
           repositories: unrestorable.map((repository) => repository.cwd),
         });
       }
+      // Whoever may write only in this folder must not get Fox to write elsewhere through a
+      // submodule folder it swaps with a link.
+      const restoreSubmodules =
+        restoreFiles &&
+        worktreePath !== null &&
+        (yield* folderAccess.alwaysFull(rewindFolders(worktreePath, taskFolder)));
+      const ownFolders =
+        restoreSubmodules || repositories.length === 0
+          ? repositories
+          : yield* checkpoints.repositoryScopesIfReadable({
+              rootScope: scope,
+              projectId: context.thread.projectId,
+              worktreePath,
+              withoutSubmodules: true,
+            });
+      const isRestorable = (target: (typeof repositoryTargets)[number]) =>
+        ownFolders?.some((folder) => folder.id === target.scope.id) === true;
       const restoreTargets = [
         ...(checkpoint.status === "ready" ? [{ scope, checkpoint }] : []),
-        ...repositoryTargets,
+        ...repositoryTargets.filter(isRestorable),
       ];
-      if (restoreFiles && restoreTargets.length === 0) return yield* invalidTarget();
+      const submoduleTargets = repositoryTargets.filter((target) => !isRestorable(target));
+      if (restoreFiles && restoreTargets.length + submoduleTargets.length === 0) {
+        return yield* invalidTarget();
+      }
       // A shortened provider conversation cannot be put back, so a restore known to fail stops here.
       if (restoreFiles) {
         yield* checkpoints.validateRestore({ targets: restoreTargets });
@@ -639,10 +677,24 @@ export const layer: Layer.Layer<
                 providerThreadTurns,
                 restoreFiles,
               });
+      let submodulesLeft: ReadonlyArray<SubmoduleLeft> = submoduleTargets.map((target) => ({
+        cwd: target.scope.cwd,
+        snapshot: null,
+      }));
       // A retry in the same process must not restore again what an earlier attempt finished.
       if (restoreFiles && progress !== "files-restored") {
         yield* setProgress("files");
-        yield* checkpoints.restore({ targets: restoreTargets, scopes: [scope, ...repositories] });
+        const left = yield* checkpoints.restore({
+          targets: restoreTargets,
+          scopes: [scope, ...repositories],
+          submodules: restoreSubmodules,
+        });
+        submodulesLeft = [
+          ...left,
+          ...submoduleTargets
+            .filter((target) => !left.some((submodule) => submodule.cwd === target.scope.cwd))
+            .map((target) => ({ cwd: target.scope.cwd, snapshot: null })),
+        ];
         const stored = yield* setProgress("files-restored").pipe(
           Effect.retry({ schedule: Schedule.exponential("100 millis"), times: 8 }),
           Effect.as(true),
@@ -690,7 +742,7 @@ export const layer: Layer.Layer<
             );
           const events: Array<OrchestrationV2DomainEvent> = [];
           // First, so a client that sees the runs rolled back already knows what was left.
-          if (input.requestId !== undefined && unrestorable.length > 0) {
+          if (input.requestId !== undefined && unrestorable.length + submodulesLeft.length > 0) {
             events.push(
               yield* makeEvent({
                 type: "thread.metadata-updated",
@@ -704,6 +756,14 @@ export const layer: Layer.Layer<
                     repositories: unrestorable.map(
                       (repository) => repository.label ?? path.basename(repository.cwd),
                     ),
+                    ...(submodulesLeft.length === 0
+                      ? {}
+                      : {
+                          submodules: submodulesLeft.map(({ cwd, snapshot }) => ({
+                            path: path.relative(worktreePath ?? scope.cwd, cwd) || cwd,
+                            command: snapshot === null ? null : restoreCommand(cwd, snapshot),
+                          })),
+                        }),
                   },
                   updatedAt: now,
                 },

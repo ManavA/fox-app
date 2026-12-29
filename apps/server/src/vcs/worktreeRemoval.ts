@@ -10,6 +10,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 
+import { readGitText } from "./agentFiles.ts";
 import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
 
@@ -51,10 +52,7 @@ const annexedAdminDir = Effect.fn("WorktreeRemoval.annexedAdminDir")(
       yield* fileSystem.readLink(path.join(worktreePath, ".git")),
     );
     const pointsBackTo = path.dirname(
-      path.resolve(
-        adminDir,
-        (yield* fileSystem.readFileString(path.join(adminDir, "gitdir"))).trim(),
-      ),
+      path.resolve(adminDir, (yield* readGitText(path.join(adminDir, "gitdir"))).trim()),
     );
     return (yield* fileSystem.realPath(pointsBackTo)) === (yield* fileSystem.realPath(worktreePath))
       ? Option.some(adminDir)
@@ -78,9 +76,8 @@ export const isLinkedWorktree = Effect.fn("WorktreeRemoval.isLinkedWorktree")(fu
 export const linkedAdminDir = Effect.fn("WorktreeRemoval.linkedAdminDir")(function* (
   worktreePath: string,
 ) {
-  const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  return yield* fileSystem.readFileString(path.join(worktreePath, ".git")).pipe(
+  return yield* readGitText(path.join(worktreePath, ".git")).pipe(
     Effect.map((contents) =>
       Option.map(Option.fromUndefinedOr(parseGitfileTarget(contents)), (target) =>
         path.resolve(worktreePath, target),
@@ -344,7 +341,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     );
     if (!(yield* samePath(cwdCommonDir, commonDir))) return yield* notAWorktree;
   }
-  const pointsBack = yield* fileSystem.readFileString(path.join(adminDir, "gitdir")).pipe(
+  const pointsBack = yield* readGitText(path.join(adminDir, "gitdir")).pipe(
     // Folders, not `.git` files: a hard-linked copy of the checkout shares its `.git` file.
     Effect.flatMap((gitdir) => {
       const backlink = path.resolve(adminDir, gitdir.trim());
