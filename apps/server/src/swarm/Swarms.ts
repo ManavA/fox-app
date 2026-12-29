@@ -1308,8 +1308,9 @@ const make = Effect.gen(function* () {
       const queued = open.filter((row) => row.state === "queued");
       queuedParents = new Set(queued.map((row) => row.parentThreadId));
       const next = queued.find((row) => !waiting.has(row.workerId));
-      waitingFor = queued.length === 0 ? null : (waiting.get(queued[0]!.workerId) ?? null);
       if (next === undefined) {
+        // Set only once every queued worker was looked at, or a group read meanwhile has no reason.
+        waitingFor = queued.length === 0 ? null : (waiting.get(queued[0]!.workerId) ?? null);
         if (
           (waiting.size > 0 && [...waiting.values()].some((reason) => reason !== "limit")) ||
           queued.some((row) => row.environmentId !== hereId)

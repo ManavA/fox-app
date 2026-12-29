@@ -187,7 +187,10 @@ const makeMachine = Effect.fnUntraced(function* (
   );
   yield* Effect.provide(Effect.void, databaseLayer);
   const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
-  const memory: { level: HostPressureLevel } = { level: "none" };
+  const memory: { level: HostPressureLevel; reading: Effect.Effect<void> } = {
+    level: "none",
+    reading: Effect.void,
+  };
 
   const end = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -348,7 +351,9 @@ const makeMachine = Effect.fnUntraced(function* (
         Layer.succeed(HostResources.HostResources, {
           read: Effect.die("unused"),
           pressure: Stream.empty,
-          readPressure: Effect.sync(() => ({ ...CALM_HOST_PRESSURE, memory: memory.level })),
+          readPressure: Effect.suspend(() => memory.reading).pipe(
+            Effect.andThen(Effect.sync(() => ({ ...CALM_HOST_PRESSURE, memory: memory.level }))),
+          ),
         }),
       ),
       Layer.provideMerge(
@@ -1350,6 +1355,30 @@ it.live("no worker starts while memory is short, and the group says so", () =>
       });
       expect(started.waitingFor).toBe("memory");
       expect(started.workers[0]!.state).toBe("queued");
+    }),
+  ),
+);
+
+it.live("a waiting group keeps its reason while Fox looks for places again", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      machine.memory.level = "severe";
+      const service = yield* swarms;
+      const start = (title: string) =>
+        service.start(scopeOf(lead), { leadThreadId: lead, tasks: [read(title)] });
+      yield* start("One");
+      const looking = yield* Deferred.make<void>();
+      const go = yield* Deferred.make<void>();
+      machine.memory.reading = Deferred.succeed(looking, undefined).pipe(
+        Effect.andThen(Deferred.await(go)),
+      );
+      const second = yield* Effect.forkChild(start("Two"));
+      yield* Deferred.await(looking);
+      const meanwhile = yield* groupOf(lead);
+      yield* Deferred.succeed(go, undefined);
+      expect(meanwhile.waitingFor).toBe("memory");
+      expect((yield* Fiber.join(second)).waitingFor).toBe("memory");
     }),
   ),
 );
