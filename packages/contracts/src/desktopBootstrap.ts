@@ -61,8 +61,20 @@ export type DesktopServiceOutcome = typeof DesktopServiceOutcome.Type;
 
 /** Tells the desktop app whether replacing the service now would end someone's work. */
 export const DESKTOP_SERVICE_ACTIVITY_PATH = "/api/desktop/activity";
+/** `fox-app` asks a working service here to restart itself later. */
+export const SERVICE_RESTART_PATH = "/api/service/restart";
+export const ServiceRestartInput = Schema.Struct({ targetVersion: TrimmedNonEmptyString });
 export const DESKTOP_HANDOFF_HEADER = "x-t3-desktop-handoff";
+/** Something a restart of the server would stop. "unknown" is work the server could not rule out. */
+export const RunningWork = Schema.Struct({
+  kind: Schema.Literals(["chat", "terminal", "agent", "unknown"]),
+  title: Schema.String,
+});
+export type RunningWork = typeof RunningWork.Type;
+
 export const DesktopServiceActivity = Schema.Struct({
   working: Schema.Boolean,
   commandRunning: Schema.optionalKey(Schema.Boolean),
+  /** Absent from older servers. */
+  blockers: Schema.optionalKey(Schema.Array(RunningWork)),
 });

@@ -46,6 +46,7 @@ import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopBackgroundService from "../backend/DesktopBackgroundService.ts";
+import * as DesktopWaitingSwitch from "../backend/DesktopWaitingSwitch.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
@@ -245,6 +246,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
             start: Effect.void,
           }),
           Layer.mock(BrowserImport.BrowserImport, {}),
+          Layer.succeed(
+            DesktopWaitingSwitch.DesktopWaitingSwitch,
+            {} as unknown as DesktopWaitingSwitch.DesktopWaitingSwitch["Service"],
+          ),
           Layer.effect(
             DesktopBackgroundService.DesktopBackgroundService,
             Effect.map(

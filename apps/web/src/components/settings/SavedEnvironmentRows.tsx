@@ -83,6 +83,7 @@ import {
   ServerUpdateAction,
   ServerUpdateProgress,
 } from "../ServerUpdateAction";
+import { WaitingUpdateText } from "../WaitingUpdate";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 
@@ -262,10 +263,12 @@ export function SavedBackendListRow({
     .filter((value): value is string => value !== null)
     .join(" · ");
 
+  const waitingUpdate = isConnected ? environment.serverConfig?.waitingUpdate : undefined;
+  const updateVersion = waitingUpdate?.targetVersion ?? versionMismatch?.clientVersion;
   const showUpdateAction =
     enabled &&
     isConnected &&
-    versionMismatch !== null &&
+    updateVersion !== undefined &&
     (serverUpdateState.status === "idle" || serverUpdateState.status === "failed");
 
   const statusTooltip = `${
@@ -374,6 +377,8 @@ export function SavedBackendListRow({
             <div className="mt-1 max-w-md">
               <ServerUpdateProgress state={serverUpdateState} />
             </div>
+          ) : waitingUpdate ? (
+            <WaitingUpdateText waiting={waitingUpdate} />
           ) : null}
         </>
       }
@@ -431,7 +436,7 @@ export function SavedBackendListRow({
           })`${{ label: environment.label }} server`}
           selfUpdate={resolveServerSelfUpdateCapability(environment.serverConfig)}
           desktopAppUpdate={supportsDesktopAppUpdate(environment.serverConfig)}
-          targetVersion={versionMismatch.clientVersion}
+          targetVersion={updateVersion}
           label={serverUpdateState.status === "failed" ? gt`Retry update` : gt`Update`}
           appearance="icon"
         />

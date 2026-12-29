@@ -218,11 +218,11 @@ export function getDesktopUpdateInstallConfirmationMessage(
     ? resolve(
         msg`Install update ${{ version }} and restart Fox?
 
-Any running tasks will be interrupted. Make sure you're ready before continuing.`,
+The restart waits until no agent or terminal runs.`,
       )
     : resolve(
         msg(
-          "Install update and restart Fox?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
+          "Install update and restart Fox?\n\nThe restart waits until no agent or terminal runs.",
         ),
       );
 }
@@ -245,7 +245,8 @@ export function getDesktopUpdateActionError(
 
 /**
  * macOS can refuse the restart after installUpdate resolves; the desktop then reports it as a
- * later state with errorContext "install". Success quits the app, so this never resolves then.
+ * later state with errorContext "install". Success quits the app, so this never resolves then. An
+ * install that waits for running work returns at once with `state.waiting`.
  */
 export async function installDesktopUpdate(
   bridge: Pick<DesktopBridge, "installUpdate" | "onUpdateState">,
@@ -261,7 +262,12 @@ export async function installDesktopUpdate(
   });
   try {
     const result = await bridge.installUpdate(expectedVersion);
-    if (!result.accepted || result.completed || getDesktopUpdateActionError(result) !== null) {
+    if (
+      !result.accepted ||
+      result.completed ||
+      result.state.waiting?.target === "app" ||
+      getDesktopUpdateActionError(result) !== null
+    ) {
       return result;
     }
     awaitingFailure = true;

@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 
 import * as NetService from "@t3tools/shared/Net";
+import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
@@ -37,11 +38,8 @@ import * as DesktopLinuxUrlHandler from "./DesktopLinuxUrlHandler.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopPreReadyPlatform from "./DesktopPreReadyPlatform.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
-import {
-  readServiceActivity,
-  withIdleServer,
-  replaceOutdatedService,
-} from "../backend/DesktopServiceReplacement.ts";
+import { readServiceActivity, withIdleServers } from "../backend/DesktopServerWork.ts";
+import { replaceOutdatedService } from "../backend/DesktopServiceReplacement.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
@@ -218,6 +216,7 @@ const serviceActivityContext = Effect.context<
   | DesktopBackendPool.DesktopBackendPool
   | DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth
   | HttpClient.HttpClient
+  | Mac.Mac
   | SecureRandom.SecureRandom
 >();
 
@@ -338,7 +337,7 @@ const startLocalBackend = Effect.gen(function* () {
     const pool = yield* DesktopBackendPool.DesktopBackendPool;
     const activityContext = yield* serviceActivityContext;
     const activity = readServiceActivity.pipe(Effect.provideContext(activityContext));
-    const handoff = withIdleServer(pool.handoffPrimary).pipe(
+    const handoff = withIdleServers([yield* pool.primary], pool.handoffPrimary).pipe(
       Effect.provideContext(activityContext),
       Effect.asVoid,
     );

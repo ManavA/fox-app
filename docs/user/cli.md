@@ -21,7 +21,7 @@ See [Install Fox](./install.md#command-line) for installation. The desktop app b
 | Command                    | Description                                                                                                                                         |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `fox-app service`          | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
-| `fox-app update [version]` | Update `fox-app` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`).                                                               |
+| `fox-app update [version]` | Update `fox-app` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`, `--now`).                                                      |
 | `fox-app install`          | Install this version as the `fox-app` command. To install the background service, run `fox-app service install`.                                    |
 | `fox-app uninstall`        | Remove the launcher, background service, and downloaded versions (keeps `~/.fox/userdata` and `service.env`).                                       |
 

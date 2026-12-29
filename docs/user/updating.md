@@ -12,6 +12,12 @@ Back up your Fox data folder before updating. The new server can migrate the dat
 
 Fox 2 beta ships as a desktop app with manual updates. If an earlier installation runs a background service, stop that service from its host before replacing the app. Use the command from its installer and the same data folder. Start the new Fox app to open that folder. See [Background service](./background-service.md).
 
+## Updates wait for your agents
+
+An update never stops running agents or terminals. Fox downloads it, then restarts once nothing runs. **Settings → About** and **Settings → Environments** show what it waits for, with **Update now** to stop that work and restart at once. After a day, the same line also shows at the bottom of the sidebar.
+
+A machine that still runs an older version of Fox cannot wait: updating it stops its agents. A background service from an older version switches only when you choose **Update now**.
+
 Provider updates are separate. Open **Settings → Providers**, select a provider, and use **Update** when available.
 
 ## Continue threads after restarts

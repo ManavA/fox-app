@@ -26,6 +26,7 @@ import {
   serverUpdateFailureText,
   splitMoreInfoLink,
 } from "@t3tools/client-runtime/state/server";
+import { updateNowQuestion, waitingUpdateText } from "@t3tools/client-runtime/waiting-update";
 import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationReadScope,
@@ -38,7 +39,7 @@ import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
-import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { m as mNow, type MessageResolver, useLocale, useMessages } from "../../i18n/messages.ts";
 import { openUrl } from "../../platform/native.ts";
 import {
   environmentCatalog,
@@ -226,6 +227,7 @@ export function ServerUpdateSection(props: {
   readonly outdated: boolean;
 }) {
   const m = useMessages();
+  const locale = useLocale();
   const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
   const state = useAtomValue(serverEnvironment.updateStateAtom(props.environmentId));
   const canMaintain = useEnvironmentScope(props.environmentId, AuthEnvironmentMaintainScope);
@@ -278,7 +280,11 @@ export function ServerUpdateSection(props: {
     else setError(failureText(result, mNow));
   };
 
-  const runUpdate = async (targetVersion: string, fromVersion: string) => {
+  const runUpdate = async (
+    targetVersion: string,
+    fromVersion: string,
+    when: "idle" | "now" = "idle",
+  ) => {
     if (busy !== null || running) return;
     setBusy("update");
     setError(null);
@@ -290,26 +296,34 @@ export function ServerUpdateSection(props: {
         })
       : await runAtomCommand(appAtomRegistry, serverEnvironment.updateServer, {
           environmentId: props.environmentId,
-          input: { targetVersion },
+          input: { targetVersion, when },
         });
     setBusy(null);
-    if (result._tag === "Success") setNotice(mNow(msg`Updated to ${{ version: targetVersion }}.`));
+    if (result._tag === "Success" && result.value.waiting === true) {
+      setNotice(
+        props.outdated ? mNow(msg("Update ready. Waits for agents and terminals to end.")) : null,
+      );
+    } else if (result._tag === "Success")
+      setNotice(mNow(msg`Updated to ${{ version: targetVersion }}.`));
     else setError(failureText(result, mNow));
   };
 
+  const waiting = props.connected ? config?.waitingUpdate : undefined;
   const status = running
     ? state.stage === "resuming"
       ? m(msg("Restarting and reconnecting…"))
       : state.stage === "installing"
         ? m(msg("Installing update…"))
         : m(msg("Downloading update…"))
-    : props.outdated && release === null
-      ? m(msg`This app needs a newer version of ${{ product: "T3 Code" }} on this machine.`)
-      : release === null
-        ? null
-        : release.targetVersion === null
-          ? m(msg("You are up to date."))
-          : m(msg`Version ${{ version: release.targetVersion }} is available.`);
+    : waiting !== undefined
+      ? waitingUpdateText(waiting, locale, m)
+      : props.outdated && release === null
+        ? m(msg`This app needs a newer version of ${{ product: "T3 Code" }} on this machine.`)
+        : release === null
+          ? null
+          : release.targetVersion === null
+            ? m(msg("You are up to date."))
+            : m(msg`Version ${{ version: release.targetVersion }} is available.`);
 
   const refusal =
     release?.targetVersion != null ? refusedUpdateReason(config, release.targetVersion) : null;
@@ -364,10 +378,18 @@ export function ServerUpdateSection(props: {
           onPress={() => void runCheck()}
         />
       )}
-      {release?.targetVersion != null &&
-      canUpdate &&
-      refusal === null &&
-      updatesDenial === undefined ? (
+      {waiting !== undefined && canUpdate && updatesDenial === undefined ? (
+        <ConfirmRow
+          icon="arrow.up.circle"
+          title={m(msg("Update now"))}
+          confirmTitle={updateNowQuestion(waiting.blockers, locale, m)}
+          disabled={busy !== null || running}
+          onConfirm={() => void runUpdate(waiting.targetVersion, version ?? "", "now")}
+        />
+      ) : release?.targetVersion != null &&
+        canUpdate &&
+        refusal === null &&
+        updatesDenial === undefined ? (
         <ConfirmRow
           icon="arrow.up.circle"
           title={
@@ -376,7 +398,9 @@ export function ServerUpdateSection(props: {
               : m(msg`Update to ${{ version: release.targetVersion }}`)
           }
           confirmTitle={m(
-            msg("Tap again to update and restart. Running threads may be interrupted."),
+            capabilities?.serverUpdateWaits === true
+              ? msg("Tap again to update. The restart waits for agents and terminals to end.")
+              : msg("Tap again to update and restart. Running threads may be interrupted."),
           )}
           disabled={busy !== null || running}
           onConfirm={() => void runUpdate(release.targetVersion!, release.fromVersion)}

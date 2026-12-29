@@ -2,10 +2,12 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
+import type { RunningWork } from "@t3tools/contracts/desktopBootstrap";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import { FOX_UPDATES_OFF, FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import type { ServerUpdateRefusal } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -24,6 +26,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as IdleSwitch from "../background/IdleSwitch.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -50,6 +53,7 @@ interface HarnessOptions {
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
   readonly policy?: ManagedPolicyDocument;
+  readonly work?: Effect.Effect<ReadonlyArray<RunningWork>>;
 }
 
 // Three full days before the test clock's start, so background staging runs.
@@ -188,7 +192,11 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   );
   yield* secrets.set("environment-uptime", alwaysOnHistory);
   const refusedUpdates = yield* SubscriptionRef.make<ReadonlyArray<ServerUpdateRefusal>>([]);
+  const idleSwitch = yield* IdleSwitch.make(options.work ?? Effect.succeed([])).pipe(
+    Effect.provide(NodeCrypto.layerSecureRandom),
+  );
   const selfUpdate = yield* ServerSelfUpdate.make(runningVersion).pipe(
+    Effect.provideService(IdleSwitch.IdleSwitch, idleSwitch),
     Effect.provideService(ServerSelfUpdate.RefusedUpdates, refusedUpdates),
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
@@ -213,7 +221,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
       ),
     ),
   );
-  return { selfUpdate, refusedUpdates, order, urls, baseDir, preflightProtocols };
+  return { selfUpdate, idleSwitch, refusedUpdates, order, urls, baseDir, preflightProtocols };
 });
 
 it.layer(NodeServices.layer)("server self update without Fox releases", (it) => {
@@ -401,6 +409,117 @@ it.layer(Layer.merge(NodeServices.layer, Layer.succeed(FoxReleasesPublished, tru
         ).toBe("A server update is already in progress.");
         yield* Deferred.succeed(accepted, "launcher-id");
         expect((yield* Fiber.join(first)).updateId).toBe("launcher-id");
+      }),
+    );
+
+    const chat: RunningWork = { kind: "chat", title: "Fix the login" };
+
+    it.effect("waits for running work before it asks the launcher to switch", () =>
+      Effect.gen(function* () {
+        let work: ReadonlyArray<RunningWork> = [chat];
+        const accepted = yield* Deferred.make<void>();
+        let requests = 0;
+        const { selfUpdate, idleSwitch } = yield* makeHarness({
+          work: Effect.sync(() => work),
+          requestUpdate: () =>
+            Effect.sync(() => {
+              requests += 1;
+              return "launcher-id";
+            }).pipe(Effect.tap(() => Deferred.succeed(accepted, undefined))),
+        });
+        const since = DateTime.formatIso(yield* DateTime.now);
+        const input = { targetVersion: "1.1.0", when: "idle" as const };
+        expect(yield* selfUpdate.update(input)).toEqual({
+          targetVersion: "1.1.0",
+          method: "boot-service",
+          waiting: true,
+        });
+        yield* TestClock.adjust("10 minutes");
+        expect(requests).toBe(0);
+        expect(yield* SubscriptionRef.get(idleSwitch.waiting)).toEqual({
+          targetVersion: "1.1.0",
+          since,
+          blockers: [chat],
+        });
+        work = [];
+        yield* TestClock.adjust("10 seconds");
+        yield* Deferred.await(accepted);
+        yield* TestClock.adjust("10 minutes");
+        expect(requests).toBe(1);
+      }),
+    );
+
+    it.effect("refuses clients that cannot wait, and switches at once when asked to", () =>
+      Effect.gen(function* () {
+        const { selfUpdate, order } = yield* makeHarness({ work: Effect.succeed([chat]) });
+        const refused = yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip);
+        expect(refused.reason).toContain('"Fix the login"');
+        expect(order).not.toContain("accept");
+        yield* selfUpdate.update({ targetVersion: "1.1.0", when: "idle" });
+        expect(order).not.toContain("accept");
+        const now = yield* selfUpdate.update({ targetVersion: "1.1.0", when: "now" });
+        expect(now.updateId).toBe("launcher-id");
+        yield* TestClock.adjust("10 minutes");
+        expect(order.filter((step) => step === "accept")).toEqual(["accept"]);
+      }),
+    );
+
+    it.effect("keeps a desktop app open while its server works", () =>
+      Effect.gen(function* () {
+        let work: ReadonlyArray<RunningWork> = [chat];
+        const committed: string[] = [];
+        let prepared = 0;
+        const { selfUpdate } = yield* makeHarness({
+          mode: "desktop",
+          work: Effect.sync(() => work),
+          desktopAppUpdate: {
+            available: true,
+            run: () =>
+              Effect.sync(() => ({
+                targetVersion: "1.2.0",
+                method: "desktop-app" as const,
+                desktopUpdateToken: `token-${(prepared += 1)}`,
+              })),
+            commit: (token) =>
+              Effect.sync(() => void committed.push(token)).pipe(Effect.andThen(Effect.never)),
+          },
+        });
+        expect(
+          (yield* selfUpdate.update({ targetVersion: "1.2.0" }).pipe(Effect.flip)).reason,
+        ).toContain("Fix the login");
+        expect(yield* selfUpdate.update({ targetVersion: "1.2.0", when: "idle" })).toMatchObject({
+          waiting: true,
+        });
+        yield* TestClock.adjust("10 minutes");
+        expect(committed).toEqual([]);
+        work = [];
+        yield* TestClock.adjust("10 seconds");
+        expect(committed).toEqual(["token-3"]);
+      }),
+    );
+
+    it.effect("refuses a prepared desktop update once new work has started", () =>
+      Effect.gen(function* () {
+        let work: ReadonlyArray<RunningWork> = [];
+        const { selfUpdate } = yield* makeHarness({
+          mode: "desktop",
+          work: Effect.sync(() => work),
+          desktopAppUpdate: {
+            available: true,
+            run: () =>
+              Effect.succeed({
+                targetVersion: "1.2.0",
+                method: "desktop-app" as const,
+                desktopUpdateToken: "token",
+              }),
+            commit: () => Effect.die("the desktop app was told to install"),
+          },
+        });
+        yield* selfUpdate.update({ targetVersion: "1.2.0", when: "idle" });
+        work = [chat];
+        expect((yield* selfUpdate.commitDesktopUpdate("token").pipe(Effect.flip)).reason).toContain(
+          "Fix the login",
+        );
       }),
     );
 

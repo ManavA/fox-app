@@ -6,7 +6,7 @@ import {
   serverUpdateFailureText,
   splitMoreInfoLink,
 } from "@t3tools/client-runtime/state/server";
-import { T, useGT, useMessages, Var } from "gt-react-native";
+import { T, useGT, useMessages, Var, useLocale } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -15,6 +15,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
+import { updateNowQuestion, waitingUpdateText } from "@t3tools/client-runtime/waiting-update";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
@@ -66,6 +67,7 @@ export function SettingsEnvironmentDetailRouteScreen({
 function EnvironmentDetail({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const messages = useMessages();
+  const locale = useLocale();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const connections = useRemoteConnections();
@@ -122,6 +124,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const refusal = checkedRelease?.targetVersion
     ? refusedUpdateReason(config, checkedRelease.targetVersion)
     : null;
+  const waitingUpdate = connected && !running ? config?.waitingUpdate : undefined;
   const updateFailure =
     updateState.status === "failed"
       ? splitMoreInfoLink(serverUpdateFailureText(updateState, messages))
@@ -161,8 +164,12 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
         ? gt`Update ${{ environment: environment.environmentLabel }}?`
         : gt`Update environment?`,
       capabilities.serverSelfUpdate === "desktop-managed"
-        ? gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The desktop app will close and relaunch. Running threads may be interrupted.`
-        : gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The server will restart and reconnect. Running threads may be interrupted.`,
+        ? capabilities.serverUpdateWaits === true
+          ? gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The desktop app relaunches when its agents and terminals end.`
+          : gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The desktop app will close and relaunch. Running threads may be interrupted.`
+        : capabilities.serverUpdateWaits === true
+          ? gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The server restarts when its agents and terminals end.`
+          : gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The server will restart and reconnect. Running threads may be interrupted.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         {
@@ -184,11 +191,32 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 input: { targetVersion },
               });
               if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
-              setNotice(gt`Updated to ${{ version: result.value.targetVersion }}.`);
+              if (result.value.waiting !== true)
+                setNotice(gt`Updated to ${{ version: result.value.targetVersion }}.`);
             }),
         },
       ],
     );
+  }
+
+  function requestUpdateNow() {
+    if (disabled || waitingUpdate === undefined) return;
+    Dialog.alert(gt`Update now?`, updateNowQuestion(waitingUpdate.blockers, locale, messages), [
+      { text: gt`Cancel`, style: "cancel" },
+      {
+        text: gt`Update now`,
+        style: "destructive",
+        onPress: () =>
+          void run("server", async () => {
+            const result = await updateServer({
+              environmentId,
+              input: { targetVersion: waitingUpdate.targetVersion, when: "now" },
+            });
+            if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
+            setNotice(gt`Updated to ${{ version: result.value.targetVersion }}.`);
+          }),
+      },
+    ]);
   }
 
   function requestProviderUpdate(provider: ServerProvider) {
@@ -350,7 +378,11 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                         {updateFailure.text}
                       </Text>
                     ) : null}
-                    {checkedRelease && !updatesDenial ? (
+                    {waitingUpdate ? (
+                      <Text className="text-sm text-foreground-muted">
+                        {waitingUpdateText(waitingUpdate, locale, messages)}
+                      </Text>
+                    ) : checkedRelease && !updatesDenial ? (
                       <Text className="text-sm text-foreground-muted">
                         {checkedRelease.targetVersion
                           ? gt`Version ${{ version: checkedRelease.targetVersion }} is available.`
@@ -398,10 +430,18 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       }}
                     />
                   )}
-                  {checkedRelease?.targetVersion &&
-                  !updatesDenial &&
-                  refusal === null &&
-                  supportsEnvironmentUpdate(config.environment.capabilities) ? (
+                  {waitingUpdate ? (
+                    <SettingsActionRow
+                      icon="arrow.up.circle"
+                      label={gt`Update now`}
+                      disabled={disabled}
+                      loading={pending === "server"}
+                      onPress={requestUpdateNow}
+                    />
+                  ) : checkedRelease?.targetVersion &&
+                    !updatesDenial &&
+                    refusal === null &&
+                    supportsEnvironmentUpdate(config.environment.capabilities) ? (
                     <SettingsActionRow
                       icon="arrow.up.circle"
                       label={gt`Update to ${{ version: checkedRelease.targetVersion }}`}

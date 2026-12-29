@@ -14,6 +14,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import { serviceCommand } from "./service.ts";
+import { type ServiceSwitch, ServiceSwitchRef } from "./serviceSwitch.ts";
 
 const status = {
   supported: true,
@@ -28,10 +29,14 @@ const newerServiceStatus = { ...status, current: false, installedVersion: "999.0
 function makeTestService(serviceStatus: BootService.BootServiceStatus) {
   const installOptions: Array<Parameters<BootService.BootService["Service"]["install"]>[0]> = [];
   const uninstalls: Array<true> = [];
+  const restarts: Array<true> = [];
   const service = BootService.BootService.of({
     status: Effect.succeed(serviceStatus),
     withStopped: (operation) => operation,
-    restart: Effect.succeed(serviceStatus.installed ? "restarted" : "skipped"),
+    restart: Effect.sync(() => {
+      restarts.push(true);
+      return serviceStatus.installed ? "restarted" : "skipped";
+    }),
     install: (options) =>
       Effect.sync(() => {
         installOptions.push(options);
@@ -47,7 +52,7 @@ function makeTestService(serviceStatus: BootService.BootServiceStatus) {
       return serviceStatus.installed;
     }),
   });
-  return { service, installOptions, uninstalls };
+  return { service, installOptions, uninstalls, restarts };
 }
 
 const layerTest = Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer);
@@ -139,6 +144,56 @@ it.layer(layerTest)("service commands", (it) => {
       expect(lines.map(String).filter((line) => line.includes("other devices"))).toEqual(
         input.installed ? [] : [`Run \`${up.command}\` to choose how your other devices reach it.`],
       );
+    }),
+  );
+
+  it.effect.each([
+    { command: "install", args: [], stops: false },
+    { command: "restart", args: [], stops: false },
+    { command: "install", args: ["--now"], stops: true },
+    { command: "restart", args: ["--now"], stops: true },
+  ])("$command $args stops running work: $stops", ({ command, args, stops }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-cli-test-" });
+      const { service, installOptions, restarts } = makeTestService({
+        ...status,
+        current: command === "restart",
+        installedVersion: packageJson.version,
+      });
+      const scheduled: Array<string> = [];
+      const busy: ServiceSwitch = {
+        prepare: Effect.succeed({
+          _tag: "Busy",
+          blockers: [{ kind: "chat", title: "Fix the login" }],
+        }),
+        restartWhenIdle: (version) => Effect.sync(() => scheduled.push(version) > 0),
+      };
+      const output = yield* Command.runWith(serviceCommand, { version: packageJson.version })([
+        command,
+        "--base-dir",
+        baseDir,
+        ...args,
+      ]).pipe(
+        Effect.andThen(TestConsole.logLines),
+        Effect.map((lines) => lines.join("\n")),
+        Effect.provideService(ServiceSwitchRef, busy),
+        Effect.provideService(BootService.BootService, service),
+        Effect.provideService(HostProcess.Environment, {}),
+        Effect.provide(
+          Layer.mergeAll(
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            Layer.fresh(TestConsole.layer),
+          ),
+        ),
+      );
+      const stopped = restarts.length + installOptions.filter((o) => o?.start !== false).length;
+      expect(stopped).toBe(stops ? 1 : 0);
+      expect(scheduled).toEqual(stops ? [] : [packageJson.version]);
+      if (!stops) {
+        expect(output).toContain('Still running: "Fix the login".');
+        expect(output).toContain("--now");
+      }
     }),
   );
 

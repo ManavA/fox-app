@@ -48,6 +48,7 @@ export interface UpdateEverythingMachine {
 export interface RestartingMachine {
   readonly environmentId: EnvironmentId;
   readonly continuesThreads: boolean;
+  readonly waitsForThreads: boolean;
 }
 
 export function collectRestartingMachines(
@@ -69,6 +70,7 @@ export function collectRestartingMachines(
       {
         environmentId: machine.environmentId,
         continuesThreads: config.settings.continueThreadsAfterServerUpdate === true,
+        waitsForThreads: config.environment.capabilities.serverUpdateWaits === true,
       },
     ];
   });

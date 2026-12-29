@@ -13,13 +13,19 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import type { PinnedRuntimeProgress } from "../cloud/pinnedRuntime.ts";
 import * as ServiceProtection from "../cloud/serviceProtection.ts";
-import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
+import { compareExactServiceVersions, SERVICE_SWITCH_NOW_ENV } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { appServiceCommand } from "./appService.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { resolveEntryPath, resolveHostCliHint } from "./invocation.ts";
 import { readServiceEnv, writeServiceEnv } from "./serviceEnv.ts";
+import {
+  describeWaitingSwitch,
+  makeServiceSwitch,
+  ServiceSwitchRef,
+  type SwitchReadiness,
+} from "./serviceSwitch.ts";
 import { createUpdateProgress } from "./updateProgress.ts";
 
 export const layer = (config: ServerConfig.ServerConfig["Service"]) =>
@@ -46,11 +52,48 @@ export type ServiceReconcileResult =
       readonly changed: true;
       readonly previouslyInstalled: boolean;
       readonly plan: BootService.BootServicePlan;
+      /** Set when the running service keeps its version until its work ends. */
+      readonly waiting?: {
+        readonly readiness: Exclude<SwitchReadiness, { readonly _tag: "Ready" }>;
+        readonly scheduled: boolean;
+      };
     };
+
+/** The service's readiness to restart, or undefined when running work may stop. */
+const prepareSwitch = Effect.fn("cli.service.prepare_switch")(function* (now: boolean) {
+  const environment = yield* HostProcess.Environment;
+  if (now || environment[SERVICE_SWITCH_NOW_ENV] === "1") return undefined;
+  const config = yield* ServerConfig.ServerConfig;
+  const serviceSwitch = (yield* ServiceSwitchRef) ?? makeServiceSwitch(config);
+  return { serviceSwitch, readiness: yield* serviceSwitch.prepare };
+});
+
+/** Restarts the service, or leaves that to the service itself while something runs in it. */
+export const restartService = Effect.fn("cli.service.restart")(function* (now: boolean) {
+  const service = yield* BootService.BootService;
+  const status = yield* service.status;
+  // A service of another home is never restarted from here, so its work does not matter.
+  const prepared =
+    status.installed && status.otherBaseDir === undefined ? yield* prepareSwitch(now) : undefined;
+  if (prepared !== undefined && prepared.readiness._tag !== "Ready") {
+    const { readiness, serviceSwitch } = prepared;
+    const targetVersion = status.installedVersion ?? packageJson.version;
+    const scheduled = yield* serviceSwitch.restartWhenIdle(targetVersion);
+    return { _tag: "Waiting" as const, readiness, scheduled };
+  }
+  const outcome = yield* service.restart.pipe(
+    Effect.onError(() =>
+      prepared?.readiness._tag === "Ready" ? prepared.readiness.release : Effect.void,
+    ),
+  );
+  return { _tag: "Restarted" as const, outcome };
+});
 
 export const reconcileService = Effect.fn("cli.service.reconcile")(function* (options?: {
   readonly allowDowngrade?: boolean;
   readonly start?: boolean;
+  /** Stops running agents and terminals instead of waiting for them. */
+  readonly now?: boolean;
   readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
 }) {
   const { baseDir } = yield* ServerConfig.ServerConfig;
@@ -83,7 +126,27 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
       targetVersion: packageJson.version,
     });
   }
-  const plan = yield* service.install(options);
+  const prepared =
+    status.installed && options?.start !== false
+      ? yield* prepareSwitch(options?.now === true)
+      : undefined;
+  if (prepared !== undefined && prepared.readiness._tag !== "Ready") {
+    const { readiness, serviceSwitch } = prepared;
+    const plan = yield* service.install({ ...options, start: false });
+    return {
+      changed: true,
+      previouslyInstalled: true,
+      plan,
+      waiting: { readiness, scheduled: yield* serviceSwitch.restartWhenIdle(packageJson.version) },
+    } satisfies ServiceReconcileResult;
+  }
+  const plan = yield* service
+    .install(options)
+    .pipe(
+      Effect.onError(() =>
+        prepared?.readiness._tag === "Ready" ? prepared.readiness.release : Effect.void,
+      ),
+    );
   return {
     changed: true,
     previouslyInstalled: status.installed,
@@ -93,7 +156,15 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
 
 export function formatServiceChange(
   result: Extract<ServiceReconcileResult, { readonly changed: true }>,
+  nowCommand: string,
 ): string {
+  if (result.waiting !== undefined) {
+    return describeWaitingSwitch({
+      ...result.waiting,
+      targetVersion: packageJson.version,
+      nowCommand,
+    });
+  }
   if (result.plan.handedOff === true) {
     return `Service update to t3@${packageJson.version} queued. This session will disconnect.\nLog: ${result.plan.logPath}`;
   }
@@ -176,8 +247,16 @@ const runServiceCommand = Effect.fn("cli.service.run")(function* <A, E, R>(
   return yield* run.pipe(Effect.provide(Layer.merge(layer(config), ServerConfig.layer(config))));
 });
 
+const nowFlag = Flag.Boolean("now").pipe(
+  Flag.withDescription(
+    "Restart at once and stop running agents and terminals. Without it, the service restarts when they end.",
+  ),
+  Flag.withDefault(false),
+);
+
 const serviceReconcileFlags = {
   ...projectLocationFlags,
+  now: nowFlag,
   allowDowngrade: Flag.Boolean("allow-downgrade").pipe(
     Flag.withDescription("Allow replacing a newer installed service with this older CLI version."),
     Flag.withDefault(false),
@@ -195,6 +274,7 @@ const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pip
         const progress = createUpdateProgress();
         const result = yield* reconcileService({
           allowDowngrade: flags.allowDowngrade,
+          now: flags.now,
           onProgress: progress.report,
         }).pipe(Effect.ensuring(Effect.sync(progress.finish)));
         if (!result.changed) {
@@ -203,7 +283,12 @@ const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pip
           );
           return;
         }
-        yield* Console.log(formatServiceChange(result));
+        yield* Console.log(
+          formatServiceChange(
+            result,
+            yield* resolveHostCliHint("service install", flags.baseDir, ["--now"]),
+          ),
+        );
         if (!result.previouslyInstalled) {
           const upCommand = yield* resolveHostCliHint("up", flags.baseDir);
           yield* Console.log(`Run \`${upCommand}\` to choose how your other devices reach it.`);
@@ -223,20 +308,31 @@ const serviceUpdateCommand = Command.make("update", serviceReconcileFlags).pipe(
         yield* Console.log(
           "`fox-app service update` is deprecated: run `fox-app update` to move to a newer release, or `fox-app service install` to repair the service. Repairing now.",
         );
-        const result = yield* reconcileService({ allowDowngrade: flags.allowDowngrade });
+        const result = yield* reconcileService({
+          allowDowngrade: flags.allowDowngrade,
+          now: flags.now,
+        });
         if (!result.changed) {
           yield* Console.log(
             `Fox service is already using t3@${packageJson.version} (${yield* resolveEntryPath}).`,
           );
           return;
         }
-        yield* Console.log(formatServiceChange(result));
+        yield* Console.log(
+          formatServiceChange(
+            result,
+            yield* resolveHostCliHint("service install", flags.baseDir, ["--now"]),
+          ),
+        );
       }),
     ),
   ),
 );
 
-const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe(
+const serviceRestartCommand = Command.make("restart", {
+  ...projectLocationFlags,
+  now: nowFlag,
+}).pipe(
   Command.withDescription(
     "Restart the background service. Picks up a version installed by `fox-app update` that was not restarted at the time.",
   ),
@@ -246,7 +342,15 @@ const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe
       Effect.gen(function* () {
         const service = yield* BootService.BootService;
         const status = yield* service.status;
-        const outcome = yield* service.restart;
+        const result = yield* restartService(flags.now);
+        if (result._tag === "Waiting") {
+          const nowCommand = yield* resolveHostCliHint("service restart", flags.baseDir, ["--now"]);
+          yield* Console.log(
+            describeWaitingSwitch({ ...result, targetVersion: undefined, nowCommand }),
+          );
+          return;
+        }
+        const { outcome } = result;
         const onVersion =
           status.installedVersion === undefined ? "" : ` on t3@${status.installedVersion}`;
         yield* Console.log(

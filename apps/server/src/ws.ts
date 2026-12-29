@@ -123,6 +123,7 @@ import {
   type ServerDirectEndpoint,
   type ServerTelemetryStatus,
   type ServerUpdateRefusal,
+  type ServerWaitingUpdate,
   type ServerLifecycleStreamEvent,
   type ServerProvider,
   compactProviderModelCapabilities,
@@ -292,6 +293,7 @@ import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/s
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
+import * as IdleSwitch from "./background/IdleSwitch.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
@@ -473,6 +475,7 @@ const withLateConfigDiscovery = <E, R>(
   environmentLabel: Effect.Effect<string>,
   scratchRoot: Effect.Effect<Option.Option<string>>,
   refusedUpdatesChanges: Stream.Stream<ReadonlyArray<ServerUpdateRefusal>>,
+  waitingUpdateChanges: Stream.Stream<ServerWaitingUpdate | null>,
   options?: { readonly discoveryDeltas?: boolean },
 ) => {
   const discoveryDeltas = options?.discoveryDeltas === true;
@@ -542,9 +545,12 @@ const withLateConfigDiscovery = <E, R>(
   const refusedUpdates = refusedUpdatesChanges.pipe(
     Stream.map((refusals) => ({ type: "refusedUpdatesChanged" as const, refusals })),
   );
+  const waitingUpdate = waitingUpdateChanges.pipe(
+    Stream.map((waiting) => ({ type: "waitingUpdateChanged" as const, waiting })),
+  );
 
   return Stream.merge(
-    Stream.merge(labelledUpdates, refusedUpdates),
+    Stream.merge(labelledUpdates, Stream.merge(refusedUpdates, waitingUpdate)),
     Stream.merge(
       lateEditorConfig,
       Stream.merge(lateRemoteOpenTargets, Stream.merge(lateDirectEndpoints, lateScratchRoot)),
@@ -620,6 +626,23 @@ const withLateConfigDiscovery = <E, R>(
               [
                 discoveryDeltas
                   ? { version: 1, type: "discoveryUpdated", payload: { refusedUpdates } }
+                  : { version: 1, type: "snapshot", config: next },
+              ],
+            ];
+          }
+          case "waitingUpdateChanged": {
+            const { waitingUpdate: previous, ...rest } = current;
+            if (event.waiting === (previous ?? null)) return [current, []];
+            const next = event.waiting === null ? rest : { ...rest, waitingUpdate: event.waiting };
+            return [
+              next,
+              [
+                discoveryDeltas
+                  ? {
+                      version: 1,
+                      type: "discoveryUpdated",
+                      payload: { waitingUpdate: event.waiting },
+                    }
                   : { version: 1, type: "snapshot", config: next },
               ],
             ];
@@ -2395,6 +2418,7 @@ export const layerServerConfigWsRpc = (options: {
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const refusedUpdatesRef = yield* ServerSelfUpdate.RefusedUpdates;
+      const waitingUpdateRef = (yield* IdleSwitch.IdleSwitch).waiting;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const hostResources = yield* HostResources.HostResources;
       const deviceHostContext =
@@ -2433,6 +2457,7 @@ export const layerServerConfigWsRpc = (options: {
           scratchWorkspaceRoot,
           lastEventLoopStall,
           refusedUpdates,
+          waitingUpdate,
         } = yield* Effect.all(
           {
             keybindingsConfig: loadOptions.omitKeybindings
@@ -2451,6 +2476,7 @@ export const layerServerConfigWsRpc = (options: {
             scratchWorkspaceRoot: managedFolders.scratchRoot,
             lastEventLoopStall: eventLoopMonitor.latestNoticeableStall,
             refusedUpdates: SubscriptionRef.get(refusedUpdatesRef),
+            waitingUpdate: SubscriptionRef.get(waitingUpdateRef),
           },
           { concurrency: "unbounded" },
         );
@@ -2543,6 +2569,7 @@ export const layerServerConfigWsRpc = (options: {
             : { managedPolicy: serverSettings.managedPolicy }),
           superAgent: yield* superAgent.status,
           ...(refusedUpdates.length === 0 ? {} : { refusedUpdates }),
+          ...(waitingUpdate === null ? {} : { waitingUpdate }),
           shellResumeCompletionMarker: true,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
@@ -2978,6 +3005,7 @@ export const layerServerConfigWsRpc = (options: {
                 serverConfig.environment.capabilities.serverUpdateStaging === true
                   ? SubscriptionRef.changes(refusedUpdatesRef)
                   : Stream.empty,
+                SubscriptionRef.changes(waitingUpdateRef),
                 { discoveryDeltas: input.discoveryDeltas === true },
               );
               const knownConfigMatched =
@@ -5713,6 +5741,7 @@ export const layer = Layer.unwrap(
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const refusedUpdates = yield* ServerSelfUpdate.RefusedUpdates;
+    const idleSwitch = yield* IdleSwitch.IdleSwitch;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
@@ -5755,6 +5784,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(Swarms.Swarms, swarms),
                   Layer.succeed(CollisionGuard.CollisionGuardService, collisionGuard),
                   Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates),
+                  Layer.succeed(IdleSwitch.IdleSwitch, idleSwitch),
                 ),
               ),
               // Installs outlive the connection that started them and lock across clients.

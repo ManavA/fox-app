@@ -9,10 +9,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopAlwaysOn from "../backend/DesktopAlwaysOn.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
+import * as DesktopBackgroundService from "../backend/DesktopBackgroundService.ts";
+import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
+import * as DesktopWaitingSwitch from "../backend/DesktopWaitingSwitch.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
@@ -61,6 +66,8 @@ export interface UpdatesHarnessOptions {
   readonly alwaysOn?: boolean;
   /** Whether Fox publishes releases to update from. */
   readonly published?: boolean;
+  /** Stands in for asking the servers whether anything runs in them. */
+  readonly whileIdle?: DesktopWaitingSwitch.DesktopWaitingSwitch["Service"]["whileIdle"];
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
@@ -371,11 +378,41 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         }),
       }),
     ),
+    Layer.provideMerge(
+      Layer.effect(
+        DesktopWaitingSwitch.DesktopWaitingSwitch,
+        Effect.map(DesktopWaitingSwitch.make, (service) =>
+          DesktopWaitingSwitch.DesktopWaitingSwitch.of(
+            options.whileIdle === undefined
+              ? service
+              : { ...service, whileIdle: options.whileIdle },
+          ),
+        ),
+      ),
+    ),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.effect(
+          DesktopBackgroundService.DesktopBackgroundService,
+          Effect.map(
+            Ref.make(false),
+            (joined) =>
+              ({
+                joined,
+              }) as unknown as DesktopBackgroundService.DesktopBackgroundService["Service"],
+          ),
+        ),
+        Layer.mock(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {}),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("unexpected request")),
+        ),
+      ),
+    ),
     Layer.provideMerge(layerUpdater),
     Layer.provideMerge(layerPowerMonitor),
     Layer.provideMerge(layerWindow),
-    Layer.provideMerge(layerBackend),
-    Layer.provideMerge(layerSshEnvironment),
+    Layer.provideMerge(Layer.merge(layerBackend, layerSshEnvironment)),
     Layer.provideMerge(DesktopState.layer),
     Layer.provideMerge(layerSettings),
     Layer.provideMerge(

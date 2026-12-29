@@ -18,6 +18,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
+import { RunningWork } from "./desktopBootstrap.ts";
 import {
   KeybindingCommand,
   KeybindingValue,
@@ -1224,6 +1225,16 @@ export const ServerUpdateRefusal = Schema.Struct({
 });
 export type ServerUpdateRefusal = typeof ServerUpdateRefusal.Type;
 
+/** A downloaded update that switches over once `blockers` end. */
+export const ServerWaitingUpdate = Schema.Struct({
+  targetVersion: TrimmedNonEmptyString,
+  since: IsoDateTime,
+  blockers: Schema.Array(RunningWork),
+  /** Why the last attempt to switch failed. The server tries again. */
+  problem: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type ServerWaitingUpdate = typeof ServerWaitingUpdate.Type;
+
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
@@ -1248,6 +1259,7 @@ export const ServerConfig = Schema.Struct({
   superAgent: Schema.optionalKey(SuperAgentStatus),
   /** Releases this server refuses to install until it restarts, oldest first. */
   refusedUpdates: Schema.optionalKey(Schema.Array(ServerUpdateRefusal)),
+  waitingUpdate: Schema.optionalKey(ServerWaitingUpdate),
   shellResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
   /**
    * The shell can leave idle subagent children out of snapshots (`omitIdleSubagents`), and
@@ -1644,6 +1656,8 @@ export const ServerConfigDiscoveryUpdatedPayload = Schema.Struct({
   remoteOpenTargets: Schema.optionalKey(ForwardCompatibleArray(RemoteOpenTarget)),
   directEndpoints: Schema.optionalKey(ForwardCompatibleArray(ServerDirectEndpoint)),
   refusedUpdates: Schema.optionalKey(Schema.Array(ServerUpdateRefusal)),
+  /** Null once nothing waits. */
+  waitingUpdate: Schema.optionalKey(Schema.NullOr(ServerWaitingUpdate)),
 });
 export type ServerConfigDiscoveryUpdatedPayload = typeof ServerConfigDiscoveryUpdatedPayload.Type;
 
@@ -1823,6 +1837,11 @@ export const ServerSelfUpdateInput = Schema.Struct({
   /** The target release's highest migration; the host refuses to leave Nightly without it. */
   targetDatabaseMigration: Schema.optionalKey(Schema.Int),
   stageOnly: Schema.optionalKey(Schema.Boolean),
+  /**
+   * "idle" switches once nothing runs, "now" stops running work. Without it, a server with running
+   * work refuses: older clients cannot say that the update waits.
+   */
+  when: Schema.optionalKey(Schema.Literals(["idle", "now"])),
 });
 export type ServerSelfUpdateInput = typeof ServerSelfUpdateInput.Type;
 
@@ -1831,6 +1850,8 @@ export const ServerSelfUpdateResult = Schema.Struct({
   method: ServerSelfUpdateMethod,
   updateId: Schema.optionalKey(TrimmedNonEmptyString),
   desktopUpdateToken: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The update is ready and waits; `ServerConfig.waitingUpdate` says for what. */
+  waiting: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerSelfUpdateResult = typeof ServerSelfUpdateResult.Type;
 

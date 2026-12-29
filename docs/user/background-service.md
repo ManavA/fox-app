@@ -16,7 +16,7 @@ Fox remembers the answer. Change it in **Settings → General → When you quit 
 - The first time you choose **Keep working**, commands in open terminals end once, because the service has to start in place of the app's own server. Agents resume by themselves if [Continue threads after restarts](./updating.md#continue-threads-after-restarts) is on. After that, terminals go on too.
 - [Computer control](./computer-control.md) does not work while the service runs. While it is on, Fox does not ask and stops everything when you quit, unless you choose **Keep working** in the settings.
 - Agents use a browser of the service instead of the browser tab in the Fox window.
-- After you install a newer Fox, or change how other devices reach this computer, Fox restarts the service once no agent or terminal command is running. If something is running, Fox tells you and offers **Switch now**, which stops it.
+- After you install a newer Fox, or change how other devices reach this computer, Fox restarts the service once no agent or terminal is running. **Settings → About** shows what it waits for, with **Update now** to stop that and restart at once.
 - If the service cannot start, Fox says why, runs its own server and asks again when you quit.
 
 ## Manage the service
@@ -35,7 +35,8 @@ Install the `fox-app` CLI first ([Command line](./install.md#command-line)), the
 | Remove service, launcher, and downloads | `fox-app uninstall` (keeps `~/.fox/userdata` and `service.env`) |
 
 - Pairing codes are never written to logs; run `fox-app pair` or `fox-app up` on the host to connect a device.
-- `fox-app update` asks before restarting (pass `--yes` in scripts). Pin a version with `fox-app update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
+- `fox-app update`, `fox-app service install` and `fox-app service restart` never stop agents or terminals. If something runs, they say what it is, and the service restarts by itself once it ends. Add `--now` to stop it and restart at once.
+- `fox-app update` asks before updating (pass `--yes` in scripts). Pin a version with `fox-app update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
 
 ## Use the desktop app on the same computer
 
