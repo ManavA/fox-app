@@ -77,6 +77,8 @@ import Testing
     var shell = server.shell().makeAsyncIterator()
     let initial = try #require(try await shell.next())
     let project = try #require(initial.projects.first)
+    #expect(try await server.providers().contains{$0.instanceId=="devReplay"})
+    _ = try await server.folders(project.path+"/")
     let id = UUID().uuidString
     var mirror = server.shell().makeAsyncIterator()
     #expect(try await mirror.next() == initial)

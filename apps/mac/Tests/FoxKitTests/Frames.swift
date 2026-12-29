@@ -77,3 +77,10 @@ private let frames = #"""
     orchestrationProtocolVersion: Wire.version)
   #expect(throws: FoxClientError.environmentChanged) { try other.validate(expectedID: "a") }
 }
+
+@Test func runtimeRows() throws {
+  for type in ["approval_request", "reasoning"] {
+    let data = Data(#"{"id":"i","type":"\#(type)","requestId":"r","prompt":"Check?","text":"Thinking","status":"running"}"#.utf8)
+    #expect(try JSONDecoder().decode(WireItem.self, from:data).row != nil)
+  }
+}

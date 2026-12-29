@@ -23,6 +23,7 @@ private func request<T: Encodable>(_ id: String, _ tag: String, _ payload: T) th
 
 private final class Subscription {
   let feed: Feed
+  var terminals:[TerminalInfo]=[]
   var cursor = Cursor()
   var size: TerminalSize?
   var id: String = ""
@@ -30,6 +31,7 @@ private final class Subscription {
 
   func start(_ shell: ShellProjection) throws -> String {
     switch feed {
+    case .terminals:return try request(id,Wire.terminals,[String:String]())
     case .shell:
       return try request(
         id, Wire.shell,
@@ -59,6 +61,13 @@ private final class Subscription {
   ) throws {
     let decoder = JSONDecoder()
     switch feed {
+    case .terminals(let c):
+      for item in try decoder.decode(Chunk<TerminalChange>.self,from:data).values {
+       if let all=item.terminals{terminals=all}
+       else if let terminal=item.terminal{terminals.removeAll{$0.ref==terminal.ref};terminals.append(terminal)}
+       else if item.type=="remove"{terminals.removeAll{$0.threadId==item.threadId && $0.terminalId==item.terminalId}}
+      }
+      c.yield(terminals)
     case .shell:
       for item in try decoder.decode(Chunk<WireShell>.self, from: data).values {
         if shell.apply(item) { for c in observers.values { c.yield(shell.state) } }
@@ -108,7 +117,7 @@ actor Link {
   }
   private var stopped: FoxClientError?
   private var serial = 0
-  private var pending: [String: CheckedContinuation<Void, Error>] = [:]
+  private var pending: [String: CheckedContinuation<Data, Error>] = [:]
   private var awaitingPong = false
 
   init(auth: SignIn, model: FoxModel) {
@@ -146,6 +155,8 @@ actor Link {
       if shell.cursor.sequence != nil { c.yield(shell.state) }
       if feeds[shellKey] != nil { return }
       key = shellKey
+    case .terminals(let c):
+      key=UUID();c.onTermination={ [weak self] _ in Task {await self?.remove(key)} }
     case .chat(_, let c):
       key = UUID()
       c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
@@ -200,6 +211,9 @@ actor Link {
   }
 
   func call<T: Encodable & Sendable>(_ tag: String, _ payload: T) async throws {
+    _ = try await response(tag,payload)
+  }
+  func response<T:Encodable & Sendable>(_ tag:String,_ payload:T)async throws ->Data{
     guard let socket else { throw stopped ?? FoxClientError.disconnected }
     try Task.checkCancellation()
     let id = next()
@@ -209,7 +223,7 @@ actor Link {
       fail(id)
     }
     defer { deadline.cancel() }
-    try await withTaskCancellationHandler {
+    return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { c in
         pending[id] = c
         Task {
@@ -245,7 +259,7 @@ actor Link {
         }
         try await serve(ws, info)
       } catch let failure as FoxClientError where failure != .disconnected {
-        state = failure == .needsPairing ? .needsPairing : .failed(String(describing: failure))
+        state = failure == .needsPairing ? .needsPairing : .failed(failure.localizedDescription)
         close(failure)
         return
       } catch is DecodingError {
@@ -308,7 +322,7 @@ actor Link {
       if frame._tag == "Exit" {
         let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : .rejected("RPC")
         if let c = pending.removeValue(forKey: id) {
-          if let error { c.resume(throwing: error) } else { c.resume() }
+          if let error { c.resume(throwing: error) } else { c.resume(returning:data) }
         } else if let key = feeds.first(where: { $0.value.id == id })?.key {
           finish(key, error)
         }

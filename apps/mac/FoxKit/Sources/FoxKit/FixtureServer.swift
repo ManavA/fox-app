@@ -45,6 +45,9 @@ public actor FixtureServer: FoxServer {
     add(.diff, "--- a/MapCamera.swift\n+++ b/MapCamera.swift\n@@ -51 +51 @@\n-centre *= scale\n+centre = anchor + (centre - anchor) * scale")
     add(.tool, "swift test --filter MapCameraTests\n12 tests passed in 0.31 s")
     add(.question, "Where should keyboard zoom focus?", ["Map centre", "Pointer position"])
+    log[log.count-1].requestID="focus"
+    log[log.count-1].state = .waiting
+    log[log.count-1].detail = .questions([.init(id:"where",text:log.last!.text,choices:log.last!.options.map{.init(label:$0,value:$0,description:nil)},allowsText:true,multiple:false)])
     history[rows[0].id] = log
   }
 
@@ -75,12 +78,53 @@ public actor FixtureServer: FoxServer {
   }
 
   private func remove(_ key: UUID) {
+    tabObservers[key]=nil
     chats[key] = nil
     shells[key] = nil
   }
 
+  private var tabs:[TerminalInfo]=[]
+  private var tabObservers:[UUID:AsyncThrowingStream<[TerminalInfo],Error>.Continuation]=[:]
+  public nonisolated func terminals()->AsyncThrowingStream<[TerminalInfo],Error>{
+    AsyncThrowingStream{c in Task{await watchTabs(c)}}
+  }
+  private func watchTabs(_ c:AsyncThrowingStream<[TerminalInfo],Error>.Continuation){
+    let key=UUID();tabObservers[key]=c;c.yield(tabs)
+    c.onTermination={ [weak self] _ in Task{await self?.remove(key)}}
+  }
+  public func providers() -> [Provider] {
+    [.init(instanceId:"devReplay",driver:"devReplay",displayName:"Preview",models:[.init(slug:"multi-turn",name:"Replay",capabilities:.init(optionDescriptors:[.init(id:"effort",label:"Effort",type:"select",role:"reasoning",currentValue:.choice("low"),options:[.init(id:"low",label:"Low"),.init(id:"high",label:"High")]),.init(id:"fast",label:"Fast",type:"boolean",role:nil,currentValue:.toggle(false),options:nil)]))])]
+  }
+  public func folders(_ partialPath:String)->[ServerFolder]{state.projects.filter{$0.path.hasPrefix(partialPath)}.map{.init(name:$0.name,fullPath:$0.path)}}
+  private func emit(_ id:String,_ row:ChatMessage){
+   for (key,stream) in chats.values where key==id{stream.yield(.upsert(row))}
+  }
   public func send(_ command: FoxCommand) async throws {
     switch command {
+    case .openTerminal(let ref,let cwd,_,_):
+      tabs.removeAll{$0.ref==ref}
+      tabs.append(.init(threadId:ref.chatID,terminalId:ref.terminalID,cwd:cwd,label:ref.agent?.rawValue ?? "Shell",status:"running"))
+      for c in tabObservers.values{c.yield(tabs)}
+    case .closeTerminal(let ref):
+      tabs.removeAll{$0.ref==ref};for c in tabObservers.values{c.yield(tabs)}
+    case .newProject(let id,let title,let path):state.projects.append(.init(id:id,name:title,path:path))
+    case .selectModel(let id,let model):
+      if let i=state.chats.firstIndex(where:{$0.id==id}){state.chats[i].model=model}
+    case .markRead(let id,let read):
+      if let i=state.chats.firstIndex(where:{$0.id==id}){state.chats[i].unread = !read}
+    case .delete(let id):state.chats.removeAll{$0.id==id};history[id]=nil;archived[id]=nil
+    case .deliver(let id,let text,let files,let mode):
+      let queued:Bool
+      if case .queue=mode{queued=true}else{queued=false}
+      let row=ChatMessage(id:UUID().uuidString,role:.user,text:text,createdAt:Date(),runID:UUID().uuidString,state:queued ? .queued : .running,attachments:files)
+      history[id,default:[]].append(row);emit(id,row)
+    case .editQueued(let id,let run,_),.steerQueued(let id,let run,_):
+      guard let i=history[id]?.firstIndex(where:{$0.runID==run && $0.state == .queued}),var row=history[id]?[i] else{throw FoxClientError.rejected("Queue")}
+      if case .editQueued(_,_,let text)=command{row.text=text}else{row.state = .running}
+      history[id]?[i]=row;emit(id,row)
+    case .approve(let id,_,let decision,_):append(id,decision.rawValue)
+    case .undo(let id,_,_):
+      if let i=history[id]?.lastIndex(where:{$0.role == .diff}),let row=history[id]?.remove(at:i){for (key,c) in chats.values where key==id{c.yield(.remove(row.id))}}
     case let .newChat(project, id, title):
       state.chats.append(Chat(id: id, projectID: project, title: title, status: .idle, updatedAt: Date()))
     case let .message(id, text):

@@ -91,11 +91,11 @@ actor SignIn {
   {
     var req = URLRequest(url: endpoint.base.appending(path: path), timeoutInterval: 12)
     if let token {
-      req.httpMethod = "POST"
+      req.httpMethod = path == "api/auth/session" ? "GET" : "POST"
       req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
     }
     if let form {
-      req.httpMethod = "POST"
+      req.httpMethod = path == "api/auth/session" ? "GET" : "POST"
       req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
       req.httpBody = form
     }
@@ -134,6 +134,9 @@ actor SignIn {
     let descriptor: WireDescriptor = try await fetch(".well-known/t3/environment")
     try descriptor.validate(expectedID: environment)
     environment = descriptor.environmentId
+    struct Session:Decodable{let authenticated:Bool;let permissions,scopes:[String]?}
+    let identity:Session = try await fetch("api/auth/session",token:accessToken())
+    guard identity.authenticated else{throw FoxClientError.needsPairing}
     let ticket: WireTicket
     do {
       ticket = try await fetch("api/auth/websocket-ticket/rpc", token: accessToken())
@@ -155,6 +158,21 @@ actor SignIn {
     let socket = session.webSocketTask(with: target)
     socket.maximumMessageSize = 64 * 1024 * 1024
     socket.resume()
-    return (socket, ServerInfo(name: descriptor.label, version: descriptor.serverVersion))
+    return (socket, ServerInfo(name: descriptor.label, version: descriptor.serverVersion,environmentID:descriptor.environmentId,protocolVersion:Wire.version,permissions:Set(identity.permissions ?? identity.scopes ?? [])))
   }
+}
+
+extension FoxClientError:LocalizedError {
+ public var errorDescription:String?{
+ switch self{
+ case .invalidEndpoint:"Check the server address and pairing link."
+ case .needsPairing:"Pair with this server again."
+ case .incompatibleServer(let v):"This server uses unsupported protocol version \(v)."
+ case .environmentChanged:"A different server answered at this address."
+ case .disconnected:"The connection was lost. Check the result before trying again."
+ case .rejected:"The server declined the request. Check your permissions and the chat status."
+ case .invalidFrame:"The server sent a response Fox could not read."
+ case .unsupportedEncoding:"Terminal input must be UTF-8."
+ }
+ }
 }
