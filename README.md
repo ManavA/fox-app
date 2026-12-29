@@ -6,12 +6,9 @@ Fox is a terminal multiplexer plus a GUI for coding agents. It runs the native C
 
 It does cross-agent swarms, with Claude and Codex workers under one lead, each in its own Git worktree. It does computer control through the Mac accessibility API instead of only screenshots. You get split panes, live previews and notebooks next to the chat, and sessions that keep running when you quit.
 
-It comes with two projects that also work without the app:
+On top of that, it adds one layer that all your agents share: a graph of your code, long-term memory, skills for the whole job, and learning that Fox measures.
 
-- [fox-db](https://github.com/ManavA/fox-db): a local code graph plus long-term memory that all your agents share. They can look up callers, see what a change breaks and remember past decisions.
-- [fox-dev](https://github.com/ManavA/fox-dev): a skill pack for planning, TDD, debugging and code review.
-
-It also does recursive self-improvement. It writes rules from failed checks, measures them, and tries changes to your skills on past work before it keeps them.
+![What Fox adds: a code graph, shared memory, skills and learning](./docs/images/fox-info-overview.webp)
 
 **Are you an agent, or do you want yours to explain Fox?** Read [FOR-AGENTS.md](./FOR-AGENTS.md). It tells agents what Fox is, how to set it up with you, and what they can do with it.
 
@@ -32,6 +29,54 @@ Fox 2 beta needs a Mac with Apple silicon and macOS 13 or later.
 Fox uses the subscriptions you already have. It needs no API key for Codex or Claude Code.
 
 New in beta 2: learning from failed checks, tmux-style keys, panes you can drag, and terminals that agents can script. See the [release note](./docs/releases/2.0.0-beta.2.md).
+
+## What is new here
+
+### FoxDB: agents know your code before they change it
+
+[FoxDB](https://github.com/ManavA/fox-db) keeps a graph of your project on your computer. An agent asks it who calls a function and what a change can break, and gets the file and the line. A call that FoxDB can prove is marked **certain**. Everything else is marked as a guess.
+
+![The callers of a function, the tests that reach it and a branch that will clash with it](./docs/images/fox-info-graph.webp)
+
+_An example. In [our comparison](https://github.com/ManavA/fox-db/blob/main/docs/compare-gitnexus.md#paired-direct-call-retrieval) of 40 tasks in Git, ripgrep and fzf, FoxDB found 99.6% of the direct calls, and GitNexus found 69.8%._
+
+In the app, **Map** shows which worker changes which part of the code, and **Ready** answers one question before you merge: is something left behind?
+
+![Ready lists conflicts between this branch and two worker branches](./docs/images/fox-ready.webp)
+
+_Three agents changed the same project. Ready shows where their branches conflict, also where Git reports nothing. Theme: Paper._
+
+### Memory: one agent learns it, all of them know it
+
+An agent saves a decision once. Every later agent can find it, in a new chat, next month, or from a different company. The handoff board carries unfinished work from one agent to the next.
+
+![Codex saves a decision on Monday, Claude explains it on Thursday, and Codex finishes the open step next month](./docs/images/fox-info-memory.webp)
+
+The same thing in the app:
+
+![Claude explains a decision that Codex saved, with the saved memory open beside the chat](./docs/images/fox-memory.webp)
+
+_Codex made this decision and saved it. In a new chat, Claude finds it, gives the reason and compares it with the code. Theme: Synthwave._
+
+### Skills: from an idea to a pull request
+
+[fox-dev](https://github.com/ManavA/fox-dev) gives your agents a way of working. They agree on a spec, write the failing test first, let a fresh agent review the change, and show proof before they say "done". At each step the skill asks FoxDB for what it needs.
+
+![Six steps from shape to ship, with what FoxDB adds to each, and four more skills](./docs/images/fox-info-skills.webp)
+
+Type `/fox-dev:shape` to start with an idea, or ask for the work and let the right skill load. If you use another skill pack, both stay, and you choose which one goes first.
+
+### Recursive learning and self-improvement
+
+Fox learns from checks that failed, and it improves the skills that you saved. It tests both and keeps the changes that help.
+
+![A failed check becomes a rule that Fox measures, and a saved skill is changed, replayed and kept if it is better](./docs/images/fox-info-learning.webp)
+
+- **What Fox learned** shows each rule and its measured effect. **Undo** stops a rule. **Forget** removes it.
+- Fox does this while the Mac is idle and plugged in. Rules need no local model. Changes to skills do.
+- Turn it on in **Settings → Providers → Fox in your agents**.
+
+FoxDB and fox-dev also work without the app, in your own terminal.
 
 ## Things you can do with it
 
@@ -136,30 +181,7 @@ _Computer control in real time, in our sample app: ten text fields, three option
 
 _The question was "Which field depends most on rain?" Codex read the CSV file and put a live chart in the chat._
 
-## What makes Fox different
-
-### Long-term memory that every agent shares
-
-An agent saves a decision once. Every later agent can find it, in a new chat, next month, or from a different company.
-
-![Claude explains a decision that Codex saved, with the saved memory open beside the chat](./docs/images/fox-memory.webp)
-
-_Codex made this decision and saved it. In a new chat, Claude finds it, gives the reason and compares it with the code. Theme: Synthwave._
-
-- Memory stays on your computer, in [FoxDB](https://github.com/ManavA/fox-db). You can read, search and remove every note.
-- The handoff board carries unfinished work from one agent to the next.
-- FoxDB also works outside Fox, so your agents in a plain terminal can use the same memory.
-
-### Recursive learning and self-improvement
-
-Fox learns from checks that failed. It writes a short rule, gives it to agents in later chats, and measures if those checks go better. A rule that makes work worse stops by itself.
-
-Fox also improves the skills that you saved. A model on your own computer changes a skill, and Codex replays past work with it. Fox keeps the change only if the result is better, and the next change starts from there.
-
-- **What Fox learned** shows each rule and its measured effect.
-- **Undo** stops a rule. **Forget** removes it.
-- Fox does this while the Mac is idle and plugged in. Rules need no local model. Changes to skills do.
-- Turn it on in **Settings → Providers → Fox in your agents**.
+## What else is in Fox
 
 ### Computer control
 
@@ -174,18 +196,6 @@ Agents can use the apps on your Mac: click, type, draw and read what is in a win
 - A **Stop** button stays on the screen. Fox pauses when you move the pointer.
 - It works with Claude, Codex and other agents in Fox, and Codex can use its own control if you prefer it.
 
-### A map of your code
-
-FoxDB indexes your project, so agents can ask who calls a function and what a change can break. **Ready** uses the same index before you merge. It lists callers that a change left behind, tests that reach the change, and work on other branches that will conflict.
-
-![Ready lists conflicts between this branch and two worker branches](./docs/images/fox-ready.webp)
-
-_Three agents changed the same project. Ready shows where their branches conflict, also where Git reports nothing. Theme: Paper._
-
-### Fox skills
-
-Every agent gets the [fox-dev](https://github.com/ManavA/fox-dev) skills: shape an idea, plan it, build it with tests, find the cause of a bug, review and ship. If you use another skill pack, both stay, and you choose which one goes first.
-
 ### Local models
 
 Run speech on your Mac: dictate a message or listen to a reply. Use Ollama or LM Studio for chat titles, commit messages and pull request text, and for the learning described above.
@@ -198,7 +208,7 @@ One agent leads. The workers can be Codex and Claude together, each with its own
 
 ![The group's answer: a diagram of how the web, desktop and phone apps save a message](./docs/images/fox-large-project.webp)
 
-_The answer from the group above: four workers read the server, desktop, web and phone code, and the lead drew how they connect. Theme: Dracula._
+_The answer from the group in the first screenshot: four workers read the server, desktop, web and phone code, and the lead drew how they connect. Theme: Dracula._
 
 Open any worker to read or redirect it. Let agents race on one task and keep the best result. Start groups from a terminal with [`fox-app swarm`](./docs/user/subagents.md#agent-groups), also on other computers that you paired.
 
