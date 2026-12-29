@@ -1122,7 +1122,8 @@ const make = Effect.gen(function* () {
       const noDefect = Effect.sync(() => {
         defects = 0;
       });
-      return followOnce(parentThreadId, taskId, questions).pipe(
+      const shown: ShownThere = { failedReads: 0, needsApprovalAt: null, unreachable: false };
+      return followOnce(parentThreadId, taskId, questions, shown).pipe(
         Effect.tap(noDefect),
         // `false` means it is still running there: follow again straight away.
         Effect.repeat({ while: (done) => !done }),
@@ -1137,6 +1138,10 @@ const make = Effect.gen(function* () {
           }),
         }),
         Effect.tapError(() => noDefect),
+        // With the computer off the wait fails first, and the look beside it never gets to count.
+        Effect.tapError(() =>
+          noAnswer(parentThreadId, taskId, shown).pipe(Effect.ignoreCause({ log: "Debug" })),
+        ),
         Effect.tapDefect(() =>
           Effect.sync(() => {
             defects += 1;
@@ -1168,30 +1173,52 @@ const make = Effect.gen(function* () {
       );
     });
 
+  /** What is shown here of a task there, kept while its follower starts over. */
+  interface ShownThere {
+    failedReads: number;
+    needsApprovalAt: string | null;
+    unreachable: boolean;
+  }
+
+  const showThere = Effect.fn("RemoteDelegation.showThere")(function* (
+    parentThreadId: ThreadId,
+    taskId: NodeId,
+    shown: ShownThere,
+    now: Pick<ShownThere, "needsApprovalAt" | "unreachable">,
+  ) {
+    if (now.needsApprovalAt === shown.needsApprovalAt && now.unreachable === shown.unreachable)
+      return;
+    yield* threads.dispatch({
+      type: "delegated_task.remote.approval",
+      commandId: CommandId.make(`command:remote-task-approval:${yield* random.uuidV4()}`),
+      parentThreadId,
+      taskId,
+      needsApprovalAt: now.needsApprovalAt,
+      unreachable: now.unreachable,
+    });
+    shown.needsApprovalAt = now.needsApprovalAt;
+    shown.unreachable = now.unreachable;
+  });
+
+  const noAnswer = Effect.fn("RemoteDelegation.noAnswer")(function* (
+    parentThreadId: ThreadId,
+    taskId: NodeId,
+    shown: ShownThere,
+  ) {
+    shown.failedReads += 1;
+    // One lost answer is common, say while a laptop changes networks.
+    if (shown.failedReads < UNREACHABLE_AFTER_READS) return;
+    yield* showThere(parentThreadId, taskId, shown, { needsApprovalAt: null, unreachable: true });
+  });
+
   /** Another computer sends no word when a thread there starts to wait for an approval. */
   const followApprovals = (
     scope: ThreadScope,
     parentThreadId: ThreadId,
     taskId: NodeId,
     remote: OrchestrationV2RemoteTaskChild,
+    shown: ShownThere,
   ): Effect.Effect<never> => {
-    let known = {
-      needsApprovalAt: remote.needsApprovalAt ?? null,
-      unreachable: remote.unreachable === true,
-    };
-    let failedReads = 0;
-    const show = Effect.fn("RemoteDelegation.showApproval")(function* (now: typeof known) {
-      if (now.needsApprovalAt === known.needsApprovalAt && now.unreachable === known.unreachable)
-        return;
-      yield* threads.dispatch({
-        type: "delegated_task.remote.approval",
-        commandId: CommandId.make(`command:remote-task-approval:${yield* random.uuidV4()}`),
-        parentThreadId,
-        taskId,
-        ...now,
-      });
-      known = now;
-    });
     const read = forwarding
       .readThread(scope, remote.environmentId, {
         threadId: remote.threadId,
@@ -1202,16 +1229,10 @@ const make = Effect.gen(function* () {
       .pipe(Effect.timeout(APPROVAL_READ_TIMEOUT), Effect.exit);
     const look = Effect.gen(function* () {
       const answer = yield* read;
-      if (Exit.isFailure(answer)) {
-        failedReads += 1;
-        // One lost answer is common, say while a laptop changes networks.
-        if (failedReads >= UNREACHABLE_AFTER_READS)
-          yield* show({ needsApprovalAt: null, unreachable: true });
-        return;
-      }
-      failedReads = 0;
+      if (Exit.isFailure(answer)) return yield* noAnswer(parentThreadId, taskId, shown);
+      shown.failedReads = 0;
       const request = answer.value.thread.pendingRuntimeRequest;
-      yield* show({
+      yield* showThere(parentThreadId, taskId, shown, {
         needsApprovalAt:
           request === undefined || request.kind === "user_input" || request.kind === "auth_refresh"
             ? null
@@ -1235,11 +1256,14 @@ const make = Effect.gen(function* () {
     parentThreadId: ThreadId,
     taskId: NodeId,
     questions: Set<RuntimeRequestId>,
+    shown: ShownThere,
   ) {
     const sequence = yield* threads.getThreadEventSequence(parentThreadId);
     const { thread, task } = yield* readTask(parentThreadId, taskId);
     if (task?.remoteChild === undefined) return true;
     const remote = task.remoteChild;
+    shown.needsApprovalAt = remote.needsApprovalAt ?? null;
+    shown.unreachable = remote.unreachable === true;
     const scope = followScope(
       { threadId: parentThreadId, providerInstanceId: thread.providerInstanceId },
       remote,
@@ -1316,7 +1340,7 @@ const make = Effect.gen(function* () {
     // A queued follow-up shares its thread with the task that runs there, which reports it.
     const reportApprovals = pending
       ? Effect.never
-      : followApprovals(scope, parentThreadId, taskId, remote);
+      : followApprovals(scope, parentThreadId, taskId, remote, shown);
     const waited = yield* forwarding
       .waitForThread(
         scope,
@@ -1336,6 +1360,11 @@ const make = Effect.gen(function* () {
       .pipe(Effect.raceFirst(endedHere), Effect.raceFirst(reportApprovals));
     // The next look reads the result and stops it there.
     if ("endedHere" in waited) return false;
+    shown.failedReads = 0;
+    // Otherwise the look at its approvals says so.
+    if (pending && shown.unreachable) {
+      yield* showThere(parentThreadId, taskId, shown, { ...shown, unreachable: false });
+    }
     if (waited.pendingQuestionRequestIds !== undefined) {
       yield* syncQuestions(parentThreadId, taskId, questions, waited.pendingQuestionRequestIds);
     }

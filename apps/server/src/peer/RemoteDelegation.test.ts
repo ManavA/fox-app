@@ -2729,11 +2729,23 @@ it.effect("a linked question wakes its parent once and an answer withdraws the q
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect(
-  "an approval a task waits for there shows on its parent here until it is answered or lost",
-  () => {
+it.effect.each([{ gone: "one kind of call fails" }, { gone: "the computer is off" }] as const)(
+  "an approval a task waits for there shows on its parent here until it is answered or lost: $gone",
+  ({ gone }) => {
     let unavailable = false;
-    const { fetch } = captureThreadReads(globalThis.fetch, () => unavailable);
+    let wasOff = false;
+    const { fetch: withoutReads } = captureThreadReads(globalThis.fetch, () => unavailable);
+    const { promise: cut, reject: cutOpenCalls } = Promise.withResolvers<never>();
+    cut.catch(() => {});
+    const refused = () => new TypeError("fetch failed");
+    const fetch: typeof globalThis.fetch = (input, init) =>
+      gone === "one kind of call fails"
+        ? withoutReads(input, init)
+        : unavailable
+          ? Promise.reject(refused())
+          : wasOff
+            ? withoutReads(input, init)
+            : Promise.race([withoutReads(input, init), cut]);
     return Effect.scoped(
       Effect.gen(function* () {
         const { a, started, remoteThreadId } = yield* followUpsBehindEachOther(false, true);
@@ -2815,6 +2827,8 @@ it.effect(
         yield* asks("pending");
         yield* shellAfter("asks", "quiet", "asks");
         unavailable = true;
+        wasOff = true;
+        if (gone === "the computer is off") cutOpenCalls(refused());
         waitsNot(yield* shellAfter("asks", "quiet", "asks", "unreachable"));
         unavailable = false;
         const back = yield* shellAfter("asks", "quiet", "asks", "unreachable", "asks");
