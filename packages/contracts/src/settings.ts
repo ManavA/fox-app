@@ -674,6 +674,8 @@ export const ClientSettingsFields = Schema.Struct({
   codeTheme: CodeTheme.pipe(Schema.withDecodingDefault(Effect.succeed("fox" as const))),
   /** "match" for the colours of the app's theme, or the id of the theme the terminal takes them from. */
   terminalColors: TrimmedNonEmptyString.pipe(Schema.withDecodingDefault(Effect.succeed("match"))),
+  /** Bundled themes are always readable; this also changes the terminal colours of imported ones. */
+  terminalReadableColors: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   fontSmoothing: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Older installs also decode to null; onboarding must additionally require an empty workspace.
   onboardingCompletedAt: Schema.NullOr(Schema.String).pipe(

@@ -21,7 +21,7 @@ import {
 
 import { BASIC_THEME, FOX_THEME } from "./themes/basic.ts";
 import { HACKER_THEME } from "./themes/terminal.ts";
-import { readableWorkspaceTheme } from "./themes/themeSeed.ts";
+import { readableTheme } from "./themes/themeSeed.ts";
 
 export const PROJECT_ICON_COLORS: Record<ProjectIconColor, string> = {
   gray: "#6b7280",
@@ -49,7 +49,7 @@ export const DEFAULT_MOBILE_THEME_ID = MOBILE_DEFAULT_THEME_ID;
 /** What a person sees who never chose a theme. */
 export const INITIAL_MOBILE_THEME_ID = FOX_THEME_ID;
 const PALETTE_THEMES = [FOX_THEME, BASIC_THEME, HACKER_THEME, ...BUILT_IN_THEMES].map(
-  readableWorkspaceTheme,
+  readableTheme,
 );
 export const MOBILE_THEME_IDS = [...SHARED_MOBILE_THEME_IDS, "material-you"] as const;
 export type MobileThemeId = SharedMobileThemeId | "material-you";

@@ -3,14 +3,16 @@ import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,
   type ThemeAppearance,
+  type ThemeColors,
   type ThemeDefinition,
   type ThemeTerminalPalette,
 } from "../themePalettes.ts";
+import { readableTerminalColors } from "../themeColors.ts";
 import * as accessible from "./accessible.ts";
 import { BASIC_THEME, FOX_THEME } from "./basic.ts";
 import * as classics from "./classics.ts";
 import * as terminal from "./terminal.ts";
-import { readableWorkspaceTheme, seedSyntax, type ThemeSeed } from "./themeSeed.ts";
+import { readableTheme, seedSyntax, type ThemeSeed } from "./themeSeed.ts";
 import * as vivid from "./vivid.ts";
 
 const T3_CODE_STATES = {
@@ -97,14 +99,23 @@ export const T3_CODE_THEME: ThemeDefinition = {
   },
 };
 
-/** The 16 ANSI colours of a theme without its own, as in the web app's ThreadTerminalDrawer. */
+const stockPalette = (colors: ThemeColors, ansi: string): ThemeTerminalPalette =>
+  readableTerminalColors({
+    background: colors.terminalBackground,
+    foreground: colors.terminalForeground,
+    selection: colors.terminalSelection,
+    palette: ansi.split(" "),
+  }).palette;
+
+/** The 16 ANSI colours of a theme without its own. */
 export const STOCK_TERMINAL_PALETTES: Readonly<Record<ThemeAppearance, ThemeTerminalPalette>> = {
-  light:
-    "#000000 #cd3131 #107c10 #949800 #0451a5 #bc05bc #0598bc #555555 #666666 #cd3131 #14ce14 #b5ba00 #0451a5 #bc05bc #0598bc #a5a5a5".split(
-      " ",
-    ),
-  dark: "#000000 #cd3131 #0dbc79 #e5e510 #2472c8 #bc3fbc #11a8cd #e5e5e5 #666666 #f14c4c #23d18b #f5f543 #3b8eea #d670d6 #29b8db #e5e5e5".split(
-    " ",
+  light: stockPalette(
+    T3_CODE_LIGHT_THEME_COLORS,
+    "#000000 #cd3131 #107c10 #949800 #0451a5 #bc05bc #0598bc #555555 #666666 #cd3131 #14ce14 #b5ba00 #0451a5 #bc05bc #0598bc #a5a5a5",
+  ),
+  dark: stockPalette(
+    T3_CODE_DARK_THEME_COLORS,
+    "#000000 #cd3131 #0dbc79 #e5e510 #2472c8 #bc3fbc #11a8cd #e5e5e5 #666666 #f14c4c #23d18b #f5f543 #3b8eea #d670d6 #29b8db #e5e5e5",
   ),
 };
 
@@ -120,8 +131,8 @@ export type ThemeGroupId = (typeof THEME_GROUP_IDS)[number];
 
 /** The bundled themes in picker order. */
 export const THEME_GROUPS: Readonly<Record<ThemeGroupId, ReadonlyArray<ThemeDefinition>>> = {
-  fox: [FOX_THEME, BASIC_THEME].map(readableWorkspaceTheme),
-  "t3-code": [T3_CODE_THEME, ...BUILT_IN_THEMES].map(readableWorkspaceTheme),
+  fox: [FOX_THEME, BASIC_THEME].map(readableTheme),
+  "t3-code": [T3_CODE_THEME, ...BUILT_IN_THEMES].map(readableTheme),
   classics: [
     classics.CATPPUCCIN_THEME,
     classics.TOKYO_NIGHT_THEME,
@@ -133,7 +144,7 @@ export const THEME_GROUPS: Readonly<Record<ThemeGroupId, ReadonlyArray<ThemeDefi
     classics.KANAGAWA_THEME,
     classics.ROSE_PINE_THEME,
     classics.VESPER_THEME,
-  ].map(readableWorkspaceTheme),
+  ].map(readableTheme),
   vivid: [
     vivid.SYNTHWAVE_THEME,
     vivid.CANDY_THEME,
@@ -142,18 +153,18 @@ export const THEME_GROUPS: Readonly<Record<ThemeGroupId, ReadonlyArray<ThemeDefi
     vivid.GAMING_THEME,
     vivid.RETRO_GAMING_THEME,
     vivid.FUTURISTIC_THEME,
-  ].map(readableWorkspaceTheme),
+  ].map(readableTheme),
   terminal: [
     terminal.AMBER_THEME,
     terminal.GREEN_PHOSPHOR_THEME,
     terminal.PAPER_THEME,
     terminal.HACKER_THEME,
-  ].map(readableWorkspaceTheme),
+  ].map(readableTheme),
   accessible: [
     accessible.RED_GREEN_SAFE_THEME,
     accessible.BLUE_YELLOW_SAFE_THEME,
     accessible.HIGH_CONTRAST_THEME,
-  ].map(readableWorkspaceTheme),
+  ].map(readableTheme),
 };
 
 export const APP_THEMES: ReadonlyArray<ThemeDefinition> = THEME_GROUP_IDS.flatMap(

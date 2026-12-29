@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
+import { FoxReleasesPublished } from "@t3tools/shared/foxReleases";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 
@@ -127,11 +128,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
     }),
   );
   it.effect.each([
-    { desktopAppUpdate: false, advertised: undefined },
-    { desktopAppUpdate: true, advertised: true },
+    { desktopAppUpdate: false, published: true, advertised: undefined },
+    { desktopAppUpdate: true, published: false, advertised: undefined },
+    { desktopAppUpdate: true, published: true, advertised: true },
   ])(
-    "advertises desktop app updates only when the desktop can install them ($desktopAppUpdate)",
-    ({ desktopAppUpdate, advertised }) =>
+    "advertises remote desktop app updates only when both can do them ($desktopAppUpdate, $published)",
+    ({ desktopAppUpdate, published, advertised }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const baseDir = yield* fs.makeTempDirectoryScoped();
@@ -156,6 +158,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
             ),
           ),
           Effect.provideService(HostProcess.Environment, {}),
+          Effect.provideService(FoxReleasesPublished, published),
         );
         const capabilities = descriptor.capabilities;
         expect({

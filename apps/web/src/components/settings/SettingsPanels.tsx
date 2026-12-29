@@ -22,7 +22,11 @@ import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
+import type {
+  DesktopUpdateChannel,
+  DesktopUpdatePreferences,
+  DesktopUpdateState,
+} from "@t3tools/contracts/ipc";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   AgentFeedbackMode,
@@ -61,6 +65,7 @@ import {
   canCheckForUpdate,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateDisabledReason,
+  getDesktopUpdateReleaseUrl,
   isDesktopUpdateButtonDisabled,
   manualUpdateGuidance,
   resolveDesktopUpdateButtonAction,
@@ -188,6 +193,55 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
 };
 
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
+function UpdatePreferences({ state }: { readonly state: DesktopUpdateState }) {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const messages = useMessages();
+  const change = (preferences: DesktopUpdatePreferences) =>
+    void window.desktopBridge?.setUpdatePreferences?.(preferences).catch((error: unknown) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Could not change the update settings`,
+          description: thrownErrorMessage(error, messages),
+        }),
+      );
+    });
+  return (
+    <>
+      <SettingsRow
+        {...setting("automatic-updates")}
+        {...(state.enabled
+          ? {
+              description: gt`Download new versions in the background. You choose when to restart.`,
+            }
+          : {
+              title: gt`Look for new versions`,
+              description: gt`Fox tells you when there is one.`,
+            })}
+        control={
+          <Switch
+            checked={state.automatic !== false}
+            onCheckedChange={(automatic) => change({ automatic })}
+            aria-label={state.enabled ? gt`Automatic updates` : gt`Look for new versions`}
+          />
+        }
+      />
+      <SettingsRow
+        {...setting("beta-versions")}
+        description={gt`Get new versions early. They can have more bugs.`}
+        control={
+          <Switch
+            checked={state.beta === true}
+            onCheckedChange={(beta) => change({ beta })}
+            aria-label={gt`Beta versions`}
+          />
+        }
+      />
+    </>
+  );
+}
+
 function AboutVersionSection() {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -338,9 +392,13 @@ function AboutVersionSection() {
         <Button
           size="xs"
           variant="link"
-          onClick={() => void ensureLocalApi().shell.openExternal(FOX_RELEASES_PAGE_URL)}
+          onClick={() =>
+            void ensureLocalApi().shell.openExternal(
+              getDesktopUpdateReleaseUrl(updateState.availableVersion) ?? FOX_RELEASES_PAGE_URL,
+            )
+          }
         >
-          <T>Open downloads</T>
+          <T>Open release page</T>
         </Button>
       </>
     ) : updateState?.enabled === false && disabledReason === null ? (
@@ -376,82 +434,87 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
+      {updateState && updateState.status !== "disabled" ? (
+        <UpdatePreferences state={updateState} />
+      ) : null}
       {hasDesktopBridge ? (
-        <SettingsRow
-          {...setting("update-track")}
-          description={
-            nightlyDeniedBy !== undefined ? (
-              selectedUpdateChannel === "nightly" ? (
-                gt`${{ policy: managedUpdatesMessage(nightlyDeniedBy, messages) }} Nightly builds are not available; switch to Stable to keep getting updates.`
+        !FOX_RELEASES_PUBLISHED ? null : (
+          <SettingsRow
+            {...setting("update-track")}
+            description={
+              nightlyDeniedBy !== undefined ? (
+                selectedUpdateChannel === "nightly" ? (
+                  gt`${{ policy: managedUpdatesMessage(nightlyDeniedBy, messages) }} Nightly builds are not available; switch to Stable to keep getting updates.`
+                ) : (
+                  gt`${{ policy: managedUpdatesMessage(nightlyDeniedBy, messages) }} Nightly builds are not available.`
+                )
+              ) : unswitchedMachines > 0 ? (
+                <>
+                  {gt`${plural(
+                    { count: unswitchedMachines },
+                    {
+                      one: part`${{ count: unswitchedMachines }} machine still runs ${{
+                        track: channelSwitchLabel(
+                          selectedUpdateChannel === "nightly" ? "latest" : "nightly",
+                          messages,
+                        ),
+                      }}.`,
+                      other: part`${{ count: unswitchedMachines }} machines still run ${{
+                        track: channelSwitchLabel(
+                          selectedUpdateChannel === "nightly" ? "latest" : "nightly",
+                          messages,
+                        ),
+                      }}.`,
+                    },
+                  )}`}{" "}
+                  {/* The dialog moves what it can and says why it skips the rest. */}
+                  <Button
+                    size="xs"
+                    variant="link"
+                    disabled={updateRun !== null}
+                    onClick={() => setSwitchChannel(selectedUpdateChannel)}
+                  >
+                    <T>Review</T>
+                  </Button>
+                </>
               ) : (
-                gt`${{ policy: managedUpdatesMessage(nightlyDeniedBy, messages) }} Nightly builds are not available.`
+                gt`Switches this app and every connected machine whose database the target release supports.`
               )
-            ) : unswitchedMachines > 0 ? (
-              <>
-                {gt`${plural(
-                  { count: unswitchedMachines },
-                  {
-                    one: part`${{ count: unswitchedMachines }} machine still runs ${{
-                      track: channelSwitchLabel(
-                        selectedUpdateChannel === "nightly" ? "latest" : "nightly",
-                        messages,
-                      ),
-                    }}.`,
-                    other: part`${{ count: unswitchedMachines }} machines still run ${{
-                      track: channelSwitchLabel(
-                        selectedUpdateChannel === "nightly" ? "latest" : "nightly",
-                        messages,
-                      ),
-                    }}.`,
-                  },
-                )}`}{" "}
-                {/* The dialog moves what it can and says why it skips the rest. */}
-                <Button
-                  size="xs"
-                  variant="link"
-                  disabled={updateRun !== null}
-                  onClick={() => setSwitchChannel(selectedUpdateChannel)}
-                >
-                  <T>Review</T>
-                </Button>
-              </>
-            ) : (
-              gt`Switches this app and every connected machine whose database the target release supports.`
-            )
-          }
-          managed={updatesDenial}
-          control={
-            <Select
-              value={selectedUpdateChannel}
-              onValueChange={(value) => {
-                if (value !== selectedUpdateChannel) {
-                  setSwitchChannel(value as DesktopUpdateChannel);
-                }
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-full sm:w-40"
-                aria-label={gt`Update track`}
-                disabled={switchChannel !== null || updateRun !== null}
+            }
+            managed={updatesDenial}
+            control={
+              <Select
+                value={selectedUpdateChannel}
+                onValueChange={(value) => {
+                  if (value !== selectedUpdateChannel) {
+                    setSwitchChannel(value as DesktopUpdateChannel);
+                  }
+                }}
               >
-                <SelectValue>{channelSwitchLabel(selectedUpdateChannel, messages)}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                <SelectItem hideIndicator value="latest">
-                  <T>Stable</T>
-                </SelectItem>
-                <SelectItem
-                  hideIndicator
-                  value="nightly"
-                  disabled={nightlyDeniedBy !== undefined && selectedUpdateChannel !== "nightly"}
+                <SelectTrigger
+                  size="sm"
+                  className="w-full sm:w-40"
+                  aria-label={gt`Update track`}
+                  disabled={switchChannel !== null || updateRun !== null}
                 >
-                  <T>Nightly</T>
-                </SelectItem>
-              </SelectPopup>
-            </Select>
-          }
-        />
+                  <SelectValue>{channelSwitchLabel(selectedUpdateChannel, messages)}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem hideIndicator value="latest">
+                    <T>Stable</T>
+                  </SelectItem>
+                  <SelectItem
+                    hideIndicator
+                    value="nightly"
+                    disabled={nightlyDeniedBy !== undefined && selectedUpdateChannel !== "nightly"}
+                  >
+                    <T>Nightly</T>
+                  </SelectItem>
+                </SelectPopup>
+              </Select>
+            }
+          />
+        )
       ) : selectedHostedAppChannel ? (
         <SettingsRow
           {...setting("update-track")}
@@ -816,6 +879,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       terminalLook: DEFAULT_UNIFIED_SETTINGS.terminalLook,
       look: DEFAULT_UNIFIED_SETTINGS.look,
       terminalColors: DEFAULT_UNIFIED_SETTINGS.terminalColors,
+      terminalReadableColors: DEFAULT_UNIFIED_SETTINGS.terminalReadableColors,
       fontSmoothing: DEFAULT_UNIFIED_SETTINGS.fontSmoothing,
       browserDefaultViewport: DEFAULT_UNIFIED_SETTINGS.browserDefaultViewport,
       browserDefaultZoomFactor: DEFAULT_UNIFIED_SETTINGS.browserDefaultZoomFactor,
@@ -1671,6 +1735,7 @@ export function ChatSettingsPanel() {
         <ToolCallVisibilityRow />
       </SettingsSection>
 
+      <DiffSection />
       <SettingsSection {...subsection("screen-reader")}>
         <ScreenReaderAnnouncementsRow />
         <ScreenReaderWindowTitleRow />
@@ -1930,7 +1995,8 @@ function DiffColorsSettingsRow() {
   );
 }
 
-export function DiffsSettingsPanel() {
+function DiffSection() {
+  const subsection = useSettingsSubsection();
   const messages = useMessages();
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -1938,143 +2004,138 @@ export function DiffsSettingsPanel() {
   const updateSettings = useUpdateScopedSettings();
 
   return (
-    <SettingsPageContainer>
-      <SettingsSection id="diffs" title={gt`Diffs`}>
-        <SettingsRow
-          {...setting("diff-layout")}
-          description={gt`Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.`}
-          resetAction={
-            settings.diffLayout !== DEFAULT_UNIFIED_SETTINGS.diffLayout ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset diff layout to default`}
-                onClick={() => updateSettings({ diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout })}
-              />
-            ) : null
-          }
-          control={
-            <Select
-              value={settings.diffLayout}
-              onValueChange={(value) => {
-                if (value === "stacked" || value === "split") {
-                  updateSettings({ diffLayout: value });
-                }
-              }}
-            >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Diff layout`}>
-                <SelectValue>{messages(DIFF_LAYOUT_LABELS[settings.diffLayout])}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                <SelectItem hideIndicator value="stacked">
-                  {messages(DIFF_LAYOUT_LABELS.stacked)}
-                </SelectItem>
-                <SelectItem hideIndicator value="split">
-                  {messages(DIFF_LAYOUT_LABELS.split)}
-                </SelectItem>
-              </SelectPopup>
-            </Select>
-          }
-        />
-        <SettingsRow
-          {...setting("hide-whitespace-changes")}
-          description={gt`Set whether the diff panel ignores whitespace-only edits by default.`}
-          resetAction={
-            settings.diffIgnoreWhitespace !== DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset diff whitespace changes to default`}
-                onClick={() =>
-                  updateSettings({
-                    diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.diffIgnoreWhitespace}
-              onCheckedChange={(checked) =>
-                updateSettings({ diffIgnoreWhitespace: Boolean(checked) })
-              }
-              aria-label={gt`Hide whitespace changes by default`}
+    <SettingsSection {...subsection("diffs")}>
+      <SettingsRow
+        {...setting("diff-layout")}
+        description={gt`Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.`}
+        resetAction={
+          settings.diffLayout !== DEFAULT_UNIFIED_SETTINGS.diffLayout ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset diff layout to default`}
+              onClick={() => updateSettings({ diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout })}
             />
-          }
-        />
-        <SettingsRow
-          {...setting("default-diff-file-state")}
-          description={gt`Start with files expanded or collapsed when opening diffs or a pull request's Code tab.`}
-          resetAction={
-            settings.diffFilesCollapsed !== DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset default diff file state to default`}
-                onClick={() =>
-                  updateSettings({
-                    diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Select
-              value={settings.diffFilesCollapsed ? "collapsed" : "expanded"}
-              onValueChange={(value) => {
-                if (value === "expanded" || value === "collapsed") {
-                  updateSettings({ diffFilesCollapsed: value === "collapsed" });
-                }
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-full sm:w-40"
-                aria-label={gt`Default diff file state`}
-              >
-                <SelectValue>
-                  {settings.diffFilesCollapsed ? gt`Collapsed` : gt`Expanded`}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                <SelectItem hideIndicator value="expanded">
-                  <T>Expanded</T>
-                </SelectItem>
-                <SelectItem hideIndicator value="collapsed">
-                  <T>Collapsed</T>
-                </SelectItem>
-              </SelectPopup>
-            </Select>
-          }
-        />
-        <DiffColorsSettingsRow />
-      </SettingsSection>
-
-      <SettingsSection id="pull-requests" title={gt`Pull requests`}>
-        <SettingsRow
-          {...setting("proactive-panels")}
-          description={gt`Open active subagents and linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.`}
-          resetAction={
-            settings.proactivePanelsEnabled !== DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset proactive panels to default`}
-                onClick={() =>
-                  updateSettings({
-                    proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.proactivePanelsEnabled}
-              onCheckedChange={(checked) =>
-                updateSettings({ proactivePanelsEnabled: Boolean(checked) })
+          ) : null
+        }
+        control={
+          <Select
+            value={settings.diffLayout}
+            onValueChange={(value) => {
+              if (value === "stacked" || value === "split") {
+                updateSettings({ diffLayout: value });
               }
-              aria-label={gt`Open subagents, pull requests, and changes panels proactively`}
+            }}
+          >
+            <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Diff layout`}>
+              <SelectValue>{messages(DIFF_LAYOUT_LABELS[settings.diffLayout])}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              <SelectItem hideIndicator value="stacked">
+                {messages(DIFF_LAYOUT_LABELS.stacked)}
+              </SelectItem>
+              <SelectItem hideIndicator value="split">
+                {messages(DIFF_LAYOUT_LABELS.split)}
+              </SelectItem>
+            </SelectPopup>
+          </Select>
+        }
+      />
+      <SettingsRow
+        {...setting("hide-whitespace-changes")}
+        description={gt`Set whether the diff panel ignores whitespace-only edits by default.`}
+        resetAction={
+          settings.diffIgnoreWhitespace !== DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset diff whitespace changes to default`}
+              onClick={() =>
+                updateSettings({
+                  diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
+                })
+              }
             />
-          }
-        />
-        <PullRequestLinksOpenInAppSetting />
-      </SettingsSection>
-    </SettingsPageContainer>
+          ) : null
+        }
+        control={
+          <Switch
+            checked={settings.diffIgnoreWhitespace}
+            onCheckedChange={(checked) =>
+              updateSettings({ diffIgnoreWhitespace: Boolean(checked) })
+            }
+            aria-label={gt`Hide whitespace changes by default`}
+          />
+        }
+      />
+      <SettingsRow
+        {...setting("default-diff-file-state")}
+        description={gt`Start with files expanded or collapsed when opening diffs or a pull request's Code tab.`}
+        resetAction={
+          settings.diffFilesCollapsed !== DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset default diff file state to default`}
+              onClick={() =>
+                updateSettings({
+                  diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
+                })
+              }
+            />
+          ) : null
+        }
+        control={
+          <Select
+            value={settings.diffFilesCollapsed ? "collapsed" : "expanded"}
+            onValueChange={(value) => {
+              if (value === "expanded" || value === "collapsed") {
+                updateSettings({ diffFilesCollapsed: value === "collapsed" });
+              }
+            }}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-full sm:w-40"
+              aria-label={gt`Default diff file state`}
+            >
+              <SelectValue>
+                {settings.diffFilesCollapsed ? gt`Collapsed` : gt`Expanded`}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              <SelectItem hideIndicator value="expanded">
+                <T>Expanded</T>
+              </SelectItem>
+              <SelectItem hideIndicator value="collapsed">
+                <T>Collapsed</T>
+              </SelectItem>
+            </SelectPopup>
+          </Select>
+        }
+      />
+      <DiffColorsSettingsRow />
+      <SettingsRow
+        {...setting("proactive-panels")}
+        description={gt`Open active subagents and linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.`}
+        resetAction={
+          settings.proactivePanelsEnabled !== DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset proactive panels to default`}
+              onClick={() =>
+                updateSettings({
+                  proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
+                })
+              }
+            />
+          ) : null
+        }
+        control={
+          <Switch
+            checked={settings.proactivePanelsEnabled}
+            onCheckedChange={(checked) =>
+              updateSettings({ proactivePanelsEnabled: Boolean(checked) })
+            }
+            aria-label={gt`Open subagents, pull requests, and changes panels proactively`}
+          />
+        }
+      />
+      <PullRequestLinksOpenInAppSetting />
+    </SettingsSection>
   );
 }
 
@@ -2885,16 +2946,7 @@ export function AboutSettingsPanel() {
             }
           />
         ) : null}
-        {!FOX_RELEASES_PUBLISHED ? (
-          <>
-            <SettingsRow
-              id={setting("app-version").id}
-              title={<AboutVersionTitle />}
-              description={gt`Fox does not update itself yet. To get a newer version, install a newer Fox build.`}
-            />
-            {isElectron ? <CliCommandSettingsRow /> : null}
-          </>
-        ) : isElectron || HOSTED_APP_CHANNEL ? (
+        {isElectron || (FOX_RELEASES_PUBLISHED && HOSTED_APP_CHANNEL) ? (
           <AboutVersionSection />
         ) : (
           <>
@@ -2909,9 +2961,8 @@ export function AboutSettingsPanel() {
         {primaryEnvironmentId === null ? null : (
           <SettingsRow
             {...setting("welcome-page")}
-            description={gt`See your agents, import projects, and set up your phone.`}
+            description={gt`Choose a look, set up agents and import projects.`}
             control={
-              // The agents hash opens setup itself, past the first-run sign-in step.
               <Button
                 size="sm"
                 variant="outline"
@@ -2929,7 +2980,7 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`Fox has no built-in usage data collector.`
+              ? gt`Fox sends no usage data unless you set that up.`
               : telemetryOff
           }
           control={

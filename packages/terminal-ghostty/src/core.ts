@@ -4,6 +4,7 @@ import {
   ghosttyKeyForEvent,
   ghosttyUnshiftedCodepoint,
 } from "./keyCodes.ts";
+import { themeContrastRatio } from "@t3tools/shared/themeColors";
 import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
 import { TerminalCommands, type TerminalPoint } from "./commands.ts";
 import { GhosttyRuntime } from "./runtime.ts";
@@ -310,13 +311,31 @@ function encoderAxis(
   };
 }
 
-function blend(foreground: GhosttyColor, background: GhosttyColor): GhosttyColor {
-  const channel = (front: number, back: number) => Math.floor((front * 155 + back * 100) / 255);
-  return {
-    r: channel(foreground.r, background.r),
-    g: channel(foreground.g, background.g),
-    b: channel(foreground.b, background.b),
+const DIM_CONTRAST = 3;
+const dimmed = new Map<number, GhosttyColor>();
+
+/** Dim text: mixed into its background, but never past the contrast that still reads. */
+export function dimColor(foreground: GhosttyColor, background: GhosttyColor): GhosttyColor {
+  const pack = ({ r, g, b }: GhosttyColor) => r * 65536 + g * 256 + b;
+  const key = pack(foreground) * 16777216 + pack(background);
+  const known = dimmed.get(key);
+  if (known !== undefined) return known;
+  const readable = Math.min(DIM_CONTRAST, themeContrastRatio(foreground, background));
+  const mix = (share: number): GhosttyColor => {
+    const channel = (front: number, back: number) => Math.round(back + (front - back) * share);
+    return {
+      r: channel(foreground.r, background.r),
+      g: channel(foreground.g, background.g),
+      b: channel(foreground.b, background.b),
+    };
   };
+  let share = 0.6;
+  while (share < 1 && themeContrastRatio(mix(share), background) < readable) share += 0.05;
+  const result = share < 1 ? mix(share) : foreground;
+  // Truecolor output can hold any number of pairs.
+  if (dimmed.size > 512) dimmed.clear();
+  dimmed.set(key, result);
+  return result;
 }
 
 function sameColor(left: GhosttyColor, right: GhosttyColor): boolean {
@@ -1677,7 +1696,7 @@ export class GhosttyTerminalCore {
       [foreground, background] = [background, foreground];
     }
     if ((flags & STYLE_FLAG.faint) !== 0) {
-      foreground = blend(foreground, background);
+      foreground = dimColor(foreground, background);
     }
     const underline = (flags & STYLE_FLAG.underline) !== 0;
     const underlineColor = underline

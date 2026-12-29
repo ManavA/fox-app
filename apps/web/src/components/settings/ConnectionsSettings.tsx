@@ -48,6 +48,7 @@ import {
   resolveTailscaleServeBaseUrl,
 } from "./ConnectionsSettings.logic";
 import { useAccessEnvironment } from "./useAccessEnvironment";
+import { PhonePairing, useOffersPhonePairing } from "../onboarding/PhonePairing";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
@@ -328,6 +329,7 @@ function ConnectionsSettingsContent({
   });
   const handleSetEnvironmentPinned = useSetEnvironmentPinned();
   const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
+  const offersPhonePairing = useOffersPhonePairing(accessEnvironmentId);
   const accessEnvironment = useEnvironment(accessEnvironmentId);
   // Pinned when the dialog opens, so a change of selection never renames another server.
   const [renameEnvironmentId, setRenameEnvironmentId] = useState<EnvironmentId | null>(null);
@@ -1250,6 +1252,13 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               <div className="px-3 py-2 sm:px-4">
                 <ManagedByOrganization policy={accessServerConfig.managedPolicy} />
               </div>
+            ) : null}
+            {accessEnvironmentId !== null && offersPhonePairing ? (
+              <SettingsRow
+                {...searchableSetting("phone-pairing")}
+                description={gt`Scan a code to use Fox in the browser of your phone.`}
+                control={<PhonePairing environmentId={accessEnvironmentId} />}
+              />
             ) : null}
             {canManageLocalBackend ? (
               <SettingsRow

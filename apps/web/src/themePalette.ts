@@ -17,6 +17,7 @@ import {
   isThemeColor,
   mixThemeRgbColors,
   parseThemeColor,
+  readableTerminalColors,
   solveOklchLightness,
   themeContrastRatio,
   themeOklchToRgb,
@@ -863,6 +864,7 @@ function applyTerminalPalette(root: HTMLElement, palette: ThemeTerminalPalette |
 /** The terminal keeps to the colours of the app's theme. */
 export const TERMINAL_COLORS_OF_THEME = "match";
 let terminalColors: string = TERMINAL_COLORS_OF_THEME;
+let isTerminalReadable = false;
 
 const TERMINAL_COLOR_VARIABLES = {
   "--terminal-background": "terminalBackground",
@@ -872,9 +874,10 @@ const TERMINAL_COLOR_VARIABLES = {
 } as const satisfies Record<string, ThemeColorRole>;
 
 /** Gives the terminal the colours of one theme, whatever theme the app has. */
-export function setTerminalColors(themeId: string): void {
-  if (terminalColors === themeId) return;
+export function setTerminalColors(themeId: string, readable = false): void {
+  if (terminalColors === themeId && isTerminalReadable === readable) return;
   terminalColors = themeId;
+  isTerminalReadable = readable;
   repaintTerminal?.();
 }
 
@@ -883,12 +886,17 @@ let repaintTerminal: (() => void) | null = null;
 function applyTerminalColors(
   root: HTMLElement,
   appearance: ThemeAppearance,
+  ownColors: ThemeColors | undefined,
   ownPalette: ThemeTerminalPalette | undefined,
 ): void {
-  repaintTerminal = () => applyTerminalColors(root, appearance, ownPalette);
+  repaintTerminal = () => applyTerminalColors(root, appearance, ownColors, ownPalette);
   const chosen =
     terminalColors === TERMINAL_COLORS_OF_THEME ? null : getThemeDefinition(terminalColors);
   if (chosen === null) {
+    if (isTerminalReadable && ownColors) {
+      paintTerminal(root, ownColors, ownPalette);
+      return;
+    }
     for (const variable of Object.keys(TERMINAL_COLOR_VARIABLES)) {
       root.style.removeProperty(variable);
     }
@@ -897,10 +905,27 @@ function applyTerminalColors(
   }
   const mode = getThemeColorsForMode(chosen, appearance) ? appearance : chosen.appearance;
   const colors = getThemeColorsForMode(chosen, mode) ?? chosen.colors;
+  paintTerminal(root, colors, chosen.terminalPalette?.[mode]);
+}
+
+function paintTerminal(
+  root: HTMLElement,
+  colors: ThemeColors,
+  palette: ThemeTerminalPalette | undefined,
+): void {
+  const { foreground, selection, ...readable } = readableTerminalColors({
+    background: colors.terminalBackground,
+    foreground: colors.terminalForeground,
+    selection: colors.terminalSelection,
+    palette: palette ?? [],
+  });
+  const painted = isTerminalReadable
+    ? { ...colors, terminalForeground: foreground, terminalSelection: selection }
+    : colors;
   for (const [variable, role] of Object.entries(TERMINAL_COLOR_VARIABLES)) {
-    root.style.setProperty(variable, colors[role]);
+    root.style.setProperty(variable, painted[role]);
   }
-  applyTerminalPalette(root, chosen.terminalPalette?.[mode]);
+  applyTerminalPalette(root, palette && isTerminalReadable ? readable.palette : palette);
 }
 
 const STATE_VARIABLES: Readonly<Record<keyof ThemeStates, string>> = {
@@ -943,7 +968,7 @@ export function applyThemeColorPreview(
   for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
-  applyTerminalColors(root, appearance, terminalPalette);
+  applyTerminalColors(root, appearance, colors, terminalPalette);
   applyThemeStates(root, states);
   applyContextChipVariables(root, colors);
   applyThemeCss(css);
@@ -979,14 +1004,14 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
     for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
       root.style.setProperty(APP_THEME_VARIABLES[role], value);
     }
-    applyTerminalColors(root, mode, palette.terminalPalette?.[mode]);
+    applyTerminalColors(root, mode, colors, palette.terminalPalette?.[mode]);
     applyThemeStates(root, palette.states?.[mode]);
     applyContextChipVariables(root, colors);
     return;
   }
 
   delete root.dataset.themeId;
-  applyTerminalColors(root, appearance ?? "light", undefined);
+  applyTerminalColors(root, appearance ?? "light", undefined, undefined);
   applyThemeStates(root, undefined);
   for (const variable of Object.values(APP_THEME_VARIABLES)) {
     root.style.removeProperty(variable);

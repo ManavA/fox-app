@@ -11,11 +11,8 @@ import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hook
 import { foxAgents } from "../../state/projects";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
-import {
-  FoxdbMissingFolder,
-  FoxdbUpdateNotice,
-  useMissingFoxdbFolder,
-} from "../fox/FoxdbInstallation";
+import { FoxAgentProblem } from "../fox/FoxAgentProblem";
+import { FoxdbUpdateNotice } from "../fox/FoxdbInstallation";
 import { Button } from "../ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -132,6 +129,9 @@ export function FoxAgentStatus({ environmentId }: { readonly environmentId: Envi
           {result.waiting ? gt`Checking…` : gt`Check`}
         </Button>
       </div>
+      <div className="px-3 pt-3 empty:hidden sm:px-4">
+        <FoxAgentProblem environmentId={environmentId} />
+      </div>
       {agents === null ? (
         result._tag === "Failure" ? (
           <p role="alert" className="px-3 py-3 text-sm text-destructive-foreground sm:px-4">
@@ -214,11 +214,9 @@ export function FoxAgentSettings({
 
 /** The part of a project's settings that says how its agents reach foxdb. */
 export function FoxdbAgents({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const { missing, refresh } = useMissingFoxdbFolder(environmentId);
   return (
     <>
       <div className="flex flex-col items-start gap-2 px-3 pt-3 text-sm text-muted-foreground empty:hidden sm:px-4">
-        {missing === null ? null : <FoxdbMissingFolder missing={missing} onCheck={refresh} />}
         <FoxdbUpdateNotice environmentId={environmentId} offerTerminal />
       </div>
       <FoxAgentStatus environmentId={environmentId} />

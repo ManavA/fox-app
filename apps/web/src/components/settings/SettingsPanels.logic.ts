@@ -90,6 +90,7 @@ type TypographySettings = Pick<
   | "terminalLook"
   | "look"
   | "terminalColors"
+  | "terminalReadableColors"
   | "fontSmoothing"
 >;
 
@@ -127,6 +128,9 @@ export function getChangedTypographySettingLabels(
       : []),
     ...(settings.terminalColors !== DEFAULT_UNIFIED_SETTINGS.terminalColors
       ? [resolve(msg("Terminal colors"))]
+      : []),
+    ...(settings.terminalReadableColors !== DEFAULT_UNIFIED_SETTINGS.terminalReadableColors
+      ? [resolve(msg("Readable terminal colors"))]
       : []),
     ...(settings.fontSmoothing !== DEFAULT_UNIFIED_SETTINGS.fontSmoothing
       ? [resolve(msg("Font smoothing"))]

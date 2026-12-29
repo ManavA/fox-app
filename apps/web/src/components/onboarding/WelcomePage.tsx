@@ -1,22 +1,16 @@
-import { AuthAccessReadScope, AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useBlocker } from "@tanstack/react-router";
 import { T, useGT, plural, part } from "gt-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { completeOnboarding } from "../../onboarding/firstRun";
-import {
-  applicableSetupSteps,
-  resolveSetupStep,
-  type SetupStep,
-} from "../../onboarding/setupSteps.logic";
+import { SETUP_STEPS, type SetupStep } from "../../onboarding/setupSteps.logic";
 import { useProjectScans } from "../../onboarding/useProjectScans";
-import { welcomeOffersPhone } from "../../onboarding/welcomePage.logic";
 import {
   setupStepKey,
   StoredSetupStep,
@@ -26,16 +20,14 @@ import {
 } from "../../onboarding/welcomeState";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../../state/environments";
-import { useManagedPolicy } from "../../state/managedPolicy";
-import { useEnvironmentScope } from "../../state/session";
+import { useImportSourcesLabel } from "../import/ImportCandidateList";
 import { toastManager } from "../ui/toast";
+import { useOffersPhonePairing } from "./PhonePairing";
 import { AgentsStep } from "./steps/AgentsStep";
+import { FoxAgentProblem } from "../fox/FoxAgentProblem";
 import { MacPermissionsTile, useOffersMacPermissions } from "./steps/MacPermissionsTile";
-import { ColorsStep } from "./steps/ColorsStep";
 import { LookStep } from "./steps/LookStep";
-import { PhoneStep } from "./steps/PhoneStep";
-import { ReadyStep } from "./steps/ReadyStep";
-import { AgentsDrawing, PhoneDrawing, FoxDrawing } from "./steps/SetupDrawings";
+import { AgentsDrawing } from "./steps/SetupDrawings";
 import { continueLabel, SetupFrame, type SetupAction } from "./steps/SetupFrame";
 import { TelemetryNotice } from "./steps/TelemetryNotice";
 import { useGhosttyLook } from "./steps/useGhosttyLook";
@@ -44,13 +36,9 @@ import { useWelcomeAgents } from "./steps/useWelcomeAgents";
 import { WorkStep } from "./steps/WorkStep";
 
 const WIDTH = {
-  welcome: "narrow",
   look: "tiles",
-  colors: "grid",
-  work: "tiles",
   agents: "list",
-  phone: "narrow",
-  ready: "narrow",
+  work: "tiles",
 } as const satisfies Record<SetupStep, string>;
 
 /**
@@ -79,17 +67,10 @@ export function WelcomePage({
     gt`this computer`;
   const { readyCount, firstClass } = useWelcomeAgents(environmentId);
   const agentReady = readyCount > 0;
-  // Projects and the phone wait for an agent, unless Settings opened the page to import projects.
-  const projectsOpen = agentReady || reviewProjects;
-  // The phone and `fox-app` on PATH belong to the primary computer, so only it offers them.
+  const { count: sourceCount } = useImportSourcesLabel(environmentId);
+  // `fox-app` on PATH belongs to the primary computer, so only it offers that.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
-  const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
-  const showPhone = welcomeOffersPhone({
-    isPrimary,
-    canPair: canReadAccess && canWriteAccess,
-    policy: useManagedPolicy(environmentId),
-  });
+  const showPhone = useOffersPhonePairing(environmentId);
   const offersPermissions = useOffersMacPermissions(environmentId, isPrimary);
   const onlyStep = reviewProjects ? "work" : setupInstanceId === undefined ? null : "agents";
   const ghostty = useGhosttyLook(onlyStep === null);
@@ -100,15 +81,8 @@ export function WelcomePage({
   );
   // As with the choices below, a failed write cannot hold setup on a step.
   const [savedStep, setSavedStep] = useState(storedStep);
-  const steps: ReadonlyArray<SetupStep> =
-    onlyStep === null
-      ? applicableSetupSteps({
-          // Ready asks for this step by name, also when nothing was found.
-          work: agentReady || ghostty.look !== null || savedStep === "work",
-          phone: showPhone,
-        })
-      : [onlyStep];
-  const step = onlyStep ?? resolveSetupStep(steps, savedStep);
+  const steps: ReadonlyArray<SetupStep> = onlyStep === null ? SETUP_STEPS : [onlyStep];
+  const step = onlyStep ?? savedStep ?? "look";
   const nextStep = steps[steps.indexOf(step) + 1];
   const previousStep = steps[steps.indexOf(step) - 1];
   const goTo = (next: SetupStep) => {
@@ -118,7 +92,6 @@ export function WelcomePage({
   const projects = useProjects().filter((project) => project.environmentId === environmentId);
   // The project setup brought in last; it is the one to open at the end.
   const [broughtIn, setBroughtIn] = useState<ScopedProjectRef | null>(null);
-  const [indexed, setIndexed] = useState<ScopedProjectRef | null>(null);
   const [storedSelection, storeSelection] = useLocalStorage(
     welcomeImportSelectionKey(environmentId),
     null,
@@ -136,7 +109,9 @@ export function WelcomePage({
     storeSelection(next);
   };
   const [isImporting, setIsImporting] = useState(false);
-  const [isFoxdbIndexing, setIsFoxdbIndexing] = useState(false);
+  // One press reads the history and imports what is recent; a restart comes back to the list.
+  const importWhenReadRef = useRef(false);
+  const [isChoosing, setIsChoosing] = useState(false);
   const [isFinishing, setIsFinishing] = useState(false);
   // True during an import and until the landing; leaving earlier would drop the import or the landing.
   const holdPageRef = useRef(false);
@@ -159,32 +134,7 @@ export function WelcomePage({
   // import a quit cut short.
   const keepChoicesRef = useRef(false);
   const completionErrorToastIdRef = useRef<ReturnType<typeof toastManager.add> | null>(null);
-  const reportImport = (importWarning: string | undefined, importedThreadCount: number) => {
-    if (importWarning) {
-      toastManager.add({
-        type: "warning",
-        title: gt`Some history was not imported`,
-        description: importWarning,
-        timeout: 0,
-      });
-    } else if (importedThreadCount > 0) {
-      toastManager.add({
-        type: "success",
-        title: gt`${plural(
-          { count: importedThreadCount },
-          {
-            one: part`Imported ${{ count: importedThreadCount }} chat`,
-            other: part`Imported ${{ count: importedThreadCount }} chats`,
-          },
-        )}`,
-      });
-    }
-  };
-  const finish = (
-    projectRef?: ScopedProjectRef,
-    importWarning?: string,
-    importedThreadCount = 0,
-  ) => {
+  const finish = (projectRef?: ScopedProjectRef) => {
     if (finishingPromiseRef.current !== null) return finishingPromiseRef.current;
     if (completionErrorToastIdRef.current !== null) {
       toastManager.close(completionErrorToastIdRef.current);
@@ -193,7 +143,10 @@ export function WelcomePage({
 
     holdPageRef.current = true;
     setIsFinishing(true);
-    const completion = completeOnboarding({ throughSetup: true })
+    const completion = completeOnboarding({
+      throughSetup: true,
+      passedPermissions: step !== "look",
+    })
       .then(async () => {
         if (completionErrorToastIdRef.current !== null) {
           toastManager.close(completionErrorToastIdRef.current);
@@ -204,7 +157,6 @@ export function WelcomePage({
         await onDone(projectRef);
         storeStep(null);
         if (!keepChoicesRef.current) setImportSelection(null);
-        reportImport(importWarning, importedThreadCount);
         return true;
       })
       .catch(() => {
@@ -237,42 +189,42 @@ export function WelcomePage({
     isImporting,
     setIsImporting,
     holdPageRef,
-    onDone: async (projectRef, importWarning, importedThreadCount = 0) => {
-      if (onlyStep !== null) {
-        await finish(projectRef, importWarning, importedThreadCount);
-        return;
-      }
-      holdPageRef.current = false;
+    onDone: (projectRef, complete) => {
       if (projectRef !== undefined) setBroughtIn(projectRef);
-      // What failed stays checked, so coming back to this step tries it again.
-      // The others keep the choice that was made for them.
-      if (!importWarning) projectImport.setSelectedKeys(new Set());
-      reportImport(importWarning, importedThreadCount);
-      if (nextStep !== undefined) goTo(nextStep);
+      // What failed stays checked, so that choosing again tries it again.
+      if (complete) projectImport.setSelectedKeys(new Set());
+      setIsChoosing(false);
     },
   });
-  // Without import permission, or while the projects are hidden, starting skips them.
-  const selected = projectImport.canWrite && projectsOpen ? projectImport.selected : [];
+  const selected = projectImport.canWrite ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
   const keepUnreadChoices = () => {
-    keepChoicesRef.current =
-      scans.some((scan) => scan.data === null) ||
-      (!projectsOpen && projectImport.selected.length > 0);
+    keepChoicesRef.current = scans.some((scan) => scan.data === null);
   };
   const runImport = useStableCallback(() => {
     keepUnreadChoices();
-    if (selected.length === 0) {
-      projectImport.finishAfterImport();
-      return;
-    }
     // Stored now, so after a restart mid-import these stay checked even once they exist.
     projectImport.setSelectedKeys(new Set(selected.map((candidate) => candidate.key)));
     void projectImport.runImport(selected);
   });
+  const scan = scans[0];
+  const isLooking = scan !== undefined && scan.error === null && scan.data === null;
+  const choose = () => {
+    setScanRequested(true);
+    setIsChoosing(true);
+  };
+  const importAll = () => {
+    setScanRequested(true);
+    importWhenReadRef.current = true;
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the one Import button waits for the history to be read, then imports what is recent
+  useEffect(() => {
+    if (!importWhenReadRef.current || scan === undefined || isLooking) return;
+    importWhenReadRef.current = false;
+    if (scan.error === null && selected.length > 0) runImport();
+  }, [isLooking, runImport, scan, selected.length]);
   const landing =
     broughtIn ?? (projects[0] ? scopeProjectRef(environmentId, projects[0].id) : undefined);
-  const titleOf = (ref: ScopedProjectRef | null | undefined) =>
-    projects.find((project) => project.id === ref?.projectId)?.title ?? null;
   const leave = useStableCallback((projectRef?: ScopedProjectRef) => {
     keepUnreadChoices();
     void finish(projectRef);
@@ -302,6 +254,18 @@ export function WelcomePage({
         ? { label: <T context="verb, leaves without importing">Back</T>, onClick: close }
         : null;
 
+  const start: SetupAction = {
+    label: isFinishing
+      ? gt`Starting…`
+      : agentReady && landing !== undefined
+        ? gt`Start a new chat`
+        : gt({ context: "verb, finishes setup" })`Start`,
+    onClick: () => leave(landing),
+  };
+  const hasResults = projectImport.results !== null && !isChoosing;
+  const canImport =
+    scan === undefined ? sourceCount > 0 : isLooking || (!hasResults && selected.length > 0);
+
   const views: Record<
     SetupStep,
     {
@@ -312,26 +276,12 @@ export function WelcomePage({
       readonly skip: SetupAction | null;
     }
   > = {
-    welcome: {
-      title: gt`Make Fox yours`,
-      sentence: gt`Pick a look, connect an agent and bring in your projects. You can skip any step.`,
-      drawing: <FoxDrawing />,
-      main: { ...next, label: gt`Start setup` },
-      skip: { label: gt`Skip for now`, onClick: close ?? (() => leave()) },
-    },
     look: {
-      title: gt`Choose your look`,
-      sentence: gt`Every choice changes Fox right away.`,
+      title: gt`Welcome to Fox`,
+      sentence: gt`Pick how it looks. You can change everything later in Settings.`,
       drawing: null,
       main: next,
-      skip: null,
-    },
-    colors: {
-      title: gt`Choose your colors`,
-      sentence: gt`Point at a theme to see all of Fox in it. Click to keep it.`,
-      drawing: null,
-      main: next,
-      skip: null,
+      skip: { label: gt`Skip setup`, onClick: close ?? (() => leave()) },
     },
     agents: {
       title:
@@ -375,63 +325,26 @@ export function WelcomePage({
       sentence: gt`Continue the projects and chats you started in other apps.`,
       drawing: null,
       main: isImporting
-        ? { ...next, label: selected.length > 0 ? gt`Importing…` : gt`Starting…` }
-        : selected.length > 0
+        ? { label: gt`Importing…`, onClick: runImport, disabled: true }
+        : canImport
           ? {
               label:
-                newCount === 0
-                  ? gt`Import chats`
-                  : gt`${plural(
-                      { count: newCount },
-                      {
-                        one: part`Import ${{ count: newCount }} project`,
-                        other: part`Import ${{ count: newCount }} projects`,
-                      },
-                    )}`,
-              onClick: runImport,
+                scan === undefined || isLooking
+                  ? gt`Import projects and chats`
+                  : newCount === 0
+                    ? gt`Import chats`
+                    : gt`${plural(
+                        { count: newCount },
+                        {
+                          one: part`Import ${{ count: newCount }} project`,
+                          other: part`Import ${{ count: newCount }} projects`,
+                        },
+                      )}`,
+              onClick: scan === undefined ? importAll : runImport,
+              disabled: isLooking,
             }
-          : onlyStep === null
-            ? next
-            : {
-                label: gt({ context: "verb, finishes setup" })`Start`,
-                onClick: runImport,
-                disabled: !agentReady,
-              },
-      skip:
-        onlyStep === null
-          ? selected.length > 0
-            ? skip
-            : null
-          : agentReady
-            ? null
-            : { label: gt`Start without an agent`, onClick: runImport },
-    },
-    phone: {
-      title: gt`Take Fox with you`,
-      sentence: gt`Follow your agents and answer them from your phone or tablet.`,
-      drawing: <PhoneDrawing />,
-      main: next,
-      skip: null,
-    },
-    ready: {
-      title: agentReady ? gt`Fox is ready` : gt`One thing is missing`,
-      sentence: agentReady
-        ? gt`You can change all of this later. Search for "setup" to come back here.`
-        : gt`Fox needs an agent to chat. You can look around first and add one later.`,
-      drawing: <FoxDrawing landing />,
-      main: {
-        label: isFinishing
-          ? gt`Starting…`
-          : !agentReady
-            ? gt`Start without an agent`
-            : gt`Start a new chat`,
-        onClick: () => leave(landing),
-      },
-      skip: !agentReady
-        ? { label: gt`Set up an agent`, onClick: () => goTo("agents") }
-        : landing === undefined
-          ? { label: gt`Add a project first`, onClick: () => goTo("work") }
-          : null,
+          : start,
+      skip: canImport ? { ...start, label: gt`Start without importing` } : null,
     },
   };
   const view = views[step];
@@ -441,7 +354,7 @@ export function WelcomePage({
       steps={steps}
       step={step}
       onStep={goTo}
-      busy={isImporting || isFoxdbIndexing || isFinishing}
+      busy={isImporting || isFinishing}
       title={view.title}
       sentence={view.sentence}
       drawing={view.drawing}
@@ -453,36 +366,22 @@ export function WelcomePage({
       onClose={onlyStep === null ? close : undefined}
       // Skipping all of setup takes the button; Escape only ever leaves one step.
       onEscape={
-        onlyStep === null
-          ? (step === "welcome" || view.skip === null ? next : view.skip).onClick
-          : close
+        onlyStep !== null ? close : nextStep === undefined ? undefined : () => goTo(nextStep)
       }
     >
-      {step === "look" ? <LookStep /> : null}
-      {step === "colors" ? <ColorsStep ghostty={ghostty} /> : null}
+      {step === "look" ? <LookStep ghostty={ghostty} /> : null}
       {step === "work" ? (
         <WorkStep
           environmentId={environmentId}
-          importOnly={onlyStep !== null}
-          agentReady={agentReady}
-          scan={scans[0]}
-          scanRequested={scanRequested}
-          onScan={() => setScanRequested(true)}
+          scan={scan}
+          isLooking={isLooking}
+          isChoosing={isChoosing}
+          onChoose={choose}
           projectImport={projectImport}
           isImporting={isImporting}
-          isIndexing={isFoxdbIndexing}
-          setIsIndexing={setIsFoxdbIndexing}
-          onIndexed={(project) => {
-            setBroughtIn(project);
-            setIndexed(project);
-          }}
-          indexedProject={titleOf(indexed)}
-          onAgents={() => goTo("agents")}
-          ghostty={ghostty}
+          offersPhone={showPhone && onlyStep === null}
         />
       ) : null}
-      {step === "phone" ? <PhoneStep environmentId={environmentId} /> : null}
-      {step === "ready" ? <ReadyStep /> : null}
       {/* Stays mounted, so installs and sign-ins go on while the person is on another step. */}
       {onlyStep === "work" ? null : (
         <div
@@ -501,13 +400,16 @@ export function WelcomePage({
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
+            <div className="mt-4 empty:hidden">
+              <FoxAgentProblem environmentId={environmentId} />
+            </div>
           </div>
           {offersPermissions && onlyStep === null ? (
             <MacPermissionsTile environmentId={environmentId} />
           ) : null}
         </div>
       )}
-      {step === "welcome" || onlyStep !== null ? (
+      {step === "look" || onlyStep !== null ? (
         <TelemetryNotice environmentId={environmentId} />
       ) : null}
     </SetupFrame>

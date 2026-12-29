@@ -2,6 +2,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
+import { FoxProblemText } from "../fox/FoxAgentProblem";
 import { FoxAgentLines } from "./FoxAgents";
 
 const id = ProviderInstanceId.make;
@@ -61,4 +62,19 @@ it("lets the person choose between Fox skills and another pack", async () => {
     ["Claude", "both"],
     ["Codex", "only-pack"],
   ]);
+});
+
+it("says what to do when agents get no FoxDB or no Fox skills, and nothing when they do", async () => {
+  const agent = { instanceId: id("codex"), foxdb: "fox", skills: "fox" } as const;
+  await using fine = await render(<FoxProblemText agents={[agent]} bundled />);
+  await expect.element(fine.locator).toBeEmptyDOMElement();
+  for (const foxdb of ["missing", "broken"] as const) {
+    await using screen = await render(<FoxProblemText agents={[{ ...agent, foxdb }]} bundled />);
+    await expect.element(screen.getByText(/agents work without it/)).toBeVisible();
+    await expect.element(screen.getByText(/Restart Fox/)).toBeVisible();
+  }
+  await using skills = await render(
+    <FoxProblemText agents={[{ ...agent, skills: "unsupported" }]} bundled />,
+  );
+  await expect.element(skills.getByText(/agents work without Fox skills/)).toBeVisible();
 });

@@ -292,7 +292,6 @@ html[data-theme-id="fox-hacker"] body {
      long as an agent works. */
   --animate-setup-switch-on: setup-switch-on 3.2s ease-in-out 4;
   --animate-setup-switch-knob: setup-switch-knob 3.2s ease-in-out 4;
-  --animate-setup-land: setup-land 700ms var(--ease-drawer) both;
   --animate-setup-pointer: setup-pointer 3.2s ease-in-out 4;
   --color-mac-switch: #0a84ff;
   --animate-spin: spin 1s steps(12) infinite;
@@ -471,21 +470,6 @@ html[data-theme-id="fox-hacker"] body {
     55%,
     100% {
       translate: 1rem 0;
-    }
-  }
-  @keyframes setup-land {
-    0% {
-      opacity: 0;
-      translate: 0 -5rem;
-      scale: 0.8;
-    }
-    60% {
-      opacity: 1;
-      translate: 0 0;
-      scale: 1.04 0.96;
-    }
-    100% {
-      scale: 1;
     }
   }
   @keyframes setup-pointer {

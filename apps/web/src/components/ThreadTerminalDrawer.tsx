@@ -1,7 +1,7 @@
 import { seeFocusedTerminalFailure } from "../state/attention";
 import { createPortal } from "react-dom";
 import { useWorkspaceRightPanel } from "./chat/ChatRightPanelContext";
-import { readableTerminalPalette, themeRgbToHexColor } from "@t3tools/shared/themeColors";
+import { readableTerminalColors, themeRgbToHexColor } from "@t3tools/shared/themeColors";
 import { STOCK_TERMINAL_PALETTES } from "@t3tools/shared/themeCollection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
@@ -417,7 +417,14 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
   );
   const backgroundHex = themeRgbToHexColor(resolvedBackground);
   const palette =
-    themePalette.length === 16 ? themePalette : STOCK_TERMINAL_PALETTES[isDark ? "dark" : "light"];
+    themePalette.length === 16
+      ? themePalette
+      : readableTerminalColors({
+          background: backgroundHex,
+          foreground: terminalForeground,
+          selection: terminalSelection,
+          palette: STOCK_TERMINAL_PALETTES[isDark ? "dark" : "light"],
+        }).palette;
   return {
     background: resolvedBackground,
     foreground: parseTerminalColor(
@@ -428,7 +435,7 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
       terminalCursor,
       isDark ? { r: 180, g: 203, b: 255 } : { r: 38, g: 56, b: 78 },
     ),
-    palette: readableTerminalPalette(palette, backgroundHex).map(hexToGhosttyColor),
+    palette: palette.map(hexToGhosttyColor),
     selectionBackground: terminalSelection,
   };
 }

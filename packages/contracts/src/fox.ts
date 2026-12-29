@@ -326,7 +326,10 @@ export const FoxAgent = Schema.Struct({
     "away",
     "external",
   ]),
-  /** `other-pack`: `skillPack` is active in the agent, so Fox leaves its own skills out. */
+  /**
+   * `other-pack`: `skillPack` is active in the agent, so Fox leaves its own skills out.
+   * `unsupported`: Fox could not write its skills, so the agent runs without them.
+   */
   skills: Schema.Literals(["fox", "own", "off", "other-pack", "unsupported", "external"]),
   skillPack: Schema.optionalKey(Schema.String),
   skillOrder: Schema.optionalKey(Schema.Literals(["fox-first", "only-pack", "both"])),

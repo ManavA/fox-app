@@ -1,0 +1,4 @@
+provider: github
+owner: ManavA
+repo: fox-app
+updaterCacheDirName: fox-desktop-updater

@@ -3,12 +3,20 @@ import * as NodeModule from "node:module";
 import { GitHubProvider } from "electron-updater/out/providers/GitHubProvider.js";
 import { describe, expect, it } from "vite-plus/test";
 
+import { FoxReleaseProvider } from "./FoxReleaseProvider.ts";
+
 type ProviderArgs = ConstructorParameters<typeof GitHubProvider>;
 
-// electron-updater's own dependency, which apps/desktop does not declare.
-const semver = NodeModule.createRequire(
+// electron-updater's own dependencies, which apps/desktop does not declare.
+const updaterRequire = NodeModule.createRequire(
   NodeModule.createRequire(import.meta.url).resolve("electron-updater"),
-)("semver") as { parse: (version: string) => ProviderArgs[1]["currentVersion"] };
+);
+const { createHttpError } = updaterRequire("builder-util-runtime") as {
+  createHttpError: (response: never) => Error;
+};
+const semver = updaterRequire("semver") as {
+  parse: (version: string) => ProviderArgs[1]["currentVersion"];
+};
 
 const REPO = "/pingdotgg/t3code";
 const nightly = (build: number) => `v0.1.10-nightly.20261112.${build}`;
@@ -103,5 +111,94 @@ describe("GitHubProvider nightly lookup", () => {
     await expect(offeredRelease([nightly(4606)], undefined, undefined, timeout)).rejects.toBe(
       timeout,
     );
+  });
+});
+
+describe("FoxReleaseProvider", () => {
+  const offeredBeta = async (
+    newest: string,
+    files: ReadonlyArray<string>,
+    {
+      older = [],
+      beta = true,
+      describes,
+    }: {
+      readonly older?: ReadonlyArray<string>;
+      readonly beta?: boolean;
+      /** The version that the newest release's feed file names. */
+      readonly describes?: string;
+    } = {},
+  ) => {
+    const request = async ({ path = "" }: { readonly path?: string | null }) => {
+      if (path?.endsWith("/releases.atom")) {
+        return atomFeed([newest, ...older, "v2.0.0-beta.2"]);
+      }
+      if (path?.endsWith("/releases/latest")) return JSON.stringify({ tag_name: newest });
+      const file = /\/releases\/download\/(v[^/]+)\/([^/]+)$/.exec(path ?? "");
+      if (file && older.includes(file[1]!)) {
+        return `version: ${file[1]!.slice(1)}\nfiles:\n  - url: Fox-${file[1]!.slice(1)}-arm64.zip\n    sha512: abc\n`;
+      }
+      if (file && files.includes(file[2]!)) {
+        if (describes) return `version: ${describes}\nfiles:\n  - url: a.zip\n    sha512: abc\n`;
+        file[1] = file[1]!.slice(1);
+        const name = `Fox-${file[1]}-arm64.zip`;
+        return `version: ${file[1]}\nfiles:\n  - url: ${name}\n    sha512: abc\n    size: 1\n`;
+      }
+      throw createHttpError({ statusCode: 404, headers: {} } as never);
+    };
+    const provider = new FoxReleaseProvider(
+      { provider: "custom", owner: "ManavA", repo: "fox-app" } as never,
+      {
+        allowPrerelease: beta,
+        channel: beta ? "beta" : "latest",
+        currentVersion: semver.parse("2.0.0-beta.4"),
+        fullChangelog: false,
+      } as ProviderArgs[1],
+      {
+        isUseMultipleRangeRequest: false,
+        platform: "darwin",
+        executor: { request },
+      } as ProviderArgs[2],
+    );
+    const info = await provider.getLatestVersion();
+    return { version: info.version, url: provider.resolveFiles(info)[0]!.url.href };
+  };
+  const download = (version: string) =>
+    `https://github.com/ManavA/fox-app/releases/download/v${version}/Fox-${version}-arm64.zip`;
+
+  it.each([
+    ["the next beta from its beta feed", "2.0.0-beta.5", "beta-mac.yml"],
+    ["a newer stable version from its stable feed", "2.0.0", "latest-mac.yml"],
+  ])("offers %s", async (_case, version, feed) => {
+    expect(await offeredBeta(`v${version}`, [feed])).toEqual({ version, url: download(version) });
+  });
+
+  it.each([
+    ["betas", true, "v2.0.0-beta.6", "2.0.0-beta.5"],
+    ["stable versions", false, "v2.0.2", "2.0.1"],
+  ])("skips a newest release without files for %s", async (_case, beta, newest, version) => {
+    const older = [`v${version}`, "v2.0.0-beta.3"];
+    expect(await offeredBeta(newest, [], { older, beta })).toEqual({
+      version,
+      url: download(version),
+    });
+  });
+
+  it("offers a person on stable versions no older beta", async () => {
+    await expect(
+      offeredBeta("v2.0.2", [], { older: ["v2.0.1-beta.1"], beta: false }),
+    ).rejects.toMatchObject({ code: "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" });
+  });
+
+  it("refuses a feed file that names another version than its release", async () => {
+    await expect(
+      offeredBeta("v2.0.0-beta.5", ["beta-mac.yml"], { describes: "9.9.9" }),
+    ).rejects.toThrow("v2.0.0-beta.5");
+  });
+
+  it("reports a release without update files by a code of its own", async () => {
+    await expect(offeredBeta("v2.0.0-beta.5", [])).rejects.toMatchObject({
+      code: "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
+    });
   });
 });

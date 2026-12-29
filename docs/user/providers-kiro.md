@@ -30,4 +30,4 @@ Run the [Kiro CLI](https://kiro.dev/docs/cli/) (V3 engine) in Fox with your Kiro
 
 ## Limitations
 
-- **Not supported**: Fox text generation (titles, commit messages, PR descriptions, branch names). Pick another provider for those in **Settings → Threads → Text generation model**.
+- **Not supported**: Fox text generation (titles, commit messages, PR descriptions, branch names). Pick another provider for those in **Settings → Agent defaults → Text generation model**.
