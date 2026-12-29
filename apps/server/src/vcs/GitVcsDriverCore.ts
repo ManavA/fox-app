@@ -5164,20 +5164,29 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             // Synchronous, so a busy event loop cannot stretch the time a Git command finds the lock.
             try: () => {
               const lock = NodeFS.openSync(lockPath, "wx");
-              try {
+              const release = () => {
                 try {
+                  NodeFS.rmSync(lockPath, { force: true });
+                } catch (cause) {
                   heldLock = indexLockIdentity(NodeFS.fstatSync(lock, { bigint: true }));
+                  throw cause;
                 } finally {
                   NodeFS.closeSync(lock);
                 }
+              };
+              let swapped = false;
+              try {
+                // An agent's `git add` fails while the lock exists, so only the swap happens here.
                 // Rename the file Git wrote to keep its timestamp and avoid a shared inode.
                 if (lockedIndexKey(indexPath) === original.key) {
                   NodeFS.renameSync(copyPath, indexPath);
-                  recordRefreshedIndexKey(indexPath, lockedIndexKey(indexPath), recordedAtSec);
+                  swapped = true;
                 }
               } finally {
-                NodeFS.rmSync(lockPath, { force: true });
-                heldLock = undefined;
+                release();
+              }
+              if (swapped) {
+                recordRefreshedIndexKey(indexPath, lockedIndexKey(indexPath), recordedAtSec);
               }
             },
             catch: saveFailed,
