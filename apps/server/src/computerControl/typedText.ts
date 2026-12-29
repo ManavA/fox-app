@@ -136,6 +136,25 @@ const anyOf = (texts: Iterable<string>) => {
   return sorted.length === 0 ? undefined : new RegExp(sorted.map(pattern).join("|"), "gu");
 };
 
+/** From this many letters and digits on, a text is also looked for in another form. */
+const LOOSE = 6;
+const MAX_LOOSE = 200;
+/** The same letters and digits, in any case, with other or no spaces and signs between them. */
+const loosePattern = (text: string) => {
+  const signs = [...text].filter((sign) => /[\p{L}\p{N}]/u.test(sign));
+  return signs.length < LOOSE || signs.length > MAX_LOOSE
+    ? []
+    : [`(?<![\\p{L}\\p{N}])${signs.join('[^\\p{L}\\p{N}"]{0,3}')}(?![\\p{L}\\p{N}])`];
+};
+const looseOf = (texts: ReadonlyArray<string>) => {
+  const patterns = texts.flatMap(loosePattern).sort((a, b) => b.length - a.length);
+  return patterns.length === 0 ? undefined : new RegExp(patterns.join("|"), "giu");
+};
+
+/** A short code, such as "pw9" or "123". Short words and single signs are in too much other text. */
+const isCode = (text: string) =>
+  text.length < LONG && (/^\d{3}$/.test(text) || (/\p{L}/u.test(text) && /\p{N}/u.test(text)));
+
 const makeTyped = (texts: ReadonlySet<string>) => {
   const all = [...texts];
   const shown = [
@@ -146,6 +165,10 @@ const makeTyped = (texts: ReadonlySet<string>) => {
     shown,
     long,
     inside: anyOf(long),
+    codes: anyOf(shown.filter(isCode)),
+    /** For what an app shows, and with a digit in it for everything else. */
+    loose: looseOf(shown),
+    looseWithDigit: looseOf(shown.filter((text) => /\p{N}/u.test(text))),
     /** Texts that no sentence of Fox's own holds by chance. */
     distinct: anyOf(
       [...all, ...long].flatMap((text) =>
@@ -162,7 +185,23 @@ type Typed = ReturnType<typeof makeTyped>;
 const VALUE = /= \\*"$/;
 const READ = /(?:seen|text) \\*"$/;
 
+const TITLE = /title\\*"\s*:\s*\\*"$/;
+
+const hideAll = (text: string, patterns: ReadonlyArray<RegExp | undefined>) =>
+  patterns.reduce<string>(
+    (kept, next) => (next === undefined ? kept : kept.replace(next, HIDDEN)),
+    text,
+  );
+
+/** A window's title is often a document's name or first line next to the app's name. */
+const withoutTitle = (typed: Typed, title: string) =>
+  hideAll(title, [typed.inside, typed.looseWithDigit])
+    .split(/(\s+[-–—|·•]\s+|:\s+|^[*•●]\s*)/u)
+    .map((part) => (typed.shown.includes(flat(part)) ? HIDDEN : part))
+    .join("");
+
 const withoutQuoted = (typed: Typed, before: string, quoted: string) => {
+  if (TITLE.test(before)) return withoutTitle(typed, quoted);
   const text = quoted.endsWith("…") ? quoted.slice(0, -1) : quoted;
   const cut = text !== quoted;
   if (/^[\s\p{P}]*$/u.test(text) && !VALUE.test(before) && !READ.test(before)) return quoted;
@@ -183,25 +222,48 @@ const withoutQuoted = (typed: Typed, before: string, quoted: string) => {
     typed.long.some((shown) => shown.includes(text))
   )
     return HIDDEN;
-  return typed.inside === undefined ? quoted : quoted.replace(typed.inside, HIDDEN);
+  return hideAll(
+    quoted,
+    VALUE.test(before) || READ.test(before)
+      ? [typed.inside, typed.loose, typed.codes]
+      : [typed.inside, typed.looseWithDigit],
+  );
 };
+
+/** Whether two lines read one after the other are pieces of one typed text that an app wrapped. */
+const isWrapped = (typed: Typed, first: string, second: string) =>
+  [`${first} ${second}`, first + second]
+    .map(flat)
+    .some((joined) => joined.length >= LONG && typed.long.some((text) => text.includes(joined)));
 
 const QUOTE = /\\*"/g;
 
 const withoutValues = (typed: Typed, text: string) => {
   const clean = typed.distinct === undefined ? text : text.replace(typed.distinct, HIDDEN);
-  let kept = "";
+  const parts: Array<{ readonly text: string; readonly before: string | undefined }> = [];
   let done = 0;
   let last: string | undefined;
   for (const { 0: quote, index } of clean.matchAll(QUOTE)) {
-    const part = clean.slice(done, index);
-    kept +=
-      last === quote ? withoutQuoted(typed, clean.slice(Math.max(0, done - 20), done), part) : part;
-    kept += quote;
+    const text = clean.slice(done, index);
+    const before = last === quote ? clean.slice(Math.max(0, done - 20), done) : undefined;
+    parts.push({ text, before }, { text: quote, before: undefined });
     done = index + quote.length;
     last = quote;
   }
-  return kept + clean.slice(done);
+  parts.push({ text: clean.slice(done), before: undefined });
+  const read = parts.filter(({ before }) => before !== undefined && READ.test(before));
+  const wrapped = new Set(
+    read.flatMap((part, index) => {
+      const next = read[index + 1];
+      return next !== undefined && isWrapped(typed, part.text, next.text) ? [part, next] : [];
+    }),
+  );
+  return parts
+    .map((part) => {
+      if (wrapped.has(part)) return HIDDEN;
+      return part.before === undefined ? part.text : withoutQuoted(typed, part.before, part.text);
+    })
+    .join("");
 };
 
 /** Fox's own words and names, which hold no typed text outside quotes. */
@@ -241,6 +303,7 @@ const scrub = (typed: Typed, value: unknown, depth: number, key = ""): unknown =
       }
     }
     if (typed.long.includes(flat(value))) return HIDDEN;
+    if (key === "title") return withoutTitle(typed, value);
     const kept = withoutValues(typed, value);
     return PROSE.has(key) || kept.includes('"') || typed.inside === undefined
       ? kept
