@@ -67,13 +67,20 @@ public struct RelayClient: Sendable {
     exchange.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
     exchange.httpBody = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(
       using: .utf8)
-    struct Access: Decodable { let access_token, token_type, scope: String }
+    struct Access: Decodable {
+      let accessToken, tokenType, scope: String
+      enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token"
+        case tokenType = "token_type"
+        case scope
+      }
+    }
     let decoder = JSONDecoder()
     let token = try decoder.decode(Access.self, from: await post(exchange))
-    guard token.token_type == "DPoP", token.scope == "environment:connect" else {
+    guard token.tokenType == "DPoP", token.scope == "environment:connect" else {
       throw FoxClientError.needsPairing
     }
-    var connect = try request("v1/environments/" + environmentID + "/connect", token.access_token)
+    var connect = try request("v1/environments/" + environmentID + "/connect", token.accessToken)
     connect.setValue("application/json", forHTTPHeaderField: "Content-Type")
     connect.httpBody = try JSONEncoder().encode(["clientKeyThumbprint": proof.thumbprint()])
     struct Route: Decodable {

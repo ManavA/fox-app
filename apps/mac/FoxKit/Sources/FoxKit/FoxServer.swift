@@ -1,17 +1,17 @@
 import Foundation
 
 public protocol FoxServer: Sendable {
-  func connection() -> AsyncStream<ConnectionState>  // connecting, ready(ServerInfo), waiting(retryAt), needsPairing, failed
-  func shell() -> AsyncThrowingStream<ShellState, Error>  // projects, chats, groups with status: needsYou, done, working, idle
+  func connection() -> AsyncStream<ConnectionState>
+  func shell() -> AsyncThrowingStream<ShellState, Error>
   func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error>  // snapshot, then changes
-  func send(_ command: FoxCommand) async throws  // new chat, message, stop, answer, rename, archive ...
+  func send(_ command: FoxCommand) async throws
   func providers() async throws -> [Provider]
   func folders(_ partialPath: String) async throws -> [ServerFolder]
   func terminals() -> AsyncThrowingStream<[TerminalInfo], Error>
   func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession
 }
 public protocol TerminalSession: Sendable {
-  func events() -> AsyncThrowingStream<TerminalEvent, Error>  // snapshot(Data), output(Data), title, exit(code)
+  func events() -> AsyncThrowingStream<TerminalEvent, Error>
   func write(_ bytes: Data) async throws
   func resize(_ size: TerminalSize) async throws
 }
