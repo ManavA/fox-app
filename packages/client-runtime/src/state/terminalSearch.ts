@@ -49,6 +49,8 @@ export function searchPaletteTerminals<T extends SearchableTerminal>(
     })
     .sort(
       (a, b) =>
+        Number(foldSearchQuery(b.terminal.title) === folded) -
+          Number(foldSearchQuery(a.terminal.title) === folded) ||
         Number(a.terminal.current) - Number(b.terminal.current) ||
         b.score - a.score ||
         stateOrder[a.terminal.state] - stateOrder[b.terminal.state] ||

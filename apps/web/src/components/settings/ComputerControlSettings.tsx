@@ -16,6 +16,7 @@ import { useSuperAgentOn } from "../../state/superAgent";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { computerPermissionCopy } from "../onboarding/computerPermissionCopy";
 import {
+  macPermissionCount,
   openMacPermissionCard,
   useMacPermissionCard,
   useTurnOnComputerControlHere,
@@ -69,6 +70,8 @@ export function ComputerControlSettingsPanel() {
                 status.permissions.some(({ granted }) => !granted)
               )
                 openSetup(environmentId);
+              if (status?.approved && macCard && macPermissionCount(macCard.status).next !== null)
+                void macCard.action.run();
             })
             .finally(() => setAsking(false));
         }
@@ -105,8 +108,6 @@ export function ComputerControlSettingsPanel() {
           onSetUp={() => openSetup(environmentId)}
           onApprove={asking ? null : ask}
         />
-      ) : macCard ? (
-        <PermissionList status={null} onSetUp={null} macCard={macCard} />
       ) : null}
     </SettingsPageContainer>
   );

@@ -34,6 +34,7 @@ const call = (tools: ThreadTools, input: Record<string, unknown>) =>
 const childContext = Effect.map(HostProcess.Environment, (env) => ({
   threadId: env.FOX_TERMINAL_ID ? env.T3CODE_THREAD_ID : undefined,
   terminalId: env.FOX_TERMINAL_ID,
+  projectRoot: env.T3CODE_PROJECT_ROOT,
   baseDir: env.FOX_TERMINAL_BASE_DIR,
   devUrl: env.FOX_TERMINAL_DEV_URL,
 }));
@@ -75,7 +76,10 @@ const run = Effect.fn("cli.terminal.run")(function* <A, E, R>(
         ...(threadId === undefined ? {} : { threadId }),
         ...(context.threadId === undefined ? {} : { callerThreadId: context.threadId }),
         ...(context.terminalId !== undefined && context.threadId === threadId
-          ? { from: context.terminalId }
+          ? {
+              from: context.terminalId,
+              ...(context.projectRoot === undefined ? {} : { projectRoot: context.projectRoot }),
+            }
           : {}),
       }),
   );
@@ -113,25 +117,34 @@ const whoami = Command.make("whoami", { json: jsonFlag }, ({ json }) =>
   }).pipe(reportThreadErrors),
 ).pipe(Command.withDescription("Print this terminal's thread and terminal IDs."));
 
-const list = Command.make("list", { ...common, all: Flag.Boolean("all") }, (flags) =>
-  execute(flags, { action: "list", all: flags.all }, ({ terminals }) =>
-    Effect.forEach(
-      terminals ?? [],
-      (terminal) =>
-        Console.log(
-          [
-            ...(flags.all ? [terminal.threadId] : []),
-            terminal.terminalId,
-            terminal.name,
-            terminal.program ?? "",
-            terminal.cwd,
-            terminal.state,
-            terminal.message ?? "",
-          ].join("\t"),
-        ),
-      { discard: true },
+const list = Command.make(
+  "list",
+  {
+    ...common,
+    all: Flag.Boolean("all").pipe(
+      Flag.withDescription("List terminals in every thread."),
+      Flag.withDefault(false),
     ),
-  ),
+  },
+  (flags) =>
+    execute(flags, { action: "list", all: flags.all }, ({ terminals }) =>
+      Effect.forEach(
+        terminals ?? [],
+        (terminal) =>
+          Console.log(
+            [
+              ...(flags.all ? [terminal.threadId] : []),
+              terminal.terminalId,
+              terminal.name,
+              terminal.program ?? "",
+              terminal.cwd,
+              terminal.state,
+              terminal.message ?? "",
+            ].join("\t"),
+          ),
+        { discard: true },
+      ),
+    ),
 ).pipe(Command.withDescription("List terminals and their states."));
 
 const open = Command.make(
@@ -164,7 +177,10 @@ const send = Command.make(
     id,
     text: Argument.String("text").pipe(Argument.optional),
     key: Flag.String("key").pipe(Flag.optional),
-    enter: Flag.Boolean("enter"),
+    enter: Flag.Boolean("enter").pipe(
+      Flag.withDescription("Press Enter after the text."),
+      Flag.withDefault(false),
+    ),
   },
   (flags) =>
     execute(flags, {
@@ -248,8 +264,17 @@ const rename = Command.make("rename", { ...common, id, name: Argument.String("na
 const focus = Command.make("focus", { ...common, id }, (flags) =>
   execute(flags, { action: "focus", terminalId: flags.id }),
 ).pipe(Command.withDescription("Focus a terminal in Fox."));
-const close = Command.make("close", { ...common, id, force: Flag.Boolean("force") }, (flags) =>
-  execute(flags, { action: "close", terminalId: flags.id, force: flags.force }),
+const close = Command.make(
+  "close",
+  {
+    ...common,
+    id,
+    force: Flag.Boolean("force").pipe(
+      Flag.withDescription("Close it while a program is running."),
+      Flag.withDefault(false),
+    ),
+  },
+  (flags) => execute(flags, { action: "close", terminalId: flags.id, force: flags.force }),
 ).pipe(Command.withDescription("Close a terminal. Use --force if a program is running."));
 
 export const terminalCommand = Command.make("terminal").pipe(

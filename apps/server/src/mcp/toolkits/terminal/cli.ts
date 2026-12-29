@@ -46,6 +46,7 @@ const Parameters = Schema.Struct({
   all: Schema.optionalKey(Schema.Boolean),
   split: Schema.optionalKey(Schema.Literals(["right", "down"])),
   from: Schema.optionalKey(Id),
+  projectRoot: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())),
   name: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(64))),
   cwd: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())),
   command: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -235,10 +236,19 @@ const run = Effect.fn("TerminalCli.run")(function* (
     );
   yield* fullAccess(current);
 
+  const terminals = yield* TerminalManager.TerminalManager;
+  const allowed = (terminal: TerminalSummary) => terminal.terminalId !== AGENT_TERMINAL_ID;
   const targetThread = Effect.fn("TerminalCli.targetThread")(function* (threadId: ThreadId) {
     const caller = yield* current.threads
       .getThreadShell(threadId)
       .pipe(Effect.mapError(unavailable));
+    if (caller === null) {
+      // A terminal tab is a draft until its first message, so only its terminals are known here.
+      const draft = (yield* terminals.listMetadata).find(
+        (terminal) => terminal.threadId === threadId && allowed(terminal),
+      );
+      if (draft !== undefined) return draft;
+    }
     if (caller === null || caller.deletedAt !== null) {
       return yield* new OrchestratorMcpFailure({
         code: "thread_not_found",
@@ -252,8 +262,6 @@ const run = Effect.fn("TerminalCli.run")(function* (
     });
     return caller;
   });
-  const terminals = yield* TerminalManager.TerminalManager;
-  const allowed = (terminal: TerminalSummary) => terminal.terminalId !== AGENT_TERMINAL_ID;
   if (input.callerThreadId !== undefined && input.callerThreadId !== input.threadId) {
     yield* targetThread(input.callerThreadId);
   }
@@ -280,11 +288,17 @@ const run = Effect.fn("TerminalCli.run")(function* (
 
   const random = yield* SecureRandom.SecureRandom;
   if (input.action === "open") {
-    const projects = yield* ProjectService.ProjectService;
-    const project = yield* projects.getById(caller.projectId).pipe(Effect.mapError(unavailable));
-    if (Option.isNone(project)) return yield* unavailable();
+    let projectRoot: string;
+    if ("projectId" in caller) {
+      const projects = yield* ProjectService.ProjectService;
+      const project = yield* projects.getById(caller.projectId).pipe(Effect.mapError(unavailable));
+      if (Option.isNone(project)) return yield* unavailable();
+      projectRoot = project.value.workspaceRoot;
+    } else {
+      projectRoot = input.projectRoot ?? caller.cwd;
+    }
     const path = yield* Path.Path;
-    const defaultCwd = caller.worktreePath ?? project.value.workspaceRoot;
+    const defaultCwd = caller.worktreePath ?? projectRoot;
     const from = sessions.find(({ terminalId }) => terminalId === input.from);
     if (input.split && from === undefined)
       return yield* invalid("Run --split inside the terminal you want to split.");
@@ -301,7 +315,7 @@ const run = Effect.fn("TerminalCli.run")(function* (
           ...(from === undefined || input.cwd !== undefined ? {} : { startIn: from.terminalId }),
           worktreePath: caller.worktreePath,
           env: projectScriptRuntimeEnv({
-            project: { cwd: project.value.workspaceRoot },
+            project: { cwd: projectRoot },
             worktreePath: caller.worktreePath,
           }),
         },

@@ -1727,7 +1727,9 @@ export function KeybindingsSettingsPanel() {
               }}
             >
               <SelectTrigger size="compact" aria-label={gt`Terminal prefix key`}>
-                <SelectValue />
+                <SelectValue>
+                  {terminalPrefixKey === "off" ? gt`Off` : terminalPrefixLabels[terminalPrefixKey]}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="off">{gt`Off`}</SelectItem>

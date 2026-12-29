@@ -48,6 +48,18 @@ it("ranks equal terminal names by attention and puts the current terminal last",
   ]);
 });
 
+it("puts the terminal with exactly the searched name first, also when it is the current one", () => {
+  const shell = { ...candidates[0], folder: "/work/v2" };
+  const terminals = [
+    { ...shell, title: "Terminal 1" },
+    { ...shell, title: "Terminal 2", current: true },
+  ];
+  expect(searchPaletteTerminals(terminals, "terminal 2").map(({ title }) => title)).toEqual([
+    "Terminal 2",
+    "Terminal 1",
+  ]);
+});
+
 it("only returns terminals for a search and matches project, folder, and program", () => {
   expect(searchPaletteTerminals(candidates, "  ")).toEqual([]);
   for (const query of ["backend", "api", "codex"]) {

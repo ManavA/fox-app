@@ -37,7 +37,7 @@ const client = McpSchema.McpServerClient.of({
 });
 
 /** A shell that answers each typed line with a colored `ran <line>`. */
-const setup = (runtimeMode: RuntimeMode = "full-access") => {
+const setup = (runtimeMode: RuntimeMode = "full-access", saved: () => boolean = () => true) => {
   const typed: string[] = [];
   const layerThreads = Layer.effect(
     ThreadManagement.ThreadManagementService,
@@ -45,7 +45,9 @@ const setup = (runtimeMode: RuntimeMode = "full-access") => {
       ThreadManagement.ThreadManagementService.of({
         ...real,
         getThreadShell: (id) =>
-          Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode })),
+          Effect.succeed(
+            saved() ? McpToolAccessTestkit.liveThreadShell(id, { runtimeMode }) : null,
+          ),
       }),
     ),
   );
@@ -242,6 +244,33 @@ it.effect("a terminal starts a worker, sends a task and waits for its answer and
     yield* cli({ action: "close", terminalId, force: true });
     expect(yield* cli({ action: "list" })).toMatchObject({
       terminals: [{ terminalId: parent.terminalId }],
+    });
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("a terminal tab without a saved chat opens and closes terminals beside it", () => {
+  const { layer } = setup("full-access", () => false);
+  const cli = (args: Record<string, unknown>) => call("t3_terminal_cli", args, null);
+  return Effect.gen(function* () {
+    const cwd = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const terminals = yield* TerminalManager.TerminalManager;
+    expect(yield* cli({ action: "open", threadId })).toMatchObject({ code: "thread_not_found" });
+    yield* terminals.open({ threadId, terminalId: "term-1", cwd });
+    const { terminalId } = yield* cli({
+      action: "open",
+      threadId,
+      callerThreadId: threadId,
+      from: "term-1",
+      split: "right",
+    });
+    expect((yield* cli({ action: "list", all: true })).terminals).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ terminalId: "term-1", cwd }),
+        expect.objectContaining({ terminalId, cwd }),
+      ]),
+    );
+    expect(yield* cli({ action: "close", threadId, terminalId, force: true })).toEqual({
+      terminalId,
     });
   }).pipe(Effect.provide(layer), Effect.scoped);
 });
