@@ -6,6 +6,18 @@ pub const HEADER: usize = 5;
 pub const CONTROL: u8 = 0;
 pub const DATA: u8 = 1;
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
+/// Before the caller is known to be a server.
+pub const MAX_HELLO: usize = 256;
+
+/// What a terminal that outlives its server carries for the next one.
+#[derive(Deserialize)]
+pub struct Kept {
+    /// Names the terminal to anyone who may ask.
+    pub label: String,
+    /// Only who has it gets `text` and the output.
+    pub key: String,
+    pub text: String,
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -21,7 +33,7 @@ pub enum Request {
         cwd: String,
         cols: u16,
         rows: u16,
-        keep: Option<String>,
+        keep: Option<Kept>,
     },
     List {
         request: u64,
@@ -29,7 +41,14 @@ pub enum Request {
     Attach {
         request: u64,
         id: u32,
+        key: String,
         from: Option<u64>,
+    },
+    /// Asks for the text that a server left with the terminal.
+    Keep {
+        request: u64,
+        id: u32,
+        key: String,
     },
     Detach {
         id: u32,
@@ -50,8 +69,10 @@ pub enum Request {
     Forget {
         id: u32,
     },
-    /// No server comes back: every terminal ends.
-    End,
+    /// The server has no record of this terminal, so nobody could ever show it.
+    Discard {
+        id: u32,
+    },
 }
 
 #[derive(Serialize)]
@@ -62,13 +83,15 @@ pub enum Reply<'a> {
         host: &'a str,
         pid: u32,
     },
+    /// The protocol differs, or `busy`: another server is connected.
     Refused {
         protocol: u32,
+        busy: bool,
     },
     Spawned {
         request: u64,
         id: u32,
-        pid: u32,
+        pid: i32,
         device: &'a str,
     },
     Failed {
@@ -79,10 +102,16 @@ pub enum Reply<'a> {
         request: u64,
         terminals: Vec<Listed<'a>>,
     },
+    Kept {
+        request: u64,
+        text: &'a str,
+    },
     /// Output follows from `from`. With `lost`, `screen` stands for what came before it.
     Attached {
         request: u64,
         id: u32,
+        pid: i32,
+        device: &'a str,
         from: u64,
         end: u64,
         lost: bool,
@@ -105,11 +134,9 @@ pub enum Reply<'a> {
 #[derive(Serialize)]
 pub struct Listed<'a> {
     pub id: u32,
-    pub pid: u32,
-    pub device: &'a str,
+    pub label: &'a str,
     pub cols: u16,
     pub rows: u16,
-    pub keep: Option<&'a str>,
     pub end: u64,
 }
 

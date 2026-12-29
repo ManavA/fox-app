@@ -1,10 +1,9 @@
 use crate::output::Output;
-use crate::pty::{self, Spawned};
+use crate::protocol::Kept;
+use crate::pty::{self, Launched};
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::process::ExitStatusExt;
-use std::process::Child;
 use std::time::{Duration, Instant};
 
 const MAX_INPUT: usize = 8 * 1024 * 1024;
@@ -17,13 +16,12 @@ const LONGEST_AFTER_EXIT: Duration = Duration::from_secs(2);
 const HANGUP_GRACE: Duration = Duration::from_secs(2);
 
 pub struct Terminal {
-    pub pid: u32,
+    pub pid: libc::pid_t,
     pub device: String,
     pub cols: u16,
     pub rows: u16,
-    pub keep: Option<String>,
+    pub keep: Option<Kept>,
     pub output: Output,
-    child: Child,
     /// Gone once the process has exited and its output is read.
     master: Option<File>,
     /// The process closed its terminal; the descriptor would report that forever.
@@ -43,21 +41,20 @@ pub struct Exit {
 
 impl Terminal {
     pub fn new(
-        spawned: Spawned,
+        launched: Launched,
         cols: u16,
         rows: u16,
-        keep: Option<String>,
+        keep: Option<Kept>,
         capacity: usize,
     ) -> Self {
         Self {
-            pid: spawned.child.id(),
-            device: spawned.device,
+            pid: launched.pid,
+            device: launched.device,
             cols,
             rows,
             keep,
             output: Output::new(capacity),
-            child: spawned.child,
-            master: Some(spawned.master),
+            master: Some(launched.master),
             hung_up: false,
             input: VecDeque::new(),
             exit: None,
@@ -155,7 +152,7 @@ impl Terminal {
     pub fn kill(&self, signal: i32) {
         // The process is not reaped before `exit` is set, so the id is still its own.
         if self.exit.is_none() {
-            unsafe { libc::kill(self.pid as libc::pid_t, signal) };
+            unsafe { libc::kill(self.pid, signal) };
         }
     }
 
@@ -164,17 +161,18 @@ impl Terminal {
         self.kill_at = Some(Instant::now() + HANGUP_GRACE);
     }
 
-    pub fn reap(&mut self) {
-        if self.exit.is_some() {
-            return;
-        }
-        if let Ok(Some(status)) = self.child.try_wait() {
-            self.exit = Some(Exit {
-                code: status.code().unwrap_or(0),
-                signal: status.signal().unwrap_or(0),
-                at: Instant::now(),
-            });
-        }
+    /// Takes the status that waitpid(2) gave for the process.
+    pub fn finish(&mut self, status: libc::c_int) {
+        let signaled = libc::WIFSIGNALED(status);
+        self.exit = Some(Exit {
+            code: if signaled {
+                0
+            } else {
+                libc::WEXITSTATUS(status)
+            },
+            signal: if signaled { libc::WTERMSIG(status) } else { 0 },
+            at: Instant::now(),
+        });
     }
 
     /// Does what is due and returns when to look again. Output nobody reads yet holds an exit back.

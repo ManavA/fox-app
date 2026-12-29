@@ -384,7 +384,7 @@ const serviceUninstallCommand = Command.make("uninstall", {
       Effect.gen(function* () {
         const service = yield* BootService.BootService;
         const removed = yield* service.uninstall;
-        if (removed && !flags.keepTerminals) {
+        if (!flags.keepTerminals) {
           yield* endHostedTerminals((yield* ServerConfig.ServerConfig).stateDir);
         }
         yield* Console.log(removed ? "Removed the Fox service." : "Fox service is not installed.");

@@ -130,6 +130,7 @@ import {
   decodeKeptTerminal,
   encodeKeptTerminal,
   readSavedHistory,
+  SAVED_MARK_CODE,
   savedMark,
   type ShellState,
   withoutSavedMarks,
@@ -1834,7 +1835,10 @@ const LONE_SHORT_RGB_SETTER =
   /^\d+;rgb:(?![\da-f]{4}\/[\da-f]{4}\/[\da-f]{4}$)[\da-f]{1,4}\/[\da-f]{1,4}\/[\da-f]{1,4}$/i;
 
 function shouldStripOscSequence(content: string): boolean {
-  return /^(10|11|12);(?:\?|rgb:)/.test(content) && !LONE_SHORT_RGB_SETTER.test(content);
+  return (
+    content.startsWith(SAVED_MARK_CODE) ||
+    (/^(10|11|12);(?:\?|rgb:)/.test(content) && !LONE_SHORT_RGB_SETTER.test(content))
+  );
 }
 
 // An OSC 4 whose every colour is "?" reports palette entries and sets none. Ghostty skips C0
@@ -3536,7 +3540,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       const contents =
         mark === undefined
           ? update.data
-          : update.data + savedMark(mark.terminal.id, mark.offset, shellState(mark.session));
+          : // What the sanitizer leaves out can join two halves into a mark.
+            withoutSavedMarks(update.data) +
+            savedMark(mark.terminal.id, mark.offset, shellState(mark.session));
       const write =
         !update.append && (mark !== undefined || readNativeTerminalId(terminalId) !== null)
           ? writeFileStringAtomically({ filePath, contents }).pipe(
@@ -7203,15 +7209,24 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return Option.isSome(yield* Effect.findFirst(running, isActive));
   });
 
+  const adoptedKeys = new Set<string>();
   const adoptSurvivor = Effect.fn("terminal.adoptSurvivor")(function* (
     survivor: PtyAdapter.PtySurvivor,
   ) {
     const kept = decodeKeptTerminal(survivor.keep);
     if (Option.isNone(kept)) {
       yield* Effect.logWarning("cannot read what the terminal host keeps", { id: survivor.id });
+      yield* survivor.discard;
       return;
     }
     const { threadId, terminalId, cwd } = kept.value;
+    const key = toSessionKey(threadId, terminalId);
+    if (adoptedKeys.has(key)) {
+      yield* Effect.logWarning("ended an older terminal in the same place", { id: survivor.id });
+      yield* survivor.discard;
+      return;
+    }
+    adoptedKeys.add(key);
     const file = historyPath(threadId, terminalId);
     const saved = readSavedHistory(
       (yield* historyExists(file))
@@ -7285,7 +7300,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     });
     yield* modifyManagerState((state) => {
       const sessions = new Map(state.sessions);
-      sessions.set(toSessionKey(threadId, terminalId), session);
+      sessions.set(key, session);
       liveHistories.set(session.history, Deferred.makeUnsafe<void>());
       followProcess(session, process, () => true);
       return [undefined, { ...state, sessions }] as const;

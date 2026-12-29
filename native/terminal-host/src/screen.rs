@@ -48,14 +48,24 @@ mod ghostty {
         fn ghostty_free(allocator: *const c_void, data: *mut u8, length: usize);
     }
 
+    /// Nothing can be drawn without a cell, and a size from a client can ask for gigabytes.
+    fn drawable(cols: u16, rows: u16) -> (u16, u16) {
+        (cols.clamp(1, 2000), rows.clamp(1, 1000))
+    }
+
+    /// Null when libghostty-vt could not make one; every use of it is then without effect.
     pub struct Screen(*mut c_void);
 
     impl Screen {
         pub fn new(cols: u16, rows: u16) -> Self {
+            let (cols, rows) = drawable(cols, rows);
             let mut terminal = null_mut();
-            let created = unsafe { ghostty_terminal_new(null(), &mut terminal, cols, rows) };
-            assert_eq!(created, SUCCESS, "out of memory for a terminal screen");
-            Self(terminal)
+            let made = unsafe { ghostty_terminal_new(null(), &mut terminal, cols, rows) };
+            Self(if made == SUCCESS {
+                terminal
+            } else {
+                null_mut()
+            })
         }
 
         pub fn write(&mut self, data: &[u8]) {
@@ -63,6 +73,7 @@ mod ghostty {
         }
 
         pub fn resize(&mut self, cols: u16, rows: u16) {
+            let (cols, rows) = drawable(cols, rows);
             unsafe { ghostty_terminal_resize(self.0, cols, rows, 1, 1) };
         }
 

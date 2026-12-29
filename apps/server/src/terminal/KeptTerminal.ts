@@ -50,17 +50,28 @@ const ShellState = Schema.fromJsonString(
 const decodeShellState = Schema.decodeUnknownOption(ShellState);
 const encodeShellState = Schema.encodeSync(ShellState);
 
-const SAVED_MARK = /\u001b\]6973;([\w-]+);(\d+);([^\u0007]*)\u0007/g;
+/** The number of the OSC. History keeps none that a program prints. */
+export const SAVED_MARK_CODE = "6973;";
+const SAVED_MARK = /\u001b\]6973;([\w-]+);(\d{1,15});([\w%.!~*'()-]*)\u0007/g;
 
 /**
- * Goes into the history file after the text that reaches to `offset` of the terminal's output, with
+ * `terminal` is a random name, new for each terminal, so that no program can guess it. The mark
+ * goes into the history file after the text that reaches to `offset` of the terminal's output, with
  * the state at that offset. One write holds all three, so a crash cannot make them disagree.
  */
 export const savedMark = (terminal: string, offset: number, state: ShellState): string =>
-  `\u001b]6973;${terminal};${offset};${encodeURIComponent(encodeShellState(state))}\u0007`;
+  `\u001b]${SAVED_MARK_CODE}${terminal};${offset};${encodeURIComponent(encodeShellState(state))}\u0007`;
 
 export const withoutSavedMarks = (text: string): string =>
-  text.includes("\u001b]6973;") ? text.replace(SAVED_MARK, "") : text;
+  text.includes(`\u001b]${SAVED_MARK_CODE}`) ? text.replace(SAVED_MARK, "") : text;
+
+function readShellState(encoded: string): ShellState | null {
+  try {
+    return Option.getOrNull(decodeShellState(decodeURIComponent(encoded)));
+  } catch {
+    return null;
+  }
+}
 
 /** The text up to the last mark of `terminal`, where its output goes on and the state there. */
 export function readSavedHistory(text: string, terminal: string) {
@@ -70,6 +81,6 @@ export function readSavedHistory(text: string, terminal: string) {
     : {
         history: withoutSavedMarks(text.slice(0, mark.index)),
         offset: Number(mark[2]),
-        state: Option.getOrNull(decodeShellState(decodeURIComponent(mark[3]!))),
+        state: readShellState(mark[3]!),
       };
 }

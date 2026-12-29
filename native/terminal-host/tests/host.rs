@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(20);
+const KEY: &str = "secret";
 
 struct Host {
     directory: PathBuf,
@@ -34,13 +35,18 @@ impl Host {
     }
 
     fn start_in(directory: PathBuf) -> Self {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_fox-terminal-host"))
+        Self::start_with(directory, |_| {})
+    }
+
+    fn start_with(directory: PathBuf, prepare: impl FnOnce(&mut Command)) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fox-terminal-host"));
+        command
             .arg(&directory)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::piped());
+        prepare(&mut command);
+        let mut process = command.spawn().unwrap();
         let mut said = String::new();
         let mut stdout = process.stdout.take().unwrap();
         stdout.read_to_string(&mut said).unwrap();
@@ -55,11 +61,19 @@ impl Host {
         }
     }
 
+    /// Connects as a server does: the one before it can need a moment to be gone.
     fn connect(&self) -> Client {
-        let mut client = self.connect_raw();
-        client.request(json!({"type": "hello", "protocol": 1}));
-        assert_eq!(client.control()["type"], "welcome");
-        client
+        let end = Instant::now() + WAIT;
+        loop {
+            let mut client = self.connect_raw();
+            client.request(json!({"type": "hello", "protocol": 1}));
+            let reply = client.control();
+            if reply["type"] == "welcome" {
+                return client;
+            }
+            assert!(reply["busy"] == true && Instant::now() < end, "{reply}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn connect_raw(&self) -> Client {
@@ -171,7 +185,9 @@ impl Client {
         }
     }
 
+    /// `keep` is the text for the next server; the key is always the same.
     fn spawn(&mut self, script: &str, keep: Option<&str>) -> u32 {
+        let keep = keep.map(|text| json!({"label": "a name", "key": KEY, "text": text}));
         self.request(json!({
             "type": "spawn", "request": 1, "command": "/bin/sh", "args": ["-c", script],
             "env": {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}, "cwd": "/",
@@ -183,7 +199,7 @@ impl Client {
     }
 
     fn attach(&mut self, id: u32, from: Option<u64>) -> Value {
-        self.request(json!({"type": "attach", "request": 2, "id": id, "from": from}));
+        self.request(json!({"type": "attach", "request": 2, "id": id, "key": KEY, "from": from}));
         self.control()
     }
 
@@ -356,45 +372,6 @@ fn a_large_burst_and_large_input_arrive_whole() {
 }
 
 #[test]
-fn a_slow_reader_holds_back_neither_the_program_nor_another_reader() {
-    let host = Host::start();
-    let mut fast = host.connect();
-    let id = fast.spawn(
-        "read go; stty -opost; seq -f %.0f 1 6000000 | cat",
-        Some("kept"),
-    );
-    let mut slow = host.connect();
-    assert_eq!(slow.attach(id, Some(0))["type"], "attached");
-    fast.input(id, b"go\n");
-    let (output, _) = fast.read_all(id, 0);
-    assert_ends_with(&output, &lines(6_000_000));
-    assert!(host.memory() < 16 * 1024, "{} KiB", host.memory());
-
-    // The slow one learns which part it missed and gets the rest.
-    let (mut at, mut rest) = (0, Vec::new());
-    loop {
-        match slow.next() {
-            Frame::Output { offset, data, .. } => {
-                assert_eq!(offset, at);
-                at += data.len() as u64;
-                rest.extend(data);
-            }
-            Frame::Control(value) if value["type"] == "gap" => {
-                assert_eq!(value["from"], at);
-                at = value["to"].as_u64().unwrap();
-                rest.clear();
-            }
-            Frame::Control(value) => {
-                assert_eq!(value["type"], "exited");
-                break;
-            }
-        }
-    }
-    assert_eq!(at, output.len() as u64);
-    assert!(output.ends_with(&rest));
-}
-
-#[test]
 fn the_only_reader_slows_the_program_down_instead_of_losing_output() {
     let host = Host::start();
     let mut client = host.connect();
@@ -464,9 +441,20 @@ fn a_new_server_continues_at_its_offset() {
 
     let mut second = host.connect();
     second.request(json!({"type": "list", "request": 4}));
-    let listed = second.control()["terminals"][0].clone();
-    assert_eq!(listed["keep"], "state of the server");
-    assert_eq!((&listed["id"], &listed["end"]), (&json!(id), &json!(seen)));
+    let listed = second.control();
+    assert_eq!(
+        listed["terminals"],
+        json!([{"id": id, "label": "a name", "cols": 80, "rows": 24, "end": seen}])
+    );
+    for request in ["attach", "keep"] {
+        second.request(json!({"type": request, "request": 5, "id": id, "key": "other", "from": 0}));
+        assert_eq!(second.control()["type"], "failed");
+    }
+    // Without the key it neither types nor ends anything.
+    second.input(id, b"\n");
+    second.request(json!({"type": "kill", "id": id, "signal": libc::SIGKILL}));
+    second.request(json!({"type": "keep", "request": 6, "id": id, "key": KEY}));
+    assert_eq!(second.control()["text"], "state of the server");
     let attached = second.attach(id, Some(seen));
     assert_eq!(
         (&attached["from"], &attached["lost"]),
@@ -479,6 +467,7 @@ fn a_new_server_continues_at_its_offset() {
 
     // It ends while nobody is there, and the next server still learns how.
     let mut third = host.connect();
+    third.attach(id, Some(0));
     third.input(id, b"\n");
     drop(third);
     std::thread::sleep(Duration::from_millis(500));
@@ -494,28 +483,57 @@ fn a_new_server_continues_at_its_offset() {
 
 #[test]
 fn terminals_end_when_no_server_comes_back() {
-    let host = Host::start();
+    let mut host = Host::start();
     let mut client = host.connect();
-    let mut pids = Vec::new();
-    for script in ["exec sleep 100", "trap '' HUP; while :; do sleep 0.1; done"] {
-        client.spawn(script, Some("kept"));
-    }
-    client.request(json!({"type": "list", "request": 3}));
-    for terminal in client.control()["terminals"].as_array().unwrap() {
-        pids.push(terminal["pid"].as_u64().unwrap());
-    }
-    assert_eq!(pids.len(), 2);
+    let pids: Vec<u64> = ["exec sleep 100", "trap '' HUP; while :; do sleep 0.1; done"]
+        .map(|script| {
+            let id = client.spawn(script, Some("kept"));
+            client.attach(id, None)["pid"].as_u64().unwrap()
+        })
+        .into();
+    fs::write(host.directory.join("end-terminals"), "").unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(
+        pids.iter().all(|pid| is_alive(*pid)),
+        "a server is connected"
+    );
     drop(client);
-
-    let mut last = host.connect();
-    last.request(json!({"type": "end"}));
-    drop(last);
     eventually("both programs ended", || {
         !pids.iter().any(|pid| is_alive(*pid))
     });
-    let mut next = host.connect();
-    next.request(json!({"type": "list", "request": 4}));
-    assert_eq!(next.control()["terminals"], json!([]));
+    let end = Instant::now() + Duration::from_secs(2);
+    while host.process.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < end, "the host stays");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_terminal_that_the_server_has_no_record_of_ends() {
+    let host = Host::start();
+    let mut first = host.connect();
+    let id = first.spawn("exec sleep 100", Some("kept"));
+    let pid = first.attach(id, None)["pid"].as_u64().unwrap();
+    drop(first);
+    let mut second = host.connect();
+    second.request(json!({"type": "discard", "id": id}));
+    eventually("the program ended", || !is_alive(pid));
+}
+
+#[test]
+fn serves_one_server_at_a_time() {
+    let host = Host::start();
+    let first = host.connect();
+    let mut second = host.connect_raw();
+    second.request(json!({"type": "hello", "protocol": 1}));
+    let reply = second.control();
+    assert_eq!(
+        (&reply["type"], &reply["busy"]),
+        (&json!("refused"), &json!(true))
+    );
+    assert!(second.closed());
+    drop(first);
+    host.connect();
 }
 
 #[test]
@@ -579,28 +597,21 @@ fn a_server_killed_with_sigkill_leaves_its_terminal_running() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut observer = host.connect();
-    eventually_listed(&mut observer);
+    let mut stdout = server.stdout.take().unwrap();
+    let mut seen = String::new();
+    while !seen.contains("read enough") {
+        let mut byte = [0];
+        assert_eq!(stdout.read(&mut byte).unwrap(), 1);
+        seen.push(byte[0] as char);
+    }
     server.kill().unwrap();
     server.wait().unwrap();
 
-    let attached = observer.attach(1, Some(0));
+    let mut next = host.connect();
+    let attached = next.attach(1, Some(0));
     assert_eq!(attached["type"], "attached");
-    let output = observer.read_until(1, 0, "40\n");
+    let output = next.read_until(1, 0, "40\n");
     assert_eq!(output, lines(40));
-}
-
-fn eventually_listed(client: &mut Client) {
-    let end = Instant::now() + WAIT;
-    loop {
-        client.request(json!({"type": "list", "request": 1}));
-        let listed = client.control()["terminals"][0].clone();
-        if listed["end"].as_u64().is_some_and(|end| end > 6) {
-            return;
-        }
-        assert!(Instant::now() < end);
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 #[test]
@@ -613,10 +624,12 @@ fn server_for_sigkill() {
     };
     client.request(json!({"type": "hello", "protocol": 1}));
     client.control();
-    client.spawn(
+    let id = client.spawn(
         "stty -opost; for n in $(seq 1 40); do echo $n; sleep 0.02; done; exec sleep 100",
         Some("kept"),
     );
+    client.read_until(id, 0, "5\n");
+    println!("read enough");
     client.stream.set_read_timeout(None).unwrap();
     loop {
         client.next();
@@ -732,4 +745,213 @@ fn a_long_path_is_an_error_and_not_a_hang() {
         .unwrap();
     fs::remove_dir_all(&directory).unwrap();
     assert!(!result.status.success());
+}
+
+/// Runs `caller` of this file as another process, behind `wrapper`, and returns what it saw.
+fn call_from(host: &Host, wrapper: &[&str], caller: &str) -> String {
+    let helper = std::env::current_exe().unwrap();
+    let mut command = match wrapper {
+        [] => Command::new(&helper),
+        [program, args @ ..] => {
+            let mut command = Command::new(program);
+            command.args(args).arg(&helper);
+            command
+        }
+    };
+    let output = command
+        .args(["--ignored", "--exact", caller, "--nocapture"])
+        .env("FOX_TEST_SOCKET", host.directory.join("v1.sock"))
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+#[ignore = "a caller that call_from starts"]
+fn caller_that_says_hello() {
+    let mut stream = UnixStream::connect(std::env::var("FOX_TEST_SOCKET").unwrap()).unwrap();
+    stream.set_read_timeout(Some(WAIT)).unwrap();
+    let hello = br#"{"type":"hello","protocol":1}"#;
+    let mut frame = (hello.len() as u32).to_le_bytes().to_vec();
+    frame.push(0);
+    frame.extend_from_slice(hello);
+    let _ = stream.write_all(&frame);
+    let mut answer = [0; 512];
+    let count = stream.read(&mut answer).unwrap_or(0);
+    println!("answer <{}>", String::from_utf8_lossy(&answer[..count]));
+}
+
+#[test]
+fn a_caller_in_a_sandbox_gets_no_answer() {
+    #[cfg(target_os = "macos")]
+    let sandboxes: [&[&str]; 1] = [&["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"]];
+    #[cfg(not(target_os = "macos"))]
+    let sandboxes: [&[&str]; 3] = [
+        &["unshare", "--user", "--map-current-user"],
+        &["unshare", "--user", "--map-current-user", "--pid", "--fork"],
+        &["setpriv", "--no-new-privs"],
+    ];
+    let host = Host::start();
+    assert!(call_from(&host, &[], "caller_that_says_hello").contains("welcome"));
+    for sandbox in sandboxes {
+        // Some systems do not let a user make namespaces.
+        let mut probe = Command::new(sandbox[0]);
+        if !probe
+            .args(&sandbox[1..])
+            .arg("true")
+            .status()
+            .unwrap()
+            .success()
+        {
+            eprintln!("skipped: {sandbox:?}");
+            continue;
+        }
+        let seen = call_from(&host, sandbox, "caller_that_says_hello");
+        assert!(seen.contains("answer <>"), "{sandbox:?}: {seen}");
+    }
+}
+
+#[test]
+fn a_program_that_is_slow_to_start_holds_up_nobody() {
+    let host = Host::start();
+    let mut client = host.connect();
+    let id = client.spawn("stty raw -echo; echo ready; exec cat", None);
+    let at = client.read_until(id, 0, "ready\n").len() as u64;
+    // Each folder of PATH costs a walk through tens of thousands of folders.
+    let folder = host.directory.join("d");
+    fs::create_dir(&folder).unwrap();
+    std::os::unix::fs::symlink("d/../".repeat(100), host.directory.join("s")).unwrap();
+    let entry = format!("{}{}", host.directory.display(), "/s".repeat(30));
+    client.request(json!({
+        "type": "spawn", "request": 7, "command": "no-such-program", "args": [],
+        "env": {"PATH": vec![entry; 20_000].join(":")}, "cwd": "/",
+        "cols": 80, "rows": 24, "keep": null,
+    }));
+    let started = Instant::now();
+    client.input(id, b".");
+    match client.next() {
+        Frame::Output { offset, data, .. } => assert_eq!((offset, &data[..]), (at, &b"."[..])),
+        Frame::Control(value) => panic!("waited {:?} for {value}", started.elapsed()),
+    }
+    assert!(started.elapsed() < Duration::from_millis(500));
+    assert_eq!(client.control()["type"], "failed");
+    assert!(
+        started.elapsed() > Duration::from_millis(1000),
+        "too fast to prove anything"
+    );
+}
+
+#[test]
+fn callers_without_a_hello_are_few_and_do_not_stay() {
+    let host = Host::start();
+    let mut silent: Vec<Client> = (0..40).map(|_| host.connect_raw()).collect();
+    let mut long = host.connect_raw();
+    long.stream.write_all(&[0, 0, 0, 1, 0]).unwrap();
+    assert!(long.closed());
+    // The server gets in all the same, and stays when the others have to go.
+    let mut server = host.connect();
+    let started = Instant::now();
+    assert!(silent.iter_mut().all(Client::closed));
+    assert!(started.elapsed() < Duration::from_secs(8));
+    server.request(json!({"type": "list", "request": 3}));
+    assert_eq!(server.control()["type"], "terminals");
+}
+
+#[test]
+fn requests_wait_while_their_answers_are_unread() {
+    let host = Host::start();
+    let mut client = host.connect();
+    let id = client.spawn("exec sleep 100", Some(&"x".repeat(2_000_000)));
+    let request = json!({"type": "keep", "request": 2, "id": id, "key": KEY});
+    let mut writer = Client {
+        stream: client.stream.try_clone().unwrap(),
+        pending: VecDeque::new(),
+    };
+    let sent = std::thread::spawn(move || {
+        for _ in 0..500 {
+            writer.request(request.clone());
+        }
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(host.memory() < 24 * 1024, "{} KiB", host.memory());
+    for _ in 0..500 {
+        assert_eq!(client.control()["type"], "kept");
+    }
+    sent.join().unwrap();
+}
+
+/// Processor time of the host so far.
+fn processor_time(host: &Host) -> Duration {
+    let pid = host.process.id().to_string();
+    let output = Command::new("ps")
+        .args(["-o", "time=", "-p", &pid])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    let seconds = text
+        .trim()
+        .rsplit([':', '-'])
+        .enumerate()
+        .fold(0.0, |all, (at, part)| {
+            all + part.parse::<f64>().unwrap() * 60f64.powi(at as i32)
+        });
+    Duration::from_secs_f64(seconds)
+}
+
+#[test]
+fn does_not_spin_when_descriptors_run_out() {
+    let directory = new_directory("few");
+    let host = Host::start_with(directory, |command| unsafe {
+        use std::os::unix::process::CommandExt;
+        command.pre_exec(|| {
+            let limit = libc::rlimit {
+                rlim_cur: 24,
+                rlim_max: 24,
+            };
+            assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &limit), 0);
+            Ok(())
+        });
+    });
+    let mut client = host.connect();
+    let mut kept = 0;
+    loop {
+        client.request(json!({
+            "type": "spawn", "request": 1, "command": "/bin/sleep", "args": ["100"],
+            "env": {}, "cwd": "/", "cols": 80, "rows": 24, "keep": null,
+        }));
+        if client.control()["type"] == "failed" {
+            break;
+        }
+        kept += 1;
+    }
+    assert!(kept > 2);
+    let _callers: Vec<Client> = (0..20).map(|_| host.connect_raw()).collect();
+    let before = processor_time(&host);
+    std::thread::sleep(Duration::from_secs(4));
+    let used = processor_time(&host) - before;
+    assert!(used < Duration::from_millis(1100), "{used:?}");
+    client.request(json!({"type": "list", "request": 3}));
+    assert_eq!(client.control()["type"], "terminals");
+}
+
+#[test]
+fn a_terminal_without_a_size_survives_a_flood() {
+    let host = Host::start();
+    let mut client = host.connect();
+    client.request(json!({
+        "type": "spawn", "request": 1, "command": "/bin/sh",
+        "args": ["-c", "yes | head -c 20000000; echo end"], "env": {"PATH": "/usr/bin:/bin"},
+        "cwd": "/", "cols": 0, "rows": 0, "keep": null,
+    }));
+    let id = client.control()["id"].as_u64().unwrap() as u32;
+    client.request(json!({"type": "resize", "id": id, "cols": 0, "rows": 65535}));
+    std::thread::sleep(Duration::from_secs(7));
+    client.request(json!({"type": "resize", "id": id, "cols": 0, "rows": 0}));
+    loop {
+        if let Frame::Control(value) = client.next()
+            && value["type"] == "exited"
+        {
+            return;
+        }
+    }
 }

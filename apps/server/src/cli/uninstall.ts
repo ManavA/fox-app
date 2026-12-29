@@ -325,9 +325,9 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     yield* Console.log("Left the background service: it now serves another T3 home.");
   } else if (plan.service) {
     yield* service.uninstall;
-    yield* endHostedTerminals(input.stateDir);
     yield* Console.log("Removed the background service.");
   }
+  yield* endHostedTerminals(input.stateDir);
   // Check them all before removing any, since an alias stops resolving once its launcher is gone.
   const owned = yield* Effect.filter(plan.launchers, (launcher) =>
     ownsLauncher(launcher, plan.versionsDir),

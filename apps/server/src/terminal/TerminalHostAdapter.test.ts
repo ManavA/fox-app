@@ -5,12 +5,16 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
+
+import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -152,6 +156,18 @@ it.live.skipIf(!isBuilt)("hands a running terminal to the next server", () =>
   }).pipe(Effect.scoped, Effect.provide(node)),
 );
 
+const isAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const eventually = (check: () => boolean) =>
+  Effect.promise(() => expect.poll(check, { timeout: 10_000 }).toBe(true));
+
 it.live.skipIf(!isBuilt)("ends the terminals that no server comes back for", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -159,9 +175,81 @@ it.live.skipIf(!isBuilt)("ends the terminals that no server comes back for", () 
     const server = yield* startServer(home, true);
     const pty = yield* server.adapter.spawn(shell("echo up; exec sleep 100", "kept"));
     yield* outputUntil(pty, "up\r\n");
-    yield* TerminalHostAdapter.endHostedTerminals(server.stateDir);
-    assert.strictEqual((yield* outputUntilExit(pty)).exit.signal, 1);
-    assert.deepEqual(yield* server.adapter.survivors!, []);
+    const directory = `${server.stateDir}/terminal-host`;
+
+    // Not while a server shows them.
+    const early = yield* Effect.forkChild(TerminalHostAdapter.endHostedTerminals(server.stateDir));
+    yield* eventually(() => NodeFS.existsSync(`${directory}/end-terminals`));
+    // The host looks for the note once a second.
+    // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- the host is a real process
+    yield* Effect.sleep("2 seconds");
+    assert.isTrue(isAlive(pty.pid));
+    yield* Fiber.interrupt(early);
+    assert.isFalse(yield* fs.exists(`${directory}/end-terminals`));
+
     yield* server.stop;
+    yield* TerminalHostAdapter.endHostedTerminals(server.stateDir);
+    assert.isFalse(isAlive(pty.pid));
+    assert.notInclude(yield* fs.readDirectory(directory), "v1.sock");
+    assert.isFalse(yield* fs.exists(`${directory}/end-terminals`));
   }).pipe(Effect.scoped, Effect.provide(node)),
+);
+
+it.live.skipIf(!isBuilt)("adopts only what the server has a record of", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "fox-term-" });
+    const first = yield* startServer(home, true);
+    const records = `${first.stateDir}/terminal-host/terminals`;
+    const names: string[] = [];
+    const ptys = yield* Effect.forEach(["kept", "lost", "changed"], (keep) =>
+      Effect.gen(function* () {
+        const pty = yield* first.adapter.spawn(shell("exec sleep 100", `private ${keep}`));
+        const all = yield* fs.readDirectory(records);
+        names.push(all.find((name) => !names.includes(name))!);
+        return pty;
+      }),
+    );
+    const record = yield* fs.readFileString(`${records}/${names[2]}`);
+    assert.notInclude(record, "private");
+    assert.strictEqual((yield* fs.stat(`${records}/${names[2]}`)).mode & 0o777, 0o600);
+    yield* first.stop;
+    yield* fs.remove(`${records}/${names[1]}`);
+    const { key } = JSON.parse(record) as { key: string };
+    yield* fs.writeFileString(`${records}/${names[2]}`, JSON.stringify({ key, digest: "00" }));
+
+    const second = yield* startServer(home, true);
+    const survivors = yield* second.adapter.survivors!;
+    assert.deepEqual(
+      survivors.map(({ keep }) => keep),
+      ["private kept"],
+    );
+    yield* eventually(() => !isAlive(ptys[1]!.pid) && !isAlive(ptys[2]!.pid));
+    assert.isTrue(isAlive(ptys[0]!.pid));
+    assert.deepEqual(yield* fs.readDirectory(records), [names[0]!]);
+
+    const { process } = yield* survivors[0]!.adopt(null);
+    process.kill("SIGKILL");
+    yield* outputUntilExit(process);
+    yield* eventually(() => NodeFS.readdirSync(records).length === 0);
+    yield* second.stop;
+  }).pipe(Effect.scoped, Effect.provide(node)),
+);
+
+it.live.skipIf(!isBuilt || !NodeFS.existsSync("/proc/self/environ"))(
+  "keeps the server's environment out of the host",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "fox-term-" });
+      const server = yield* startServer(home, true).pipe(
+        Effect.provideService(HostProcess.Environment, { ...process.env, SERVER_TOKEN: "private" }),
+      );
+      const pty = yield* server.adapter.spawn(shell("echo host $PPID; exec sleep 100"));
+      const pid = /host (\d+)/.exec(yield* outputUntil(pty, "\r\n"))![1];
+      const environment = yield* fs.readFileString(`/proc/${pid}/environ`);
+      assert.include(environment, "PATH=");
+      assert.notInclude(environment, "private");
+      yield* server.stop;
+    }).pipe(Effect.scoped, Effect.provide(node)),
 );

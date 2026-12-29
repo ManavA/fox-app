@@ -1,15 +1,16 @@
 use crate::client::Client;
 use crate::output::CAPACITY;
-use crate::protocol::{CONTROL, DATA, Listed, PROTOCOL, Reply, Request};
-use crate::pty::{self, Launch, check};
+use crate::peer;
+use crate::protocol::{CONTROL, DATA, Kept, Listed, PROTOCOL, Reply, Request};
+use crate::pty::{self, Launch, Launched, check, errno};
 use crate::terminal::Terminal;
 use crate::wait::{Interest, can_watch, wait};
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::fd::{AsRawFd, IntoRawFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -22,6 +23,17 @@ const STUCK: Duration = Duration::from_secs(5);
 const LINGER: Duration = Duration::from_secs(10);
 /// The same while a terminal ended and no server has seen how.
 const LINGER_FOR_EXIT: Duration = Duration::from_secs(600);
+/// Callers that have not said who they are: how many, and for how long.
+const MAX_STRANGERS: usize = 16;
+const HELLO_WITHIN: Duration = Duration::from_secs(5);
+/// Until a program has to be running. The server waits a little longer for the answer.
+const LAUNCH_WITHIN: Duration = Duration::from_secs(8);
+/// Lies in the host's folder when no server comes back. Every version of the host must obey it,
+/// because the server speaks only to its own.
+const END_NOTE: &str = "end-terminals";
+const NOTE_CHECK: Duration = Duration::from_secs(1);
+/// How long new callers wait when there is no descriptor left for them.
+const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
 
 static CHILD_SIGNAL: AtomicI32 = AtomicI32::new(-1);
 
@@ -37,18 +49,8 @@ extern "C" fn on_child(_: libc::c_int) {
     }
 }
 
-unsafe fn errno() -> *mut libc::c_int {
-    #[cfg(target_os = "macos")]
-    unsafe {
-        libc::__error()
-    }
-    #[cfg(not(target_os = "macos"))]
-    unsafe {
-        libc::__errno_location()
-    }
-}
-
 pub fn run(directory: &Path) -> io::Result<()> {
+    peer::is_supported()?;
     private_directory(directory)?;
     let directory = directory.canonicalize()?;
     let lock = OpenOptions::new()
@@ -91,15 +93,19 @@ pub fn run(directory: &Path) -> io::Result<()> {
         .unwrap_or_default();
     Host {
         name: format!("{:x}-{:x}", started.as_micros(), std::process::id()),
-        uid: unsafe { libc::geteuid() },
+        note: directory.join(END_NOTE),
         socket,
         listener,
         children,
         clients: BTreeMap::new(),
+        launches: BTreeMap::new(),
         terminals: BTreeMap::new(),
         next_client: 0,
         next_terminal: 1,
         unused_since: Instant::now(),
+        accept_from: None,
+        note_checked: Instant::now(),
+        ending: false,
     }
     .serve()
 }
@@ -120,13 +126,10 @@ fn private_directory(directory: &Path) -> io::Result<()> {
 }
 
 fn watch_children() -> io::Result<File> {
-    let mut ends = [0; 2];
-    check(unsafe { libc::pipe(ends.as_mut_ptr()) })?;
-    for fd in ends {
-        pty::nonblocking(fd)?;
-        check(unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) })?;
-    }
-    CHILD_SIGNAL.store(ends[1], Ordering::Relaxed);
+    let (read, write) = pty::pipe()?;
+    pty::nonblocking(read.as_raw_fd())?;
+    pty::nonblocking(write.as_raw_fd())?;
+    CHILD_SIGNAL.store(write.into_raw_fd(), Ordering::Relaxed);
     unsafe {
         let mut action: libc::sigaction = std::mem::zeroed();
         action.sa_sigaction = on_child as extern "C" fn(libc::c_int) as usize;
@@ -136,50 +139,58 @@ fn watch_children() -> io::Result<File> {
             &action,
             std::ptr::null_mut(),
         ))?;
-        Ok(File::from_raw_fd(ends[0]))
     }
+    Ok(read)
 }
 
-#[cfg(target_os = "macos")]
-fn peer_uid(fd: RawFd) -> io::Result<libc::uid_t> {
-    let (mut uid, mut gid) = (0, 0);
-    check(unsafe { libc::getpeereid(fd, &mut uid, &mut gid) })?;
-    Ok(uid)
+/// A terminal whose program does not run yet.
+struct Starting {
+    client: u64,
+    request: u64,
+    /// What to name when it fails.
+    what: String,
+    launched: Launched,
+    cols: u16,
+    rows: u16,
+    keep: Option<Kept>,
+    until: Instant,
+    ended: Option<libc::c_int>,
 }
 
-#[cfg(not(target_os = "macos"))]
-fn peer_uid(fd: RawFd) -> io::Result<libc::uid_t> {
-    unsafe {
-        let mut peer: libc::ucred = std::mem::zeroed();
-        let mut size = size_of::<libc::ucred>() as libc::socklen_t;
-        check(libc::getsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&raw mut peer).cast(),
-            &mut size,
-        ))?;
-        Ok(peer.uid)
+impl Starting {
+    /// The process is not reaped before `ended` is set, so the id is still its own.
+    fn abandon(&self) {
+        if self.ended.is_none() {
+            unsafe { libc::kill(self.launched.pid, libc::SIGKILL) };
+        }
     }
 }
 
 struct Host {
     name: String,
-    uid: libc::uid_t,
+    note: PathBuf,
     socket: PathBuf,
     listener: UnixListener,
     children: File,
+    /// At most one of them is a server that said hello.
     clients: BTreeMap<u64, Client>,
+    launches: BTreeMap<u32, Starting>,
     terminals: BTreeMap<u32, Terminal>,
     next_client: u64,
     next_terminal: u32,
     unused_since: Instant,
+    /// Set while there is no descriptor for a new caller.
+    accept_from: Option<Instant>,
+    note_checked: Instant,
+    /// No server comes back.
+    ending: bool,
 }
 
 enum Source {
     Listener,
     Children,
     Client(u64),
+    Launch(u32),
     Terminal(u32),
 }
 
@@ -192,6 +203,11 @@ impl Host {
                 fs::remove_file(&self.socket)?;
                 return Ok(());
             };
+            let timeout = if self.clients.values().any(Client::has_request) {
+                Some(Duration::ZERO)
+            } else {
+                timeout
+            };
             let (sources, mut interests) = self.interests(&paused);
             match wait(&mut interests, timeout) {
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
@@ -202,11 +218,10 @@ impl Host {
                     Source::Listener if ready.read => self.accept(),
                     Source::Children if ready.read => {
                         while self.children.read(&mut buffer).is_ok_and(|count| count > 0) {}
-                        for terminal in self.terminals.values_mut() {
-                            terminal.reap();
-                        }
+                        self.reap();
                     }
                     Source::Client(id) if ready.read => self.receive(*id, &mut buffer),
+                    Source::Launch(id) if ready.read => self.launched(*id),
                     Source::Terminal(id) => {
                         if let Some(terminal) = self.terminals.get_mut(id) {
                             if ready.write {
@@ -220,6 +235,9 @@ impl Host {
                     _ => {}
                 }
             }
+            for id in self.clients.keys().copied().collect::<Vec<_>>() {
+                self.answer_waiting(id);
+            }
             self.send();
         }
     }
@@ -230,6 +248,45 @@ impl Host {
         let mut next: Option<Instant> = None;
         let mut due = |at: Instant| next = Some(next.map_or(at, |next| next.min(at)));
         let mut paused = Vec::new();
+        if self.accept_from.is_some_and(|from| from <= now) {
+            self.accept_from = None;
+        }
+        self.accept_from.into_iter().for_each(&mut due);
+        self.clients.retain(|_, client| {
+            let until = client.since + HELLO_WITHIN;
+            if !client.greeted {
+                due(until);
+            }
+            client.greeted || now < until
+        });
+        let served = self.clients.values().any(|client| client.greeted);
+        if served {
+            self.ending = false;
+        } else if !self.ending {
+            if now >= self.note_checked + NOTE_CHECK {
+                self.note_checked = now;
+                self.ending = self.note.exists();
+            }
+            if self.ending {
+                for terminal in self.terminals.values_mut() {
+                    terminal.keep = None;
+                    terminal.hang_up();
+                }
+            } else {
+                due(self.note_checked + NOTE_CHECK);
+            }
+        }
+        for starting in self.launches.values() {
+            due(starting.until);
+        }
+        let late = self
+            .launches
+            .iter()
+            .filter(|(_, starting)| starting.until <= now);
+        for id in late.map(|(id, _)| *id).collect::<Vec<_>>() {
+            let error = io::Error::other("it did not start in time");
+            self.fail_launch(id, &error);
+        }
         for (id, terminal) in &mut self.terminals {
             for client in self.clients.values_mut() {
                 if let Some(reader) = client.readers.get_mut(id)
@@ -256,12 +313,12 @@ impl Host {
                     .values()
                     .any(|client| client.readers.contains_key(id))
         });
-        let used = self.clients.values().any(|client| client.greeted)
-            || self.terminals.values().any(Terminal::is_running);
-        if used {
+        if served || self.terminals.values().any(Terminal::is_running) {
             self.unused_since = now;
         } else {
-            let linger = if self.terminals.is_empty() {
+            let linger = if self.ending {
+                Duration::ZERO
+            } else if self.terminals.is_empty() {
                 LINGER
             } else {
                 LINGER_FOR_EXIT
@@ -279,19 +336,32 @@ impl Host {
 
     fn interests(&self, paused: &[u32]) -> (Vec<Source>, Vec<Interest>) {
         let mut sources = vec![Source::Listener, Source::Children];
-        let mut interests: Vec<Interest> = [self.listener.as_raw_fd(), self.children.as_raw_fd()]
-            .map(|fd| Interest {
-                fd,
+        let mut interests = vec![
+            Interest {
+                fd: self.listener.as_raw_fd(),
+                read: self.accept_from.is_none(),
+                write: false,
+            },
+            Interest {
+                fd: self.children.as_raw_fd(),
                 read: true,
                 write: false,
-            })
-            .into();
+            },
+        ];
         for (id, client) in &self.clients {
             sources.push(Source::Client(*id));
             interests.push(Interest {
                 fd: client.stream.as_raw_fd(),
                 read: client.accepts_requests(),
                 write: client.wants_write(&self.terminals),
+            });
+        }
+        for (id, starting) in &self.launches {
+            sources.push(Source::Launch(*id));
+            interests.push(Interest {
+                fd: starting.launched.result.as_raw_fd(),
+                read: true,
+                write: false,
             });
         }
         for (id, terminal) in &self.terminals {
@@ -310,60 +380,168 @@ impl Host {
     }
 
     fn accept(&mut self) {
-        while let Ok((stream, _)) = self.listener.accept() {
-            let fd = stream.as_raw_fd();
-            if can_watch(fd)
-                && peer_uid(fd).is_ok_and(|uid| uid == self.uid)
-                && stream.set_nonblocking(true).is_ok()
-            {
-                self.clients.insert(self.next_client, Client::new(stream));
-                self.next_client += 1;
+        loop {
+            match self.listener.accept() {
+                Ok((stream, _)) => self.admit(stream),
+                Err(error) => match error.kind() {
+                    ErrorKind::WouldBlock => return,
+                    ErrorKind::Interrupted | ErrorKind::ConnectionAborted => {}
+                    // The caller stays in the queue, so the listener would wake us at once.
+                    _ => {
+                        self.accept_from = Some(Instant::now() + ACCEPT_PAUSE);
+                        return;
+                    }
+                },
             }
         }
     }
 
+    fn admit(&mut self, stream: UnixStream) {
+        let fd = stream.as_raw_fd();
+        let Some(peer) = peer::admit(fd).filter(|_| can_watch(fd)) else {
+            return;
+        };
+        if stream.set_nonblocking(true).is_err() {
+            return;
+        }
+        // The oldest makes room, so that silent callers cannot keep the server out.
+        let mut strangers = self.clients.iter().filter(|(_, client)| !client.greeted);
+        if let Some((oldest, _)) = strangers.next()
+            && strangers.count() + 1 >= MAX_STRANGERS
+        {
+            let oldest = *oldest;
+            self.clients.remove(&oldest);
+        }
+        self.clients
+            .insert(self.next_client, Client::new(stream, peer));
+        self.next_client += 1;
+    }
+
     fn receive(&mut self, id: u64, buffer: &mut [u8]) {
+        if let Some(client) = self.clients.get_mut(&id)
+            && client.receive(buffer).is_err()
+            && let Some(client) = self.clients.remove(&id)
+        {
+            self.leave(id, &client);
+        }
+    }
+
+    /// Answers what the client has asked, as long as it takes the answers.
+    fn answer_waiting(&mut self, id: u64) {
         let Some(mut client) = self.clients.remove(&id) else {
             return;
         };
-        let frames = client
-            .receive(buffer)
-            .and_then(|()| client.next_frames())
-            .and_then(|frames| {
-                frames
-                    .into_iter()
-                    .try_for_each(|(kind, body)| self.handle(&mut client, kind, &body))
-            });
-        if frames.is_ok() {
+        let answered = loop {
+            match client.next_request() {
+                Ok(Some((kind, body))) => {
+                    if let Err(error) = self.handle(id, &mut client, kind, &body) {
+                        break Err(error);
+                    }
+                }
+                Ok(None) => break Ok(()),
+                Err(error) => break Err(error),
+            }
+        };
+        if answered.is_ok() {
             self.clients.insert(id, client);
         } else {
             let _ = client.send(&self.terminals);
-            self.leave(&client);
+            self.leave(id, &client);
+        }
+    }
+
+    fn reap(&mut self) {
+        let mut status = 0;
+        loop {
+            let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
+            if pid <= 0 {
+                return;
+            }
+            let mut running = self.terminals.values_mut();
+            if let Some(terminal) =
+                running.find(|terminal| terminal.pid == pid && terminal.is_running())
+            {
+                terminal.finish(status);
+            }
+            let mut launches = self.launches.values_mut();
+            if let Some(starting) = launches.find(|starting| starting.launched.pid == pid) {
+                starting.ended = Some(status);
+            }
+        }
+    }
+
+    fn launched(&mut self, id: u32) {
+        let outcome = self
+            .launches
+            .get_mut(&id)
+            .and_then(|starting| starting.launched.outcome());
+        match outcome {
+            None => {}
+            Some(Err(error)) => self.fail_launch(id, &error),
+            Some(Ok(())) => {
+                let Some(starting) = self.launches.remove(&id) else {
+                    return;
+                };
+                let (cols, rows) = (starting.cols, starting.rows);
+                let mut terminal =
+                    Terminal::new(starting.launched, cols, rows, starting.keep, CAPACITY);
+                if let Some(status) = starting.ended {
+                    terminal.finish(status);
+                }
+                if let Some(client) = self.clients.get_mut(&starting.client) {
+                    client.reply(&Reply::Spawned {
+                        request: starting.request,
+                        id,
+                        pid: terminal.pid,
+                        device: &terminal.device,
+                    });
+                    client.attach(id, 0);
+                }
+                self.terminals.insert(id, terminal);
+            }
+        }
+    }
+
+    fn fail_launch(&mut self, id: u32, error: &io::Error) {
+        let Some(starting) = self.launches.remove(&id) else {
+            return;
+        };
+        starting.abandon();
+        if let Some(client) = self.clients.get_mut(&starting.client) {
+            client.reply(&Reply::Failed {
+                request: starting.request,
+                message: format!("{}: {error}", starting.what),
+            });
         }
     }
 
     /// A terminal that nobody can adopt ends with the server that showed it.
-    fn leave(&mut self, client: &Client) {
+    fn leave(&mut self, id: u64, client: &Client) {
+        self.launches.retain(|_, starting| {
+            let stays = starting.client != id;
+            if !stays {
+                starting.abandon();
+            }
+            stays
+        });
         for id in client.readers.keys() {
-            let shown = self
-                .clients
-                .values()
-                .any(|other| other.readers.contains_key(id));
             if let Some(terminal) = self.terminals.get_mut(id)
                 && terminal.keep.is_none()
-                && !shown
             {
                 terminal.hang_up();
             }
         }
     }
 
-    fn handle(&mut self, client: &mut Client, kind: u8, body: &[u8]) -> io::Result<()> {
+    fn handle(&mut self, id: u64, client: &mut Client, kind: u8, body: &[u8]) -> io::Result<()> {
         if kind == DATA && client.greeted {
             let (id, data) = body
                 .split_first_chunk::<4>()
                 .ok_or(ErrorKind::InvalidData)?;
-            if let Some(terminal) = self.terminals.get_mut(&u32::from_le_bytes(*id)) {
+            let id = u32::from_le_bytes(*id);
+            if client.readers.contains_key(&id)
+                && let Some(terminal) = self.terminals.get_mut(&id)
+            {
                 terminal.write(data);
             }
             return Ok(());
@@ -373,8 +551,14 @@ impl Host {
         }
         let request = serde_json::from_slice(body)?;
         if !client.greeted {
-            if !matches!(request, Request::Hello { protocol } if protocol == PROTOCOL) {
-                client.reply(&Reply::Refused { protocol: PROTOCOL });
+            let speaks = matches!(request, Request::Hello { protocol } if protocol == PROTOCOL);
+            // `client` is not among them while it is answered.
+            let busy = self.clients.values().any(|other| other.greeted);
+            if !speaks || busy {
+                client.reply(&Reply::Refused {
+                    protocol: PROTOCOL,
+                    busy,
+                });
                 return Err(ErrorKind::Unsupported.into());
             }
             client.greeted = true;
@@ -385,11 +569,11 @@ impl Host {
             });
             return Ok(());
         }
-        self.answer(client, request);
+        self.answer(id, client, request);
         Ok(())
     }
 
-    fn answer(&mut self, client: &mut Client, request: Request) {
+    fn answer(&mut self, from: u64, client: &mut Client, request: Request) {
         match request {
             Request::Hello { .. } => {}
             Request::Spawn {
@@ -410,23 +594,26 @@ impl Host {
                     cols,
                     rows,
                 };
-                match pty::spawn(&launch) {
-                    Ok(spawned) => {
-                        let id = self.next_terminal;
-                        self.next_terminal += 1;
-                        let terminal = Terminal::new(spawned, cols, rows, keep, CAPACITY);
-                        client.reply(&Reply::Spawned {
+                let what = format!("{command} in {cwd}");
+                match pty::launch(&launch) {
+                    Ok(launched) => {
+                        let starting = Starting {
+                            client: from,
                             request,
-                            id,
-                            pid: terminal.pid,
-                            device: &terminal.device,
-                        });
-                        client.attach(id, 0);
-                        self.terminals.insert(id, terminal);
+                            what,
+                            launched,
+                            cols,
+                            rows,
+                            keep,
+                            until: Instant::now() + LAUNCH_WITHIN,
+                            ended: None,
+                        };
+                        self.launches.insert(self.next_terminal, starting);
+                        self.next_terminal += 1;
                     }
                     Err(error) => client.reply(&Reply::Failed {
                         request,
-                        message: format!("{command}: {error}"),
+                        message: format!("{what}: {error}"),
                     }),
                 }
             }
@@ -434,37 +621,40 @@ impl Host {
                 let terminals = self
                     .terminals
                     .iter()
-                    .map(|(id, terminal)| Listed {
-                        id: *id,
-                        pid: terminal.pid,
-                        device: &terminal.device,
-                        cols: terminal.cols,
-                        rows: terminal.rows,
-                        keep: terminal.keep.as_deref(),
-                        end: terminal.output.end(),
+                    .filter_map(|(id, terminal)| {
+                        Some(Listed {
+                            id: *id,
+                            label: &terminal.keep.as_ref()?.label,
+                            cols: terminal.cols,
+                            rows: terminal.rows,
+                            end: terminal.output.end(),
+                        })
                     })
                     .collect();
                 client.reply(&Reply::Terminals { request, terminals });
             }
-            Request::Attach { request, id, from } => {
-                let Some(terminal) = self.terminals.get(&id) else {
-                    client.reply(&Reply::Failed {
-                        request,
-                        message: format!("no terminal {id}"),
-                    });
+            Request::Attach {
+                request,
+                id,
+                key,
+                from,
+            } => {
+                let Some((terminal, _)) = self.kept(id, &key) else {
+                    client.reply(&no_terminal(request, id));
                     return;
                 };
                 let output = &terminal.output;
-                let kept = from.filter(|from| (output.start()..=output.end()).contains(from));
-                let lost = kept.is_none() && from.is_some();
-                let start = kept.unwrap_or(output.start());
+                let known = from.filter(|from| (output.start()..=output.end()).contains(from));
+                let start = known.unwrap_or(output.start());
                 client.reply(&Reply::Attached {
                     request,
                     id,
+                    pid: terminal.pid,
+                    device: &terminal.device,
                     from: start,
                     end: output.end(),
-                    lost,
-                    screen: if kept.is_none() {
+                    lost: known.is_none() && from.is_some(),
+                    screen: if known.is_none() {
                         output.screen()
                     } else {
                         None
@@ -472,9 +662,25 @@ impl Host {
                 });
                 client.attach(id, start);
             }
+            Request::Keep { request, id, key } => match self.kept(id, &key) {
+                Some((_, Kept { text, .. })) => client.reply(&Reply::Kept { request, text }),
+                None => client.reply(&no_terminal(request, id)),
+            },
             Request::Detach { id } => {
                 client.readers.remove(&id);
             }
+            Request::Discard { id } => {
+                if let Some(terminal) = self.terminals.get_mut(&id) {
+                    terminal.keep = None;
+                    terminal.hang_up();
+                }
+            }
+            // The rest is only for a terminal that this server opened or has the key of.
+            Request::Resize { id, .. }
+            | Request::Kill { id, .. }
+            | Request::Saved { id, .. }
+            | Request::Forget { id }
+                if !client.readers.contains_key(&id) => {}
             Request::Resize { id, cols, rows } => {
                 if let Some(terminal) = self.terminals.get_mut(&id) {
                     terminal.resize(cols, rows);
@@ -486,21 +692,10 @@ impl Host {
                 }
             }
             Request::Saved { id, offset } => {
-                let needed = self
-                    .clients
-                    .values()
-                    .chain([&*client])
-                    .filter_map(|client| Some(client.readers.get(&id)?.sent))
-                    .min()
-                    .unwrap_or(u64::MAX);
-                if let Some(terminal) = self.terminals.get_mut(&id) {
-                    terminal.output.save(offset, needed);
-                }
-            }
-            Request::End => {
-                for terminal in self.terminals.values_mut() {
-                    terminal.keep = None;
-                    terminal.hang_up();
+                if let (Some(terminal), Some(reader)) =
+                    (self.terminals.get_mut(&id), client.readers.get(&id))
+                {
+                    terminal.output.save(offset, reader.sent);
                 }
             }
             Request::Forget { id } => {
@@ -516,6 +711,12 @@ impl Host {
         }
     }
 
+    fn kept(&self, id: u32, key: &str) -> Option<(&Terminal, &Kept)> {
+        let terminal = self.terminals.get(&id)?;
+        let kept = terminal.keep.as_ref().filter(|kept| kept.key == key)?;
+        Some((terminal, kept))
+    }
+
     fn send(&mut self) {
         let failed: Vec<u64> = self
             .clients
@@ -524,9 +725,16 @@ impl Host {
             .collect();
         for id in failed {
             if let Some(client) = self.clients.remove(&id) {
-                self.leave(&client);
+                self.leave(id, &client);
             }
         }
+    }
+}
+
+fn no_terminal(request: u64, id: u32) -> Reply<'static> {
+    Reply::Failed {
+        request,
+        message: format!("no terminal {id} for this key"),
     }
 }
 
@@ -540,42 +748,4 @@ fn held_until(clients: &BTreeMap<u64, Client>, id: u32, end: u64, now: Instant) 
         .min()
         .filter(|(left, _)| *left >= WINDOW)
         .map(|(_, until)| until)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::net::UnixStream;
-
-    #[test]
-    fn a_caller_of_another_user_is_turned_away() {
-        let directory = std::env::temp_dir().join(format!("fox-host-uid-{}", std::process::id()));
-        private_directory(&directory).unwrap();
-        let socket = directory.join("test.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let own = unsafe { libc::geteuid() };
-        let mut host = Host {
-            name: String::new(),
-            uid: own + 1,
-            socket: socket.clone(),
-            listener,
-            children: File::open("/dev/null").unwrap(),
-            clients: BTreeMap::new(),
-            terminals: BTreeMap::new(),
-            next_client: 0,
-            next_terminal: 1,
-            unused_since: Instant::now(),
-        };
-        let mut caller = UnixStream::connect(&socket).unwrap();
-        host.accept();
-        assert!(host.clients.is_empty());
-        assert_eq!(caller.read(&mut [0; 8]).unwrap(), 0);
-
-        host.uid = own;
-        let _caller = UnixStream::connect(&socket).unwrap();
-        host.accept();
-        assert_eq!(host.clients.len(), 1);
-        fs::remove_dir_all(&directory).unwrap();
-    }
 }

@@ -1,7 +1,9 @@
-use crate::protocol::{self, HEADER, MAX_FRAME, Reply};
+use crate::peer::{self, Peer};
+use crate::protocol::{self, HEADER, MAX_FRAME, MAX_HELLO, Reply};
 use crate::terminal::Terminal;
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
@@ -21,20 +23,27 @@ pub struct Reader {
 
 pub struct Client {
     pub stream: UnixStream,
+    pub since: Instant,
     pub greeted: bool,
     pub readers: BTreeMap<u32, Reader>,
+    peer: Peer,
     input: Vec<u8>,
+    /// Where the first request in `input` that is not answered begins.
+    next: usize,
     out: Vec<u8>,
     written: usize,
 }
 
 impl Client {
-    pub fn new(stream: UnixStream) -> Self {
+    pub fn new(stream: UnixStream, peer: Peer) -> Self {
         Self {
             stream,
+            since: Instant::now(),
             greeted: false,
             readers: BTreeMap::new(),
+            peer,
             input: Vec::new(),
+            next: 0,
             out: Vec::new(),
             written: 0,
         }
@@ -62,6 +71,9 @@ impl Client {
         match self.stream.read(buffer) {
             Ok(0) => Err(ErrorKind::UnexpectedEof.into()),
             Ok(count) => {
+                if !peer::sent_by(&self.peer, self.stream.as_raw_fd()) {
+                    return Err(ErrorKind::PermissionDenied.into());
+                }
                 self.input.extend_from_slice(&buffer[..count]);
                 Ok(())
             }
@@ -74,25 +86,41 @@ impl Client {
         }
     }
 
-    pub fn next_frames(&mut self) -> io::Result<Vec<(u8, Vec<u8>)>> {
-        let mut frames = Vec::new();
-        let mut at = 0;
-        while let Some(header) = self.input.get(at..at + HEADER) {
-            let length = u32::from_le_bytes([header[0], header[1], header[2], header[3]]) as usize;
-            if length > MAX_FRAME {
-                return Err(ErrorKind::InvalidData.into());
+    /// Where the next request lies in `input`, once it is there as a whole.
+    fn frame(&self) -> io::Result<Option<std::ops::Range<usize>>> {
+        let start = self.next + HEADER;
+        let Some(header) = self.input.get(self.next..start) else {
+            return Ok(None);
+        };
+        let length = u32::from_le_bytes([header[0], header[1], header[2], header[3]]) as usize;
+        if length > if self.greeted { MAX_FRAME } else { MAX_HELLO } {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok((start + length <= self.input.len()).then_some(start..start + length))
+    }
+
+    /// Whether a request can be answered without waiting for the client.
+    pub fn has_request(&self) -> bool {
+        self.accepts_requests() && !matches!(self.frame(), Ok(None))
+    }
+
+    pub fn next_request(&mut self) -> io::Result<Option<(u8, Vec<u8>)>> {
+        if !self.accepts_requests() {
+            return Ok(None);
+        }
+        let Some(body) = self.frame()? else {
+            self.input.drain(..self.next);
+            self.next = 0;
+            if self.input.is_empty() && self.input.capacity() > BATCH {
+                self.input = Vec::new();
             }
-            let Some(body) = self.input.get(at + HEADER..at + HEADER + length) else {
-                break;
-            };
-            frames.push((header[4], body.to_vec()));
-            at += HEADER + length;
-        }
-        self.input.drain(..at);
-        if self.input.is_empty() && self.input.capacity() > BATCH {
-            self.input = Vec::new();
-        }
-        Ok(frames)
+            return Ok(None);
+        };
+        self.next = body.end;
+        Ok(Some((
+            self.input[body.start - 1],
+            self.input[body].to_vec(),
+        )))
     }
 
     pub fn wants_write(&self, terminals: &BTreeMap<u32, Terminal>) -> bool {

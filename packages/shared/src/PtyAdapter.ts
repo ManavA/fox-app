@@ -67,6 +67,8 @@ export interface PtySurvivor {
   readonly keep: string;
   readonly cols: number;
   readonly rows: number;
+  /** Ends it: nobody could show it. */
+  readonly discard: Effect.Effect<void>;
   /** Continues after `from`, or with everything that is left when that is null. */
   readonly adopt: (from: number | null) => Effect.Effect<AdoptedPty, PtySpawnError>;
 }

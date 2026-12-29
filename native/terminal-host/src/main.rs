@@ -2,6 +2,7 @@ mod block;
 mod client;
 mod host;
 mod output;
+mod peer;
 mod protocol;
 mod pty;
 mod screen;

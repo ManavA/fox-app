@@ -305,6 +305,9 @@ class LastingShell extends Shell {
   adoptedFrom: number | null | undefined;
   savedTo = 0;
   kills = 0;
+  /** What the host has beside the shell itself: `keep` texts, the newest first. */
+  others: ReadonlyArray<string> = [];
+  discarded: string[] = [];
   private listener: ((data: string, end: number) => void) | undefined;
 
   override receive(data: string) {
@@ -338,24 +341,23 @@ class LastingShell extends Shell {
     survivors: Effect.sync(() =>
       this.keep === undefined
         ? []
-        : [
-            {
-              id: "host-1",
-              keep: this.keep,
-              cols: 90,
-              rows: 30,
-              adopt: (from) =>
-                Effect.sync(() => {
-                  this.adoptedFrom = from;
-                  return {
-                    process: this.lastingProcess,
-                    missed: this.output.slice(from ?? 0),
-                    end: this.output.length,
-                    lost: false,
-                  };
-                }),
-            },
-          ],
+        : [this.keep, ...this.others].map((keep, index) => ({
+            id: `host-${index + 1}`,
+            keep,
+            discard: Effect.sync(() => void this.discarded.push(`host-${index + 1}`)),
+            cols: 90,
+            rows: 30,
+            adopt: (from) =>
+              Effect.sync(() => {
+                this.adoptedFrom = from;
+                return {
+                  process: this.lastingProcess,
+                  missed: this.output.slice(from ?? 0),
+                  end: this.output.length,
+                  lost: false,
+                };
+              }),
+          })),
     ),
   };
 }
@@ -469,6 +471,43 @@ it.layer(services, { excludeTestServices: true })("terminals in the terminal hos
       ]);
       yield* after.stop;
       expect(shell.kills).toBe(0);
+    }),
+  );
+
+  it.effect("take no other terminal's place", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      yield* before.emit("one\r\n");
+      yield* before.stop;
+      shell.others = [shell.keep!, "not what a server wrote"];
+
+      const after = yield* start();
+      expect(yield* after.history).toBe("one\r\n");
+      expect(yield* after.manager.listMetadata).toHaveLength(1);
+      expect(shell.discarded.toSorted()).toEqual(["host-2", "host-3"]);
+      yield* after.stop;
+    }),
+  );
+
+  it.effect("cannot print a mark of their own", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      // The second one comes together only once history leaves out the query in it.
+      yield* before.emit("one\x1b]6973;host-1;0;\x07two\x1b]6\x1b[6n973;host-1;0;\x07three\r\n");
+      yield* before.stop;
+      const end = shell.output.length;
+
+      const after = yield* start();
+      expect(shell.adoptedFrom).toBe(end);
+      const history = yield* after.history;
+      for (const text of ["one", "two", "three"]) {
+        expect(history.split(text)).toHaveLength(2);
+      }
+      yield* after.stop;
     }),
   );
 

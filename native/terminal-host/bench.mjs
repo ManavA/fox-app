@@ -72,7 +72,7 @@ async function openHost({ TerminalHostConnection }) {
         cwd: "/",
         cols: 120,
         rows: 40,
-        keep: "bench",
+        keep: { label: "bench", key: "bench", text: "" },
       });
       // The server saves history a few times a second.
       let seen = 0;
