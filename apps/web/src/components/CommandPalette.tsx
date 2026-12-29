@@ -440,7 +440,12 @@ export function CommandPaletteDialog(props: {
         const returnFocus = getCommandPaletteReturnFocus();
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
-        if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
+        if (
+          !composer ||
+          document.querySelector("[data-app-modal]") ||
+          (returnFocus instanceof HTMLElement && readFocusedTerminal(returnFocus))
+        )
+          return returnFocus;
         composer.focusAtEnd();
         return false;
       }}
@@ -595,6 +600,11 @@ function OpenCommandPaletteDialog(props: {
   const issuesPanelEnvironmentId =
     environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
       ?.environmentId ?? null;
+  const shownThreadRef = activeThread
+    ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+    : paletteRouteTarget?.kind === "draft" && activeDraftThread?.threadId
+      ? scopeThreadRef(activeDraftThread.environmentId, activeDraftThread.threadId)
+      : null;
   const referencePanelRef =
     pathname === "/pull-requests"
       ? environments.some((environment) => environment.serverConfig !== null)
@@ -604,11 +614,7 @@ function OpenCommandPaletteDialog(props: {
         ? issuesPanelEnvironmentId !== null
           ? ISSUES_PANEL_REF
           : null
-        : activeThread
-          ? scopeThreadRef(activeThread.environmentId, activeThread.id)
-          : paletteRouteTarget?.kind === "draft" && activeDraftThread?.threadId
-            ? scopeThreadRef(activeDraftThread.environmentId, activeDraftThread.threadId)
-            : null;
+        : shownThreadRef;
   const activeCopyThreadOrDraft =
     activeThread ?? (paletteRouteTarget?.kind === "draft" ? activeDraftThread : null);
   const activeCopyProject = activeCopyThreadOrDraft
@@ -1009,14 +1015,18 @@ function OpenCommandPaletteDialog(props: {
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
   });
+  const [focusedTerminal] = useState(() => {
+    const opener = getCommandPaletteReturnFocus();
+    return readFocusedTerminal(opener instanceof HTMLElement ? opener : document.activeElement);
+  });
+  const terminalThreadRef = focusedTerminal?.threadRef ?? shownThreadRef;
   const canOperateTerminals = useEnvironmentScope(
-    activeThread?.environmentId ?? null,
+    terminalThreadRef?.environmentId ?? null,
     AuthTerminalOperateScope,
   );
   const terminalItem = useCommandPaletteTerminalItem(
-    activeThread && canOperateTerminals
-      ? scopeThreadRef(activeThread.environmentId, activeThread.id)
-      : null,
+    canOperateTerminals ? terminalThreadRef : null,
+    focusedTerminal,
   );
   const currentProjectCwdForBrowse =
     workspaceFolder === null &&
@@ -2664,19 +2674,14 @@ function OpenCommandPaletteDialog(props: {
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
-  const [currentTerminal] = useState(() => {
-    const opener = getCommandPaletteReturnFocus();
-    const target = readFocusedTerminal(
-      opener instanceof HTMLElement ? opener : document.activeElement,
-    );
-    return target ? terminalAttentionKey(target.threadRef, target.terminalId) : undefined;
-  });
   const terminalResults = useCommandPaletteTerminalResults(
     router,
     currentView === null ? deferredQuery : "",
     environmentLabelById,
     workspaceLayout,
-    currentTerminal,
+    focusedTerminal
+      ? terminalAttentionKey(focusedTerminal.threadRef, focusedTerminal.terminalId)
+      : undefined,
   );
   const searchedGroups = filterCommandPaletteGroups(
     {

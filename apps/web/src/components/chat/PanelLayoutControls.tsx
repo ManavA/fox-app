@@ -146,7 +146,11 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
           variant="ghost"
           size="sm"
         >
-          {maximized ? <Minimize2Icon className="size-4" /> : <Maximize2Icon className="size-4" />}
+          {maximized ? (
+            <Minimize2Icon className="size-3.5 text-muted-foreground" />
+          ) : (
+            <Maximize2Icon className="size-3.5 text-muted-foreground" />
+          )}
         </Toggle>
       }
       label={tooltipLabel}

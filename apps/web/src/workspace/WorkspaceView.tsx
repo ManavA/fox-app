@@ -231,7 +231,9 @@ export function WorkspaceView({
     Schema.Boolean,
   );
   const [paneTitleMount, setPaneTitleMount] = useState<HTMLDivElement | null>(null);
+  const [titleMount, setTitleMount] = useState<HTMLDivElement | null>(null);
   const [paneActionsMount, setPaneActionsMount] = useState<HTMLDivElement | null>(null);
+  const [detailsButtonMount, setDetailsButtonMount] = useState<HTMLDivElement | null>(null);
   const [detailsMount, setDetailsMount] = useState<HTMLDivElement | null>(null);
   const [sheet, setSheet] = useState<{ tab: string; pane: string } | null>(null);
   const splitButton = useRef<HTMLButtonElement>(null);
@@ -285,6 +287,7 @@ export function WorkspaceView({
   const compact = tab !== undefined && shownPanes.length < paneIds(tab.root).length;
   const besideDocked = shownPanes.includes("beside");
   const zoomed = tab?.zoomed === true && besideDocked;
+  const chatInTitleRow = !phone && !zoomed && shownPanes.includes("chat");
   const showPaneFocus = !zoomed && shownPanes.length > 1;
   const sheetPane =
     !background &&
@@ -387,10 +390,7 @@ export function WorkspaceView({
   const conversationMissing =
     terminalSession?.state.summary?.nativeConversationMissing === true && !terminalFailed;
   const terminalHeaderHidden =
-    agentInTab ||
-    (standaloneTerminal &&
-      (zoomed || shownPanes.length === 1) &&
-      (selectedSurface?.kind !== "terminal" || selectedSurface.terminalIds.length <= 1));
+    agentInTab || (standaloneTerminal && (zoomed || shownPanes.length === 1));
   const nativeActionInput =
     canOperateTerminal && tab?.terminalTabId && launchCwd && canRetryNative
       ? ({
@@ -840,7 +840,14 @@ export function WorkspaceView({
     if (nextTab.terminalTabId === AGENT_TERMINAL_ID) {
       focusTerminalOnNavigation(nextTab.thread, AGENT_TERMINAL_ID);
     } else if (nextTab.terminalTabId && pane?.kind === "terminal" && pane.terminalId) {
-      focusTerminalOnNavigation(nextTab.thread, pane.terminalId);
+      const surface = selectActiveRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        nextTab.thread,
+      );
+      focusTerminalOnNavigation(
+        nextTab.thread,
+        surface?.kind === "terminal" ? surface.activeTerminalId : pane.terminalId,
+      );
     }
     navigateToTab(nextTab);
   };
@@ -1448,7 +1455,7 @@ export function WorkspaceView({
     <div data-workspace-tab-container="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         className={cn(
-          "workspace-titlebar relative z-10 flex min-h-(--workspace-topbar-height) shrink-0 items-end gap-1 bg-sidebar whitespace-nowrap",
+          "workspace-titlebar @container/title-row relative z-10 flex min-h-(--workspace-topbar-height) shrink-0 items-center gap-2 bg-sidebar whitespace-nowrap",
           isElectron && "drag-region",
         )}
       >
@@ -1498,7 +1505,10 @@ export function WorkspaceView({
             }
           />
         )}
-        <div className="flex h-[calc(var(--workspace-tab-height)+2px)] shrink-0 items-center gap-1 pe-2">
+        <div className="flex shrink-0 items-center gap-1 pe-2 wco:pe-(--workspace-native-controls-inset)">
+          {chatInTitleRow ? (
+            <div ref={setTitleMount} data-chat-header="" className="contents" />
+          ) : null}
           {!agentInTab &&
           pinned !== "none" &&
           available.includes(pinned) &&
@@ -1508,7 +1518,7 @@ export function WorkspaceView({
               type="button"
               aria-pressed={isPaneOpen(pinned)}
               onClick={() => togglePane(pinned)}
-              className="max-w-28 truncate px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+              className="max-w-28 truncate rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
             >
               {m(WORKSPACE_SPLIT_PANES[pinned].label)}
             </button>
@@ -1518,7 +1528,7 @@ export function WorkspaceView({
               type="button"
               aria-pressed={isPaneOpen("changes")}
               onClick={() => togglePane("changes")}
-              className="max-w-28 truncate px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+              className="max-w-28 truncate rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
             >
               {gt`Changes ${{ count: changedFiles }}`}
             </button>
@@ -1528,7 +1538,7 @@ export function WorkspaceView({
               type="button"
               aria-pressed={isPaneOpen("preview")}
               onClick={() => togglePane("preview")}
-              className="px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+              className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
             >
               {m(WORKSPACE_SPLIT_PANES.preview.label)}
             </button>
@@ -1538,7 +1548,7 @@ export function WorkspaceView({
               type="button"
               aria-pressed={isPaneOpen("plan")}
               onClick={() => togglePane("plan")}
-              className="px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+              className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
             >
               {m(WORKSPACE_SPLIT_PANES.plan.label)}
             </button>
@@ -1596,9 +1606,6 @@ export function WorkspaceView({
               }
             />
           ) : null}
-          {draftId !== undefined ? (
-            <div className="shrink-0 pe-2 wco:pe-(--workspace-native-controls-inset)" />
-          ) : null}
         </div>
       </div>
       {space?.tabs
@@ -1607,6 +1614,7 @@ export function WorkspaceView({
           <WorkspaceTabPanel key={other.id} workspaceId={workspaceId} tabId={other.id} hidden />
         ))}
       <TabsRightPanelProvider
+        titleMount={phone ? undefined : titleMount}
         workspace={
           draftId !== undefined && kind === null
             ? null
@@ -1624,6 +1632,7 @@ export function WorkspaceView({
                   presentBeside();
                   return true;
                 },
+                detailsButtonMount,
                 detailsMount,
                 paneActionsMount,
                 paneTitleMount,
@@ -1717,7 +1726,6 @@ export function WorkspaceView({
                 </div>
               ) : tab?.panes[pane]?.kind === "chat" ? (
                 <WorkspacePaneDock open={sheetPane === pane} onClose={() => closeExtraPane(pane)}>
-                  {detailsPane === pane ? <div ref={setDetailsMount} className="shrink-0" /> : null}
                   <div data-workspace-pane={pane} tabIndex={-1} className="min-h-0 flex-1">
                     <WorkspaceChatPane
                       thread={tab.panes[pane].thread}
@@ -1725,6 +1733,9 @@ export function WorkspaceView({
                       back={phone && sheetPane === pane}
                       onFocusPane={() => focusPane(pane)}
                       onClose={() => closeExtraPane(pane)}
+                      {...(detailsPane === pane
+                        ? { detailsRef: setDetailsMount, detailsButtonRef: setDetailsButtonMount }
+                        : {})}
                     >
                       {renderChat(tab.panes[pane].thread, thread)}
                     </WorkspaceChatPane>
@@ -1732,7 +1743,6 @@ export function WorkspaceView({
                 </WorkspacePaneDock>
               ) : kind !== null ? (
                 <WorkspacePaneDock open={sheetPane === pane} onClose={closeSplit}>
-                  {detailsPane === pane ? <div ref={setDetailsMount} className="shrink-0" /> : null}
                   <section
                     ref={setPaneRegion}
                     data-workspace-pane={pane}
@@ -1746,7 +1756,7 @@ export function WorkspaceView({
                     className="workspace-pane flex min-h-0 min-w-0 flex-1 flex-col border-s border-border"
                   >
                     {terminalHeaderHidden ? null : (
-                      <header className="flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
+                      <header className="@container flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
                         {kind === "terminal"
                           ? terminalPaneLabel
                           : kind !== "panel" && (kind !== "changes" || !paneTitleMount)
@@ -1755,6 +1765,7 @@ export function WorkspaceView({
                         <div ref={setPaneTitleMount} className="min-w-0 flex-1 empty:hidden" />
                         {kind === "terminal" ? nativeControls : null}
                         <div className="ms-auto flex shrink-0 items-center gap-1">
+                          {detailsPane === pane ? <div ref={setDetailsButtonMount} /> : null}
                           <div
                             ref={setPaneActionsMount}
                             className="flex items-center gap-1 empty:hidden"
@@ -1788,6 +1799,9 @@ export function WorkspaceView({
                         </div>
                       </header>
                     )}
+                    {detailsPane === pane ? (
+                      <div ref={setDetailsMount} className="shrink-0" />
+                    ) : null}
                     {terminalStopped && (nativeAgent || agentInTab) ? (
                       <p role="status" className="shrink-0 px-3 py-1 text-xs text-muted-foreground">
                         {terminalFailed

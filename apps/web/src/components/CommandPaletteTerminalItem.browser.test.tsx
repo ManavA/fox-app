@@ -16,7 +16,11 @@ const threadRef = {
 it("offers every terminal action and runs it for the terminal the palette opened from", async () => {
   let item: ReturnType<typeof useCommandPaletteTerminalItem> = null;
   function Harness() {
-    item = useCommandPaletteTerminalItem(threadRef);
+    item = useCommandPaletteTerminalItem(threadRef, {
+      threadRef,
+      terminalId: "term-1",
+      owner: "right-panel",
+    });
     return (
       <div data-terminal-owner="right-panel">
         <input aria-label="terminal" />
@@ -24,7 +28,7 @@ it("offers every terminal action and runs it for the terminal the palette opened
     );
   }
   await using screen = await render(<Harness />);
-  const run = vi.fn();
+  const run = vi.fn(() => true);
   using _registered = {
     [Symbol.dispose]: registerTerminalActions(scopedThreadKey(threadRef), run),
   };
@@ -41,5 +45,7 @@ it("offers every terminal action and runs it for the terminal the palette opened
   dispatchCommandPalette({ _tag: "SetOpen", open: false });
   expect(run).not.toHaveBeenCalled();
   expect(runPendingPaletteCommand()).toBe(true);
-  await vi.waitFor(() => expect(run.mock.calls).toEqual([["terminal.zoom", "right-panel"]]));
+  await vi.waitFor(() =>
+    expect(run.mock.calls).toEqual([["terminal.zoom", "right-panel", "term-1"]]),
+  );
 });

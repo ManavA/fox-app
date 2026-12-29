@@ -336,9 +336,9 @@
       --color-card-alt: #ffffff;
       --color-card-translucent: rgba(255, 255, 255, 0.8);
       --color-thread-canvas: #fafafa;
-      --color-thread-selected: #efefef;
+      --color-thread-selected: #d9d9d9;
       --color-thread-selected-foreground: #171717;
-      --color-thread-selected-foreground-muted: #626262;
+      --color-thread-selected-foreground-muted: #5f5f5f;
       --color-thread-hover: #eeeeef;
       --color-row-hover: #efefef;
       --color-composer-panel: rgba(250, 250, 250, 0.88);
@@ -411,7 +411,7 @@
       --color-backdrop: rgba(0, 0, 0, 0.22);
       --color-drawer: #ededee;
       --color-drawer-foreground: #171717;
-      --color-drawer-foreground-muted: #626262;
+      --color-drawer-foreground-muted: #5f5f5f;
       --color-drawer-border: #929295;
       --color-drawer-shadow: rgba(0, 0, 0, 0.12);
       --color-dot-separator: rgba(98, 98, 98, 0.35);
@@ -662,7 +662,7 @@
       --color-card-alt: #ffffff;
       --color-card-translucent: rgba(255, 255, 255, 0.8);
       --color-thread-canvas: #ffffff;
-      --color-thread-selected: #efefef;
+      --color-thread-selected: #e2e2e2;
       --color-thread-selected-foreground: #171717;
       --color-thread-selected-foreground-muted: #626262;
       --color-thread-hover: #f3f3f3;
@@ -1314,9 +1314,9 @@
       --color-card-alt: #fdfafd;
       --color-card-translucent: rgba(250, 243, 251, 0.8);
       --color-thread-canvas: #fdf7fd;
-      --color-thread-selected: #f8f8f7;
+      --color-thread-selected: #d1d1d3;
       --color-thread-selected-foreground: #454554;
-      --color-thread-selected-foreground-muted: #ac1668;
+      --color-thread-selected-foreground-muted: #ab1568;
       --color-thread-hover: #f8f8f7;
       --color-row-hover: #eccfe3;
       --color-composer-panel: rgba(253, 247, 253, 0.88);
@@ -1389,7 +1389,7 @@
       --color-backdrop: rgba(0, 0, 0, 0.22);
       --color-drawer: #f2e1f4;
       --color-drawer-foreground: #454554;
-      --color-drawer-foreground-muted: #ac1668;
+      --color-drawer-foreground-muted: #ab1568;
       --color-drawer-border: #eceae9;
       --color-drawer-shadow: rgba(0, 0, 0, 0.12);
       --color-dot-separator: rgba(172, 22, 104, 0.35);
@@ -1477,7 +1477,7 @@
       --color-card-alt: #2c2631;
       --color-card-translucent: rgba(41, 35, 45, 0.8);
       --color-thread-canvas: #1f1a24;
-      --color-thread-selected: #261922;
+      --color-thread-selected: #362b33;
       --color-thread-selected-foreground: #f4f4f5;
       --color-thread-selected-foreground-muted: #e7d0dd;
       --color-thread-hover: #261922;

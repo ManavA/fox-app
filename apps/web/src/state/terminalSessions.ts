@@ -171,7 +171,12 @@ const attachedTerminalSessionFamily = Atom.family((key: string) => {
     const canRead = sessionHasScope(session, AuthTerminalReadScope);
     const canOperate = sessionHasScope(session, AuthTerminalOperateScope);
     const attach = canOperate
-      ? get(terminalEnvironment.attach({ environmentId, input: terminal }))
+      ? get(
+          terminalEnvironment.attach({
+            environmentId,
+            input: { ...terminal, pansSharedGrid: true },
+          }),
+        )
       : canRead
         ? get(
             terminalEnvironment.observe({

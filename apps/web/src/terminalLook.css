@@ -839,10 +839,6 @@ html[data-app-look="terminal"]:has([data-terminal-topline] [data-sidebar="trigge
 
 [data-terminal-session-chat] [data-timeline-row-kind="proposed-plan"] :is([data-slot="badge"], svg),
 [data-terminal-session-chat] [data-timeline-row-kind="working"] > div > div:has(> span:only-child),
-[data-terminal-tabs="1"] [role="tab"] > span:not(.sr-only) {
-  display: none;
-}
-
 [data-terminal-session-chat] [data-timeline-row-kind="proposed-plan"] > div > div > div {
   border: 0;
   background: transparent;
@@ -882,8 +878,7 @@ html[data-app-look="terminal"]:has([data-terminal-topline] [data-sidebar="trigge
   padding-inline: 1ch;
 }
 
-[data-terminal-tabs] [role="tab"] svg,
-[data-terminal-tabs="1"] [role="tab"] {
+[data-terminal-tabs] [role="tab"] svg {
   display: none;
 }
 

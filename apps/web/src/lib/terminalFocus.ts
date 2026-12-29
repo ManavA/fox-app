@@ -12,9 +12,12 @@ export function getTerminalFocusOwner(doc: Document = document): TerminalFocusOw
   const activeElement = doc.activeElement;
   if (!(activeElement instanceof HTMLElement)) return null;
   if (!activeElement.isConnected) return null;
-  const owner = activeElement.closest<HTMLElement>("[data-terminal-owner]")?.dataset.terminalOwner;
-  if (owner === "drawer" || owner === "right-panel") return owner;
-  return null;
+  return terminalOwnerOf(activeElement);
+}
+
+function terminalOwnerOf(element: Element): TerminalFocusOwner | null {
+  const owner = element.closest<HTMLElement>("[data-terminal-owner]")?.dataset.terminalOwner;
+  return owner === "drawer" || owner === "right-panel" ? owner : null;
 }
 
 export function isTerminalFocused(doc: Document = document): boolean {
@@ -40,6 +43,8 @@ export interface TerminalViewportActions {
   readonly selectAll: () => void;
   readonly scrollToBottom: () => void;
   readonly jumpToCommand: (direction: "previous" | "next") => boolean;
+  /** The columns and rows its pane has room for. */
+  readonly fittingGrid: () => { readonly cols: number; readonly rows: number } | undefined;
 }
 
 interface TerminalFocusTarget {
@@ -52,11 +57,22 @@ interface TerminalFocusTarget {
   readonly actions?: TerminalViewportActions;
 }
 
+export interface FocusedTerminal {
+  readonly threadRef: ScopedThreadRef;
+  readonly terminalId: string;
+  readonly owner: TerminalFocusOwner | null;
+}
+
 const focusTargets = new Set<TerminalFocusTarget>();
-export function readFocusedTerminal(element: Element | null) {
-  return element
-    ? [...focusTargets].find((target) => target.element?.contains(element))
-    : undefined;
+export function readFocusedTerminal(element: Element | null): FocusedTerminal | null {
+  const target = element && [...focusTargets].find((target) => target.element?.contains(element));
+  return target
+    ? {
+        threadRef: target.threadRef,
+        terminalId: target.terminalId,
+        owner: terminalOwnerOf(element),
+      }
+    : null;
 }
 const lastThreadFocus = new Map<
   string,

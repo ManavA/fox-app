@@ -95,6 +95,8 @@ export function WorkspaceChatPane({
   back,
   onFocusPane,
   onClose,
+  detailsRef,
+  detailsButtonRef,
   children,
 }: {
   readonly thread: ScopedThreadRef;
@@ -102,6 +104,8 @@ export function WorkspaceChatPane({
   readonly back?: boolean;
   readonly onFocusPane: () => void;
   readonly onClose: () => void;
+  readonly detailsRef?: Ref<HTMLDivElement>;
+  readonly detailsButtonRef?: Ref<HTMLDivElement>;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -115,10 +119,11 @@ export function WorkspaceChatPane({
       onFocusCapture={onFocusPane}
       className="workspace-pane flex h-full min-w-0 flex-col overflow-hidden border-s border-border"
     >
-      <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border bg-card px-3 text-xs font-medium">
+      <header className="@container flex min-h-8 shrink-0 items-center gap-1 border-b border-border bg-card px-3 text-xs font-medium">
         <span className="min-w-0 truncate" dir={textDirection(title)}>
           {title}
         </span>
+        <div ref={detailsButtonRef} className="ms-auto" />
         <button
           type="button"
           aria-label={back ? undefined : gt`Close ${{ title }}`}
@@ -135,6 +140,7 @@ export function WorkspaceChatPane({
           )}
         </button>
       </header>
+      <div ref={detailsRef} className="shrink-0" />
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
     </section>
   );
@@ -240,7 +246,7 @@ function WorkspaceTabItem({
         role="presentation"
         data-selected={selected || undefined}
         ref={terminal?.observeTitle}
-        className="group/tab flex min-w-0 shrink-0 items-center rounded-t-md border border-transparent bg-card text-xs hover:border-input data-selected:border-input data-selected:border-b-background data-selected:bg-background"
+        className="group/tab flex min-w-0 shrink-0 items-center rounded-md text-xs hover:bg-sidebar-row-hover data-selected:bg-sidebar-row-active forced-colors:data-selected:outline-2 forced-colors:data-selected:-outline-offset-2"
       >
         <SharedTooltipTrigger
           label={hint}
@@ -274,7 +280,7 @@ function WorkspaceTabItem({
                     : undefined,
                 );
               }}
-              className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-t-md px-3 text-muted-foreground hover:text-foreground aria-selected:font-semibold aria-selected:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+              className="flex min-h-(--workspace-tab-height) max-w-52 items-center gap-2 rounded-md ps-3 pe-1 text-muted-foreground hover:text-foreground aria-selected:font-medium aria-selected:text-sidebar-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             />
           }
         >
@@ -441,7 +447,7 @@ export function WorkspaceTabs({
       ?.focus();
   };
   return (
-    <div className="flex min-h-(--workspace-topbar-height) min-w-0 flex-1 items-end gap-1 workspace-tab-titlebar">
+    <div className="flex min-h-(--workspace-topbar-height) min-w-0 flex-1 items-center gap-1 ps-2 workspace-tab-titlebar">
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -455,9 +461,9 @@ export function WorkspaceTabs({
             data-terminal-tabs={terminal ? tabs.length : undefined}
             aria-label={gt`Workspace tabs`}
             ref={strip}
-            className="workspace-tabs-scroll min-w-0 overflow-x-auto overflow-y-hidden pt-1"
+            className="workspace-tabs-scroll min-w-0 overflow-x-auto overflow-y-hidden"
           >
-            <div ref={content} className="flex w-max items-end gap-1">
+            <div ref={content} className="flex w-max items-center gap-1">
               {tabs.map((tab, index) => (
                 <WorkspaceTabItem
                   key={tab.id}
@@ -476,17 +482,13 @@ export function WorkspaceTabs({
           </div>
         </SortableContext>
       </DndContext>
-      {newTab ? (
-        <div className="flex h-[calc(var(--workspace-tab-height)+2px)] shrink-0 items-center">
-          {newTab}
-        </div>
-      ) : null}
+      {newTab ? <div className="flex shrink-0 text-muted-foreground">{newTab}</div> : null}
       {canReopen ? (
         <button
           type="button"
           aria-label={gt`Reopen tab`}
           onClick={onReopen}
-          className="m-1 grid size-7 shrink-0 place-items-center rounded-md border border-input bg-card text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
+          className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
         >
           <Undo2Icon className="size-4" aria-hidden />
         </button>
