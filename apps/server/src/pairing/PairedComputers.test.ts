@@ -10,6 +10,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
@@ -19,9 +20,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../config.ts";
 import * as PairClient from "./PairClient.ts";
 import * as PairDoor from "./PairDoor.ts";
+import * as PairRoutes from "./PairRoutes.ts";
 import { makeCertificate, type PairIdentity } from "./pairCertificate.ts";
 import { codeKey, proofOf } from "./pairProof.ts";
 import {
+  eventually,
   layerPairNetwork,
   makeComputer,
   pairComputers,
@@ -268,6 +271,44 @@ it.live(
       expect(yield* a.door.port).toBeNull();
       expect(port).not.toBeNull();
     }),
+);
+
+it.live("finds a computer again soon after it restarted, without being asked", () =>
+  Effect.gen(function* () {
+    const other = yield* makeComputer("a");
+    const here = yield* makeComputer("b", { watch: Duration.millis(50) });
+    yield* pairComputers(other, here, { asked: "memory" });
+    yield* here.until(({ computers }) => computers[0]?.status === "on");
+    const { addresses } = (yield* here.keys.list)[0]!;
+    yield* here.keys.setAddresses(other.id, ["127.0.0.1:1"]);
+    yield* here.pairs.refresh;
+    yield* here.until(({ computers }) => computers[0]?.status === "off");
+    yield* here.keys.setAddresses(other.id, addresses);
+    yield* here
+      .until(({ computers }) => computers[0]?.status === "on")
+      .pipe(Effect.timeout("5 seconds"));
+  }),
+);
+
+it.live("calls a computer on as soon as work reaches it", () =>
+  Effect.gen(function* () {
+    const other = yield* makeComputer("a");
+    const here = yield* makeComputer("b");
+    yield* other.serve(Layer.empty);
+    yield* pairComputers(other, here, { asked: "workers" });
+    yield* eventually(here.links.list, (links) => links[0]?.status === "reachable");
+    const { addresses, fingerprint } = (yield* here.keys.list)[0]!;
+    yield* here.keys.setAddresses(other.id, ["127.0.0.1:1"]);
+    yield* here.pairs.refresh;
+    yield* here.until(({ computers }) => computers[0]?.status === "off");
+    yield* here.keys.setAddresses(other.id, addresses);
+    // A restart there ends the open connections too.
+    yield* Context.get(here.context, PairRoutes.PairRoutes).drop(fingerprint);
+    yield* here.links.list;
+    yield* here
+      .until(({ computers }) => computers[0]?.status === "on")
+      .pipe(Effect.timeout("5 seconds"));
+  }),
 );
 
 it.live("ends a removed computer's access while it is off, and tells it later", () =>

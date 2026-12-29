@@ -1,3 +1,4 @@
+import { linksAsPaired } from "@t3tools/client-runtime/state/pairing";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type ConnectionRouteKind,
@@ -65,6 +66,7 @@ import {
 } from "~/state/environments";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { peerLinkEnvironment, peerLinkListsAtom, usePeerLinkHosts } from "~/state/peerLinks";
+import { usePairedComputers } from "~/state/pairing";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { relayEnvironmentDiscovery } from "~/state/relay";
 import { preparedConnectionsAtom, useEnvironmentsWithScope } from "~/state/session";
@@ -277,6 +279,7 @@ function useFleetGraph() {
   const nowMinute = useNowMinute();
   const hostsKey = environmentIdsKey(hosts.map((host) => host.environmentId));
   const lists = useAtomValue(peerLinkListsAtom(hostsKey));
+  const paired = usePairedComputers();
   const registry = useContext(RegistryContext);
   // Links made from another client or the CLI bump nothing these lists read, so coming back to
   // the window asks again, as the list view does, and so does a change in which machines can be
@@ -333,7 +336,10 @@ function useFleetGraph() {
         list === undefined
           ? { state: connected && !offersLinks ? "off" : "unknown" }
           : list._tag === "Success"
-            ? { state: "loaded", links: list.value.links }
+            ? {
+                state: "loaded",
+                links: linksAsPaired(list.value.links, paired.get(environment.environmentId) ?? []),
+              }
             : list._tag === "Failure"
               ? { state: "error", message: formatEnvironmentQueryError(list.cause, m) }
               : { state: "loading" },

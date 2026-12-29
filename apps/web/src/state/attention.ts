@@ -16,6 +16,7 @@ import {
   presentThreadShell,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { askedOnComputer } from "@t3tools/client-runtime/state/agent-list";
 import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import { ThreadId, type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
@@ -46,6 +47,8 @@ interface AttentionBase {
   readonly name: string;
   readonly reason: AttentionReason;
   readonly project: string | undefined;
+  /** The other computer where a worker of the chat waits for an approval. */
+  readonly computer?: string | undefined;
 }
 export type AttentionItem = AttentionBase &
   (
@@ -183,9 +186,13 @@ function readChatItem(
     thread.lastVisitedAt,
     get(attentionUiAtom).visits[key],
   );
-  const reason = chatAttentionReason(
-    resolveThreadListRowStatus({ ...thread, connectionPhase: "connected", lastVisitedAt }),
-  );
+  const status = resolveThreadListRowStatus({
+    ...thread,
+    connectionPhase: "connected",
+    lastVisitedAt,
+  });
+  const computer = askedOnComputer(status, thread);
+  const reason = computer === undefined ? chatAttentionReason(status) : "permission";
   if (reason === null) return undefined;
   if (
     reason === "failed" &&
@@ -202,7 +209,16 @@ function readChatItem(
   ) {
     return undefined;
   }
-  return { kind: "chat", key, ref, reason, name: thread.title, project: project?.title, thread };
+  return {
+    kind: "chat",
+    key,
+    ref,
+    reason,
+    computer,
+    name: thread.title,
+    project: project?.title,
+    thread,
+  };
 }
 
 function readTerminalItem(
@@ -313,12 +329,14 @@ const attentionThread = Atom.family((key: string) => {
 interface AttentionBadge {
   readonly reason: AttentionReason;
   readonly name: string;
+  readonly computer?: string | undefined;
   readonly failedAt?: number;
 }
 
 const sameBadge = (left: AttentionBadge | undefined, right: AttentionBadge | undefined) =>
   left?.reason === right?.reason &&
   left?.name === right?.name &&
+  left?.computer === right?.computer &&
   left?.failedAt === right?.failedAt;
 
 const chatBadgeAtoms = Atom.family((key: string) => {
@@ -326,7 +344,7 @@ const chatBadgeAtoms = Atom.family((key: string) => {
   return Atom.make((get): AttentionBadge | undefined => {
     const raw = get(attentionThread(key));
     const item = raw === undefined ? undefined : readChatItem(get, ref, raw);
-    return item && { reason: item.reason, name: item.name };
+    return item && { reason: item.reason, name: item.name, computer: item.computer };
   }).pipe(Atom.withEquality(sameBadge));
 });
 

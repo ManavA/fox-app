@@ -37,7 +37,7 @@ export function AttentionListRow({
         {item.name}
       </span>
       <span className="block truncate text-xs text-muted-foreground" dir="auto">
-        {[item.project, attentionReasonLabel(item.reason, item.name, m)]
+        {[item.project, attentionReasonLabel(item.reason, item.name, m, item.computer)]
           .filter(Boolean)
           .join(" · ")}
       </span>

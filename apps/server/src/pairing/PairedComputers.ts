@@ -91,6 +91,9 @@ export class PairTiming extends Context.Reference<PairTimings>("t3/pairing/PairT
   }),
 }) {}
 
+/** How long a computer that just went away is looked for at each `watch`: it may be restarting. */
+const RETURNS_WITHIN = Duration.minutes(1);
+
 /** What a paired computer says of itself at each contact. */
 const Greeting = Schema.Struct({
   pairing: Schema.Int,
@@ -268,6 +271,7 @@ const make = Effect.gen(function* () {
   const status = new Map<EnvironmentId, PairedComputer["status"]>();
   /** Keys of the computers that only the relay reaches, and when they were last greeted over it. */
   const far = new Map<string, number>();
+  let lookOutUntil = 0;
   const snapshot = yield* SubscriptionRef.make<PairingSnapshot>({
     step: { step: "idle" },
     computers: [],
@@ -465,6 +469,9 @@ const make = Effect.gen(function* () {
       } else if (refusal?.error === "needs_update") {
         status.set(row.environmentId, "other_version");
       } else {
+        if (status.get(row.environmentId) === "on") {
+          lookOutUntil = now + Duration.toMillis(RETURNS_WITHIN);
+        }
         status.set(row.environmentId, answer?.status === 403 ? "removed" : "off");
       }
     },
@@ -488,6 +495,13 @@ const make = Effect.gen(function* () {
     yield* publish;
   });
 
+  const greetSilent = Effect.gen(function* () {
+    const silent = (yield* rows).filter(({ environmentId }) => status.get(environmentId) !== "on");
+    if (silent.length === 0) return;
+    yield* Effect.forEach(silent, (row) => contact(row), { concurrency: 4, discard: true });
+    yield* publish;
+  });
+
   /** Contacts at intervals, and at once when the network came back or the computer woke. */
   const keepContact = Effect.gen(function* () {
     let network = "";
@@ -500,21 +514,20 @@ const make = Effect.gen(function* () {
       const late =
         Math.abs(now - lookedAt) > Duration.toMillis(timing.watch) + Duration.toMillis(SLEPT);
       const woke = late || network !== before;
-      if (woke) yield* relay.retryNow;
+      if (woke) {
+        lookOutUntil = now + Duration.toMillis(RETURNS_WITHIN);
+        yield* relay.retryNow;
+      }
       if (now >= contactAt || woke) {
         if ((yield* rows).length > 0) yield* greetAll(!woke);
         contactAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(timing.contact);
+      } else if (now < lookOutUntil) {
+        yield* greetSilent;
       }
       lookedAt = yield* Clock.currentTimeMillis;
     }).pipe(Effect.repeat(Schedule.spaced(timing.watch)));
   });
-  const wake = Effect.gen(function* () {
-    yield* relay.retryNow;
-    const silent = (yield* rows).filter(({ environmentId }) => status.get(environmentId) !== "on");
-    if (silent.length === 0) return;
-    yield* Effect.forEach(silent, (row) => contact(row), { concurrency: 4, discard: true });
-    yield* publish;
-  });
+  const wake = Effect.andThen(relay.retryNow, greetSilent);
 
   /** The timer that ends a session does not run while the computer sleeps. */
   const overdue = ({ expiresAt }: Showing | Agreeing) =>
@@ -754,7 +767,12 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const row = (yield* keys.list).find((known) => pairOrigin(known.fingerprint) === origin);
           if (row === undefined) return yield* failed("unknown_computer");
-          return (yield* connectTo(row)).socket;
+          const { socket } = yield* connectTo(row);
+          // Work got through, so the list must not go on calling it off.
+          if (status.get(row.environmentId) === "off") {
+            yield* contact(row).pipe(Effect.andThen(publish), Effect.forkIn(scope));
+          }
+          return socket;
         }),
       ),
     (origin) =>

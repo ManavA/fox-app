@@ -138,7 +138,16 @@ it.each([
               nativeItemId: remoteItemId,
               kind: "subagent",
               description: "Implement Anzen",
-              ...(waits ? { needsUserAction: true } : {}),
+              ...(waits
+                ? {
+                    needsUserAction: true,
+                    asksThere: {
+                      environmentId: EnvironmentId.make("boat"),
+                      threadId: ThreadId.make("remote-child"),
+                      label: "Boat",
+                    },
+                  }
+                : {}),
             },
           ],
           turnItems: [
@@ -186,6 +195,7 @@ it.each([
     return;
   }
   await expect.element(screen.getByText("Waiting on you", { exact: false })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: shows, exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   const details = page.getByRole("region", { name: "Background work" });
   await expect.element(details.getByText(shows)).toBeVisible();

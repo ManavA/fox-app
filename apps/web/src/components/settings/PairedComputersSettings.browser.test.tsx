@@ -159,7 +159,9 @@ it("lists a paired computer with its state, rights and removal", async () => {
   await expect.element(screen.getByText("You paired it as Mac mini.")).toBeVisible();
   await expect.element(screen.getByText(/lets this computer start workers/)).toBeVisible();
   // With memory alone there are no workers to answer for, and an older server has no switch.
-  const answers = screen.getByRole("switch", { name: "Let this computer answer for its workers" });
+  const answers = screen.getByRole("switch", {
+    name: "Mac mini may answer for the workers it starts here",
+  });
   await screen.rerender(row({ ...computer, answersWork: false }));
   await expect.element(answers).not.toBeInTheDocument();
   await screen.rerender(row({ ...computer, access: "workers" }));

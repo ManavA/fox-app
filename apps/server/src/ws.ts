@@ -168,6 +168,7 @@ import * as MemorySync from "./pairing/MemorySync.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
+import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 
 import * as DateTime from "effect/DateTime";
@@ -3880,6 +3881,7 @@ const layerWsRpc = (
         const peerLinks = yield* PeerLinks.PeerLinks;
         const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
+        const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
         const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
         const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
@@ -4768,6 +4770,9 @@ const layerWsRpc = (
               return yield* new PeerLinkAnswerError({ reason: "not_a_person", label: "" });
             }
             yield* peerThreadRelay.answer(input, (yield* currentClientLabel).slice(0, 100));
+            if (input.answer.type === "decision" && input.answer.decision === "decline") {
+              yield* remoteDelegation.declined(input);
+            }
           }),
           [WS_METHODS.peerLinksPairClient]: (input) =>
             peerClientPairing.request(input, currentSession),
@@ -5830,6 +5835,7 @@ export const layer = Layer.unwrap(
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
+    const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
@@ -5902,7 +5908,12 @@ export const layer = Layer.unwrap(
                 ),
               ),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
+                  Layer.succeed(RemoteDelegation.RemoteDelegation, remoteDelegation),
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
               Layer.provide(

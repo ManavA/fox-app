@@ -24,6 +24,7 @@ import {
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import { getClientSettings } from "../hooks/useSettings";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { openAskingWorker } from "./askingWorker";
 import { resolveThreadOpenRoute } from "./sideChatPane";
 import type { AttentionItem } from "../state/attention";
 import { seeTerminalFailure } from "../state/attention";
@@ -54,6 +55,7 @@ export async function openAttentionChat(
     return;
   }
   revealMainWindow();
+  openAskingWorker(ref, thread.pendingBackgroundTasks);
   await router.navigate({
     to: "/$environmentId/$threadId",
     params: resolveThreadOpenRoute(ref, thread, false),

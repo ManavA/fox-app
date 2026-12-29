@@ -1,10 +1,11 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { PairedComputer } from "@t3tools/contracts/pairing";
+import { PAIR_HOST_SUFFIX, type PairedComputer } from "@t3tools/contracts/pairing";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import * as DateTime from "effect/DateTime";
 import { mSource } from "gt-i18n";
 import { expect, it } from "vite-plus/test";
 
-import { pairedComputerStatus, pairingFailureText } from "./pairing.ts";
+import { linksAsPaired, pairedComputerStatus, pairingFailureText } from "./pairing.ts";
 
 const computer: PairedComputer = {
   environmentId: EnvironmentId.make("mini"),
@@ -32,4 +33,30 @@ it("counts the tries left and names the computer to update", () => {
   expect(text({ reason: "needs_update", older: "Mac mini" })).toBe(
     "Update Fox on Mac mini, then pair again.",
   );
+});
+
+it("shows a paired computer's link on or off as the pair says, and leaves other links", () => {
+  const link = (id: string, url: string, status: PeerLinkSummary["status"]): PeerLinkSummary => ({
+    environmentId: EnvironmentId.make(id),
+    label: id,
+    urls: [url],
+    access: "full-access",
+    linkedAt: computer.pairedAt,
+    expiresAt: DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
+    lastReachedAt: null,
+    lastError: null,
+    status,
+  });
+  const pair = `https://p-x${PAIR_HOST_SUFFIX}`;
+  const shown = (status: PairedComputer["status"], links: ReadonlyArray<PeerLinkSummary>) =>
+    linksAsPaired(links, [{ ...computer, status }]).map((entry) => entry.status);
+  expect(shown("on", [link("mini", pair, "unreachable")])).toEqual(["reachable"]);
+  expect(shown("off", [link("mini", pair, "reachable")])).toEqual(["unreachable"]);
+  expect(shown("on", [link("mini", pair, "expired")])).toEqual(["expired"]);
+  expect(
+    shown("on", [
+      link("mini", "https://mini.example", "unreachable"),
+      link("box", pair, "unreachable"),
+    ]),
+  ).toEqual(["unreachable", "unreachable"]);
 });

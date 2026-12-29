@@ -9,6 +9,7 @@ import type {
   PairingFailureReason,
   PairingRelay,
 } from "@t3tools/contracts/pairing";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
@@ -18,6 +19,7 @@ import { msg, part, plural, type M } from "gt-i18n";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { offersLinkedEnvironments } from "../linkRequest.ts";
 import { formatRelativeTimeLabel } from "../relativeTime.ts";
+import { peerLinkRoute } from "./peerLinks.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
@@ -139,6 +141,23 @@ export function pairedComputerStatus(computer: PairedComputer, m: M, now: string
   );
   return m(msg`Off. Last seen ${{ time }}`);
 }
+
+/**
+ * The links, with a paired computer on or off as its pair says. The pair is pushed at each change,
+ * while a link was asked once, and its server can be slower to answer than the pair itself.
+ */
+export const linksAsPaired = (
+  links: ReadonlyArray<PeerLinkSummary>,
+  computers: ReadonlyArray<Pick<PairedComputer, "environmentId" | "status">>,
+): ReadonlyArray<PeerLinkSummary> =>
+  links.map((link) => {
+    const pair = computers.find(({ environmentId }) => environmentId === link.environmentId);
+    if (pair === undefined || link.status === "expired" || peerLinkRoute(link) !== "paired") {
+      return link;
+    }
+    if (pair.status === "on") return { ...link, status: "reachable" };
+    return pair.status === "off" ? { ...link, status: "unreachable" } : link;
+  });
 
 /** What the other computer lets this one do there. */
 export const theirAccessTexts = {

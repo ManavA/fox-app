@@ -254,6 +254,7 @@ import {
   newProjectId,
 } from "../lib/utils";
 import { readNextAgentNeedingYou } from "../state/agentList";
+import { openAskingWorker } from "../lib/askingWorker";
 import { buildThreadRouteParams } from "../threadRoutes";
 import {
   applyWslEnvironmentConfiguration,
@@ -2306,6 +2307,7 @@ function OpenCommandPaletteDialog(props: {
         toastManager.add(stackedThreadToast({ type: "info", title: gt`No agent needs you` }));
         return;
       }
+      openAskingWorker(next);
       await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(next) });
     },
   });

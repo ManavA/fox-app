@@ -122,7 +122,7 @@ Under **Paired computers** you can change this later. Three settings are yours a
 
 - **What it may do here** is the menu beside each computer. The line under its name says what the other computer allows in return.
 - **My work may go there** lets your agents send code and tasks to it. **Memory and workers** turns it on when you pair. The other computer cannot turn it on.
-- **Let this computer answer for its workers** lets the person at the other computer answer what its own workers here ask for. It is on when you pair with workers, and off for computers that you paired before Fox had it. Turning it off, choosing **Memory only** or removing the computer ends it at once.
+- **_Name_ may answer for the workers it starts here**, with the other computer's name, lets the person at that computer answer what its workers here ask for. It is on when you pair with workers, and off for computers that you paired before Fox had it. Turning it off, choosing **Memory only** or removing the computer ends it at once.
 
 **Remove** ends it on both and stops the work that the other computer started here. That includes its turns in your own chats, but the chats stay. Webhook URLs are not shown to a paired computer or its devices, and the schedules that it saved here get a new one. If the other computer is off, it can no longer connect, and still lists this one until you remove it there. Devices that it let in with its own access under **Full access** lose theirs too, also when you lower it. Its agents acted as you, though, so still check **Sharing & access** for devices you do not know. That page lists the paired computer as well, but it signs in again after a revoke there.
 
@@ -164,14 +164,14 @@ Fox syncs when the computers meet, within about a minute after an agent finishes
 
 ### Answer for a worker on another computer
 
-When a worker on a paired computer needs you, the chat that started it says **Needs you**. Choose **Open approval**. The card shows the whole command, its folder and the computer.
+When a worker on a paired computer needs your approval, the chat that started it says **Needs your approval on** and the computer's name. Open that chat from the sidebar, the notification or **Next**: the card is open beside it. If you closed the card, choose **Open approval** in the chat. The card shows the whole command, its folder and the computer.
 
-- **Approvals**: choose **Allow once** or **Deny**. Lasting permissions and other access can only be given on the computer where the worker runs.
-- **Questions**: choose an answer or write your own.
+- **Approvals**: choose **Allow once** or **Deny**. If you deny it, the agent that started the worker is told so with the worker's result. Lasting permissions and other access can only be given on the computer where the worker runs.
+- **Questions** go to the agent that started the worker first. You can also open the worker and choose an answer or write your own.
 - **Who can answer**: only you, in the Fox app, its web page or that page on a phone. Fox gives agents no tool or command for it. It works only for workers that this computer started and that nobody there took over.
 - **What this does not stop**: a program on this computer that can read the pair's token in Fox's state folder (`~/.fox`) can answer as you. So can a program with a Fox token that may manage access, because it can pair an app of its own. If you run agents here that you do not trust, turn the switch off on the other computer.
 - **One answer**: if someone answered there first, or the request changed, Fox says so and sends nothing.
-- **The other computer decides**: its setting **Let this computer answer for its workers** must be on, and its Fox must be new enough. Both computers write the answer to their logs.
+- **The other computer decides**: its setting that this computer **may answer for the workers it starts here** must be on, and its Fox must be new enough. Both computers write the answer to their logs.
 
 ## Link another environment
 

@@ -1,4 +1,5 @@
 import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import { needsApprovalOn } from "@t3tools/client-runtime/state/agent-list";
 import { type TerminalSummary } from "@t3tools/contracts/terminal";
 import { msg, type M } from "gt-react";
 
@@ -40,7 +41,14 @@ export function terminalAttention(terminal: AttentionTerminal, seenAt: number) {
   return failedAt > seenAt ? { reason: "failed" as const, failedAt } : null;
 }
 
-export function attentionReasonLabel(reason: AttentionReason, name: string, m: M): string {
+/** `computer` is the other one, where a worker of this chat asks. */
+export function attentionReasonLabel(
+  reason: AttentionReason,
+  name: string,
+  m: M,
+  computer?: string,
+): string {
+  if (computer !== undefined) return m(needsApprovalOn(computer));
   switch (reason) {
     case "permission":
       return m(msg`${{ name }} asks for permission`);

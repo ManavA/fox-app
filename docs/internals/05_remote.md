@@ -66,6 +66,12 @@ Pairing exchanges keys; it uses neither the server's own port nor its sessions.
   `peerLinks.answerThread` RPC offers it, and only to a session that `EnvironmentAuth.isPersonsClient`
   accepts. That guards Fox's own ways, not the computer: a program that reads the pair's token in the state
   folder, or that has `access:write` and pairs a client of its own, can answer too.
+  A refusal is kept in the task's `remoteChild.declined`, and its result to the parent starts with it.
+- **On or off comes from the pair.** The list of computers shows the pair's greeting, which the door
+  answers. A link asks the main server behind that door, over a request of its own on the same encrypted
+  way, and only once per listing. `linksAsPaired` lets the pushed answer of the pair win for paired links.
+  A computer that just went away is greeted at every `watch` for a minute, since it may be restarting, and
+  at once when work gets through to it.
 - **What a pair lets in ends with it.** Codes, clients and sessions made with a pair's session, or with
   one that it let in, carry `paired_session_id`, the pair's own session. They end when it does and when
   its access drops below _Full access_, and they work only while it has that. Dropping it also stops the

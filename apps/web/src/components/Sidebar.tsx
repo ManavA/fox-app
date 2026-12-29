@@ -1,4 +1,5 @@
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
+import { openAskingWorker } from "../lib/askingWorker";
 import { useShallow } from "zustand/react/shallow";
 import { SidebarListSwitch } from "./sidebar/SidebarListSwitch";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1831,6 +1832,7 @@ export default function Sidebar({
     if (isMobile) {
       setOpenMobile(false);
     }
+    openAskingWorker(threadRef);
     return router.navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(threadRef),

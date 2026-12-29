@@ -1,5 +1,6 @@
 import type { RaceStatus } from "@t3tools/contracts/swarm";
 import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
+import { workersAskingThere } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { type Msg, msg } from "gt-i18n";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -8,6 +9,7 @@ import {
   resolveThreadListRowStatus,
   resolveThreadListStatus,
   type ThreadListRowStatusInput,
+  type ThreadListStatus,
 } from "./threadStatus.ts";
 
 /** Top to bottom, as the list draws them. */
@@ -50,6 +52,17 @@ export function resolveAgentListState(
   }
 }
 
+export const needsApprovalOn = (computer: string) => msg`Needs your approval on ${{ computer }}`;
+
+/** The other computer where a worker waits for an approval, when that is what the chat waits for. */
+export const askedOnComputer = (
+  status: ThreadListStatus,
+  thread: Pick<AgentThreadInput, "pendingBackgroundTasks">,
+): string | undefined =>
+  status === "action"
+    ? workersAskingThere(thread.pendingBackgroundTasks ?? [])[0]?.label
+    : undefined;
+
 /** What the agent wants from the user, on one line. Null when it wants nothing. */
 export function describeAgentRequest(thread: AgentThreadInput): string | Msg | null {
   const terminal = thread.terminalProgram;
@@ -83,8 +96,12 @@ export function describeAgentRequest(thread: AgentThreadInput): string | Msg | n
     case "input":
       if (request == null) return msg("A subagent asks a question");
       return summary === null ? msg("Asks a question") : msg`Asks: ${{ question: summary }}`;
-    case "action":
-      return msg("Waits for something only you can do");
+    case "action": {
+      const computer = askedOnComputer(status, thread);
+      return computer === undefined
+        ? msg("Waits for something only you can do")
+        : needsApprovalOn(computer);
+    }
     case "request":
       return msg("A guest sent a message");
     case "failed":

@@ -244,7 +244,7 @@ export function PairedComputerRow({
           {access === "memory" || answersWork === undefined ? null : (
             <label className="flex w-fit items-center gap-2 text-xs">
               <Switch checked={answersWork} disabled={busy} onCheckedChange={onAnswersWork} />
-              <T>Let this computer answer for its workers</T>
+              {gt`${{ label }} may answer for the workers it starts here`}
             </label>
           )}
         </div>
