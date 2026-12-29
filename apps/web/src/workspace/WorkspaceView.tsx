@@ -231,6 +231,7 @@ export function WorkspaceView({
     Schema.Boolean,
   );
   const [paneTitleMount, setPaneTitleMount] = useState<HTMLDivElement | null>(null);
+  const [titleMount, setTitleMount] = useState<HTMLDivElement | null>(null);
   const [paneActionsMount, setPaneActionsMount] = useState<HTMLDivElement | null>(null);
   const [detailsMount, setDetailsMount] = useState<HTMLDivElement | null>(null);
   const [sheet, setSheet] = useState<{ tab: string; pane: string } | null>(null);
@@ -285,6 +286,7 @@ export function WorkspaceView({
   const compact = tab !== undefined && shownPanes.length < paneIds(tab.root).length;
   const besideDocked = shownPanes.includes("beside");
   const zoomed = tab?.zoomed === true && besideDocked;
+  const chatInTitleRow = !phone && !zoomed && shownPanes.includes("chat");
   const showPaneFocus = !zoomed && shownPanes.length > 1;
   const sheetPane =
     !background &&
@@ -1452,7 +1454,7 @@ export function WorkspaceView({
     <div data-workspace-tab-container="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         className={cn(
-          "workspace-titlebar relative z-10 flex min-h-(--workspace-topbar-height) shrink-0 items-end gap-1 bg-sidebar whitespace-nowrap",
+          "workspace-titlebar @container/title-row relative z-10 flex min-h-(--workspace-topbar-height) shrink-0 items-center gap-2 bg-sidebar whitespace-nowrap",
           isElectron && "drag-region",
         )}
       >
@@ -1502,7 +1504,10 @@ export function WorkspaceView({
             }
           />
         )}
-        <div className="flex h-[calc(var(--workspace-tab-height)+2px)] shrink-0 items-center gap-1 pe-2">
+        <div className="flex shrink-0 items-center gap-1 pe-2 wco:pe-(--workspace-native-controls-inset)">
+          {chatInTitleRow ? (
+            <div ref={setTitleMount} data-chat-header="" className="contents" />
+          ) : null}
           {!agentInTab &&
           pinned !== "none" &&
           available.includes(pinned) &&
@@ -1512,7 +1517,7 @@ export function WorkspaceView({
               type="button"
               aria-pressed={isPaneOpen(pinned)}
               onClick={() => togglePane(pinned)}
-              className="max-w-28 truncate px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+              className="max-w-28 truncate rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
             >
               {m(WORKSPACE_SPLIT_PANES[pinned].label)}
             </button>
@@ -1522,7 +1527,7 @@ export function WorkspaceView({
               type="button"
               aria-pressed={isPaneOpen("changes")}
               onClick={() => togglePane("changes")}
-              className="max-w-28 truncate px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+              className="max-w-28 truncate rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
             >
               {gt`Changes ${{ count: changedFiles }}`}
             </button>
@@ -1532,7 +1537,7 @@ export function WorkspaceView({
               type="button"
               aria-pressed={isPaneOpen("preview")}
               onClick={() => togglePane("preview")}
-              className="px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+              className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
             >
               {m(WORKSPACE_SPLIT_PANES.preview.label)}
             </button>
@@ -1542,7 +1547,7 @@ export function WorkspaceView({
               type="button"
               aria-pressed={isPaneOpen("plan")}
               onClick={() => togglePane("plan")}
-              className="px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+              className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
             >
               {m(WORKSPACE_SPLIT_PANES.plan.label)}
             </button>
@@ -1600,9 +1605,6 @@ export function WorkspaceView({
               }
             />
           ) : null}
-          {draftId !== undefined ? (
-            <div className="shrink-0 pe-2 wco:pe-(--workspace-native-controls-inset)" />
-          ) : null}
         </div>
       </div>
       {space?.tabs
@@ -1611,6 +1613,7 @@ export function WorkspaceView({
           <WorkspaceTabPanel key={other.id} workspaceId={workspaceId} tabId={other.id} hidden />
         ))}
       <TabsRightPanelProvider
+        titleMount={phone ? undefined : titleMount}
         workspace={
           draftId !== undefined && kind === null
             ? null

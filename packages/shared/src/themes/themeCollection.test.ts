@@ -10,6 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  BASIC_THEME_ID,
   FOX_THEME_ID,
   BUILT_IN_THEME_IDS,
   COLLECTION_THEME_IDS,
@@ -178,6 +179,17 @@ it("keeps workspace text, outlines and state marks readable in every bundled the
   }
   expect(failures.join("\n")).toBe("");
 });
+
+it.each([FOX_THEME_ID, BASIC_THEME_ID])(
+  "sets the selected chat and tab apart from the sidebar in %s",
+  (id) => {
+    const theme = APP_THEMES.find((entry) => entry.id === id)!;
+    for (const mode of ["light", "dark"] as const) {
+      const { sidebar, sidebarRowActive } = getThemeColorsForAppearance(theme, mode)!;
+      expect(themeContrast(sidebarRowActive, sidebar), mode).toBeGreaterThan(1.14);
+    }
+  },
+);
 
 it("distinguishes the main syntax scopes on each themed chat and code surface", () => {
   const mainScopes = [

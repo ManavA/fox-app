@@ -160,15 +160,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --glass-opacity: 80%;
   --glass-saturation: 1.14;
   --desktop-window-right-resize-inset: 0px;
-  --workspace-topbar-height: 52px;
-  --workspace-tab-height: 2rem;
-
-  @media (max-height: 600px) and (pointer: fine) {
-    --workspace-topbar-height: 40px;
-    --workspace-tab-height: 1.75rem;
-  }
+  /* DesktopWindow.ts centers the Mac window buttons in this height, at any window size and zoom. */
+  --workspace-topbar-height: 44px;
+  --workspace-tab-height: 1.75rem;
 
   @media (pointer: coarse) {
+    --workspace-topbar-height: 52px;
     --workspace-tab-height: 2.75rem;
   }
   --workspace-controls-top: 0px;
@@ -210,7 +207,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 .wco {
   --native-titlebar-height: env(titlebar-area-height, 0px);
-  --workspace-topbar-height: max(40px, env(titlebar-area-height, 52px));
+  --workspace-topbar-height: max(40px, env(titlebar-area-height, 44px));
   --workspace-controls-top: env(titlebar-area-y, 0px);
   --workspace-controls-left: calc(env(titlebar-area-x, 0px) + var(--workspace-controls-left-inset));
   --workspace-controls-right: calc(
@@ -235,8 +232,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 .workspace-pane[data-focused-workspace-pane]::after {
   position: absolute;
   z-index: 10;
-  inset: 0;
-  border: 2px solid var(--ring);
+  inset: 0 0 auto;
+  border-top: 2px solid var(--ring);
   pointer-events: none;
   content: "";
 }
@@ -3331,6 +3328,12 @@ code {
 [data-chat-header] [data-quiet-chat-header]:not(:hover, [data-pressed], [data-popup-open]) {
   background-color: transparent;
   border-color: transparent;
+}
+
+.workspace-titlebar
+  [data-chat-header]
+  [data-quiet-chat-header]:not(:hover, [data-pressed], [data-popup-open], :focus-visible) {
+  color: var(--muted-foreground);
 }
 
 :root:not([data-chat-width="comfortable"], [data-chat-width="full"])

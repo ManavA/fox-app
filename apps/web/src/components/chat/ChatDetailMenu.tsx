@@ -45,9 +45,11 @@ export function cycleChatDetail(): void {
 export function ChatDetailMenu({
   threadRef,
   shortcut,
+  iconOnly,
 }: {
   threadRef: ScopedThreadRef;
   shortcut: string | null;
+  iconOnly: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -68,9 +70,11 @@ export function ChatDetailMenu({
         }
       >
         <ListTreeIcon />
-        <span aria-hidden className="max-[1200px]:hidden @max-lg/chat-header:hidden">
-          {m(CHAT_DETAIL_LABELS[detail])}
-        </span>
+        {iconOnly ? null : (
+          <span aria-hidden className="max-[1200px]:hidden @max-lg/chat-header:hidden">
+            {m(CHAT_DETAIL_LABELS[detail])}
+          </span>
+        )}
       </SharedTooltipTrigger>
       <MenuPopup align="end" className="max-w-72">
         <>

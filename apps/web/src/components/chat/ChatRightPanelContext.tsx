@@ -42,8 +42,14 @@ interface PanelContext {
   readonly store: ChatRightPanelStore;
   readonly workspace: WorkspacePanel | null;
   readonly inTabs: boolean;
+  readonly titleMount: HTMLElement | null | undefined;
 }
-const classicContext: PanelContext = { store: classicPanels, workspace: null, inTabs: false };
+const classicContext: PanelContext = {
+  store: classicPanels,
+  workspace: null,
+  inTabs: false,
+  titleMount: undefined,
+};
 const RightPanelContext = createContext(classicContext);
 
 export function ClassicRightPanelProvider({ children }: { readonly children: ReactNode }) {
@@ -53,12 +59,14 @@ export function ClassicRightPanelProvider({ children }: { readonly children: Rea
 export function TabsRightPanelProvider({
   children,
   workspace,
+  titleMount,
 }: {
   readonly children: ReactNode;
   readonly workspace: WorkspacePanel | null;
+  readonly titleMount: HTMLElement | null | undefined;
 }) {
   return (
-    <RightPanelContext value={{ store: classicPanels, workspace, inTabs: true }}>
+    <RightPanelContext value={{ store: classicPanels, workspace, inTabs: true, titleMount }}>
       {children}
     </RightPanelContext>
   );
@@ -76,6 +84,11 @@ export function useWorkspaceRightPanel(): WorkspacePanel | null {
   return use(RightPanelContext).workspace;
 }
 
+/** Where the tabs' row takes the chat's controls: null while it shows none, undefined without such a row. */
+export function useWorkspaceTitleMount(): HTMLElement | null | undefined {
+  return use(RightPanelContext).titleMount;
+}
+
 export function useWorkspaceTabs(): boolean {
   return use(RightPanelContext).inTabs;
 }
@@ -83,7 +96,7 @@ export function useWorkspaceTabs(): boolean {
 export function WorkspaceSideChatPanelProvider({ children }: { readonly children: ReactNode }) {
   const store = useChatRightPanelStore();
   return (
-    <RightPanelContext value={{ store, workspace: null, inTabs: true }}>
+    <RightPanelContext value={{ store, workspace: null, inTabs: true, titleMount: undefined }}>
       {children}
     </RightPanelContext>
   );

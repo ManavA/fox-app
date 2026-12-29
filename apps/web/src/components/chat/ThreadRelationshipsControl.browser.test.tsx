@@ -152,6 +152,8 @@ function setup() {
 it.each([["merge", "Could not merge back"]])(
   "clears the previous %s error after a successful retry",
   async (action, title) => {
+    // Wide enough that the error toast leaves the panel's buttons free.
+    await page.viewport(1100, 780);
     setup();
     await using screen = await render(
       <ToastProvider timeout={0}>

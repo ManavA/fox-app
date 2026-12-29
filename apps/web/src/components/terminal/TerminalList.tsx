@@ -246,7 +246,7 @@ export function TerminalListButton({
       <PopoverTrigger
         ref={setTrigger}
         aria-label={label}
-        render={<Button variant="ghost" size="xs" aria-expanded={open || pinnedList} />}
+        render={<Button variant="ghost-muted" size="xs" aria-expanded={open || pinnedList} />}
       >
         <span className="@max-[17rem]:hidden">{label}</span>
         <span className="hidden @max-[17rem]:inline">{count}</span>

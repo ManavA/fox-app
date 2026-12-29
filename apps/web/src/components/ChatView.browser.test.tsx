@@ -2389,7 +2389,7 @@ it("opens Check & search beside chat from the workspace header", async () => {
   );
   await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   const headerButton = page
-    .getByRole("region", { name: "Chat", exact: true })
+    .elementLocator(document.querySelector(".workspace-titlebar")!)
     .getByRole("button", { name: "Check & search", exact: true });
   const pane = page.getByRole("region", { name: "Panel", exact: true });
   await expect.element(headerButton, { timeout: 8_000 }).toBeVisible();
@@ -2456,7 +2456,7 @@ it("reopens a closed panel tab and presents it on request in a narrow workspace"
   using _environment = installFakeEnvironment([thread]);
   await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   const header = page
-    .getByRole("region", { name: "Chat", exact: true })
+    .elementLocator(document.querySelector(".workspace-titlebar")!)
     .getByRole("button", { name: "Check & search", exact: true });
   const pane = page.getByRole("region", { name: "Panel", exact: true });
   await header.click();
@@ -2600,8 +2600,9 @@ it("fits a new chat at 1100 by 780", async () => {
   expect(column.scrollHeight).toBe(column.clientHeight);
   expect(canvas.scrollHeight).toBe(canvas.clientHeight);
   expect(document.documentElement.scrollHeight).toBe(document.documentElement.clientHeight);
-  const header = column.querySelector("[data-chat-header]")!;
-  expect(header.textContent).toContain("New chat");
+  const titleRow = document.querySelector(".workspace-titlebar")!;
+  expect(titleRow.querySelector("[data-chat-header] h2")).toHaveAccessibleName("New chat");
+  expect(column.getBoundingClientRect().top).toBe(titleRow.getBoundingClientRect().bottom);
   const overlay = column.querySelector<HTMLElement>("[data-chat-composer-overlay]")!;
   expect(overlay.scrollHeight).toBe(overlay.clientHeight);
   await page.viewport(1100, 180);
