@@ -242,7 +242,8 @@ describe("the relay in Cloudflare's local runtime", () => {
             }
           };
           socket.resume().on("drain", write);
-          socket.once("error", () => left.resolve({ written }));
+          // Without an error when the other device left before the first write.
+          socket.on("error", () => undefined).once("close", () => left.resolve({ written }));
           write();
         }),
     });
