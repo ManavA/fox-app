@@ -49,6 +49,7 @@
   "274c6b14d2f5df52": "Só este computador pode acessar este endereço. Vincule o Fox Connect para ter uma URL pública.",
   "275e006f5221a553": "Verificar o Fox Connect",
   "27cef0630898ea5a": "ask before chat second click inline action",
+  "b6a6e5e1a8cc8ac4": "ask before chat history",
   "29802e916105bb77": ["O Fox Connect está inacessível no momento. Um agente hospedado poderá usar esta URL quando o túnel se recuperar: ", ["url"]],
   "2aed9a06eed9e6dd": "Verifique se este dispositivo está conectado à mesma conta do Fox Connect que o host.",
   "2d4feb6ae21e6f4d": "Você saiu do Fox Connect durante o pareamento.",
@@ -71,6 +72,7 @@
   "4325b252491263cb": "Hidden from project pickers. Chats and files are kept.",
   "44de8edf71e6335c": ["Em ", ["environments"], ", eles podem entrar de novo pelo Fox Connect, porque a aprovação está desativada."],
   "4606fbdf6e7cb7f1": "Seu DNS ou firewall pode estar bloqueando o Fox Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
+  "5285ce2a83169712": "O Fox Connect pode estar lento agora, ou sua rede pode estar bloqueando-o. Tente novamente em alguns minutos ou tente outra rede.",
   "48abec5055bfe73c": "O Fox Connect não está disponível. Tente novamente.",
   "4939908d0df53a5d": ["O Fox Connect de ", ["environment"], " está offline"],
   "4afbccafb3dab386": "No matching archived chats",
@@ -234,7 +236,6 @@
   "dfa4c717ecdc7ad3": "Esta máquina está na sua conta do Fox Connect. Use-a como rota alternativa.",
   "e0208fb046134f66": "O acesso ao Fox Connect será revogado, os túneis gerenciados serão removidos e um espaço de host ficará disponível. As conexões locais nos seus dispositivos não mudam.",
   "e0699f2f2d3811fb": "Uma VPN, um firewall ou um bloqueador de anúncios neste dispositivo pode bloquear o Fox Connect.",
-  "e10dde3d36876d77": "ask before chat chat history",
   "e15f908045d9a334": "Desconectado aqui, mas o Fox Connect ainda o lista. Remova-o em Conta.",
   "e236d9498b1d538f": "When to compact an idle Claude chat over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
   "e2bc247631364c47": "Somente esta máquina pode se conectar, além dos seus próprios dispositivos quando o Fox Connect está ativado.",
@@ -5000,7 +5001,6 @@
   "574d77de110f6229": "Este link de conexão está incompleto",
   "574ef8cf52bb6ad0": "Runtime baixado removido",
   "57523972fdd8efe5": "Pareie esta máquina novamente por outro endereço, como o nome dela no Tailscale. Ele se junta às rotas existentes em vez de adicionar uma segunda máquina.",
-  "575601234743a0b1": "Versão do host",
   "57566b470456f551": ["Opção ", ["position"], ": a escolha \"", ["choiceId"], "\" está sendo usada duas vezes."],
   "5758f87ffa26c1a3": [["count", "plural", { "one": [["count"], " ambiente"], "other": [["count"], " ambientes"] }]],
   "575aecafdb7dbe30": "Auto",
@@ -14346,5 +14346,7 @@
   "8d657deca274c0d6": "Recolhe atualizações curtas de subagentes e pull requests quando uma resposta mais recente as substitui. Expanda o tempo de trabalho para vê-las de novo.",
   "344b046f45cf423f": "Recolher atualizações em segundo plano",
   "d5bb83c5a9dc2b6a": "beta recolher ocultar subagente revisão pull request acompanhar status respostas chat",
-  "b69a52f49e86a2bd": ["Não foi possível verificar atualizações dos provedores: ", ["machines"]]
+  "b69a52f49e86a2bd": ["Não foi possível verificar atualizações dos provedores: ", ["machines"]],
+  "b75cd15ebeeef2b5": "Última versão conhecida do host",
+  "75b83f2e72610e07": ["Última versão conhecida do host: ", ["version"]]
 }

@@ -49,6 +49,7 @@
   "274c6b14d2f5df52": "Only this computer can call this address. Link Fox Connect for a public URL.",
   "275e006f5221a553": "Check Fox Connect",
   "27cef0630898ea5a": "ask before chat second click inline action",
+  "b6a6e5e1a8cc8ac4": "ask before chat history",
   "29802e916105bb77": ["Fox Connect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers: ", ["url"]],
   "2aed9a06eed9e6dd": "Check that this device is signed in to the same Fox Connect account as the host.",
   "2d4feb6ae21e6f4d": "You signed out of Fox Connect while pairing.",
@@ -71,6 +72,7 @@
   "4325b252491263cb": "Hidden from project pickers. Chats and files are kept.",
   "44de8edf71e6335c": ["On ", ["environments"], " they can sign back in through Fox Connect, because approval is off."],
   "4606fbdf6e7cb7f1": "Your DNS or firewall may be blocking Fox Connect. Try another network, such as a different Wi-Fi or mobile data.",
+  "5285ce2a83169712": "Fox Connect may be slow right now, or your network may be blocking it. Try again in a few minutes, or try another network.",
   "48abec5055bfe73c": "Fox Connect is unavailable. Try again.",
   "4939908d0df53a5d": [["environment"], "'s Fox Connect is offline"],
   "4afbccafb3dab386": "No matching archived chats",
@@ -226,7 +228,6 @@
   "dfa4c717ecdc7ad3": "This machine is on your Fox Connect account. Use it as a fallback route.",
   "e0208fb046134f66": "Fox Connect access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.",
   "e0699f2f2d3811fb": "A VPN, firewall, or ad blocker on this device can block Fox Connect.",
-  "e10dde3d36876d77": "ask before chat chat history",
   "e15f908045d9a334": "Disconnected here, but Fox Connect still lists it. Remove it in Account.",
   "e236d9498b1d538f": "When to compact an idle Claude chat over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
   "e2bc247631364c47": "Only this machine can connect, plus your own devices when Fox Connect is on.",
@@ -4842,7 +4843,6 @@
   "574d77de110f6229": "This connect link is incomplete",
   "574ef8cf52bb6ad0": "Removed the downloaded runtime",
   "57523972fdd8efe5": "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.",
-  "575601234743a0b1": "Host version",
   "57566b470456f551": ["Option ", ["position"], ": choice \"", ["choiceId"], "\" is used twice."],
   "5758f87ffa26c1a3": [["count", "plural", { "one": [["count"], " environments"], "other": [["count"], " environments"] }]],
   "575aecafdb7dbe30": "Auto",
@@ -13852,5 +13852,7 @@
   "8d657deca274c0d6": "Fold short subagent and pull request updates once a newer reply replaces them. Expand the work duration to see them again.",
   "344b046f45cf423f": "Fold background updates",
   "d5bb83c5a9dc2b6a": "beta collapse hide subagent review pull request watch status replies chat",
-  "b69a52f49e86a2bd": ["Could not check for provider updates: ", ["machines"]]
+  "b69a52f49e86a2bd": ["Could not check for provider updates: ", ["machines"]],
+  "b75cd15ebeeef2b5": "Last known host version",
+  "75b83f2e72610e07": ["Last known host version ", ["version"]]
 }

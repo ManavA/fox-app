@@ -49,6 +49,7 @@
   "274c6b14d2f5df52": "只有本机可以访问此地址。关联 Fox Connect 可获取公网 URL。",
   "275e006f5221a553": "检查 Fox Connect",
   "27cef0630898ea5a": "ask before chat second click inline action",
+  "b6a6e5e1a8cc8ac4": "ask before chat history",
   "29802e916105bb77": ["Fox Connect 目前无法访问。隧道恢复后，托管智能体即可使用此 URL：", ["url"]],
   "2aed9a06eed9e6dd": "请确认此设备与主机登录了同一个 Fox Connect 账户。",
   "2d4feb6ae21e6f4d": "你在配对过程中退出了 Fox Connect。",
@@ -71,6 +72,7 @@
   "4325b252491263cb": "Hidden from project pickers. Chats and files are kept.",
   "44de8edf71e6335c": ["在 ", ["environments"], " 上，由于未开启批准，它们可以通过 Fox Connect 重新登录。"],
   "4606fbdf6e7cb7f1": "你的 DNS 或防火墙可能阻止了 Fox Connect。请尝试其他网络，例如其他 Wi-Fi 或移动数据网络。",
+  "5285ce2a83169712": "Fox Connect 目前可能响应较慢，或者你的网络可能阻止了它。请几分钟后重试，或尝试其他网络。",
   "48abec5055bfe73c": "Fox Connect 暂时不可用，请重试。",
   "4939908d0df53a5d": [["environment"], " 的 Fox Connect 已离线"],
   "4afbccafb3dab386": "No matching archived chats",
@@ -226,7 +228,6 @@
   "dfa4c717ecdc7ad3": "此机器属于你的 Fox Connect 账户。可将其用作备用线路。",
   "e0208fb046134f66": "将撤销 Fox Connect 访问权限、移除托管隧道，并释放一个主机名额。你设备上的本地连接不受影响。",
   "e0699f2f2d3811fb": "此设备上的 VPN、防火墙或广告拦截器可能会阻止 Fox Connect 连接。",
-  "e10dde3d36876d77": "ask before chat chat history",
   "e15f908045d9a334": "已在此断开，但 Fox Connect 仍列出此环境。请到账户中移除。",
   "e236d9498b1d538f": "When to compact an idle Claude chat over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
   "e2bc247631364c47": "仅本机可以连接；开启 Fox Connect 后，你自己的设备也可以连接。",
@@ -4693,7 +4694,6 @@
   "574d77de110f6229": "此连接链接不完整",
   "574ef8cf52bb6ad0": "已移除下载的运行环境",
   "57523972fdd8efe5": "使用其他地址（例如 Tailscale 名称）再次配对此机器。该地址将加入现有线路，不会重复添加机器。",
-  "575601234743a0b1": "主机版本",
   "57566b470456f551": ["选项 ", ["position"], "：可选值“", ["choiceId"], "”被重复使用。"],
   "5758f87ffa26c1a3": [["count", "plural", { "other": [["count"], " 个环境"] }]],
   "575aecafdb7dbe30": "自动",
@@ -13424,5 +13424,7 @@
   "8d657deca274c0d6": "当较新的回复取代子智能体和 pull request 的简短更新时，将其折叠。展开工作时长即可再次查看。",
   "344b046f45cf423f": "折叠后台更新",
   "d5bb83c5a9dc2b6a": "测试版 折叠 隐藏 子智能体 审查 pull request 监视 状态 回复 聊天",
-  "b69a52f49e86a2bd": ["无法检查提供方更新：", ["machines"]]
+  "b69a52f49e86a2bd": ["无法检查提供方更新：", ["machines"]],
+  "b75cd15ebeeef2b5": "最后已知的主机版本",
+  "75b83f2e72610e07": ["最后已知的主机版本：", ["version"]]
 }

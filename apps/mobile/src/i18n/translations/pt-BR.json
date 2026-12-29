@@ -28,6 +28,7 @@
   "428598e5aa0444f5": ["Não foi possível verificar o Fox Connect: ", ["detail"]],
   "44de8edf71e6335c": ["Em ", ["environments"], ", eles podem entrar de novo pelo Fox Connect, porque a aprovação está desativada."],
   "4606fbdf6e7cb7f1": "Seu DNS ou firewall pode estar bloqueando o Fox Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
+  "5285ce2a83169712": "O Fox Connect pode estar lento agora, ou sua rede pode estar bloqueando-o. Tente novamente em alguns minutos ou tente outra rede.",
   "48abec5055bfe73c": "O Fox Connect não está disponível. Tente novamente.",
   "4ecee5e516c50bd2": ["O login deste dispositivo em ", ["host"], " não concede o acesso necessário. Tente novamente ou saia do Fox Connect e faça login novamente."],
   "50b334d6f70f8d11": "Áudio original",
@@ -3823,7 +3824,6 @@
   "ae183d0f5f35342f": "Rota",
   "bb65b41e1b95fb8b": "Direta",
   "d9f6965d342cec70": "Versão do app",
-  "575601234743a0b1": "Versão do host",
   "7ce5c72d71db3d27": "Erro",
   "66185fb44d236449": "ID de rastreamento",
   "1a0b465bc6ae14a6": [["host"], " não respondeu em nenhuma rota salva."],
@@ -8381,5 +8381,7 @@
   "0f50fb9f56cfb67d": "Crie um link em uma máquina: Configurações → Compartilhamento e acesso → Clientes → Criar link e cole o código aqui.",
   "2dda864ac26b7a41": ["Crie um link em ", { "i": 1, "v": "v" }, ": Configurações → Compartilhamento → Clientes → Criar link e cole o código aqui."],
   "28d99c643989f994": "Crie um link em uma máquina: Configurações → Compartilhamento e acesso → Clientes → Criar link e cole o código aqui.",
-  "4627b6cd779e19d8": ["Crie um link em ", ["targetName"], ": Configurações → Compartilhamento e acesso → Clientes → Criar link, depois cole o código aqui."]
+  "4627b6cd779e19d8": ["Crie um link em ", ["targetName"], ": Configurações → Compartilhamento e acesso → Clientes → Criar link, depois cole o código aqui."],
+  "75b83f2e72610e07": ["Última versão conhecida do host: ", ["version"]],
+  "b75cd15ebeeef2b5": "Última versão conhecida do host"
 }

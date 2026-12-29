@@ -25,6 +25,8 @@ export class DesktopState extends Context.Service<
     /** True when window close should hide to an available tray icon. */
     readonly closeToTray: Ref.Ref<boolean>;
     readonly attentionPanelActive: Ref.Ref<boolean>;
+    /** Set by DesktopTray, which depends on the window that runs this before it hides on Linux. */
+    readonly restoreTrayIcon: Ref.Ref<Effect.Effect<void>>;
     readonly primaryBackendStartup: SubscriptionRef.SubscriptionRef<PrimaryBackendStartup>;
     readonly databaseMigrationProgress: Ref.Ref<DatabaseMigrationProgress | null>;
   }
@@ -37,6 +39,7 @@ const make = Effect.all({
   canInstallUpdates: Ref.make(false),
   closeToTray: Ref.make(false),
   attentionPanelActive: Ref.make(false),
+  restoreTrayIcon: Ref.make<Effect.Effect<void>>(Effect.void),
   primaryBackendStartup: SubscriptionRef.make<PrimaryBackendStartup>({ _tag: "Starting" }),
   databaseMigrationProgress: Ref.make<DatabaseMigrationProgress | null>(null),
 });

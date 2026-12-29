@@ -28,6 +28,7 @@
   "428598e5aa0444f5": ["Impossible de vérifier Fox Connect : ", ["detail"]],
   "44de8edf71e6335c": ["Sur ", ["environments"], ", ils peuvent se reconnecter via Fox Connect, car l’approbation est désactivée."],
   "4606fbdf6e7cb7f1": "Votre DNS ou votre pare-feu bloque peut-être Fox Connect. Essayez un autre réseau, comme un autre Wi-Fi ou les données mobiles.",
+  "5285ce2a83169712": "Fox Connect est peut-être lent en ce moment, ou votre réseau le bloque peut-être. Réessayez dans quelques minutes ou essayez un autre réseau.",
   "48abec5055bfe73c": "Fox Connect est indisponible. Réessayez.",
   "4ecee5e516c50bd2": ["La connexion de cet appareil à ", ["host"], " n’accorde pas l’accès requis. Réessayez, ou déconnectez-vous de Fox Connect puis reconnectez-vous."],
   "50b334d6f70f8d11": "Audio brut",
@@ -3816,7 +3817,6 @@
   "ae183d0f5f35342f": "Route",
   "bb65b41e1b95fb8b": "Directe",
   "d9f6965d342cec70": "Version de l’app",
-  "575601234743a0b1": "Version de l’hôte",
   "7ce5c72d71db3d27": "Erreur",
   "66185fb44d236449": "ID de trace",
   "1a0b465bc6ae14a6": [["host"], " n’a répondu sur aucune route enregistrée."],
@@ -8437,5 +8437,7 @@
   "0f50fb9f56cfb67d": "Créez un lien sur une machine : Paramètres → Partage et accès → Clients → Créer un lien, puis collez son code ici.",
   "2dda864ac26b7a41": ["Créez un lien sur ", { "i": 1, "v": "v" }, " : Paramètres → Partage et accès → Clients → Créer un lien, puis collez son code ici."],
   "28d99c643989f994": "Créez un lien sur une machine : Paramètres → Partage et accès → Clients → Créer un lien, puis collez son code ici.",
-  "4627b6cd779e19d8": ["Créez un lien sur ", ["targetName"], " : Paramètres → Partage et accès → Clients → Créer un lien, puis collez son code ici."]
+  "4627b6cd779e19d8": ["Créez un lien sur ", ["targetName"], " : Paramètres → Partage et accès → Clients → Créer un lien, puis collez son code ici."],
+  "75b83f2e72610e07": ["Dernière version connue de l’hôte : ", ["version"]],
+  "b75cd15ebeeef2b5": "Dernière version connue de l’hôte"
 }

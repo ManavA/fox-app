@@ -28,6 +28,7 @@
   "428598e5aa0444f5": ["No se pudo comprobar Fox Connect: ", ["detail"]],
   "44de8edf71e6335c": ["En ", ["environments"], " pueden volver a iniciar sesión con Fox Connect, porque la aprobación está desactivada."],
   "4606fbdf6e7cb7f1": "Puede que tu DNS o tu firewall estén bloqueando Fox Connect. Prueba con otra red, como otra Wi-Fi o datos móviles.",
+  "5285ce2a83169712": "Puede que Fox Connect vaya lento en este momento o que tu red lo esté bloqueando. Vuelve a intentarlo en unos minutos o prueba con otra red.",
   "48abec5055bfe73c": "Fox Connect no está disponible. Vuelve a intentarlo.",
   "4ecee5e516c50bd2": ["El inicio de sesión de este dispositivo en ", ["host"], " no concede el acceso necesario. Reintenta o cierra sesión en Fox Connect y vuelve a iniciar sesión."],
   "50b334d6f70f8d11": "Audio original",
@@ -3813,7 +3814,6 @@
   "ae183d0f5f35342f": "Ruta",
   "bb65b41e1b95fb8b": "Directo",
   "d9f6965d342cec70": "Versión de la app",
-  "575601234743a0b1": "Versión del host",
   "7ce5c72d71db3d27": "Error",
   "66185fb44d236449": "ID de traza",
   "1a0b465bc6ae14a6": [["host"], " no respondió en ninguna de las rutas guardadas."],
@@ -8417,5 +8417,7 @@
   "0f50fb9f56cfb67d": "Crea un enlace en una máquina: Ajustes → Compartir y acceso → Clientes → Crear enlace, y pega aquí su código.",
   "2dda864ac26b7a41": ["Crea un enlace en ", { "i": 1, "v": "v" }, ": Ajustes → Compartir y acceso → Clientes → Crear enlace, y pega aquí su código."],
   "28d99c643989f994": "Crea un enlace en una máquina: Ajustes → Compartir y acceso → Clientes → Crear enlace, y pega aquí su código.",
-  "4627b6cd779e19d8": ["Crea un enlace en ", ["targetName"], ": Ajustes → Compartir y acceso → Clientes → Crear enlace, y pega su código aquí."]
+  "4627b6cd779e19d8": ["Crea un enlace en ", ["targetName"], ": Ajustes → Compartir y acceso → Clientes → Crear enlace, y pega su código aquí."],
+  "75b83f2e72610e07": ["Última versión conocida del host: ", ["version"]],
+  "b75cd15ebeeef2b5": "Última versión conocida del host"
 }

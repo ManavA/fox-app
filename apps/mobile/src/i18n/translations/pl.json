@@ -28,6 +28,7 @@
   "428598e5aa0444f5": ["Nie udało się sprawdzić Fox Connect: ", ["detail"]],
   "44de8edf71e6335c": ["W: ", ["environments"], " mogą zalogować się ponownie przez Fox Connect, bo zatwierdzanie jest wyłączone."],
   "4606fbdf6e7cb7f1": "Twój DNS lub firewall może blokować Fox Connect. Spróbuj innej sieci, np. innego Wi-Fi lub danych komórkowych.",
+  "5285ce2a83169712": "Fox Connect może teraz działać wolno albo Twoja sieć może go blokować. Spróbuj ponownie za kilka minut lub użyj innej sieci.",
   "48abec5055bfe73c": "Fox Connect jest niedostępne. Spróbuj ponownie.",
   "4ecee5e516c50bd2": ["Logowanie tego urządzenia do ", ["host"], " nie przyznaje wymaganego dostępu. Spróbuj ponownie albo wyloguj się z Fox Connect i zaloguj się ponownie."],
   "50b334d6f70f8d11": "Oryginalne audio",
@@ -4102,7 +4103,6 @@
   "ae183d0f5f35342f": "Trasa",
   "bb65b41e1b95fb8b": "Bezpośrednio",
   "d9f6965d342cec70": "Wersja aplikacji",
-  "575601234743a0b1": "Wersja hosta",
   "7ce5c72d71db3d27": "Błąd",
   "66185fb44d236449": "Identyfikator trace'a",
   "1a0b465bc6ae14a6": [["host"], " nie odpowiedział na żadnej zapisanej trasie."],
@@ -7673,7 +7673,7 @@
   "3d99040e64e890ed": "Pokazuje pełny status Pi",
   "fb9c21fffbf9a7a4": ["Otwórz agentów, ", ["agents"]],
   "da53e8b2e6b0f117": "Otwiera subagentów tej wymiany",
-  "f7868e6f4f77c279": [["count", "plural", { "other": ["Otwórz kolejkę, ", ["count"], " wiadomości"] }]],
+  "f7868e6f4f77c279": [["count", "plural", { "one": ["Otwórz kolejkę, ", ["count"], " wiadomość"], "other": ["Otwórz kolejkę, ", ["count"], " wiadomości"] }]],
   "ae8b77333f48483d": "Otwiera wiadomości w kolejce do wysłania teraz, edycji lub usunięcia",
   "17b875b68b15c9d7": "Przewiń na koniec",
   "0670e7f30dbecd48": "Oczekiwanie na zatwierdzenie urządzenia",
@@ -9057,5 +9057,7 @@
   "0f50fb9f56cfb67d": "Utwórz połączenie na maszynie: Ustawienia → Udostępnianie i dostęp → Klienci → Utwórz połączenie, a następnie wklej tutaj jego kod.",
   "2dda864ac26b7a41": ["Utwórz połączenie na ", { "i": 1, "v": "v" }, ": Ustawienia → Udostępnianie i dostęp → Klienci → Utwórz połączenie, a następnie wklej tutaj jego kod."],
   "28d99c643989f994": "Utwórz połączenie na maszynie: Ustawienia → Udostępnianie i dostęp → Klienci → Utwórz połączenie, a następnie wklej tutaj jego kod.",
-  "4627b6cd779e19d8": ["Utwórz link na ", ["targetName"], ": Ustawienia → Udostępnianie i dostęp → Klienci → Utwórz link, a następnie wklej tutaj jego kod."]
+  "4627b6cd779e19d8": ["Utwórz link na ", ["targetName"], ": Ustawienia → Udostępnianie i dostęp → Klienci → Utwórz link, a następnie wklej tutaj jego kod."],
+  "75b83f2e72610e07": ["Ostatnia znana wersja hosta: ", ["version"]],
+  "b75cd15ebeeef2b5": "Ostatnia znana wersja hosta"
 }

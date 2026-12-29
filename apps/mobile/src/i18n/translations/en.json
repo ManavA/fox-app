@@ -28,6 +28,7 @@
   "428598e5aa0444f5": ["Could not check Fox Connect: ", ["detail"]],
   "44de8edf71e6335c": ["On ", ["environments"], " they can sign back in through Fox Connect, because approval is off."],
   "4606fbdf6e7cb7f1": "Your DNS or firewall may be blocking Fox Connect. Try another network, such as a different Wi-Fi or mobile data.",
+  "5285ce2a83169712": "Fox Connect may be slow right now, or your network may be blocking it. Try again in a few minutes, or try another network.",
   "48abec5055bfe73c": "Fox Connect is unavailable. Try again.",
   "4ecee5e516c50bd2": ["This device's sign-in to ", ["host"], " does not grant the required access. Retry, or sign out of Fox Connect and sign in again."],
   "50b334d6f70f8d11": "Raw audio",
@@ -3806,7 +3807,6 @@
   "ae183d0f5f35342f": "Route",
   "bb65b41e1b95fb8b": "Direct",
   "d9f6965d342cec70": "App version",
-  "575601234743a0b1": "Host version",
   "7ce5c72d71db3d27": "Error",
   "66185fb44d236449": "Trace ID",
   "1a0b465bc6ae14a6": [["host"], " did not answer on any saved route."],
@@ -7925,5 +7925,7 @@
   "0f50fb9f56cfb67d": "Create a link on a machine: Settings → Sharing & access → Clients → Create link, then paste its code here.",
   "2dda864ac26b7a41": ["Create a link on ", { "i": 1, "v": "v" }, ": Settings → Sharing & access → Clients → Create link, then paste its code here."],
   "28d99c643989f994": "Create a link on a machine: Settings → Sharing & access → Clients → Create link, then paste its code here.",
-  "4627b6cd779e19d8": ["Create a link on ", ["targetName"], ": Settings → Sharing & access → Clients → Create link, then paste its code here."]
+  "4627b6cd779e19d8": ["Create a link on ", ["targetName"], ": Settings → Sharing & access → Clients → Create link, then paste its code here."],
+  "75b83f2e72610e07": ["Last known host version ", ["version"]],
+  "b75cd15ebeeef2b5": "Last known host version"
 }

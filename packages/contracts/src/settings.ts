@@ -533,7 +533,7 @@ export type AppLook = typeof AppLook.Type;
 export const TerminalPrefixKey = Schema.Literals(["off", "ctrl-space", "ctrl-b"]);
 export type TerminalPrefixKey = typeof TerminalPrefixKey.Type;
 
-const ClientSettingsFields = Schema.Struct({
+export const ClientSettingsFields = Schema.Struct({
   terminalPrefixKey: TerminalPrefixKey.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
@@ -806,26 +806,28 @@ const ClientSettingsFields = Schema.Struct({
   /** When the user made the choice, so a newer choice on a host is not lowered by an older one. */
   telemetryTierUpdatedAt: Schema.optionalKey(IsoDateTime),
 });
+/** Fills settings that replaced older ones from the values saved under the old names. */
+export function upgradeSavedClientSettings<Saved extends Record<string, unknown>>(saved: Saved) {
+  const mode = saved.notificationMode;
+  const legacyAlert =
+    mode === "off"
+      ? "off"
+      : mode === "notifications"
+        ? "quiet"
+        : mode === undefined
+          ? undefined
+          : "sound";
+  return {
+    ...saved,
+    look: saved.look ?? (saved.monospaceChat ? "monospace" : "standard"),
+    needsYouAlert: saved.needsYouAlert ?? legacyAlert,
+    doneAlert: saved.doneAlert ?? (saved.notificationsOnlyWhenNeeded ? "off" : legacyAlert),
+    failedAlert: saved.failedAlert ?? legacyAlert,
+  };
+}
 export const ClientSettingsSchema = Schema.toEncoded(ClientSettingsFields).pipe(
   Schema.decodeTo(ClientSettingsFields, {
-    decode: SchemaGetter.transform((saved) => {
-      const mode = saved.notificationMode;
-      const legacyAlert =
-        mode === "off"
-          ? "off"
-          : mode === "notifications"
-            ? "quiet"
-            : mode === undefined
-              ? undefined
-              : "sound";
-      return {
-        ...saved,
-        look: saved.look ?? (saved.monospaceChat ? "monospace" : "standard"),
-        needsYouAlert: saved.needsYouAlert ?? legacyAlert,
-        doneAlert: saved.doneAlert ?? (saved.notificationsOnlyWhenNeeded ? "off" : legacyAlert),
-        failedAlert: saved.failedAlert ?? legacyAlert,
-      };
-    }),
+    decode: SchemaGetter.transform((saved) => upgradeSavedClientSettings(saved) as typeof saved),
     encode: SchemaGetter.transform((settings) => ({
       ...settings,
       monospaceChat: settings.look !== "standard",
