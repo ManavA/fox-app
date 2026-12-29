@@ -37,6 +37,8 @@
   "c7f5abcede998ed1": "Przechodzimy na backend Windows, aby Fox mógł się otworzyć. Po naprawieniu dystrybucji WSL włącz ponownie backend WSL w Ustawienia > Udostępnianie i dostęp.",
   "a57e396a6a39d655": "Fox nie mógł uruchomić swojej usługi w tle",
   "c93c339797b20921": "Tym razem Fox sam uruchamia agentów, więc zatrzymają się po zamknięciu. Przy zamykaniu Fox zapyta ponownie.",
+  "cc22eec86729f47a": "Agent steruje tym komputerem",
+  "2e089755eaf36638": "Po zamknięciu Fox agenci nie będą już mogli sterować tym komputerem.",
   "995c2a0f7cfe2b03": "Czy agenci mają pracować dalej po zamknięciu?",
   "86022b60f6a54781": "Agenci i terminale mogą działać dalej w tle, gdy Fox jest zamknięty.",
   "38ddb085c22840f7": "Polecenie agenta będące w toku uruchomi się ponownie, gdy zadania przejmie usługa w tle. Trwające polecenia terminala zostaną zatrzymane.",

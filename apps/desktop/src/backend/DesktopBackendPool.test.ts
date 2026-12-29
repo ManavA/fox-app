@@ -200,6 +200,7 @@ function layerPool(
         DesktopBrowserHost.layer,
         Layer.succeed(DesktopComputerHost.DesktopComputerHost, {
           allowFromPage: Effect.void,
+          inUse: Effect.succeed(false),
           events: Stream.empty,
           handleCommandLine: () => Effect.void,
         }),
@@ -477,6 +478,15 @@ describe("DesktopBackendPool", () => {
   );
 });
 
+const serviceDescriptor = () =>
+  Response.json({
+    environmentId: "service",
+    label: "Service",
+    platform: { os: "linux", arch: "x64" },
+    serverVersion: "1.2.3",
+    capabilities: { repositoryIdentity: true },
+  });
+
 describe("background service", () => {
   it.effect("joins a running service, and quitting only disconnects from it", () =>
     Effect.gen(function* () {
@@ -487,18 +497,7 @@ describe("background service", () => {
         config: runningConfig,
         // The spawner of this harness dies, so starting a server of the app's own fails the test.
         httpClient: HttpClient.make((request) =>
-          Effect.succeed(
-            HttpClientResponse.fromWeb(
-              request,
-              Response.json({
-                environmentId: "service",
-                label: "Service",
-                platform: { os: "linux", arch: "x64" },
-                serverVersion: "1.2.3",
-                capabilities: { repositoryIdentity: true },
-              }),
-            ),
-          ),
+          Effect.succeed(HttpClientResponse.fromWeb(request, serviceDescriptor())),
         ),
         onReady: Deferred.succeed(ready, undefined).pipe(Effect.asVoid),
         service: {
@@ -524,6 +523,61 @@ describe("background service", () => {
         assert.isFalse((yield* primary.snapshot).ready);
       }).pipe(Effect.provide(layer));
       assert.deepEqual(commands, []);
+    }),
+  );
+
+  it.effect.each([
+    { title: "runs its own server once the service has ended", canEnd: true },
+    { title: "stays with a service that it cannot end, and tries once", canEnd: false },
+  ])("$title", ({ canEnd }) =>
+    Effect.gen(function* () {
+      const connections = yield* Queue.unbounded<void>();
+      const spawned = yield* Deferred.make<void>();
+      const events: string[] = [];
+      const joined = yield* Ref.make(false);
+      const layer = layerPool(yield* Ref.make("Local"), {
+        config: runningConfig,
+        spawner: ChildProcessSpawner.make(() =>
+          Effect.gen(function* () {
+            events.push("own server");
+            yield* Deferred.succeed(spawned, undefined);
+            return yield* Effect.never;
+          }),
+        ),
+        httpClient: HttpClient.make((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, serviceDescriptor())),
+        ),
+        onReady: Queue.offer(connections, undefined).pipe(Effect.asVoid),
+        service: {
+          joined,
+          wanted: Effect.succeed(true),
+          running: Effect.succeedSome({ pid: 99, port: 45_123 }),
+          awaitRunning: Effect.succeed({ pid: 99, port: 45_123 }),
+          secret: Effect.succeed("service-secret"),
+          remove: Effect.suspend(() => {
+            events.push("end service");
+            return canEnd
+              ? Effect.void
+              : Effect.fail(
+                  new DesktopBackgroundService.DesktopBackgroundServiceError({ detail: "refused" }),
+                );
+          }),
+        },
+      });
+      yield* Effect.gen(function* () {
+        const pool = yield* DesktopBackendPool.DesktopBackendPool;
+        yield* (yield* pool.primary).start;
+        yield* Queue.take(connections);
+        yield* pool.reclaimPrimary;
+        if (canEnd) {
+          yield* Deferred.await(spawned);
+        } else {
+          yield* Queue.take(connections);
+          yield* pool.reclaimPrimary;
+        }
+        assert.equal(yield* Ref.get(joined), !canEnd);
+      }).pipe(Effect.provide(layer));
+      assert.deepEqual(events, canEnd ? ["end service", "own server"] : ["end service"]);
     }),
   );
 });

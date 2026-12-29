@@ -37,6 +37,8 @@
   "c7f5abcede998ed1": "Es wird auf das Windows-Backend ausgewichen, damit Fox sich öffnen kann. Aktiviere das WSL-Backend unter Einstellungen > Freigabe & Zugriff wieder, sobald die WSL-Distribution repariert ist.",
   "a57e396a6a39d655": "Fox konnte seinen Hintergrunddienst nicht starten",
   "c93c339797b20921": "Fox führt Agenten diesmal selbst aus, daher stoppen sie beim Beenden. Beim Beenden fragt Fox erneut.",
+  "cc22eec86729f47a": "Ein Agent steuert gerade diesen Computer",
+  "2e089755eaf36638": "Nach dem Beenden können Agenten diesen Computer nicht mehr steuern.",
   "995c2a0f7cfe2b03": "Sollen Agenten nach dem Beenden weiterarbeiten?",
   "86022b60f6a54781": "Agenten und Terminals können im Hintergrund weiterlaufen, während Fox geschlossen ist.",
   "38ddb085c22840f7": "Ein laufender Agentenbefehl startet erneut, wenn der Hintergrunddienst übernimmt. Laufende Terminalbefehle werden beendet.",

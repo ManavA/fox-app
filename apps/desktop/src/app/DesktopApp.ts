@@ -333,18 +333,24 @@ const startLocalBackend = Effect.gen(function* () {
       ? replaceOutdatedService
       : restartOnFeatureFlagChange(primaryBackend),
   );
-  if (backgroundService.supported && !(yield* Ref.get(backgroundService.joined))) {
+  if (backgroundService.supported) {
     const pool = yield* DesktopBackendPool.DesktopBackendPool;
     const activityContext = yield* serviceActivityContext;
     const activity = readServiceActivity.pipe(Effect.provideContext(activityContext));
-    const handoff = withIdleServers([yield* pool.primary], pool.handoffPrimary).pipe(
-      Effect.provideContext(activityContext),
-      Effect.asVoid,
-    );
+    const primary = yield* pool.primary;
+    const whileIdle = (operation: Effect.Effect<void>) =>
+      withIdleServers([primary], operation).pipe(
+        Effect.provideContext(activityContext),
+        Effect.asVoid,
+      );
+    const handoffs = {
+      toService: whileIdle(pool.handoffPrimary),
+      toApp: whileIdle(pool.reclaimPrimary),
+    };
     yield* Effect.forkScoped(
       Effect.gen(function* () {
-        while (!(yield* Ref.get(state.quitting)) && !(yield* Ref.get(backgroundService.joined))) {
-          yield* backgroundService.handoffWhenIdle(activity, handoff);
+        while (!(yield* Ref.get(state.quitting))) {
+          yield* backgroundService.handoffWhenIdle(activity, handoffs);
           yield* Effect.sleep("2 seconds");
         }
       }),

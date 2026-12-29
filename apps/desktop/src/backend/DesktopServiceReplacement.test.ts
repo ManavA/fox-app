@@ -51,6 +51,7 @@ it.effect.each([
           } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
           Layer.succeed(DesktopBackgroundService.DesktopBackgroundService, {
             joined: yield* Ref.make(true),
+            whileJoined: (operation: Effect.Effect<void>) => operation,
             reconcile: ({ check }: { readonly check: boolean }) =>
               Effect.sync(() => {
                 events.push(check ? "check" : "replace");

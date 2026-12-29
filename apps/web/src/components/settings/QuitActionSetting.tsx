@@ -34,17 +34,10 @@ export function QuitActionSetting() {
   return (
     <SettingsRow
       {...searchableSetting("quit-action")}
-      description={
-        <T>
-          Agents and terminals can go on in the background while Fox is closed. Computer control
-          does not work then: while it is on, Fox stops everything unless you choose Keep working.
-        </T>
-      }
+      description={gt`Agents and terminals can go on in the background while Fox is closed. They cannot control this computer then.`}
       status={
         setting.background ? (
           <T>The background service runs now. Your choice applies when you quit.</T>
-        ) : setting.action === "keep" ? (
-          <T>Computer control stops working the next time Fox opens.</T>
         ) : null
       }
       control={

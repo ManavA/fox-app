@@ -37,6 +37,8 @@
   "c7f5abcede998ed1": "Usando o backend do Windows para que o Fox possa abrir. Reative o backend do WSL em Configurações > Compartilhamento e acesso quando a distro do WSL for corrigida.",
   "a57e396a6a39d655": "O Fox não conseguiu iniciar o serviço em segundo plano",
   "c93c339797b20921": "Desta vez o próprio Fox executa os agentes, então eles param quando você sair. O Fox perguntará de novo ao sair.",
+  "cc22eec86729f47a": "Um agente está controlando este computador",
+  "2e089755eaf36638": "Depois que você sair, os agentes não poderão mais controlar este computador.",
   "995c2a0f7cfe2b03": "Manter os agentes trabalhando depois de sair?",
   "86022b60f6a54781": "Os agentes e terminais podem continuar em segundo plano enquanto o Fox está fechado.",
   "38ddb085c22840f7": "Um comando de agente em execução reinicia quando o serviço em segundo plano assume. Os comandos de terminal em execução são interrompidos.",

@@ -14,7 +14,7 @@ On macOS and Linux, the installed desktop app can hand its work to the backgroun
 Fox remembers the answer. Change it in **Settings → General → When you quit Fox**; it applies the next time you quit.
 
 - The first time you choose **Keep working**, commands in open terminals end once, because the service has to start in place of the app's own server. Agents resume by themselves if [Continue threads after restarts](./updating.md#continue-threads-after-restarts) is on. After that, terminals go on too.
-- [Computer control](./computer-control.md) does not work while the service runs. While it is on, Fox does not ask and stops everything when you quit, unless you choose **Keep working** in the settings.
+- [Computer control](./computer-control.md) needs the open app. While it is on, Fox uses the service only after you quit: agents go on, but they can no longer control this computer. If one is controlling it when you quit, Fox asks first. When you open Fox again, computer control starts once no agent or terminal is running.
 - Agents use a browser of the service instead of the browser tab in the Fox window.
 - After you install a newer Fox, or change how other devices reach this computer, Fox restarts the service once no agent or terminal is running. **Settings → About** shows what it waits for, with **Update now** to stop that and restart at once.
 - If the service cannot start, Fox says why, runs its own server and asks again when you quit.

@@ -24,6 +24,7 @@ const run = <A, E>(
     readonly answer?: number;
     readonly action?: "ask" | "keep" | "stop";
     readonly computerControl?: boolean;
+    readonly computerInUse?: boolean;
     readonly permissionCard?: boolean;
     readonly platform?: NodeJS.Platform;
   },
@@ -63,6 +64,7 @@ const run = <A, E>(
           tailscaleServePort: 443,
         }),
         hostScope: Effect.succeed("scope"),
+        computerInUse: Effect.succeed(input.computerInUse === true),
         ask: (options) =>
           Effect.sync(() => details.push(options.detail ?? "")).pipe(
             Effect.andThen(Ref.update(questions, (count) => count + 1)),
@@ -72,7 +74,9 @@ const run = <A, E>(
           Effect.sync(() => {
             errors.push(title);
           }),
-        showApp: Effect.void,
+        showApp: Effect.sync(() => {
+          details.push("window");
+        }),
       }),
     ).pipe(
       Layer.provideMerge(
@@ -180,7 +184,8 @@ describe("quitting", () => {
         Effect.gen(function* () {
           const service = yield* DesktopBackgroundService.DesktopBackgroundService;
           yield* service.confirmQuit(Effect.succeed({ working: true, commandRunning }));
-          assert.equal(details[0]?.includes("starts again"), commandRunning);
+          assert.equal(details[0], "window");
+          assert.equal(details[1]?.includes("starts again"), commandRunning);
         }),
       ),
   );
@@ -192,10 +197,10 @@ describe("quitting", () => {
         const settings = yield* DesktopAppSettings.DesktopAppSettings;
         const switches = yield* Ref.make(0);
         const handoff = (working: boolean) =>
-          service.handoffWhenIdle(
-            Effect.succeed({ working, commandRunning: false }),
-            Ref.update(switches, (count) => count + 1),
-          );
+          service.handoffWhenIdle(Effect.succeed({ working, commandRunning: false }), {
+            toService: Ref.update(switches, (count) => count + 1),
+            toApp: Effect.die("unexpected move"),
+          });
         yield* handoff(false);
         yield* settings.setQuitAction("keep");
         yield* handoff(true);
@@ -228,8 +233,58 @@ describe("quitting", () => {
     ),
   );
 
+  it.effect("goes back to the app's own server for computer control once nothing runs", () =>
+    run({ action: "keep", computerControl: true }, () =>
+      Effect.gen(function* () {
+        const service = yield* DesktopBackgroundService.DesktopBackgroundService;
+        assert.isFalse(yield* service.wanted);
+        const moves = yield* Ref.make<ReadonlyArray<string>>([]);
+        const move = (working: boolean) =>
+          service.handoffWhenIdle(Effect.succeed({ working }), {
+            toService: Ref.update(moves, (all) => [...all, "service"]),
+            toApp: Ref.update(moves, (all) => [...all, "app"]),
+          });
+        yield* move(false);
+        assert.deepEqual(yield* Ref.get(moves), []);
+        yield* Ref.set(service.joined, true);
+        yield* move(true);
+        assert.deepEqual(yield* Ref.get(moves), []);
+        yield* move(false);
+        assert.deepEqual(yield* Ref.get(moves), ["app"]);
+      }),
+    ),
+  );
+
+  it.effect("keeps working after quitting with computer control on, and says that it ends", () =>
+    run({ answer: KEEP, computerControl: true }, ({ commands, details }) =>
+      Effect.gen(function* () {
+        assert.isTrue(yield* quit);
+        assert.include(details[0], "no longer control this computer");
+        assert.deepEqual(commands, ["service app"]);
+      }),
+    ),
+  );
+
   it.effect.each([
-    { label: "with computer control on", computerControl: true },
+    { action: "keep" as const, answer: 0, quits: true, commands: ["service app"] },
+    { action: "keep" as const, answer: 1, quits: false, commands: [] },
+    { action: "stop" as const, answer: 1, quits: false, commands: [] },
+  ])(
+    "asks before it takes the computer from an agent: $action, answer $answer",
+    ({ action, answer, quits, commands }) =>
+      run({ action, answer, computerControl: true, computerInUse: true }, (seen) =>
+        Effect.gen(function* () {
+          assert.equal(yield* quit, quits);
+          assert.equal(yield* Ref.get(seen.questions), 1);
+          assert.equal(seen.details[0], "window");
+          assert.include(seen.details[1], "no longer control this computer");
+          assert.deepEqual(seen.commands, commands);
+          assert.equal(yield* savedAction, action);
+        }),
+      ),
+  );
+
+  it.effect.each([
     { label: "while the permission card restarts Fox", permissionCard: true },
     { label: "on Windows", platform: "win32" as const },
   ])("does not offer the service $label", (input) =>

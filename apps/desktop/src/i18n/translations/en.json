@@ -37,6 +37,8 @@
   "c7f5abcede998ed1": "Falling back to the Windows backend so Fox can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
   "a57e396a6a39d655": "Fox could not start its background service",
   "c93c339797b20921": "Fox runs agents itself this time, so they stop when you quit. It asks again when you quit.",
+  "cc22eec86729f47a": "An agent is controlling this computer",
+  "2e089755eaf36638": "Agents can no longer control this computer after you quit.",
   "995c2a0f7cfe2b03": "Keep agents working after you quit?",
   "86022b60f6a54781": "Agents and terminals can go on in the background while Fox is closed.",
   "38ddb085c22840f7": "A running agent command starts again when the background service takes over. Running terminal commands stop.",

@@ -25,10 +25,14 @@ export const replaceOutdatedService = Effect.gen(function* () {
   if ((yield* service.reconcile({ check: true })) !== "outdated") return;
 
   const replace = service
-    .reconcile({ check: false })
-    .pipe(Effect.asVoid, Effect.catch(logReplacementError));
+    .whileJoined(service.reconcile({ check: false }).pipe(Effect.asVoid))
+    .pipe(Effect.catch(logReplacementError));
   const context = yield* Effect.context<ServerWorkServices>();
-  const attempt = withIdleServers([primary], replace).pipe(Effect.provideContext(context));
+  const attempt = Effect.gen(function* () {
+    // Computer control ended the service meanwhile, so nothing is left to replace.
+    if (!(yield* Ref.get(service.joined))) return { outcome: "switched" } as const;
+    return yield* withIdleServers([primary], replace).pipe(Effect.provideContext(context));
+  });
   const first = yield* attempt;
   if (first.outcome === "switched") return;
   const { appVersion } = yield* DesktopEnvironment.DesktopEnvironment;

@@ -22,6 +22,7 @@ import { msg } from "gt-i18n";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as DesktopComputerHost from "../computerControl/DesktopComputerHost.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m } from "../i18n/messages.ts";
@@ -85,10 +86,16 @@ export class DesktopBackgroundService extends Context.Service<
     readonly remove: Effect.Effect<void, DesktopBackgroundServiceError>;
     /** Asks what to do with running work where the person has not chosen yet. False keeps Fox open. */
     readonly confirmQuit: (activity: Effect.Effect<ServiceActivity>) => Effect.Effect<boolean>;
+    /**
+     * Moves work to the service if the person keeps agents working, or back to this app's own server
+     * while computer control is on, which needs this app. Only once nothing runs.
+     */
     readonly handoffWhenIdle: (
       activity: Effect.Effect<ServiceActivity>,
-      handoff: Effect.Effect<void>,
+      handoffs: { readonly toService: Effect.Effect<void>; readonly toApp: Effect.Effect<void> },
     ) => Effect.Effect<void>;
+    /** Runs `operation` if this app still uses the service, and keeps it from moving meanwhile. */
+    readonly whileJoined: <E, R>(operation: Effect.Effect<void, E, R>) => Effect.Effect<void, E, R>;
     /** Does what the person chose, once this app's own server has stopped. */
     readonly finishQuit: Effect.Effect<void>;
   }
@@ -97,7 +104,22 @@ export class DesktopBackgroundService extends Context.Service<
 const KEEP_WORKING_RESPONSE = 0;
 const STOP_EVERYTHING_RESPONSE = 1;
 
-const quitPrompt = (joined: boolean, commandRunning: boolean): Electron.MessageBoxOptions => ({
+const LEAVE_RESPONSE = 0;
+
+const computerPrompt = (): Electron.MessageBoxOptions => ({
+  type: "warning",
+  message: m(msg("An agent is controlling this computer")),
+  detail: m(msg("Agents can no longer control this computer after you quit.")),
+  buttons: [m(msg("Quit")), m(msg("Cancel"))],
+  defaultId: 1,
+  cancelId: 1,
+});
+
+const quitPrompt = (
+  joined: boolean,
+  commandRunning: boolean,
+  computerControl: boolean,
+): Electron.MessageBoxOptions => ({
   type: "question",
   message: m(msg("Keep agents working after you quit?")),
   detail: [
@@ -110,6 +132,9 @@ const quitPrompt = (joined: boolean, commandRunning: boolean): Electron.MessageB
             ),
           ),
         ]
+      : []),
+    ...(computerControl
+      ? [m(msg("Agents can no longer control this computer after you quit."))]
       : []),
     m(msg("Fox remembers your answer. You can change it in Settings → General.")),
   ].join("\n\n"),
@@ -127,6 +152,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
   ) => Effect.Effect<number | undefined, ElectronDialog.ElectronDialogShowMessageBoxError>;
   readonly showError: (title: string, content: string) => Effect.Effect<void>;
   readonly showApp: Effect.Effect<void>;
+  readonly computerInUse: Effect.Effect<boolean>;
 }) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
@@ -154,9 +180,17 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
     );
   }).pipe(Effect.provideContext(homeOwnerContext));
 
+  // The service has no channel to this app, through which agents control the computer.
+  const computerControlOn = fileSystem.readFileString(environment.serverSettingsPath).pipe(
+    Effect.flatMap(decodeServerSettings),
+    Effect.map((value) => value.enableComputerControl === true),
+    Effect.orElseSucceed(() => false),
+  );
+
   const wanted = Effect.gen(function* () {
     if (!supported) return false;
-    return (yield* settings.get).quitAction === "keep" || Option.isSome(yield* running);
+    if (Option.isSome(yield* running)) return true;
+    return (yield* settings.get).quitAction === "keep" && !(yield* computerControlOn);
   });
 
   const runCli = Effect.fn("desktop.backgroundService.runCli")(
@@ -262,39 +296,55 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
 
   const remove = runCli(["uninstall"]).pipe(Effect.asVoid);
 
-  // The service has no channel to this app, through which agents control the computer.
-  const computerControlOn = fileSystem.readFileString(environment.serverSettingsPath).pipe(
-    Effect.flatMap(decodeServerSettings),
-    Effect.map((value) => value.enableComputerControl === true),
-    Effect.orElseSucceed(() => false),
-  );
-
   // macOS and the card restart Fox to apply a permission, so the person does not leave.
   const permissionCardOpen = fileSystem
     .exists(environment.path.join(environment.stateDir, PERMISSION_CARD_OPEN_FILE))
     .pipe(Effect.orElseSucceed(() => false));
 
   const handoffLock = yield* Semaphore.make(1);
+  // Not the lock above: replacing the service can take minutes, and quitting must not wait for it.
+  const serviceLock = yield* Semaphore.make(1);
   const handoffWhenIdle = (
     activity: Effect.Effect<ServiceActivity>,
-    handoff: Effect.Effect<void>,
+    handoffs: { readonly toService: Effect.Effect<void>; readonly toApp: Effect.Effect<void> },
   ) =>
     handoffLock.withPermit(
       Effect.gen(function* () {
-        if (!supported || (yield* Ref.get(quitting)) || (yield* Ref.get(joined))) return;
-        const current = yield* settings.get;
-        if (!current.localEnvironmentEnabled || current.quitAction !== "keep") return;
-        if ((yield* computerControlOn) || !(yield* Ref.get(backendReady))) return;
-        if ((yield* activity).working || (yield* Ref.get(quitting))) return;
-        if ((yield* settings.get).quitAction !== "keep") return;
-        yield* handoff;
+        if (!supported || !(yield* Ref.get(backendReady))) return;
+        const toApp = yield* Ref.get(joined);
+        const wantsMove = Effect.gen(function* () {
+          if (yield* Ref.get(quitting)) return false;
+          if (toApp) return yield* computerControlOn;
+          const current = yield* settings.get;
+          return (
+            current.localEnvironmentEnabled &&
+            current.quitAction === "keep" &&
+            !(yield* computerControlOn)
+          );
+        });
+        if (!(yield* wantsMove) || (yield* activity).working || !(yield* wantsMove)) return;
+        yield* toApp
+          ? serviceLock.withPermitsIfAvailable(1)(handoffs.toApp).pipe(Effect.asVoid)
+          : handoffs.toService;
       }),
+    );
+  const whileJoined = <E, R>(operation: Effect.Effect<void, E, R>) =>
+    serviceLock.withPermit(
+      Effect.flatMap(Ref.get(joined), (isJoined) => (isJoined ? operation : Effect.void)),
     );
   const confirmQuit = (activity: Effect.Effect<ServiceActivity>) =>
     handoffLock.withPermit(
       Effect.gen(function* () {
         const current = yield* settings.get;
-        if (!supported || !current.localEnvironmentEnabled) return true;
+        const inUse = (yield* ports.computerInUse) && !(yield* permissionCardOpen);
+        // A question needs a window, and an agent can control the computer without one.
+        if (inUse) yield* ports.showApp;
+        const mayLeave = Effect.gen(function* () {
+          if (!inUse) return true;
+          const response = yield* ports.ask(computerPrompt());
+          return response === undefined || response === LEAVE_RESPONSE;
+        });
+        if (!supported || !current.localEnvironmentEnabled) return yield* mayLeave;
         const isJoined = yield* Ref.get(joined);
         if (current.quitAction !== "ask") {
           if (
@@ -314,14 +364,21 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
             );
             return false;
           }
+          if (!(yield* mayLeave)) return false;
           yield* Ref.set(quitAction, current.quitAction);
           return true;
         }
         if (yield* permissionCardOpen) return true;
-        if (!isJoined && (!(yield* Ref.get(backendReady)) || (yield* computerControlOn)))
-          return true;
+        if (!isJoined && !(yield* Ref.get(backendReady))) return yield* mayLeave;
+        const ownWork = isJoined ? undefined : yield* activity;
+        // Without a window nothing would ask, and the agents would stop unannounced.
+        if (ownWork?.working && !inUse) yield* ports.showApp;
         const response = yield* ports.ask(
-          quitPrompt(isJoined, !isJoined && (yield* activity).commandRunning === true),
+          quitPrompt(
+            isJoined,
+            ownWork?.commandRunning === true,
+            inUse || (!isJoined && (yield* computerControlOn)),
+          ),
         );
         if (response === undefined) return true;
         if (response !== KEEP_WORKING_RESPONSE && response !== STOP_EVERYTHING_RESPONSE) {
@@ -377,6 +434,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
     remove,
     confirmQuit,
     handoffWhenIdle,
+    whileJoined,
     finishQuit,
   });
 });
@@ -390,7 +448,9 @@ export const layer = Layer.effect(
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
+    const { inUse } = yield* DesktopComputerHost.DesktopComputerHost;
     return yield* makeWith({
+      computerInUse: inUse,
       endpoint: serverExposure.backendConfig,
       hostScope: configuration.hostScope,
       ask: Effect.fn("desktop.backgroundService.ask")(function* (options) {
