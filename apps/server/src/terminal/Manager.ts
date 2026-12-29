@@ -2526,7 +2526,12 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
+  // The person types here, so fox-db must not take it for an agent.
+  const { FOXDB_SESSION: _agent, ...own } = yield* mergeProviderInstanceEnvironment(
+    instance.environment,
+    input.env ?? {},
+  );
+  let resolved: NodeJS.ProcessEnv = own;
   const unset = (instance.environment ?? []).flatMap((variable) =>
     typeof variable.value === "string" ? [] : [variable.name],
   );

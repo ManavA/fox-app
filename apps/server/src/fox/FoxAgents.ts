@@ -435,13 +435,17 @@ const make = Effect.gen(function* () {
       if (cwd === null || command === undefined || !instance) {
         return undefined;
       }
-      const run = (args: ReadonlyArray<string>, stdin?: string) =>
+      const run = (
+        args: ReadonlyArray<string>,
+        stdin?: string,
+        env: Readonly<Record<string, string>> = {},
+      ) =>
         runner
           .run({
             command,
             args,
             cwd,
-            env: foxEnv(),
+            env: { ...foxEnv(), ...env },
             ...(stdin === undefined ? {} : { stdin }),
             timeout: "1500 millis",
             maxOutputBytes: 16_384,
@@ -459,6 +463,8 @@ const make = Effect.gen(function* () {
             ? run(
                 ["hook", "session-start", "--harness", harness],
                 encodeHookInput({ session_id: input.threadId, cwd, source: "startup" }),
+                // Unnamed, fox-db takes the caller for the agent, and so all that Fox itself runs.
+                { FOXDB_AGENT: input.threadId },
               ).pipe(
                 Effect.map((output) =>
                   Option.match(decodeNote(output), {

@@ -39,12 +39,18 @@ export const withVendorCliInstallPath = Effect.fnUntraced(function* (
   return { ...env, [key]: [current, ...missing].join(delimiter) };
 });
 
+/**
+ * fox-db lets only a person manage memory. It knows some agent programs by name; this tells it that
+ * a command of any other one is an agent's too.
+ */
+const AGENT_COMMAND_ENV = { FOXDB_SESSION: "fox" };
+
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,
   baseEnv: NodeJS.ProcessEnv = process.env,
 ) {
   // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
-  const hostEnv = stripAppImageRuntimeEnv(baseEnv);
+  const hostEnv: NodeJS.ProcessEnv = { ...stripAppImageRuntimeEnv(baseEnv), ...AGENT_COMMAND_ENV };
   if (!environment || environment.length === 0) {
     return hostEnv;
   }

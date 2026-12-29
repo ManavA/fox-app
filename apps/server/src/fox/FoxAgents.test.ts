@@ -59,7 +59,7 @@ test "$FOXDB_NO_GLOBAL" = 1 || echo "with global notes: $*" >> '${log}'
 case "$1" in
   mcp) ${options.fox ?? `cat > /dev/null; echo '{"result":{"tools":[{"name":"fox_find"}]}}'`} ;;
   index) ${options.index ?? ":"} ;;
-  hook) cat > /dev/null; echo '{"hookSpecificOutput":{"additionalContext":"about the project"}}' ;;
+  hook) echo "for agent $FOXDB_AGENT" >> '${log}'; cat > /dev/null; echo '{"hookSpecificOutput":{"additionalContext":"about the project"}}' ;;
   context) echo "found: $2" ;;
 esac
 `,
@@ -446,6 +446,7 @@ it.live("finds what fox-db knows about a prompt, with the project's note on the 
       }
       const log = yield* fox.log;
       expect(log).toContain("hook session-start --harness dsh");
+      expect(log).toContain("for agent thread");
       expect(log.filter((line) => line.startsWith("with global notes"))).toEqual([]);
     }),
   ),
