@@ -2,13 +2,22 @@ import AppKit
 import CGhostty
 import FoxKit
 
-@MainActor public final class TerminalView: NSView, @MainActor NSTextInputClient {
+/// APP integration (main actor)
+/// Create TerminalView(frame: bounds), add it to the pane and call
+/// view.connect(server.terminal(ref, size: view.terminalSize)).
+/// Focus with window.makeFirstResponder(view). Assign view.theme (0xRRGGBB)
+/// and view.optionAsMeta. Set searchText, then findNext(older:) to cycle.
+/// Call disconnect() before removing the view. This detaches, leaving the PTY alive.
+@MainActor
+public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggingSource,
+  @MainActor NSServicesMenuRequestor
+{
   public var optionAsMeta = false
   public var searchText = "" {
     didSet {
       if searchText != oldValue {
         viewport.search = searchText
-        invalidate()
+        findNext()
       }
     }
   }
@@ -16,8 +25,23 @@ import FoxKit
   public var onExit: ((Int) -> Void)?
   public var onError: ((Error) -> Void)?
   public var onLink: ((URL) -> Void)?
-  public var terminalSize: TerminalSize { screen.size }
-  private var screen = Screen()
+  public var theme = TerminalTheme() {
+    didSet {
+      engine.access { $0.apply(theme) }
+      invalidate()
+    }
+  }
+  public private(set) var terminalSize = TerminalSize(cols: 80, rows: 24)
+  public var gridSize: TerminalSize { engine.access { $0.size } }
+  private var engine = Engine(.init(cols: 80, rows: 24))
+  private var remoteGrid = false
+  private var metal: CAMetalLayer?
+  private var preparing = false
+  private var idle: Task<Void, Never>?
+  private var draggingText: NSPoint?
+  private var copyAnchor: Int?
+  private var copyMode = false
+  private var manualPan = false
   private var viewport = Viewport()
   private var anchor: Int?
   private var selectionRange = NSRange(location: 0, length: 0)
@@ -31,6 +55,8 @@ import FoxKit
   private var writer: Task<Void, Never>?
   private enum Request: Sendable {
     case write(Data)
+    case reply(Data)
+    case takeOver(TerminalSize)
     case resize(TerminalSize)
   }
   private var requests: AsyncStream<Request>.Continuation?
@@ -62,7 +88,9 @@ import FoxKit
     disconnect()
   }
   public func disconnect() {
+    releaseSurface()
     reader?.cancel()
+    searchTask?.cancel()
     writer?.cancel()
     requests?.finish()
     reader = nil
@@ -71,56 +99,107 @@ import FoxKit
   }
   public func connect(_ session: any TerminalSession) {
     disconnect()
-    screen = Screen(cols: screen.size.cols, rows: screen.size.rows)
-    viewport.selection = nil
-    viewport.offset = 0
-    invalidate()
+    remoteGrid = false
+    copyMode = false
+    viewport = Viewport()
+    viewport.search = searchText
+    drawnRevision = nil
+    manualPan = false
+    draggingText = nil
     let pipe = AsyncStream<Request>.makeStream()
     requests = pipe.continuation
-    screen.reply = { data in pipe.continuation.yield(.write(data)) }
+    engine = Engine(terminalSize) { data in pipe.continuation.yield(.reply(data)) }
+    engine.access { $0.apply(theme) }
+    invalidate()
+    let grid = session as? any GridSession
     writer = Task { [weak self] in
       for await request in pipe.stream {
         guard !Task.isCancelled else { return }
         do {
           switch request {
           case .write(let bytes): try await session.write(bytes)
+          case .reply(let data):
+            if let grid { try await grid.reply(data) } else { try await session.write(data) }
+          case .takeOver(let size): try await grid?.takeOver(size)
           case .resize(let size): try await session.resize(size)
           }
         } catch { if !Task.isCancelled { self?.onError?(error) } }
       }
     }
-    reader = Task { [weak self] in
+    reader = Task.detached(priority: .userInitiated) { [weak self, engine] in
       do {
-        for try await event in session.events() {
-          guard !Task.isCancelled, let self else { return }
-          switch event {
-          case .title(let title): self.onTitle?(title)
-          case .exit(let code):
-            self.onExit?(code)
-            return
-          case .snapshot, .output:
-            if case .snapshot = event {
-              self.viewport.offset = 0
-              self.viewport.selection = nil
-              self.requests?.yield(.resize(self.screen.size))
+        if let grid {
+          for try await item in grid.gridEvents() {
+            guard !Task.isCancelled else { return }
+            switch item {
+            case .size(let size):
+              let changed = engine.access { screen in
+                let changed = size != screen.size
+                screen.resize(size)
+                return changed
+              }
+              await self?.adoptGrid(engine, changed: changed)
+            case .terminal(let event):
+              if !(await Self.consume(event, engine, self)) { return }
             }
-            self.screen.receive(event)
-            self.invalidate(force: false)
+          }
+        } else {
+          for try await event in session.events() {
+            guard !Task.isCancelled, await Self.consume(event, engine, self) else { return }
           }
         }
-      } catch { if !Task.isCancelled { self?.onError?(error) } }
+      } catch { if !Task.isCancelled { await self?.failed(error, engine) } }
     }
+  }
+  private func failed(_ error: Error, _ source: Engine) {
+    if engine === source { onError?(error) }
+  }
+  private func adoptGrid(_ source: Engine, changed: Bool) {
+    guard engine === source else { return }
+    remoteGrid = true
+    guard changed else { return }
+    manualPan = false
+    clearSelection()
+    invalidate()
+  }
+  nonisolated private static func consume(
+    _ event: TerminalEvent, _ source: Engine, _ view: TerminalView?
+  ) async -> Bool {
+    guard let view else { return false }
+    if case .output = event, !source.receive(event) { return true }
+    if case .snapshot = event { source.receive(event) }
+    return await view.handle(event, source)
+  }
+  private func handle(_ event: TerminalEvent, _ source: Engine) -> Bool {
+    guard engine === source, !Task.isCancelled else { return false }
+    switch event {
+    case .title(let text): onTitle?(text)
+    case .exit(let code):
+      onExit?(code)
+      return false
+    case .snapshot:
+      clearSelection()
+      requests?.yield(.resize(terminalSize))
+      invalidate()
+    case .output: invalidate(force: false)
+    }
+    return true
+  }
+  private func clearSelection() {
+    anchor = nil
+    copyAnchor = nil
+    copyMode = false
+    viewport.caret = nil
+    viewport.block = false
+    viewport.selection = nil
+    viewport.offset = 0
   }
   private func send(_ data: Data) {
     guard !data.isEmpty else { return }
-    if viewport.offset != 0 || viewport.selection != nil
-      || screen.scroll(0).offset + UInt64(screen.size.rows) < screen.scroll(0).total
-    {
-      screen.scroll(Int(Int32.max))
-      viewport.offset = 0
-      viewport.selection = nil
-      invalidate()
-    }
+    _ = engine.access { $0.scroll(Int(Int32.max)) }
+    clearSelection()
+    manualPan = false
+    invalidate()
     requests?.yield(.write(data))
   }
   private var visible: Bool {
@@ -130,7 +209,7 @@ import FoxKit
   private func invalidate(force: Bool = true) {
     forceDisplay = forceDisplay || force
     pending = true
-    if visible { needsDisplay = true }
+    if visible { needsDisplay = true } else { releaseSurface() }
   }
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
@@ -140,11 +219,25 @@ import FoxKit
         forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
       ) { [weak self] _ in
         MainActor.assumeIsolated {
-          if let self, self.visible, self.pending { self.needsDisplay = true }
+          self?.invalidate()
         }
       }
     }
     invalidate()
+  }
+  public override func viewDidHide() {
+    super.viewDidHide()
+    releaseSurface()
+  }
+  private func releaseSurface() {
+    idle?.cancel()
+    idle = nil
+    metal?.removeFromSuperlayer()
+    metal = nil
+    layer?.contents = nil
+    renderer = nil
+    pending = true
+    forceDisplay = true
   }
   public override func viewDidUnhide() {
     super.viewDidUnhide()
@@ -161,51 +254,90 @@ import FoxKit
   }
   private func resizeGrid() {
     let size = TerminalSize(
-      cols: min(1024, max(1, Int(bounds.width / 9))),
-      rows: min(512, max(1, Int(bounds.height / 19))))
-    guard size != screen.size else { return }
-    viewport.selection = nil
-    viewport.offset = 0
-    screen.resize(size)
+      cols: min(1000, max(1, Int(bounds.width / 9))),
+      rows: min(500, max(1, Int(bounds.height / 19))))
+    guard size != terminalSize else { return }
+    terminalSize = size
+    clearSelection()
+    if !remoteGrid { engine.access { $0.resize(size) } }
     requests?.yield(.resize(size))
   }
-  public override func makeBackingLayer() -> CALayer {
-    do { renderer = try Renderer() } catch {
-      renderer = try? Renderer(device: nil)
-      onError?(error)
-    }
-    if let device = renderer?.device {
-      let l = CAMetalLayer()
-      l.device = device
-      l.pixelFormat = .bgra8Unorm
-      return l
-    }
-    return CALayer()
-  }
+  @objc public func useMySize(_ sender: Any?) { requests?.yield(.takeOver(terminalSize)) }
+
   public override func updateLayer() {
-    guard visible, pending, let renderer, let layer else { return }
-    screen.update()
-    guard screen.revision != drawnRevision || forceDisplay else {
-      pending = false
+    guard visible else {
+      releaseSurface()
       return
+    }
+    guard pending, !preparing else { return }
+    preparing = true
+    pending = false
+    Task.detached(priority: .userInitiated) { [weak self, engine] in
+      let frame = engine.frame()
+      await self?.present(frame, engine)
+    }
+  }
+  private func present(_ screen: DisplayFrame, _ source: Engine) {
+    preparing = false
+    defer { if pending && visible { needsDisplay = true } }
+    guard source === engine, visible, let layer,
+      screen.revision != drawnRevision || forceDisplay
+    else { return }
+    if renderer == nil {
+      do { renderer = try Renderer.shared.get() } catch {
+        renderer = Renderer.fallback
+        onError?(error)
+      }
+    }
+    guard let renderer else { return }
+    let maxX = max(0, screen.size.cols - terminalSize.cols)
+    let maxY = max(0, screen.size.rows - terminalSize.rows)
+    viewport.panX = min(viewport.panX, maxX)
+    viewport.panY = min(viewport.panY, maxY)
+    if !manualPan && !copyMode && viewport.selection == nil && screen.frame.shape >= 0 {
+      let x = Int(screen.frame.x)
+      let y = Int(screen.frame.y)
+      viewport.panX = min(maxX, max(0, max(x - terminalSize.cols + 1, min(x, viewport.panX))))
+      viewport.panY = min(maxY, max(0, max(y - terminalSize.rows + 1, min(y, viewport.panY))))
     }
     drawnRevision = screen.revision
     forceDisplay = false
-    if let metal = layer as? CAMetalLayer {
+    NSAccessibility.post(element: self, notification: .valueChanged)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    defer { CATransaction.commit() }
+    if let device = renderer.device {
+      if metal == nil {
+        let surface = CAMetalLayer()
+        surface.device = device
+        surface.pixelFormat = .bgra8Unorm
+        layer.addSublayer(surface)
+        metal = surface
+      }
+      guard let metal else { return }
       let scale = window?.backingScaleFactor ?? 2
-      let targetSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+      metal.frame = layer.bounds
+      metal.contentsScale = scale
+      let targetSize = CGSize(
+        width: ceil(bounds.width * scale), height: ceil(bounds.height * scale))
       if metal.drawableSize != targetSize { metal.drawableSize = targetSize }
-      guard let drawable = metal.nextDrawable() else {
-        forceDisplay = true
+      if metal.maximumDrawableCount != 3 { metal.maximumDrawableCount = 3 }
+      idle?.cancel()
+      idle = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(200))
+        if !Task.isCancelled { self?.metal?.maximumDrawableCount = 2 }
+      }
+      guard let drawable = metal.nextDrawable(),
+        renderer.draw(
+          screen, viewport, to: drawable.texture, scale: Float(scale), drawable: drawable)
+      else {
+        invalidate()
         return
       }
-      pending = !renderer.draw(
-        screen, viewport, to: drawable.texture, scale: Float(scale), drawable: drawable)
     } else {
       layer.contentsGravity = .topLeft
       layer.contentsScale = 2
       layer.contents = renderer.bitmap(screen, viewport)
-      pending = false
     }
   }
 
@@ -224,15 +356,30 @@ import FoxKit
     let mods = modifiers(e)
     let consumed = text.isEmpty ? 0 : mods & (optionAsMeta ? 1 : 5)
     let action: Int32 = release ? 0 : (e.isARepeat ? 2 : 1)
-    let bytes = screen.key(
-      e.keyCode, action: action, mods: mods, consumed: consumed, base: base, text: text)
+    let bytes = engine.access {
+      $0.key(
+        e.keyCode, action: action, mods: mods, consumed: consumed, base: base, text: text)
+    }
     send(bytes.isEmpty && !release ? Data(text.utf8) : bytes)
   }
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if window?.firstResponder === self,
+      event.modifierFlags.intersection(.deviceIndependentFlagsMask) == [.command, .shift],
+      event.charactersIgnoringModifiers?.lowercased() == "c"
+    {
+      enterCopyMode(nil)
+      return true
+    }
     guard window?.firstResponder === self,
       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
     else { return super.performKeyEquivalent(with: event) }
     switch event.charactersIgnoringModifiers {
+    case "a":
+      selectAll(nil)
+      return true
+    case "g":
+      findNext()
+      return true
     case "v":
       paste(nil)
       return true
@@ -243,6 +390,16 @@ import FoxKit
     }
   }
   public override func keyDown(with event: NSEvent) {
+    if copyMode {
+      let motions: [UInt16: String] = [
+        123: "h", 124: "l", 125: "j", 126: "k", 116: "u", 121: "d", 115: "g", 119: "G", 53: "q",
+        36: "y",
+      ]
+      moveCopyCursor(
+        motions[event.keyCode] ?? event.charactersIgnoringModifiers ?? "",
+        extend: event.modifierFlags.contains(.shift) && motions[event.keyCode] != nil)
+      return
+    }
     let f = event.modifierFlags
     if !hasMarkedText()
       && (f.contains(.control) || (optionAsMeta && f.contains(.option)) || f.contains(.command))
@@ -260,6 +417,7 @@ import FoxKit
     interpretKeyEvents([event])
   }
   public override func flagsChanged(with event: NSEvent) {
+    guard !copyMode else { return }
     let flag: NSEvent.ModifierFlags
     switch event.keyCode {
     case 56, 60: flag = .shift
@@ -269,15 +427,18 @@ import FoxKit
     case 57: flag = .capsLock
     default: return
     }
-    var kitty: UInt8 = 0
-    ghostty_terminal_get(ft_terminal(screen.vt), GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &kitty)
-    guard kitty & 8 != 0 else { return }
-    send(
-      screen.key(
-        event.keyCode, action: event.modifierFlags.contains(flag) ? 1 : 0, mods: modifiers(event)))
+    let data = engine.access { screen -> Data in
+      var kitty: UInt8 = 0
+      ghostty_terminal_get(
+        ft_terminal(screen.vt), GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &kitty)
+      guard kitty & 8 != 0 else { return Data() }
+      return screen.key(
+        event.keyCode, action: event.modifierFlags.contains(flag) ? 1 : 0, mods: modifiers(event))
+    }
+    send(data)
   }
   public override func keyUp(with event: NSEvent) {
-    if !hasMarkedText() { encode(event, release: true) }
+    if !copyMode && !hasMarkedText() { encode(event, release: true) }
   }
   public override func doCommand(by selector: Selector) {
     if let keyEvent { encode(keyEvent) } else { super.doCommand(by: selector) }
@@ -298,6 +459,7 @@ import FoxKit
   public func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
     viewport.marked = plain(string)
     selectionRange = selectedRange
+    viewport.markedSelection = selectedRange
     invalidate()
   }
   public func unmarkText() {
@@ -324,18 +486,46 @@ import FoxKit
   }
   public func characterIndex(for point: NSPoint) -> Int { NSNotFound }
   public func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
-    screen.update()
-    let r = NSRect(x: Int(screen.frame.x) * 9, y: Int(screen.frame.y) * 19, width: 9, height: 19)
+    let frame = engine.access {
+      $0.update()
+      return $0.frame
+    }
+    let prefix = String(
+      decoding: viewport.marked.utf16.prefix(
+        max(0, min(range.location, viewport.marked.utf16.count))), as: UTF16.self)
+    let size = gridSize
+    var col = Int(frame.x)
+    var row = Int(frame.y)
+    for ch in prefix {
+      let width = Viewport.columns(ch)
+      if col + width > size.cols {
+        col = 0
+        row = min(size.rows - 1, row + 1)
+      }
+      col += width
+    }
+    let r = NSRect(
+      x: (col - viewport.panX) * 9, y: (row - viewport.panY) * 19, width: 9, height: 19)
+    actualRange?.pointee = range
     return window?.convertToScreen(convert(r, to: nil)) ?? .zero
   }
-  public override func accessibilityValue() -> Any? { screen.lines.joined(separator: "\n") }
+  public override func accessibilityValue() -> Any? {
+    engine.access { $0.selected(0...($0.count - 1)) }
+  }
+  public override func accessibilityNumberOfCharacters() -> Int {
+    (accessibilityValue() as? String)?.utf16.count ?? 0
+  }
+  public override func accessibilityString(for range: NSRange) -> String? {
+    guard let text = accessibilityValue() as? NSString, range.location >= 0,
+      range.length >= 0, range.location <= text.length, range.length <= text.length - range.location
+    else { return nil }
+    return text.substring(with: range)
+  }
   public override func accessibilitySelectedText() -> String? {
-    viewport.selection.map(screen.selected)
+    viewport.selection.map { span in engine.access { $0.selected(span, block: viewport.block) } }
   }
   @objc public func copy(_ sender: Any?) {
-    guard let text = accessibilitySelectedText(), !text.isEmpty else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+    _ = writeSelection(to: .general, types: [.string])
   }
   @objc public func paste(_ sender: Any?) {
     if let text = NSPasteboard.general.string(forType: .string) { pasteText(text) }
@@ -345,7 +535,7 @@ import FoxKit
     if text.withCString({ ghostty_paste_is_safe($0, text.utf8.count) })
       && !text.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
     {
-      send(screen.paste(text))
+      send(engine.access { $0.paste(text) })
       return
     }
     guard let window else { return }
@@ -355,9 +545,9 @@ import FoxKit
       "Line breaks or control characters could run commands.\n\n" + String(text.prefix(400))
     alert.addButton(withTitle: "Cancel")
     alert.addButton(withTitle: "Paste")
-    alert.beginSheetModal(for: window) { [weak self, weak screen] response in
-      if response == .alertSecondButtonReturn, let self, self.screen === screen {
-        self.send(self.screen.paste(text))
+    alert.beginSheetModal(for: window) { [weak self, weak engine] response in
+      if response == .alertSecondButtonReturn, let self, self.engine === engine {
+        self.send(self.engine.access { $0.paste(text) })
       }
     }
   }
@@ -373,48 +563,190 @@ import FoxKit
     return true
   }
 
+  public func findNext(older: Bool = true) {
+    clearSelection()
+    let needle = searchText
+    let source = engine
+    searchTask?.cancel()
+    searchTask = Task.detached(priority: .userInitiated) { [weak self] in
+      let span = source.access { screen in
+        Task.isCancelled ? nil : screen.find(needle, older: older)
+      }
+      guard !Task.isCancelled else { return }
+      await self?.showMatch(span, source)
+    }
+  }
+  private var searchTask: Task<Void, Never>?
+  private func showMatch(_ span: ClosedRange<Int>?, _ source: Engine) {
+    guard source === engine, !Task.isCancelled else { return }
+    viewport.selection = span
+    if let span { reveal(span.lowerBound) }
+    invalidate()
+  }
+  private func reveal(_ index: Int) {
+    let grid = gridSize
+    let x = index % grid.cols
+    let row = index / grid.cols
+    let y = engine.access { screen in
+      let dy = row - screen.top
+      if dy < 0 { screen.scroll(dy) }
+      if dy >= grid.rows { screen.scroll(dy - grid.rows + 1) }
+      return row - screen.top
+    }
+    viewport.panX = max(0, max(x - terminalSize.cols + 1, min(x, viewport.panX)))
+    viewport.panY = max(0, max(y - terminalSize.rows + 1, min(y, viewport.panY)))
+  }
+
+  @objc public func enterCopyMode(_ sender: Any?) {
+    clearSelection()
+    copyMode = true
+    viewport.caret = engine.access { screen in
+      screen.update()
+      let f = screen.frame
+      let local = f.shape < 0 ? 0 : Int(f.y) * screen.size.cols + Int(f.x)
+      return screen.top * screen.size.cols + local
+    }
+    invalidate()
+  }
+  func moveCopyCursor(_ key: String, extend: Bool = false) {
+    guard let old = viewport.caret else { return }
+    let cols = gridSize.cols
+    let last = engine.access { $0.count - 1 }
+    var next = old
+    if extend && copyAnchor == nil { copyAnchor = old }
+    switch key {
+    case "h": next -= 1
+    case "l": next += 1
+    case "j": next += cols
+    case "k": next -= cols
+    case "u": next -= cols * terminalSize.rows
+    case "d": next += cols * terminalSize.rows
+    case "g": next = 0
+    case "G": next = last
+    case "0": next -= old % cols
+    case "$": next += cols - 1 - old % cols
+    case "v", "b":
+      viewport.block = key == "b"
+      copyAnchor = copyAnchor == nil ? old : nil
+    case "y", "q":
+      if key == "y" { copy(nil) }
+      clearSelection()
+      invalidate()
+      return
+    default: return
+    }
+    next = max(0, min(last, next))
+    viewport.caret = next
+    viewport.selection = copyAnchor.map { min(next, $0)...max(next, $0) }
+    reveal(next)
+    invalidate()
+  }
+
+  public override func selectAll(_ sender: Any?) {
+    viewport.block = false
+    viewport.selection = engine.access { 0...($0.count - 1) }
+    invalidate()
+  }
+  public override func validRequestor(
+    forSendType send: NSPasteboard.PasteboardType?,
+    returnType receive: NSPasteboard.PasteboardType?
+  ) -> Any? {
+    if (send == .string && viewport.selection != nil || send == nil)
+      && (receive == nil || receive == .string)
+    {
+      return self
+    }
+    return super.validRequestor(forSendType: send, returnType: receive)
+  }
+  public func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+    guard types.contains(.string), let text = accessibilitySelectedText(), !text.isEmpty else {
+      return false
+    }
+    board.clearContents()
+    return board.setString(text, forType: .string)
+  }
+  public func readSelection(from board: NSPasteboard) -> Bool {
+    guard let value = board.string(forType: .string) else { return false }
+    pasteText(value)
+    return true
+  }
+  public override func menu(for event: NSEvent) -> NSMenu? {
+    let menu = NSMenu()
+    func item(_ label: String, _ action: Selector) {
+      menu.addItem(withTitle: label, action: action, keyEquivalent: "").target = self
+    }
+    if viewport.selection != nil { item("Copy", #selector(copy(_:))) }
+    item("Paste", #selector(paste(_:)))
+    item("Select All", #selector(selectAll(_:)))
+    item("Copy Mode", #selector(enterCopyMode(_:)))
+    if remoteGrid && gridSize != terminalSize { item("Use My Size", #selector(useMySize(_:))) }
+    return menu
+  }
+  public func draggingSession(
+    _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
+  ) -> NSDragOperation { .copy }
+
   private func cell(at event: NSEvent) -> Int {
     let p = convert(event.locationInWindow, from: nil)
-    let x = min(screen.size.cols - 1, max(0, Int(p.x / 9)))
-    let y = min(screen.size.rows - 1, max(0, Int((p.y - CGFloat(viewport.offset) / 2) / 19)))
-    return y * screen.size.cols + x
+    return engine.access { screen in
+      let x = min(screen.size.cols - 1, max(0, Int(p.x / 9) + viewport.panX))
+      let y = min(
+        screen.size.rows - 1, max(0, Int((p.y - CGFloat(viewport.offset) / 2) / 19) + viewport.panY)
+      )
+      return (screen.top + y) * screen.size.cols + x
+    }
   }
   private func report(_ event: NSEvent, _ action: Int32, _ button: Int32) -> Bool {
-    guard !event.modifierFlags.contains(.shift), ft_tracking(screen.vt) else { return false }
+    guard !event.modifierFlags.contains(.shift), !copyMode else { return false }
     let p = convert(event.locationInWindow, from: nil)
-    var bytes = [UInt8](repeating: 0, count: 128)
-    let count = ft_mouse(
-      screen.vt, action, button, modifiers(event), Float(p.x), Float(p.y),
-      Int32(screen.size.cols * 9), Int32(screen.size.rows * 19), &bytes, 128)
-    if count > 0 { requests?.yield(.write(Data(bytes.prefix(count)))) }
-    return true
+    return engine.access { screen in
+      guard ft_tracking(screen.vt) else { return false }
+      var bytes = [UInt8](repeating: 0, count: 128)
+      let count = ft_mouse(
+        screen.vt, action, button, modifiers(event), Float(p.x) + Float(viewport.panX * 9),
+        Float(p.y) + Float(viewport.panY * 19),
+        Int32(screen.size.cols * 9), Int32(screen.size.rows * 19), &bytes, 128)
+      if count > 0 { requests?.yield(.write(Data(bytes.prefix(count)))) }
+      return true
+    }
   }
   public override func mouseDown(with event: NSEvent) {
     window?.makeFirstResponder(self)
     let i = cell(at: event)
-    if event.modifierFlags.contains(.command), let url = screen.link(i),
+    let cols = gridSize.cols
+    if event.modifierFlags.contains(.command),
+      let url = engine.access({ $0.link(i - $0.top * cols) }),
       ["http", "https"].contains(url.scheme?.lowercased() ?? "")
     {
       if let onLink { onLink(url) } else { NSWorkspace.shared.open(url) }
       return
     }
-    if report(event, 0, 1) { return }
+    let block = event.modifierFlags.contains(.option)
+    if !block && report(event, 0, 1) { return }
     anchor = i
+    if event.clickCount == 1 && !block && viewport.contains(i, width: 1, cols: cols) {
+      draggingText = event.locationInWindow
+      return
+    }
     viewport.selection = nil
+    viewport.block = block
     if event.clickCount >= 2 {
-      screen.update()
-      let row = screen.cells[i / screen.size.cols]
-      var left = i % screen.size.cols
-      var right = left
-      if event.clickCount == 2 {
-        while left > 0 && row[left - 1].text != " " { left -= 1 }
-        while right + 1 < row.count && row[right + 1].text != " " { right += 1 }
+      let start = i - i % cols
+      if event.clickCount >= 3 {
+        viewport.selection = start...(start + cols - 1)
       } else {
-        left = 0
-        right = row.count - 1
+        viewport.selection = engine.access { screen in
+          screen.update()
+          let y = i / cols - screen.top
+          guard screen.cells.indices.contains(y) else { return nil }
+          let row = screen.cells[y]
+          var left = i % cols
+          var right = left
+          while left > 0 && row[left - 1].text != " " { left -= 1 }
+          while right + 1 < row.count && row[right + 1].text != " " { right += 1 }
+          return (start + left)...(start + right)
+        }
       }
-      let start = i - i % screen.size.cols
-      viewport.selection = (start + left)...(start + right)
     }
     invalidate()
   }
@@ -423,17 +755,46 @@ import FoxKit
       _ = report(event, 2, 1)
       return
     }
+    if let start = draggingText, let text = accessibilitySelectedText() {
+      guard hypot(start.x - event.locationInWindow.x, start.y - event.locationInWindow.y) >= 3
+      else { return }
+      draggingText = nil
+      let item = NSDraggingItem(pasteboardWriter: text as NSString)
+      let label = NSAttributedString(
+        string: String(text.prefix(40)),
+        attributes: [.font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)])
+      let image = NSImage(size: label.size(), flipped: false) { _ in
+        label.draw(at: .zero)
+        return true
+      }
+      item.setDraggingFrame(
+        NSRect(origin: convert(start, from: nil), size: image.size), contents: image)
+      beginDraggingSession(with: [item], event: event, source: self)
+      self.anchor = nil
+      return
+    }
+    let p = convert(event.locationInWindow, from: nil)
+    if p.y < 0 || p.y > bounds.height {
+      _ = engine.access { $0.scroll(p.y < 0 ? -1 : 1) }
+    }
     let i = cell(at: event)
     viewport.selection = min(i, anchor)...max(i, anchor)
     invalidate()
   }
   public override func mouseUp(with event: NSEvent) {
+    if draggingText != nil {
+      draggingText = nil
+      viewport.selection = nil
+      invalidate()
+    }
     if anchor == nil { _ = report(event, 1, 1) }
     anchor = nil
   }
   public override func mouseMoved(with event: NSEvent) { _ = report(event, 2, 0) }
   public override func rightMouseDown(with event: NSEvent) {
-    if !report(event, 0, 2) { super.rightMouseDown(with: event) }
+    if !report(event, 0, 2), let menu = menu(for: event) {
+      NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
   }
   public override func rightMouseDragged(with event: NSEvent) { _ = report(event, 2, 2) }
   public override func rightMouseUp(with event: NSEvent) { _ = report(event, 1, 2) }
@@ -442,12 +803,31 @@ import FoxKit
   public override func otherMouseUp(with event: NSEvent) { _ = report(event, 1, 3) }
   public override func scrollWheel(with event: NSEvent) {
     let dy = event.scrollingDeltaY
+    let grid = gridSize
+    if event.scrollingDeltaX != 0 && grid.cols > terminalSize.cols {
+      manualPan = true
+      viewport.panX = max(
+        0,
+        min(
+          grid.cols - terminalSize.cols,
+          viewport.panX - Int(event.scrollingDeltaX.rounded(.awayFromZero))))
+      invalidate()
+    }
     guard dy != 0 else { return }
+    if grid.rows > terminalSize.rows {
+      let next = max(
+        0, min(grid.rows - terminalSize.rows, viewport.panY - Int(dy.rounded(.awayFromZero))))
+      if next != viewport.panY {
+        manualPan = true
+        viewport.panY = next
+        invalidate()
+        return
+      }
+    }
     if report(event, 0, dy > 0 ? 4 : 5) { return }
-    let old = screen.scroll(0)
     var pixels = viewport.offset + Float(dy) * (event.hasPreciseScrollingDeltas ? 2 : 38)
     let steps = Int(floor(pixels / 38))
-    let now = screen.scroll(-steps)
+    let (old, now) = engine.access { ($0.scroll(0), $0.scroll(-steps)) }
     pixels -= Float(steps * 38)
     if now.offset == 0 && dy > 0
       || now.offset + now.len >= now.total && steps < 0 && old.offset + old.len >= old.total
@@ -456,7 +836,6 @@ import FoxKit
     }
     guard old.offset != now.offset || pixels != viewport.offset else { return }
     viewport.offset = pixels
-    viewport.selection = nil
     invalidate()
   }
 }

@@ -1,17 +1,18 @@
-# FoxTerm
+# FoxTerm round 2
 
-Built on the KIT skeleton at 6ddb2e6f75. Construct TerminalView(frame:), then call connect with the TerminalSession created for terminalSize. Set searchText, optionAsMeta and title, exit, error or link handlers as needed. No interface changes requested.
+Run `scripts/fox-mac/check-term.sh`. Thirteen release tests passed here, including eight web replays and an isolated built Fox server. Two FoxKit connections verified 94×30 sharing, 60×18 takeover and reconnect with 128 lines delivered once in order. FoxServer and TerminalSession remain unchanged. Package-only GridSession carries size events, takeover and marked replies.
 
-No Mac archive or system Zig was present. Run scripts/fox-mac/build-ghostty-vt.sh before SwiftPM. It verifies Zig 0.17.0, builds the pinned arm64 archive offline after extraction and copies the MIT notice. Unicode properties are derived from the web WASM with a local grapheme adapter. Kitty uses libz, Core Graphics and scalar conversions. Uncommon grapheme sequences and animated images remain unverified.
+Last Core Graphics run added 16.81 MB for twenty 80×24 engines with 10,000 coloured lines each after compression and three offscreen targets. Metal remains unmeasured. The script measures two idle and three active textures per visible grid without WindowServer.
 
-Adapted the owner's TerminalSurface replay isolation and ordered input, CopyModeGrid cell selection and TerminalSnapshotDisplay style and width handling. FoxKit owns transport and sequence deduplication. Each snapshot replaces the VT. Search and selection cover the viewport.
+The last two mixed 100 MB PTY runs varied from 90 to 139 MB/s at 118–120 fps. Longest main queue gaps were 2.88–8.28 ms with a 1 ms probe. Final key-to-parsed-echo median was 0.089 ms and p95 0.137 ms over 28 keys. This excludes presentation latency.
 
-Nine release tests passed. Eight 72×16 web core replays matched text, colours, style flags, spacers and cursor state. Vim and Git were captured locally. Monitor, Codex and Claude Code were synthetic. PNGs and replays are in sibling term-pictures. Set FOX_CASES to its replays directory, FOX_PICTURES to its root and FOX_BENCH=1 for swift test -c release --disable-sandbox --build-system native --no-parallel --filter FoxTermTests in apps/mac.
+TerminalView’s source note covers APP integration. Adapted TerminalSurface ordering, CopyModeGrid motions and TerminalSnapshotDisplay width handling. Command-Shift-C enters copy mode. Use arrows, g/G, v or b, y and Escape. Option-drag selects rectangles.
 
-100 MB ASCII plus final screen update took 46.35 ms. Key encoding through forkpty echo to bitmap took 0.595 ms median, 0.806 ms p95 over 32 keys. Twenty 80×24 engines and renderers with 10,000 lines each added 144.23 MB physical footprint. Core Graphics only. No Metal device or shader compiler. Live window input and remote server untested.
+Live IME, dead keys, VoiceOver, menus, drag and Services need desktop verification. Sandbox pasteboard unavailable. No interface requests.
 
 Git denied index.lock. Intended commits
 
-- Build pinned Ghostty for Mac
-- Render FoxTerm and connect terminal input
-- Verify replays and measure shell latency
+- Follow shared terminal sizes and verify resume
+- Share rendering, compress history and parse off-main
+- Add history selection, search and Mac input
+- Measure mixed PTY traffic and memory

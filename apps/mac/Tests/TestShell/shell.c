@@ -36,3 +36,20 @@ uint64_t footprint(void) {
     return 0;
   return vm.phys_footprint;
 }
+
+int echo_pty(int *master, int *slave) {
+  struct winsize size = {.ws_col = 80, .ws_row = 24};
+  struct termios mode;
+  if (openpty(master, slave, NULL, NULL, &size) != 0)
+    return -1;
+  if (tcgetattr(*slave, &mode) == 0) {
+    cfmakeraw(&mode);
+    mode.c_cc[VMIN] = 0;
+    mode.c_cc[VTIME] = 0;
+    if (tcsetattr(*slave, TCSANOW, &mode) == 0)
+      return 0;
+  }
+  close(*master);
+  close(*slave);
+  return -1;
+}

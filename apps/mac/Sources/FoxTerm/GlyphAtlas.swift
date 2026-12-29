@@ -17,7 +17,35 @@ final class GlyphAtlas {
   private let bitmap = CGContext(
     data: nil, width: 36, height: 38, bitsPerComponent: 8, bytesPerRow: 144,
     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-  private(set) var images = [CGImage]()
+  private var images = [CGImage]()
+  private var tints = [UInt64: CGImage]()
+
+  func tinted(_ index: Int, glyph: Glyph, color: UInt32) -> CGImage {
+    let key = UInt64(index) << 32 | UInt64(color)
+    if let cached = tints[key] { return cached }
+    let width = glyph.width * 18
+    let rect = CGRect(x: 0, y: 0, width: 36, height: 38)
+    let target = CGRect(x: 0, y: 0, width: width, height: 38)
+    let c = CGContext(
+      data: nil, width: width, height: 38, bitsPerComponent: 8,
+      bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    if glyph.text.unicodeScalars.contains(where: {
+      $0.properties.isEmojiPresentation || $0.value == 0xfe0f
+    }) {
+      c.draw(images[index], in: rect)
+    } else {
+      c.clip(to: rect, mask: images[index])
+      c.setFillColor(
+        red: CGFloat(color >> 16) / 255, green: CGFloat(color >> 8 & 255) / 255,
+        blue: CGFloat(color & 255) / 255, alpha: 1)
+      c.fill(target)
+    }
+    let result = c.makeImage()!
+    if tints.count >= 1024 { tints.removeAll(keepingCapacity: true) }
+    tints[key] = result
+    return result
+  }
   private(set) var texture: MTLTexture?
   private let device: MTLDevice?
   init(_ device: MTLDevice?) {
@@ -25,6 +53,7 @@ final class GlyphAtlas {
     reset()
   }
   private func reset() {
+    tints.removeAll(keepingCapacity: true)
     slots.removeAll(keepingCapacity: true)
     images.removeAll(keepingCapacity: true)
     let d = MTLTextureDescriptor.texture2DDescriptor(
