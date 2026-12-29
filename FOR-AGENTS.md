@@ -26,7 +26,7 @@ Tool access depends on the agent, the chat's permission mode, and Fox settings. 
 
 The Mac app needs Apple silicon and macOS 13 or later. Computer control needs macOS 14.
 
-1. Get the signed and notarized 264 MB `Fox-2.0.0-beta.2-arm64.dmg` from the [Fox download page](https://foxapp.us/download/mac) or [GitHub Releases](https://github.com/ManavA/fox-app/releases). Ask before downloading it.
+1. Get the signed and notarized 264 MB `Fox-2.0.0-beta.2-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases/tag/v2.0.0-beta.2). Ask before downloading it.
 2. The person drags Fox to **Applications** and opens it.
 3. The setup finds the installed agents. If Claude Code or Codex is missing, **Set up** installs it and opens its own sign-in. Both work with a subscription and need no API key.
 4. Add a project: **Add project** in the app, or `fox-app project add <path>`.
@@ -38,23 +38,28 @@ For fox-db alone, follow its [AGENTS-SETUP.md](https://github.com/ManavA/fox-db/
 
 ## What you can do in a Fox chat
 
-| The person wants                        | Use                                                        | Good to know                                                                                               |
-| --------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Several tasks at once                   | `t3_swarm`                                                 | Each worker gets its own worktree and branch. End your turn after `start`; results and questions wake you. |
-| One task for another agent or model     | `delegate_task`                                            |                                                                                                            |
-| Who calls this, what breaks             | `fox_graph`                                                | `rel=callers` or `rel=impact`. Run `fox check` after you change a signature.                               |
-| Find or read code and docs              | `fox_find`, `fox_read`                                     | Search with grep for literal strings.                                                                      |
-| Remember a decision                     | `fox_memory op=note`                                       | Add the reason. Every other agent can find it later.                                                       |
-| What did we decide                      | `fox_memory op=recall`                                     | Try it before you ask the person again.                                                                    |
-| Leave work for the next agent           | `fox_memory op=packet`                                     | The next agent takes it with `op=pickup`.                                                                  |
-| Use an app on the computer              | `computer_apps`, `computer_look`, `computer_act`           | Needs Full access and computer control. The person can press **Stop** at any time.                         |
-| Check a website                         | `preview_open`, `preview_snapshot`, `preview_act`          | The person sees the same page beside the chat.                                                             |
-| Show a chart, a diagram or a small tool | `html_preview`, then `html_render`                         | The person can use it in the chat.                                                                         |
-| Run a server, watch its output          | `t3_terminal_open`, `t3_terminal_read`, `t3_terminal_wait` | Needs Full access. The person sees the same terminal.                                                      |
-| Do it every morning                     | `schedule_task`                                            |                                                                                                            |
-| Get a key or a password                 | `request_secret`                                           | The person types it into Fox. Never ask for it in the chat.                                                |
+<details>
+<summary>Choose a tool for a task</summary>
 
-The fox-dev skills cover the usual steps: `shape`, `plan`, `build`, `debug`, `review`, `verify` and `ship`. Claude Code calls them as `/fox-dev:build`, Codex as `$fox-dev:build`.
+| Task | Tool and usage |
+| --- | --- |
+| Several tasks at once | `t3_swarm` Each worker gets its own worktree and branch. End your turn after `start`; results and questions wake you. |
+| One task for another agent or model | `delegate_task`  |
+| Who calls this, what breaks | `fox_graph` `rel=callers` or `rel=impact`. Run `fox check` after you change a signature. |
+| Find or read code and docs | `fox_find`, `fox_read` Search with grep for literal strings. |
+| Remember a decision | `fox_memory op=note` Add the reason. Every other agent can find it later. |
+| What did we decide | `fox_memory op=recall` Try it before you ask the person again. |
+| Leave work for the next agent | `fox_memory op=packet` The next agent takes it with `op=pickup`. |
+| Use an app on the computer | `computer_apps`, `computer_look`, `computer_act` Needs Full access and computer control. The person can press **Stop** at any time. |
+| Check a website | `preview_open`, `preview_snapshot`, `preview_act` The person sees the same page beside the chat. |
+| Show a chart, a diagram or a small tool | `html_preview`, then `html_render` The person can use it in the chat. |
+| Run a server, watch its output | `t3_terminal_open`, `t3_terminal_read`, `t3_terminal_wait` Needs Full access. The person sees the same terminal. |
+| Do it every morning | `schedule_task`  |
+| Get a key or a password | `request_secret` The person types it into Fox. Never ask for it in the chat. |
+
+The </details>
+
+fox-dev skills cover the usual steps: `shape`, `plan`, `build`, `debug`, `review`, `verify` and `ship`. Claude Code calls them as `/fox-dev:build`, Codex as `$fox-dev:build`.
 
 ## Commands for the Fox host
 
@@ -119,7 +124,7 @@ fox check
 
 FoxDB marks calls it can prove as **certain**. Inspect the source around results FoxDB marks as guesses. Run `fox check` after changing an API or renaming or removing a definition. Use `fox check --base main` to compare against an existing branch called `main`.
 
-Graph lookups and computer controls let agents read targeted results and inspect app controls, which can use fewer model tokens than reading whole files or repeatedly sending screenshots. Token use depends on the task, provider, and context. See the [code lookup benchmarks](https://github.com/ManavA/fox-db/blob/main/docs/benchmarks.md#versus-grepread-and-caller-recall-021).
+Use the graph to find relevant lines and read the surrounding code as needed. The large estimated token savings compare a single lookup with reading whole files. Our tests with real agents have yet to show a clear saving. See the [code lookup benchmarks](https://github.com/ManavA/fox-db/blob/main/docs/benchmarks.md#versus-grepread-and-caller-recall-021).
 
 ## Suggest a first task
 
@@ -149,7 +154,7 @@ Use `fox-app --version`. For beta 2, see the [release notes](./docs/releases/2.0
 - **Races.** Type `/race` in the message box to give the same task to up to four agents. Use races for competing approaches and groups for distinct tasks.
 - **Terminal prefix keys.** Choose `Ctrl+B` or `Ctrl+Space` in **Settings → Keybindings → Terminal prefix key**. This is off by default. Press the prefix and wait briefly to see shortcuts.
 - **Next beta.** Fox plans to ask for rule approval before use, let users answer agents across Macs from one list, and keep terminals alive through Fox restarts.
-- **Remote access today.** The phone browser can already pair over a LAN or private network. Keep the host awake. Pairing remains untested on a physical phone in this beta. The phone interface shows one terminal at a time and accepts text input. A native iPhone app is planned. [Pair a phone](./docs/user/remote-access.md#pair-over-a-lan-or-private-network)
+- **Remote access today.** The phone browser can already pair over a LAN or private network. Keep the host awake. Pairing remains untested on a physical phone in this beta. The phone interface shows one terminal at a time and does not accept pasted files in a terminal. A native iPhone app is planned. [Pair a phone](./docs/user/remote-access.md#pair-over-a-lan-or-private-network)
 
 ## When something fails
 

@@ -41,13 +41,11 @@ _Recording at about three times normal speed. A script checks each move._
 
 [FoxDB](https://github.com/ManavA/fox-db) indexes the project on the machine running your agents. Ask who calls a function and which tests reach it. FoxDB gives file names and line numbers. It marks calls it can prove **certain**. Check the guesses in the code.
 
-> Trace parseInvoice through billing and printing. Which tests would catch a rounding error?
+Save decisions with their reasons so another agent can find them in a new chat. Leave unfinished work on the handoff board.
+
+> Find the decision about storing prices in cents. Trace parseInvoice through billing and printing. Which tests would catch a rounding error?
 
 ![Illustration of the paths from parseInvoice to the billing and printing functions and their tests](./docs/images/scene-impact.gif)
-
-Save a decision with its reason so another agent can find it later. Leave unfinished work on the handoff board. Try this in a new chat after saving the pricing decision.
-
-> Why do we store prices in cents? Find the decision in FoxDB and check that the receipt code follows it.
 
 ### Ready and Map
 
@@ -59,7 +57,7 @@ Save a decision with its reason so another agent can find it later. Leave unfini
 
 ### Terminals and panes
 
-Split a tab into up to four panes. Drag a pane to move it or drop it in the middle of another to swap them. Zoom in on a failure while the other programs keep running. Search up to 50,000 lines per [terminal](./docs/user/terminal.md).
+Split a tab into up to four panes. Drag a pane to move it or drop it in the middle of another to swap them. Zoom in on a failure while the other programs keep running. Each [terminal](./docs/user/terminal.md) keeps up to 5,000 lines by default. Raise the limit to 50,000 in **Settings → Threads → Terminal history** before opening a new pane.
 
 > Open a pane to the right and start the test watcher. Send me the first failure with the command that produced it.
 
@@ -67,7 +65,7 @@ Split a tab into up to four panes. Drag a pane to move it or drop it in the midd
 
 ### Computer control
 
-On macOS 14 or later, open **Settings → Computer control** and grant the requested permissions. When an app exposes its accessibility controls, Fox can read fields and press buttons directly. Move the pointer to pause or click **Stop**. [Setup guide](./docs/user/computer-control.md)
+On macOS 14 or later, open **Settings → Computer control** and grant the requested permissions. Set the chat to **Full access**. When an app exposes its accessibility controls, Fox can read fields and press buttons directly. Move the pointer to pause or click **Stop**. [Setup guide](./docs/user/computer-control.md)
 
 > Put the parts for a studio PC in the cart. Check that they fit the case, show me the total and stop before checkout.
 
@@ -78,7 +76,7 @@ On macOS 14 or later, open **Settings → Computer control** and grant the reque
 
 ![An agent finds eight PC parts in the built-in browser and stops at the Amazon cart](./docs/images/fox-demo-shopping.gif)
 
-_Recording sped up from about three minutes. The cart came to $2,026.86. The agent stayed signed out and bought nothing._
+_Sped-up recording. The original shopping trip took about three minutes. The cart came to $2,026.86. The agent stayed signed out and bought nothing._
 
 <img src="./docs/images/fox-demo-form.gif" alt="Fox fills ten fields, selects three options and a seat, then submits a sample trip request" width="480">
 
@@ -154,7 +152,7 @@ Use a [managed policy](./docs/user/managed-policy.md) to set defaults, lock sett
 
 Fox 2.0.0 beta 2 is free. The signed, Apple-notarized download is 264 MB and requires an Apple silicon Mac with macOS 13 or later.
 
-1. Download `Fox-2.0.0-beta.2-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases).
+1. Download `Fox-2.0.0-beta.2-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases/tag/v2.0.0-beta.2).
 2. If you’re updating, let agents and terminals finish, then quit Fox. Open the DMG and drag Fox to **Applications**. Replace the old copy. Your chats, settings and memory stay.
 3. Open Fox. Setup finds installed agents. For Codex or Claude Code, choose **Set up** to install the CLI and sign in with your existing subscription. Neither requires an API key for this.
 4. Click **Add project**, select a folder and start a chat. Try “Where does this app start, and how do I run its tests? Leave the files unchanged.”
@@ -168,19 +166,19 @@ Choose providers on the machine running the agent in **Settings → Providers**.
 <details>
 <summary>Setup and capabilities for Codex, Claude Code, OpenCode and other agents</summary>
 
-| Agent | Setup | What works | Guide |
-| --- | --- | --- | --- |
-| Codex | Welcome **Set up** or `codex login` | Reasoning levels and image generation on supported models | [Codex](./docs/user/providers-codex.md) |
-| Claude Code | Welcome **Set up** or `claude auth login` | MCP sign-in and Claude in Chrome | [Claude Code](./docs/user/providers-claude.md) |
-| OpenCode | Install the CLI and run `opencode auth login` | Local CLI or an external OpenCode server | [OpenCode](./docs/user/providers-opencode.md) |
-| Antigravity | Welcome **Set up**, then sign in with Google | Gemini models over ACP with a separate Fox sign-in | [Antigravity](./docs/user/providers-antigravity.md) |
-| GitHub Copilot | Install the Copilot CLI and sign in through Fox | Account models and project agents from `.github/agents` | [Copilot](./docs/user/providers-copilot.md) |
-| Grok Build | **Sign in** on Welcome or in Settings | Image attachments and mid-turn text steering | [Grok Build](./docs/user/providers-grok.md) |
-| Kiro | Install the CLI and run `kiro-cli login` | Reasoning on supported models. No Auto or Auto-accept edits | [Kiro](./docs/user/providers-kiro.md) |
-| Pi | Install Pi 0.84.3 or later with Node.js 22.19 or later, then run `pi` and use `/login` | Delegated child threads. Auto behaves like Supervised | [Pi](./docs/user/providers-pi.md) |
-| Muse Code | Install Muse Code and run `muse login` | Supervised, Auto review and Full access | [Muse Code](./docs/user/providers-muse.md) |
-| fx | Install fx and run `fx login` | Multiple model backends, skills and MCP | [fx](./docs/user/providers-fx.md) |
-| DeepSeek Harness and other ACP agents | **Add provider → More agents** | ACP v2 preview where supported, with v1 fallback | [ACP providers](./docs/user/providers-acp.md) |
+| Agent and guide | Setup and capabilities |
+| --- | --- |
+| [Codex](./docs/user/providers-codex.md) | Welcome **Set up** or `codex login`. Reasoning levels and image generation on supported models. |
+| [Claude Code](./docs/user/providers-claude.md) | Welcome **Set up** or `claude auth login`. MCP sign-in and Claude in Chrome. |
+| [OpenCode](./docs/user/providers-opencode.md) | Install the CLI and run `opencode auth login`. Local CLI or an external OpenCode server. |
+| [Antigravity](./docs/user/providers-antigravity.md) | Welcome **Set up**, then sign in with Google. Gemini models over ACP with a separate Fox sign-in. |
+| [GitHub Copilot](./docs/user/providers-copilot.md) | Install the Copilot CLI and sign in through Fox. Account models and project agents from `.github/agents`. |
+| [Grok Build](./docs/user/providers-grok.md) | **Sign in** on Welcome or in Settings. Image attachments and mid-turn text steering. |
+| [Kiro](./docs/user/providers-kiro.md) | Install the CLI and run `kiro-cli login`. Reasoning on supported models. No Auto or Auto-accept edits. |
+| [Pi](./docs/user/providers-pi.md) | Install Pi 0.84.3 or later with Node.js 22.19 or later, then run `pi` and use `/login`. Delegated child threads. Auto behaves like Supervised. |
+| [Muse Code](./docs/user/providers-muse.md) | Install Muse Code and run `muse login`. Supervised, Auto review and Full access. |
+| [fx](./docs/user/providers-fx.md) | Install fx and run `fx login`. Multiple model backends, skills and MCP. |
+| [DeepSeek Harness and other ACP agents](./docs/user/providers-acp.md) | **Add provider → More agents**. ACP v2 preview where supported, with v1 fallback. |
 
 </details>
 
@@ -219,7 +217,7 @@ In **Settings → Keybindings**, choose `Ctrl+B` or `Ctrl+Space` as the terminal
 
 ## Commands
 
-Run these in a Fox terminal in a **Full access** chat. The first command opens a second pane and prints its ID into a shell variable. Wait for Codex to show its prompt before sending the review.
+Run these in a Fox terminal in a **Full access** chat. The first command opens a second pane and saves its ID in a shell variable. Wait for Codex to show its prompt before sending the review.
 
 ```sh
 reviewer=$(fox-app terminal open --split right --name Review -- codex)
@@ -266,12 +264,12 @@ The Mac app bundles a Node.js server. The desktop and browser clients connect to
               |
        Fox server on host
               |
-              +-- Agent CLI
-              |     └─ Model provider
-              +-- Git and worktrees
-              +-- FoxDB graph and memory
-              +-- Terminals and preview
-              └-- Mac controls
+              ├── Agent CLI
+              │     └── Model provider
+              ├── Git and worktrees
+              ├── FoxDB graph and memory
+              ├── Terminals and preview
+              └── Mac controls
 ```
 
 ## Development
