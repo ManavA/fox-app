@@ -3,8 +3,8 @@ import { type EnvironmentId, type ProjectId, CommandId } from "@t3tools/contract
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import { msg, useGT, plural, part } from "gt-react";
-import { useEffect, useRef } from "react";
+import { msg } from "gt-react";
+import { useEffect, useRef, useState } from "react";
 import {
   partitionOnboardingProjects,
   onboardingProjectKey,
@@ -21,6 +21,14 @@ import { projectEnvironment } from "../../../state/projects";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { type ImportCandidate } from "../../import/ImportCandidateList";
+
+/** What one project of an import brought over. */
+export interface ProjectImportResult {
+  readonly title: string;
+  readonly importedCount: number;
+  readonly skippedCount: number;
+  readonly failed: boolean;
+}
 
 const IMPORT_PERMISSION_MESSAGE = msg("This connection cannot import projects or chat history.");
 
@@ -42,17 +50,13 @@ export function useProjectImport({
   readonly setIsImporting: (value: boolean) => void;
   // Blocks leaving the page; onDone releases it before landing.
   readonly holdPageRef: { current: boolean };
-  readonly onDone: (
-    projectRef?: ScopedProjectRef,
-    importWarning?: string,
-    importedThreadCount?: number,
-  ) => Promise<void>;
+  /** The project to open afterwards, and whether everything picked came over. */
+  readonly onDone: (projectRef: ScopedProjectRef | undefined, complete: boolean) => void;
 }) {
   const writableEnvironments = useEnvironmentsWithScope(scans, AuthOrchestrationOperateScope);
-  const gt = useGT();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
-  const importWarningRef = useRef("");
+  const [results, setResults] = useState<ReadonlyArray<ProjectImportResult> | null>(null);
   // Per project, so a retry that skips finished projects still counts their threads.
   const importedThreadsRef = useRef(new Map<string, number>());
   const importedProjectsRef = useRef(new Map<string, ScopedProjectRef>());
@@ -110,43 +114,22 @@ export function useProjectImport({
   );
   const visibleImportError = canWrite && canImport ? "" : IMPORT_PERMISSION_MESSAGE;
 
-  const importedThreadTotal = () =>
-    lastImportSelectionRef.current.reduce(
-      (total, key) => total + (importedThreadsRef.current.get(key) ?? 0),
-      0,
-    );
-
-  const finishAfterImport = () => {
+  const finishAfterImport = async (importGeneration: number, complete: boolean) => {
     const projectRef = resolveOnboardingLandingProject(
       lastImportSelectionRef.current,
       projectsWithImportedHistoryRef.current,
       importedProjectsRef.current,
     );
-    // Busy until setup is saved, so Start cannot run the import again meanwhile.
-    setIsImporting(true);
-    if (projectRef === undefined) {
-      void onDone(undefined, importWarningRef.current, importedThreadTotal()).then(() =>
-        setIsImporting(false),
-      );
-      return;
-    }
-    holdPageRef.current = true;
-    const importGeneration = importGenerationRef.current;
-    // waitForProject gives up after its timeout, so a project that never reaches the client
-    // still finishes setup, just without landing in it.
-    void waitForProject(projectRef)
-      .then(
+    // waitForProject gives up after its timeout; setup then goes on without landing in the project.
+    const landing =
+      projectRef &&
+      (await waitForProject(projectRef).then(
         () => projectRef,
         () => undefined,
-      )
-      .then(async (landing) => {
-        if (importGeneration !== importGenerationRef.current) {
-          holdPageRef.current = false;
-          return;
-        }
-        await onDone(landing, importWarningRef.current, importedThreadTotal());
-        setIsImporting(false);
-      });
+      ));
+    if (importGeneration !== importGenerationRef.current) return;
+    onDone(landing, complete);
+    setIsImporting(false);
   };
 
   const runImport = async (selection: typeof candidates) => {
@@ -162,17 +145,12 @@ export function useProjectImport({
       return;
     }
     setIsImporting(true);
-    importWarningRef.current = "";
+    const problems = new Map<string, Pick<ProjectImportResult, "skippedCount" | "failed">>();
     lastImportSelectionRef.current = selection.map((candidate) => candidate.key);
     const importGeneration = importGenerationRef.current;
     const importedThreads = importedThreadsRef.current;
     const importedProjects = importedProjectsRef.current;
     const projectAttempts = projectAttemptsRef.current;
-    let importedProjectsCount =
-      importedProjects.size > 0
-        ? selection.filter((candidate) => importedProjects.has(candidate.key)).length
-        : 0;
-    let skippedThreadCount = 0;
     const refreshEnvironments = new Set<EnvironmentId>();
     // Resolves false when the run stopped early: a newer run, an unmount, or lost access.
     const importEach = async () => {
@@ -213,6 +191,7 @@ export function useProjectImport({
               projectAttempts.delete(candidate.key);
               refreshEnvironments.add(environmentId);
             }
+            problems.set(candidate.key, { skippedCount: 0, failed: true });
             continue;
           }
         }
@@ -231,7 +210,6 @@ export function useProjectImport({
             candidate.key,
             (importedThreads.get(candidate.key) ?? 0) + threadImportResult.value.importedCount,
           );
-          skippedThreadCount += threadImportResult.value.skippedCount;
           if (threadImportResult.value.importedCount > 0) {
             projectsWithImportedHistoryRef.current.set(
               candidate.key,
@@ -239,12 +217,17 @@ export function useProjectImport({
             );
           }
           if (threadImportResult.value.skippedCount === 0) {
-            importedProjectsCount += 1;
             importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
+          } else {
+            const { skippedCount } = threadImportResult.value;
+            problems.set(candidate.key, { skippedCount, failed: false });
           }
-        } else if (!isAtomCommandInterrupted(threadImportResult)) {
-          projectAttempts.delete(candidate.key);
-          refreshEnvironments.add(environmentId);
+        } else {
+          problems.set(candidate.key, { skippedCount: 0, failed: true });
+          if (!isAtomCommandInterrupted(threadImportResult)) {
+            projectAttempts.delete(candidate.key);
+            refreshEnvironments.add(environmentId);
+          }
         }
       }
       return true;
@@ -257,44 +240,16 @@ export function useProjectImport({
     for (const scan of scans) {
       if (refreshEnvironments.has(scan.environmentId)) scan.refresh();
     }
-    setIsImporting(false);
-    const importedThreadCount = importedThreadTotal();
-    if (importedProjectsCount < selection.length) {
-      if (importedThreadCount > 0 && skippedThreadCount > 0) {
-        importWarningRef.current = `${gt`${plural(
-          { count: importedThreadCount },
-          {
-            one: part`Imported ${{ count: importedThreadCount }} chat.`,
-            other: part`Imported ${{ count: importedThreadCount }} chats.`,
-          },
-        )}`} ${gt`${plural(
-          { count: skippedThreadCount },
-          {
-            one: part`${{ count: skippedThreadCount }} chat could not be imported.`,
-            other: part`${{ count: skippedThreadCount }} chats could not be imported.`,
-          },
-        )}`}`;
-      } else if (skippedThreadCount > 0) {
-        importWarningRef.current = gt`${plural(
-          { count: skippedThreadCount },
-          {
-            one: part`${{ count: skippedThreadCount }} chat could not be imported.`,
-            other: part`${{ count: skippedThreadCount }} chats could not be imported.`,
-          },
-        )}`;
-      } else if (importedThreadCount > 0) {
-        importWarningRef.current = gt`${plural(
-          { count: importedThreadCount },
-          {
-            one: part`Imported ${{ count: importedThreadCount }} chat. Some chat history could not be imported.`,
-            other: part`Imported ${{ count: importedThreadCount }} chats. Some chat history could not be imported.`,
-          },
-        )}`;
-      } else {
-        importWarningRef.current = gt`Could not import chat history.`;
-      }
-    }
-    finishAfterImport();
+    setResults(
+      selection.map(({ key, title }) => ({
+        title,
+        importedCount: importedThreads.get(key) ?? 0,
+        skippedCount: 0,
+        failed: false,
+        ...problems.get(key),
+      })),
+    );
+    await finishAfterImport(importGeneration, problems.size === 0);
   };
 
   return {
@@ -306,7 +261,7 @@ export function useProjectImport({
     selectedKeys,
     setSelectedKeys,
     visibleImportError,
+    results,
     runImport,
-    finishAfterImport,
   };
 }

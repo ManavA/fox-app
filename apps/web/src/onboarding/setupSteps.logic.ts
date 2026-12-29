@@ -1,33 +1,6 @@
 /** Every step of setup, in order. */
-export const SETUP_STEPS = [
-  "welcome",
-  "look",
-  "colors",
-  "work",
-  "agents",
-  "phone",
-  "ready",
-] as const;
+export const SETUP_STEPS = ["look", "agents", "work"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
-
-/** The steps this computer and this connection can use. */
-export const applicableSetupSteps = (offers: {
-  /** There is something of the person's to bring over. */
-  readonly work: boolean;
-  readonly phone: boolean;
-}): ReadonlyArray<SetupStep> =>
-  SETUP_STEPS.filter(
-    (step) => (step !== "work" || offers.work) && (step !== "phone" || offers.phone),
-  );
-
-/** Where setup continues. A saved step that no longer applies gives way to the next one that does. */
-export function resolveSetupStep(
-  steps: ReadonlyArray<SetupStep>,
-  saved: SetupStep | null,
-): SetupStep {
-  const from = saved === null ? 0 : SETUP_STEPS.indexOf(saved);
-  return steps.find((step) => SETUP_STEPS.indexOf(step) >= from) ?? "welcome";
-}
 
 export type SetupKeyAction = "main" | "skip" | "next" | "previous";
 

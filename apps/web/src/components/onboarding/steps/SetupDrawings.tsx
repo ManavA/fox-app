@@ -1,4 +1,3 @@
-import type { ChatDetail } from "@t3tools/contracts/settings";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { ReactNode } from "react";
@@ -15,60 +14,6 @@ function Stage({ children }: { readonly children: ReactNode }) {
         {children}
       </div>
     </div>
-  );
-}
-
-function Line({ className }: { readonly className: string }) {
-  return <span className={cn("block h-1.5 rounded-full bg-foreground/15", className)} />;
-}
-
-export function FoxIcon({ landing = false }: { readonly landing?: boolean }) {
-  return (
-    <img
-      src="/icon-192x192.png"
-      alt=""
-      className={cn(
-        "relative size-28 drop-shadow-xl drop-shadow-black/20",
-        landing && "motion-safe:animate-setup-land",
-      )}
-    />
-  );
-}
-
-export function FoxDrawing({ landing = false }: { readonly landing?: boolean }) {
-  return (
-    <div className="relative flex size-44 items-center justify-center" aria-hidden>
-      <span className="absolute inset-0 rounded-full bg-primary/8" />
-      <span className="absolute inset-5 rounded-full bg-primary/10" />
-      <FoxIcon landing={landing} />
-    </div>
-  );
-}
-
-export function ChatSteps({ detail }: { readonly detail: ChatDetail }) {
-  return (
-    <span
-      aria-hidden
-      className="flex h-18 flex-col justify-center gap-1.5 overflow-hidden rounded-lg border border-border/60 bg-background px-3"
-    >
-      {detail === "brief" ? (
-        <Line className="w-5/12 opacity-60" />
-      ) : (
-        ["w-7/12", "w-5/12"].map((width) => (
-          <span key={width} className="flex flex-col gap-1">
-            <span className="flex items-center gap-1.5">
-              <span className="size-1.5 rounded-full bg-primary/60" />
-              <Line className={width} />
-            </span>
-            {detail === "everything" ? (
-              <span className="ml-3 h-3 rounded-sm bg-foreground/8" />
-            ) : null}
-          </span>
-        ))
-      )}
-      <Line className="w-10/12 bg-foreground/45" />
-      {detail === "everything" ? null : <Line className="w-8/12 bg-foreground/45" />}
-    </span>
   );
 }
 
@@ -106,37 +51,6 @@ export function AgentsDrawing({ agents }: { readonly agents: ReadonlyArray<Serve
           />
         </span>
       ))}
-    </Stage>
-  );
-}
-
-function DeviceChat() {
-  return (
-    <span className="flex h-full flex-col gap-2 p-3 pt-5">
-      <span className="ml-auto w-7/12 rounded-lg bg-secondary px-2 py-2">
-        <Line className="w-full bg-foreground/35" />
-      </span>
-      <Line className="w-9/12" />
-      <Line className="w-7/12" />
-      <span className="mt-auto flex items-center justify-between rounded-full border border-border px-2 py-1.5">
-        <Line className="w-5/12" />
-        <span className="size-3 rounded-full bg-primary" />
-      </span>
-    </span>
-  );
-}
-
-export function PhoneDrawing() {
-  return (
-    <Stage>
-      <div className="flex h-[78%] items-end gap-5">
-        <div className="aspect-3/4 h-[88%] rounded-2xl border-4 border-foreground/70 bg-background shadow-xl shadow-black/10">
-          <DeviceChat />
-        </div>
-        <div className="aspect-9/19 h-full rounded-3xl border-4 border-foreground/70 bg-background shadow-xl shadow-black/10">
-          <DeviceChat />
-        </div>
-      </div>
     </Stage>
   );
 }

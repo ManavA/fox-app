@@ -1931,6 +1931,14 @@ const SETTINGS_ROWS = [
     desktopOnly: true,
   },
   {
+    id: "phone-pairing",
+    title: msg("Phone or tablet"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [msg("pair phone tablet QR code scan mobile iPhone Android")],
+    localEnvironmentOnly: true,
+  },
+  {
     id: "network-access",
     title: msg("Network access"),
     to: "/settings/access",

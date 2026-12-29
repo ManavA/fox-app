@@ -15,7 +15,6 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { openCommandPalette } from "~/commandPaletteBus";
 import * as primaryAuth from "~/environments/primary/auth";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
@@ -319,7 +318,7 @@ it("saves a chat as a skill only after the draft was read, and shows what it rep
   expect(drafts).toBe(1);
 });
 
-async function openSetup(path: string, step: SetupStep, firstRun = false) {
+async function openSetup(path: string, step: SetupStep) {
   await using stack = new AsyncDisposableStack();
   localStorage.setItem(setupStepKey(ENVIRONMENT_ID), JSON.stringify(step));
   stack.defer(() => localStorage.removeItem(setupStepKey(ENVIRONMENT_ID)));
@@ -330,11 +329,7 @@ async function openSetup(path: string, step: SetupStep, firstRun = false) {
       .mockResolvedValue({ status: "authenticated" }),
   );
   await page.viewport(1280, 800);
-  const screen = stack.use(
-    await openApp(path, () => {
-      if (firstRun) __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-    }),
-  );
+  const screen = stack.use(await openApp(path));
   return { app: stack.move(), screen, title: screen.getByRole("heading", { level: 1 }) };
 }
 
@@ -345,7 +340,7 @@ it("opens from the command palette, and Close goes back without finishing", asyn
   openCommandPalette();
   await userEvent.fill(page.getByRole("combobox"), "tour");
   await page.getByRole("option", { name: /Open setup/ }).click();
-  await expect.element(title).toHaveTextContent("Choose your look");
+  await expect.element(title).toHaveTextContent("Welcome to Fox");
 
   await screen.getByRole("button", { name: "Close setup" }).click();
   await vi.waitFor(() => expect(screen.router.state.location.pathname).toBe("/settings/about"));
@@ -356,34 +351,14 @@ it("opens from the command palette, and Close goes back without finishing", asyn
 it("comes back to the open step from the computer control page", async () => {
   const { app, screen, title } = await openSetup(`/welcome#agents:${ENVIRONMENT_ID}`, "look");
   await using _app = app;
-  await expect.element(title).toHaveTextContent("Choose your look");
+  await expect.element(title).toHaveTextContent("Welcome to Fox");
   await screen.router.navigate({
     to: "/setup/computer",
     search: { machine: ENVIRONMENT_ID, from: "welcome" },
   });
   await screen.getByRole("button", { name: "Close", exact: true }).click();
-  await expect.element(title).toHaveTextContent("Choose your look");
+  await expect.element(title).toHaveTextContent("Welcome to Fox");
   expect(screen.router.history.canGoBack()).toBe(false);
-});
-
-it("lands the icon on the last step, and keeps it still with reduced motion", async () => {
-  const { app, screen } = await openSetup("/welcome", "ready", true);
-  await using _app = app;
-  await expect.element(screen.getByText("Find anything or run a command")).toBeVisible();
-  // The first run has no thread list.
-  expect(screen.getByRole("combobox", { name: "Search chats" }).query()).toBeNull();
-  const animation = () =>
-    getComputedStyle(document.querySelector('img[src="/icon-192x192.png"]')!).animationName;
-  expect(animation()).toBe("setup-land");
-
-  const setMotion = async (value: string) => {
-    await cdp().send("Emulation.setEmulatedMedia", {
-      features: [{ name: "prefers-reduced-motion", value }],
-    });
-  };
-  await setMotion("reduce");
-  await using _motion = { [Symbol.asyncDispose]: () => setMotion("") };
-  await vi.waitFor(() => expect(animation()).toBe("none"));
 });
 
 /** A stream that the test writes to; each subscription starts again with `first`. */
@@ -438,7 +413,7 @@ async function openPhoneStep(address: () => PhoneAlertAddress) {
       .mockResolvedValue({ status: "authenticated" }),
   );
   stack.use(answerRpc("phoneAlerts.address", () => Effect.sync(address)));
-  localStorage.setItem(setupStepKey(ENVIRONMENT_ID), JSON.stringify("phone"));
+  localStorage.setItem(setupStepKey(ENVIRONMENT_ID), JSON.stringify("work"));
   stack.defer(() => localStorage.removeItem(setupStepKey(ENVIRONMENT_ID)));
   await page.viewport(1280, 800);
   const screen = stack.use(await openApp("/welcome"));

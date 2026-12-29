@@ -17,10 +17,8 @@ const STEP_FADE =
 
 /** One narrow column, wider where a step has tiles or a list. */
 const COLUMN = {
-  narrow: "max-w-md",
   tiles: "max-w-xl",
   list: "max-w-3xl",
-  grid: "max-w-4xl",
 } as const;
 
 export interface SetupAction {
@@ -32,13 +30,9 @@ export interface SetupAction {
 function useSetupStepNames(): Record<SetupStep, string> {
   const gt = useGT();
   return {
-    welcome: gt`Welcome`,
     look: gt({ context: "setup step, how the app looks" })`Look`,
-    colors: gt({ context: "setup step, the colours of the app" })`Colors`,
     agents: gt`Agents and permissions`,
     work: gt`Your work`,
-    phone: gt`Phone and tablet`,
-    ready: gt({ context: "last setup step" })`Ready`,
   };
 }
 
@@ -198,7 +192,6 @@ export function SetupFrame({
             className={cn(
               "m-auto flex w-full flex-col items-center gap-5 px-6 py-4",
               COLUMN[width],
-              step === "colors" && "pb-3",
             )}
           >
             <div key={step} className={cn("flex flex-col items-center gap-5 text-center", FADE)}>
@@ -209,12 +202,7 @@ export function SetupFrame({
             <div className={cn("w-full", STEP_FADE)}>{children}</div>
           </div>
         </div>
-        <footer
-          className={cn(
-            "flex h-28 shrink-0 flex-col items-center gap-1 px-6 pt-3",
-            step === "colors" && "[@media(max-height:700px)]:h-16",
-          )}
-        >
+        <footer className="flex h-28 shrink-0 flex-col items-center gap-1 px-6 pt-3">
           <div className="flex items-center gap-3">
             {back === null ? null : (
               <Button
