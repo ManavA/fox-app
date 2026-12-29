@@ -44,7 +44,9 @@ import {
   MessageId,
   NodeId,
   ProjectId,
+  ProviderSessionId,
   ProviderThreadId,
+  RunAttemptId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -1029,6 +1031,93 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
       expect.objectContaining({ manualContinuationOfRunId: interruptedRun.id }),
     ),
   );
+});
+
+it("continues a chat that a restart cut off only from its notice", async () => {
+  await page.viewport(1280, 900);
+  const history = threadWithHistory("cut-by-restart", 1);
+  const cutRun = { ...history.runs[0]!, status: "cancelled" as const, cutByRestart: true as const };
+  using _environment = installFakeEnvironment([{ ...history, runs: [cutRun] }], {
+    acceptCommands: true,
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${history.id}`);
+  await expect.element(page.getByText("Fox restarted while this was running.")).toBeVisible();
+  expect(page.getByRole("button", { name: "Resume chat" }).query()).toBeNull();
+
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ manualContinuationOfRunId: cutRun.id }),
+    ),
+  );
+});
+
+it("puts the cut-off message back for an agent that cannot reopen its conversation", async () => {
+  await page.viewport(1280, 900);
+  const base = coldClaudeThread("cut-without-resume");
+  const at = base.providerThreads[0]!.createdAt;
+  const sessionId = ProviderSessionId.make("session-without-resume");
+  const attemptId = RunAttemptId.make("attempt-without-resume");
+  const providerThread = { ...base.providerThreads[0]!, providerSessionId: sessionId };
+  const run = {
+    ...base.runs.at(-1)!,
+    status: "cancelled" as const,
+    cutByRestart: true as const,
+    providerThreadId: providerThread.id,
+  };
+  const thread = {
+    ...base,
+    runs: [...base.runs.slice(0, -1), run],
+    providerThreads: [providerThread],
+    projection: {
+      attempts: [{ id: attemptId, runId: run.id, attemptOrdinal: 1, reason: "initial" }],
+      providerTurns: [{ runAttemptId: attemptId, status: "cancelled" }],
+      providerSessions: [
+        {
+          id: sessionId,
+          driver: CLAUDE_DRIVER,
+          providerInstanceId: CLAUDE,
+          status: "stopped",
+          lastError: null,
+          createdAt: at,
+          updatedAt: at,
+          capabilities: {
+            sessions: {},
+            threads: {},
+            turns: { supportsNativeResume: false },
+            context: {},
+            checkpointing: {},
+          },
+        },
+      ],
+      messages: [
+        {
+          id: run.userMessageId,
+          threadId: base.id,
+          runId: run.id,
+          role: "user",
+          createdBy: "user",
+          creationSource: "web",
+          text: "Fix the parser",
+          attachments: [],
+          streaming: false,
+          createdAt: at,
+          updatedAt: at,
+        },
+      ],
+    } as never,
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.keyboard("Also this");
+
+  await page.getByRole("button", { name: "Send again" }).click();
+
+  await expect.element(editor).toHaveTextContent("Also thisFix the parser");
+  expect(dispatchedCommands().map((command) => command.type)).not.toContain("message.dispatch");
 });
 
 it("Escape in the empty composer shows Stop as Stopping, like a click", async () => {

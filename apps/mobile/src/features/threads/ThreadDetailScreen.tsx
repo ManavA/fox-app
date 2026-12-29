@@ -263,6 +263,8 @@ import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents, useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
+import { ComposerRestartStop } from "./ComposerRestartStop";
+import type { RestartStop } from "@t3tools/client-runtime/state/thread-execution";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
@@ -365,6 +367,7 @@ export interface ThreadDetailScreenProps {
   readonly onStopThread: () => void;
   /** Present while the thread's queue is held. */
   readonly onResumeQueue: (() => Promise<void>) | null;
+  readonly restartStop?: { readonly stop: RestartStop; readonly onContinue: () => void } | null;
   readonly missingWorkspace?: ReturnType<typeof useMissingWorkspace>;
   readonly offersSideChat: boolean;
   readonly onSendMessage: (
@@ -1754,6 +1757,15 @@ function ThreadDetailBody(
     });
   });
 
+  const handleSendAgain = (text: string) => {
+    const written =
+      props.composerDraftKey === null
+        ? ""
+        : getComposerDraftSnapshot(props.composerDraftKey).text.trimEnd();
+    props.onChangeDraftMessage(written === "" ? text : `${written}\n\n${text}`);
+    composerEditorRef.current?.focus();
+  };
+
   const handleScrollToEnd = () => {
     void Haptics.selectionAsync();
     void scrollMessageToEnd({ animated: !reduceMotion, closeKeyboard: false }).catch(() => {
@@ -2103,6 +2115,12 @@ function ThreadDetailBody(
                           }}
                         />
                       </Animated.View>
+                    ) : props.restartStop && !props.missingWorkspace ? (
+                      <ComposerRestartStop
+                        stop={props.restartStop.stop}
+                        onContinue={props.restartStop.onContinue}
+                        onSendAgain={handleSendAgain}
+                      />
                     ) : null}
                     <View
                       // With the composer closed, the card pads the home indicator itself.

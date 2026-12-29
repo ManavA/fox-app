@@ -137,6 +137,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveIdleCompaction } from "@t3tools/contracts/settings";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
+import { restartStopBannerItem } from "./chat/RestartStopBanner";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import {
@@ -1280,6 +1281,7 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection?.runs.some((run) => run.status === "queued" && run.queueHeld === true) ===
       true;
   const resumableRunId = isServerThread ? (serverRunState?.resumableRunId ?? null) : null;
+  const restartStop = isServerThread ? (serverRunState?.restartStop ?? null) : null;
   const canResume =
     serverProjection !== null &&
     canResumeThread(serverProjection, resumableRunId, hasHeldQueuedRuns);
@@ -3426,7 +3428,7 @@ export default function ChatView(props: ChatViewProps) {
     onOpenProviderSetup: (instanceId) =>
       void navigate({ to: "/settings/providers", search: { environmentId, instanceId } }),
   });
-  const composerBannerItems = (() => {
+  const statusBannerItems = (() => {
     const handoffItems = [threadHandoffBannerItem, agentTerminalBannerItem].filter(
       (item) => item !== null,
     );
@@ -3991,6 +3993,30 @@ export default function ChatView(props: ChatViewProps) {
   };
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
   const onComposerResumeStable = useStableCallback(onResume);
+  const sendAgainStable = useStableCallback((text: string) => {
+    const written = promptRef.current.trimEnd();
+    const next = written === "" ? text : `${written}\n\n${text}`;
+    promptRef.current = next;
+    setComposerDraftPrompt(composerDraftTarget, next);
+    composerRef.current?.resetCursorState({ prompt: next, cursor: next.length });
+    focusComposerStable();
+  });
+  const composerBannerItems =
+    restartStop === null || !canOperateThread || missingWorkspace !== null || inAgentTerminal
+      ? statusBannerItems
+      : [
+          restartStopBannerItem(
+            {
+              stop: restartStop,
+              disabled:
+                isResuming || isSendBusy || threadDetailLoading || activeEnvironmentUnavailable,
+              onContinue: () => void onComposerResumeStable(),
+              onSendAgain: sendAgainStable,
+            },
+            messages,
+          ),
+          ...statusBannerItems,
+        ];
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
   // Rebuilt on every item update but only read from key handlers, so the composer can skip those.
   const readPromptHistoryStable = useStableCallback(readPromptHistory);
@@ -5157,7 +5183,9 @@ export default function ChatView(props: ChatViewProps) {
                                   queuedRunEdit.isSaving ||
                                   isResuming
                                 }
-                                canResume={canResume && missingWorkspace === null}
+                                canResume={
+                                  canResume && restartStop === null && missingWorkspace === null
+                                }
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
                                   !canOperateThread

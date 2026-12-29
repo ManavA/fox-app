@@ -23,3 +23,5 @@ Provider updates are separate. Open **Settings → Providers**, select a provide
 ## Continue threads after restarts
 
 **Settings → Maintenance → Continue threads after restarts** lets supported active threads continue once Fox starts again.
+
+A chat that was working and did not continue by itself says "Fox restarted while this was running." **Continue** lets the agent go on in the same conversation. It is told to check whether its last command finished before it repeats it. For an agent that cannot reopen its conversation, **Send again** puts your last message back in the text field, and you send it. A chat you had stopped, settled or archived shows nothing.

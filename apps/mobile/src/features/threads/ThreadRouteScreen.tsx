@@ -1771,7 +1771,17 @@ function ThreadRouteContent(
         serverConfig={serverConfig}
         onStopThread={handleRequestStopThread}
         missingWorkspace={missingWorkspace}
-        onResumeQueue={composer.canResume && missingWorkspace === null ? handleResumeQueue : null}
+        onResumeQueue={
+          composer.canResume && composer.restartStop === null && missingWorkspace === null
+            ? handleResumeQueue
+            : null
+        }
+        restartStop={
+          composer.restartStop && {
+            stop: composer.restartStop,
+            onContinue: () => void handleResumeQueue(),
+          }
+        }
         onSendMessage={composer.onSendMessage}
         offersSideChat={composer.sideChatUnavailableReason === null}
         onSendCommand={composer.onSendCommand}
