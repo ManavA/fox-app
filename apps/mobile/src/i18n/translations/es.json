@@ -3080,6 +3080,7 @@
   "921d084f1108785b": "Máquina",
   "c3190af064a382a4": "Detenido por el usuario",
   "0d152217ba893473": "Detenido por el proveedor",
+  "35afceec98134e30": "El punto de control de este turno no contiene los archivos de todos los submódulos. Al volver atrás, esos submódulos se quedan como están.",
   "f8f6f073d678ce29": "Punto de control omitido: más de 256 MB de datos nuevos en una carpeta del proyecto. Sus cambios de este turno no se pueden mostrar como diff y es posible que no se restaure al volver atrás. Para volver a guardar puntos de control, añade a .gitignore las carpetas grandes de compilación o caché.",
   "9485822e461ac159": "Fox se reinició y continuó.",
   "f1de537c2e056822": "Fox se reinició y detuvo el trabajo en segundo plano",

@@ -33,6 +33,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { readGitText } from "../vcs/agentFiles.ts";
 import { isGitImport, parseTurnDiffFilesFromNumstat } from "../checkpointing/Diffs.ts";
 import type { CheckpointStoreError } from "../checkpointing/Errors.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
@@ -169,9 +170,9 @@ export const nestedScopePaths = Effect.fn("CheckpointService.nestedScopePaths")(
     if (inside.length === 0) continue;
     const submodules = new Set(
       WorkspaceFolders.parseGitmodulesPaths(
-        yield* fileSystem
-          .readFileString(path.join(outer.cwd, ".gitmodules"))
-          .pipe(Effect.orElseSucceed(() => "")),
+        yield* readGitText(path.join(outer.cwd, ".gitmodules")).pipe(
+          Effect.orElseSucceed(() => ""),
+        ),
       ),
     );
     const excluded = [...new Set(inside)].filter(
@@ -251,6 +252,10 @@ export interface CheckpointServiceV2Shape {
   readonly capturesSoFar: (cwd: string) => Effect.Effect<number>;
   /** Whether the size limit left this checkpoint, the last captured in its scope, or its start unsaved. */
   readonly hitSizeLimit: (
+    checkpoint: Pick<OrchestrationV2Checkpoint, "id" | "scopeId">,
+  ) => Effect.Effect<boolean>;
+  /** Whether this checkpoint, the last captured in its scope, lacks the files of a submodule. */
+  readonly missesSubmodule: (
     checkpoint: Pick<OrchestrationV2Checkpoint, "id" | "scopeId">,
   ) => Effect.Effect<boolean>;
   /**
@@ -565,6 +570,8 @@ export const layer: Layer.Layer<
     const oversizedScopes = new Set<CheckpointScopeId>();
     // Each scope's last captured checkpoint, where the size limit left it or its start unsaved.
     const sizeLimitHits = new Map<CheckpointScopeId, CheckpointId>();
+    /** Each scope's last captured checkpoint, where a submodule could not be saved. */
+    const withoutSubmodule = new Map<CheckpointScopeId, CheckpointId>();
     const markRefusedStart = Effect.fn("CheckpointService.markRefusedStart")(
       function* (input: {
         readonly scope: OrchestrationV2CheckpointScope;
@@ -846,6 +853,7 @@ export const layer: Layer.Layer<
             ordinalWithinScope: input.ordinalWithinScope,
           });
           sizeLimitHits.delete(input.scope.id);
+          withoutSubmodule.delete(input.scope.id);
           const parentCheckpointId =
             input.ordinalWithinScope > 0
               ? yield* checkpointIdForScopeOrdinal(idAllocator, {
@@ -904,6 +912,9 @@ export const layer: Layer.Layer<
               ? captureWorkspaceCheckpoint({
                   cwd: input.scope.cwd,
                   checkpointRef,
+                  onSubmoduleNotSaved: () => {
+                    withoutSubmodule.set(input.scope.id, checkpointId);
+                  },
                   ...(input.ordinalWithinScope > 0
                     ? {
                         previousCheckpointRef,
@@ -1660,6 +1671,7 @@ export const layer: Layer.Layer<
       capture,
       capturesSoFar: (cwd: string) => Effect.sync(() => capturesSoFar(cwd)),
       hitSizeLimit: ({ id, scopeId }) => Effect.sync(() => sizeLimitHits.get(scopeId) === id),
+      missesSubmodule: ({ id, scopeId }) => Effect.sync(() => withoutSubmodule.get(scopeId) === id),
       captureRepository,
       validateRestore,
       restore,

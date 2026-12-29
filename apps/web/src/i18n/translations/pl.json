@@ -8647,6 +8647,7 @@
   "912fa18b4e5bb780": "Cofnij dokończenie",
   "912fdb97fe4427d7": "Anuluj generowanie mowy",
   "89131d474e939510": "Fox uruchomił się ponownie, gdy to było w toku.",
+  "35afceec98134e30": "Checkpoint tej tury nie zawiera plików wszystkich submodułów. Cofnięcie pozostawia te submoduły bez zmian.",
   "ef7cfc119cc3be58": "Dodaj załączniki ponownie.",
   "de5dd95927ea9cdb": "Wyślij ponownie",
   "9133aab202ae40be": ["Model: ", ["model"]],

@@ -8281,6 +8281,7 @@
   "912fa18b4e5bb780": "Erledigt aufheben",
   "912fdb97fe4427d7": "Sprachausgabe abbrechen",
   "89131d474e939510": "Fox wurde neu gestartet, während das hier lief.",
+  "35afceec98134e30": "Der Checkpoint dieses Turns enthält nicht die Dateien aller Submodule. Beim Zurückspulen bleiben diese Submodule, wie sie sind.",
   "ef7cfc119cc3be58": "Füge die Anhänge erneut hinzu.",
   "de5dd95927ea9cdb": "Erneut senden",
   "9133aab202ae40be": ["Modell: ", ["model"]],

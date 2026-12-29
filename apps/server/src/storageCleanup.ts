@@ -73,7 +73,7 @@ import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
 import { makeNestedInspection } from "./vcs/nestedInspection.ts";
-import { BoundRepository } from "./vcs/nestedRepositories.ts";
+import { boundFoldersStayed, BoundRepository } from "./vcs/nestedRepositories.ts";
 import {
   isLinkedWorktree,
   linkedAdminDir,
@@ -1509,7 +1509,7 @@ const make = Effect.gen(function* () {
       const pending = [modules];
       const submodules: Array<NonNullable<(typeof BoundRepository)["Service"]>> = [];
       for (const submodule of paths) {
-        const repository = yield* nestedInspection.bind(submodule, gitDir);
+        const repository = yield* nestedInspection.bind(submodule, gitDir, cwd);
         // Looking for changes runs the repository's own settings, which an agent may have written.
         if (repository === null)
           return { force: false, reason: "a repository inside it keeps its own git folder" };
@@ -1571,6 +1571,11 @@ const make = Effect.gen(function* () {
           gitlinks,
         ).pipe(Effect.provideService(BoundRepository, repository));
         if (changes !== null) return { force: false, reason: `submodule ${changes}` };
+        const stayed = yield* boundFoldersStayed.pipe(
+          Effect.provideService(BoundRepository, repository),
+        );
+        if (!stayed)
+          return { force: false, reason: "a submodule was replaced while it was checked" };
       }
       const force = stored || paths.length > 0;
       if (gitlinks.length > 0) {

@@ -36,6 +36,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { routineSpan, withoutRoutineSpans } from "@t3tools/shared/observability";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
+import { readGitText } from "./agentFiles.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -1499,7 +1500,7 @@ export const make = Effect.gen(function* () {
     const headReftable = path.resolve(headDirectory, "reftable");
     if (yield* isDir(headReftable)) {
       reftableDirs.push(headReftable);
-      const common = yield* fs.readFileString(path.join(headDirectory, "commondir")).pipe(
+      const common = yield* readGitText(path.join(headDirectory, "commondir")).pipe(
         Effect.map((v) => (v.trim() ? path.resolve(headDirectory, v.trim(), "reftable") : null)),
         Effect.orElseSucceed(() => null),
       );

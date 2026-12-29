@@ -8155,6 +8155,7 @@
   "912fa18b4e5bb780": "Reabrir",
   "912fdb97fe4427d7": "Cancelar geração de voz",
   "89131d474e939510": "O Fox reiniciou enquanto isto estava em execução.",
+  "35afceec98134e30": "O checkpoint deste turno não contém os arquivos de todos os submódulos. Ao voltar a conversa, esses submódulos ficam como estão.",
   "ef7cfc119cc3be58": "Adicione os anexos novamente.",
   "de5dd95927ea9cdb": "Enviar novamente",
   "9133aab202ae40be": ["Modelo: ", ["model"]],

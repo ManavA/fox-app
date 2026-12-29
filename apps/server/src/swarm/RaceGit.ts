@@ -37,8 +37,12 @@ export const makeRaceGit = Effect.gen(function* () {
     );
   const cleanBase = Effect.fn("RaceGit.cleanBase")(function* (cwd: string) {
     const base = yield* head(cwd);
-    const status = yield* run(cwd, ["status", "--porcelain=v1", "--untracked-files=normal"]);
-    if (status !== "" || (yield* withWork(cwd)).length > 0) {
+    // First, since Git's own status can wait for ever on a repository an agent planted.
+    const nested = yield* withWork(cwd);
+    if (
+      nested.length > 0 ||
+      (yield* run(cwd, ["status", "--porcelain=v1", "--untracked-files=normal"])) !== ""
+    ) {
       return yield* refusal("Commit or stash the changes in this checkout, then try again.");
     }
     return base;
@@ -81,13 +85,14 @@ export const makeRaceGit = Effect.gen(function* () {
     cwd: string,
     base: string,
   ) {
+    if ((yield* withWork(cwd)).length > 0) return true;
     const status = yield* run(cwd, [
       "status",
       "--porcelain=v1",
       "--ignored=matching",
       "--untracked-files=normal",
     ]);
-    if (status !== "" || (yield* withWork(cwd)).length > 0) return true;
+    if (status !== "") return true;
     const changes = yield* run(cwd, ["diff", "--name-only", "--no-ext-diff", base, "HEAD", "--"]);
     return changes !== "";
   });

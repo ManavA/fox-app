@@ -2020,6 +2020,51 @@ it.live("keeps a worktree with a submodule whose git folder is among the files",
   ),
 );
 
+it.live("keeps a submodule whose folder was another one while it was checked", () =>
+  runCleanupTest(
+    Effect.gen(function* () {
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const files = yield* FileSystem.FileSystem;
+      const outside = yield* files.makeTempDirectoryScoped({ prefix: "cleanup-swap-" });
+      const [aside, clean] = [`${outside}/aside`, `${outside}/clean`];
+      let swaps = 0;
+      const swap = (folder: string) =>
+        Effect.gen(function* () {
+          swaps += 1;
+          yield* files.rename(folder, aside);
+          yield* files.symlink(clean, folder);
+        });
+      const swapBack = (folder: string) =>
+        files.remove(folder).pipe(Effect.andThen(files.rename(aside, folder)), Effect.orDie);
+      const { service, fs, worktree, submodule, setPolicy } = yield* submoduleCleanupFixture().pipe(
+        Effect.provideService(GitVcsDriver.GitVcsDriver, {
+          ...git,
+          execute: (input) =>
+            input.operation === "StorageCleanup.localChanges" && input.cwd.endsWith("/module")
+              ? Effect.acquireUseRelease(
+                  swap(input.cwd).pipe(Effect.orDie),
+                  () => git.execute(input),
+                  () => swapBack(input.cwd),
+                )
+              : git.execute(input),
+        }),
+      );
+      setPolicy("tracked-changes");
+      yield* fs.copy(submodule, clean);
+      yield* fs.writeFileString(`${submodule}/tracked.txt`, "local edit\n");
+
+      const report = yield* service.runNow;
+
+      expect(swaps).toBe(1);
+      expect(report.entries.find((entry) => entry.path === worktree)).toMatchObject({
+        outcome: "kept",
+        reason: "A submodule was replaced while it was checked",
+      });
+      expect(yield* fs.readFileString(`${submodule}/tracked.txt`)).toBe("local edit\n");
+    }),
+  ),
+);
+
 it.live("keeps nested submodule files protected by the current keep rule", () =>
   runCleanupTest(
     Effect.gen(function* () {

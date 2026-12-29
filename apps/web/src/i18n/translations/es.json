@@ -8165,6 +8165,7 @@
   "912fa18b4e5bb780": "Quitar de resueltos",
   "912fdb97fe4427d7": "Cancelar la generación de voz",
   "89131d474e939510": "Fox se reinició mientras esto estaba en curso.",
+  "35afceec98134e30": "El punto de control de este turno no contiene los archivos de todos los submódulos. Al volver atrás, esos submódulos se quedan como están.",
   "ef7cfc119cc3be58": "Vuelve a añadir los archivos adjuntos.",
   "de5dd95927ea9cdb": "Enviar de nuevo",
   "9133aab202ae40be": ["Modelo: ", ["model"]],

@@ -7908,6 +7908,7 @@
   "912fa18b4e5bb780": "Unsettle",
   "912fdb97fe4427d7": "Cancel speech generation",
   "89131d474e939510": "Fox restarted while this was running.",
+  "35afceec98134e30": "The checkpoint of this turn does not hold the files of every submodule. A rewind leaves those submodules as they are.",
   "ef7cfc119cc3be58": "Add the attachments again.",
   "de5dd95927ea9cdb": "Send again",
   "9133aab202ae40be": ["Model: ", ["model"]],

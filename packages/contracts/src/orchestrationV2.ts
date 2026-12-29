@@ -786,6 +786,10 @@ export const RESTART_STOPPED_WORK_SUMMARY = "Fox restarted and stopped backgroun
 export const CHECKPOINT_TOO_LARGE_NOTICE =
   "Checkpoint skipped: over 256 MB of new data in a project folder. Its changes in this turn can't be shown as a diff, and a rewind may not restore it. To save checkpoints again, add large build or cache folders to .gitignore.";
 
+/** The notice of a turn whose checkpoint lacks a submodule's files. Clients show it translated. */
+export const CHECKPOINT_WITHOUT_SUBMODULE_NOTICE =
+  "The checkpoint of this turn does not hold the files of every submodule. A rewind leaves those submodules as they are.";
+
 interface CompactionMessageFields {
   readonly role: string;
   readonly text: string;

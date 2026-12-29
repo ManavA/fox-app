@@ -3080,6 +3080,7 @@
   "921d084f1108785b": "Dator",
   "c3190af064a382a4": "Stoppad av användaren",
   "0d152217ba893473": "Stoppad av leverantören",
+  "35afceec98134e30": "Kontrollpunkten för den här turen innehåller inte filerna från alla undermoduler. Vid tillbakaspolning lämnas de undermodulerna som de är.",
   "f8f6f073d678ce29": "Kontrollpunkten hoppades över: mer än 256 MB nya data i en projektmapp. Mappens ändringar under den här turen kan inte visas som diff, och den kanske inte återställs vid tillbakaspolning. Lägg till stora bygg- eller cachemappar i .gitignore för att spara kontrollpunkter igen.",
   "9485822e461ac159": "Fox startade om och fortsatte.",
   "f1de537c2e056822": "Fox startade om och stoppade bakgrundsarbete",

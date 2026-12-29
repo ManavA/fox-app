@@ -5,14 +5,31 @@
  */
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import { type FolderStamp, isSameFolder } from "./agentFiles.ts";
 
 /**
  * The repository Git works on, whatever the folder's `.git` file says. For a folder whose agent
  * could change that file after it was checked.
  */
 export const BoundRepository = Context.Reference<
-  { readonly gitDir: string; readonly commonDir: string; readonly workTree: string } | undefined
+  | {
+      readonly gitDir: string;
+      readonly commonDir: string;
+      readonly workTree: string;
+      /** The folders that lead to `workTree`, as they were when it was checked. */
+      readonly folders?: ReadonlyArray<FolderStamp>;
+    }
+  | undefined
 >("t3/vcs/BoundRepository", { defaultValue: () => undefined });
+
+/** Git finds the work tree by its path, so files read since the check can come from elsewhere. */
+export const boundFoldersStayed = Effect.gen(function* () {
+  const bound = yield* BoundRepository;
+  const stayed = yield* Effect.forEach(bound?.folders ?? [], isSameFolder);
+  return !stayed.includes(false);
+});
 
 export const boundRepositoryEnv = (bound: (typeof BoundRepository)["Service"]): NodeJS.ProcessEnv =>
   bound === undefined
@@ -147,3 +164,6 @@ export const commitSubmoduleSettings = Effect.fnUntraced(function* <E, R>(git: R
   }
   return Array.from(names, (name) => [`submodule.${name}.ignore`, "dirty"] as const);
 });
+
+/** A submodule's folder was replaced while its files were read, so they may be another folder's. */
+export class SubmoduleMoved extends Schema.TaggedError<SubmoduleMoved>()("SubmoduleMoved", {}) {}

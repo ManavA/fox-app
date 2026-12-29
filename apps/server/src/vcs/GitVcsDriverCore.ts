@@ -5548,6 +5548,23 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         : yield* resolveRepositoryPaths(cwd).pipe(
             Effect.catchTags({ GitCommandError: () => Effect.succeed(null) }),
           );
+    const withoutGitlinks =
+      index !== undefined &&
+      root !== undefined &&
+      (yield* Effect.gen(function* () {
+        const stamp = yield* readIndexStamp(cwd, index);
+        const modesOnly = yield* gitAtLeast(cwd, 38);
+        return yield* Cache.get(indexWithoutGitlinks, { root, stamp, modesOnly });
+      }).pipe(Effect.orElseSucceed(() => false)));
+    const nestedWork = withoutGitlinks
+      ? []
+      : yield* nestedInspection.withWork(cwd).pipe(Effect.orElseSucceed(() => []));
+    // Git reads the HEAD and settings of a repository it links to, and a named pipe there would
+    // stop it. The ones reported here need no second look.
+    const notThere = nestedWork.flatMap(({ file, separate }) =>
+      separate ? [`:(top,exclude,literal)${file}`] : [],
+    );
+    const pathspecs = notThere.length === 0 ? [] : [":(top)", ...notThere];
     const statusCacheKey = repositoryPaths?.gitCommonDir;
     const refsGeneration =
       statusCacheKey === undefined ? undefined : currentListRefsGeneration(statusCacheKey);
@@ -5571,7 +5588,17 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       executeGitWithStableDiagnostics(
         "GitVcsDriver.statusDetails.numstat",
         cwd,
-        [...statusConfig, ...pollStatConfig, "diff-index", "-M", "--numstat", "-z", ref, "--"],
+        [
+          ...statusConfig,
+          ...pollStatConfig,
+          "diff-index",
+          "-M",
+          "--numstat",
+          "-z",
+          ref,
+          "--",
+          ...pathspecs,
+        ],
         {
           allowNonZeroExit: true,
           maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
@@ -5689,9 +5716,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       yield* withPrivateLfs((env) =>
         Effect.all(
           [
-            (resolvedIndexPath && !onWindowsDrive
+            (resolvedIndexPath && !onWindowsDrive && pathspecs.length === 0
               ? saveIndexRefresh(cwd, resolvedIndexPath, env, indexRefreshReusable)
-              : Effect.succeed(onWindowsDrive)
+              : Effect.succeed(onWindowsDrive || pathspecs.length > 0)
             ).pipe(
               Effect.flatMap((skippedRefresh) =>
                 Effect.gen(function* () {
@@ -5706,6 +5733,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                     "-z",
                     ...(untrackedFilesHidden ? ["--untracked-files=normal"] : []),
                     ...(includeDivergence ? [] : ["--no-ahead-behind"]),
+                    ...(pathspecs.length === 0 ? [] : ["--", ...pathspecs]),
                   ];
                   const startedAt = yield* Clock.currentTimeMillis;
                   const [status, numstat] = yield* Effect.all(
@@ -5877,20 +5905,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }
     }
 
-    const withoutGitlinks =
-      index !== undefined &&
-      root !== undefined &&
-      (yield* Effect.gen(function* () {
-        const stamp = yield* readIndexStamp(cwd, index);
-        const modesOnly = yield* gitAtLeast(cwd, 38);
-        return yield* Cache.get(indexWithoutGitlinks, { root, stamp, modesOnly });
-      }).pipe(Effect.orElseSucceed(() => false)));
-    if (!withoutGitlinks) {
-      const withWork = nestedInspection.withWork(cwd).pipe(Effect.orElseSucceed(() => []));
-      for (const file of yield* withWork) {
-        hasWorkingTreeChanges = true;
-        changedFilesWithoutNumstat.add(file);
-      }
+    for (const { file } of nestedWork) {
+      hasWorkingTreeChanges = true;
+      changedFilesWithoutNumstat.add(file);
     }
 
     if (!upstreamRefExists && !isUnbornHead) upstreamRef = null;
@@ -12079,13 +12096,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ],
         { maxOutputBytes: 1, appendTruncationMarker: true },
       ).pipe(Effect.match({ onFailure: () => false, onSuccess: (stdout) => stdout === "" }));
-      if (
-        !(yield* isClean) ||
-        !(yield* nestedInspection.withWork(input.cwd).pipe(
-          Effect.map((files) => files.length === 0),
-          Effect.orElseSucceed(() => false),
-        ))
-      ) {
+      const nestedClean = nestedInspection.withWork(input.cwd).pipe(
+        Effect.map((found) => found.length === 0),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!(yield* nestedClean) || !(yield* isClean)) {
         return { headCommit, moved: false, onTarget: false };
       }
 

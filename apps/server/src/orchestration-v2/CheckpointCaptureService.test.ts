@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import {
   CHECKPOINT_TOO_LARGE_NOTICE,
+  CHECKPOINT_WITHOUT_SUBMODULE_NOTICE,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
 } from "@t3tools/contracts/orchestrationV2";
@@ -764,6 +765,8 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       readonly diffs: CheckpointDiffQuery.CheckpointDiffQuery["Service"];
       /** Folders whose captures fail, with the error. */
       readonly failures: Map<string, VcsError>;
+      /** Folders with a submodule that no capture can save. */
+      readonly unsavedSubmodules: Set<string>;
       /** The git commands run since the last call, each as its subcommand and arguments. */
       readonly takeGitCommands: Effect.Effect<ReadonlyArray<ReadonlyArray<string>>>;
     }) => Effect.Effect<A, E, R>,
@@ -799,12 +802,14 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       const realEventSink = yield* EventSink.EventSinkV2;
       const realThreads = yield* ThreadManagement.ThreadManagementService;
       const failures = new Map<string, VcsError>();
+      const unsavedSubmodules = new Set<string>();
       const layerFailingStore = Layer.effect(
         CheckpointStore.CheckpointStore,
         Effect.map(CheckpointStore.CheckpointStore, (inner) => ({
           ...inner,
           captureCheckpoint: (input) => {
             const failure = failures.get(input.cwd);
+            if (unsavedSubmodules.has(input.cwd)) input.onSubmoduleNotSaved?.();
             return failure === undefined ? inner.captureCheckpoint(input) : Effect.fail(failure);
           },
         })),
@@ -996,6 +1001,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           turn,
           capture: captureRun,
           failures,
+          unsavedSubmodules,
           commits,
           threadId: repositoryThreadId,
           ids: yield* IdAllocator.IdAllocatorV2,
@@ -1303,6 +1309,12 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         assert.deepEqual(yield* outcome(8, "# eight\n"), {
           saved: ["api ready", "root ready"],
           notices: [],
+        });
+
+        thread.unsavedSubmodules.add(root);
+        assert.deepEqual(yield* outcome(9, "# nine\n"), {
+          saved: ["api ready", "root ready"],
+          notices: [CHECKPOINT_WITHOUT_SUBMODULE_NOTICE],
         });
       }),
     ),

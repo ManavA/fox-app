@@ -57,6 +57,7 @@ import {
 import { isMissingExecutable } from "@t3tools/source-control-core/server/discovery";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { quoteGitPatchPath, unquoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
+import { readGitText } from "./agentFiles.ts";
 import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import {
   makeGitVcsDriverCore,
@@ -77,7 +78,12 @@ import { releaseIndexLock } from "./gitIndexLock.ts";
 import { indexRefreshCreatedAt } from "./gitIndexRefreshCopy.ts";
 import { EXCLUDE_NUL_FILES, isNulFileFailure } from "./gitNulFiles.ts";
 import * as VcsDriver from "./VcsDriver.ts";
-import { makeNestedInspection, type OwnSubmodule } from "./nestedInspection.ts";
+import {
+  makeNestedInspection,
+  type OwnSubmodule,
+  retryMoved,
+  type SubmodulePlace,
+} from "./nestedInspection.ts";
 import * as NestedRepositories from "./nestedRepositories.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import type { PreparedCheckout } from "./worktreeCheckoutCache.ts";
@@ -1317,7 +1323,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       }),
     );
 
-  const { ownSubmodules, withWork } = makeNestedInspection({
+  const { submodulePlaces, withWork } = makeNestedInspection({
     git: (cwd, args, env) =>
       execute({
         operation: "GitVcsDriver.checkpoints.nestedRepositories",
@@ -1331,6 +1337,20 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
   });
   const inSubmodule = ({ repository }: OwnSubmodule) =>
     Effect.provideService(NestedRepositories.BoundRepository, repository);
+  /** Any failure while the folder was replaced is `SubmoduleMoved`, which `retryMoved` retries. */
+  const inSteadySubmodule =
+    (submodule: OwnSubmodule) =>
+    <A, E, R>(use: Effect.Effect<A, E, R>) =>
+      use.pipe(
+        Effect.catch((error) =>
+          Effect.flatMap(
+            NestedRepositories.boundFoldersStayed,
+            (stayed): Effect.Effect<never, E | NestedRepositories.SubmoduleMoved> =>
+              Effect.fail(stayed ? error : new NestedRepositories.SubmoduleMoved()),
+          ),
+        ),
+        inSubmodule(submodule),
+      );
 
   // Git defaults and macOS writeout-only can leave empty refs after crashes; flush before publication.
   // Set fsync first: Git 2.36 ignores unknown batch without resetting the method.
@@ -1624,7 +1644,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     if (gitEntryInfo.value.type === "Directory") {
       return path.join(gitEntry, "index");
     }
-    const target = yield* fileSystem.readFileString(gitEntry).pipe(
+    const target = yield* readGitText(gitEntry).pipe(
       Effect.map(parseGitfileTarget),
       Effect.orElseSucceed(() => undefined),
     );
@@ -2006,7 +2026,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       input: CaptureInput,
     ) => Effect.Effect<
       VcsDriver.VcsCheckpointRange | null,
-      VcsError | CheckpointCaptureIndex.StaleCaptureIndex
+      VcsError | CheckpointCaptureIndex.StaleCaptureIndex | NestedRepositories.SubmoduleMoved
     >;
   } = {
     once: Effect.fn("GitVcsDriver.checkpoints.captureCheckpoint")(function* (input: CaptureInput) {
@@ -2759,7 +2779,10 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                       rebuildIndex: true,
                     })
                     .pipe(
-                      Effect.catchTags({ StaleCaptureIndex: (error) => Effect.die(error) }),
+                      Effect.catchTags({
+                        StaleCaptureIndex: (error) => Effect.die(error),
+                        SubmoduleMoved: (error) => Effect.die(error),
+                      }),
                       Effect.asVoid,
                     ),
                 );
@@ -3117,6 +3140,9 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           });
         }
 
+        // Before anything leaves the private store, so a discarded capture keeps nothing.
+        if (!(yield* NestedRepositories.boundFoldersStayed))
+          return yield* new NestedRepositories.SubmoduleMoved();
         yield* publishLfsObjects;
         yield* publishObjects;
 
@@ -3168,37 +3194,15 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           .exists(path.join(topLevel, ".gitmodules"))
           .pipe(Effect.orElseSucceed(() => true)));
       if (!hasSubmodules) return range;
-      // A submodule that cannot be captured drops its ref, so restore leaves it alone.
-      yield* ownSubmodules(input.cwd).pipe(
-        Effect.flatMap((submodules) =>
-          Effect.forEach(
-            submodules,
-            (submodule) => {
-              const { cwd } = submodule;
-              return checkpoints
-                .captureCheckpoint({
-                  cwd,
-                  checkpointRef: input.checkpointRef,
-                  ...(input.anySize ? { anySize: true } : {}),
-                })
-                .pipe(
-                  Effect.catch((cause) =>
-                    Effect.logWarning("submodule checkpoint capture failed", { cwd, cause }).pipe(
-                      Effect.andThen(
-                        checkpoints
-                          .deleteCheckpointRefs({ cwd, checkpointRefs: [input.checkpointRef] })
-                          .pipe(Effect.ignore),
-                      ),
-                    ),
-                  ),
-                  inSubmodule(submodule),
-                );
-            },
-            { discard: true },
-          ),
+      yield* submodulePlaces(input.cwd).pipe(
+        Effect.flatMap((places) =>
+          Effect.forEach(places, (place) => captureSubmodule(input, place), { discard: true }),
         ),
         Effect.catch((cause) =>
-          Effect.logWarning("submodule checkpoint capture failed", { cwd: input.cwd, cause }),
+          Effect.logWarning("submodule checkpoint capture failed", {
+            cwd: input.cwd,
+            cause,
+          }).pipe(Effect.andThen(Effect.sync(() => input.onSubmoduleNotSaved?.()))),
         ),
       );
       return range;
@@ -3501,19 +3505,145 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     return true;
   });
 
+  // A kept index that turns out stale costs one more capture, rebuilt as before.
+  const saveCheckpoint = (input: VcsDriver.VcsCaptureCheckpointInput) =>
+    capture.once(input).pipe(
+      Effect.catchTags({
+        StaleCaptureIndex: () => capture.once({ ...input, rebuildIndex: true }),
+      }),
+      // Without a kept index nothing can be stale.
+      Effect.catchTags({ StaleCaptureIndex: (error) => Effect.die(error) }),
+    );
+
+  /** A submodule that cannot be saved drops its ref, so restore leaves it alone. */
+  const captureSubmodule = Effect.fn("GitVcsDriver.checkpoints.captureSubmodule")(function* (
+    input: VcsDriver.VcsCaptureCheckpointInput,
+    place: SubmodulePlace,
+  ) {
+    const { cwd } = place;
+    const { checkpointRef } = input;
+    yield* Effect.gen(function* () {
+      const submodule = yield* place.look;
+      if (submodule === null) return;
+      yield* saveCheckpoint({
+        cwd,
+        checkpointRef,
+        ...(input.anySize ? { anySize: true } : {}),
+        ...(input.onSubmoduleNotSaved ? { onSubmoduleNotSaved: input.onSubmoduleNotSaved } : {}),
+      }).pipe(
+        Effect.tapError(() =>
+          checkpoints
+            .deleteCheckpointRefs({ cwd, checkpointRefs: [checkpointRef] })
+            .pipe(Effect.ignore),
+        ),
+        inSteadySubmodule(submodule),
+      );
+    }).pipe(
+      retryMoved,
+      Effect.catch((cause) =>
+        Effect.logWarning("submodule checkpoint capture failed", { cwd, cause }).pipe(
+          Effect.andThen(Effect.sync(() => input.onSubmoduleNotSaved?.())),
+        ),
+      ),
+    );
+  });
+
+  /** The submodules below `cwd`; null when one of them is being moved. */
+  const settledSubmodules = (cwd: string) =>
+    submodulePlaces(cwd).pipe(
+      Effect.flatMap((places) => Effect.forEach(places, ({ look }) => look, { concurrency: 8 })),
+      Effect.map((found) => found.filter((submodule) => submodule !== null)),
+      Effect.catchTags({ SubmoduleMoved: () => Effect.succeed(null) }),
+    );
+
+  const saveOwnIndex = Effect.fn("GitVcsDriver.checkpoints.saveOwnIndex")(function* (
+    cwd: string,
+  ): Effect.fn.Return<Effect.Effect<void>, { readonly _tag: string }, Scope.Scope> {
+    const operation = "GitVcsDriver.checkpoints.saveIndex";
+    const places = (yield* hasGitlinks(cwd))
+      ? yield* submodulePlaces(cwd).pipe(Effect.orElseSucceed(() => []))
+      : [];
+    const putSubmodulesBack = yield* Effect.forEach(places, (place) =>
+      place.look.pipe(
+        retryMoved,
+        Effect.flatMap((submodule) =>
+          submodule === null
+            ? Effect.succeed(Effect.void)
+            : saveOwnIndex(place.cwd).pipe(
+                Effect.map(inSubmodule(submodule)),
+                inSteadySubmodule(submodule),
+              ),
+        ),
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not save staging before a rewind", {
+            cwd: place.cwd,
+            cause,
+          }).pipe(Effect.as(Effect.void)),
+        ),
+      ),
+    );
+    const realCwd = yield* fileSystem.realPath(cwd);
+    const directIndex = yield* resolveDirectIndexPath(realCwd);
+    const index =
+      directIndex ??
+      path.resolve(
+        realCwd,
+        (yield* execute({
+          operation,
+          cwd,
+          args: ["rev-parse", "--git-path", "index"],
+        })).stdout.replace(/\n$/, ""),
+      );
+    const directory = yield* Effect.acquireRelease(
+      fileSystem.makeTempDirectory({ directory: path.dirname(index), prefix: "t3-index-" }),
+      (created) =>
+        fileSystem.remove(created, { recursive: true }).pipe(Effect.ignore({ log: "Warn" })),
+    );
+    // The file keeps what a tree cannot: conflicts, intent-to-add and entry flags.
+    const copy = path.join(directory, "index");
+    const mtime = yield* Effect.fromOption((yield* fileSystem.stat(index)).mtime);
+    yield* fileSystem.copyFile(index, copy);
+    // Git's racy-entry check needs a copy no newer than the original.
+    const at = Math.floor(mtime.getTime() / 1000);
+    yield* fileSystem.utimes(copy, at, at);
+    // inspectIndex rejects split (`link`) indexes, so a valid checksum hit or scan proves the
+    // copy is already self-contained and needs no `update-index --no-split-index` rewrite.
+    const copyChecksum = yield* captureIndexes.checksum(copy);
+    const selfContained =
+      (copyChecksum !== null && indexMetadataCache.get(cwd)?.checksum === copyChecksum) ||
+      (yield* readIndexMetadata(copy)) !== null;
+    if (!selfContained) {
+      // The shared half of a split index can expire while the copy still needs it.
+      yield* execute({
+        operation,
+        cwd,
+        args: [...longPaths, "-c", "core.splitIndex=false", "update-index", "--no-split-index"],
+        env: { GIT_INDEX_FILE: copy },
+      });
+    }
+    const lock = `${index}.lock`;
+    // Hold Git's own lock, so a Git command running now is not overwritten.
+    const putBack = Effect.acquireUseRelease(
+      fileSystem.writeFileString(lock, "", { flag: "wx" }),
+      () => fileSystem.rename(copy, index),
+      () => releaseIndexLock(lock),
+    ).pipe(
+      Effect.catch((cause) => Effect.logWarning("Could not put staging back", { cwd, cause })),
+    );
+    return Effect.all([putBack, ...putSubmodulesBack], { discard: true });
+  });
+
   const checkpoints: VcsDriver.VcsCheckpointOps = {
     prepareCheckpoint,
     // A kept index that turns out stale costs one more capture, rebuilt as before.
     captureCheckpoint: (input) =>
-      capture.once(input).pipe(
-        Effect.catchTags({
-          StaleCaptureIndex: () => capture.once({ ...input, rebuildIndex: true }),
-        }),
-        // Without a kept index nothing can be stale.
-        Effect.catchTags({ StaleCaptureIndex: (error) => Effect.die(error) }),
+      // Only a submodule is captured with its folders checked.
+      saveCheckpoint(input).pipe(
+        Effect.catchTags({ SubmoduleMoved: (error) => Effect.die(error) }),
       ),
 
     resolveCleanHead: Effect.fn("GitVcsDriver.checkpoints.resolveCleanHead")(function* (cwd) {
+      if ((yield* hasGitlinks(cwd)) && (yield* withWork(cwd)).length > 0) return null;
       // One status reads both, so a moving HEAD cannot pair one commit with another's cleanliness.
       const status = yield* execute({
         operation: "GitVcsDriver.checkpoints.resolveCleanHead",
@@ -3538,8 +3668,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       if (lines.some((line) => !line.startsWith("# "))) return null;
       const head = lines.find((line) => line.startsWith("# branch.oid "))?.slice(13);
       if (head === undefined || !/^[0-9a-f]{40,64}$/.test(head)) return null;
-      if (yield* hasFlaggedIndexEntries(cwd)) return null;
-      return (yield* hasGitlinks(cwd)) && (yield* withWork(cwd)).length > 0 ? null : head;
+      return (yield* hasFlaggedIndexEntries(cwd)) ? null : head;
     }),
 
     captureHeadCheckpoint: Effect.fn("GitVcsDriver.checkpoints.captureHeadCheckpoint")(
@@ -3616,7 +3745,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
 
     copyCheckpointRef: Effect.fn("GitVcsDriver.checkpoints.copyCheckpointRef")(function* (input) {
       const commit = yield* resolveCheckpointCommit(input.cwd, input.fromCheckpointRef);
-      if (commit === null || (yield* ownSubmodules(input.cwd)).length > 0) return false;
+      if (commit === null || (yield* settledSubmodules(input.cwd))?.length !== 0) return false;
       forgetCapturedRefTree(input.cwd, input.toCheckpointRef);
       return yield* execute({
         operation: VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
@@ -3701,7 +3830,9 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         .exists(path.join(topLevel, ".gitmodules"))
         .pipe(Effect.orElseSucceed(() => true));
       if (hasSubmodules) {
-        for (const submodule of yield* ownSubmodules(input.cwd)) {
+        const submodules = yield* settledSubmodules(input.cwd);
+        if (submodules === null) return false;
+        for (const submodule of submodules) {
           const copied = yield* checkpoints
             .copyCheckpointRefIfUnchanged({
               cwd: submodule.cwd,
@@ -3929,26 +4060,28 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         if (!(yield* hasGitlinks(input.cwd))) return;
         // A submodule without this ref was not captured, and restoring it to HEAD would lose edits.
         // The root is already restored, so a failing submodule must not hide that from the caller.
-        yield* ownSubmodules(input.cwd).pipe(
-          Effect.flatMap((submodules) =>
+        yield* submodulePlaces(input.cwd).pipe(
+          Effect.flatMap((places) =>
             Effect.forEach(
-              submodules,
-              (submodule) =>
-                checkpoints
-                  .restoreCheckpoint({
-                    cwd: submodule.cwd,
-                    checkpointRef: input.checkpointRef,
-                    fallbackToHead: false,
-                  })
-                  .pipe(
-                    Effect.catch((cause) =>
-                      Effect.logWarning("submodule checkpoint restore failed", {
-                        cwd: submodule.cwd,
-                        cause,
-                      }),
-                    ),
-                    inSubmodule(submodule),
+              places,
+              ({ cwd, look }) =>
+                look.pipe(
+                  retryMoved,
+                  Effect.flatMap((submodule) =>
+                    submodule === null
+                      ? Effect.void
+                      : checkpoints
+                          .restoreCheckpoint({
+                            cwd,
+                            checkpointRef: input.checkpointRef,
+                            fallbackToHead: false,
+                          })
+                          .pipe(inSteadySubmodule(submodule)),
                   ),
+                  Effect.catch((cause) =>
+                    Effect.logWarning("submodule checkpoint restore failed", { cwd, cause }),
+                  ),
+                ),
               { discard: true },
             ),
           ),
@@ -4347,76 +4480,14 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       return true;
     }, Effect.scoped),
 
-    saveIndex: Effect.fn("GitVcsDriver.checkpoints.saveIndex")(
-      function* (cwd) {
-        const operation = "GitVcsDriver.checkpoints.saveIndex";
-        const submodules = (yield* hasGitlinks(cwd))
-          ? yield* ownSubmodules(cwd).pipe(Effect.orElseSucceed(() => []))
-          : [];
-        const putSubmodulesBack = yield* Effect.forEach(submodules, (submodule) =>
-          checkpoints
-            .saveIndex(submodule.cwd)
-            .pipe(Effect.map(inSubmodule(submodule)), inSubmodule(submodule)),
-        );
-        const realCwd = yield* fileSystem.realPath(cwd);
-        const directIndex = yield* resolveDirectIndexPath(realCwd);
-        const index =
-          directIndex ??
-          path.resolve(
-            realCwd,
-            (yield* execute({
-              operation,
-              cwd,
-              args: ["rev-parse", "--git-path", "index"],
-            })).stdout.replace(/\n$/, ""),
-          );
-        const directory = yield* Effect.acquireRelease(
-          fileSystem.makeTempDirectory({ directory: path.dirname(index), prefix: "t3-index-" }),
-          (created) =>
-            fileSystem.remove(created, { recursive: true }).pipe(Effect.ignore({ log: "Warn" })),
-        );
-        // The file keeps what a tree cannot: conflicts, intent-to-add and entry flags.
-        const copy = path.join(directory, "index");
-        const mtime = yield* Effect.fromOption((yield* fileSystem.stat(index)).mtime);
-        yield* fileSystem.copyFile(index, copy);
-        // Git's racy-entry check needs a copy no newer than the original.
-        const at = Math.floor(mtime.getTime() / 1000);
-        yield* fileSystem.utimes(copy, at, at);
-        // inspectIndex rejects split (`link`) indexes, so a valid checksum hit or scan proves the
-        // copy is already self-contained and needs no `update-index --no-split-index` rewrite.
-        const copyChecksum = yield* captureIndexes.checksum(copy);
-        const selfContained =
-          (copyChecksum !== null && indexMetadataCache.get(cwd)?.checksum === copyChecksum) ||
-          (yield* readIndexMetadata(copy)) !== null;
-        if (!selfContained) {
-          // The shared half of a split index can expire while the copy still needs it.
-          yield* execute({
-            operation,
-            cwd,
-            args: [...longPaths, "-c", "core.splitIndex=false", "update-index", "--no-split-index"],
-            env: { GIT_INDEX_FILE: copy },
-          });
-        }
-        const lock = `${index}.lock`;
-        // Hold Git's own lock, so a Git command running now is not overwritten.
-        const putBack = Effect.acquireUseRelease(
-          fileSystem.writeFileString(lock, "", { flag: "wx" }),
-          () => fileSystem.rename(copy, index),
-          () => releaseIndexLock(lock),
-        ).pipe(
-          Effect.catch((cause) => Effect.logWarning("Could not put staging back", { cwd, cause })),
-        );
-        return Effect.all([putBack, ...putSubmodulesBack], { discard: true });
-      },
-      (effect, cwd) =>
-        effect.pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Could not save staging before a rewind", { cwd, cause }).pipe(
-              Effect.as(Effect.void),
-            ),
+    saveIndex: (cwd) =>
+      saveOwnIndex(cwd).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not save staging before a rewind", { cwd, cause }).pipe(
+            Effect.as(Effect.void),
           ),
         ),
-    ),
+      ),
 
     diffCheckpoints: Effect.fn("GitVcsDriver.checkpoints.diffCheckpoints")(function* (input) {
       const operation = "GitVcsDriver.checkpoints.diffCheckpoints";
@@ -4789,10 +4860,15 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           }
         }
         if (!(yield* hasGitlinks(input.cwd))) return;
-        const submodules = yield* ownSubmodules(input.cwd).pipe(Effect.orElseSucceed(() => []));
-        for (const submodule of submodules) {
+        const places = yield* submodulePlaces(input.cwd).pipe(Effect.orElseSucceed(() => []));
+        for (const { cwd, look } of places) {
+          const submodule = yield* look.pipe(
+            retryMoved,
+            Effect.orElseSucceed(() => null),
+          );
+          if (submodule === null) continue;
           yield* checkpoints
-            .deleteCheckpointRefs({ cwd: submodule.cwd, checkpointRefs: uniqueRefs })
+            .deleteCheckpointRefs({ cwd, checkpointRefs: uniqueRefs })
             .pipe(inSubmodule(submodule));
         }
       },

@@ -3080,6 +3080,7 @@
   "921d084f1108785b": "Máquina",
   "c3190af064a382a4": "Parado pelo usuário",
   "0d152217ba893473": "Parado pelo provedor",
+  "35afceec98134e30": "O checkpoint deste turno não contém os arquivos de todos os submódulos. Ao voltar a conversa, esses submódulos ficam como estão.",
   "f8f6f073d678ce29": "Checkpoint ignorado: mais de 256 MB de dados novos em uma pasta do projeto. As alterações dela neste turno não podem ser exibidas como diff, e voltar a conversa pode não restaurá-la. Para voltar a salvar checkpoints, adicione pastas grandes de build ou cache ao .gitignore.",
   "9485822e461ac159": "O Fox reiniciou e continuou.",
   "f1de537c2e056822": "O Fox reiniciou e parou o trabalho em segundo plano",

@@ -8042,6 +8042,7 @@
   "912fa18b4e5bb780": "Markera som ej klar",
   "912fdb97fe4427d7": "Avbryt talgenereringen",
   "89131d474e939510": "Fox startade om medan det här kördes.",
+  "35afceec98134e30": "Kontrollpunkten för den här turen innehåller inte filerna från alla undermoduler. Vid tillbakaspolning lämnas de undermodulerna som de är.",
   "ef7cfc119cc3be58": "Lägg till bilagorna igen.",
   "de5dd95927ea9cdb": "Skicka igen",
   "9133aab202ae40be": ["Modell: ", ["model"]],

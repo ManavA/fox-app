@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { readGitText } from "../vcs/agentFiles.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -139,7 +140,7 @@ const make = Effect.gen(function* () {
   ) {
     const workTree = yield* fs.realPath(worktreePath);
     const gitFile = path.join(workTree, ".git");
-    const target = parseGitfileTarget(yield* fs.readFileString(gitFile));
+    const target = parseGitfileTarget(yield* readGitText(gitFile));
     if (target === undefined || (yield* isLink(gitFile))) return yield* changed;
     const gitDir = path.resolve(workTree, target);
     const worktrees = path.dirname(gitDir);
@@ -151,9 +152,9 @@ const make = Effect.gen(function* () {
       ])).replace(/\n$/, ""),
     );
     const named = (file: string) =>
-      fs
-        .readFileString(path.join(gitDir, file))
-        .pipe(Effect.flatMap((text) => fs.realPath(path.resolve(gitDir, text.trim()))));
+      readGitText(path.join(gitDir, file)).pipe(
+        Effect.flatMap((text) => fs.realPath(path.resolve(gitDir, text.trim()))),
+      );
     if (
       (yield* isLink(gitDir)) ||
       path.basename(worktrees) !== "worktrees" ||
@@ -294,6 +295,7 @@ const make = Effect.gen(function* () {
       }
       const repository = yield* verify(worktreePath, project.value.workspaceRoot, branch).pipe(
         Effect.catchTags({
+          AgentFileError: () => Effect.fail(changed),
           PlatformError: () => Effect.fail(changed),
           GitCommandError: () => Effect.fail(changed),
         }),

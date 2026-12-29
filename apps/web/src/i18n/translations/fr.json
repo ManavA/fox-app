@@ -8206,6 +8206,7 @@
   "912fa18b4e5bb780": "Rouvrir",
   "912fdb97fe4427d7": "Annuler la génération vocale",
   "89131d474e939510": "Fox a redémarré pendant que ceci était en cours.",
+  "35afceec98134e30": "Le point de contrôle de ce tour ne contient pas les fichiers de tous les sous-modules. Un retour en arrière laisse ces sous-modules tels quels.",
   "ef7cfc119cc3be58": "Ajoutez à nouveau les pièces jointes.",
   "de5dd95927ea9cdb": "Renvoyer",
   "9133aab202ae40be": ["Modèle : ", ["model"]],
