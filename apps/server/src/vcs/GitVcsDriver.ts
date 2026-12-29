@@ -77,6 +77,7 @@ import { releaseIndexLock } from "./gitIndexLock.ts";
 import { indexRefreshCreatedAt } from "./gitIndexRefreshCopy.ts";
 import { EXCLUDE_NUL_FILES, isNulFileFailure } from "./gitNulFiles.ts";
 import * as VcsDriver from "./VcsDriver.ts";
+import * as NestedRepositories from "./nestedRepositories.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import type { PreparedCheckout } from "./worktreeCheckoutCache.ts";
 
@@ -455,6 +456,14 @@ export type RepositoryHooksPolicy =
 export const RepositoryHooks = Context.Reference<RepositoryHooksPolicy>("t3/vcs/RepositoryHooks", {
   defaultValue: () => ({ _tag: "all" }),
 });
+
+/**
+ * The repository Git works on, whatever the folder's `.git` file says. For a folder whose agent
+ * could change that file after it was checked.
+ */
+export const BoundRepository = Context.Reference<
+  { readonly gitDir: string; readonly commonDir: string; readonly workTree: string } | undefined
+>("t3/vcs/BoundRepository", { defaultValue: () => undefined });
 
 export const BackgroundGitWork = VcsProcess.BackgroundGitWork;
 
@@ -1318,7 +1327,12 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     const result = yield* execute({
       operation: "GitVcsDriver.checkpoints.listSubmodules",
       cwd,
-      args: ["submodule", "foreach", "--quiet", 'printf "%s\\0" "$displaypath"'],
+      args: [
+        "submodule",
+        "foreach",
+        "--quiet",
+        NestedRepositories.inOwnSubmodules('printf "%s\\0" "$displaypath"'),
+      ],
     });
     return result.stdout
       .split("\0")
@@ -2671,6 +2685,26 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         );
 
         let captureIncomplete = false;
+        const indexGit = (args: ReadonlyArray<string>, options?: { readonly stdin?: string }) =>
+          execute({
+            operation,
+            cwd: input.cwd,
+            args: [...indexConfig, ...longPaths, ...args],
+            env: commitEnv,
+            maxOutputBytes: Number.POSITIVE_INFINITY,
+            ...options,
+          }).pipe(Effect.map((result) => result.stdout));
+        const gitlinks = yield* NestedRepositories.listGitlinks(indexGit, [
+          ".",
+          ...exclusionPathspecs,
+        ]).pipe(
+          Effect.catchTags({
+            VcsProcessExitError: (error) =>
+              previousTree === undefined
+                ? Effect.fail(error)
+                : new CheckpointCaptureIndex.StaleCaptureIndex(),
+          }),
+        );
         const addFiles = (exclusions: ReadonlyArray<string>, ignoreErrors: boolean) =>
           gitCommand(
             vcsProcess,
@@ -2692,6 +2726,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
               "--",
               ".",
               ...exclusionPathspecs,
+              ...NestedRepositories.excludeGitlinks(gitlinks),
               ...(nulFileFolders.has(input.cwd) ? [EXCLUDE_NUL_FILES] : []),
               ...exclusions,
             ],
@@ -2817,6 +2852,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
               ),
           }),
         );
+        yield* NestedRepositories.recordGitlinks(indexGit, gitlinks);
 
         // Also before preparing publishes: a later capture finds those stored and measures nothing.
         if (!input.anySize) {

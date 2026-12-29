@@ -1495,7 +1495,11 @@ const make = Effect.gen(function* () {
         const directory = yield* inspect(["-C", submodule, "rev-parse", "--absolute-git-dir"]);
         if (directory.stdoutTruncated || directory.stderrTruncated)
           return { force: false, reason: "submodule inspection exceeded the limit" };
-        pending.push(directory.stdout.replace(/\n$/, ""));
+        const gitDir = directory.stdout.replace(/\n$/, "");
+        // Looking for changes runs the repository's own settings, which an agent may have written.
+        if (!inside(modules, gitDir))
+          return { force: false, reason: "a repository inside it keeps its own git folder" };
+        pending.push(gitDir);
       }
       const visited = new Set<string>();
       while (pending.length > 0) {

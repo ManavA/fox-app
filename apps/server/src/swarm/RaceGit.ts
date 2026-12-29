@@ -2,6 +2,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as NestedRepositories from "../vcs/nestedRepositories.ts";
 import { GitVcsDriver, type ExecuteGitInput } from "../vcs/GitVcsDriver.ts";
 
 const refusal = (message: string) =>
@@ -48,7 +49,9 @@ export const makeRaceGit = Effect.gen(function* () {
       .pipe(Effect.mapError((error) => refusal(error.message)));
     const env = { GIT_INDEX_FILE: path.join(scratch, "index") };
     yield* run(root, ["read-tree", "HEAD"], { env });
-    yield* run(root, ["add", "--all", "--", "."], { env });
+    yield* NestedRepositories.addAll((args, options) =>
+      run(root, args, { ...options, env, maxOutputBytes: Infinity }),
+    );
     return (yield* run(root, ["write-tree"], { env })).trim();
   }, Effect.scoped);
 

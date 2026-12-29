@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
 import { EXCLUDE_NUL_FILES, isNulFileFailure } from "../../vcs/gitNulFiles.ts";
+import * as NestedRepositories from "../../vcs/nestedRepositories.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 
 /** A bundle larger than one upload can carry is refused; push the branch first. */
@@ -413,6 +414,7 @@ const make = Effect.gen(function* () {
       readonly allowNonZeroExit?: boolean;
       readonly onStdoutChunk?: (chunk: Uint8Array) => void;
       readonly timeoutMs?: number;
+      readonly maxOutputBytes?: number;
       readonly outputMode?: "error" | "truncate";
       readonly classifyFailure?: VcsProcess.VcsProcessInput["classifyFailure"];
     } = {},
@@ -428,6 +430,7 @@ const make = Effect.gen(function* () {
         ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
         ...(options.onStdoutChunk === undefined ? {} : { onStdoutChunk: options.onStdoutChunk }),
         ...(options.outputMode === undefined ? {} : { outputMode: options.outputMode }),
+        ...(options.maxOutputBytes === undefined ? {} : { maxOutputBytes: options.maxOutputBytes }),
         ...(options.classifyFailure === undefined
           ? {}
           : { classifyFailure: options.classifyFailure }),
@@ -1277,7 +1280,21 @@ const make = Effect.gen(function* () {
         }
       }
       // `:/` is the whole working tree, wherever in it the thread's checkout sits.
-      const addAll = [...NO_HOOKS_ARGS, "add", "--all", "--", ":/"];
+      const indexGit = (args: ReadonlyArray<string>, options?: { readonly stdin?: string }) =>
+        git(topLevel, [...NO_HOOKS_ARGS, ...args], {
+          env,
+          maxOutputBytes: Number.POSITIVE_INFINITY,
+          ...options,
+        }).pipe(Effect.map((result) => result.stdout));
+      const gitlinks = [...(yield* listIndexGitlinks(topLevel, env)).staged.keys()];
+      const addAll = [
+        ...NO_HOOKS_ARGS,
+        "add",
+        "--all",
+        "--",
+        ":/",
+        ...NestedRepositories.excludeGitlinks(gitlinks),
+      ];
       let nulFile = false;
       yield* git(topLevel, addAll, {
         env,
@@ -1291,6 +1308,7 @@ const make = Effect.gen(function* () {
           () => git(topLevel, [...addAll, EXCLUDE_NUL_FILES], { env }),
         ),
       );
+      yield* NestedRepositories.recordGitlinks(indexGit, gitlinks);
       // `add --all` skips ignored paths that HEAD lacks, even when the user force-added them.
       // A directory now at a force-added path would pull in every ignored file beneath it.
       const onDisk = yield* Effect.filter(forceAdded, (entry) =>
