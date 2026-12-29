@@ -29,7 +29,7 @@ export const AUTH_SCOPE_OPTIONS: ReadonlyArray<{
   {
     scope: AuthOrchestrationReadScope,
     title: msg("View environment"),
-    description: msg("Read threads, status, checkpoints, and configuration."),
+    description: msg("Read chats, status, checkpoints, and configuration."),
   },
   {
     scope: AuthOrchestrationOperateScope,

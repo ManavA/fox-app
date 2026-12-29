@@ -359,9 +359,9 @@ export function childThreadInputsTitle(
         other: part`${select(
           { need },
           {
-            input: part`${{ count: String(count) }} threads need input`,
-            approval: part`${{ count: String(count) }} threads need approval`,
-            other: part`${{ count: String(count) }} threads need you`,
+            input: part`${{ count: String(count) }} chats need input`,
+            approval: part`${{ count: String(count) }} chats need approval`,
+            other: part`${{ count: String(count) }} chats need you`,
           },
         )}`,
       },

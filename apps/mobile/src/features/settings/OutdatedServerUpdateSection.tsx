@@ -63,7 +63,7 @@ export function OutdatedServerUpdateSection({
     if (busy || !release || !targetVersion) return;
     Dialog.alert(
       gt`Update ${{ environment: label }}?`,
-      gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. ${{ product: "T3 Code" }} restarts on that machine and reconnects. Running threads may be interrupted.`,
+      gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. ${{ product: "T3 Code" }} restarts on that machine and reconnects. Running chats may be interrupted.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         {

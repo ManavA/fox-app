@@ -1,6 +1,6 @@
 # Messages and context
 
-Use the composer to send prompts, attach files, reference threads or pull requests, invoke skills, and steer or queue follow-ups.
+Use the composer to send prompts, attach files, reference chats or pull requests, invoke skills, and steer or queue follow-ups.
 
 ## Limits and large pastes
 
@@ -28,7 +28,7 @@ Files upload to the environment's machine as soon as you attach them, and all up
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
 - **Mobile**: Pick files, share into Fox via the system share sheet, or drag images in Android split screen.
 
-In the desktop app, when the thread's environment runs on this computer, drag a
+In the desktop app, when the chat's environment runs on this computer, drag a
 folder onto the composer or choose **Folder…** from the attach button to add its
 path. Nothing is uploaded, so there is no size limit; the agent reads the folder
 in place.
@@ -57,7 +57,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 ## Custom models and defaults
 
-- **New thread model**: New threads use the project's default model, or the environment's if the project has none or its provider is turned off. Set either in **Settings → Agent defaults** on web or desktop. With no default set, web and desktop reuse the current thread's model or your last pick, and mobile reuses the last model you picked for a new thread. If there is nothing to reuse, Fox chooses a model automatically.
+- **New chat model**: New chats use the project's default model, or the environment's if the project has none or its provider is turned off. Set either in **Settings → Agent defaults** on web or desktop. With no default set, web and desktop reuse the current chat's model or your last pick, and mobile reuses the last model you picked for a new chat. If there is nothing to reuse, Fox chooses a model automatically.
 - **Remembered options**: Fox remembers the options you last used with a model. Leaving reasoning level or service tier unset uses the provider's default.
 - **Custom models**: Add unlisted models under **Models** on a provider's page in **Settings → Providers** (not supported for Antigravity, which uses its account catalog).
 - **Rename a built-in model across all clients**: Add an entry in the server's `userdata/settings.json`:
@@ -82,7 +82,7 @@ Quoted text and comments count toward the message length limit and are preserved
 
 ## Recall a sent prompt
 
-On web and desktop, press `ArrowUp` in an empty composer to recall earlier prompts in the thread. Older prompts load as you reach them. Press `ArrowDown` to move forward. Recall restores prompt text along with thread and machine mentions. Editing a recalled prompt turns it into a normal draft.
+On web and desktop, press `ArrowUp` in an empty composer to recall earlier prompts in the chat. Older prompts load as you reach them. Press `ArrowDown` to move forward. Recall restores prompt text along with chat and machine mentions. Editing a recalled prompt turns it into a normal draft.
 
 ## Suggested next prompt
 
@@ -90,16 +90,16 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 
 - Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
 - Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
-- Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → Providers**).
+- Open chats may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → Providers**).
 
 ## Edit an earlier prompt
 
 On web and desktop, select **Edit from here** under a sent message to rewind the conversation to before that message and return it to the composer:
 
 - **Revert and keep changes**: Rewinds the conversation only.
-- **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Only available for worktree threads when no other thread or active session shares that directory.
+- **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Only available for worktree chats when no other chat or active session shares that directory.
 
-Rewinding removes later messages from the active thread and provider history (requires provider rewind support), but cannot undo external actions or separate provider memory.
+Rewinding removes later messages from the active chat and provider history (requires provider rewind support), but cannot undo external actions or separate provider memory.
 
 ## Prompt stash
 
@@ -112,10 +112,10 @@ On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash t
 
 Choose a speech provider in **Settings → Voice → Read aloud**, then use **Read aloud**
 beside a completed assistant reply. Select it again to stop playback. Leaving the
-thread stops it; on mobile, screens opened over the thread, such as a file preview, keep it
+chat stops it; on mobile, screens opened over the chat, such as a file preview, keep it
 reading. Code blocks are skipped by default.
 
-The paragraph and the word being read are highlighted, and the thread scrolls along until
+The paragraph and the word being read are highlighted, and the chat scrolls along until
 you scroll away. ElevenLabs reports when each word is spoken. For Grok TTS, OpenRouter and local
 models, the highlighted word is an estimate unless you download **Word timing** (about 200 MB) in
 **Settings → Voice → Read aloud**. With it, your environment lines the reply's words up with the
@@ -157,7 +157,7 @@ Dictate into the composer with the microphone button or `mod+shift+d` (web and d
 
 ## Queued messages
 
-Queued messages appear at the end of the thread (web/desktop) or above the composer (mobile). From a queued message you can:
+Queued messages appear at the end of the chat (web/desktop) or above the composer (mobile). From a queued message you can:
 
 - **Send now**: Injects it immediately into a running turn (or moves a slash command to the front of the queue).
 - **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
@@ -165,7 +165,7 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 
 If you stop the agent, the server restarts, or you use **Edit from here** on a turn that hit a usage limit, queued messages pause in order. Click **Resume** in an empty composer (or send a new message) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
 
-If a restart interrupts `/compact` and [**Continue threads after restarts**](./updating.md#continue-threads-after-restarts) is on, Fox retries the compaction. Once it succeeds, messages that were waiting for it send in order. Messages you had already paused stay paused.
+If a restart interrupts `/compact` and [**Continue chats after restarts**](./updating.md#continue-chats-after-restarts) is on, Fox retries the compaction. Once it succeeds, messages that were waiting for it send in order. Messages you had already paused stay paused.
 
 ## Commands and skills
 
@@ -175,11 +175,11 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 
 - Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced).
 - Provider commands must start the message. `/model` and `$` skills work on any line.
-- `/fork` opens a new thread with the conversation through the last completed agent reply.
+- `/fork` opens a new chat with the conversation through the last completed agent reply.
 - `/compact` reduces context usage when supported by the provider.
-- `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
+- `/clear` starts a fresh provider session in the same chat (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
-- Turn on **Settings → Appearance → Thread details → Context window** to view reported context usage. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
+- Turn on **Settings → Appearance → Chat details → Context window** to view reported context usage. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
 
 ## Goals
 
@@ -192,12 +192,12 @@ With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `
 
 ## Context in your message
 
-Attached context—files, terminal excerpts, diff/file review comments, preview annotations, pull requests, and threads—appears as inline chips at your cursor. Click a chip to inspect or open its source; copy/paste and [Prompt stash](#prompt-stash) preserve chips across drafts.
+Attached context—files, terminal excerpts, diff/file review comments, preview annotations, pull requests, and chats—appears as inline chips at your cursor. Click a chip to inspect or open its source; copy/paste and [Prompt stash](#prompt-stash) preserve chips across drafts.
 
 - **Pull requests (`#`)**: On web and desktop, type `#` to browse recent PRs in the current repository (linked PRs appear first), type digits to match by number, or type a word to search by text.
-- **Threads (`@`)**: Type `@` and part of a thread title to reference a thread on the same server (or on a linked machine when Linked environments is enabled). You can also drag threads from the sidebar onto the composer, or paste a copied thread link. The prompt carries only a reference—the agent reads the thread on demand. Dropping a thread from an unlinked environment attaches a snapshot transcript file instead.
-- **Projects (`@`)**: Type `@` and part of a project name to insert its folder path. Projects on the thread's machine appear with their full paths, even outside the current workspace. This references the project folder without changing the thread's workspace; the agent's file access permissions still apply.
-- **Models (`@`)**: Type `@` and part of a model or provider name (e.g. `@opus` or `@opus:opencode`) to reference a model in your prompt (such as for delegation) without changing the thread's model.
+- **Chats (`@`)**: Type `@` and part of a chat title to reference a chat on the same server (or on a linked machine when Linked environments is enabled). You can also drag chats from the sidebar onto the composer, or paste a copied chat link. The prompt carries only a reference—the agent reads the chat on demand. Dropping a chat from an unlinked environment attaches a snapshot transcript file instead.
+- **Projects (`@`)**: Type `@` and part of a project name to insert its folder path. Projects on the chat's machine appear with their full paths, even outside the current workspace. This references the project folder without changing the chat's workspace; the agent's file access permissions still apply.
+- **Models (`@`)**: Type `@` and part of a model or provider name (e.g. `@opus` or `@opus:opencode`) to reference a model in your prompt (such as for delegation) without changing the chat's model.
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
 
 ## Attached files

@@ -346,7 +346,7 @@ it("runs a group heading's Pin and Snooze on the group's current threads", () =>
     }),
   ).toMatchObject({
     kind: "cannot-snooze",
-    reason: "A guest sent this thread a message. Review it before snoozing the thread.",
+    reason: "A guest sent this chat a message. Review it before snoozing the chat.",
   });
 });
 

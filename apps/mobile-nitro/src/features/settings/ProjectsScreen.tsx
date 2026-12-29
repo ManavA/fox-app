@@ -387,7 +387,7 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
         />
         <ToggleRow
           title={m(msg("Archive project"))}
-          description={m(msg("Hidden from project pickers. Threads and files are kept."))}
+          description={m(msg("Hidden from project pickers. Chats and files are kept."))}
           value={props.group.archived}
           disabled={!canOrganize || pending}
           onChange={(archived) => void update({ archived })}

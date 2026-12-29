@@ -95,15 +95,15 @@ test(
     );
 
     await t3.open({ threadId: activeThreadId });
-    await screen.getByRole("button", "Thread actions for Active thread").tap();
+    await screen.getByRole("button", "Chat actions for Active thread").tap();
     await screen.getByRole("menuitem", "Delete", { exact: true }).tap();
     const dialog = screen.getByRole("alertdialog");
-    await dialog.getByText(`Delete thread "Active thread"?`, { exact: false }).waitFor();
+    await dialog.getByText(`Delete chat "Active thread"?`, { exact: false }).waitFor();
     await dialog.getByRole("button", "Confirm", { exact: true }).tap();
 
     // The archived thread still owns the checkout, so nothing may offer to remove it.
     const offer = screen.getByText("Delete the worktree too?", { exact: false });
-    const deleted = screen.getByRole("button", "Thread actions for Active thread");
+    const deleted = screen.getByRole("button", "Chat actions for Active thread");
     await expect
       .poll(async () => (await offer.isVisible()) || !(await deleted.isVisible()))
       .toBe(true);

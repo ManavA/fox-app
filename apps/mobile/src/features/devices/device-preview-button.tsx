@@ -21,7 +21,7 @@ export function DevicePreviewButton(props: {
           other: part`View ${{ count: props.count }} devices`,
         },
       )}`}
-      accessibilityHint={gt`Watch and control devices open in this thread`}
+      accessibilityHint={gt`Watch and control devices open in this chat`}
       onPress={props.onPress}
       className={
         compact

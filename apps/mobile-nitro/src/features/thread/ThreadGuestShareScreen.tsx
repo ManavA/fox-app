@@ -28,7 +28,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { copyText, shareUrl, showAlert } from "../../ui/uikit.ts";
 
 const PENDING_MESSAGES_NOTICE = msg(
-  "Send or dismiss pending guest messages in the thread before creating a new link.",
+  "Send or dismiss pending guest messages in the chat before creating a new link.",
 );
 const COPY_FEEDBACK_MS = 1200;
 
@@ -205,7 +205,7 @@ export function ThreadGuestShareScreen() {
               <Text fontSize={14} color={theme.secondary} numberOfLines={0} layout={{ flex: 1 }}>
                 {m(
                   msg(
-                    "The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.",
+                    "The guest sees the chat as you do, including command output and the agent's reasoning. Each message they send waits for you.",
                   ),
                 )}
               </Text>
@@ -218,7 +218,7 @@ export function ThreadGuestShareScreen() {
               >
                 {!threadLoaded
                   ? threadDeleted
-                    ? m(msg("This thread was deleted."))
+                    ? m(msg("This chat was deleted."))
                     : threadLoadError !== null
                       ? threadErrorText(threadLoadError, m)
                       : m(msg("Checking for an active link…"))

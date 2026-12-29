@@ -170,7 +170,7 @@ const make = Effect.gen(function* () {
 
       const project = yield* projects.get(projection.thread.projectId);
       if (Option.isNone(project)) {
-        return { status: "failed" as const, message: "This thread's project no longer exists." };
+        return { status: "failed" as const, message: "This chat's project no longer exists." };
       }
 
       let context: {
@@ -210,7 +210,7 @@ const make = Effect.gen(function* () {
       ) {
         return {
           status: "failed" as const,
-          message: "This thread has no messages to title yet.",
+          message: "This chat has no messages to title yet.",
         };
       }
       const settings = resolveProjectSettings(
@@ -237,11 +237,12 @@ const make = Effect.gen(function* () {
       if (result.declined) {
         return {
           status: "failed" as const,
-          message: "The model declined to write a title for this thread.",
+          message: "The model declined to write a title for this chat.",
         };
       }
       const generatedTitle = result.title.trim();
-      return generatedTitle === "New thread" ||
+      return generatedTitle === "New chat" ||
+        generatedTitle === "New thread" ||
         (input.kind.type === "regenerate" && generatedTitle === projection.thread.title.trim())
         ? { status: "unchanged" as const }
         : { status: "renamed" as const, title: result.title };

@@ -341,7 +341,7 @@ function scheduleRetry(chat: QueuedNewChat) {
 
 /** A refused chat stays listed as Unsent for Retry or Delete; the alert says why it stopped. */
 function fail(chat: QueuedNewChat, message: string) {
-  alert(mNow(msg("Could not start thread")), message);
+  alert(mNow(msg("Could not start chat")), message);
   return settleChats((current) => current.messageId === chat.messageId, message);
 }
 
@@ -434,7 +434,7 @@ async function deliver(chat: QueuedNewChat) {
       await finish(chat, uploaded.references);
       return;
     }
-    await retryOrFail(chat, result.cause, mNow(msg("The thread could not be started.")));
+    await retryOrFail(chat, result.cause, mNow(msg("The chat could not be started.")));
   } catch (error) {
     if (!signal.aborted) throw error;
   } finally {
@@ -610,7 +610,7 @@ export function retryQueuedChat(messageId: MessageId): Promise<boolean> {
       await writeOutbox(chats);
     } catch {
       alert(
-        mNow(msg("Could not start thread")),
+        mNow(msg("Could not start chat")),
         mNow(msg("The task could not be saved to the outbox.")),
       );
       return false;

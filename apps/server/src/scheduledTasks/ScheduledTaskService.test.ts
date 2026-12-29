@@ -1957,7 +1957,7 @@ it.effect("refuses saving an enabled task above the policy ceiling", () =>
           interactionMode: "default",
         });
       const refused = yield* save(true).pipe(Effect.flip);
-      assert.equal(refused.message, "Example Corp limits threads to Auto-accept edits.");
+      assert.equal(refused.message, "Example Corp limits chats to Auto-accept edits.");
       assert.lengthOf((yield* service.list()).tasks, 0);
       // A disabled task does not run, so it can still be saved.
       yield* save(false);
@@ -1966,7 +1966,7 @@ it.effect("refuses saving an enabled task above the policy ceiling", () =>
       const reenabled = yield* service
         .setEnabled({ id: ScheduledTaskId.make("task:above-ceiling"), enabled: true })
         .pipe(Effect.flip);
-      assert.equal(reenabled.message, "Example Corp limits threads to Auto-accept edits.");
+      assert.equal(reenabled.message, "Example Corp limits chats to Auto-accept edits.");
       // A task bound to a thread runs in that thread's mode, so its own is not checked.
       const bound = {
         id: ScheduledTaskId.make("task:bound"),
@@ -2032,7 +2032,7 @@ it.effect("checks a task's destination thread only when the destination changes"
       for (const [threadId, message] of [
         ["thread:missing", "That thread no longer exists."],
         ["thread:deleted", "That thread no longer exists."],
-        ["thread:archived", "That thread is archived. Unarchive it or pick another destination."],
+        ["thread:archived", "That chat is archived. Unarchive it or pick another destination."],
         ["thread:other-project", "That thread belongs to a different project."],
       ] as const) {
         const refused = yield* save(ThreadId.make(threadId)).pipe(Effect.flip);

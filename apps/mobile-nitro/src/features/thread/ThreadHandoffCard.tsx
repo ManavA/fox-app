@@ -52,7 +52,7 @@ function AdoptMovedThread(props: {
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
     alert(
-      mNow(msg("Could not make it a normal thread")),
+      mNow(msg("Could not make it a normal chat")),
       failure instanceof Error ? failure.message : mNow(msg("Try again.")),
     );
   };
@@ -63,16 +63,16 @@ function AdoptMovedThread(props: {
       style={{ background: theme.screen, borderColor: theme.borderSubtle, cornerRadius: 12 }}
     >
       <Text fontSize={14} fontWeight="bold" color={theme.foreground}>
-        {m(msg("This thread was moved here over a limited link"))}
+        {m(msg("This chat was moved here over a limited link"))}
       </Text>
       <Text fontSize={14} color={theme.secondary}>
         {m(
-          msg`Its agent can change only what ${{ origin: props.thread.linkOrigin?.label ?? "" }} started here and cannot use this machine's links, until you make it a normal thread.`,
+          msg`Its agent can change only what ${{ origin: props.thread.linkOrigin?.label ?? "" }} started here and cannot use this machine's links, until you make it a normal chat.`,
         )}
       </Text>
       {props.canAdopt ? (
         <Button
-          label={adopting ? m(msg("Working…")) : m(msg("Make it a normal thread"))}
+          label={adopting ? m(msg("Working…")) : m(msg("Make it a normal chat"))}
           compact
           disabled={adopting}
           onPress={() => void makeNormal()}
@@ -199,7 +199,7 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
         : handoff.state === "departed"
           ? connection.state.phase === "connecting"
             ? m(msg`Connecting to ${{ machine }}…`)
-            : m(msg`This thread continues on ${{ machine }}`)
+            : m(msg`This chat continues on ${{ machine }}`)
           : m(msg`Could not move to ${{ machine }}`);
   const detail =
     handoff.state === "pending"

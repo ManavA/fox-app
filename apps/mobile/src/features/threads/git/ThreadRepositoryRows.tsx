@@ -217,8 +217,8 @@ export function ThreadRepositoryRows(props: {
       {explainsEmpty ? (
         <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
           {taskFolder === null
-            ? gt`Repositories appear here once this thread changes them.`
-            : gt`This thread has no repository worktrees yet.`}
+            ? gt`Repositories appear here once this chat changes them.`
+            : gt`This chat has no repository worktrees yet.`}
         </Text>
       ) : null}
       {sections.visible.map((section) => (
@@ -248,7 +248,7 @@ export function ThreadRepositoryRows(props: {
             isPickerOpen || addingName !== null
               ? undefined
               : taskFolder === null
-                ? gt`Add a tracked repository to this thread`
+                ? gt`Add a tracked repository to this chat`
                 : gt`Add a worktree of a tracked repository`
           }
           disabled={addingName !== null}

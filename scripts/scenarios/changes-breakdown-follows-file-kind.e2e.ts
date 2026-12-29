@@ -29,7 +29,7 @@ test(
     // Plain writes, not `git restore`: an index change could publish a clean status in between.
     await write("app.ts", "export {};\n");
     await write("README.md", "Updated documentation\n");
-    const details = screen.getByRole("button", "Thread details", { exact: true });
+    const details = screen.getByRole("button", "Chat details", { exact: true });
     if ((await details.getAttribute("aria-expanded")) !== "true") await details.tap();
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Commit", { exact: true }).tap();

@@ -585,7 +585,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               },
             })
         : null,
-    label: props.selectedThread.title || gt`Untitled thread`,
+    label: props.selectedThread.title || gt`Untitled chat`,
     readDraftMessage: () => getComposerDraftSnapshot(composerDraftKey).text,
     waitForDraft: (signal) => waitForComposerContextImport(composerDraftKey, signal),
     readResetGeneration,
@@ -1378,7 +1378,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 ) : showResumeAction && !dictationOwnsSend ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}
-                    accessibilityLabel={gt`Resume thread`}
+                    accessibilityLabel={gt`Resume chat`}
                     icon="play"
                     disabled={!props.canOperateThread || resumingQueue}
                     onPress={() => void handleResumeQueue()}

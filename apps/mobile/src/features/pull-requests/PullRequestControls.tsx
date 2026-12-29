@@ -142,7 +142,7 @@ export function PullRequestActionToolbar(props: {
     sourceControlClients.get((props.pr ?? props.params.initialSummary)?.provider).changeRequest,
   );
   const threadLabel = agent.threads.length
-    ? gt`Continue thread`
+    ? gt`Continue chat`
     : gt`Work on ${gtSelect({ term }, { mr: "MR", cr: "change request", other: "PR" })}`;
   const primaryLabel = pendingReview
     ? gt`Submit review · ${{ count: draft.comments.length }}`
@@ -203,7 +203,7 @@ export function PullRequestActionToolbar(props: {
               <View className="min-w-0 shrink">
                 {!pendingReview && chooseThread ? (
                   <Menu
-                    title={gt`Open thread`}
+                    title={gt`Open chat`}
                     actions={threadMenuItems}
                     onPressAction={({ nativeEvent }) => agent.select(nativeEvent.event)}
                   >

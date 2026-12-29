@@ -17,7 +17,7 @@ test(
     await screen.getByLabel("Sprache", { exact: true }).waitFor();
 
     await t3.open();
-    await screen.getByRole("button", "Neuer Thread in demo", { exact: true }).tap();
+    await screen.getByRole("button", "Neuer Chat in demo", { exact: true }).tap();
     await screen.getByTestId("composer-editor").waitFor();
     await browser.keyboard.press("Control+p");
     await screen.getByPlaceholder("Dateien durchsuchen…").fill("reports.zip");

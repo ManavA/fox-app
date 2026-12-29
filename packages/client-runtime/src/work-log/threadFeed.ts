@@ -804,15 +804,15 @@ function itemSummary(
     case "handoff":
       return resolve(msg("Context handed off"));
     case "fork":
-      return resolve(msg("Thread forked"));
+      return resolve(msg("Chat forked"));
     case "thread_created":
-      return resolve(msg("Thread created"));
+      return resolve(msg("Chat created"));
     case "secret_request":
       return item.label;
     case "feedback_request":
       return resolve(msg("Feedback report"));
     case "handoff_request":
-      return resolve(msg("Move this thread"));
+      return resolve(msg("Move this chat"));
     case "link_request":
       return resolve(msg`Link ${{ target: linkRequestTargetName(item, resolve) }}`);
     case "dynamic_tool": {

@@ -463,7 +463,7 @@ function ThreadFilesBrowser(props: {
         message(
           "folder",
           m(msg("Files unavailable")),
-          m(msg("This thread does not have an active workspace path.")),
+          m(msg("This chat does not have an active workspace path.")),
         ),
       ]);
       return;

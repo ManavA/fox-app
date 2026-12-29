@@ -27,12 +27,10 @@ export function PullRequestAgentCard(props: {
           <CardRow
             key="ask"
             title={
-              agent.threads.length > 0
-                ? m(msg("Continue thread"))
-                : m(msg("Work on this in a thread"))
+              agent.threads.length > 0 ? m(msg("Continue chat")) : m(msg("Work on this in a chat"))
             }
             icon="bubble.left.and.text.bubble.right"
-            {...(agent.disabled ? { detail: m(msg("Loading linked threads…")) } : {})}
+            {...(agent.disabled ? { detail: m(msg("Loading linked chats…")) } : {})}
             onPress={() => void agent.choose("ask")}
           />
           {helpers.map((action) => (
@@ -50,14 +48,14 @@ export function PullRequestAgentCard(props: {
           {agent.threads.map((thread) => (
             <CardRow
               key={thread.id}
-              title={thread.title || m(msg("Untitled thread"))}
+              title={thread.title || m(msg("Untitled chat"))}
               icon="bubble.left.and.bubble.right"
               detail={
                 thread.archivedAt
-                  ? m(msg("Archived thread"))
+                  ? m(msg("Archived chat"))
                   : thread.settled
-                    ? m(msg("Settled thread"))
-                    : m(msg("Linked thread"))
+                    ? m(msg("Settled chat"))
+                    : m(msg("Linked chat"))
               }
               onPress={() => agent.openThread(thread)}
             />

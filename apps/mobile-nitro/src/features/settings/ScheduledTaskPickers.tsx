@@ -75,7 +75,7 @@ export function useScheduledTaskDestinationLabel(
   const m = useMessages();
   const thread = useScheduledTaskThread(environmentId, threadId);
   if (environmentId === null || threadId === null) return m(msg("Started by the first run"));
-  return thread?.title.trim() || m(msg`Thread ${{ id: threadId }}`);
+  return thread?.title.trim() || m(msg`Chat ${{ id: threadId }}`);
 }
 
 function branchBadge(
@@ -326,7 +326,7 @@ export function ScheduledTaskThreadScreen() {
     projectId,
     current: threadId === null ? null : { id: threadId, title: currentLabel },
     query,
-    untitledTitle: m(msg("Untitled thread")),
+    untitledTitle: m(msg("Untitled chat")),
   });
 
   return (
@@ -335,14 +335,14 @@ export function ScheduledTaskThreadScreen() {
         itemStyle="standard"
         title={{ text: m(msg("Destination")) }}
         search={{
-          placeholder: m(msg("Search threads, including older ones")),
+          placeholder: m(msg("Search chats, including older ones")),
           onChange: setQuery,
           debounceMs: 150,
         }}
       />
       <ScrollPage paddingTop={16} paddingBottom={28} gap={16}>
         {rows.length === 0 ? (
-          <ListMessage key="empty" icon="bubble.left" title={m(msg("No matching threads"))} />
+          <ListMessage key="empty" icon="bubble.left" title={m(msg("No matching chats"))} />
         ) : (
           <View key="list" layout={{ paddingLeft: 16, paddingRight: 16 }}>
             <GroupedSection>

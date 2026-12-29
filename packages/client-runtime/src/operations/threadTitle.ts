@@ -70,5 +70,5 @@ export function deriveThreadTitleSeed(input: ThreadTitleSeedInput, resolve: M = 
     }
   }
 
-  return resolve(msg("New thread"));
+  return resolve(msg("New chat"));
 }

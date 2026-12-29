@@ -109,7 +109,7 @@ export function useSetThreadGroups() {
       if (result?._tag !== "Failure") return [];
       const error = squashAtomCommandFailure(result);
       const conflict =
-        error instanceof Error && error.message.startsWith("The thread group changed.");
+        error instanceof Error && /^The (?:chat|thread) group changed\./.test(error.message);
       const message = thrownErrorMessage(error, m) ?? gt`Check the connection and try again.`;
       return [{ index, thread, conflict, message }];
     });

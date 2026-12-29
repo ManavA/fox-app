@@ -46,8 +46,8 @@ test(
       await screen.getByRole("button", "New task").tap();
       await screen.getByRole("textbox", "Name").fill("Held recurring task");
       await screen.getByRole("combobox", "Destination").tap();
-      await screen.getByRole("option", "One thread, continuing the conversation").tap();
-      await screen.getByRole("combobox", "Destination thread").tap();
+      await screen.getByRole("option", "One chat, continuing the conversation").tap();
+      await screen.getByRole("combobox", "Destination chat").tap();
       await screen.getByRole("option", "Waiting scheduled thread").tap();
       await screen.getByRole("textbox", "Prompt").fill("Scheduled check prompt");
       await screen.getByRole("button", "Every interval").tap();
@@ -61,7 +61,7 @@ test(
         .waitFor({ timeout: 100_000 });
       // Stopping the active turn holds the queued scheduled occurrence.
       await screen.getByRole("button", "Stop generation").tap();
-      await screen.getByRole("button", "Resume thread").waitFor();
+      await screen.getByRole("button", "Resume chat").waitFor();
       await screen.getByRole("button", "Edit queued message").waitFor();
 
       await app.open("/settings/scheduled-tasks");

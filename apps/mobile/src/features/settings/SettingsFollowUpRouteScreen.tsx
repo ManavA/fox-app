@@ -87,9 +87,9 @@ export function SettingsFollowUpRouteScreen() {
           </T>
         </Text>
       </View>
-      <SettingsSection title={gt`Opening threads`}>
+      <SettingsSection title={gt`Opening chats`}>
         <SettingsSwitchRow
-          label={gt`Open threads at your last message`}
+          label={gt`Open chats at your last message`}
           subtitle={gt`Show your last message at the top with the reply below it, instead of jumping to the end.`}
           value={openThreadsAtLastUserMessage}
           disabled={!preferencesReady}
@@ -101,7 +101,7 @@ export function SettingsFollowUpRouteScreen() {
       <SettingsSection title={gt`Attachments`}>
         <SettingsSwitchRow
           label={gt`Resize image attachments`}
-          subtitle={gt`Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.`}
+          subtitle={gt`Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long chats.`}
           value={resizeImageAttachments}
           disabled={!preferencesReady}
           onValueChange={(value) => {

@@ -40,7 +40,7 @@ export const pack = Effect.fn("HandoffScratch.pack")(
     ) {
       return yield* new ThreadHandoffError({
         reason: "refused",
-        message: "This thread needs its own No project folder to move.",
+        message: "This chat needs its own No project folder to move.",
       });
     }
 

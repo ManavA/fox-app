@@ -825,7 +825,7 @@ function ThreadTerminal(props: {
           title={m(msg("Terminal unavailable"))}
           detail={m(
             msg(
-              "This thread does not have a workspace root yet, so there is nowhere to open a shell.",
+              "This chat does not have a workspace root yet, so there is nowhere to open a shell.",
             ),
           )}
         />

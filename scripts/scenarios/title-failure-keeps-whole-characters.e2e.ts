@@ -50,9 +50,9 @@ test(
       const thread = await t3.thread({ project, title: "Earlier work", messages: ["first"] });
       await t3.open(thread);
 
-      await screen.getByRole("button", "Thread actions for Earlier work").tap();
+      await screen.getByRole("button", "Chat actions for Earlier work").tap();
       await screen.getByRole("menuitem", "Regenerate title").tap();
-      await expect(screen.getByText("Failed to regenerate thread title")).toBeVisible();
+      await expect(screen.getByText("Failed to regenerate chat title")).toBeVisible();
       // Read the toast once: it closes by itself, and its four-line clamp hides the cut.
       const message = await browser.locator('[data-slot="toast-description"]').textContent();
       await app.screenshot("regenerate-failed");

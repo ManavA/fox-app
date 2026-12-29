@@ -21,7 +21,7 @@ export function BrowserPreviewButton(props: {
           other: part`View ${{ count: props.count }} browser tabs`,
         },
       )}`}
-      accessibilityHint={gt`Watch and control browser tabs open in this thread`}
+      accessibilityHint={gt`Watch and control browser tabs open in this chat`}
       onPress={props.onPress}
       className={
         compact

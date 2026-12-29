@@ -117,9 +117,9 @@ export function useLinkedPullRequestActions(input: {
       message: gt`${select(
         { term },
         {
-          mr: "Paste a merge request URL, or enter 123 / #123 for this thread's repository.",
-          cr: "Paste a change request URL, or enter 123 / #123 for this thread's repository.",
-          other: "Paste a pull request URL, or enter 123 / #123 for this thread's repository.",
+          mr: "Paste a merge request URL, or enter 123 / #123 for this chat's repository.",
+          cr: "Paste a change request URL, or enter 123 / #123 for this chat's repository.",
+          other: "Paste a pull request URL, or enter 123 / #123 for this chat's repository.",
         },
       )}`,
       placeholder: gt`${select(
@@ -200,7 +200,7 @@ export function useLinkedPullRequestActions(input: {
         ? [
             {
               id: "unlink",
-              title: link.source === "stack" ? gt`Dismiss from thread` : gt`Unlink from thread`,
+              title: link.source === "stack" ? gt`Dismiss from chat` : gt`Unlink from chat`,
               image: "xmark",
               attributes: { destructive: true },
             },

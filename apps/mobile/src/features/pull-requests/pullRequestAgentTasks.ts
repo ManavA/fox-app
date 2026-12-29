@@ -23,10 +23,10 @@ export function pullRequestAgentThreadActions(
       id: `${task}:${thread.id}`,
       title: thread.title,
       subtitle: thread.archivedAt
-        ? resolve(msg("Archived thread"))
+        ? resolve(msg("Archived chat"))
         : thread.settled
-          ? resolve(msg("Settled thread"))
-          : resolve(msg("Continue thread")),
+          ? resolve(msg("Settled chat"))
+          : resolve(msg("Continue chat")),
       image: "bubble.left.and.bubble.right",
       attributes: { disabled: task !== "ask" && Boolean(thread.archivedAt) },
     };
@@ -34,11 +34,11 @@ export function pullRequestAgentThreadActions(
   }
   return [
     ...(canAsk
-      ? [{ id: `${task}:new`, title: resolve(msg("Start a new thread")), image: "plus" }]
+      ? [{ id: `${task}:new`, title: resolve(msg("Start a new chat")), image: "plus" }]
       : []),
     ...active,
     ...(settled.length
-      ? [{ id: `${task}:settled`, title: resolve(msg("Settled threads")), subactions: settled }]
+      ? [{ id: `${task}:settled`, title: resolve(msg("Settled chats")), subactions: settled }]
       : []),
   ];
 }

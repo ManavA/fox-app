@@ -17,7 +17,7 @@ export const CHATGPT_SWITCH_BACK = {
 } as const;
 
 const THREADS_STOP = msg(
-  "Threads running now stop. Thread history is kept, and Codex continues each thread from a summary.",
+  "Chats running now stop. Chat history is kept, and Codex continues each chat from a summary.",
 );
 
 /** What the confirmation asks: the question on its own line, then what happens. */

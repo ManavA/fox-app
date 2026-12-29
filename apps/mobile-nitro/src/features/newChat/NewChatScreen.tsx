@@ -309,7 +309,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         alert(
           mNow(msg("Could not start without a project")),
           errorDisplayMessage(error, mNow) ??
-            mNow(msg("The folder for threads without a project could not be created.")),
+            mNow(msg("The folder for chats without a project could not be created.")),
         );
       }
       return;
@@ -342,7 +342,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     attachments: ReadonlyArray<DraftAttachment>,
     mentions: OrchestrationMessageContext | undefined,
   ) => {
-    if (submitting) return m(msg("Starting the thread…"));
+    if (submitting) return m(msg("Starting the chat…"));
     if (cloning) return m(msg("Wait for the project clone to finish."));
     const ready = environmentId !== null && readEnvironmentReady(environmentId);
     if (ready && branchesResult._tag === "Initial" && project !== null && !isScratchDraft)
@@ -375,7 +375,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         navigation.replace("Thread", {
           environmentId,
           threadId: draft.threadId,
-          title: truncate(text.split("\n")[0]!, 60) || mNow(msg("New thread")),
+          title: truncate(text.split("\n")[0]!, 60) || mNow(msg("New chat")),
           subtitle: isScratchDraft ? mNow(msg("No project")) : (project?.title ?? ""),
         });
       }
@@ -571,13 +571,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         <View layout={{ flexGrow: 1 }} />
         {target === null ? (
           <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
-            {m(msg("Connect an environment in Settings to start a thread."))}
+            {m(msg("Connect an environment in Settings to start a chat."))}
           </Text>
         ) : project === null ? (
           projects.length > 0 ? (
             <View layout={{ alignItems: "center", gap: 16 }}>
               <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
-                {m(msg("Choose a project to start a new thread."))}
+                {m(msg("Choose a project to start a new chat."))}
               </Text>
               <View layout={{ flexDirection: "row", gap: 10 }}>
                 <Button

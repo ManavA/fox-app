@@ -127,7 +127,7 @@ const fromStatus = (status: number, code: string | undefined, label: string) => 
     return new PeerLinkThreadReadError({
       reason: "thread_not_found",
       label,
-      message: `That thread is no longer on ${label}.`,
+      message: `That chat is no longer on ${label}.`,
     });
   }
   // An address that stopped serving the route, as after a downgrade there.
@@ -135,7 +135,7 @@ const fromStatus = (status: number, code: string | undefined, label: string) => 
     return new PeerLinkThreadReadError({
       reason: "incompatible",
       label,
-      message: `${label} runs a Fox version that does not share its threads over a link. Update it to read its threads from here.`,
+      message: `${label} runs a Fox version that does not share its chats over a link. Update it to read its chats from here.`,
     });
   }
   if (status === 401 || status === 403) {
@@ -197,7 +197,7 @@ const make = Effect.gen(function* () {
       return yield* new PeerLinkThreadReadError({
         reason: "unknown_link",
         label: null,
-        message: "This environment is no longer linked to the one this thread is on.",
+        message: "This environment is no longer linked to the one this chat is on.",
       });
     }
     const { label } = link.value;

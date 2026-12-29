@@ -3720,7 +3720,7 @@ export function WorkdaySlide({ report, vp, threadTitle }: SlideProps) {
               n={threads.length}
               one={
                 <>
-                  <Num>{threads.length}</Num> thread
+                  <Num>{threads.length}</Num> chat
                 </>
               }
             >

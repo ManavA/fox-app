@@ -60,7 +60,7 @@ export const LINK_ACCESS_CHOICES: ReadonlyArray<{
   {
     access: "read-only",
     label: msg("Read only"),
-    description: msg("Read projects and threads. Cannot start, message or change anything."),
+    description: msg("Read projects and chats. Cannot start, message or change anything."),
   },
   ...RUNTIME_MODE_CHOICES.map((choice) => ({ ...choice, access: choice.mode })),
 ];
@@ -343,8 +343,8 @@ function LinkRequestSheet(props: {
         <View className="gap-1">
           <Text className="font-sans text-sm leading-5 text-foreground-muted">
             <T>
-              Agents here can then launch, message and wait on threads there. It appears under
-              Clients in that machine's Sharing & access, where it can be revoked.
+              Agents here can then launch, message and wait on chats there. It appears under Clients
+              in that machine's Sharing & access, where it can be revoked.
             </T>
           </Text>
           {item.url !== undefined && target.kind === "machine" ? (
@@ -488,8 +488,8 @@ function LinkRequestSheet(props: {
             </SettingsSection>
             <Text className="font-sans text-xs text-foreground-muted">
               <T>
-                An agent here never gets more there than its own mode here either. Threads it starts
-                there cannot change that environment's own threads, projects or settings.
+                An agent here never gets more there than its own mode here either. Chats it starts
+                there cannot change that environment's own chats, projects or settings.
               </T>
             </Text>
           </>

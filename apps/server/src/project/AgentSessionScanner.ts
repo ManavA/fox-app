@@ -1173,8 +1173,7 @@ function parseAgentSessionRecords(
     source: input.source,
     providerInstanceId: input.providerInstanceId,
     providerSessionId,
-    title:
-      claudeFields.customTitle ?? title ?? derivedTitle ?? bareCommandTitle ?? "Imported thread",
+    title: claudeFields.customTitle ?? title ?? derivedTitle ?? bareCommandTitle ?? "Imported chat",
     model,
     contextTokens: claudeFields.contextTokens,
     createdAt: retainedMessages[0]?.createdAt ?? fallbackTimestamp,

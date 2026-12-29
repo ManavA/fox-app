@@ -140,7 +140,7 @@ class T3WorkspaceNavigationView(
   var tabs by mutableStateOf(listOf("threads", "pullRequests", "issues", "usage", "settings"))
   var tabTitles by mutableStateOf(emptyMap<String, String>())
   var expandedTabTitles by mutableStateOf(emptyMap<String, String>())
-  var newThreadTitle by mutableStateOf("New thread")
+  var newThreadTitle by mutableStateOf("New chat")
   var selectedTab by mutableStateOf("threads")
   var rail by mutableStateOf(false)
   var floating by mutableStateOf(false)

@@ -514,7 +514,7 @@ it.effect.each(["startup", "shutdown"] as const)(
         driver,
         providerInstanceId,
         occurredAt: now,
-        payload: { providerSessionId, detachedAt: now, reason: "Thread settled." },
+        payload: { providerSessionId, detachedAt: now, reason: "Chat settled." },
       });
       const providerThreadId = ProviderThreadId.make("provider-thread:recovery:detached");
       yield* projections.apply({

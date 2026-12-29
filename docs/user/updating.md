@@ -22,7 +22,7 @@ A release without a Linux package is not announced. If an administrator set an u
 
 ## Updating from an older version
 
-Back up your Fox data folder before updating. The new server can migrate the database when it starts. See [Thread migration](./thread-migration.md).
+Back up your Fox data folder before updating. The new server can migrate the database when it starts. See [Chat migration](./thread-migration.md).
 
 <a id="update-refused-old-service-launcher"></a>
 
@@ -38,8 +38,8 @@ A machine that still runs an older version of Fox cannot wait: updating it stops
 
 Provider updates are separate. Open **Settings → Providers**, select a provider, and use **Update** when available.
 
-## Continue threads after restarts
+## Continue chats after restarts
 
-**Settings → Maintenance → Continue threads after restarts** lets supported active threads continue once Fox starts again.
+**Settings → Maintenance → Continue chats after restarts** lets supported active chats continue once Fox starts again.
 
 A chat that was working and did not continue by itself says "Fox restarted while this was running." **Continue** lets the agent go on in the same conversation. It is told to check whether its last command finished before it repeats it. For an agent that cannot reopen its conversation, **Send again** puts your last message back in the text field, and you send it. A chat you had stopped, settled or archived shows nothing.

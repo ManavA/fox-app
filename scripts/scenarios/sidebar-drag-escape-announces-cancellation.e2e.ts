@@ -10,11 +10,11 @@ test(
     await t3.project("demo");
     await t3.open("/settings/appearance");
     await screen.getByRole("button", "Customize", { exact: true }).tap();
-    const dialog = screen.getByRole("dialog", "Sidebar thread rows");
-    await dialog.getByRole("button", "Move Thread title", { exact: true }).waitFor();
+    const dialog = screen.getByRole("dialog", "Sidebar chat rows");
+    await dialog.getByRole("button", "Move Chat title", { exact: true }).waitFor();
 
     const start = await browser.evaluate(async () => {
-      const chip = document.querySelector('[aria-label="Move Thread title"]');
+      const chip = document.querySelector('[aria-label="Move Chat title"]');
       const popup = chip?.closest('[role="dialog"]');
       if (!chip || !popup) throw new Error("Could not locate the title chip");
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -32,7 +32,7 @@ test(
     await browser.mouse.down();
     try {
       await browser.mouse.move(start.x + 12, start.y);
-      await dialog.getByText("Picked up Thread title.", { exact: true }).waitFor();
+      await dialog.getByText("Picked up Chat title.", { exact: true }).waitFor();
       await browser.keyboard.press("Tab");
       await browser.evaluate(() => {
         document.querySelector<HTMLElement>('[aria-label="Move Project icon"]')?.focus();
@@ -51,7 +51,7 @@ test(
       });
 
       await app.screenshot("sidebar-layout-after-escape");
-      await expect(dialog.getByText("Put Thread title back.", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("Put Chat title back.", { exact: true })).toBeVisible();
     } finally {
       await browser.mouse.up();
     }

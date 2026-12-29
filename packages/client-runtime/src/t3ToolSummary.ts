@@ -266,8 +266,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Requested interrupts for ${{ count }} thread`,
-                other: part`Requested interrupts for ${{ count }} threads`,
+                one: part`Requested interrupts for ${{ count }} chat`,
+                other: part`Requested interrupts for ${{ count }} chats`,
               },
             )}`,
           )
@@ -275,8 +275,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to interrupt ${{ count }} thread`,
-                other: part`Tried to interrupt ${{ count }} threads`,
+                one: part`Tried to interrupt ${{ count }} chat`,
+                other: part`Tried to interrupt ${{ count }} chats`,
               },
             )}`,
           );
@@ -427,8 +427,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Requested ${{ count }} thread fork`,
-                other: part`Requested ${{ count }} thread forks`,
+                one: part`Requested ${{ count }} chat fork`,
+                other: part`Requested ${{ count }} chat forks`,
               },
             )}`,
           )
@@ -436,8 +436,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to request ${{ count }} thread fork`,
-                other: part`Tried to request ${{ count }} thread forks`,
+                one: part`Tried to request ${{ count }} chat fork`,
+                other: part`Tried to request ${{ count }} chat forks`,
               },
             )}`,
           );
@@ -473,8 +473,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Updated ${{ count }} thread`,
-                other: part`Updated ${{ count }} threads`,
+                one: part`Updated ${{ count }} chat`,
+                other: part`Updated ${{ count }} chats`,
               },
             )}`,
           )
@@ -482,8 +482,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to update ${{ count }} thread`,
-                other: part`Tried to update ${{ count }} threads`,
+                one: part`Tried to update ${{ count }} chat`,
+                other: part`Tried to update ${{ count }} chats`,
               },
             )}`,
           );
@@ -1341,8 +1341,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Listed threads ${{ count }} time`,
-                other: part`Listed threads ${{ count }} times`,
+                one: part`Listed chats ${{ count }} time`,
+                other: part`Listed chats ${{ count }} times`,
               },
             )}`,
           )
@@ -1350,8 +1350,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to list threads ${{ count }} time`,
-                other: part`Tried to list threads ${{ count }} times`,
+                one: part`Tried to list chats ${{ count }} time`,
+                other: part`Tried to list chats ${{ count }} times`,
               },
             )}`,
           );
@@ -1433,8 +1433,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Checked thread configuration ${{ count }} time`,
-                other: part`Checked thread configuration ${{ count }} times`,
+                one: part`Checked chat configuration ${{ count }} time`,
+                other: part`Checked chat configuration ${{ count }} times`,
               },
             )}`,
           )
@@ -1442,8 +1442,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to check thread configuration ${{ count }} time`,
-                other: part`Tried to check thread configuration ${{ count }} times`,
+                one: part`Tried to check chat configuration ${{ count }} time`,
+                other: part`Tried to check chat configuration ${{ count }} times`,
               },
             )}`,
           );
@@ -1456,8 +1456,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Set thread model ${{ count }} time`,
-                other: part`Set thread model ${{ count }} times`,
+                one: part`Set chat model ${{ count }} time`,
+                other: part`Set chat model ${{ count }} times`,
               },
             )}`,
           )
@@ -1465,8 +1465,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to set thread model ${{ count }} time`,
-                other: part`Tried to set thread model ${{ count }} times`,
+                one: part`Tried to set chat model ${{ count }} time`,
+                other: part`Tried to set chat model ${{ count }} times`,
               },
             )}`,
           );
@@ -1479,8 +1479,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Searched threads ${{ count }} time`,
-                other: part`Searched threads ${{ count }} times`,
+                one: part`Searched chats ${{ count }} time`,
+                other: part`Searched chats ${{ count }} times`,
               },
             )}`,
           )
@@ -1488,8 +1488,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to search threads ${{ count }} time`,
-                other: part`Tried to search threads ${{ count }} times`,
+                one: part`Tried to search chats ${{ count }} time`,
+                other: part`Tried to search chats ${{ count }} times`,
               },
             )}`,
           );
@@ -1502,8 +1502,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Checked thread transfers ${{ count }} time`,
-                other: part`Checked thread transfers ${{ count }} times`,
+                one: part`Checked chat transfers ${{ count }} time`,
+                other: part`Checked chat transfers ${{ count }} times`,
               },
             )}`,
           )
@@ -1511,8 +1511,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to check thread transfers ${{ count }} time`,
-                other: part`Tried to check thread transfers ${{ count }} times`,
+                one: part`Tried to check chat transfers ${{ count }} time`,
+                other: part`Tried to check chat transfers ${{ count }} times`,
               },
             )}`,
           );
@@ -1525,8 +1525,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Organized threads ${{ count }} time`,
-                other: part`Organized threads ${{ count }} times`,
+                one: part`Organized chats ${{ count }} time`,
+                other: part`Organized chats ${{ count }} times`,
               },
             )}`,
           )
@@ -1534,8 +1534,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to organize threads ${{ count }} time`,
-                other: part`Tried to organize threads ${{ count }} times`,
+                one: part`Tried to organize chats ${{ count }} time`,
+                other: part`Tried to organize chats ${{ count }} times`,
               },
             )}`,
           );
@@ -2006,8 +2006,8 @@ export function summarizeT3ToolCalls(
               msg`${plural(
                 { count },
                 {
-                  one: part`Read ${{ count }} thread`,
-                  other: part`Read ${{ count }} threads`,
+                  one: part`Read ${{ count }} chat`,
+                  other: part`Read ${{ count }} chats`,
                 },
               )}`,
             )
@@ -2015,8 +2015,8 @@ export function summarizeT3ToolCalls(
               msg`${plural(
                 { count },
                 {
-                  one: part`Tried to read ${{ count }} thread`,
-                  other: part`Tried to read ${{ count }} threads`,
+                  one: part`Tried to read ${{ count }} chat`,
+                  other: part`Tried to read ${{ count }} chats`,
                 },
               )}`,
             );
@@ -2027,8 +2027,8 @@ export function summarizeT3ToolCalls(
               msg`${plural(
                 { count },
                 {
-                  one: part`Read threads ${{ count }} time`,
-                  other: part`Read threads ${{ count }} times`,
+                  one: part`Read chats ${{ count }} time`,
+                  other: part`Read chats ${{ count }} times`,
                 },
               )}`,
             )
@@ -2036,8 +2036,8 @@ export function summarizeT3ToolCalls(
               msg`${plural(
                 { count },
                 {
-                  one: part`Tried to read threads ${{ count }} time`,
-                  other: part`Tried to read threads ${{ count }} times`,
+                  one: part`Tried to read chats ${{ count }} time`,
+                  other: part`Tried to read chats ${{ count }} times`,
                 },
               )}`,
             );
@@ -2052,8 +2052,8 @@ export function summarizeT3ToolCalls(
               msg`${plural(
                 { count },
                 {
-                  one: part`Waited on ${{ count }} thread`,
-                  other: part`Waited on ${{ count }} threads`,
+                  one: part`Waited on ${{ count }} chat`,
+                  other: part`Waited on ${{ count }} chats`,
                 },
               )}`,
             )
@@ -2061,8 +2061,8 @@ export function summarizeT3ToolCalls(
               msg`${plural(
                 { count },
                 {
-                  one: part`Tried to wait on ${{ count }} thread`,
-                  other: part`Tried to wait on ${{ count }} threads`,
+                  one: part`Tried to wait on ${{ count }} chat`,
+                  other: part`Tried to wait on ${{ count }} chats`,
                 },
               )}`,
             );
@@ -2073,8 +2073,8 @@ export function summarizeT3ToolCalls(
               msg`${plural(
                 { count },
                 {
-                  one: part`Waited on threads ${{ count }} time`,
-                  other: part`Waited on threads ${{ count }} times`,
+                  one: part`Waited on chats ${{ count }} time`,
+                  other: part`Waited on chats ${{ count }} times`,
                 },
               )}`,
             )
@@ -2082,8 +2082,8 @@ export function summarizeT3ToolCalls(
               msg`${plural(
                 { count },
                 {
-                  one: part`Tried to wait on threads ${{ count }} time`,
-                  other: part`Tried to wait on threads ${{ count }} times`,
+                  one: part`Tried to wait on chats ${{ count }} time`,
+                  other: part`Tried to wait on chats ${{ count }} times`,
                 },
               )}`,
             );
@@ -2120,8 +2120,8 @@ export function summarizeT3ToolCalls(
               msg`${plural(
                 { threads },
                 {
-                  one: part`Sent messages to ${{ threads }} thread`,
-                  other: part`Sent messages to ${{ threads }} threads`,
+                  one: part`Sent messages to ${{ threads }} chat`,
+                  other: part`Sent messages to ${{ threads }} chats`,
                 },
               )}`,
             )
@@ -2129,8 +2129,8 @@ export function summarizeT3ToolCalls(
               msg`${plural(
                 { threads },
                 {
-                  one: part`Tried to send messages to ${{ threads }} thread`,
-                  other: part`Tried to send messages to ${{ threads }} threads`,
+                  one: part`Tried to send messages to ${{ threads }} chat`,
+                  other: part`Tried to send messages to ${{ threads }} chats`,
                 },
               )}`,
             );
@@ -2143,15 +2143,15 @@ export function summarizeT3ToolCalls(
                   one: part`Sent ${{ messages }} message to ${plural(
                     { threads },
                     {
-                      one: part`${{ threads }} thread`,
-                      other: part`${{ threads }} threads`,
+                      one: part`${{ threads }} chat`,
+                      other: part`${{ threads }} chats`,
                     },
                   )}`,
                   other: part`Sent ${{ messages }} messages to ${plural(
                     { threads },
                     {
-                      one: part`${{ threads }} thread`,
-                      other: part`${{ threads }} threads`,
+                      one: part`${{ threads }} chat`,
+                      other: part`${{ threads }} chats`,
                     },
                   )}`,
                 },
@@ -2164,15 +2164,15 @@ export function summarizeT3ToolCalls(
                   one: part`Tried to send ${{ messages }} message to ${plural(
                     { threads },
                     {
-                      one: part`${{ threads }} thread`,
-                      other: part`${{ threads }} threads`,
+                      one: part`${{ threads }} chat`,
+                      other: part`${{ threads }} chats`,
                     },
                   )}`,
                   other: part`Tried to send ${{ messages }} messages to ${plural(
                     { threads },
                     {
-                      one: part`${{ threads }} thread`,
-                      other: part`${{ threads }} threads`,
+                      one: part`${{ threads }} chat`,
+                      other: part`${{ threads }} chats`,
                     },
                   )}`,
                 },
@@ -2202,8 +2202,8 @@ export function summarizeT3ToolCalls(
           msg`${plural(
             { count },
             {
-              one: part`Created ${{ count }} thread`,
-              other: part`Created ${{ count }} threads`,
+              one: part`Created ${{ count }} chat`,
+              other: part`Created ${{ count }} chats`,
             },
           )}`,
         );
@@ -2213,8 +2213,8 @@ export function summarizeT3ToolCalls(
           msg`${plural(
             { count },
             {
-              one: part`Requested thread creation ${{ count }} time`,
-              other: part`Requested thread creation ${{ count }} times`,
+              one: part`Requested chat creation ${{ count }} time`,
+              other: part`Requested chat creation ${{ count }} times`,
             },
           )}`,
         );
@@ -2246,15 +2246,15 @@ export function summarizeT3ToolCalls(
                     one: part`Sent ${{ attachments }} attachment to ${plural(
                       { threads },
                       {
-                        one: part`${{ threads }} thread`,
-                        other: part`${{ threads }} threads`,
+                        one: part`${{ threads }} chat`,
+                        other: part`${{ threads }} chats`,
                       },
                     )}`,
                     other: part`Sent ${{ attachments }} attachments to ${plural(
                       { threads },
                       {
-                        one: part`${{ threads }} thread`,
-                        other: part`${{ threads }} threads`,
+                        one: part`${{ threads }} chat`,
+                        other: part`${{ threads }} chats`,
                       },
                     )}`,
                   },
@@ -2267,15 +2267,15 @@ export function summarizeT3ToolCalls(
                     one: part`Tried to send ${{ attachments }} attachment to ${plural(
                       { threads },
                       {
-                        one: part`${{ threads }} thread`,
-                        other: part`${{ threads }} threads`,
+                        one: part`${{ threads }} chat`,
+                        other: part`${{ threads }} chats`,
                       },
                     )}`,
                     other: part`Tried to send ${{ attachments }} attachments to ${plural(
                       { threads },
                       {
-                        one: part`${{ threads }} thread`,
-                        other: part`${{ threads }} threads`,
+                        one: part`${{ threads }} chat`,
+                        other: part`${{ threads }} chats`,
                       },
                     )}`,
                   },
@@ -2289,15 +2289,15 @@ export function summarizeT3ToolCalls(
                     one: part`Sent attachments to ${plural(
                       { threads },
                       {
-                        one: part`${{ threads }} thread`,
-                        other: part`${{ threads }} threads`,
+                        one: part`${{ threads }} chat`,
+                        other: part`${{ threads }} chats`,
                       },
                     )} ${{ count }} time`,
                     other: part`Sent attachments to ${plural(
                       { threads },
                       {
-                        one: part`${{ threads }} thread`,
-                        other: part`${{ threads }} threads`,
+                        one: part`${{ threads }} chat`,
+                        other: part`${{ threads }} chats`,
                       },
                     )} ${{ count }} times`,
                   },
@@ -2310,15 +2310,15 @@ export function summarizeT3ToolCalls(
                     one: part`Tried to send attachments to ${plural(
                       { threads },
                       {
-                        one: part`${{ threads }} thread`,
-                        other: part`${{ threads }} threads`,
+                        one: part`${{ threads }} chat`,
+                        other: part`${{ threads }} chats`,
                       },
                     )} ${{ count }} time`,
                     other: part`Tried to send attachments to ${plural(
                       { threads },
                       {
-                        one: part`${{ threads }} thread`,
-                        other: part`${{ threads }} threads`,
+                        one: part`${{ threads }} chat`,
+                        other: part`${{ threads }} chats`,
                       },
                     )} ${{ count }} times`,
                   },

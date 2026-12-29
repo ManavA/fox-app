@@ -34,8 +34,8 @@ export function projectThreadContentPresentation(
   if (input.detailDeleted) {
     return {
       kind: "unavailable",
-      title: resolve(msg("Thread unavailable")),
-      detail: resolve(msg("This thread was deleted or is no longer available.")),
+      title: resolve(msg("Chat unavailable")),
+      detail: resolve(msg("This chat was deleted or is no longer available.")),
     };
   }
   if (input.detailError !== null) {

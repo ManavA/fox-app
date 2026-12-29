@@ -203,7 +203,7 @@ function markdownNodeText(node: Nodes): string {
   }
   // A thread autolink's only text is its URL.
   return node.type === "element" && node.tagName === "a" && parseThreadLinkHref(text) !== null
-    ? "a thread"
+    ? "a chat"
     : text;
 }
 

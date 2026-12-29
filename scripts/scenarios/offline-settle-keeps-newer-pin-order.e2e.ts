@@ -62,14 +62,14 @@ test(
 
     await t3.open(other);
     const row = browser.locator(`li[data-thread-item$=":${moved.threadId}"]`);
-    await row.getByRole("button", "Unpin thread", { exact: true }).waitFor();
+    await row.getByRole("button", "Unpin chat", { exact: true }).waitFor();
     await browser.evaluate(() => {
       document.dispatchEvent(new Event("scenario-offline"));
       return null;
     });
     await screen.getByRole("button", "Environment disconnected", { exact: true }).waitFor();
     await row.hover();
-    await row.getByRole("button", "Settle thread", { exact: true }).tap();
+    await row.getByRole("button", "Settle chat", { exact: true }).tap();
     const pending = row.getByText("Pending", { exact: true });
     await pending.waitFor();
 

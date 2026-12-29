@@ -327,7 +327,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
         Dialog.alert(
           gt`Could not start without a project`,
           errorDisplayMessage(error, m) ??
-            gt`The folder for threads without a project could not be created.`,
+            gt`The folder for chats without a project could not be created.`,
         );
       }
       return;

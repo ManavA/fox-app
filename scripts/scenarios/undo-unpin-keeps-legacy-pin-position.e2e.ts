@@ -43,7 +43,7 @@ test(
 
     await t3.open(arranged);
     const olderRow = browser.locator(`li[data-thread-item$=":${older.threadId}"]`);
-    const unpin = olderRow.getByRole("button", "Unpin thread", { exact: true });
+    const unpin = olderRow.getByRole("button", "Unpin chat", { exact: true });
     await unpin.tap();
     await unpin.waitFor({ state: "detached" });
     await screen.getByRole("button", /undo/i).tap();
@@ -56,7 +56,7 @@ test(
     const pinnedOrder = await browser.evaluate(
       (pins) =>
         [...document.querySelectorAll("li[data-thread-item]")]
-          .filter((row) => row.querySelector('button[aria-label="Unpin thread"]'))
+          .filter((row) => row.querySelector('button[aria-label="Unpin chat"]'))
           .flatMap((row) =>
             pins.flatMap(({ id, title }) =>
               row.getAttribute("data-thread-item")?.endsWith(`:${id}`) ? [title] : [],

@@ -8,7 +8,7 @@ import { T3_HOME } from "../e2e.config.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(
-  "Undoing a snooze returns an already snoozed thread to its earlier wake time",
+  "Undoing a snooze returns an already snoozed chat to its earlier wake time",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
@@ -60,7 +60,7 @@ test(
     await screen.getByRole("menuitem", /^In 1 hour/).tap();
     await screen.getByRole("button", /undo/i).tap();
     // Spoken once the server has answered for both threads.
-    await screen.getByText("Undid snooze of 2 threads").waitFor({ state: "attached" });
+    await screen.getByText("Undid snooze of 2 chats").waitFor({ state: "attached" });
 
     await app.screenshot("wake-times-after-undo");
     const [restored, woken] = await withClient((client) =>

@@ -193,7 +193,7 @@ export function ThreadRowsScreen() {
   const swipeLabels = {
     settle: m(msg({ context: "verb, thread action" })`Settle`),
     pin: m(msg({ context: "verb, thread action" })`Pin`),
-    "copy-thread": m(msg("Copy thread")),
+    "copy-thread": m(msg("Copy chat")),
     "mark-unread": m(msg("Mark unread")),
     snooze: m(msg({ context: "verb, thread action" })`Snooze`),
   };
@@ -587,7 +587,7 @@ export function ThreadRowsScreen() {
             </Text>
             <View layout={{ flexDirection: "row", gap: 12 }}>
               <HeightChoiceCard
-                label={m(msg("Fit each thread"))}
+                label={m(msg("Fit each chat"))}
                 sameHeight={false}
                 selected={!sameHeight}
                 onPress={() => setSameHeight(false)}

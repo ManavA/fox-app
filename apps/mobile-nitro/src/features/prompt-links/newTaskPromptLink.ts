@@ -272,7 +272,7 @@ async function openScratchDraft(request: LinkedDraftRequest) {
   if (environmentId === null) {
     alert(
       m(msg("Could not start without a project")),
-      m(msg("No connected environment offers threads without a project.")),
+      m(msg("No connected environment offers chats without a project.")),
     );
     return;
   }
@@ -289,7 +289,7 @@ async function openScratchDraft(request: LinkedDraftRequest) {
         m(msg("Could not start without a project")),
         error instanceof Error
           ? (errorDisplayMessage(error, m) ?? error.message)
-          : m(msg("The folder for threads without a project could not be created.")),
+          : m(msg("The folder for chats without a project could not be created.")),
       );
     }
     return;

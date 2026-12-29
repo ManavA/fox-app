@@ -364,7 +364,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
             detail: error,
           }
         : section === null && cwd === null
-          ? { icon: "ellipsis", title: m(msg("Loading the thread's folder")), detail: "" }
+          ? { icon: "ellipsis", title: m(msg("Loading the chat's folder")), detail: "" }
           : loading || (section === null && access.isPending)
             ? { icon: "ellipsis", title: m(msg("Loading changes")), detail: "" }
             : section === null

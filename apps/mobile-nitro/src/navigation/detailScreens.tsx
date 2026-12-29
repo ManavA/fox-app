@@ -76,7 +76,7 @@ export function detailScreens(m: MessageResolver) {
         name="NewChat"
         component={NewChatScreen}
         getId={() => "new-chat"}
-        options={{ title: m(msg("New thread")) }}
+        options={{ title: m(msg("New chat")) }}
       />
       <DetailStack.Screen
         name="NewChatBranch"
@@ -328,7 +328,7 @@ export function detailScreens(m: MessageResolver) {
           title:
             route.params.mode === "scratch"
               ? m(msg("Continue without project"))
-              : m(msg("Move thread to project")),
+              : m(msg("Move chat to project")),
         })}
       />
       <DetailStack.Screen
@@ -354,13 +354,13 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="ThreadArrangement"
         component={ThreadArrangementSheet}
-        options={{ title: m(msg("Arrange threads")) }}
+        options={{ title: m(msg("Arrange chats")) }}
       />
       <DetailStack.Screen
         name="LinkedThread"
         component={LinkedThreadScreen}
         options={({ route }) => ({
-          title: route.params.title ?? m(msg`Thread on ${{ label: route.params.label }}`),
+          title: route.params.title ?? m(msg`Chat on ${{ label: route.params.label }}`),
         })}
       />
       <DetailStack.Screen

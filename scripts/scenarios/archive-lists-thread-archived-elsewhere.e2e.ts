@@ -101,7 +101,7 @@ test(
       const project = await t3.project("demo");
       const thread = await t3.thread({ project, title: "Archived elsewhere", messages: ["first"] });
       await t3.open("/settings/archived");
-      await expect(screen.getByText("No archived threads")).toBeVisible();
+      await expect(screen.getByText("No archived chats")).toBeVisible();
 
       await runPromise(archiveOverMcp(app.baseUrl ?? "", thread.threadId));
 

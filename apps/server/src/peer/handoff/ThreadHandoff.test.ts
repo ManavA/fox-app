@@ -809,7 +809,7 @@ it.live.each([
             dispatchMode: { type: "start_immediately" },
           })
           .pipe(Effect.flip);
-        expect(refused.message).toBe("This thread moved to Box. Continue it there.");
+        expect(refused.message).toBe("This chat moved to Box. Continue it there.");
       }),
     ).pipe(Effect.provide(layerTestHost)),
 );
@@ -1261,7 +1261,7 @@ it.live("a thread outside git does not arrive without its files", () =>
           environmentId: box.environmentId,
           label: "Box",
           projectId: null,
-          reason: "This thread's folder is not a Git repository with a commit, so it cannot move.",
+          reason: "This chat's folder is not a Git repository with a commit, so it cannot move.",
         },
       ]);
       const started = yield* Effect.result(
@@ -1893,7 +1893,7 @@ it.live(
           }),
         );
         expect(lateDecline).toMatchObject({
-          cause: "This request to move the thread was already answered.",
+          cause: "This request to move the chat was already answered.",
         });
         // An agent the user works through steers the same turn before it ends:
         // new instructions win.
@@ -1976,7 +1976,7 @@ it.live(
           }),
         );
         expect(rejectedMove).toMatchObject({
-          cause: "This request to move the thread was already answered.",
+          cause: "This request to move the chat was already answered.",
         });
         expect(yield* handoffState).toBe(null);
         expect(

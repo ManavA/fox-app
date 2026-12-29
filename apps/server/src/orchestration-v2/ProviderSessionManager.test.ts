@@ -3019,7 +3019,7 @@ it.effect("ProviderSessionManagerV2 terminal detach revokes the thread's MCP cre
       yield* manager.detach({
         providerSessionId,
         threadId,
-        detail: "Thread deleted.",
+        detail: "Chat deleted.",
         revokeMcpCredential: true,
       });
       assert.isUndefined(yield* registry.resolve(token!));
@@ -3709,7 +3709,7 @@ it.effect(
         yield* Ref.set(listeningThreads, new Set([threadId]));
         yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
         assert.isTrue(yield* manager.isLive(providerSessionId));
-        yield* manager.detach({ providerSessionId, threadId, detail: "Thread settled." });
+        yield* manager.detach({ providerSessionId, threadId, detail: "Chat settled." });
         assert.isFalse(yield* manager.isLive(providerSessionId));
         assert.equal((yield* Ref.get(state)).closeCount, 2);
       }).pipe(

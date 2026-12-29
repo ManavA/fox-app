@@ -623,12 +623,12 @@ function snoozeBlockedReason(thread: EnvironmentThreadShell) {
     thread.pendingSubagentRequest != null ||
     (request != null && request.kind !== "user_input")
   ) {
-    return msg("This thread is waiting on you. Respond to the pending request before snoozing it.");
+    return msg("This chat is waiting on you. Respond to the pending request before snoozing it.");
   }
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
-    return msg("A guest sent this thread a message. Review it before snoozing the thread.");
+    return msg("A guest sent this chat a message. Review it before snoozing the chat.");
   }
-  return msg("This thread is still starting a turn. Try again once it's running.");
+  return msg("This chat is still starting a turn. Try again once it's running.");
 }
 
 /** Which of a group heading's menu items this connection may use on every machine under it. */

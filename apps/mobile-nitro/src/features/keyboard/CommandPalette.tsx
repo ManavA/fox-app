@@ -423,7 +423,7 @@ function OpenCommandPaletteContent() {
       {
         key: "newTask",
         kind: "action",
-        title: m(msg("New thread in…")),
+        title: m(msg("New chat in…")),
         searchTerms: ["new task", "chat", "create", "project"],
         run: () => runCommand("newTask"),
       },
@@ -451,7 +451,7 @@ function OpenCommandPaletteContent() {
       {
         key: "threadRows",
         kind: "action",
-        title: m(msg("Thread rows")),
+        title: m(msg("Chat rows")),
         searchTerms: [
           "customize",
           "layout",
@@ -513,7 +513,7 @@ function OpenCommandPaletteContent() {
       {
         key: "archive",
         kind: "action",
-        title: m(msg("Archived threads")),
+        title: m(msg("Archived chats")),
         searchTerms: ["restore", "history"],
         run: () => openAppLink({ kind: "settings", screen: { name: "Archive" } }),
       },
@@ -576,7 +576,7 @@ function OpenCommandPaletteContent() {
       actions.unshift({
         key: "newThread",
         kind: "action",
-        title: m(msg`New thread in ${{ project: activeProject.title }}`),
+        title: m(msg`New chat in ${{ project: activeProject.title }}`),
         searchTerms: ["new task", "chat", "create"],
         run: () => {
           const project = readNewThreadProject(activeProject);
@@ -593,7 +593,7 @@ function OpenCommandPaletteContent() {
         ["files", m(msg("Go to file")), ["open", "files", "browse", "search"]],
         ["terminal", m(msg("Open terminal")), ["shell", "console"]],
         ["review", m(msg("Review changes")), ["diff", "git", "pull request", "merge request"]],
-        ["copyThreadReference", m(msg("Copy PR link or thread")), ["mr", "reference", "clipboard"]],
+        ["copyThreadReference", m(msg("Copy PR link or chat")), ["mr", "reference", "clipboard"]],
       ] as const;
       actions.push(
         ...threadActions.map(([command, title, searchTerms]) => ({
@@ -640,7 +640,7 @@ function OpenCommandPaletteContent() {
           project,
           title: project.title,
           detail: m(
-            msg`New thread · ${{ environment: labelByEnvironmentId.get(project.environmentId) ?? project.environmentId }}`,
+            msg`New chat · ${{ environment: labelByEnvironmentId.get(project.environmentId) ?? project.environmentId }}`,
           ),
           searchTerms: [...(pathTerm ? [pathTerm] : []), "new thread", "project"],
           run: () => {
@@ -658,7 +658,7 @@ function OpenCommandPaletteContent() {
       return {
         key: scopedKey(thread.environmentId, thread.id),
         kind: "thread",
-        title: thread.title || m(msg("Untitled thread")),
+        title: thread.title || m(msg("Untitled chat")),
         // First-strong isolates keep right-to-left names from reordering across the dot.
         detail: [project?.title, environment]
           .filter(Boolean)
@@ -993,7 +993,7 @@ function OpenCommandPaletteContent() {
           <TextInput
             ref={inputRef}
             defaultValue={query}
-            placeholder={m(msg("Search commands, projects, and threads…"))}
+            placeholder={m(msg("Search commands, projects, and chats…"))}
             onTextChanged={(change) => {
               appAtomRegistry.set(queryAtom, change.text);
               appAtomRegistry.set(selectionAtom, null);

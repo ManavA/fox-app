@@ -40,7 +40,7 @@ export function ThreadListFilters(props: {
       <ListFilterMenu
         label={selectedEnvironment?.label ?? gt`All environments`}
         selectionIcon={selectedEnvironment?.icon}
-        accessibilityLabel={gt`Filter threads by environment`}
+        accessibilityLabel={gt`Filter chats by environment`}
         active={selectedEnvironment !== undefined}
         actions={[
           {
@@ -70,7 +70,7 @@ export function ThreadListFilters(props: {
       />
       <ListFilterMenu
         label={selectedProject?.label ?? gt`All projects`}
-        accessibilityLabel={gt`Filter threads by project`}
+        accessibilityLabel={gt`Filter chats by project`}
         active={selectedProject !== undefined}
         actions={[
           {
@@ -97,7 +97,7 @@ export function ThreadListFilters(props: {
       {props.selectedEnvironmentId !== null || props.selectedProjectKey !== null ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt`Reset thread filters`}
+          accessibilityLabel={gt`Reset chat filters`}
           className="h-8 w-8 items-center justify-center"
           onPress={() => {
             props.onEnvironmentChange(null);
@@ -110,7 +110,7 @@ export function ThreadListFilters(props: {
       {props.onToggleSelectionMode ? (
         <Chip
           label={gt({ context: "verb, enters multi-select mode for threads" })`Select`}
-          accessibilityLabel={props.selectionActive ? gt`Cancel selection` : gt`Select threads`}
+          accessibilityLabel={props.selectionActive ? gt`Cancel selection` : gt`Select chats`}
           icon="checkmark.circle"
           selected={props.selectionActive}
           glass

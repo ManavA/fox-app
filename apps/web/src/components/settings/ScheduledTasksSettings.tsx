@@ -846,7 +846,7 @@ function ScheduledTaskEnvironmentSection({
                 className="py-8"
                 icon={<CalendarClockIcon />}
                 title={gt`No scheduled tasks yet`}
-                description={gt`A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a thread when it runs.`}
+                description={gt`A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a chat when it runs.`}
               />
             ) : (
               tasks.map((task) => (
@@ -925,8 +925,8 @@ function ScheduledTaskRunTiles() {
       />
       <PageEmptyTile
         icon={<MessageSquareIcon />}
-        title={gt`As a thread`}
-        description={gt`It lands in the sidebar as a thread, like any other run.`}
+        title={gt`As a chat`}
+        description={gt`It lands in the sidebar as a chat, like any other run.`}
       />
     </PageEmptyTiles>
   );
@@ -1158,7 +1158,7 @@ function ScheduledTaskThreadLink({
 }) {
   const gt = useGT();
   const ref = threadReferenceRef(reference, environmentId);
-  const title = useThreadTitle(ref, environmentId) || reference.title?.trim() || gt`Open thread`;
+  const title = useThreadTitle(ref, environmentId) || reference.title?.trim() || gt`Open chat`;
   const open = useLinkedThreadOpen(environmentId, ref.environmentId);
   const linkProps = {
     className: "max-w-64 truncate underline underline-offset-2 hover:text-foreground",
@@ -1521,9 +1521,9 @@ function ScheduledTaskEditorDialog({
 }
 
 const THREAD_MODE_LABELS: Record<ScheduledTaskThreadMode, string> = {
-  new_thread: msg("New thread each run"),
-  continue: msg("One thread, continuing the conversation"),
-  fresh_session: msg("One thread, fresh session each run"),
+  new_thread: msg("New chat each run"),
+  continue: msg("One chat, continuing the conversation"),
+  fresh_session: msg("One chat, fresh session each run"),
 };
 
 function useScheduledTaskThreadTitle(
@@ -1569,9 +1569,9 @@ function ScheduledTaskDestination({
   const threadTitle = useScheduledTaskThreadTitle(environmentId, threadId);
   const currentLabel =
     ref !== null
-      ? threadTitle || gt`Thread ${{ id: ref.threadId }}`
+      ? threadTitle || gt`Chat ${{ id: ref.threadId }}`
       : threadMode === "new_thread"
-        ? gt`New thread each run`
+        ? gt`New chat each run`
         : gt`Started by the first run`;
   const shells = useDestinationThreadShells(open);
   // Mounts older settled threads matching the query, which shells may leave out.
@@ -1586,7 +1586,7 @@ function ScheduledTaskDestination({
     projectId,
     current: threadId === null ? null : { id: threadId, title: currentLabel },
     query,
-    untitledTitle: gt`Untitled thread`,
+    untitledTitle: gt`Untitled chat`,
   });
   const items = rows.map((row) => row.id);
   const handleOpenChange = (next: boolean) => {
@@ -1595,14 +1595,14 @@ function ScheduledTaskDestination({
   };
   const detail =
     threadMode === "new_thread"
-      ? gt`Each run starts a new thread with the workspace and model below.`
+      ? gt`Each run starts a new chat with the workspace and model below.`
       : ref === null
         ? threadMode === "continue"
-          ? gt`The first run starts a thread with the workspace and model below. Later runs continue that conversation.`
-          : gt`The first run starts a thread with the workspace and model below. Later runs post there, each in a fresh session without earlier runs' context.`
+          ? gt`The first run starts a chat with the workspace and model below. Later runs continue that conversation.`
+          : gt`The first run starts a chat with the workspace and model below. Later runs post there, each in a fresh session without earlier runs' context.`
         : threadMode === "continue"
           ? gt`Each run continues this conversation, in its workspace and with its current model.`
-          : gt`Each run starts a fresh session in this thread, without earlier runs' context.`;
+          : gt`Each run starts a fresh session in this chat, without earlier runs' context.`;
   return (
     <Field label={gt`Destination`} htmlFor="scheduled-task-destination">
       {onThreadModeChange ? (
@@ -1642,7 +1642,7 @@ function ScheduledTaskDestination({
                 ? "scheduled-task-destination-thread"
                 : "scheduled-task-destination"
             }
-            aria-label={onThreadModeChange ? gt`Destination thread` : undefined}
+            aria-label={onThreadModeChange ? gt`Destination chat` : undefined}
             disabled={disabled}
             render={<Button variant="outline" size="sm" />}
             className="w-full justify-between"
@@ -1655,13 +1655,13 @@ function ScheduledTaskDestination({
           </ComboboxTrigger>
           <ComboboxPopup align="start" side="bottom" className="w-80">
             <ComboboxSearchInput
-              aria-label={gt`Search threads`}
-              placeholder={gt`Search all threads...`}
+              aria-label={gt`Search chats`}
+              placeholder={gt`Search all chats...`}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
             <ComboboxEmpty>
-              <T>No threads found.</T>
+              <T>No chats found.</T>
             </ComboboxEmpty>
             <ComboboxList scrollAreaClassName="max-h-72">
               {rows.map((row, index) => (
@@ -1679,7 +1679,7 @@ function ScheduledTaskDestination({
         <p className="text-muted-foreground">{detail}</p>
         {threadMode !== "new_thread" ? (
           <p className="text-muted-foreground">
-            <T>Deleting the thread also deletes this task.</T>
+            <T>Deleting the chat also deletes this task.</T>
           </p>
         ) : null}
       </div>

@@ -114,9 +114,9 @@ import {
 type Navigation = StackNavigationProp<SettingsRoutes>;
 
 const THREAD_MODE_LABELS: Record<ScheduledTaskThreadMode, string> = {
-  new_thread: msg("New thread each run"),
-  continue: msg("Continue one thread"),
-  fresh_session: msg("Fresh session in one thread"),
+  new_thread: msg("New chat each run"),
+  continue: msg("Continue one chat"),
+  fresh_session: msg("Fresh session in one chat"),
 };
 
 const tasksAtom = (environmentId: EnvironmentId) =>
@@ -787,24 +787,24 @@ function ScheduledTaskEditor(props: {
   const intervalValid = parseIntervalMinutes(draft.schedule.intervalMinutes) >= 1;
   const destinationFooter =
     draft.threadMode === "new_thread"
-      ? m(msg("Each run starts a new thread."))
+      ? m(msg("Each run starts a new chat."))
       : draft.threadMode === "continue"
         ? draft.threadId === null
           ? m(
               msg(
-                "Runs continue one conversation. The first run starts the thread. Deleting it also deletes this task.",
+                "Runs continue one conversation. The first run starts the chat. Deleting it also deletes this task.",
               ),
             )
           : m(msg("Runs continue one conversation. Deleting it also deletes this task."))
         : draft.threadId === null
           ? m(
               msg(
-                "Runs share one thread, each in a fresh session without earlier runs' context. The first run starts the thread. Deleting it also deletes this task.",
+                "Runs share one chat, each in a fresh session without earlier runs' context. The first run starts the chat. Deleting it also deletes this task.",
               ),
             )
           : m(
               msg(
-                "Runs share one thread, each in a fresh session without earlier runs' context. Deleting it also deletes this task.",
+                "Runs share one chat, each in a fresh session without earlier runs' context. Deleting it also deletes this task.",
               ),
             );
 
@@ -1024,7 +1024,7 @@ function ScheduledTaskEditor(props: {
           {draft.threadMode !== "new_thread" ? (
             <ValueRow
               key="thread"
-              label={m(msg("Thread"))}
+              label={m(msg("Chat"))}
               value={destinationLabel}
               chevron="right"
               // Without thread modes there is no way back to a new thread each run, so stay read-only.

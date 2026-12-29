@@ -45,8 +45,8 @@ test(
       await screen.getByText("second fixture turn complete").waitFor();
     }
 
-    await screen.getByRole("combobox", "Search threads").fill('"cafe"');
-    const results = screen.getByRole("listbox", "Thread search results");
+    await screen.getByRole("combobox", "Search chats").fill('"cafe"');
+    const results = screen.getByRole("listbox", "Chat search results");
     await results.getByText("Break notes", { exact: true }).waitFor();
     await app.screenshot("quoted-single-word-message-results");
     await expect(results.getByText("Lunch notes", { exact: true })).toHaveCount(0);

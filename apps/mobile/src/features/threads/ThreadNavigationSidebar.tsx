@@ -804,7 +804,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   };
   const header = (
     <WorkspaceListHeader
-      accessibilityLabel={gt`${{ appName: "T3 Code" }}, Threads`}
+      accessibilityLabel={gt`${{ appName: "T3 Code" }}, Chats`}
       onOpenEnvironments={props.onOpenEnvironmentSettings}
       onOpenSettings={props.onOpenSettings}
       search={{
@@ -812,7 +812,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         onChangeText: props.onSearchQueryChange,
         onActiveChange: setSearchActive,
         placeholder: gt({ context: "search field placeholder" })`Search`,
-        accessibilityLabel: gt`Search threads`,
+        accessibilityLabel: gt`Search chats`,
       }}
       filter={{
         customized: options.selectedEnvironmentId !== null || selectedProjectKey !== null,
@@ -852,18 +852,18 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         }
       >
         {catalogState.isLoadingConnections
-          ? gt`Loading threads…`
+          ? gt`Loading chats…`
           : showAddEnvironment
             ? gt`No environments connected`
             : props.searchQuery.trim().length > 0
               ? threadSearch.isPending
-                ? gt`Searching thread messages…`
+                ? gt`Searching chat messages…`
                 : threadSearch.failed
-                  ? gt`Couldn't search thread messages`
-                  : gt`No matching threads`
+                  ? gt`Couldn't search chat messages`
+                  : gt`No matching chats`
               : selectedProjectScope !== null
-                ? gt`No threads in ${{ project: selectedProjectScope.title }}`
-                : gt`No threads yet`}
+                ? gt`No chats in ${{ project: selectedProjectScope.title }}`
+                : gt`No chats yet`}
       </Text>
       {showAddEnvironment ? (
         <View className={Platform.OS === "android" ? "self-center" : "px-2"}>

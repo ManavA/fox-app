@@ -26,7 +26,7 @@ export function SharedThreadsSection(props: { readonly environmentId: Environmen
   const { stopSharing, busy } = useStopGuestSharing(refresh);
   if (error === null && !data?.shares.length) return null;
   return (
-    <SettingsSection title={gt`Shared threads`}>
+    <SettingsSection title={gt`Shared chats`}>
       {error === null ? null : <Text className="p-4 text-sm text-danger-foreground">{error}</Text>}
       {(error === null ? data?.shares : null)?.map(({ threadId, shareId, title, guestName }) => (
         <View key={threadId} className="flex-row items-center gap-3 p-4">

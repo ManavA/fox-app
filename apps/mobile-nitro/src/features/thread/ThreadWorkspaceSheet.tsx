@@ -169,8 +169,8 @@ export function ThreadWorkspaceSheet() {
     >
       <Text key="intro" fontSize={14} color={theme.secondary} numberOfLines={0}>
         {mode === "scratch"
-          ? m(msg("This thread will continue in an empty folder. Its conversation stays here."))
-          : m(msg("The conversation stays with the thread. Files stay in their current folder."))}
+          ? m(msg("This chat will continue in an empty folder. Its conversation stays here."))
+          : m(msg("The conversation stays with the chat. Files stay in their current folder."))}
       </Text>
       {mode === "project" && source ? (
         <View key="source" layout={{ gap: 4 }}>
@@ -282,7 +282,7 @@ export function ThreadWorkspaceSheet() {
             ? m(msg("Working…"))
             : mode === "scratch"
               ? m(msg("Continue"))
-              : m(msg("Move thread"))
+              : m(msg("Move chat"))
         }
         tone="primary"
         fullWidth

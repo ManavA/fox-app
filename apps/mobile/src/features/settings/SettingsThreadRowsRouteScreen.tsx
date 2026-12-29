@@ -264,7 +264,7 @@ export function SettingsThreadRowsRouteScreen() {
   const swipeLabels = {
     settle: gt({ context: "verb, thread action" })`Settle`,
     pin: gt({ context: "verb, thread action" })`Pin`,
-    "copy-thread": gt`Copy thread`,
+    "copy-thread": gt`Copy chat`,
     "mark-unread": gt`Mark unread`,
     snooze: gt({ context: "verb, thread action" })`Snooze`,
   };
@@ -305,7 +305,7 @@ export function SettingsThreadRowsRouteScreen() {
     );
 
   return (
-    <SettingsScreen title={gt`Thread rows`}>
+    <SettingsScreen title={gt`Chat rows`}>
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="gap-6 px-5 pt-4"
@@ -460,7 +460,7 @@ export function SettingsThreadRowsRouteScreen() {
               </Text>
             </Pressable>
           }
-          footer={gt`Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title, Branch or Environment to change how it shows. A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.`}
+          footer={gt`Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title, Branch or Environment to change how it shows. A chat's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.`}
         >
           <ThreadRowLayoutLanes
             layout={layout}
@@ -477,7 +477,7 @@ export function SettingsThreadRowsRouteScreen() {
           </Text>
           <View className="flex-row gap-2.5">
             <PictureChoice
-              label={gt`Fit each thread`}
+              label={gt`Fit each chat`}
               picture={<HeightSketch sameHeight={false} />}
               selected={!sameHeight}
               disabled={!ready}
