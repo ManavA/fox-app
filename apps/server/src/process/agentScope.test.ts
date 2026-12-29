@@ -154,6 +154,7 @@ const withFakeSystemd = <A, E>(
           }),
         readDirectory: (path, options) =>
           fileSystem.readDirectory(path.replace("/sys/fs/cgroup", cgroupRoot), options),
+        stat: (path) => fileSystem.stat(path.replace("/sys/fs/cgroup", cgroupRoot)),
         writeFileString: (path, data, options) =>
           fileSystem.writeFileString(path.replace("/sys/fs/cgroup", cgroupRoot), data, options),
       }),
@@ -591,6 +592,39 @@ describe("AgentScope service", () => {
         ["--user", "kill", "--signal=SIGKILL", unit],
       ]);
     }),
+  );
+
+  it.effect("lists the processes of agents and their containers, but not of terminals", () =>
+    withFakeSystemd(({ scope, units, stateDir, cgroupRoot }) =>
+      Effect.gen(function* () {
+        expect(yield* scope.agentProcesses).toEqual([]);
+        const slice = "app-t3code-agents.slice";
+        units.set(slice, { activeState: "active", result: "success", controlGroup: `/${slice}` });
+        const groups = {
+          [`${ownedAgentSlice(stateDir)}/t3code-codex-0a1b2c3d.scope`]: "11\n12\n",
+          [`${ownedAgentSlice(stateDir)}/t3code-codex-0a1b2c3d.scope/job`]: "13\n",
+          "t3code-opencode-service-0a1b2c3d.scope": "14\n",
+          "t3code-terminal-0a1b2c3d.scope": "21\n",
+          "t3code-terminal-host-0a1b2c3d.scope": "22\n",
+          "t3code-preview-browser-0a1b2c3d.scope": "23\n",
+        };
+        for (const [group, processes] of Object.entries(groups)) {
+          const folder = NodePath.join(cgroupRoot, slice, group);
+          NodeFS.mkdirSync(folder, { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(folder, "cgroup.procs"), processes);
+        }
+        expect([...((yield* scope.agentProcesses) ?? [])].sort()).toEqual([11, 12, 13, 14]);
+      }),
+    ),
+  );
+
+  it.effect("cannot tell the processes of agents when systemd does not answer", () =>
+    withFakeSystemd(({ scope, failingVerbs }) =>
+      Effect.gen(function* () {
+        failingVerbs.add("show");
+        expect(yield* scope.agentProcesses).toBeUndefined();
+      }),
+    ),
   );
 
   it.effect("startup waits only for the cleanup of leftover agents", () =>

@@ -61,6 +61,11 @@ export interface AgentScopeShape {
    */
   readonly controlGroups: Effect.Effect<AgentControlGroups | undefined>;
   /**
+   * The processes in the scopes of this server's agents, without terminals and browsers: none can
+   * leave its scope. "unscoped" where agents run without one; undefined when it cannot be read.
+   */
+  readonly agentProcesses: Effect.Effect<ReadonlyArray<number> | "unscoped" | undefined>;
+  /**
    * Forgets the thread's scope. The session manager calls it before it opens
    * a provider session, so a scope only answers for the session that launched
    * it, even when the next session runs without one (Cursor, OpenCode).
@@ -152,6 +157,7 @@ export const AgentScope = Context.Reference<AgentScopeShape>("@t3tools/shared/Ag
     hold: () => Effect.void,
     kill: () => Effect.succeed(false),
     controlGroups: Effect.undefined,
+    agentProcesses: Effect.succeed("unscoped" as const),
     clear: () => Effect.void,
   }),
 });

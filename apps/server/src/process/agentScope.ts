@@ -18,6 +18,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
@@ -885,6 +886,70 @@ export const make = Effect.gen(function* () {
     } satisfies AgentControlGroups;
   });
 
+  // `terminal`, `terminal-host` and `preview-browser` scopes are the person's.
+  const AGENT_UNIT = /^t3code-(?!terminal-|preview-browser-).+-[0-9a-f]{8}\.scope$/;
+  const isMissing = (error: PlatformError.PlatformError) => error.reason._tag === "NotFound";
+  const readProcesses: (
+    folder: string,
+  ) => Effect.Effect<Array<number>, PlatformError.PlatformError> = Effect.fn(
+    "AgentScope.readProcesses",
+  )(
+    function* (folder) {
+      const listed = yield* fileSystem.readFileString(path.join(folder, "cgroup.procs"));
+      const inside = yield* fileSystem.readDirectory(folder);
+      // A container an agent started keeps groups of its own in the scope.
+      const nested = yield* Effect.forEach(inside, (name) =>
+        fileSystem
+          .stat(path.join(folder, name))
+          .pipe(
+            Effect.flatMap((info) =>
+              info.type === "Directory"
+                ? readProcesses(path.join(folder, name))
+                : Effect.succeed([]),
+            ),
+          ),
+      );
+      return [...listed.split("\n").filter(Boolean).map(Number), ...nested.flat()];
+    },
+    // The scope ended meanwhile.
+    Effect.catchIf(isMissing, () => Effect.succeed([])),
+  );
+  const agentProcesses: AgentScopeShape["agentProcesses"] = Effect.gen(function* () {
+    const scope = yield* systemd;
+    if (scope === undefined) return "unscoped" as const;
+    const shown = yield* run(scope.systemctl, [
+      "--user",
+      "show",
+      AGENT_SLICE,
+      "--property=ControlGroup",
+    ]);
+    if (shown._tag === "None" || shown.value.code !== 0) return undefined;
+    const group = parseKeyValues(shown.value.stdout).get("ControlGroup") ?? "";
+    // No agent has started yet.
+    if (group === "") return [];
+    const slices = ["", ownedSlice].map((name) => path.join("/sys/fs/cgroup", group, name));
+    const found = yield* Effect.forEach(slices, (slice) =>
+      fileSystem.readDirectory(slice).pipe(
+        Effect.catchIf(isMissing, () => Effect.succeed([])),
+        Effect.flatMap((names) =>
+          Effect.forEach(
+            names.filter((name) => AGENT_UNIT.test(name)),
+            (name) => readProcesses(path.join(slice, name)),
+          ),
+        ),
+      ),
+    );
+    return found.flat(2);
+  }).pipe(
+    // A group that ends during the read fails in more ways than one.
+    Effect.retry({ times: 2 }),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not list the processes of agents", { cause }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
+
   const clear: AgentScopeShape["clear"] = Effect.fn("agentScope.clear")(function* (threadId) {
     if (!scopeByThread.has(threadId)) return;
     const scope = yield* systemd;
@@ -950,6 +1015,7 @@ export const make = Effect.gen(function* () {
       }),
     kill,
     controlGroups,
+    agentProcesses,
     clear,
   } satisfies AgentScopeShape;
 });
