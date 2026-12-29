@@ -42,6 +42,7 @@ import {
   CheckpointServiceV2,
   type SubmoduleLeft,
 } from "./CheckpointService.ts";
+import { FolderPrograms, FolderProgramsRunningError } from "./FolderPrograms.ts";
 import type { EffectOutboxError, RewindProgress } from "./EffectOutbox.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -68,6 +69,8 @@ export const restoreCommand = (
 export const ROLLBACK_FAILED_MESSAGE =
   "The provider could not roll back this conversation. Try again; if it keeps failing, check the provider and server logs.";
 
+const isFolderProgramsRunningError = Schema.is(FolderProgramsRunningError);
+
 export class CheckpointRollbackExecutionError extends Schema.TaggedError<CheckpointRollbackExecutionError>()(
   "CheckpointRollbackExecutionError",
   {
@@ -77,6 +80,7 @@ export class CheckpointRollbackExecutionError extends Schema.TaggedError<Checkpo
       "provider-turn-unavailable",
       "unexpected-failure",
       "shared-workspace",
+      "programs-running",
     ]),
     threadId: ThreadId,
     providerThreadId: ProviderThreadId,
@@ -94,6 +98,10 @@ export class CheckpointRollbackExecutionError extends Schema.TaggedError<Checkpo
         return `Provider turn for rollback target ${this.checkpointId} is unavailable on provider thread ${this.providerThreadId}.`;
       case "shared-workspace":
         return SHARED_WORKSPACE_RESTORE_MESSAGE;
+      case "programs-running":
+        return isFolderProgramsRunningError(this.cause)
+          ? `No files were undone. ${this.cause.message}`
+          : ROLLBACK_FAILED_MESSAGE;
       case "unexpected-failure":
         return ROLLBACK_FAILED_MESSAGE;
     }
@@ -111,13 +119,19 @@ const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingErro
  * output, so they fall back to the generic message.
  */
 export function rollbackFailureClientMessage(error: CheckpointRollbackExecutionError): string {
-  if (error.reason === "shared-workspace") return error.message;
+  if (error.reason === "shared-workspace" || error.reason === "programs-running") {
+    return error.message;
+  }
   if (isRuntimePolicyAboveCeilingError(error.cause)) return error.cause.message;
   const restoreCause = isCheckpointRestoreError(error.cause) ? error.cause.cause : undefined;
   return isVcsProcessExitError(restoreCause) && restoreCause.detail === GIT_INDEX_LOCKED_DETAIL
     ? GIT_INDEX_LOCKED_DETAIL
     : ROLLBACK_FAILED_MESSAGE;
 }
+
+/** What the person can stop to let the rewind write files. */
+export const rollbackFailurePrograms = (error: CheckpointRollbackExecutionError) =>
+  isFolderProgramsRunningError(error.cause) ? error.cause.programs : undefined;
 
 /** Clients cut a notice to one line, so what was and was not done comes first. */
 const INTERRUPTED_REWIND_MESSAGES: Record<RewindProgress, string> = {
@@ -136,6 +150,8 @@ export interface CheckpointRollbackServiceV2Shape {
     readonly checkpointId: CheckpointId;
     readonly scopeId: CheckpointScopeId;
     readonly restoreFiles?: boolean;
+    /** Also stops programs that only may be an agent's: the person saw their names. */
+    readonly stopPrograms?: boolean;
     /** The rewind command: names the request when repositories are reported as left unrestored. */
     readonly requestId?: CommandId;
     readonly progress?: RewindProgress | undefined;
@@ -274,12 +290,14 @@ export const layer: Layer.Layer<
     );
 
     const folderAccess = yield* AgentFolderAccess;
+    const folderPrograms = yield* FolderPrograms;
     const execute = Effect.fn("orchestrationV2.checkpointRollback.execute")(function* (input: {
       readonly threadId: ThreadId;
       readonly providerThreadId: ProviderThreadId;
       readonly checkpointId: CheckpointId;
       readonly scopeId: CheckpointScopeId;
       readonly restoreFiles?: boolean;
+      readonly stopPrograms?: boolean;
       readonly requestId?: CommandId;
       readonly progress?: RewindProgress | undefined;
       readonly setProgress?: (progress: RewindProgress) => Effect.Effect<void, EffectOutboxError>;
@@ -447,6 +465,27 @@ export const layer: Layer.Layer<
         if (saved !== null) restoredHeads.push({ cwd, saved });
         else yield* gitWorkflow.createWorktree({ cwd, refName, path: checkoutPath }, options);
       });
+
+      // A program an agent left behind could swap a folder while files are written in it.
+      const endPrograms =
+        restoreFiles && worktreePath !== null && progress !== "files-restored"
+          ? folderPrograms
+              .end(rewindFolders(worktreePath, taskFolder), { all: input.stopPrograms === true })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new CheckpointRollbackExecutionError({
+                      reason: "programs-running",
+                      threadId: input.threadId,
+                      providerThreadId: input.providerThreadId,
+                      checkpointId: input.checkpointId,
+                      cause,
+                    }),
+                ),
+              )
+          : Effect.void;
+      if (restoreFiles && !(yield* isolated)) return yield* sharedWorkspace();
+      yield* endPrograms;
 
       if (taskFolder !== null && branch != null) {
         yield* ensureProviderCanOpen;
@@ -683,6 +722,8 @@ export const layer: Layer.Layer<
       }));
       // A retry in the same process must not restore again what an earlier attempt finished.
       if (restoreFiles && progress !== "files-restored") {
+        // Closing the conversation can leave programs behind too.
+        yield* endPrograms;
         yield* setProgress("files");
         const left = yield* checkpoints.restore({
           targets: restoreTargets,

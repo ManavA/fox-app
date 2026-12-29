@@ -104,6 +104,8 @@ export const WorkspaceTaskFolderResult = Schema.Struct({
   taskFolder: Schema.NullOr(TaskFolder),
   /** Submodules a rewind with files would leave as they are. */
   submodulesARewindLeaves: Schema.optional(Schema.Array(Schema.String)),
+  /** Programs of agents that a rewind with files would stop first. */
+  programsARewindStops: Schema.optional(Schema.Array(Schema.String)),
 });
 export type WorkspaceTaskFolderResult = typeof WorkspaceTaskFolderResult.Type;
 

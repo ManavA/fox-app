@@ -44,6 +44,11 @@ import { AgentFolderAccess } from "./AgentFolderAccess.ts";
 import * as CheckpointCaptureService from "./CheckpointCaptureService.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
+import {
+  FolderPrograms,
+  FolderProgramsRunningError,
+  type FolderProgramsShape,
+} from "./FolderPrograms.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -72,6 +77,7 @@ interface Options {
 interface State extends TaskFoldersTestState {
   readonly committed: Array<OrchestrationV2DomainEvent>;
   onRollbackThread?: () => Effect.Effect<void>;
+  endPrograms?: FolderProgramsShape["end"];
 }
 
 const layerFor = (state: State, options: Options) => {
@@ -191,6 +197,12 @@ const layerFor = (state: State, options: Options) => {
         Layer.succeed(AgentFolderAccess, {
           note: () => Effect.void,
           alwaysFull: () => Effect.succeed(options.alwaysFullAccess === true),
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(FolderPrograms, {
+          ...FolderPrograms.defaultValue(),
+          end: (folders, how) => state.endPrograms?.(folders, how) ?? Effect.void,
         }),
       ),
       Layer.provide(
@@ -424,7 +436,7 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     requestId?: CommandId,
     options: Pick<
       Parameters<typeof rollbacks.execute>[0],
-      "progress" | "interrupted" | "setProgress"
+      "progress" | "interrupted" | "setProgress" | "restoreFiles" | "stopPrograms"
     > = {},
   ) {
     const checkpointId = yield* ids.allocate
@@ -465,6 +477,9 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     rewind,
     onRollbackThread: (hook: () => Effect.Effect<void>) => {
       state.onRollbackThread = hook;
+    },
+    onEndPrograms: (hook: FolderProgramsShape["end"]) => {
+      state.endPrograms = hook;
     },
     recorded,
     records,
@@ -564,6 +579,60 @@ it.live("a rewind cut off after its restore keeps edits made since, also when it
       yield* thread.rewind(1, undefined, { progress: "files-restored" });
       assert.equal(yield* thread.read(file), "edited since");
       assert.deepEqual((yield* thread.recorded).runs, ["completed", "rolled_back"]);
+    }),
+  ),
+);
+
+it.live("ends the programs of agents in every folder before it writes files", () =>
+  withThread({ projectIsRepository: true }, (thread) =>
+    Effect.gen(function* () {
+      const file = thread.path.join(thread.folders.shop, "a.txt");
+      yield* thread.turn(1, thread.write(file, "1"));
+      yield* thread.turn(2, thread.write(file, "2"));
+      const steps: Array<unknown> = [];
+      thread.onRollbackThread(() => Effect.sync(() => steps.push("conversation")));
+      thread.onEndPrograms((folders, { all }) =>
+        thread
+          .read(file)
+          .pipe(Effect.map((text) => steps.push({ folders: folders.length, all, text }))),
+      );
+
+      yield* thread.rewind(1, undefined, { restoreFiles: false });
+      assert.deepEqual(steps, ["conversation"]);
+      yield* thread.turn(3, thread.write(file, "3"));
+      steps.length = 0;
+
+      yield* thread.rewind(1, undefined, { stopPrograms: true });
+
+      const stopped = { folders: 3, all: true, text: "3" };
+      assert.deepEqual(steps, [stopped, "conversation", stopped]);
+      assert.equal(yield* thread.read(file), "1");
+    }),
+  ),
+);
+
+it.live("changes nothing and names the programs when one keeps running", () =>
+  withThread({ projectIsRepository: true }, (thread) =>
+    Effect.gen(function* () {
+      const file = thread.path.join(thread.folders.shop, "a.txt");
+      yield* thread.turn(1, thread.write(file, "1"));
+      yield* thread.turn(2, thread.write(file, "2"));
+      let conversations = 0;
+      thread.onRollbackThread(() => Effect.sync(() => conversations++));
+      thread.onEndPrograms(() =>
+        Effect.fail(new FolderProgramsRunningError({ programs: ["npm run dev"] })),
+      );
+
+      const error = yield* Effect.flip(thread.rewind(1));
+
+      assert.deepEqual(CheckpointRollbackService.rollbackFailurePrograms(error), ["npm run dev"]);
+      assert.equal(
+        CheckpointRollbackService.rollbackFailureClientMessage(error),
+        "No files were undone. These programs still run and can change this folder: npm run dev.",
+      );
+      assert.equal(conversations, 0);
+      assert.equal(yield* thread.read(file), "2");
+      assert.deepEqual((yield* thread.recorded).runs, ["completed", "completed"]);
     }),
   ),
 );

@@ -620,6 +620,7 @@ export const layerExecutor: Layer.Layer<
                 ...(effect.request.restoreFiles === undefined
                   ? {}
                   : { restoreFiles: effect.request.restoreFiles }),
+                stopPrograms: effect.request.stopPrograms === true,
                 progress: effect.request.progress,
                 interrupted: effect.request.interrupted,
                 ...(options?.setRewindProgress && { setProgress: options.setRewindProgress }),
@@ -638,6 +639,12 @@ export const layerExecutor: Layer.Layer<
                             onNone: () => CheckpointRollbackService.ROLLBACK_FAILED_MESSAGE,
                             onSome: CheckpointRollbackService.rollbackFailureClientMessage,
                           }),
+                          programs: Option.getOrUndefined(
+                            Option.map(
+                              Cause.findErrorOption(cause),
+                              CheckpointRollbackService.rollbackFailurePrograms,
+                            ),
+                          ),
                         })
                         .pipe(
                           Effect.catchCause((recordCause) =>

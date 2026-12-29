@@ -330,6 +330,7 @@ import { manageTailscaleServe, MayUseTailscaleApp } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
 import * as AgentPrograms from "./superAgent/AgentPrograms.ts";
 import * as AgentFolderAccess from "./orchestration-v2/AgentFolderAccess.ts";
+import * as FolderPrograms from "./orchestration-v2/FolderPrograms.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as SuperAgentReactor from "./superAgent/SuperAgentReactor.ts";
 
@@ -672,6 +673,11 @@ const layerComputerControl = ComputerControl.layer.pipe(
 
 const layerAgentFolderAccess = AgentFolderAccess.layer.pipe(Layer.provide(layerPersistence));
 
+const layerFolderPrograms = FolderPrograms.layer.pipe(
+  Layer.provideMerge(layerAgentFolderAccess),
+  Layer.provide(ProcessRunner.layer),
+);
+
 const layerFoxAgents = FoxAgents.layer.pipe(
   // Its own copy, without the icons: a new session must not wait for downloads.
   Layer.provide(Layer.fresh(AgentMcpServers.layer)),
@@ -1006,7 +1012,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       layerPreview,
       layerDevice,
       layerComputerControl,
-      layerAgentFolderAccess,
+      layerFolderPrograms,
       layerFoxAgents,
       LessonMemory.layer,
     ),

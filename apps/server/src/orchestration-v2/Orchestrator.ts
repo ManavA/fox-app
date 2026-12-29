@@ -18673,6 +18673,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           request: {
             type: "provider-thread.rollback",
             ...(command.restoreFiles === undefined ? {} : { restoreFiles: command.restoreFiles }),
+            ...(command.stopPrograms === undefined ? {} : { stopPrograms: command.stopPrograms }),
             providerThreadId: providerThread.id,
             checkpointId: targetCheckpoint.id,
             scopeId: targetScope.id,
@@ -18713,7 +18714,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...thread,
-          rollbackFailure: { requestId: command.requestId, message: command.message },
+          rollbackFailure: {
+            requestId: command.requestId,
+            message: command.message,
+            ...(command.programs === undefined ? {} : { programs: command.programs }),
+          },
           updatedAt: now,
         },
       });
