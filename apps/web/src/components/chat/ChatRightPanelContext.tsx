@@ -22,6 +22,7 @@ interface WorkspacePanel {
   readonly detailsInPanel: boolean;
   readonly paneTitleMount: HTMLElement | null;
   readonly paneActionsMount: HTMLElement | null;
+  readonly detailsButtonMount: HTMLElement | null;
   readonly detailsMount: HTMLElement | null;
   readonly detailsExpanded: boolean;
   readonly toggleDetails: () => void;

@@ -95,6 +95,8 @@ export function WorkspaceChatPane({
   back,
   onFocusPane,
   onClose,
+  detailsRef,
+  detailsButtonRef,
   children,
 }: {
   readonly thread: ScopedThreadRef;
@@ -102,6 +104,8 @@ export function WorkspaceChatPane({
   readonly back?: boolean;
   readonly onFocusPane: () => void;
   readonly onClose: () => void;
+  readonly detailsRef?: Ref<HTMLDivElement>;
+  readonly detailsButtonRef?: Ref<HTMLDivElement>;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -115,10 +119,11 @@ export function WorkspaceChatPane({
       onFocusCapture={onFocusPane}
       className="workspace-pane flex h-full min-w-0 flex-col overflow-hidden border-s border-border"
     >
-      <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-border bg-card px-3 text-xs font-medium">
+      <header className="@container flex min-h-8 shrink-0 items-center gap-1 border-b border-border bg-card px-3 text-xs font-medium">
         <span className="min-w-0 truncate" dir={textDirection(title)}>
           {title}
         </span>
+        <div ref={detailsButtonRef} className="ms-auto" />
         <button
           type="button"
           aria-label={back ? undefined : gt`Close ${{ title }}`}
@@ -135,6 +140,7 @@ export function WorkspaceChatPane({
           )}
         </button>
       </header>
+      <div ref={detailsRef} className="shrink-0" />
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
     </section>
   );

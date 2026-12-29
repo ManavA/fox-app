@@ -233,6 +233,7 @@ export function WorkspaceView({
   const [paneTitleMount, setPaneTitleMount] = useState<HTMLDivElement | null>(null);
   const [titleMount, setTitleMount] = useState<HTMLDivElement | null>(null);
   const [paneActionsMount, setPaneActionsMount] = useState<HTMLDivElement | null>(null);
+  const [detailsButtonMount, setDetailsButtonMount] = useState<HTMLDivElement | null>(null);
   const [detailsMount, setDetailsMount] = useState<HTMLDivElement | null>(null);
   const [sheet, setSheet] = useState<{ tab: string; pane: string } | null>(null);
   const splitButton = useRef<HTMLButtonElement>(null);
@@ -1631,6 +1632,7 @@ export function WorkspaceView({
                   presentBeside();
                   return true;
                 },
+                detailsButtonMount,
                 detailsMount,
                 paneActionsMount,
                 paneTitleMount,
@@ -1724,7 +1726,6 @@ export function WorkspaceView({
                 </div>
               ) : tab?.panes[pane]?.kind === "chat" ? (
                 <WorkspacePaneDock open={sheetPane === pane} onClose={() => closeExtraPane(pane)}>
-                  {detailsPane === pane ? <div ref={setDetailsMount} className="shrink-0" /> : null}
                   <div data-workspace-pane={pane} tabIndex={-1} className="min-h-0 flex-1">
                     <WorkspaceChatPane
                       thread={tab.panes[pane].thread}
@@ -1732,6 +1733,9 @@ export function WorkspaceView({
                       back={phone && sheetPane === pane}
                       onFocusPane={() => focusPane(pane)}
                       onClose={() => closeExtraPane(pane)}
+                      {...(detailsPane === pane
+                        ? { detailsRef: setDetailsMount, detailsButtonRef: setDetailsButtonMount }
+                        : {})}
                     >
                       {renderChat(tab.panes[pane].thread, thread)}
                     </WorkspaceChatPane>
@@ -1739,7 +1743,6 @@ export function WorkspaceView({
                 </WorkspacePaneDock>
               ) : kind !== null ? (
                 <WorkspacePaneDock open={sheetPane === pane} onClose={closeSplit}>
-                  {detailsPane === pane ? <div ref={setDetailsMount} className="shrink-0" /> : null}
                   <section
                     ref={setPaneRegion}
                     data-workspace-pane={pane}
@@ -1753,7 +1756,7 @@ export function WorkspaceView({
                     className="workspace-pane flex min-h-0 min-w-0 flex-1 flex-col border-s border-border"
                   >
                     {terminalHeaderHidden ? null : (
-                      <header className="flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
+                      <header className="@container flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
                         {kind === "terminal"
                           ? terminalPaneLabel
                           : kind !== "panel" && (kind !== "changes" || !paneTitleMount)
@@ -1762,6 +1765,7 @@ export function WorkspaceView({
                         <div ref={setPaneTitleMount} className="min-w-0 flex-1 empty:hidden" />
                         {kind === "terminal" ? nativeControls : null}
                         <div className="ms-auto flex shrink-0 items-center gap-1">
+                          {detailsPane === pane ? <div ref={setDetailsButtonMount} /> : null}
                           <div
                             ref={setPaneActionsMount}
                             className="flex items-center gap-1 empty:hidden"
@@ -1795,6 +1799,9 @@ export function WorkspaceView({
                         </div>
                       </header>
                     )}
+                    {detailsPane === pane ? (
+                      <div ref={setDetailsMount} className="shrink-0" />
+                    ) : null}
                     {terminalStopped && (nativeAgent || agentInTab) ? (
                       <p role="status" className="shrink-0 px-3 py-1 text-xs text-muted-foreground">
                         {terminalFailed

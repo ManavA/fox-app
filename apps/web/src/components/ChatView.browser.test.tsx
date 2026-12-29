@@ -4460,9 +4460,9 @@ it(
     const chat = page.getByTestId("composer-editor");
     const separator = page.getByRole("separator", { name: "Resize pane width" });
     const details = () =>
-      page.elementLocator(
-        document.querySelector<HTMLButtonElement>('[data-thread-details-panel="docked"] button')!,
-      );
+      page
+        .elementLocator(document.querySelector('[data-workspace-pane="beside"] header')!)
+        .getByRole("button", { name: "Chat details", exact: true });
     let customWidth = 0;
     {
       await using app = await openTabsApp(path);
@@ -4481,8 +4481,11 @@ it(
       (separator.element() as HTMLElement).focus();
       await userEvent.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
       customWidth = width();
-      await details().click();
+      expect(document.querySelector("[data-thread-details-panel]")).toBeNull();
+      (details().element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
       await expect.element(details()).toHaveAttribute("aria-expanded", "true");
+      await expect.element(details()).toHaveFocus();
       expect(document.querySelectorAll("[data-thread-details-panel]")).toHaveLength(1);
       await files.getByRole("button", { name: "Maximize panel" }).click();
       await expect.element(chat).not.toBeVisible();
