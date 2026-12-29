@@ -1,0 +1,24 @@
+{
+  "name": "@t3tools/fox-link",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "build:check": "wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "@noble/curves": "catalog:",
+    "@noble/hashes": "catalog:",
+    "@t3tools/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "@types/ws": "catalog:",
+    "miniflare": "5.20261210.1",
+    "vite-plus": "catalog:",
+    "wrangler": "4.175.0",
+    "ws": "catalog:"
+  }
+}

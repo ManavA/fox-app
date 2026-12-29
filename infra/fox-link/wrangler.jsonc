@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "fox-link",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Self-hosting: put your own name here, and in Fox's relay address.
+  "routes": [{ "pattern": "relay.foxapp.us", "custom_domain": true }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "BUDGET", "class_name": "Budget" },
+    ],
+  },
+  "exports": {
+    "Room": { "type": "durable-object", "storage": "sqlite" },
+    "Budget": { "type": "durable-object", "storage": "sqlite" },
+  },
+  "ratelimits": [
+    // Tries per minute and Cloudflare location, before a signature is looked at. Without a valid
+    // invite they count by address, with one by invite and address.
+    { "name": "PER_ADDRESS", "namespace_id": "3101", "simple": { "limit": 60, "period": 60 } },
+    { "name": "PER_INVITE", "namespace_id": "3102", "simple": { "limit": 120, "period": 60 } },
+  ],
+  "vars": {
+    // "off" ends all connections and refuses new ones.
+    "SERVICE": "on",
+    // "invite" needs secrets named INVITE_<NAME>. "open" lets in everybody who runs Fox.
+    "ACCESS": "invite",
+    // For everybody together, per UTC day. These fit the free plan.
+    "DAILY_CONNECTIONS": "6000",
+    "DAILY_MESSAGES": "1000000",
+  },
+  // Logs would hold IP addresses.
+  "observability": { "enabled": false },
+}
