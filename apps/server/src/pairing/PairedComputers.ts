@@ -12,16 +12,19 @@ import {
   PairingError,
   type PairingFailureReason,
   type PairingJoinInput,
+  type PairingRelayInput,
   type PairingSnapshot,
   type PairingStep,
 } from "@t3tools/contracts/pairing";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -37,6 +40,7 @@ import * as PairClient from "./PairClient.ts";
 import * as PairDoor from "./PairDoor.ts";
 import * as PairFinder from "./PairFinder.ts";
 import * as PairKeys from "./PairKeys.ts";
+import * as PairRelay from "./PairRelay.ts";
 import * as PairedWorkers from "./PairedWorkers.ts";
 import { PairRoutes, pairOrigin } from "./PairRoutes.ts";
 import { cleanComputer } from "./pairName.ts";
@@ -62,6 +66,13 @@ const ASK_TIMEOUT = Duration.seconds(40);
 /** How long a declined computer may still come to hear it. */
 const DECLINED_GRACE = Duration.seconds(10);
 const MAX_ADDRESSES = 8;
+const HEAD_START = Duration.millis(250);
+/** For all addresses together, when there is another way after them. */
+const DIRECT_WITHIN = Duration.seconds(4);
+/** Between two greetings over the relay, where each costs. Its line shows in between who is there. */
+const FAR_CONTACT = Duration.toMillis(Duration.minutes(15));
+/** The answer to "remove" may come over the room that ends with it. */
+const REMOVED_GRACE = Duration.seconds(2);
 
 export interface PairTimings {
   /** How long a code lives, and then how long both people have to agree. */
@@ -225,6 +236,7 @@ export class PairedComputers extends Context.Service<
     readonly remove: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<{ readonly toldThere: boolean }, PairingError>;
+    readonly setRelay: (input: PairingRelayInput) => Effect.Effect<void, PairingError>;
   }
 >()("t3/pairing/PairedComputers") {}
 
@@ -235,6 +247,7 @@ const make = Effect.gen(function* () {
   const workers = yield* PairedWorkers.PairedWorkers;
   const memory = yield* MemorySync.MemorySync;
   const routes = yield* PairRoutes;
+  const relay = yield* PairRelay.PairRelay;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
   const timing = yield* PairTiming;
@@ -249,6 +262,8 @@ const make = Effect.gen(function* () {
   let declined: string | null = null;
   const refusedAt = new Map<EnvironmentId, DateTime.Utc>();
   const status = new Map<EnvironmentId, PairedComputer["status"]>();
+  /** Keys of the computers that only the relay reaches, and when they were last greeted over it. */
+  const far = new Map<string, number>();
   const snapshot = yield* SubscriptionRef.make<PairingSnapshot>({
     step: { step: "idle" },
     computers: [],
@@ -311,43 +326,74 @@ const make = Effect.gen(function* () {
         status: status.get(row.environmentId) ?? "off",
       }),
     );
-    yield* SubscriptionRef.set(snapshot, { step: stepOf(session), computers });
+    const step = stepOf(session);
+    yield* SubscriptionRef.set(snapshot, { step, computers, relay: yield* relay.view });
   });
 
-  /**
-   * The streams that may lead to a computer, the best first. Each request takes the first that works.
-   * A way without an address, such as a relay, goes after these.
-   */
   const waysTo = (addresses: ReadonlyArray<string>) =>
     addresses.flatMap((entry) => {
       const at = parseAddress(entry);
-      return at === undefined ? [] : [() => PairClient.tcp(at.address, at.port)];
+      return at === undefined ? [] : [PairClient.tcp(at.address, at.port)];
     });
 
-  /** Asks one computer at the addresses it gave, and trusts only its saved key. */
+  type Known = Pick<PairKeys.PairRow, "addresses" | "fingerprint">;
+  /** `near` tries the addresses first even if they did not answer last time, `only_near` no relay. */
+  type Reach = "any" | "near" | "only_near";
+
+  /**
+   * A connection to the computer with that key: at its addresses, else over the relay. Where only
+   * the relay worked last time it goes first, or each request would wait for silent addresses.
+   */
+  const connectTo = Effect.fn("PairedComputers.connectTo")(function* (
+    { addresses, fingerprint }: Known,
+    reach: Reach = "any",
+  ) {
+    const identity = yield* keys.identity;
+    const input = { identity, expected: fingerprint };
+    const line = reach === "only_near" ? null : yield* relay.line(fingerprint);
+    const ways = waysTo(addresses);
+    const near =
+      ways.length === 0
+        ? Effect.fail(new PairClient.PairRequestError({ reason: "unreachable" }))
+        : // One that stays silent must not hold up the next.
+          Effect.raceAll(
+            ways.map((via, index) =>
+              PairClient.connect({ ...input, via }).pipe(
+                Effect.delay(Duration.times(HEAD_START, index)),
+              ),
+            ),
+          ).pipe(Effect.tap(() => Effect.sync(() => far.delete(fingerprint))));
+    if (line === null) return yield* near;
+    const relayed = PairClient.connectOver(line, input).pipe(
+      Effect.tap(() => Effect.sync(() => far.set(fingerprint, far.get(fingerprint) ?? 0))),
+    );
+    return far.has(fingerprint) && reach === "any"
+      ? yield* relayed.pipe(Effect.catch(() => near))
+      : yield* near.pipe(
+          Effect.timeout(DIRECT_WITHIN),
+          Effect.catch(() => relayed),
+        );
+  });
+
+  /** Asks one computer, and trusts only its saved key. */
   const ask = Effect.fn("PairedComputers.ask")(function* (
-    { addresses, fingerprint }: Pick<PairKeys.PairRow, "addresses" | "fingerprint">,
+    computer: Known,
     path: string,
     body: unknown,
-    limits?: PairClient.PairLimits,
+    { limits, reach }: { readonly limits?: PairClient.PairLimits; readonly reach?: Reach } = {},
   ) {
-    const identity = yield* keys.identity.pipe(Effect.option);
-    if (Option.isNone(identity)) return null;
-    const answer = yield* Effect.gen(function* () {
-      for (const via of waysTo(addresses)) {
-        const answered = yield* PairClient.request({
-          identity: identity.value,
-          via,
+    const answer = yield* connectTo(computer, reach).pipe(
+      Effect.flatMap((connection) =>
+        PairClient.send(connection, {
           path: `${PairDoor.PAIR_PATH}${path}`,
           body,
-          expected: fingerprint,
           ...(limits === undefined ? {} : { limits }),
-        }).pipe(Effect.option);
-        if (Option.isSome(answered)) return answered.value;
-      }
-      return null;
+        }),
+      ),
       // Many silent addresses must not add up.
-    }).pipe(Effect.timeoutOption(limits?.time ?? ASK_TIMEOUT));
+      Effect.timeout(limits?.time ?? ASK_TIMEOUT),
+      Effect.option,
+    );
     return Option.getOrNull(answer);
   });
 
@@ -389,8 +435,22 @@ const make = Effect.gen(function* () {
   });
 
   const contact = Effect.fn("PairedComputers.contact")(
-    function* (row: PairKeys.PairRow) {
-      const answer = yield* ask(row, "hello", yield* greetingFor(row));
+    function* (row: PairKeys.PairRow, routine = false) {
+      const { fingerprint } = row;
+      const now = yield* Clock.currentTimeMillis;
+      const greetedAt = far.get(fingerprint);
+      // While its line lasts, the relay shows that it is still there.
+      const spared =
+        routine &&
+        status.get(row.environmentId) === "on" &&
+        greetedAt !== undefined &&
+        Math.abs(now - greetedAt) < FAR_CONTACT &&
+        (yield* relay.line(fingerprint))?.state.at === "ready";
+      const answer = yield* ask(row, "hello", yield* greetingFor(row), {
+        reach: spared ? "only_near" : "near",
+      });
+      if (answer === null && spared) return;
+      if (answer !== null && far.has(fingerprint)) far.set(fingerprint, now);
       const greeting = decodeGreeting(answer?.body);
       const refusal = Option.getOrUndefined(decodeRefusal(answer?.body));
       if (answer?.status === 200 && Option.isSome(greeting)) {
@@ -406,8 +466,21 @@ const make = Effect.gen(function* () {
     },
     Effect.catch((cause) => Effect.logWarning("A paired computer could not be saved", { cause })),
   );
-  const refresh = Effect.gen(function* () {
-    yield* Effect.forEach(yield* rows, contact, { concurrency: 4, discard: true });
+  const greetAll = Effect.fnUntraced(function* (routine: boolean) {
+    const greet = (row: PairKeys.PairRow) => contact(row, routine);
+    yield* Effect.forEach(yield* rows, greet, { concurrency: 4, discard: true });
+    yield* publish;
+  });
+  const refresh = greetAll(false);
+
+  /** A computer came to the relay or left it. */
+  const lineChanged = Effect.fn("PairedComputers.lineChanged")(function* (fingerprint: string) {
+    const row = (yield* rows).find((known) => known.fingerprint === fingerprint);
+    if (row !== undefined) {
+      const ready = (yield* relay.line(fingerprint))?.state.at === "ready";
+      if (ready && status.get(row.environmentId) !== "on") yield* contact(row);
+      if (!ready && far.delete(fingerprint)) status.set(row.environmentId, "off");
+    }
     yield* publish;
   });
 
@@ -422,17 +495,20 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const late =
         Math.abs(now - lookedAt) > Duration.toMillis(timing.watch) + Duration.toMillis(SLEPT);
-      if (now >= contactAt || late || network !== before) {
-        if ((yield* rows).length > 0) yield* refresh;
+      const woke = late || network !== before;
+      if (woke) yield* relay.retryNow;
+      if (now >= contactAt || woke) {
+        if ((yield* rows).length > 0) yield* greetAll(!woke);
         contactAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(timing.contact);
       }
       lookedAt = yield* Clock.currentTimeMillis;
     }).pipe(Effect.repeat(Schedule.spaced(timing.watch)));
   });
   const wake = Effect.gen(function* () {
+    yield* relay.retryNow;
     const silent = (yield* rows).filter(({ environmentId }) => status.get(environmentId) !== "on");
     if (silent.length === 0) return;
-    yield* Effect.forEach(silent, contact, { concurrency: 4, discard: true });
+    yield* Effect.forEach(silent, (row) => contact(row), { concurrency: 4, discard: true });
     yield* publish;
   });
 
@@ -451,6 +527,7 @@ const make = Effect.gen(function* () {
           declined !== null ||
           (yield* rows).length > 0);
       if (!wanted) {
+        yield* relay.follow([]);
         yield* door.close;
         return null;
       }
@@ -458,7 +535,10 @@ const make = Effect.gen(function* () {
         Effect.tapError((cause) => Effect.logWarning("The pairing key is unusable", { cause })),
         Effect.option,
       );
-      return Option.isNone(identity) ? null : yield* door.open(identity.value, handle);
+      if (Option.isNone(identity)) return null;
+      const port = yield* door.open(identity.value, handle);
+      yield* relay.follow(port === null ? [] : yield* rows);
+      return port;
     }),
   ).pipe(doorLock.withPermits(1));
 
@@ -480,11 +560,14 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const forget = Effect.fnUntraced(function* (row: PairKeys.PairRow) {
+  /** `last` is what the two still have to say to each other. */
+  const forget = Effect.fnUntraced(function* (row: PairKeys.PairRow, last: Effect.Effect<unknown>) {
+    const room = yield* relay.roomOf(row);
     yield* workers.ending(
       ({ environmentId }) => environmentId === row.environmentId,
       keys.remove(row.environmentId),
     );
+    if (room !== null) yield* relay.leave(room, last);
     yield* routes.drop(row.fingerprint);
     yield* workers.leave(row.environmentId).pipe(Effect.forkIn(scope));
     status.delete(row.environmentId);
@@ -631,7 +714,7 @@ const make = Effect.gen(function* () {
             : yield* memory.answer(row.environmentId, body);
         case "remove": {
           if (row === undefined) return refuse("not_paired");
-          yield* forget(row);
+          yield* forget(row, Effect.sleep(REMOVED_GRACE));
           return { ...ok({}), ends: true as const };
         }
         default:
@@ -654,23 +737,20 @@ const make = Effect.gen(function* () {
     knows: (fingerprint) =>
       Effect.map(rows, (known) => known.some((row) => row.fingerprint === fingerprint)),
   };
-  yield* memory.serve((row, body) => ask(row, PairDoor.MEMORY_ROUTE, body, PairDoor.MEMORY_LIMITS));
+  yield* relay.serve({
+    onStream: (fingerprint, stream) => door.accept(stream, fingerprint),
+    onState: lineChanged,
+  });
+  yield* memory.serve((row, body) =>
+    ask(row, PairDoor.MEMORY_ROUTE, body, { limits: PairDoor.MEMORY_LIMITS }),
+  );
   yield* routes.serve(
     (origin) =>
       runPromise(
         Effect.gen(function* () {
           const row = (yield* keys.list).find((known) => pairOrigin(known.fingerprint) === origin);
           if (row === undefined) return yield* failed("unknown_computer");
-          const identity = yield* keys.identity;
-          for (const via of waysTo(row.addresses)) {
-            const opened = yield* PairClient.connect({
-              identity,
-              via,
-              expected: row.fingerprint,
-            }).pipe(Effect.option);
-            if (Option.isSome(opened)) return opened.value.socket;
-          }
-          return yield* failed("unreachable");
+          return (yield* connectTo(row)).socket;
         }),
       ),
     (origin) =>
@@ -748,7 +828,7 @@ const make = Effect.gen(function* () {
     const send = (path: string, body: unknown, expected?: string) =>
       PairClient.request({
         identity,
-        via: () => PairClient.tcp(at.address, at.port),
+        via: PairClient.tcp(at.address, at.port),
         path: `${PairDoor.PAIR_PATH}${path}`,
         body,
         ...(expected === undefined ? {} : { expected }),
@@ -814,6 +894,7 @@ const make = Effect.gen(function* () {
     const known = yield* stored(keys.list);
     const drops = (row: PairKeys.PairRow) =>
       row.environmentId === environmentId || row.fingerprint === agreed.fingerprint;
+    const rooms = yield* Effect.forEach(known.filter(drops), relay.roomOf);
     yield* stored(
       workers.ending(
         drops,
@@ -837,6 +918,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+    for (const room of rooms) if (room !== null) yield* relay.leave(room, Effect.void);
     for (const row of known.filter(drops)) {
       if (row.environmentId !== environmentId) {
         status.delete(row.environmentId);
@@ -997,10 +1079,27 @@ const make = Effect.gen(function* () {
     }),
     remove: Effect.fn("PairedComputers.remove")(function* (environmentId) {
       const row = yield* requireRow(environmentId);
-      yield* stored(forget(row));
-      yield* door.drop(row.fingerprint);
-      const answer = yield* ask(row, "remove", {});
-      return { toldThere: answer?.status === 200 };
+      const told = yield* Deferred.make<void>();
+      return yield* Effect.gen(function* () {
+        yield* stored(forget(row, Deferred.await(told)));
+        yield* door.drop(row.fingerprint);
+        const answer = yield* ask(row, "remove", {});
+        return { toldThere: answer?.status === 200 };
+      }).pipe(Effect.ensuring(Deferred.succeed(told, undefined)));
+    }),
+    setRelay: Effect.fn("PairedComputers.setRelay")(function* ({ on, address: typed, word }) {
+      if (disabled) return yield* failed("disabled");
+      const address = typed === undefined ? undefined : PairRelay.relayAddress(typed);
+      if (address === null) return yield* failed("relay_address");
+      far.clear();
+      yield* stored(
+        relay.configure({
+          on,
+          address,
+          word: word === undefined ? undefined : Redacted.value(word),
+        }),
+      );
+      yield* publish;
     }),
   });
 });

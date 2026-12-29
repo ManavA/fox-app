@@ -2020,7 +2020,11 @@ const SETTINGS_ROWS = [
     title: msg("Paired computers"),
     to: "/settings/connections",
     targetId: "paired-computers",
-    searchTerms: [msg("pair mac computer code wifi swarm workers shared memory sync")],
+    searchTerms: [
+      msg(
+        "pair mac computer code wifi swarm workers shared memory sync relay anywhere remote invite word",
+      ),
+    ],
   },
   {
     id: "linked-environments",

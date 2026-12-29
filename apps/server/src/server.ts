@@ -141,6 +141,7 @@ import * as PairDoor from "./pairing/PairDoor.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
 import * as PairFinder from "./pairing/PairFinder.ts";
 import * as PairKeys from "./pairing/PairKeys.ts";
+import * as PairRelay from "./pairing/PairRelay.ts";
 import * as PairRoutes from "./pairing/PairRoutes.ts";
 import * as PairedWorkers from "./pairing/PairedWorkers.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
@@ -1290,7 +1291,9 @@ const layerMakeRoutes = Layer.mergeAll(
       ),
       Layer.provideMerge(PeerLinks.layer),
       Layer.provideMerge(
-        PairFinder.layer.pipe(Layer.provideMerge(Layer.mergeAll(PairKeys.layer, PairDoor.layer))),
+        Layer.merge(PairFinder.layer, PairRelay.layer).pipe(
+          Layer.provideMerge(Layer.mergeAll(PairKeys.layer, PairDoor.layer)),
+        ),
       ),
     ),
   ),

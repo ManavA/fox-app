@@ -143,3 +143,15 @@ This needs two Macs on one Wi-Fi and a third device. Give each Fox its own data 
 17. In a group on A choose **Run workers on**: B, and quit Fox on B. New workers wait and say that B is off. Start B. They start there.
 18. Turn Wi-Fi off and on again on B. A shows it as **On** within about ten seconds.
 19. Start Fox from an agent's terminal and turn a project on. Fox says that an agent started it.
+
+The next steps need the relay, an invite word for each Mac, and a phone hotspot. Turn Tailscale off.
+
+20. Pair A and B on one Wi-Fi with **Memory and workers**, then turn **Reach my computers from anywhere** on at A. Fox asks for an invite word. Enter a wrong one: Fox says that it was refused. Enter the right one: Fox says that the other computer is off or has this switched off.
+21. Turn it on at B with its own word. Both say **Connected**. Leave both on one Wi-Fi for an hour: the relay's metrics show almost no messages.
+22. Put B on the hotspot. A shows B as **On** within a minute. Start a worker on B from A, follow its chat live and sync a note.
+23. Put B back on the Wi-Fi. Within two minutes new requests take the direct way: the relay's messages stop rising.
+24. With B on the hotspot, close its lid for ten minutes. A shows it as **Off**. Open the lid: A shows it as **On** within about ten seconds.
+25. Turn the switch off at B. A shows it as **Off**. Turn it on again.
+26. With B on the hotspot, choose **Remove** on A. B no longer lists A. Pair again on one Wi-Fi: the relay works again without a new word.
+27. Quit Fox on B and choose **Remove** on A. Start B on the hotspot. It says that the other computer ended the pair.
+28. Look for the invite word in the logs of both Macs. It must not be there.

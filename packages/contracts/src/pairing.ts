@@ -65,6 +65,8 @@ export const PairingFailureReason = Schema.Literals([
   "needs_update",
   "unknown_computer",
   "network",
+  /** The relay's address is not one that Fox may use. */
+  "relay_address",
   "storage",
 ]);
 export type PairingFailureReason = typeof PairingFailureReason.Type;
@@ -115,9 +117,46 @@ export const PairingStep = Schema.Union([
 ]);
 export type PairingStep = typeof PairingStep.Type;
 
+/** The way to paired computers on other networks. The invite word itself never leaves the server. */
+export const PairingRelay = Schema.Struct({
+  on: Schema.Boolean,
+  address: Schema.String,
+  hasWord: Schema.Boolean,
+  state: Schema.Literals([
+    /** Not wanted, or no computer is paired. */
+    "off",
+    "connecting",
+    /** Connected, but no paired computer is. */
+    "alone",
+    "connected",
+    "paused",
+    "word_needed",
+    "word_refused",
+    /** Another Fox with this computer's key took its place. */
+    "replaced",
+    /** The other computer ended the pair. */
+    "ended",
+  ]),
+  /** When it goes on after a pause. */
+  until: Schema.NullOr(Schema.DateTimeUtc),
+});
+export type PairingRelay = typeof PairingRelay.Type;
+
+/** What is left out stays. Another address forgets the word. */
+export const PairingRelayInput = Schema.Struct({
+  on: Schema.optionalKey(Schema.Boolean),
+  address: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+  word: Schema.optionalKey(
+    Schema.RedactedFromValue(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+  ),
+});
+export type PairingRelayInput = typeof PairingRelayInput.Type;
+
 export const PairingSnapshot = Schema.Struct({
   step: PairingStep,
   computers: Schema.Array(PairedComputer),
+  /** Absent on a server that knows no relay. */
+  relay: Schema.optionalKey(PairingRelay),
 });
 export type PairingSnapshot = typeof PairingSnapshot.Type;
 

@@ -8515,5 +8515,14 @@
   "a86722f850a56f45": [["label"], ": actualiza Fox en ", ["computer"]],
   "f81918d37dbdd19a": ["En espera. ", ["reasons"]],
   "d0eaebec9cf50f79": "Vuelve a iniciar sesión por sí solo. Para quitarle el acceso, elimínalo en Ajustes → Entornos → Equipos emparejados.",
-  "37b44498f7c98abd": "Es un equipo emparejado. Cámbialo o elimínalo en Ajustes → Entornos → Equipos emparejados."
+  "37b44498f7c98abd": "Es un equipo emparejado. Cámbialo o elimínalo en Ajustes → Entornos → Equipos emparejados.",
+  "d02e0e826583c157": "Escribe una dirección que empiece por https://.",
+  "ab39495d1aeb7cc8": "Conectando con el relé…",
+  "c1a94c9870ca2f40": "Conectado. El otro equipo está apagado o tiene esto desactivado.",
+  "05dd000b5edd3fe8": "Conectado.",
+  "dc4208cdc77631d0": "El servicio está en pausa.",
+  "f5f162928cddc1c2": "El relé es solo para invitados. Escribe tu palabra de invitación.",
+  "beffd1a023a55f78": "El relé rechazó la palabra de invitación.",
+  "6afcd0e29cc75900": "En su lugar está conectado otro Fox con la clave de este equipo.",
+  "627e004dc9531583": "El otro equipo terminó este emparejamiento. Quítalo y vuelve a emparejarlo."
 }

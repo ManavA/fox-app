@@ -4728,6 +4728,7 @@ const layerWsRpc = (
           [WS_METHODS.pairingSetSendsWork]: ({ environmentId, sendsWork }) =>
             pairedComputers.setSendsWork(environmentId, sendsWork),
           [WS_METHODS.pairingRemove]: ({ environmentId }) => pairedComputers.remove(environmentId),
+          [WS_METHODS.pairingSetRelay]: (input) => pairedComputers.setRelay(input),
           [WS_METHODS.pairingMemorySubscribe]: (_input) => memorySync.subscribe,
           [WS_METHODS.pairingMemorySet]: ({ projectId, on }) => memorySync.set(projectId, on),
           [WS_METHODS.pairingMemoryConnect]: ({ key, projectId }) =>

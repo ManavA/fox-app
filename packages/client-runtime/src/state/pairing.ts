@@ -7,6 +7,7 @@ import type {
   PairComputer,
   PairedComputer,
   PairingFailureReason,
+  PairingRelay,
 } from "@t3tools/contracts/pairing";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
@@ -76,6 +77,11 @@ export function createPairingEnvironmentAtoms<R, E>(
       label: "environment-data:pairing:remove",
       tag: WS_METHODS.pairingRemove,
     }),
+    setRelay: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:set-relay",
+      tag: WS_METHODS.pairingSetRelay,
+      ...inOrder,
+    }),
     memory: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:pairing:memory",
       tag: WS_METHODS.pairingMemorySubscribe,
@@ -137,6 +143,19 @@ export const theirAccessTexts = {
   "full-access": msg("It gives this computer full access."),
 } satisfies Record<PairAccess, string>;
 
+/** Null where the switch says it all; `paused` also has a time. */
+export const pairingRelayTexts = {
+  off: null,
+  connecting: msg("Connecting to the relay…"),
+  alone: msg("Connected. The other computer is off, or has this switched off."),
+  connected: msg("Connected."),
+  paused: msg("The service is paused."),
+  word_needed: msg("The relay is for invited people. Enter your invite word."),
+  word_refused: msg("The relay refused the invite word."),
+  replaced: msg("Another Fox with this computer's key is connected instead."),
+  ended: msg("The other computer ended this pair. Remove it and pair again."),
+} satisfies Record<PairingRelay["state"], string | null>;
+
 /** Shown after a removal the other computer could not be told of. */
 export const removedWhileOffText = (label: string) =>
   msg`${{ label }} is off. It still lists this computer, but can no longer connect.`;
@@ -189,6 +208,8 @@ export function pairingFailureText(
       return m(msg("Your administrator turned this off."));
     case "network":
       return m(msg("This computer is not on a private network."));
+    case "relay_address":
+      return m(msg("Enter an address that starts with https://."));
     case "unknown_computer":
       return m(msg("This computer is no longer paired."));
     case "storage":

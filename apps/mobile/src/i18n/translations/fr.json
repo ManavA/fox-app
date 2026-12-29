@@ -8535,5 +8535,14 @@
   "a86722f850a56f45": [["label"], " : mettez à jour Fox sur ", ["computer"]],
   "f81918d37dbdd19a": ["En attente. ", ["reasons"]],
   "d0eaebec9cf50f79": "Il se reconnecte tout seul. Pour mettre fin à son accès, supprimez-le dans Paramètres → Environnements → Ordinateurs associés.",
-  "37b44498f7c98abd": "C'est un ordinateur associé. Modifiez-le ou supprimez-le dans Paramètres → Environnements → Ordinateurs associés."
+  "37b44498f7c98abd": "C'est un ordinateur associé. Modifiez-le ou supprimez-le dans Paramètres → Environnements → Ordinateurs associés.",
+  "d02e0e826583c157": "Saisissez une adresse qui commence par https://.",
+  "ab39495d1aeb7cc8": "Connexion au relais…",
+  "c1a94c9870ca2f40": "Connecté. L'autre ordinateur est éteint ou n'a pas activé cette option.",
+  "05dd000b5edd3fe8": "Connecté.",
+  "dc4208cdc77631d0": "Le service est en pause.",
+  "f5f162928cddc1c2": "Le relais est réservé aux personnes invitées. Saisissez votre mot d'invitation.",
+  "beffd1a023a55f78": "Le relais a refusé le mot d'invitation.",
+  "6afcd0e29cc75900": "Un autre Fox avec la clé de cet ordinateur est connecté à sa place.",
+  "627e004dc9531583": "L'autre ordinateur a mis fin à cette association. Retirez-le, puis associez-le à nouveau."
 }

@@ -48,6 +48,7 @@ import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { MemorySyncSettings } from "./MemorySyncSettings";
+import { PairingRelaySettings } from "./PairingRelaySettings";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -163,6 +164,9 @@ export function PairedComputersSettings({
       )}
       {computers.length === 0 ? null : (
         <MemorySyncSettings environmentId={environmentId} computers={computers} />
+      )}
+      {computers.length === 0 || state.data?.relay === undefined ? null : (
+        <PairingRelaySettings environmentId={environmentId} relay={state.data.relay} />
       )}
       {open ? (
         <PairingDialog

@@ -134,6 +134,18 @@ Under **Paired computers** you can change this later. Two settings are yours alo
 - **Links**: a paired computer with workers also appears under **Linked environments**. Change or remove it under **Paired computers**. A link that you made yourself stays as it is. Forget it if the pair should be used instead.
 - **Phones** list and remove paired computers. Pairing and shared memory need the two computers.
 
+### Reach your computers from anywhere
+
+Paired computers find each other on the same Wi-Fi or over Tailscale. To reach them on other networks too, turn on **Settings → Environments → Paired computers → Reach my computers from anywhere** on both. It is off at first, and the two must have been paired on one network before.
+
+- **When it is used**: Fox tries the direct way first and uses the relay only if that fails.
+- **What the relay sees**: which computers connect, when, from which IP address and how much they send. It cannot read code, chats, notes or names, and it cannot pose as one of your computers.
+- **Invite word**: the relay is for invited people for now. Fox asks for the word if the relay wants one. It stays on this computer.
+- **Paused**: the service has daily limits. Fox shows when it goes on. The direct way works all the time.
+- **Your own relay**: under **Advanced** you can enter another address, the same on both computers. [How to run one](../../infra/fox-link/README.md).
+
+**Remove** also ends the pair at the relay.
+
 ### Share memory between paired computers
 
 fox-db keeps notes per project. Paired computers can keep the notes of the projects you choose the same.

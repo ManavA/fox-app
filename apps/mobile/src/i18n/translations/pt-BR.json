@@ -8479,5 +8479,14 @@
   "a86722f850a56f45": [["label"], ": atualize o Fox em ", ["computer"]],
   "f81918d37dbdd19a": ["Aguardando. ", ["reasons"]],
   "d0eaebec9cf50f79": "Ele entra novamente sozinho. Para encerrar o acesso, remova-o em Configurações → Ambientes → Computadores pareados.",
-  "37b44498f7c98abd": "Este é um computador pareado. Altere ou remova em Configurações → Ambientes → Computadores pareados."
+  "37b44498f7c98abd": "Este é um computador pareado. Altere ou remova em Configurações → Ambientes → Computadores pareados.",
+  "d02e0e826583c157": "Digite um endereço que comece com https://.",
+  "ab39495d1aeb7cc8": "Conectando ao relay…",
+  "c1a94c9870ca2f40": "Conectado. O outro computador está desligado ou está com esta opção desativada.",
+  "05dd000b5edd3fe8": "Conectado.",
+  "dc4208cdc77631d0": "O serviço está em pausa.",
+  "f5f162928cddc1c2": "O relay é só para convidados. Digite sua palavra de convite.",
+  "beffd1a023a55f78": "O relay recusou a palavra de convite.",
+  "6afcd0e29cc75900": "Outro Fox com a chave deste computador está conectado no lugar.",
+  "627e004dc9531583": "O outro computador encerrou este pareamento. Remova-o e pareie de novo."
 }

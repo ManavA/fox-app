@@ -69,6 +69,7 @@ import {
   PairingConfirmInput,
   PairingError,
   PairingJoinInput,
+  PairingRelayInput,
   PairingSnapshot,
 } from "./pairing.ts";
 import {
@@ -845,6 +846,7 @@ export const WS_METHODS = {
   pairingSetAccess: "pairing.setAccess",
   pairingSetSendsWork: "pairing.setSendsWork",
   pairingRemove: "pairing.remove",
+  pairingSetRelay: "pairing.setRelay",
   pairingMemorySubscribe: "pairing.memory.subscribe",
   pairingMemorySet: "pairing.memory.set",
   pairingMemoryConnect: "pairing.memory.connect",
@@ -1403,6 +1405,11 @@ const WsPairingSetSendsWorkRpc = Rpc.make(WS_METHODS.pairingSetSendsWork, {
 const WsPairingRemoveRpc = Rpc.make(WS_METHODS.pairingRemove, {
   payload: PairedComputerInput,
   success: PairedComputerRemoveResult,
+  error: pairingErrors,
+});
+
+const WsPairingSetRelayRpc = Rpc.make(WS_METHODS.pairingSetRelay, {
+  payload: PairingRelayInput,
   error: pairingErrors,
 });
 
@@ -3564,6 +3571,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPairingSetAccessRpc,
   WsPairingSetSendsWorkRpc,
   WsPairingRemoveRpc,
+  WsPairingSetRelayRpc,
   WsPairingMemorySubscribeRpc,
   WsPairingMemorySetRpc,
   WsPairingMemoryConnectRpc,

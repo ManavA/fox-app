@@ -10,6 +10,8 @@ import {
   PEER_LINK_THREAD_ITEM_ROUTE,
   PEER_LINK_THREAD_STREAM_ROUTE,
 } from "@t3tools/contracts/peerLink";
+import type { ByteStream } from "@t3tools/shared/foxLink/client";
+import { tlsOver } from "@t3tools/shared/foxLink/nodeStream";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -39,6 +41,9 @@ const MAX_BODY_BYTES = 16 * 1024;
 const MAX_CONNECTIONS = 64;
 const MAX_CONNECTIONS_PER_SOURCE = 16;
 const TLS_TIMEOUT = Duration.seconds(3);
+/** Over the relay each step takes longer. */
+const RELAY_TLS_TIMEOUT = Duration.seconds(15);
+const RELAY_FIRST_REQUEST = Duration.seconds(25);
 const PAIR_BODY_TIMEOUT = Duration.seconds(10);
 /** Notes, which only a paired computer may send. */
 export const MEMORY_ROUTE = "memory";
@@ -132,8 +137,8 @@ export interface PairDoorHandler {
 
 /**
  * The only way in for paired computers, apart from the server's own port. It listens only between
- * `open` and `close`. Private addresses are a rule of the TCP listener; TLS and the key check are
- * the same for every stream.
+ * `open` and `close`. Private addresses are a rule of the TCP listener. What comes over the relay
+ * must show the key of the pair it came for before anything else, so nobody can pair that way.
  */
 export class PairDoor extends Context.Service<
   PairDoor,
@@ -146,8 +151,8 @@ export class PairDoor extends Context.Service<
       handler: PairDoorHandler,
     ) => Effect.Effect<number | null>;
     readonly close: Effect.Effect<void>;
-    /** Takes a stream that came another way. `source` shares one limit of connections. */
-    readonly accept: (stream: NodeStream.Duplex, source: string) => Effect.Effect<void>;
+    /** Takes a stream that the relay brought from the computer with that key, or so it says. */
+    readonly accept: (stream: ByteStream, fingerprint: string) => Effect.Effect<void>;
     /** Ends every connection of one computer. */
     readonly drop: (fingerprint: string) => Effect.Effect<void>;
   }
@@ -214,7 +219,7 @@ const make = Effect.gen(function* () {
   const lock = yield* Semaphore.make(1);
   let current: {
     readonly tcp: NodeNet.Server;
-    readonly serve: (stream: NodeStream.Duplex) => void;
+    readonly serve: (stream: NodeStream.Duplex, expected?: string) => NodeTls.TLSSocket;
     readonly port: number;
   } | null = null;
   const streams = new Map<NodeStream.Duplex, string>();
@@ -231,15 +236,11 @@ const make = Effect.gen(function* () {
   };
 
   // Before TLS starts, so an unwelcome connection costs no handshake.
-  const take = (
-    serve: (stream: NodeStream.Duplex) => void,
-    stream: NodeStream.Duplex,
-    source: string,
-  ) => {
+  const take = (stream: NodeStream.Duplex, source: string) => {
     stream.on("error", () => stream.destroy());
     if (countOf((other) => other === source) >= MAX_CONNECTIONS_PER_SOURCE) {
       stream.destroy();
-      return;
+      return false;
     }
     if (countOf((other) => !isKnownSource(other)) >= MAX_CONNECTIONS) {
       // A stranger makes room first, then whoever takes longest to say who it is. So neither
@@ -257,7 +258,7 @@ const make = Effect.gen(function* () {
       waiting.delete(stream);
       strangers.delete(stream);
     });
-    serve(stream);
+    return true;
   };
 
   /** Passes a link's request on to the main server, which checks its token like any other. */
@@ -326,7 +327,11 @@ const make = Effect.gen(function* () {
         () => answer(response, { status: 500, body: { error: "failed" } }),
       );
     });
-    return (stream: NodeStream.Duplex) => {
+    return (stream: NodeStream.Duplex, expected?: string) => {
+      const [tlsTimeout, firstRequest] =
+        expected === undefined
+          ? [TLS_TIMEOUT, network.firstRequest]
+          : [RELAY_TLS_TIMEOUT, RELAY_FIRST_REQUEST];
       const socket = new NodeTls.TLSSocket(stream, {
         isServer: true,
         secureContext,
@@ -343,6 +348,7 @@ const make = Effect.gen(function* () {
       socket.once("secure", () => {
         waiting.delete(stream);
         const proof = peerProof(socket);
+        if (expected !== undefined && proof?.fingerprint !== expected) return socket.destroy();
         if (proof !== null) callers.set(socket, proof);
         http.emit("connection", socket);
         if (proof === null) {
@@ -364,7 +370,7 @@ const make = Effect.gen(function* () {
         );
       });
       runFork(
-        Effect.sleep(TLS_TIMEOUT).pipe(
+        Effect.sleep(tlsTimeout).pipe(
           Effect.andThen(
             Effect.sync(() => {
               if (waiting.has(stream)) stream.destroy();
@@ -374,7 +380,7 @@ const make = Effect.gen(function* () {
       );
       // Node times headers only on a server that listens itself, and this one never does.
       runFork(
-        Effect.sleep(network.firstRequest).pipe(
+        Effect.sleep(firstRequest).pipe(
           Effect.andThen(
             Effect.sync(() => {
               if (!asked.has(socket)) socket.destroy();
@@ -382,6 +388,7 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
+      return socket;
     };
   };
 
@@ -437,9 +444,8 @@ const make = Effect.gen(function* () {
       const serve = makeServe(identity, handler);
       for (const wanted of network.ports) {
         const tcp = NodeNet.createServer({ noDelay: true }, (socket) => {
-          if (acceptsPrivateNetworkConnection(socket)) {
-            take(serve, socket, socket.remoteAddress ?? "");
-          } else socket.destroy();
+          if (!acceptsPrivateNetworkConnection(socket)) socket.destroy();
+          else if (take(socket, socket.remoteAddress ?? "")) serve(socket);
         });
         const port = yield* listen(tcp, wanted);
         if (port === null) continue;
@@ -448,10 +454,15 @@ const make = Effect.gen(function* () {
       }
       return null;
     }, lock.withPermits(1)),
-    accept: Effect.fn("PairDoor.accept")((stream, source) =>
+    accept: Effect.fn("PairDoor.accept")((stream, fingerprint) =>
       Effect.sync(() => {
-        if (current === null) stream.destroy();
-        else take(current.serve, stream, source);
+        if (current === null) return stream.close();
+        const { serve } = current;
+        tlsOver(stream, (below) => {
+          const taken = take(below, `relay ${fingerprint}`);
+          const socket = serve(below, fingerprint);
+          return taken ? socket : socket.destroy();
+        });
       }),
     ),
     close: shut.pipe(lock.withPermits(1)),

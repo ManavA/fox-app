@@ -287,7 +287,7 @@ it.live("takes a large packet from a paired computer only", () =>
     const port = yield* a.door.port;
     const refused = yield* PairClient.request({
       identity: yield* stranger.keys.identity,
-      via: () => PairClient.tcp("127.0.0.1", port!),
+      via: PairClient.tcp("127.0.0.1", port!),
       path: `${PairDoor.PAIR_PATH}${PairDoor.MEMORY_ROUTE}`,
       body: { version: 1, packet: long },
     }).pipe(Effect.result);

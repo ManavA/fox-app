@@ -1,12 +1,14 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { PairedComputer, PairingStep } from "@t3tools/contracts/pairing";
+import type { PairedComputer, PairingRelay, PairingStep } from "@t3tools/contracts/pairing";
 import * as DateTime from "effect/DateTime";
+import * as Redacted from "effect/Redacted";
 import { expect, it } from "vite-plus/test";
 
 import "../../index.css";
 import { render } from "../../../test/render";
 import { PeerLinkRoute } from "./LinkedEnvironmentsSettings";
 import { PairedComputerRow, PairingSteps } from "./PairedComputersSettings";
+import { PairingRelayRows } from "./PairingRelaySettings";
 
 const mini = {
   environmentId: EnvironmentId.make("mini"),
@@ -151,6 +153,46 @@ it("lists a paired computer with its state, rights and removal", async () => {
   await expect.element(screen.getByText(/lets this computer start workers/)).toBeVisible();
   await screen.rerender(row({ ...computer, status: "removed" }));
   await expect.element(screen.getByText(/no longer knows this computer/)).toBeVisible();
+});
+
+it("asks for an invite word only when the relay wants one", async () => {
+  const done: Array<unknown> = [];
+  const rows = (relay: Partial<PairingRelay>, problem: string | null = null) => (
+    <PairingRelayRows
+      relay={{
+        on: true,
+        address: "https://relay.example",
+        hasWord: false,
+        state: "connected",
+        until: null,
+        ...relay,
+      }}
+      problem={problem}
+      onChange={(input) => done.push(input)}
+    />
+  );
+  await using screen = await render(rows({ on: false, state: "off" }));
+  const word = screen.getByLabelText("Invite word");
+  await expect.element(word).not.toBeInTheDocument();
+  await screen.getByRole("switch", { name: "Reach my computers from anywhere" }).click();
+  expect(done.splice(0)).toEqual([{ on: true }]);
+
+  await screen.rerender(rows({ state: "word_needed" }));
+  await word.fill(" a long word ");
+  await screen.getByRole("button", { name: "Save" }).click();
+  const [saved] = done.splice(0) as Array<{ word: Redacted.Redacted }>;
+  expect(Redacted.value(saved!.word)).toBe("a long word");
+
+  await screen.rerender(rows({ state: "paused", until: later }));
+  await expect.element(word).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/paused until/)).toBeVisible();
+
+  await screen.rerender(rows({}, "Enter an address that starts with https://."));
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await screen.getByRole("button", { name: "Advanced" }).click();
+  await screen.getByLabelText("Relay address").fill("https://other.example");
+  await screen.getByRole("button", { name: "Save" }).click();
+  expect(done).toEqual([{ address: "https://other.example" }]);
 });
 
 it("names a paired computer without its address, and marks a link that others can read", async () => {

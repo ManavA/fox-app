@@ -1,0 +1,364 @@
+import * as NodeWS from "@effect/platform-node/NodeWS";
+import type { PairingRelay } from "@t3tools/contracts/pairing";
+import {
+  type ByteStream,
+  endRoom,
+  type LinkIdentity,
+  type LinkPlatform,
+  RelayLine,
+  type RelayOptions,
+  type RelayState,
+} from "@t3tools/shared/foxLink/client";
+import { linkPairSecrets } from "@t3tools/shared/foxLink/protocol";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { forkParked } from "../serverActivation.ts";
+import { type PairIdentity, signRaw } from "./pairCertificate.ts";
+import * as PairClient from "./PairClient.ts";
+import * as PairKeys from "./PairKeys.ts";
+
+const SECRET = "pair-relay";
+const PUBLIC_RELAY = "https://relay.foxapp.us";
+/** The relay is a stranger, so what it may make this computer hold is small. */
+const MAX_MESSAGE_BYTES = 1024 * 1024;
+const POST_TIMEOUT = Duration.seconds(15);
+/** Between two tries to use a line that the relay refused. */
+const REFUSED_PAUSE = Duration.toMillis(Duration.minutes(1));
+const END_AGAIN = Duration.minutes(10);
+const LAST_WORDS = Duration.minutes(1);
+/** The relay itself forgets a pair that nobody used for so long. */
+const END_KEPT = Duration.toMillis(Duration.days(30));
+const MAX_ENDS = 50;
+/** After these the relay has nothing left to end. */
+const ENDED_STATUS = [400, 409, 410];
+
+const Room = Schema.Struct({ peer: Schema.String, salt: Schema.String });
+/** One file for its owner alone, as it holds the invite word. */
+const Setup = Schema.Struct({
+  on: Schema.Boolean,
+  address: Schema.String,
+  word: Schema.NullOr(Schema.String),
+  /** Rooms of removed computers that the relay has not been told about. */
+  ends: Schema.Array(Schema.Struct({ ...Room.fields, address: Schema.String, at: Schema.Int })),
+});
+type Setup = typeof Setup.Type;
+const StoredSetup = Schema.fromJsonString(Setup);
+const encodeSetup = Schema.encodeEffect(StoredSetup);
+const decodeSetup = Schema.decodeUnknownEffect(StoredSetup);
+const untouched: Setup = { on: false, address: PUBLIC_RELAY, word: null, ends: [] };
+
+/** Null unless it is encrypted, or on this computer. */
+export const relayAddress = (typed: string): string | null => {
+  const url = URL.parse(typed.trim());
+  if (url === null || url.username !== "" || url.password !== "") return null;
+  if (url.pathname !== "/" || url.search !== "" || url.hash !== "") return null;
+  const here = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+  return url.protocol === "https:" || (url.protocol === "http:" && here) ? url.origin : null;
+};
+
+export interface PairRoom extends Schema.Schema.Type<typeof Room> {
+  readonly fingerprint: string;
+}
+type PairedKey = Pick<PairKeys.PairRow, "fingerprint" | "keyHash">;
+interface Line {
+  readonly room: PairRoom;
+  readonly relay: RelayLine;
+}
+
+export interface PairRelayHandler {
+  /** The key of whoever sent it is not proven yet. */
+  readonly onStream: (fingerprint: string, stream: ByteStream) => Effect.Effect<void>;
+  readonly onState: (fingerprint: string) => Effect.Effect<void>;
+}
+
+/**
+ * The way to paired computers on other networks, while the person wants it. The relay passes on
+ * bytes; nothing that it says decides who a computer is or what it may do.
+ */
+export class PairRelay extends Context.Service<
+  PairRelay,
+  {
+    readonly view: Effect.Effect<PairingRelay>;
+    readonly serve: (handler: PairRelayHandler) => Effect.Effect<void>;
+    /** Another address forgets the word, which was meant for the old one. */
+    readonly configure: (input: {
+      readonly on?: boolean | undefined;
+      readonly address?: string | undefined;
+      readonly word?: string | undefined;
+    }) => Effect.Effect<void, PairKeys.PairStoreError>;
+    /** Keeps one line for each of these computers and no other. */
+    readonly follow: (computers: ReadonlyArray<PairedKey>) => Effect.Effect<void>;
+    readonly line: (fingerprint: string) => Effect.Effect<RelayLine | null>;
+    /** The network changed, the computer woke or someone opened the app. */
+    readonly retryNow: Effect.Effect<void>;
+    readonly roomOf: (computer: PairedKey) => Effect.Effect<PairRoom | null>;
+    /** Ends the room for both sides once `last` is over, now or when the relay answers again. */
+    readonly leave: (room: PairRoom, last: Effect.Effect<unknown>) => Effect.Effect<void>;
+  }
+>()("t3/pairing/PairRelay") {}
+
+const make = Effect.gen(function* () {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const keys = yield* PairKeys.PairKeys;
+  const http = yield* HttpClient.HttpClient;
+  const clock = yield* Clock.Clock;
+  const scope = yield* Effect.scope;
+  const context = yield* Effect.context<never>();
+  const runFork = Effect.runForkWith(context);
+  const runPromise = Effect.runPromiseWith(context);
+  const lock = yield* Semaphore.make(1);
+  const lines = new Map<string, Line>();
+  /** Rooms of removed computers whose last words are still on the way. */
+  const leaving = new Set<string>();
+  let retriedAt = 0;
+  let followed: ReadonlyArray<PairedKey> = [];
+  let handler: PairRelayHandler = {
+    onStream: (_fingerprint, stream) => Effect.sync(() => stream.close()),
+    onState: () => Effect.void,
+  };
+
+  let setup = yield* secrets.get(SECRET).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(untouched),
+        onSome: (saved) => decodeSetup(new TextDecoder().decode(saved)),
+      }),
+    ),
+    // The cause could show the word.
+    Effect.tapError(() => Effect.logWarning("The relay settings could not be read.")),
+    Effect.orElseSucceed(() => untouched),
+  );
+  const save = Effect.fnUntraced(
+    function* (next: Setup) {
+      const text = yield* encodeSetup(next);
+      yield* secrets.set(SECRET, new TextEncoder().encode(text));
+      setup = next;
+    },
+    Effect.mapError((cause) => new PairKeys.PairStoreError({ cause })),
+  );
+
+  const platform: LinkPlatform = {
+    socket: (url, protocols) =>
+      new NodeWS.WebSocket(url, protocols, {
+        perMessageDeflate: false,
+        maxPayload: MAX_MESSAGE_BYTES,
+      }) as unknown as ReturnType<LinkPlatform["socket"]>,
+    post: (url, { authorization, body }) =>
+      runPromise(
+        http
+          .execute(
+            HttpClientRequest.post(url).pipe(
+              HttpClientRequest.setHeader("authorization", authorization),
+              HttpClientRequest.bodyText(body),
+            ),
+          )
+          .pipe(
+            Effect.flatMap(({ status, text }) =>
+              Effect.map(text, (said) => ({ status, text: said })),
+            ),
+            Effect.scoped,
+            Effect.timeout(POST_TIMEOUT),
+          ),
+      ),
+    now: () => clock.currentTimeMillisUnsafe(),
+    after: (milliseconds, run) => {
+      const fiber = runFork(Effect.sleep(milliseconds).pipe(Effect.andThen(Effect.sync(run))));
+      return () => fiber.interruptUnsafe();
+    },
+    random: SecureRandom.randomBytesUnsafe,
+  };
+  const linkIdentity = (identity: PairIdentity): LinkIdentity => ({
+    publicKey: identity.publicKey,
+    sign: async (data) => signRaw(identity, data),
+  });
+  const optionsFor = Effect.fnUntraced(function* ({ peer, salt }: typeof Room.Type) {
+    const { address, word } = setup;
+    return {
+      relay: address,
+      identity: linkIdentity(yield* keys.identity),
+      room: { peer, salt },
+      platform,
+      ...(word === null ? {} : { invite: word }),
+    } satisfies RelayOptions;
+  });
+
+  const stop = ({ room, relay }: Line) => {
+    lines.delete(room.salt);
+    relay.stop();
+  };
+  const start = Effect.fnUntraced(function* (room: PairRoom) {
+    let at: RelayState["at"] = "connecting";
+    const relay = new RelayLine({
+      ...(yield* optionsFor(room)),
+      onStream: (stream) => void runFork(handler.onStream(room.fingerprint, stream)),
+      onState: (state) => {
+        if (state.at === at || (state.at === "over" && state.why === "stopped")) return;
+        at = state.at;
+        void runFork(handler.onState(room.fingerprint));
+      },
+    });
+    lines.set(room.salt, { room, relay });
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(() => [...lines.values()].forEach(stop)));
+
+  const roomOf = Effect.fn("PairRelay.roomOf")(
+    function* ({ fingerprint, keyHash }: PairedKey) {
+      const secret = yield* keys.pairSecret(fingerprint);
+      return Option.match(secret, {
+        onNone: () => null,
+        onSome: (known): PairRoom => ({
+          fingerprint,
+          peer: keyHash,
+          salt: linkPairSecrets(known).salt,
+        }),
+      });
+    },
+    Effect.tapError((cause) => Effect.logWarning("A pair's secret could not be read", { cause })),
+    Effect.orElseSucceed(() => null),
+  );
+
+  const follow = Effect.fnUntraced(
+    function* (computers: ReadonlyArray<PairedKey>) {
+      followed = computers;
+      const rooms = setup.on ? yield* Effect.forEach(computers, roomOf) : [];
+      const wanted = new Map(rooms.flatMap((room) => (room === null ? [] : [[room.salt, room]])));
+      for (const line of lines.values()) {
+        if (!wanted.has(line.room.salt) && !leaving.has(line.room.salt)) stop(line);
+      }
+      for (const room of wanted.values()) if (!lines.has(room.salt)) yield* start(room);
+    },
+    Effect.catch((cause) => Effect.logWarning("The relay cannot be used", { cause })),
+  );
+
+  const settleLock = yield* Semaphore.make(1);
+  /** Tells the relay of rooms that ended, as far as it answers. */
+  const settle = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    for (const end of setup.ends) {
+      if (!setup.on || end.address !== setup.address || leaving.has(end.salt)) continue;
+      const options = yield* optionsFor(end);
+      const answer = yield* Effect.tryPromise({
+        try: () => endRoom(options),
+        // Not the cause, which could show the word.
+        catch: () => new PairClient.PairRequestError({ reason: "unreachable" }),
+      }).pipe(Effect.option);
+      const over =
+        now - end.at > END_KEPT ||
+        (Option.isSome(answer) && (answer.value.ok || ENDED_STATUS.includes(answer.value.status)));
+      if (!over) continue;
+      yield* Effect.suspend(() =>
+        save({ ...setup, ends: setup.ends.filter(({ salt }) => salt !== end.salt) }),
+      ).pipe(lock.withPermits(1));
+    }
+  }).pipe(
+    Effect.catch((cause) => Effect.logWarning("A pair's room could not be ended", { cause })),
+    settleLock.withPermits(1),
+  );
+  yield* forkParked(settle.pipe(Effect.repeat(Schedule.spaced(END_AGAIN))));
+
+  const view = Effect.sync((): PairingRelay => {
+    const { on, address, word } = setup;
+    const states = [...lines.values()]
+      .filter(({ room }) => !leaving.has(room.salt))
+      .map(({ relay }) => relay.state);
+    const any = (at: RelayState["at"]) => states.some((state) => state.at === at);
+    const over = (why: string) => states.some((state) => state.at === "over" && state.why === why);
+    const paused = states.find((state) => state.at === "paused");
+    const until = paused === undefined ? null : DateTime.makeUnsafe(paused.until);
+    const stateNow = (): PairingRelay["state"] => {
+      if (!on || states.length === 0) return "off";
+      if (over("refused")) return word === null ? "word_needed" : "word_refused";
+      if (paused !== undefined) return "paused";
+      if (any("ready")) return "connected";
+      if (any("alone")) return "alone";
+      if (any("connecting")) return "connecting";
+      return over("replaced") ? "replaced" : "ended";
+    };
+    return { on, address, hasWord: word !== null, state: stateNow(), until };
+  });
+
+  return PairRelay.of({
+    view,
+    serve: Effect.fn("PairRelay.serve")((next) => Effect.sync(() => void (handler = next))),
+    configure: Effect.fn("PairRelay.configure")(function* ({ on, address, word }) {
+      const moved = address !== undefined && address !== setup.address;
+      yield* save({
+        ...setup,
+        on: on ?? setup.on,
+        address: address ?? setup.address,
+        word: word ?? (moved ? null : setup.word),
+      });
+      [...lines.values()].forEach(stop);
+      yield* follow(followed);
+      yield* settle.pipe(Effect.forkIn(scope));
+    }, lock.withPermits(1)),
+    follow: Effect.fn("PairRelay.follow")((computers) =>
+      follow(computers).pipe(lock.withPermits(1)),
+    ),
+    line: Effect.fn("PairRelay.line")((fingerprint) =>
+      Effect.sync(() => {
+        const known = [...lines.values()].filter(({ room }) => room.fingerprint === fingerprint);
+        // After pairing again there are two for a moment.
+        return (known.find(({ room }) => !leaving.has(room.salt)) ?? known[0])?.relay ?? null;
+      }),
+    ),
+    retryNow: Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const again = Math.abs(now - retriedAt) >= REFUSED_PAUSE;
+      for (const line of lines.values()) {
+        const { state } = line.relay;
+        if (state.at !== "over") line.relay.retryNow();
+        // The word or the service may be fine by now.
+        else if (again && state.why !== "ended") {
+          retriedAt = now;
+          stop(line);
+        }
+      }
+      yield* follow(followed);
+    }).pipe(lock.withPermits(1), Effect.withSpan("PairRelay.retryNow")),
+    roomOf,
+    leave: Effect.fn("PairRelay.leave")(function* (room, last) {
+      // It was never used, so the relay knows of no room.
+      if (setup === untouched) return;
+      leaving.add(room.salt);
+      const { peer, salt } = room;
+      const at = yield* Clock.currentTimeMillis;
+      yield* Effect.suspend(() =>
+        save({
+          ...setup,
+          ends: [...setup.ends, { peer, salt, at, address: setup.address }].slice(-MAX_ENDS),
+        }),
+      ).pipe(
+        lock.withPermits(1),
+        Effect.catch((cause) => Effect.logWarning("The end of a pair was not saved", { cause })),
+      );
+      yield* last.pipe(
+        Effect.timeoutOption(LAST_WORDS),
+        Effect.andThen(
+          Effect.sync(() => {
+            leaving.delete(salt);
+            const line = lines.get(salt);
+            if (line !== undefined) stop(line);
+          }),
+        ),
+        Effect.andThen(settle),
+        Effect.forkIn(scope),
+      );
+    }),
+  });
+});
+
+export const layer = Layer.effect(PairRelay, make);

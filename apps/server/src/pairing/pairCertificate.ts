@@ -7,6 +7,8 @@ export interface PairIdentity {
   readonly certificate: string;
   readonly fingerprint: string;
   readonly keyHash: string;
+  /** An uncompressed point. */
+  readonly publicKey: Uint8Array;
 }
 
 /** The identity of a certificate: a hash of all of it, so any change makes another computer. */
@@ -29,8 +31,18 @@ export const identityOf = (key: string, certificate: string): PairIdentity => {
     Buffer.from(x, "base64url"),
     Buffer.from(y, "base64url"),
   ]);
-  return { key, certificate, fingerprint: fingerprintOf(raw), keyHash: keyHashOf(point) };
+  return {
+    key,
+    certificate,
+    fingerprint: fingerprintOf(raw),
+    keyHash: keyHashOf(point),
+    publicKey: new Uint8Array(point),
+  };
 };
+
+/** ECDSA with SHA-256 as the raw 64 bytes, not DER. */
+export const signRaw = ({ key }: PairIdentity, data: Uint8Array) =>
+  new Uint8Array(NodeCrypto.sign("sha256", data, { key, dsaEncoding: "ieee-p1363" }));
 
 const SEQUENCE = 0x30;
 const SET = 0x31;
