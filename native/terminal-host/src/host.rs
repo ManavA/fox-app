@@ -352,7 +352,8 @@ impl Host {
             sources.push(Source::Client(*id));
             interests.push(Interest {
                 fd: client.stream.as_raw_fd(),
-                read: client.accepts_requests(),
+                // The end of the connection must not overtake what came before it.
+                read: client.accepts_requests() && !client.has_request(),
                 write: client.wants_write(&self.terminals),
             });
         }

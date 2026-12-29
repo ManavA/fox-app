@@ -54,19 +54,7 @@ pub fn launch(launch: &Launch) -> io::Result<Launched> {
     let variables = c_strings(variables.iter().map(|variable| &**variable))?;
     let (arguments, variables) = (pointers(&arguments), pointers(&variables));
 
-    let mut size = window(launch.cols, launch.rows);
-    let (mut master, mut slave) = (-1, -1);
-    let mut name = [0 as libc::c_char; 1024];
-    check(unsafe {
-        libc::openpty(
-            &mut master,
-            &mut slave,
-            name.as_mut_ptr(),
-            std::ptr::null_mut(),
-            &raw mut size,
-        )
-    })?;
-    let (master, slave) = unsafe { (File::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+    let (master, slave, device) = open_terminal(launch.cols, launch.rows)?;
     let (result, report) = pipe()?;
     for fd in [master.as_raw_fd(), result.as_raw_fd()] {
         if !crate::wait::can_watch(fd) {
@@ -78,9 +66,6 @@ pub fn launch(launch: &Launch) -> io::Result<Launched> {
         close_on_exec(fd)?;
     }
     set_modes(slave.as_raw_fd())?;
-    let device = unsafe { CStr::from_ptr(name.as_ptr()) }
-        .to_string_lossy()
-        .into_owned();
 
     let pid = check(unsafe { libc::fork() })?;
     if pid == 0 {
@@ -101,6 +86,41 @@ pub fn launch(launch: &Launch) -> io::Result<Launched> {
         master,
         device,
         result,
+    })
+}
+
+/// The kernel's own "open it again", which macOS lets through when terminals open at the same time.
+const OPEN_AGAIN: i32 = -6;
+
+fn open_terminal(cols: u16, rows: u16) -> io::Result<(File, OwnedFd, String)> {
+    let mut size = window(cols, rows);
+    let (mut master, mut slave) = (-1, -1);
+    let mut name = [0 as libc::c_char; 1024];
+    for tries in 1.. {
+        let opened = check(unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                name.as_mut_ptr(),
+                std::ptr::null_mut(),
+                &raw mut size,
+            )
+        });
+        match opened {
+            Err(error) if error.raw_os_error() == Some(OPEN_AGAIN) && tries < 10 => {}
+            opened => {
+                opened?;
+                break;
+            }
+        }
+    }
+    let name = unsafe { CStr::from_ptr(name.as_ptr()) };
+    Ok(unsafe {
+        (
+            File::from_raw_fd(master),
+            OwnedFd::from_raw_fd(slave),
+            name.to_string_lossy().into_owned(),
+        )
     })
 }
 

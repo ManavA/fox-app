@@ -32,6 +32,8 @@ pub struct Client {
     next: usize,
     out: Vec<u8>,
     written: usize,
+    /// It no longer takes answers. What it sent before that still counts.
+    deaf: bool,
 }
 
 impl Client {
@@ -46,6 +48,7 @@ impl Client {
             next: 0,
             out: Vec::new(),
             written: 0,
+            deaf: false,
         }
     }
 
@@ -124,19 +127,25 @@ impl Client {
     }
 
     pub fn wants_write(&self, terminals: &BTreeMap<u32, Terminal>) -> bool {
-        self.written < self.out.len()
-            || self.readers.iter().any(|(id, reader)| {
-                terminals.get(id).is_some_and(|terminal| {
-                    reader.sent < terminal.output.end()
-                        || (terminal.ended().is_some() && !reader.told_exit)
-                })
-            })
+        !self.deaf
+            && (self.written < self.out.len()
+                || self.readers.iter().any(|(id, reader)| {
+                    terminals.get(id).is_some_and(|terminal| {
+                        reader.sent < terminal.output.end()
+                            || (terminal.ended().is_some() && !reader.told_exit)
+                    })
+                }))
     }
 
     /// Writes until the socket is full, the client has everything or its turn is over.
     pub fn send(&mut self, terminals: &BTreeMap<u32, Terminal>) -> io::Result<()> {
         let mut turn = 0;
         while turn < TURN {
+            if self.deaf {
+                self.out = Vec::new();
+                self.written = 0;
+                break;
+            }
             if self.written == self.out.len() {
                 self.out.clear();
                 self.written = 0;
@@ -155,6 +164,7 @@ impl Client {
                 }
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
                 Err(error) if error.kind() == ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == ErrorKind::BrokenPipe => self.deaf = true,
                 Err(error) => return Err(error),
             }
         }

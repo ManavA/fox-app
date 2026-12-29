@@ -171,9 +171,10 @@ const make = Effect.gen(function* () {
       }),
     );
     yield* Effect.asVoid(child.unref);
-    // It says one word and closes its output once it can be reached.
-    const said = yield* child.stdout.pipe(Stream.decodeText(), Stream.mkString);
-    if (said === "") return yield* new TerminalHostError({ operation: "start" });
+    // It says one word once it can be reached. The end of its output can take longer: on macOS a
+    // program that starts at the same time can hold the pipe open too.
+    const said = yield* Stream.runHead(child.stdout);
+    if (Option.isNone(said)) return yield* new TerminalHostError({ operation: "start" });
   }).pipe(
     Effect.scoped,
     Effect.timeout(ANSWER_TIMEOUT),
@@ -332,7 +333,11 @@ const make = Effect.gen(function* () {
           );
         }
       }
-      if (!files.includes(SOCKET)) return [];
+      if (!files.includes(SOCKET)) {
+        // The host has ended, and its terminals before it.
+        yield* fs.remove(records, { recursive: true, force: true });
+        return [];
+      }
       const host = yield* connect(open);
       const terminals = yield* Effect.tryPromise({
         try: () => host.list(),

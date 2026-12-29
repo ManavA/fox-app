@@ -192,6 +192,12 @@ it.live.skipIf(!isBuilt)("ends the terminals that no server comes back for", () 
     assert.isFalse(isAlive(pty.pid));
     assert.notInclude(yield* fs.readDirectory(directory), "v1.sock");
     assert.isFalse(yield* fs.exists(`${directory}/end-terminals`));
+
+    assert.lengthOf(yield* fs.readDirectory(`${directory}/terminals`), 1);
+    const next = yield* startServer(home, true);
+    assert.deepEqual(yield* next.adapter.survivors!, []);
+    assert.isFalse(yield* fs.exists(`${directory}/terminals`));
+    yield* next.stop;
   }).pipe(Effect.scoped, Effect.provide(node)),
 );
 

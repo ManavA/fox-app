@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::fs;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -48,8 +48,9 @@ impl Host {
         prepare(&mut command);
         let mut process = command.spawn().unwrap();
         let mut said = String::new();
-        let mut stdout = process.stdout.take().unwrap();
-        stdout.read_to_string(&mut said).unwrap();
+        // Not to the end: on macOS a host that starts at the same time can hold this pipe open too.
+        let mut stdout = BufReader::new(process.stdout.take().unwrap());
+        stdout.read_line(&mut said).unwrap();
         if said.is_empty() {
             let mut stderr = process.stderr.take().unwrap();
             stderr.read_to_string(&mut said).unwrap();
@@ -824,7 +825,7 @@ fn a_program_that_is_slow_to_start_holds_up_nobody() {
     let entry = format!("{}{}", host.directory.display(), "/s".repeat(30));
     client.request(json!({
         "type": "spawn", "request": 7, "command": "no-such-program", "args": [],
-        "env": {"PATH": vec![entry; 20_000].join(":")}, "cwd": "/",
+        "env": {"PATH": vec![entry; 40_000].join(":")}, "cwd": "/",
         "cols": 80, "rows": 24, "keep": null,
     }));
     let started = Instant::now();
@@ -954,4 +955,20 @@ fn a_terminal_without_a_size_survives_a_flood() {
             return;
         }
     }
+}
+
+#[test]
+fn a_server_that_leaves_is_heard_to_the_end() {
+    let host = Host::start();
+    let mut client = host.connect();
+    let marker = host.directory.join("typed");
+    let script = format!("read go; touch {}; exec sleep 100", marker.display());
+    let id = client.spawn(&script, Some(&"x".repeat(2_000_000)));
+    // Answers that nobody takes hold the input back until the connection is gone.
+    for _ in 0..3 {
+        client.request(json!({"type": "keep", "request": 2, "id": id, "key": KEY}));
+    }
+    client.input(id, b"\n");
+    drop(client);
+    eventually("the input arrived", || marker.exists());
 }
