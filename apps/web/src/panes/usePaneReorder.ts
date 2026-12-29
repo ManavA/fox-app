@@ -10,6 +10,8 @@ export type PaneDrop =
   | { readonly kind: "tab" };
 
 export interface PaneReorder {
+  /** The pointer moved far enough: whatever covers the panes should make way. */
+  readonly start?: () => void;
   readonly drop: (source: string, target: PaneDrop) => void;
   readonly focus: (source: string) => void;
   readonly canDrop: (source: string, target: PaneDrop) => boolean;
@@ -52,6 +54,7 @@ export function usePaneReorder(
   const canDrop = useStableCallback(
     (source: string, target: PaneDrop) => reorder?.canDrop(source, target) === true,
   );
+  const begin = useStableCallback(() => reorder?.start?.());
   const focus = useStableCallback((source: string) => reorder?.focus(source));
   const drop = useStableCallback((source: string, target: PaneDrop) =>
     reorder?.drop(source, target),
@@ -76,6 +79,11 @@ export function usePaneReorder(
       hover: string | null;
     } | null = null;
     let ignoreClick = false;
+    // The list of terminals opens over the drawer, and the pane's title bar holds the drawer's buttons.
+    const isPart = (element: Element) =>
+      drawer.contains(element) ||
+      element.closest<HTMLElement>("[data-terminal-drawer-part]")?.dataset.terminalDrawerPart ===
+        drawer.dataset.terminalDrawerId;
 
     const hit = ({ clientX, clientY }: PointerEvent) => {
       const element = document.elementFromPoint(clientX, clientY);
@@ -96,7 +104,7 @@ export function usePaneReorder(
       );
       if (
         bar &&
-        (drawer.contains(bar) ||
+        (isPart(bar) ||
           (drawer.dataset.terminalOwner === "right-panel" &&
             ((bar.hasAttribute("data-workspace-tab-strip") &&
               bar.closest("[data-workspace-tab-container]") ===
@@ -121,7 +129,7 @@ export function usePaneReorder(
         event.button !== 0 ||
         event.pointerType === "touch" ||
         !isElementOfAnyWindow(target) ||
-        !drawer.contains(target)
+        !isPart(target)
       )
         return;
       const title = target.closest<HTMLElement>("[data-terminal-drag-name]");
@@ -164,6 +172,7 @@ export function usePaneReorder(
           // The document listeners still handle a release inside the window.
         }
       }
+      if (!drag.moved) begin();
       drag.moved = true;
       event.preventDefault();
       event.stopPropagation();
@@ -223,6 +232,6 @@ export function usePaneReorder(
       view.removeEventListener("blur", cancel);
       cancel();
     };
-  }, [enabled, container, canDrop, drop, focus]);
+  }, [enabled, container, begin, canDrop, drop, focus]);
   return preview;
 }

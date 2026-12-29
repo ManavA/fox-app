@@ -52,7 +52,10 @@ export function SplitMenu({
   const m = useMessages();
   return (
     <Menu>
-      <MenuTrigger ref={triggerRef} render={<Button type="button" variant="ghost" size="xs" />}>
+      <MenuTrigger
+        ref={triggerRef}
+        render={<Button type="button" variant="ghost-muted" size="xs" />}
+      >
         <Columns2Icon />
         <span className="max-sm:sr-only">
           <T>Split</T>

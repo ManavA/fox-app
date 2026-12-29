@@ -4,13 +4,15 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, InfoIcon } from "lucide-react";
 import { createPortal } from "react-dom";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { useProject } from "../../state/entities";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { PortalContainerContext, usePortalContainer } from "../ui/portal-container";
+import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ScrollArea } from "../ui/scroll-area";
 import GitActionsControl from "../GitActionsControl";
 import { CollisionRows } from "../fox/CollisionRows";
@@ -113,40 +115,70 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const panel = useWorkspaceRightPanel();
   const portalContainer = usePortalContainer();
   const label = gt`Chat details`;
-  const docked = panel?.detailsInPanel === true;
-  const expanded = docked ? panel.detailsExpanded : props.expanded;
-  const content = (
-    <div
-      {...workspaceAreaProps("details", 3, label)}
-      className={docked ? "min-w-0 border-b px-1" : "chat-content-lane -mt-2"}
-      data-thread-details-card
-      data-thread-details-panel={docked ? "docked" : "timeline"}
-    >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={docked ? panel.toggleDetails : props.onToggle}
-        className="flex min-h-7 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+  if (panel?.detailsInPanel !== true) {
+    return (
+      <div
+        {...workspaceAreaProps("details", 3, label)}
+        className="chat-content-lane -mt-2"
+        data-thread-details-card
+        data-thread-details-panel="timeline"
       >
-        <ChevronRightIcon className={expanded ? "size-3 rotate-90" : "size-3"} aria-hidden />
-        {label}
-      </button>
-      {expanded &&
-        (docked ? (
-          <ScrollArea className="max-h-[40dvh]" scrollFade>
-            <ThreadDetailsRows {...props} />
-          </ScrollArea>
-        ) : (
-          <ThreadDetailsRows {...props} />
-        ))}
-    </div>
-  );
-  if (!docked) return content;
-  if (!panel.detailsMount) return null;
-  return createPortal(
-    <PortalContainerContext value={panel.sheet ? panel.detailsMount : portalContainer}>
-      {content}
-    </PortalContainerContext>,
-    panel.detailsMount,
+        <button
+          type="button"
+          aria-expanded={props.expanded}
+          onClick={props.onToggle}
+          className="flex min-h-7 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+        >
+          <ChevronRightIcon
+            className={props.expanded ? "size-3 rotate-90" : "size-3"}
+            aria-hidden
+          />
+          {label}
+        </button>
+        {props.expanded && <ThreadDetailsRows {...props} />}
+      </div>
+    );
+  }
+  const { detailsButtonMount, detailsMount, detailsExpanded } = panel;
+  return (
+    <>
+      {detailsButtonMount &&
+        createPortal(
+          <SharedTooltipTrigger
+            label={label}
+            side="bottom"
+            render={
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                aria-label={label}
+                aria-expanded={detailsExpanded}
+                onClick={panel.toggleDetails}
+              />
+            }
+          >
+            <InfoIcon aria-hidden />
+            <span className="hidden @md:inline">{label}</span>
+          </SharedTooltipTrigger>,
+          detailsButtonMount,
+        )}
+      {detailsMount &&
+        detailsExpanded &&
+        createPortal(
+          <PortalContainerContext value={panel.sheet ? detailsMount : portalContainer}>
+            <div
+              {...workspaceAreaProps("details", 3, label)}
+              className="min-w-0 border-b px-1"
+              data-thread-details-card
+              data-thread-details-panel="docked"
+            >
+              <ScrollArea className="max-h-[40dvh]" scrollFade>
+                <ThreadDetailsRows {...props} />
+              </ScrollArea>
+            </div>
+          </PortalContainerContext>,
+          detailsMount,
+        )}
+    </>
   );
 }

@@ -5,7 +5,7 @@ import { mSource, useGT, useMessages } from "gt-react";
 import { SquareTerminalIcon } from "lucide-react";
 
 import { runAfterCommandPalette } from "../commandPaletteStore";
-import { getTerminalFocusOwner } from "../lib/terminalFocus";
+import type { FocusedTerminal } from "../lib/terminalFocus";
 import {
   ADDON_ICON_CLASS,
   ITEM_ICON_CLASS,
@@ -13,10 +13,15 @@ import {
   type CommandPaletteSubmenuItem,
 } from "./CommandPalette.logic";
 import { runTerminalAction, TERMINAL_ACTIONS } from "./terminal/terminalActions";
+import { toastManager } from "./ui/toast";
 
-/** "Terminal": what the open thread's terminals can do. A search lists the actions directly. */
+/**
+ * "Terminal": what the open thread's terminals can do. A search lists the actions directly. The
+ * terminal the palette opened from is the only one an action may use.
+ */
 export function useCommandPaletteTerminalItem(
   threadRef: ScopedThreadRef | null,
+  focused: FocusedTerminal | null,
 ): CommandPaletteSubmenuItem | null {
   const gt = useGT();
   const messages = useMessages();
@@ -33,9 +38,11 @@ export function useCommandPaletteTerminalItem(
       shortcutCommand: command,
       shortcutContext: { terminalFocus: true },
       run: async () =>
-        runAfterCommandPalette(() =>
-          runTerminalAction(threadKey, command, getTerminalFocusOwner()),
-        ),
+        runAfterCommandPalette(() => {
+          if (!focused) runTerminalAction(threadKey, command, null);
+          else if (!runTerminalAction(threadKey, command, focused.owner, focused.terminalId))
+            toastManager.add({ type: "info", title: gt`That terminal is no longer open here.` });
+        }),
     };
   });
   return {

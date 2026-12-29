@@ -20,10 +20,11 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "@t3tools/terminal-ghostty/links";
 import { expect, it, vi } from "vite-plus/test";
-import { cdp, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import type { TerminalContextSelection } from "../lib/terminalContext";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
+import { toastManager } from "./ui/toast";
 
 const fixture = vi.hoisted(() => ({
   statusByThreadId: new Map<string, "starting" | "running" | "exited">(),
@@ -73,6 +74,7 @@ const fixture = vi.hoisted(() => ({
   surfaceOptions: [] as GhosttyTerminalSurfaceOptions[],
   surfaceMounts: [] as HTMLElement[],
   reportedSize: null as { cols: number; rows: number } | null,
+  readOnly: false,
   resizeCommand: {},
   clearCommand: {},
   interruptedCommand: {},
@@ -118,6 +120,7 @@ const createFakeSurface = (options: GhosttyTerminalSurfaceOptions): object =>
       resetAndWrite: (data: string) => fixture.resets.push(data),
       commandAt: () => ({ row: 4, text: () => "$ ls\none\ntwo", output: () => "one\ntwo" }),
       isAlternateScreen: () => fixture.alternateScreen,
+      fittingGrid: { cols: 90, rows: 24 },
       paste: (text: string) => fixture.pastes.push(text),
       encodePaste: (text: string) => text,
       jumpToCommand: (direction: string) => fixture.jumps.push(direction),
@@ -286,8 +289,8 @@ vi.mock("../state/terminalSessions", async () => {
   };
 });
 vi.mock("../state/session", () => ({
-  useEnvironmentScope: () => true,
-  readEnvironmentScope: () => true,
+  useEnvironmentScope: () => !fixture.readOnly,
+  readEnvironmentScope: () => !fixture.readOnly,
 }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand:
@@ -329,7 +332,11 @@ vi.mock("../state/use-atom-command", () => ({
 // The commands are replaced above; importing their runtime would connect a client.
 vi.mock("../state/server", async () => {
   const Atom = await import("effect/reactivity/Atom");
-  const config = Atom.make(null);
+  const config = Atom.make({
+    terminalSizeTakeOver: true,
+    settings: {},
+    environment: { platform: { os: "linux" } },
+  });
   return {
     serverEnvironment: { configValueAtom: () => config },
     themeServerEnvironmentThemesAtom: Atom.make([]),
@@ -396,6 +403,7 @@ vi.mock("../hooks/useSettings", async () => {
 });
 
 function Drawer(props: {
+  mode?: "drawer" | "panel";
   threadRef: ScopedThreadRef;
   cwd?: string;
   visible?: boolean;
@@ -420,6 +428,7 @@ function Drawer(props: {
   const activeTerminalId = props.activeTerminalId ?? "term-1";
   return (
     <ThreadTerminalDrawer
+      mode={props.mode ?? "drawer"}
       threadRef={props.threadRef}
       threadId={props.threadRef.threadId}
       cwd={props.cwd ?? "/repo"}
@@ -474,6 +483,7 @@ function setup(originalStatus: "starting" | "running" | "exited" = "exited") {
   fixture.surfaceOptions = [];
   fixture.surfaceMounts = [];
   fixture.reportedSize = null;
+  fixture.readOnly = false;
   fixture.runResize = () => Promise.resolve(AsyncResult.success(undefined));
   fixture.runWrite = () => Promise.resolve({ _tag: "Success" });
   fixture.supportsConditionalWrites = true;
@@ -894,6 +904,52 @@ it("keeps writable terminals attached while hidden so terminal replies and chunk
   expect(fixture.messages).toEqual(["\x1b[6n", "incremental-delta\r\n"]);
 });
 
+it.each([false, true])(
+  "offers this window's size only to someone who can type (read only: %s)",
+  async (readOnly) => {
+    const { other: threadRef } = setup();
+    fixture.readOnly = readOnly;
+    const resizes: unknown[] = [];
+    const toasts = vi.spyOn(toastManager, "add");
+    fixture.runResize = async (args) => {
+      resizes.push(args);
+      return AsyncResult.success(undefined);
+    };
+    await using screen = await render(
+      <Drawer threadRef={threadRef} visible onCloseTerminal={() => {}} />,
+    );
+    await act(async () => fixture.pendingSurfaces.shift()?.());
+    const button = screen.getByRole("button", { name: "Use my size" });
+    await expect.element(button).not.toBeInTheDocument();
+    await act(async () => fixture.surfaceOptions.at(-1)!.onSharedSizeChange!(true));
+    if (readOnly) {
+      await expect.element(button).not.toBeInTheDocument();
+      return;
+    }
+    await button.click();
+    expect(resizes.at(-1)).toEqual({
+      environmentId: threadRef.environmentId,
+      input: {
+        threadId: threadRef.threadId,
+        terminalId: "term-1",
+        cols: 90,
+        rows: 24,
+        takeOver: true,
+      },
+    });
+    await act(async () => {
+      fixture.sessionEvent(threadRef, "snapshot", 123, { cols: 45, rows: 20 });
+    });
+    await vi.waitFor(
+      () =>
+        expect(toasts).toHaveBeenCalledWith(
+          expect.objectContaining({ title: "Another device limits the size of this terminal." }),
+        ),
+      2_000,
+    );
+  },
+);
+
 it("keeps shared grid and avoids duplicate errors while awaiting incremental re-attach", async () => {
   const { other: threadRef } = setup();
   fixture.setSession(threadRef, "closed", 0);
@@ -1232,39 +1288,109 @@ const SPLIT = {
   layout: { direction: "horizontal", ratio: 0.5, first: "term-1", second: "term-2" },
 } as const;
 
-it("resizes a split with its divider and reports the size once", async () => {
-  const { other: threadRef } = setup("running");
-  const onPaneLayoutChange = vi.fn();
-  await using screen = await render(
-    <Drawer
-      threadRef={threadRef}
-      onCloseTerminal={() => {}}
-      terminalIds={["term-1", "term-2"]}
-      terminalGroup={SPLIT}
-      onPaneLayoutChange={onPaneLayoutChange}
-    />,
-  );
-  const divider = screen.getByRole("separator", { name: "Resize pane width" }).element();
-  const pane = () => document.querySelector('[data-pane="term-1"]')!.getBoundingClientRect();
-  const { left, width } = pane();
-  const pointer = (type: string, clientX: number) =>
-    act(async () => {
-      divider.dispatchEvent(
-        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX, clientY: 5 }),
-      );
-    });
-  // A synthetic pointer cannot be captured.
-  vi.spyOn(divider as HTMLElement, "setPointerCapture").mockImplementation(() => {});
-  await pointer("pointerdown", left + width);
-  await pointer("pointermove", left + width * 1.2);
-  await pointer("pointermove", left + width * 1.5);
-  expect(pane().width).toBeCloseTo(width * 1.5, 0);
-  expect(onPaneLayoutChange).not.toHaveBeenCalled();
-  await pointer("pointerup", left + width * 1.5);
-  expect(onPaneLayoutChange.mock.calls).toEqual([
-    ["group-1", { root: { ...SPLIT.layout, ratio: expect.closeTo(0.75) }, zoomed: false }],
-  ]);
-});
+it.each(["drawer", "panel"] as const)(
+  "keeps a dragged divider across zoom and tab changes in the %s",
+  async (mode) => {
+    await import("~/index.css");
+    await page.viewport(1100, 780);
+    const { other: threadRef } = setup("running");
+    const onPaneLayoutChange = vi.fn();
+    let layout: PaneLayout = { root: SPLIT.layout, zoomed: false };
+    const drawer = () => (
+      <div className={mode === "panel" ? "flex h-60" : undefined}>
+        <Drawer
+          mode={mode}
+          threadRef={threadRef}
+          onCloseTerminal={() => {}}
+          terminalIds={["term-1", "term-2"]}
+          terminalGroup={{ layout: layout.root, ...(layout.zoomed ? { zoomed: true } : {}) }}
+          onPaneLayoutChange={(_group, next) => {
+            layout = next;
+            onPaneLayoutChange(next);
+          }}
+        />
+      </div>
+    );
+    await using screen = await render(drawer());
+    const divider = () =>
+      screen.getByRole("separator", { name: "Resize pane width" }).element() as HTMLElement;
+    const pane = (id = "term-1") => document.querySelector<HTMLElement>(`[data-pane="${id}"]`)!;
+    const width = () => pane().getBoundingClientRect().width;
+    const total = width() * 2;
+    const showsWidth = (expected: number) =>
+      vi.waitFor(() => expect(width()).toBeCloseTo(expected, 0));
+    const press = () => {
+      const box = divider().getBoundingClientRect();
+      const send = (
+        type: "mousePressed" | "mouseMoved" | "mouseReleased",
+        by: number,
+        buttons: number,
+      ) =>
+        cdp().send("Input.dispatchMouseEvent", {
+          type,
+          x: box.x + box.width / 2 + by,
+          y: box.y + box.height / 2,
+          button: "left",
+          buttons,
+        });
+      return {
+        down: () => send("mousePressed", 0, 1),
+        move: (by: number) => send("mouseMoved", by, 1),
+        up: (by: number) => send("mouseReleased", by, 0),
+      };
+    };
+    const shell = pane().querySelector<HTMLElement>('[tabindex="-1"]')!;
+    shell.focus();
+
+    let drag = press();
+    await drag.down();
+    await drag.move(20);
+    await drag.move(60);
+    await showsWidth(total / 2 + 60);
+    expect(onPaneLayoutChange).not.toHaveBeenCalled();
+    await drag.up(60);
+    expect(onPaneLayoutChange).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(shell);
+
+    layout = { ...layout, zoomed: true };
+    await screen.rerender(drawer());
+    await showsWidth(total);
+    layout = { ...layout, zoomed: false };
+    await screen.rerender(drawer());
+    await showsWidth(total / 2 + 60);
+    await screen.rerender(<div />);
+    await screen.rerender(drawer());
+    await showsWidth(total / 2 + 60);
+
+    // The release can be lost: the pointer comes back with no button, or a key is next.
+    drag = press();
+    await drag.down();
+    await drag.move(-40);
+    await cdp().send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5, buttons: 0 });
+    await vi.waitFor(() => expect(onPaneLayoutChange).toHaveBeenCalledTimes(2));
+    await screen.rerender(drawer());
+    await showsWidth(total / 2 + 20);
+    await drag.up(-40);
+    await page.elementLocator(pane("term-2")).click();
+    expect(pane("term-2").contains(document.activeElement)).toBe(true);
+    drag = press();
+    await drag.down();
+    await drag.move(-20);
+    await userEvent.keyboard("a");
+    expect(onPaneLayoutChange).toHaveBeenCalledTimes(3);
+    await screen.rerender(drawer());
+    await showsWidth(total / 2);
+    await drag.up(-20);
+    drag = press();
+    await drag.down();
+    await drag.move(-50);
+    await showsWidth(total / 2 - 50);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(width()).toBeCloseTo(total / 2, 0));
+    await drag.up(-50);
+    expect(onPaneLayoutChange).toHaveBeenCalledTimes(3);
+  },
+);
 
 it("fills the tab with one pane and keeps the others running behind it", async () => {
   const { other: threadRef } = setup("running");
@@ -1322,7 +1448,7 @@ function dragTerminalWithMouse(element: Element) {
       await mouse.send("Input.dispatchMouseEvent", {
         type: "mousePressed",
         x: box.x + 3,
-        y: box.y + 3,
+        y: box.y + box.height / 2,
         button: "left",
         buttons: 1,
       });
@@ -1415,9 +1541,16 @@ it("marks an outside drop on a full drawer tab as blocked but still allows a swa
       onDropPaneBetweenGroups={onDropPaneBetweenGroups}
     />,
   );
-  const source = screen.getByRole("button", { name: "Terminal 5", exact: true }).element();
+  const list = screen.getByRole("button", { name: "5 terminals" });
+  const openList = async () => {
+    await list.click();
+    await expect
+      .element(page.getByRole("button", { name: "Terminal 5", exact: true }))
+      .toBeVisible();
+    return page.getByRole("button", { name: "Terminal 5", exact: true }).element();
+  };
   const box = document.querySelector('[data-pane="term-1"]')!.getBoundingClientRect();
-  const mouse = dragTerminalWithMouse(source);
+  let mouse = dragTerminalWithMouse(await openList());
   await mouse.start();
   await mouse.point("mouseMoved", box.left + 10, box.top + box.height / 2);
   await vi.waitFor(() =>
@@ -1427,8 +1560,66 @@ it("marks an outside drop on a full drawer tab as blocked but still allows a swa
   );
   await mouse.point("mouseReleased", box.left + 10, box.top + box.height / 2);
   expect(onDropPaneBetweenGroups).not.toHaveBeenCalled();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  mouse = dragTerminalWithMouse(await openList());
   await mouse.start();
   await mouse.point("mouseMoved", box.left + box.width / 2, box.top + box.height / 2);
   await mouse.point("mouseReleased", box.left + box.width / 2, box.top + box.height / 2);
   expect(onDropPaneBetweenGroups).toHaveBeenCalledExactlyOnceWith("term-5", "term-1", "swap");
+});
+
+it("keeps the terminal list closed until asked, pins it, and hides it for a full-size pane", async () => {
+  await import("~/index.css");
+  await page.viewport(1100, 780);
+  localStorage.removeItem("t3code:terminal-list-pinned");
+  const { other: threadRef } = setup("running");
+  const onActiveTerminalChange = vi.fn();
+  const onPaneLayoutChange = vi.fn();
+  const drawer = (zoomed: boolean) => (
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      terminalIds={["term-1", "term-2", "term-3"]}
+      terminalGroups={[
+        {
+          id: "group-1",
+          terminalIds: ["term-1", "term-2"],
+          layout: SPLIT.layout,
+          ...(zoomed ? { zoomed: true as const } : {}),
+        },
+        { id: "group-2", terminalIds: ["term-3"] },
+      ]}
+      onActiveTerminalChange={onActiveTerminalChange}
+      onPaneLayoutChange={onPaneLayoutChange}
+    />
+  );
+  await using screen = await render(drawer(false));
+  const width = () => document.querySelector('[data-pane="term-1"]')!.getBoundingClientRect().width;
+  const button = screen.getByRole("button", { name: "3 terminals" });
+  const third = page.getByRole("button", { name: "Terminal 3", exact: true });
+  const full = width();
+  expect(full * 2).toBeCloseTo(screen.container.getBoundingClientRect().width, 0);
+  await expect.element(third).not.toBeInTheDocument();
+  await button.click();
+  await third.click();
+  expect(onActiveTerminalChange).toHaveBeenLastCalledWith("term-3");
+  await expect.element(third).not.toBeInTheDocument();
+
+  await button.click();
+  await page.getByRole("button", { name: "Pin the terminal list" }).click();
+  await expect.element(third).toBeVisible();
+  expect(width()).toBeLessThan(full);
+  await screen.rerender(drawer(true));
+  await expect.element(third).not.toBeInTheDocument();
+  await screen.rerender(drawer(false));
+  await expect.element(third).toBeVisible();
+  await button.click();
+  await expect.element(third).not.toBeInTheDocument();
+  expect(width()).toBeCloseTo(full, 0);
+
+  await screen.getByRole("button", { name: "Full-size pane on or off" }).first().click();
+  expect(onPaneLayoutChange).toHaveBeenLastCalledWith("group-1", {
+    root: SPLIT.layout,
+    zoomed: true,
+  });
 });

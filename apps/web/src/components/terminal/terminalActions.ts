@@ -204,10 +204,12 @@ export type TerminalActionHandler = (context: {
 
 export type TerminalActionHandlers = Record<TerminalKeybindingCommand, TerminalActionHandler>;
 
+/** With `terminalId`, acts on that terminal or returns false when it is not on screen. */
 type TerminalActionRunner = (
   command: TerminalKeybindingCommand,
   terminalFocusOwner: TerminalFocusOwner | null,
-) => void;
+  terminalId?: string,
+) => boolean;
 
 const runners = new Map<string, TerminalActionRunner>();
 
@@ -222,6 +224,6 @@ export function registerTerminalActions(threadKey: string, run: TerminalActionRu
 export function runTerminalAction(
   threadKey: string,
   ...action: Parameters<TerminalActionRunner>
-): void {
-  runners.get(threadKey)?.(...action);
+): boolean {
+  return runners.get(threadKey)?.(...action) ?? false;
 }

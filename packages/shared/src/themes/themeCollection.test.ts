@@ -179,6 +179,24 @@ it("keeps workspace text, outlines and state marks readable in every bundled the
   expect(failures.join("\n")).toBe("");
 });
 
+it("sets the selected chat, tab and pane apart in every bundled theme", () => {
+  const failures = APP_THEMES.flatMap((theme) =>
+    (["light", "dark"] as const).flatMap((mode) => {
+      const colors = getThemeColorsForAppearance(theme, mode);
+      if (!colors) return [];
+      return (["sidebarRowActive", "sidebarRowSelected"] as const).flatMap((row) =>
+        (["sidebar", "canvas"] as const).flatMap((surface) => {
+          const contrast = themeContrast(colors[row], colors[surface]);
+          return contrast < 1.19
+            ? [`${theme.id} ${mode} ${row} on ${surface}: ${contrast.toFixed(2)}`]
+            : [];
+        }),
+      );
+    }),
+  );
+  expect(failures).toEqual([]);
+});
+
 it("distinguishes the main syntax scopes on each themed chat and code surface", () => {
   const mainScopes = [
     "tag",

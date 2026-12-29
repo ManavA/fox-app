@@ -304,7 +304,11 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
             <span
               className={cn(
                 "min-w-0 flex-1 truncate font-medium",
-                singleLine ? "text-sm text-foreground/90" : "text-xs text-secondary-label",
+                singleLine
+                  ? props.isActive
+                    ? "text-sm"
+                    : "text-sm text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+                  : "text-xs text-secondary-label",
               )}
               dir={
                 singleLine

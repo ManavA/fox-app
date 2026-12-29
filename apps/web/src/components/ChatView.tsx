@@ -18,6 +18,7 @@ import {
   useChatRightPanelState,
   useWorkspaceRightPanel,
   useWorkspaceTabs,
+  useWorkspaceTitleMount,
 } from "./chat/ChatRightPanelContext";
 import { useThreadHasSubagents } from "../state/entities";
 import {
@@ -744,6 +745,7 @@ export default function ChatView(props: ChatViewProps) {
     ? (workspacePanel.mount ?? undefined)
     : portalContainer;
   const inWorkspaceTabs = useWorkspaceTabs();
+  const titleMount = useWorkspaceTitleMount();
   const workspacePanelKind = workspacePanel?.kind ?? null;
   const workspacePanelVisible = workspacePanel?.visible === true;
   const workspaceTerminalId = workspacePanel?.terminalId;
@@ -2493,7 +2495,7 @@ export default function ChatView(props: ChatViewProps) {
     runShellCommandStable,
     runFoxCommandStable,
     setTerminalOpenStable,
-    splitPanelTerminalStable,
+    splitPanelTerminalToFit,
     renameTerminal,
     toggleTerminalVisibilityStable,
     shortcuts: terminalShortcuts,
@@ -4444,7 +4446,7 @@ export default function ChatView(props: ChatViewProps) {
         launchContext: activeTerminalLaunchContext ?? null,
         keybindings,
         onAddTerminalContext: addTerminalContextToDraftStable,
-        onSplitTerminal: splitPanelTerminalStable,
+        onSplitTerminal: splitPanelTerminalToFit,
         onNewTerminal: addTerminalSurfaceStable,
         onActiveTerminalChange: activatePanelTerminalStable,
         onCloseTerminal: closePanelTerminalStable,
@@ -4648,6 +4650,38 @@ export default function ChatView(props: ChatViewProps) {
         }
       />
     ) : null;
+  const chatHeader = (inTitleRow: boolean) => (
+    <ChatHeader
+      inTitleRow={inTitleRow}
+      activeThreadEnvironmentId={activeThread.environmentId}
+      activeThreadId={activeThread.id}
+      isServerThread={isServerThread}
+      activeThreadTitle={activeThread.title}
+      activeThreadLinkOrigin={
+        activeThreadShell?.linkOrigin == null
+          ? null
+          : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
+      }
+      activeProject={activeProject ?? null}
+      terminalPath={null}
+      originTitle={originLink?.title ?? null}
+      originDescription={originLink?.description ?? null}
+      onOpenOrigin={openOriginStable}
+      originThreadEnvironmentId={originRef?.environmentId}
+      originThreadId={originRef?.threadId}
+      rightPanelOpen={inlineRightPanelOwnsTitleBar}
+      reservePanelControls={
+        !inWorkspaceTabs &&
+        (rightPanelControlsAtRoot || (workspacePanel === null && !rightPanelControlsInPanel))
+      }
+      // A pop-out is pinned to its thread, so its project is a label there.
+      {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
+      {...(activeDraftLogicalProjectKey
+        ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
+        : {})}
+      {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+    />
+  );
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -4675,7 +4709,7 @@ export default function ChatView(props: ChatViewProps) {
           {
             "--chat-header-height": terminalLook
               ? "1lh"
-              : embedded
+              : embedded || titleMount !== undefined
                 ? "0px"
                 : "var(--workspace-topbar-height)",
           } as CSSProperties
@@ -4704,7 +4738,9 @@ export default function ChatView(props: ChatViewProps) {
               />
             </header>
           ) : null}
-          {embedded || terminalLook ? null : (
+          {embedded || terminalLook ? null : titleMount !== undefined ? (
+            titleMount && createPortal(chatHeader(true), titleMount)
+          ) : (
             <header
               data-chat-header
               className={cn(
@@ -4732,38 +4768,7 @@ export default function ChatView(props: ChatViewProps) {
               !rightPanelControlsInPanel
                 ? panelLayoutControls
                 : null}
-              <ChatHeader
-                activeThreadEnvironmentId={activeThread.environmentId}
-                activeThreadId={activeThread.id}
-                isServerThread={isServerThread}
-                activeThreadTitle={activeThread.title}
-                activeThreadLinkOrigin={
-                  activeThreadShell?.linkOrigin == null
-                    ? null
-                    : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
-                }
-                activeProject={activeProject ?? null}
-                terminalPath={terminalLook ? gitCwd : null}
-                originTitle={originLink?.title ?? null}
-                originDescription={originLink?.description ?? null}
-                onOpenOrigin={openOriginStable}
-                originThreadEnvironmentId={originRef?.environmentId}
-                originThreadId={originRef?.threadId}
-                rightPanelOpen={inlineRightPanelOwnsTitleBar}
-                reservePanelControls={
-                  !inWorkspaceTabs &&
-                  (rightPanelControlsAtRoot ||
-                    (workspacePanel === null && !rightPanelControlsInPanel))
-                }
-                // A pop-out is pinned to its thread, so its project is a label there.
-                {...(poppedOut
-                  ? {}
-                  : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
-                {...(activeDraftLogicalProjectKey
-                  ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
-                  : {})}
-                {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-              />
+              {chatHeader(false)}
             </header>
           )}
         </div>

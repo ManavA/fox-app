@@ -3,6 +3,7 @@ import {
   type KnownTerminalSession,
 } from "@t3tools/client-runtime/state/terminal";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useChatRightPanelStore, useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import type { CloseTerminal } from "../ThreadTerminalDrawer";
 import { canCloseStopProgram } from "../../state/terminalSessions";
@@ -85,6 +86,9 @@ import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 const SCRIPT_TERMINAL_COLS = 120;
 const SCRIPT_TERMINAL_ROWS = 30;
+/** What most programs expect; side by side needs this much for each pane. */
+const NORMAL_OUTPUT_COLS = 80;
+const MIN_STACKED_ROWS = 6;
 
 const seenPresentations = new Map<string, string>();
 
@@ -525,12 +529,27 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     focusTerminal(activeThreadRef, launched.terminalId);
     void launched.result;
   };
-  const splitPanelTerminalStable = useStableCallback(splitPanelTerminal);
+  const splitPanelTerminalToFit = useStableCallback(() => {
+    const besideChat = workspace === null || workspace.paneActionsMount !== null;
+    const grid =
+      besideChat && activeThreadRef && activeRightPanelSurface?.kind === "terminal"
+        ? terminalViewportActions(
+            activeThreadRef,
+            activeRightPanelSurface.activeTerminalId,
+          )?.fittingGrid()
+        : undefined;
+    const stacks =
+      grid !== undefined && grid.cols < 2 * NORMAL_OUTPUT_COLS && grid.rows >= 2 * MIN_STACKED_ROWS;
+    splitPanelTerminal(stacks ? "vertical" : "horizontal");
+  });
   const activatePanelTerminal = (terminalId: string) => {
-    if (!activeThreadRef || activeRightPanelSurface?.kind !== "terminal") return;
-    rightPanelStore
-      .getState()
-      .activateTerminal(activeThreadRef, activeRightPanelSurface.id, terminalId);
+    if (!activeThreadRef) return;
+    const store = rightPanelStore.getState();
+    const surface = selectThreadRightPanelState(store.byThreadKey, activeThreadRef).surfaces.find(
+      (entry) => entry.kind === "terminal" && entry.terminalIds.includes(terminalId),
+    );
+    if (!surface) return;
+    store.activateTerminal(activeThreadRef, surface.id, terminalId);
     focusTerminal(activeThreadRef, terminalId);
   };
   const activatePanelTerminalStable = useStableCallback(activatePanelTerminal);
@@ -753,6 +772,15 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     "terminal.nextCommand": onViewport((actions) => actions.jumpToCommand("next")),
   } satisfies TerminalActionHandlers;
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const showPaletteTerminal = useEffectEvent(
+    (focusOwner: TerminalFocusOwner | null, terminalId: string) => {
+      const tab = shownTab(focusOwner);
+      if (!tab?.panes.terminalIds.includes(terminalId)) return false;
+      // Something else may have been activated while the palette was open.
+      if (tab.terminalId !== terminalId) flushSync(() => tab.activate(terminalId));
+      return true;
+    },
+  );
   const runFromPalette = useEffectEvent(
     (command: TerminalKeybindingCommand, focusOwner: TerminalFocusOwner | null) => {
       const shownOwner = terminalUiState.terminalOpen
@@ -773,9 +801,11 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the shown thread's terminal actions with the palette, which is mounted outside the chat
   useEffect(() => {
     if (activeThreadKey === null) return;
-    return registerTerminalActions(activeThreadKey, (command, owner) =>
-      runFromPalette(command, owner),
-    );
+    return registerTerminalActions(activeThreadKey, (command, owner, terminalId) => {
+      if (terminalId !== undefined && !showPaletteTerminal(owner, terminalId)) return false;
+      runFromPalette(command, owner);
+      return true;
+    });
   }, [activeThreadKey]);
   return {
     shortcuts,
@@ -792,7 +822,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     runShellCommandStable,
     runFoxCommandStable,
     setTerminalOpenStable,
-    splitPanelTerminalStable,
+    splitPanelTerminalToFit,
     splitTerminalStable,
     renameTerminal: terminalActions.renameTerminal,
     toggleTerminalVisibilityStable,
