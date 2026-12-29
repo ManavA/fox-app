@@ -98,7 +98,7 @@ struct WireAnswer: Codable, Sendable {
   let commandId: String
   let threadId: String
   let requestId: String
-  let answers: [String: String]?
+  let answers: [String: QuestionAnswer]?
   let decision: ApprovalDecision?
   let feedback: String?
 }
@@ -212,6 +212,9 @@ struct WireQuestion: Codable, Sendable {
   let options: [WireOption]
   let allowCustomAnswer: Bool?
   let multiSelect: Bool?
+  let required: Bool?
+  let minSelections: Int?
+  let initialAnswer: String?
 }
 
 struct WireItem: Codable, Sendable {

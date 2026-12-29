@@ -211,6 +211,9 @@ extension Link {
           creationSource: "web", messageId: UUID().uuidString, text: text, attachments: attachments,
           dispatchMode: mode.wire))
     case .answer(let id, let request, let answers):
+      try await dispatch(
+        .respond(id, requestID: request, answers: answers.mapValues(QuestionAnswer.text)))
+    case .respond(let id, let request, let answers):
       try await call(
         Wire.dispatch,
         WireAnswer(

@@ -16,6 +16,28 @@ public struct Question: Codable, Sendable, Identifiable, Equatable {
   public let id, text: String
   public let choices: [Choice]
   public let allowsText, multiple: Bool
+  public var required: Bool?
+  public var minSelections: Int?
+  public var initialAnswer: String?
+}
+public enum QuestionAnswer: Codable, Sendable, Equatable {
+  case text(String)
+  case choices([String])
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.singleValueContainer()
+    if let text = try? c.decode(String.self) {
+      self = .text(text)
+    } else {
+      self = .choices(try c.decode([String].self))
+    }
+  }
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.singleValueContainer()
+    switch self {
+    case .text(let value): try c.encode(value)
+    case .choices(let values): try c.encode(values)
+    }
+  }
 }
 public enum RowState: String, Codable, Sendable {
   case idle, pending, queued, running, waiting, completed, failed, cancelled, interrupted

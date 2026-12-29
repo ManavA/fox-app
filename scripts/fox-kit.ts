@@ -164,7 +164,7 @@ export const generate = Effect.gen(function* () {
         "Answer",
         commandShape("runtime-request.respond"),
         "type commandId threadId requestId answers decision feedback",
-        { decision: "ApprovalDecision", answers: "[String: String]" },
+        { decision: "ApprovalDecision", answers: "[String: QuestionAnswer]" },
       ),
       record("Rename", commandShape("thread.metadata.update"), "type commandId threadId title"),
       record(
@@ -239,9 +239,14 @@ export const generate = Effect.gen(function* () {
         { ...question.properties?.options?.items, required: ["label"] },
         "label value description",
       ),
-      record("Question", question, "id question options allowCustomAnswer multiSelect", {
-        options: "[WireOption]",
-      }),
+      record(
+        "Question",
+        question,
+        "id question options allowCustomAnswer multiSelect required minSelections initialAnswer",
+        {
+          options: "[WireOption]",
+        },
+      ),
       record(
         "Item",
         shapes.Item,

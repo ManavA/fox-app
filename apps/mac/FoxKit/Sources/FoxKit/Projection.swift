@@ -80,7 +80,8 @@ extension WireItem {
           id: q.id, text: q.question,
           choices: q.options.map {
             .init(label: $0.label, value: $0.value ?? $0.label, description: $0.description)
-          }, allowsText: q.allowCustomAnswer ?? true, multiple: q.multiSelect ?? false)
+          }, allowsText: q.allowCustomAnswer ?? true, multiple: q.multiSelect ?? false,
+          required: q.required, minSelections: q.minSelections, initialAnswer: q.initialAnswer)
       }
       row = ChatMessage(
         id: id, role: .question, text: list.map(\.text).joined(separator: "\n"), createdAt: time,
@@ -103,12 +104,13 @@ extension WireThread {
     default: state = .idle
     }
     let completion =
-      latestRunQuiet == true ? lastResultAt ?? latestRunCompletedAt : latestRunCompletedAt
+      latestRunQuiet == true ? lastResultAt : latestRunCompletedAt
     return Chat(
       id: id, projectID: projectId, title: title, status: state, updatedAt: date(updatedAt),
       parentID: lineage.relationshipToParent == "subagent" ? lineage.parentThreadId : nil,
       model: modelSelection, activeRunID: activeRunId,
-      unread: date(completion ?? "") > date(lastVisitedAt ?? ""))
+      unread: status != "cancelled" && status != "interrupted" && lastVisitedAt != nil
+        && date(completion ?? "") > date(lastVisitedAt ?? ""))
   }
 }
 extension WireProject {

@@ -110,6 +110,7 @@ public enum FoxCommand: Sendable {
   case openTerminal(TerminalRef, cwd: String, size: TerminalSize, model: FoxModel? = nil)
   case closeTerminal(TerminalRef)
   case stop(ChatID)
+  case respond(ChatID, requestID: String, answers: [String: QuestionAnswer])
   case answer(ChatID, requestID: String, answers: [String: String])
   case rename(ChatID, title: String)
   case archive(ChatID)

@@ -194,6 +194,15 @@ public actor FixtureServer: FoxServer {
         Chat(id: id, projectID: project, title: title, status: .idle, updatedAt: Date()))
     case .message(let id, let text):
       append(id, text)
+    case .respond(let id, _, let answers):
+      append(
+        id,
+        answers.values.flatMap { value -> [String] in
+          switch value {
+          case .text(let text): [text]
+          case .choices(let list): list
+          }
+        }.sorted().joined(separator: ", "))
     case .answer(let id, _, let answers):
       append(id, answers.values.sorted().joined(separator: ", "))
     case .rename(let id, let title):

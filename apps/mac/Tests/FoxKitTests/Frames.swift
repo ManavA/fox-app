@@ -173,3 +173,16 @@ private let frames = #"""
   #expect(await states.next() == .waiting(retryAt: .distantFuture))
   await pool.remove("a")
 }
+
+@Test func multipleAnswers() throws {
+  let value = WireAnswer(
+    type: Wire.runtimeRequestRespond, commandId: "c", threadId: "t", requestId: "r",
+    answers: ["a": .text("custom"), "b": .choices([]), "c": .choices(["one", "two"])],
+    decision: nil, feedback: nil)
+  let data = try JSONEncoder().encode(value)
+  let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  let answers = try #require(fields["answers"] as? [String: Any])
+  #expect(answers["b"] as? [String] == [])
+  #expect(answers["c"] as? [String] == ["one", "two"])
+  #expect(answers["a"] as? String == "custom")
+}
