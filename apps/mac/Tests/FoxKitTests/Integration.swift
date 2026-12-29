@@ -206,3 +206,76 @@ private actor MemoryStore: SessionStore {
   func load(base: URL, environmentID: String) -> Data? { data }
   func save(_ value: Data?, base: URL, environmentID: String) { data = value }
 }
+
+#if os(macOS)
+  @Test(
+    .enabled(if: ProcessInfo.processInfo.environment["FOX_KIT_LIVE"] == "1"),
+    .timeLimit(.minutes(1)))
+  func localRelay() async throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let process = Process()
+    let input = Pipe()
+    let output = Pipe()
+    process.currentDirectoryURL = root.appending(path: "infra/relay")
+    process.executableURL = URL(filePath: "/usr/bin/env")
+    process.standardInput = input
+    process.standardOutput = output
+    process.environment = [
+      "PATH": ProcessInfo.processInfo.environment["PATH"] ?? "",
+      "HOME": root.appending(path: "apps/mac/.build").path, "T3CODE_TELEMETRY_ENABLED": "false",
+      "T3CODE_NO_BROWSER": "1",
+    ]
+    // The repository's story handler accepts real HTTP requests in process. No public DNS or cloud account.
+    process.arguments = [
+      "node", "--input-type=module", "-e",
+      #"""
+      import * as Story from "./testkit/story/Story.ts";
+      import * as Effect from "effect/Effect";
+      import * as TestClock from "effect/testing/TestClock";
+      import {createInterface} from "node:readline";
+      const lines=createInterface({input:process.stdin})[Symbol.asyncIterator]();
+      const story=Story.make({startTime:Date.now()});
+      const host=Story.Host.ref("env-kit"),user=Story.User.ref("kit");
+      const serve=Story.do("native connect",({ctx})=>Effect.gen(function*(){
+        for(let i=0;i<2;i++){
+          const line=yield* Effect.promise(()=>lines.next());
+          if(line.done) return;
+          const {path,headers,body}=JSON.parse(line.value);
+          const res=yield* ctx.fetch(path,{method:"POST",headers,body});
+          console.log(JSON.stringify([res.status,res.text]));
+        }
+      }));
+      await Effect.runPromise(story(Story.User.link(user,host),serve).pipe(Effect.provide(TestClock.layer())));
+      """#,
+    ]
+    try process.run()
+    defer {
+      try? input.fileHandleForWriting.close()
+      if process.isRunning { process.terminate() }
+      process.waitUntilExit()
+    }
+    let relay = try RelayClient(issuer: #require(URL(string: "https://relay.example.test")))
+    var lines = output.fileHandleForReading.bytes.lines.makeAsyncIterator()
+    let route = try await relay.resolve("env-kit", "session-kit") { req in
+      let payload: [String: Any] = [
+        "path": req.url!.path, "headers": req.allHTTPHeaderFields ?? [:],
+        "body": String(decoding: req.httpBody!, as: UTF8.self),
+      ]
+      try input.fileHandleForWriting.write(
+        contentsOf: JSONSerialization.data(withJSONObject: payload) + Data([10]))
+      guard let line = try await lines.next(),
+        let fields = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [Any],
+        fields.count == 2, let status = fields.first as? Int, let body = fields.last as? String
+      else { throw FoxClientError.invalidFrame }
+      guard status == 200 else { throw FoxClientError.rejected("Relay HTTP \(status)") }
+      return Data(body.utf8)
+    }
+    #expect(route.base.scheme == "https")
+    guard case .pairing(let token) = route.credential else {
+      Issue.record("Missing bootstrap")
+      return
+    }
+    #expect(!token.isEmpty)
+  }
+#endif

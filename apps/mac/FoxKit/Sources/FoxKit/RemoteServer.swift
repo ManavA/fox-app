@@ -12,6 +12,7 @@ public struct FoxModel: Codable, Sendable, Equatable {
 
 public final class RemoteServer: FoxServer {
   let link: Link
+  init(link: Link) { self.link = link }
 
   public convenience init(
     pairingLink: URL, model: FoxModel, expectedEnvironmentID: String? = nil,
