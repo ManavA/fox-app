@@ -584,7 +584,10 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
             .pack({ cwd: laptop, handoffId: "planted", outDir })
             .pipe(Effect.flip);
 
-          assert.match(refused.message, declared ? /keeps its own \.git folder/ : /sub/);
+          assert.match(
+            refused.message,
+            declared ? /keeps its own \.git folder.*Commit and push the work in it/ : /sub/,
+          );
           const started = (yield* fileSystem.readDirectory(root)).filter((name) =>
             name.startsWith("started"),
           );

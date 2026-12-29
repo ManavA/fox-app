@@ -1010,11 +1010,11 @@ const make = Effect.gen(function* () {
           yield* requireValidDeclaration(decl, displayPath);
           if (hasGit) {
             // Its settings can start programs, and an agent can write those of a `.git` folder.
-            const repository = yield* nestedInspection.bind(subDir, gitDir);
+            const repository = yield* nestedInspection.bind(subDir, gitDir, dir);
             if (repository === null) {
               return yield* new HandoffGitStepError({
                 step: "submodule",
-                detail: `Submodule ${displayPath} keeps its own .git folder, so Fox does not look inside. Remove its folder, run \`git submodule update --init\`, then move again.`,
+                detail: `Submodule ${displayPath} keeps its own .git folder, so Fox does not look inside. Commit and push the work in it, or copy its folder to another place. Then remove the folder, run \`git submodule update --init\` and move again.`,
               });
             }
             yield* verifyCleanSubmodule(
