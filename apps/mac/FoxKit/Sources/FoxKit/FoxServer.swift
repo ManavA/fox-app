@@ -1,16 +1,17 @@
 import Foundation
+
 public protocol FoxServer: Sendable {
-  func connection() -> AsyncStream<ConnectionState>            // connecting, ready(ServerInfo), waiting(retryAt), needsPairing, failed
-  func shell() -> AsyncThrowingStream<ShellState, Error>       // projects, chats, groups with status: needsYou, done, working, idle
-  func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> // snapshot, then changes
-  func send(_ command: FoxCommand) async throws                // new chat, message, stop, answer, rename, archive ...
+  func connection() -> AsyncStream<ConnectionState>  // connecting, ready(ServerInfo), waiting(retryAt), needsPairing, failed
+  func shell() -> AsyncThrowingStream<ShellState, Error>  // projects, chats, groups with status: needsYou, done, working, idle
+  func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error>  // snapshot, then changes
+  func send(_ command: FoxCommand) async throws  // new chat, message, stop, answer, rename, archive ...
   func providers() async throws -> [Provider]
-  func folders(_ partialPath:String) async throws -> [ServerFolder]
-  func terminals() -> AsyncThrowingStream<[TerminalInfo],Error>
+  func folders(_ partialPath: String) async throws -> [ServerFolder]
+  func terminals() -> AsyncThrowingStream<[TerminalInfo], Error>
   func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession
 }
 public protocol TerminalSession: Sendable {
-  func events() -> AsyncThrowingStream<TerminalEvent, Error>   // snapshot(Data), output(Data), title, exit(code)
+  func events() -> AsyncThrowingStream<TerminalEvent, Error>  // snapshot(Data), output(Data), title, exit(code)
   func write(_ bytes: Data) async throws
   func resize(_ size: TerminalSize) async throws
 }
@@ -26,7 +27,11 @@ public struct ServerInfo: Sendable, Equatable {
 }
 
 public enum ConnectionState: Sendable, Equatable {
-  case connecting, ready(ServerInfo), waiting(retryAt: Date), needsPairing, failed(String)
+  case connecting
+  case ready(ServerInfo)
+  case waiting(retryAt: Date)
+  case needsPairing
+  case failed(String)
 }
 
 public enum ChatStatus: String, Codable, Sendable, CaseIterable {
@@ -45,10 +50,10 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   public var status: ChatStatus
   public var updatedAt: Date
   public var parentID: ChatID?
-  public var model:FoxModel?
-  public var activeRunID:String?
-  public var unread=false
-  public var needsYou:Bool{status == .needsYou}
+  public var model: FoxModel?
+  public var activeRunID: String?
+  public var unread = false
+  public var needsYou: Bool { status == .needsYou }
 }
 
 public struct ChatGroup: Codable, Sendable, Identifiable, Equatable {
@@ -75,11 +80,11 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   public let createdAt: Date
   public var options: [String] = []
   public var streaming = false
-  public var requestID:String?
-  public var runID:String?
-  public var state:RowState = .completed
-  public var detail:RowDetail?
-  public var attachments:[Attachment]=[]
+  public var requestID: String?
+  public var runID: String?
+  public var state: RowState = .completed
+  public var detail: RowDetail?
+  public var attachments: [Attachment] = []
 }
 
 public enum ChatUpdate: Sendable, Equatable {
@@ -91,16 +96,16 @@ public enum ChatUpdate: Sendable, Equatable {
 public enum FoxCommand: Sendable {
   case newChat(projectID: ProjectID, id: ChatID, title: String)
   case message(ChatID, text: String)
-  case deliver(ChatID,text:String,attachments:[Attachment] = [],mode:Delivery = .immediate)
-  case editQueued(ChatID,runID:String,text:String)
-  case steerQueued(ChatID,runID:String,targetRunID:String)
-  case approve(ChatID,requestID:String,decision:ApprovalDecision,feedback:String? = nil)
-  case selectModel(ChatID,FoxModel)
-  case newProject(id:ProjectID,title:String,path:String)
+  case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate)
+  case editQueued(ChatID, runID: String, text: String)
+  case steerQueued(ChatID, runID: String, targetRunID: String)
+  case approve(ChatID, requestID: String, decision: ApprovalDecision, feedback: String? = nil)
+  case selectModel(ChatID, FoxModel)
+  case newProject(id: ProjectID, title: String, path: String)
   case delete(ChatID)
-  case undo(ChatID,scopeID:String,checkpointID:String)
-  case markRead(ChatID,Bool)
-  case openTerminal(TerminalRef,cwd:String,size:TerminalSize,model:FoxModel? = nil)
+  case undo(ChatID, scopeID: String, checkpointID: String)
+  case markRead(ChatID, Bool)
+  case openTerminal(TerminalRef, cwd: String, size: TerminalSize, model: FoxModel? = nil)
   case closeTerminal(TerminalRef)
   case stop(ChatID)
   case answer(ChatID, requestID: String, answers: [String: String])
@@ -127,5 +132,8 @@ public struct TerminalSize: Sendable, Equatable {
 }
 
 public enum TerminalEvent: Sendable, Equatable {
-  case snapshot(Data), output(Data), title(String), exit(Int)
+  case snapshot(Data)
+  case output(Data)
+  case title(String)
+  case exit(Int)
 }

@@ -1,114 +1,169 @@
 import Foundation
 
-public enum ApprovalDecision:String,Codable,Sendable { case accept, acceptForSession, acceptAlways, decline, cancel }
-public struct ApprovalChoice:Codable,Sendable,Equatable {
- public let decision:ApprovalDecision
- public let label:String
- public let warning,scope:String?
+public enum ApprovalDecision: String, Codable, Sendable {
+  case accept, acceptForSession, acceptAlways, decline, cancel
 }
-public struct Question: Codable,Sendable,Identifiable,Equatable {
- public struct Choice:Codable,Sendable,Equatable {public let label,value:String; public let description:String?}
- public let id,text:String
- public let choices:[Choice]
- public let allowsText,multiple:Bool
+public struct ApprovalChoice: Codable, Sendable, Equatable {
+  public let decision: ApprovalDecision
+  public let label: String
+  public let warning, scope: String?
 }
-public enum RowState:String,Codable,Sendable {case idle,pending,queued,running,waiting,completed,failed,cancelled,interrupted}
-public enum RowDetail:Codable,Sendable,Equatable {
- case questions([Question])
- case approval(prompt:String,command:String?,choices:[ApprovalChoice],decision:ApprovalDecision?)
- case thinking
- case tool(input:String?,output:String?,exitCode:Int?)
- case diff(path:String,patch:String?)
- case checkpoint(scopeID:String,checkpointID:String)
+public struct Question: Codable, Sendable, Identifiable, Equatable {
+  public struct Choice: Codable, Sendable, Equatable {
+    public let label, value: String
+    public let description: String?
+  }
+  public let id, text: String
+  public let choices: [Choice]
+  public let allowsText, multiple: Bool
 }
-public struct Attachment:Codable,Sendable,Equatable,Identifiable {
- public enum Kind:String,Codable,Sendable {case image,file,unknown
- public init(from decoder:Decoder)throws {self = Self(rawValue:try decoder.singleValueContainer().decode(String.self)) ?? .unknown}}
- public let type:Kind
- public let id,name,mimeType:String
- public let sizeBytes:Int
- public init(type:Kind,id:String,name:String,mimeType:String,sizeBytes:Int){
- self.type=type; self.id=id;self.name=name;self.mimeType=mimeType;self.sizeBytes=sizeBytes
- }
+public enum RowState: String, Codable, Sendable {
+  case idle, pending, queued, running, waiting, completed, failed, cancelled, interrupted
 }
-public enum Delivery:Sendable {case immediate,queue,steer(runID:String)
- var wire:[String:String]{
- switch self{case .immediate:["type":"start_immediately"]
- case .queue:["type":"queue_after_active"]
- case .steer(let run):["type":"steer_active","targetRunId":run]}
- }}
-public enum ModelValue:Codable,Sendable,Equatable {
- case choice(String), toggle(Bool)
- public init(from decoder:Decoder)throws{
- let c=try decoder.singleValueContainer()
- if let b=try? c.decode(Bool.self){self = .toggle(b)}else{self = .choice(try c.decode(String.self))}
- }
- public func encode(to encoder:Encoder)throws{var c=encoder.singleValueContainer();switch self{case .choice(let x):try c.encode(x);case .toggle(let x):try c.encode(x)}}
+public enum RowDetail: Codable, Sendable, Equatable {
+  case questions([Question])
+  case approval(
+    prompt: String, command: String?, choices: [ApprovalChoice], decision: ApprovalDecision?)
+  case thinking
+  case tool(input: String?, output: String?, exitCode: Int?)
+  case diff(path: String, patch: String?)
+  case checkpoint(scopeID: String, checkpointID: String)
 }
-public struct ModelSetting:Codable,Sendable,Equatable{
- public let id:String
- public let value:ModelValue
- public init(_ id:String,_ value:ModelValue){self.id=id;self.value=value}
+public struct Attachment: Codable, Sendable, Equatable, Identifiable {
+  public enum Kind: String, Codable, Sendable {
+    case image, file, unknown
+    public init(from decoder: Decoder) throws {
+      self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+  }
+  public let type: Kind
+  public let id, name, mimeType: String
+  public let sizeBytes: Int
+  public init(type: Kind, id: String, name: String, mimeType: String, sizeBytes: Int) {
+    self.type = type
+    self.id = id
+    self.name = name
+    self.mimeType = mimeType
+    self.sizeBytes = sizeBytes
+  }
 }
-public struct Provider:Decodable,Sendable {
- public let instanceId,driver:String
- public let displayName:String?
- public let models:[Model]
- public struct Model:Decodable,Sendable{
- public let slug,name:String
- public let capabilities:Capabilities?
- public var options:[Option]{capabilities?.optionDescriptors ?? []}
- }
- public struct Capabilities:Decodable,Sendable{public let optionDescriptors:[Option]?}
- public struct Option:Decodable,Sendable{
- public let id,label,type:String
- public let role:String?
- public let currentValue:ModelValue?
- public let options:[Choice]?
- }
- public struct Choice:Decodable,Sendable{public let id,label:String}
+public enum Delivery: Sendable {
+  case immediate, queue
+  case steer(runID: String)
+  var wire: [String: String] {
+    switch self {
+    case .immediate: ["type": "start_immediately"]
+    case .queue: ["type": "queue_after_active"]
+    case .steer(let run): ["type": "steer_active", "targetRunId": run]
+    }
+  }
 }
-public struct ServerFolder:Decodable,Sendable { public let name,fullPath:String }
-public enum NativeAgent:String,Sendable,CaseIterable {case claude,codex,opencode,deepseek,antigravity}
-public struct TerminalInfo:Decodable,Sendable {
- public let threadId,terminalId,cwd,label,status:String
- public var ref:TerminalRef{.init(chatID:threadId,terminalID:terminalId)}
- public var agent:NativeAgent?{ref.agent}
+public enum ModelValue: Codable, Sendable, Equatable {
+  case choice(String)
+  case toggle(Bool)
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.singleValueContainer()
+    if let b = try? c.decode(Bool.self) {
+      self = .toggle(b)
+    } else {
+      self = .choice(try c.decode(String.self))
+    }
+  }
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.singleValueContainer()
+    switch self {
+    case .choice(let x): try c.encode(x)
+    case .toggle(let x): try c.encode(x)
+    }
+  }
+}
+public struct ModelSetting: Codable, Sendable, Equatable {
+  public let id: String
+  public let value: ModelValue
+  public init(_ id: String, _ value: ModelValue) {
+    self.id = id
+    self.value = value
+  }
+}
+public struct Provider: Decodable, Sendable {
+  public let instanceId, driver: String
+  public let displayName: String?
+  public let models: [Model]
+  public struct Model: Decodable, Sendable {
+    public let slug, name: String
+    public let capabilities: Capabilities?
+    public var options: [Option] { capabilities?.optionDescriptors ?? [] }
+  }
+  public struct Capabilities: Decodable, Sendable { public let optionDescriptors: [Option]? }
+  public struct Option: Decodable, Sendable {
+    public let id, label, type: String
+    public let role: String?
+    public let currentValue: ModelValue?
+    public let options: [Choice]?
+  }
+  public struct Choice: Decodable, Sendable { public let id, label: String }
+}
+public struct ServerFolder: Decodable, Sendable { public let name, fullPath: String }
+public enum NativeAgent: String, Sendable, CaseIterable {
+  case claude, codex, opencode, deepseek, antigravity
+}
+public struct TerminalInfo: Decodable, Sendable {
+  public let threadId, terminalId, cwd, label, status: String
+  public var ref: TerminalRef { .init(chatID: threadId, terminalID: terminalId) }
+  public var agent: NativeAgent? { ref.agent }
 }
 extension TerminalRef {
- public init(chatID:String,agent:NativeAgent){
- self.init(chatID:chatID,terminalID:"native-\(agent.rawValue)-\(UUID().uuidString.lowercased())")
- }
- public var agent:NativeAgent? {
- let parts=terminalID.split(separator:"-",maxSplits:2)
- guard parts.count==3,parts[0]=="native",UUID(uuidString:String(parts[2])) != nil else{return nil}
- return NativeAgent(rawValue:String(parts[1]))
- }
+  public init(chatID: String, agent: NativeAgent) {
+    self.init(
+      chatID: chatID, terminalID: "native-\(agent.rawValue)-\(UUID().uuidString.lowercased())")
+  }
+  public var agent: NativeAgent? {
+    let parts = terminalID.split(separator: "-", maxSplits: 2)
+    guard parts.count == 3, parts[0] == "native", UUID(uuidString: String(parts[2])) != nil else {
+      return nil
+    }
+    return NativeAgent(rawValue: String(parts[1]))
+  }
 }
-struct WireCommandText:Codable {let text:String}
-enum JSONValue:Codable,Sendable {
- case string(String),bool(Bool),number(Double),array([Self]),object([String:Self]),null
- init(from decoder:Decoder)throws{
- let c=try decoder.singleValueContainer()
- if c.decodeNil(){self = .null}
- else if let s=try? c.decode(String.self){self = .string(s)}
- else if let b=try? c.decode(Bool.self){self = .bool(b)}
- else if let n=try? c.decode(Double.self){self = .number(n)}
- else if let a=try? c.decode([Self].self){self = .array(a)}
- else{self = .object(try c.decode([String:Self].self))}
- }
- func encode(to encoder:Encoder)throws{
- var c=encoder.singleValueContainer()
- switch self{case .null:try c.encodeNil()
- case .string(let x):try c.encode(x)
- case .number(let x):try c.encode(x)
- case .bool(let x):try c.encode(x)
- case .array(let x):try c.encode(x)
- case .object(let x):try c.encode(x)}
- }
- var display:String?{
- if case .string(let s)=self{return s}
- let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys,.withoutEscapingSlashes]
- return (try? encoder.encode(self)).flatMap{String(data:$0,encoding:.utf8)}
- }
+struct WireCommandText: Codable { let text: String }
+enum JSONValue: Codable, Sendable {
+  case string(String)
+  case bool(Bool)
+  case number(Double)
+  case array([Self])
+  case object([String: Self])
+  case null
+  init(from decoder: Decoder) throws {
+    let c = try decoder.singleValueContainer()
+    if c.decodeNil() {
+      self = .null
+    } else if let s = try? c.decode(String.self) {
+      self = .string(s)
+    } else if let b = try? c.decode(Bool.self) {
+      self = .bool(b)
+    } else if let n = try? c.decode(Double.self) {
+      self = .number(n)
+    } else if let a = try? c.decode([Self].self) {
+      self = .array(a)
+    } else {
+      self = .object(try c.decode([String: Self].self))
+    }
+  }
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.singleValueContainer()
+    switch self {
+    case .null: try c.encodeNil()
+    case .string(let x): try c.encode(x)
+    case .number(let x): try c.encode(x)
+    case .bool(let x): try c.encode(x)
+    case .array(let x): try c.encode(x)
+    case .object(let x): try c.encode(x)
+    }
+  }
+  var display: String? {
+    if case .string(let s) = self { return s }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return (try? encoder.encode(self)).flatMap { String(data: $0, encoding: .utf8) }
+  }
 }

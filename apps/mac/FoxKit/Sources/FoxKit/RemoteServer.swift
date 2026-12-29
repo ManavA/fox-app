@@ -2,9 +2,9 @@ import Foundation
 
 public struct FoxModel: Codable, Sendable, Equatable {
   public let instanceId, model: String
-  public let options:[ModelSetting]?
-  public init(instanceId: String, model: String,options:[ModelSetting]? = nil) {
-    self.options=options
+  public let options: [ModelSetting]?
+  public init(instanceId: String, model: String, options: [ModelSetting]? = nil) {
+    self.options = options
     self.instanceId = instanceId
     self.model = model
   }
@@ -96,14 +96,14 @@ struct WireNull: Codable, Sendable {
 }
 
 enum Feed: Sendable {
-  case terminals(AsyncThrowingStream<[TerminalInfo],Error>.Continuation)
+  case terminals(AsyncThrowingStream<[TerminalInfo], Error>.Continuation)
   case shell(AsyncThrowingStream<ShellState, Error>.Continuation)
   case chat(String, AsyncThrowingStream<ChatUpdate, Error>.Continuation)
   case terminal(TerminalRef, TerminalSize, AsyncThrowingStream<TerminalEvent, Error>.Continuation)
 
   func finish(_ error: Error?) {
     switch self {
-    case .terminals(let c):c.finish(throwing:error)
+    case .terminals(let c): c.finish(throwing: error)
     case .shell(let c): c.finish(throwing: error)
     case .chat(_, let c): c.finish(throwing: error)
     case .terminal(_, _, let c): c.finish(throwing: error)
@@ -123,45 +123,89 @@ extension Link {
           createdBy: "user", creationSource: "web", modelSelection: model,
           runtimeMode: "approval-required", interactionMode: "default", branch: WireNull(),
           worktreePath: WireNull()))
-    case .newProject(let id,let title,let path):
-      try await call(Wire.mutate,["type":"project.create","commandId":key,"projectId":id,"title":title,"workspaceRoot":path])
-    case .selectModel(let id,let selection):
-      struct Selection:Encodable{let type=Wire.threadModelSelectionSet;let commandId,threadId:String;let modelSelection:FoxModel}
-      try await call(Wire.dispatch,Selection(commandId:key,threadId:id,modelSelection:selection))
-    case .approve(let id,let request,let decision,let feedback):
-      try await call(Wire.dispatch,WireAnswer(type:Wire.runtimeRequestRespond,commandId:key,threadId:id,requestId:request,answers:nil,decision:decision,feedback:feedback))
-    case .editQueued(let id,let run,let text):
-      try await call(Wire.dispatch,["type":Wire.queuedRunEdit,"threadId":id,"commandId":key,"runId":run,"text":text])
-    case .steerQueued(let id,let run,let target):
-      try await call(Wire.dispatch,["type":Wire.queuedMessagePromoteToSteer,"threadId":id,"commandId":key,"queuedRunId":run,"targetRunId":target])
+    case .newProject(let id, let title, let path):
+      try await call(
+        Wire.mutate,
+        [
+          "type": "project.create", "commandId": key, "projectId": id, "title": title,
+          "workspaceRoot": path,
+        ])
+    case .selectModel(let id, let selection):
+      struct Selection: Encodable {
+        let type = Wire.threadModelSelectionSet
+        let commandId, threadId: String
+        let modelSelection: FoxModel
+      }
+      try await call(
+        Wire.dispatch, Selection(commandId: key, threadId: id, modelSelection: selection))
+    case .approve(let id, let request, let decision, let feedback):
+      try await call(
+        Wire.dispatch,
+        WireAnswer(
+          type: Wire.runtimeRequestRespond, commandId: key, threadId: id, requestId: request,
+          answers: nil, decision: decision, feedback: feedback))
+    case .editQueued(let id, let run, let text):
+      try await call(
+        Wire.dispatch,
+        ["type": Wire.queuedRunEdit, "threadId": id, "commandId": key, "runId": run, "text": text])
+    case .steerQueued(let id, let run, let target):
+      try await call(
+        Wire.dispatch,
+        [
+          "type": Wire.queuedMessagePromoteToSteer, "threadId": id, "commandId": key,
+          "queuedRunId": run, "targetRunId": target,
+        ])
     case .delete(let id):
-      try await call(Wire.dispatch,WireAction(type:Wire.threadDelete,commandId:key,threadId:id))
-    case .markRead(let id,let read):
-      var fields=["type":read ? Wire.threadVisit : Wire.threadMarkUnread,"commandId":key,"threadId":id]
-      if read{fields["visitedAt"]=Date().ISO8601Format(.iso8601.time(includingFractionalSeconds:true))}
-      try await call(Wire.dispatch,fields)
-    case .undo(let id,let scope,let checkpoint):
-      struct Rollback:Encodable{let type=Wire.checkpointRollback;let commandId,threadId,scopeId,checkpointId:String;let restoreFiles=true}
-      try await call(Wire.dispatch,Rollback(commandId:key,threadId:id,scopeId:scope,checkpointId:checkpoint))
-    case .openTerminal(let ref,let cwd,let size,let selection):
-      struct Open:Encodable{let threadId,terminalId,cwd:String;let cols,rows:Int;let nativeAgentAction:String?;let nativeModelSelection:FoxModel?}
-      try await call(Wire.open,Open(threadId:ref.chatID,terminalId:ref.terminalID,cwd:cwd,cols:size.cols,rows:size.rows,nativeAgentAction:ref.agent == nil ? nil : "start",nativeModelSelection:selection))
+      try await call(
+        Wire.dispatch, WireAction(type: Wire.threadDelete, commandId: key, threadId: id))
+    case .markRead(let id, let read):
+      var fields = [
+        "type": read ? Wire.threadVisit : Wire.threadMarkUnread, "commandId": key, "threadId": id,
+      ]
+      if read {
+        fields["visitedAt"] = Date().ISO8601Format(
+          Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+      }
+      try await call(Wire.dispatch, fields)
+    case .undo(let id, let scope, let checkpoint):
+      struct Rollback: Encodable {
+        let type = Wire.checkpointRollback
+        let commandId, threadId, scopeId, checkpointId: String
+        let restoreFiles = true
+      }
+      try await call(
+        Wire.dispatch,
+        Rollback(commandId: key, threadId: id, scopeId: scope, checkpointId: checkpoint))
+    case .openTerminal(let ref, let cwd, let size, let selection):
+      struct Open: Encodable {
+        let threadId, terminalId, cwd: String
+        let cols, rows: Int
+        let nativeAgentAction: String?
+        let nativeModelSelection: FoxModel?
+      }
+      try await call(
+        Wire.open,
+        Open(
+          threadId: ref.chatID, terminalId: ref.terminalID, cwd: cwd, cols: size.cols,
+          rows: size.rows, nativeAgentAction: ref.agent == nil ? nil : "start",
+          nativeModelSelection: selection))
     case .closeTerminal(let ref):
-      try await call(Wire.close,["threadId":ref.chatID,"terminalId":ref.terminalID])
+      try await call(Wire.close, ["threadId": ref.chatID, "terminalId": ref.terminalID])
     case .message(let id, let text):
-      try await dispatch(.deliver(id,text:text))
-    case .deliver(let id,let text,let attachments,let mode):
+      try await dispatch(.deliver(id, text: text))
+    case .deliver(let id, let text, let attachments, let mode):
       try await call(
         Wire.dispatch,
         WireSend(
           type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
-          creationSource: "web", messageId: UUID().uuidString, text: text, attachments: attachments,dispatchMode:mode.wire))
+          creationSource: "web", messageId: UUID().uuidString, text: text, attachments: attachments,
+          dispatchMode: mode.wire))
     case .answer(let id, let request, let answers):
       try await call(
         Wire.dispatch,
         WireAnswer(
           type: Wire.runtimeRequestRespond, commandId: key, threadId: id, requestId: request,
-          answers: answers,decision:nil,feedback:nil))
+          answers: answers, decision: nil, feedback: nil))
     case .rename(let id, let title):
       try await call(
         Wire.dispatch,
@@ -178,30 +222,36 @@ extension Link {
   }
 }
 
-struct TerminalChange:Decodable {
- let type:String
- let terminals:[TerminalInfo]?
- let terminal:TerminalInfo?
- let threadId,terminalId:String?
+struct TerminalChange: Decodable {
+  let type: String
+  let terminals: [TerminalInfo]?
+  let terminal: TerminalInfo?
+  let threadId, terminalId: String?
 }
-private struct ResultFrame<Value:Decodable>:Decodable{
- struct Exit:Decodable{let value:Value}
- let exit:Exit
+private struct ResultFrame<Value: Decodable>: Decodable {
+  struct Exit: Decodable { let value: Value }
+  let exit: Exit
 }
 extension RemoteServer {
- public func terminals()->AsyncThrowingStream<[TerminalInfo],Error>{
- AsyncThrowingStream(bufferingPolicy:.bufferingNewest(1)){ c in Task{[link] in await link.subscribe(.terminals(c))}}
- }
- public func providers()async throws->[Provider]{
- struct Config:Decodable{let providers:[Provider]}
- let data=try await link.response(Wire.config,[String:String]())
- guard let result=try? JSONDecoder().decode(ResultFrame<Config>.self,from:data) else{throw FoxClientError.invalidFrame}
- return result.exit.value.providers
- }
- public func folders(_ partialPath:String)async throws->[ServerFolder]{
- struct Folders:Decodable{let entries:[ServerFolder]}
- let data=try await link.response(Wire.browse,["partialPath":partialPath])
- guard let result=try? JSONDecoder().decode(ResultFrame<Folders>.self,from:data) else{throw FoxClientError.invalidFrame}
- return result.exit.value.entries
- }
+  public func terminals() -> AsyncThrowingStream<[TerminalInfo], Error> {
+    AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { c in
+      Task { [link] in await link.subscribe(.terminals(c)) }
+    }
+  }
+  public func providers() async throws -> [Provider] {
+    struct Config: Decodable { let providers: [Provider] }
+    let data = try await link.response(Wire.config, [String: String]())
+    guard let result = try? JSONDecoder().decode(ResultFrame<Config>.self, from: data) else {
+      throw FoxClientError.invalidFrame
+    }
+    return result.exit.value.providers
+  }
+  public func folders(_ partialPath: String) async throws -> [ServerFolder] {
+    struct Folders: Decodable { let entries: [ServerFolder] }
+    let data = try await link.response(Wire.browse, ["partialPath": partialPath])
+    guard let result = try? JSONDecoder().decode(ResultFrame<Folders>.self, from: data) else {
+      throw FoxClientError.invalidFrame
+    }
+    return result.exit.value.entries
+  }
 }

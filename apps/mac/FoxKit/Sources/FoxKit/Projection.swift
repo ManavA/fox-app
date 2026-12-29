@@ -26,7 +26,7 @@ struct WireEvent: Codable, Sendable {
 }
 
 private func date(_ text: String) -> Date {
-  (try? Date(text, strategy: .iso8601.time(includingFractionalSeconds: true)))
+  (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
     ?? (try? Date(text, strategy: .iso8601)) ?? .distantPast
 }
 
@@ -34,32 +34,56 @@ extension WireMessage {
   var row: ChatMessage {
     ChatMessage(
       id: id, role: .init(rawValue: role) ?? .system, text: text, createdAt: date(createdAt),
-      streaming: streaming,runID:runId,state:streaming ? .running : .completed, attachments:attachments ?? [])
+      streaming: streaming, runID: runId, state: streaming ? .running : .completed,
+      attachments: attachments ?? [])
   }
 }
 extension WireItem {
   var row: ChatMessage? {
     guard let id else { return nil }
     let time = date(startedAt ?? updatedAt ?? "")
-    var row=ChatMessage(id:id,role:.tool,text:title ?? toolName ?? type ?? "",createdAt:time,streaming:streaming ?? false,requestID:requestId,runID:runId,state:RowState(rawValue:status ?? "") ?? .idle)
+    var row = ChatMessage(
+      id: id, role: .tool, text: title ?? toolName ?? type ?? "", createdAt: time,
+      streaming: streaming ?? false, requestID: requestId, runID: runId,
+      state: RowState(rawValue: status ?? "") ?? .idle)
     switch type {
     case "reasoning":
-      row.text=text ?? "";row.detail = .thinking
-    case "command_execution","dynamic_tool","file_search","web_search":
-      row.detail = .tool(input:input?.display,output:output?.display,exitCode:exitCode)
+      row.text = text ?? ""
+      row.detail = .thinking
+    case "command_execution", "dynamic_tool", "file_search", "web_search":
+      row.detail = .tool(input: input?.display, output: output?.display, exitCode: exitCode)
     case "file_change":
-      row=ChatMessage(id:id,role:.diff,text:diffStr ?? fileName ?? "",createdAt:time,runID:runId,state:row.state,detail:.diff(path:fileName ?? "",patch:diffStr))
+      row = ChatMessage(
+        id: id, role: .diff, text: diffStr ?? fileName ?? "", createdAt: time, runID: runId,
+        state: row.state, detail: .diff(path: fileName ?? "", patch: diffStr))
     case "checkpoint":
-      guard let scopeId,let checkpointId else{return nil}
-      row.detail = .checkpoint(scopeID:scopeId,checkpointID:checkpointId)
+      guard let scopeId, let checkpointId else { return nil }
+      row.detail = .checkpoint(scopeID: scopeId, checkpointID: checkpointId)
     case "approval_request":
-      let choices=options ?? [.init(decision:.accept,label:"Allow once",warning:nil,scope:nil),.init(decision:.decline,label:"Decline",warning:nil,scope:nil)]
-      let question=prompt ?? title ?? "Allow this action?"
-      row=ChatMessage(id:id,role:.question,text:question,createdAt:time,options:choices.map(\.label),requestID:requestId,runID:runId,state:row.state,detail:.approval(prompt:question,command:command?.text,choices:choices,decision:decision))
+      let choices =
+        options ?? [
+          .init(decision: .accept, label: "Allow once", warning: nil, scope: nil),
+          .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
+        ]
+      let question = prompt ?? title ?? "Allow this action?"
+      row = ChatMessage(
+        id: id, role: .question, text: question, createdAt: time, options: choices.map(\.label),
+        requestID: requestId, runID: runId, state: row.state,
+        detail: .approval(
+          prompt: question, command: command?.text, choices: choices, decision: decision))
     case "user_input_request":
-      let list=(questions ?? []).map{ q in Question(id:q.id,text:q.question,choices:q.options.map{.init(label:$0.label,value:$0.value ?? $0.label,description:$0.description)},allowsText:q.allowCustomAnswer ?? true,multiple:q.multiSelect ?? false)}
-      row=ChatMessage(id:id,role:.question,text:list.map(\.text).joined(separator:"\n"),createdAt:time,options:list.first?.choices.map(\.label) ?? [],requestID:requestId,runID:runId,state:row.state,detail:.questions(list))
-    default:return nil
+      let list = (questions ?? []).map { q in
+        Question(
+          id: q.id, text: q.question,
+          choices: q.options.map {
+            .init(label: $0.label, value: $0.value ?? $0.label, description: $0.description)
+          }, allowsText: q.allowCustomAnswer ?? true, multiple: q.multiSelect ?? false)
+      }
+      row = ChatMessage(
+        id: id, role: .question, text: list.map(\.text).joined(separator: "\n"), createdAt: time,
+        options: list.first?.choices.map(\.label) ?? [], requestID: requestId, runID: runId,
+        state: row.state, detail: .questions(list))
+    default: return nil
     }
     return row
   }
@@ -75,10 +99,13 @@ extension WireThread {
     case "completed": state = .done
     default: state = .idle
     }
-    let completion = latestRunQuiet == true ? lastResultAt ?? latestRunCompletedAt : latestRunCompletedAt
+    let completion =
+      latestRunQuiet == true ? lastResultAt ?? latestRunCompletedAt : latestRunCompletedAt
     return Chat(
       id: id, projectID: projectId, title: title, status: state, updatedAt: date(updatedAt),
-      parentID: lineage.relationshipToParent == "subagent" ? lineage.parentThreadId : nil,model:modelSelection,activeRunID:activeRunId,unread:date(completion ?? "") > date(lastVisitedAt ?? ""))
+      parentID: lineage.relationshipToParent == "subagent" ? lineage.parentThreadId : nil,
+      model: modelSelection, activeRunID: activeRunId,
+      unread: date(completion ?? "") > date(lastVisitedAt ?? ""))
   }
 }
 extension WireProject {

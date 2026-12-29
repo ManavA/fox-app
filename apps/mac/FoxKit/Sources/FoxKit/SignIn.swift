@@ -49,7 +49,7 @@ struct Endpoint: Sendable {
   }
 }
 
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
   func urlSession(
     _ session: URLSession, task: URLSessionTask,
     willPerformHTTPRedirection response: HTTPURLResponse,
@@ -134,9 +134,12 @@ actor SignIn {
     let descriptor: WireDescriptor = try await fetch(".well-known/t3/environment")
     try descriptor.validate(expectedID: environment)
     environment = descriptor.environmentId
-    struct Session:Decodable{let authenticated:Bool;let permissions,scopes:[String]?}
-    let identity:Session = try await fetch("api/auth/session",token:accessToken())
-    guard identity.authenticated else{throw FoxClientError.needsPairing}
+    struct Session: Decodable {
+      let authenticated: Bool
+      let permissions, scopes: [String]?
+    }
+    let identity: Session = try await fetch("api/auth/session", token: accessToken())
+    guard identity.authenticated else { throw FoxClientError.needsPairing }
     let ticket: WireTicket
     do {
       ticket = try await fetch("api/auth/websocket-ticket/rpc", token: accessToken())
@@ -158,21 +161,27 @@ actor SignIn {
     let socket = session.webSocketTask(with: target)
     socket.maximumMessageSize = 64 * 1024 * 1024
     socket.resume()
-    return (socket, ServerInfo(name: descriptor.label, version: descriptor.serverVersion,environmentID:descriptor.environmentId,protocolVersion:Wire.version,permissions:Set(identity.permissions ?? identity.scopes ?? [])))
+    return (
+      socket,
+      ServerInfo(
+        name: descriptor.label, version: descriptor.serverVersion,
+        environmentID: descriptor.environmentId, protocolVersion: Wire.version,
+        permissions: Set(identity.permissions ?? identity.scopes ?? []))
+    )
   }
 }
 
-extension FoxClientError:LocalizedError {
- public var errorDescription:String?{
- switch self{
- case .invalidEndpoint:"Check the server address and pairing link."
- case .needsPairing:"Pair with this server again."
- case .incompatibleServer(let v):"This server uses unsupported protocol version \(v)."
- case .environmentChanged:"A different server answered at this address."
- case .disconnected:"The connection was lost. Check the result before trying again."
- case .rejected:"The server declined the request. Check your permissions and the chat status."
- case .invalidFrame:"The server sent a response Fox could not read."
- case .unsupportedEncoding:"Terminal input must be UTF-8."
- }
- }
+extension FoxClientError: LocalizedError {
+  public var errorDescription: String? {
+    switch self {
+    case .invalidEndpoint: "Check the server address and pairing link."
+    case .needsPairing: "Pair with this server again."
+    case .incompatibleServer(let v): "This server uses unsupported protocol version \(v)."
+    case .environmentChanged: "A different server answered at this address."
+    case .disconnected: "The connection was lost. Check the result before trying again."
+    case .rejected: "The server declined the request. Check your permissions and the chat status."
+    case .invalidFrame: "The server sent a response Fox could not read."
+    case .unsupportedEncoding: "Terminal input must be UTF-8."
+    }
+  }
 }

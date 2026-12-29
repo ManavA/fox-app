@@ -15,39 +15,59 @@ public actor FixtureServer: FoxServer {
     ]
     let now = Date()
     let rows = titles.enumerated().map { i, title in
-      Chat(id: "chat-\(i)", projectID: i < 6 ? "trail" : "sky", title: title,
-           status: ChatStatus.allCases[i % 4], updatedAt: now.addingTimeInterval(Double(-i * 600)),
-           parentID: (2...5).contains(i) ? "chat-1" : nil)
+      Chat(
+        id: "chat-\(i)", projectID: i < 6 ? "trail" : "sky", title: title,
+        status: ChatStatus.allCases[i % 4], updatedAt: now.addingTimeInterval(Double(-i * 600)),
+        parentID: (2...5).contains(i) ? "chat-1" : nil)
     }
-    state = ShellState(projects: [
-      Project(id: "trail", name: "Trail Atlas", path: "~/Projects/trail-atlas"),
-      Project(id: "sky", name: "Night Sky", path: "~/Projects/night-sky"),
-    ], chats: rows, groups: [
-      ChatGroup(id: rows[1].id, title: rows[1].title, workerIDs: rows[2...5].map(\.id))
-    ])
+    state = ShellState(
+      projects: [
+        Project(id: "trail", name: "Trail Atlas", path: "~/Projects/trail-atlas"),
+        Project(id: "sky", name: "Night Sky", path: "~/Projects/night-sky"),
+      ], chats: rows,
+      groups: [
+        ChatGroup(id: rows[1].id, title: rows[1].title, workerIDs: rows[2...5].map(\.id))
+      ])
     for row in rows {
-      history[row.id] = [ChatMessage(id: row.id, role: .user, text: row.title, createdAt: row.updatedAt)]
+      history[row.id] = [
+        ChatMessage(id: row.id, role: .user, text: row.title, createdAt: row.updatedAt)
+      ]
     }
     var log = [ChatMessage]()
     func add(_ role: ChatMessage.Role, _ text: String, _ options: [String] = []) {
-      log.append(ChatMessage(id: "item-\(log.count)", role: role, text: text,
-        createdAt: now.addingTimeInterval(Double(log.count - 5006)), options: options))
+      log.append(
+        ChatMessage(
+          id: "item-\(log.count)", role: role, text: text,
+          createdAt: now.addingTimeInterval(Double(log.count - 5006)), options: options))
     }
     for i in 1...1250 {
       add(.user, "Check the saved viewport for trail \(i) at zoom \(i % 16).")
       add(.tool, "swift test --filter ViewportTests/trail\(i)")
-      add(.assistant, "The centre moved \(i % 7) pixels east on restore. The north edge stayed fixed.")
+      add(
+        .assistant, "The centre moved \(i % 7) pixels east on restore. The north edge stayed fixed."
+      )
       add(.tool, "Recorded sample \(i) in viewport.csv")
     }
     add(.user, "Why does the map drift when I pinch? Keep the point beneath my fingers still.")
     add(.tool, "Read MapCamera.swift · lines 41–86")
-    add(.assistant, "The camera scales about the origin. Translate to the pinch point first.\n\n```swift\nlet offset = (centre - anchor) * scale\ncentre = anchor + offset\n```")
-    add(.diff, "--- a/MapCamera.swift\n+++ b/MapCamera.swift\n@@ -51 +51 @@\n-centre *= scale\n+centre = anchor + (centre - anchor) * scale")
+    add(
+      .assistant,
+      "The camera scales about the origin. Translate to the pinch point first.\n\n```swift\nlet offset = (centre - anchor) * scale\ncentre = anchor + offset\n```"
+    )
+    add(
+      .diff,
+      "--- a/MapCamera.swift\n+++ b/MapCamera.swift\n@@ -51 +51 @@\n-centre *= scale\n+centre = anchor + (centre - anchor) * scale"
+    )
     add(.tool, "swift test --filter MapCameraTests\n12 tests passed in 0.31 s")
     add(.question, "Where should keyboard zoom focus?", ["Map centre", "Pointer position"])
-    log[log.count-1].requestID="focus"
-    log[log.count-1].state = .waiting
-    log[log.count-1].detail = .questions([.init(id:"where",text:log.last!.text,choices:log.last!.options.map{.init(label:$0,value:$0,description:nil)},allowsText:true,multiple:false)])
+    log[log.count - 1].requestID = "focus"
+    log[log.count - 1].state = .waiting
+    log[log.count - 1].detail = .questions([
+      .init(
+        id: "where", text: log.last!.text,
+        choices: log.last!.options.map { .init(label: $0, value: $0, description: nil) },
+        allowsText: true, multiple: false)
+    ])
     history[rows[0].id] = log
   }
 
@@ -78,66 +98,113 @@ public actor FixtureServer: FoxServer {
   }
 
   private func remove(_ key: UUID) {
-    tabObservers[key]=nil
+    tabObservers[key] = nil
     chats[key] = nil
     shells[key] = nil
   }
 
-  private var tabs:[TerminalInfo]=[]
-  private var tabObservers:[UUID:AsyncThrowingStream<[TerminalInfo],Error>.Continuation]=[:]
-  public nonisolated func terminals()->AsyncThrowingStream<[TerminalInfo],Error>{
-    AsyncThrowingStream{c in Task{await watchTabs(c)}}
+  private var tabs: [TerminalInfo] = []
+  private var tabObservers: [UUID: AsyncThrowingStream<[TerminalInfo], Error>.Continuation] = [:]
+  public nonisolated func terminals() -> AsyncThrowingStream<[TerminalInfo], Error> {
+    AsyncThrowingStream { c in Task { await watchTabs(c) } }
   }
-  private func watchTabs(_ c:AsyncThrowingStream<[TerminalInfo],Error>.Continuation){
-    let key=UUID();tabObservers[key]=c;c.yield(tabs)
-    c.onTermination={ [weak self] _ in Task{await self?.remove(key)}}
+  private func watchTabs(_ c: AsyncThrowingStream<[TerminalInfo], Error>.Continuation) {
+    let key = UUID()
+    tabObservers[key] = c
+    c.yield(tabs)
+    c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
   }
   public func providers() -> [Provider] {
-    [.init(instanceId:"devReplay",driver:"devReplay",displayName:"Preview",models:[.init(slug:"multi-turn",name:"Replay",capabilities:.init(optionDescriptors:[.init(id:"effort",label:"Effort",type:"select",role:"reasoning",currentValue:.choice("low"),options:[.init(id:"low",label:"Low"),.init(id:"high",label:"High")]),.init(id:"fast",label:"Fast",type:"boolean",role:nil,currentValue:.toggle(false),options:nil)]))])]
+    [
+      .init(
+        instanceId: "devReplay", driver: "devReplay", displayName: "Preview",
+        models: [
+          .init(
+            slug: "multi-turn", name: "Replay",
+            capabilities: .init(optionDescriptors: [
+              .init(
+                id: "effort", label: "Effort", type: "select", role: "reasoning",
+                currentValue: .choice("low"),
+                options: [.init(id: "low", label: "Low"), .init(id: "high", label: "High")]),
+              .init(
+                id: "fast", label: "Fast", type: "boolean", role: nil, currentValue: .toggle(false),
+                options: nil),
+            ]))
+        ])
+    ]
   }
-  public func folders(_ partialPath:String)->[ServerFolder]{state.projects.filter{$0.path.hasPrefix(partialPath)}.map{.init(name:$0.name,fullPath:$0.path)}}
-  private func emit(_ id:String,_ row:ChatMessage){
-   for (key,stream) in chats.values where key==id{stream.yield(.upsert(row))}
+  public func folders(_ partialPath: String) -> [ServerFolder] {
+    state.projects.filter { $0.path.hasPrefix(partialPath) }.map {
+      .init(name: $0.name, fullPath: $0.path)
+    }
+  }
+  private func emit(_ id: String, _ row: ChatMessage) {
+    for (key, stream) in chats.values where key == id { stream.yield(.upsert(row)) }
   }
   public func send(_ command: FoxCommand) async throws {
     switch command {
-    case .openTerminal(let ref,let cwd,_,_):
-      tabs.removeAll{$0.ref==ref}
-      tabs.append(.init(threadId:ref.chatID,terminalId:ref.terminalID,cwd:cwd,label:ref.agent?.rawValue ?? "Shell",status:"running"))
-      for c in tabObservers.values{c.yield(tabs)}
+    case .openTerminal(let ref, let cwd, _, _):
+      tabs.removeAll { $0.ref == ref }
+      tabs.append(
+        .init(
+          threadId: ref.chatID, terminalId: ref.terminalID, cwd: cwd,
+          label: ref.agent?.rawValue ?? "Shell", status: "running"))
+      for c in tabObservers.values { c.yield(tabs) }
     case .closeTerminal(let ref):
-      tabs.removeAll{$0.ref==ref};for c in tabObservers.values{c.yield(tabs)}
-    case .newProject(let id,let title,let path):state.projects.append(.init(id:id,name:title,path:path))
-    case .selectModel(let id,let model):
-      if let i=state.chats.firstIndex(where:{$0.id==id}){state.chats[i].model=model}
-    case .markRead(let id,let read):
-      if let i=state.chats.firstIndex(where:{$0.id==id}){state.chats[i].unread = !read}
-    case .delete(let id):state.chats.removeAll{$0.id==id};history[id]=nil;archived[id]=nil
-    case .deliver(let id,let text,let files,let mode):
-      let queued:Bool
-      if case .queue=mode{queued=true}else{queued=false}
-      let row=ChatMessage(id:UUID().uuidString,role:.user,text:text,createdAt:Date(),runID:UUID().uuidString,state:queued ? .queued : .running,attachments:files)
-      history[id,default:[]].append(row);emit(id,row)
-    case .editQueued(let id,let run,_),.steerQueued(let id,let run,_):
-      guard let i=history[id]?.firstIndex(where:{$0.runID==run && $0.state == .queued}),var row=history[id]?[i] else{throw FoxClientError.rejected("Queue")}
-      if case .editQueued(_,_,let text)=command{row.text=text}else{row.state = .running}
-      history[id]?[i]=row;emit(id,row)
-    case .approve(let id,_,let decision,_):append(id,decision.rawValue)
-    case .undo(let id,_,_):
-      if let i=history[id]?.lastIndex(where:{$0.role == .diff}),let row=history[id]?.remove(at:i){for (key,c) in chats.values where key==id{c.yield(.remove(row.id))}}
-    case let .newChat(project, id, title):
-      state.chats.append(Chat(id: id, projectID: project, title: title, status: .idle, updatedAt: Date()))
-    case let .message(id, text):
+      tabs.removeAll { $0.ref == ref }
+      for c in tabObservers.values { c.yield(tabs) }
+    case .newProject(let id, let title, let path):
+      state.projects.append(.init(id: id, name: title, path: path))
+    case .selectModel(let id, let model):
+      if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].model = model }
+    case .markRead(let id, let read):
+      if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].unread = !read }
+    case .delete(let id):
+      state.chats.removeAll { $0.id == id }
+      history[id] = nil
+      archived[id] = nil
+    case .deliver(let id, let text, let files, let mode):
+      let queued: Bool
+      if case .queue = mode { queued = true } else { queued = false }
+      let row = ChatMessage(
+        id: UUID().uuidString, role: .user, text: text, createdAt: Date(), runID: UUID().uuidString,
+        state: queued ? .queued : .running, attachments: files)
+      history[id, default: []].append(row)
+      emit(id, row)
+    case .editQueued(let id, let run, _), .steerQueued(let id, let run, _):
+      guard let i = history[id]?.firstIndex(where: { $0.runID == run && $0.state == .queued }),
+        var row = history[id]?[i]
+      else { throw FoxClientError.rejected("Queue") }
+      if case .editQueued(_, _, let text) = command {
+        row.text = text
+      } else {
+        row.state = .running
+      }
+      history[id]?[i] = row
+      emit(id, row)
+    case .approve(let id, _, let decision, _): append(id, decision.rawValue)
+    case .undo(let id, _, _):
+      if let i = history[id]?.lastIndex(where: { $0.role == .diff }),
+        let row = history[id]?.remove(at: i)
+      {
+        for (key, c) in chats.values where key == id { c.yield(.remove(row.id)) }
+      }
+    case .newChat(let project, let id, let title):
+      state.chats.append(
+        Chat(id: id, projectID: project, title: title, status: .idle, updatedAt: Date()))
+    case .message(let id, let text):
       append(id, text)
-    case let .answer(id, _, answers):
+    case .answer(let id, _, let answers):
       append(id, answers.values.sorted().joined(separator: ", "))
-    case let .rename(id, title):
+    case .rename(let id, let title):
       if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].title = title }
-    case let .stop(id):
+    case .stop(let id):
       if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].status = .idle }
-    case let .archive(id):
-      if let i = state.chats.firstIndex(where: { $0.id == id }) { archived[id] = state.chats.remove(at: i) }
-    case let .unarchive(id):
+    case .archive(let id):
+      if let i = state.chats.firstIndex(where: { $0.id == id }) {
+        archived[id] = state.chats.remove(at: i)
+      }
+    case .unarchive(let id):
       if let row = archived.removeValue(forKey: id) { state.chats.append(row) }
     }
     for stream in shells.values { stream.yield(state) }
@@ -162,7 +229,8 @@ private final class FixtureTerminal: TerminalSession {
   let pair = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
   init() {
     let prompt = "\u{1b}[36mtrail-atlas\u{1b}[0m $ "
-    pair.continuation.yield(.snapshot(Data((prompt + "swift test\r\n\u{1b}[32m✓ 12 passed\u{1b}[0m\r\n" + prompt).utf8)))
+    pair.continuation.yield(
+      .snapshot(Data((prompt + "swift test\r\n\u{1b}[32m✓ 12 passed\u{1b}[0m\r\n" + prompt).utf8)))
     pair.continuation.yield(.title("Trail Atlas"))
   }
   func events() -> AsyncThrowingStream<TerminalEvent, Error> { pair.stream }

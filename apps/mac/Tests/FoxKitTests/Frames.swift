@@ -80,7 +80,31 @@ private let frames = #"""
 
 @Test func runtimeRows() throws {
   for type in ["approval_request", "reasoning"] {
-    let data = Data(#"{"id":"i","type":"\#(type)","requestId":"r","prompt":"Check?","text":"Thinking","status":"running"}"#.utf8)
-    #expect(try JSONDecoder().decode(WireItem.self, from:data).row != nil)
+    let data = Data(
+      #"{"id":"i","type":"\#(type)","requestId":"r","prompt":"Check?","text":"Thinking","status":"running"}"#
+        .utf8)
+    #expect(try JSONDecoder().decode(WireItem.self, from: data).row != nil)
   }
 }
+
+#if os(macOS)
+  @Test func ownershipEvidence() throws {
+    let r = LocalOwner.Record(
+      version: 1, port: 18090, pid: 42, ownerId: nil, devUrl: nil, serverVersion: "1",
+      startedAt: "2026-01-01T00:00:00.000Z", origin: "http://127.0.0.1:18090", serviceManaged: nil)
+    let then = Date(timeIntervalSince1970: 1_767_225_600)
+    #expect(try r.verify(processStart: then, listener: 42, lock: 42).port == 18090)
+    for (start, pid, lock) in [
+      (Optional(then.addingTimeInterval(60)), Int32(42), Optional(Int32(42))), (nil, 42, 42),
+      (then, 43, 42), (then, 42, nil),
+    ] {
+      #expect(throws: FoxClientError.invalidEndpoint) {
+        try r.verify(processStart: start, listener: pid, lock: lock)
+      }
+    }
+    #expect(
+      try LocalOwner.stateDirectory(
+        home: URL(filePath: "/sample"), override: "~/work", development: true
+      ).path == "/sample/work/userdata")
+  }
+#endif
