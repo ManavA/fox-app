@@ -1,0 +1,79 @@
+import Foundation
+import Testing
+
+@testable import FoxKit
+
+// Recorded from the local Replay server. Identifiers and paths replaced, unused fields omitted.
+private let frames = #"""
+  {"_tag":"Chunk","requestId":"1","values":[{"kind":"snapshot","snapshot":{"schemaVersion":2,"snapshotSequence":3,"threads":[{"id":"t","projectId":"p","title":"Sample chat","lineage":{"parentThreadId":null,"relationshipToParent":null},"status":"idle","updatedAt":"2026-12-29T23:24:58.246Z","pendingRuntimeRequest":null}],"archivedThreads":[],"eventLogId":"3a1c4c0388e7f1a9","projects":[{"id":"p","title":"Sample","workspaceRoot":"/sample"}]}}]}
+  {"_tag":"Chunk","requestId":"1","values":[{"kind":"synchronized","eventLogId":"3a1c4c0388e7f1a9"}]}
+  {"_tag":"Chunk","requestId":"1","values":[{"threadId":"t","terminalId":"echo","sequence":2,"type":"output","data":"echo $((181+322))ready\r\n"}]}
+  {"_tag":"Chunk","requestId":"1","values":[{"threadId":"t","terminalId":"echo","sequence":4,"type":"output","data":"\u001b[?1034hsh-3.2$ echo $((181+322))ready\r\n503ready\r\nsh-3.2$ "}]}
+  {"_tag":"Chunk","requestId":"10","values":[{"kind":"snapshot","snapshot":{"schemaVersion":2,"snapshotSequence":48,"threads":[],"archivedThreads":[],"projects":[{"id":"p","title":"Sample","workspaceRoot":"/sample"}]},"resolvedRepositoryIdentityRoots":["/sample"]}]}
+  {"_tag":"Chunk","requestId":"3","values":[{"kind":"event","sequence":31,"event":{"type":"message.updated","payload":{"id":"m","role":"user","text":"First sample","streaming":false,"createdAt":"2026-12-29T23:30:23.070Z"}}}]}
+  """#.split(separator: "\n").map { Data($0.utf8) }
+
+@Test func replayCursors() throws {
+  let decoder = JSONDecoder()
+  var shell = ShellProjection()
+  for index in [0, 1, 4] {
+    let chunk = try decoder.decode(Chunk<WireShell>.self, from: frames[index])
+    for item in chunk.values { _ = shell.apply(item) }
+  }
+  #expect(shell.state.chats.map(\.id) == ["t"])
+  #expect(shell.cursor.after == 3)
+  let event = try #require(decoder.decode(Chunk<WireChat>.self, from: frames[5]).values.first)
+  var cursor = Cursor(sequence: 30, log: "a")
+  guard case .upsert(let message) = cursor.apply(event) else {
+    Issue.record("Missing message")
+    return
+  }
+  #expect(message.text == "First sample")
+  #expect(cursor.apply(event) == nil)
+  #expect(cursor.after == 31)
+}
+
+@Test func terminalChunks() throws {
+  let events = try frames[2...3].flatMap {
+    try JSONDecoder().decode(Chunk<WireTerminal>.self, from: $0).values
+  }
+  #expect(events.map(\.sequence) == [2, 4])
+  #expect(events.last?.data?.contains("503ready\r\n") == true)
+}
+
+@Test func futureEvents() throws {
+  let data = Data(
+    #"{"kind":"event","sequence":4,"event":{"type":"future","payload":{"v":1}}}"#.utf8)
+  var cursor = Cursor(sequence: 3, log: "a")
+  #expect(cursor.apply(try JSONDecoder().decode(WireChat.self, from: data)) == nil)
+  #expect(cursor.after == 4)
+}
+
+@Test func pairingURLs() throws {
+  let parsed = try Endpoint(
+    link: #require(URL(string: "https://example.test/api/pair#token=test%2Bvalue")))
+  #expect(parsed.base.absoluteString == "https://example.test/api")
+  guard case .pairing("test+value") = parsed.credential else {
+    Issue.record("Invalid token decoding")
+    return
+  }
+  let other = try #require(URL(string: "https://example.test/"))
+  #expect(throws: FoxClientError.invalidEndpoint) {
+    try Endpoint(base: other, credential: .desktopBootstrap { "test" })
+  }
+}
+
+@Test func verifyServerBeforeExchange() throws {
+  for version in [nil, Wire.version + 1] {
+    let descriptor = WireDescriptor(
+      environmentId: "a", label: "Test", serverVersion: "1.0", orchestrationProtocolVersion: version
+    )
+    #expect(throws: FoxClientError.incompatibleServer(version ?? 1)) {
+      try descriptor.validate(expectedID: "a")
+    }
+  }
+  let other = WireDescriptor(
+    environmentId: "b", label: "Test", serverVersion: "1.0",
+    orchestrationProtocolVersion: Wire.version)
+  #expect(throws: FoxClientError.environmentChanged) { try other.validate(expectedID: "a") }
+}
