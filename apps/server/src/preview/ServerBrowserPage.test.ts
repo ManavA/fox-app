@@ -1,3 +1,5 @@
+// oxlint-disable effecttsgo/node-builtin-import -- A real server sends a page in two parts.
+
 import {
   chromium,
   type Browser,
@@ -17,6 +19,8 @@ import {
 } from "vite-plus/test";
 
 import * as NodeEvents from "node:events";
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
 import * as NodeVM from "node:vm";
 
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
@@ -215,6 +219,58 @@ describe("server browser element refs", () => {
       }),
     ).rejects.toThrow(/strict mode violation/);
     expect(await page.locator("li").count()).toBe(5);
+  });
+
+  it("reports a click as done when the page it opens is slow to answer", async () => {
+    const opened: Array<string> = [];
+    await page.route("http://preview.test/**", (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") {
+        return route.fulfill({ contentType: "text/html", body: '<a href="/cart">Add to cart</a>' });
+      }
+      opened.push(pathname);
+    });
+    await page.goto("http://preview.test/");
+    await ServerBrowserPage.click(page, { locator: "text=Add to cart", timeoutMs: 1_000 });
+    expect(opened).toEqual(["/cart"]);
+  });
+
+  it("says why a target cannot be clicked before the default timeout", async () => {
+    await page.setContent(`<button id="covered">Buy</button>
+      <div style="position:fixed;inset:0"></div>
+      <button id="off-screen" style="position:fixed;left:5000px">Delete</button>
+      <p>No thanks</p><p hidden>No thanks</p>`);
+    const click = (locator: string) =>
+      ServerBrowserPage.click(page, { locator }).catch(ServerBrowserPage.toOperationError);
+    const failed = (reason: RegExp) => ({
+      tag: "PreviewAutomationExecutionError",
+      message: expect.stringMatching(reason),
+    });
+    expect(
+      await Promise.all(["#missing", "#covered", "#off-screen", "text=No thanks"].map(click)),
+    ).toMatchObject([
+      failed(/No elements matched.*Nothing was clicked/),
+      failed(/another element covers it.*Nothing was clicked/),
+      failed(/outside the visible page.*preview_resize.*Nothing was clicked/),
+      failed(/2 elements matched.*1 of them is visible.*visible=true.*Nothing was clicked/),
+    ]);
+  });
+
+  it("evaluates a page that is still arriving once it has its content", async () => {
+    const { promise: requested, resolve } = Promise.withResolvers<NodeHttp.ServerResponse>();
+    await using server = NodeHttp.createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.write("<title>Cart</title>");
+      resolve(response);
+    });
+    await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
+    const { port } = server.address() as NodeNet.AddressInfo;
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "commit" });
+    const text = ServerBrowserPage.waitForBody(page, cdp, 5_000).then(() =>
+      ServerBrowserPage.evaluate(page, cdp, { expression: "document.body.innerText" }, 5_000),
+    );
+    (await requested).end("<p>1 item</p>");
+    expect(await text).toBe("1 item");
   });
 
   it("does not retarget a removed ref to a replacement node", async () => {
@@ -717,6 +773,52 @@ describe("server browser click", () => {
       y: 10,
     });
     expect(clicks).toHaveLength(1);
+  });
+});
+
+describe("server browser click on a page that loses its context", () => {
+  const pageWith = (scroll: () => Promise<void>, click: () => Promise<void>) =>
+    ({
+      locator: () => ({
+        scrollIntoViewIfNeeded: scroll,
+        boundingBox: async () => ({ x: 0, y: 0, width: 20, height: 20 }),
+        click,
+        count: async () => 1,
+      }),
+      once: () => {},
+      off: () => {},
+    }) as unknown as Page;
+  const lost = "Protocol error (DOM.scrollIntoViewIfNeeded): Cannot find context with specified id";
+
+  it("tries once more, and only once", async () => {
+    const click = vi.fn(async () => {});
+    const scroll = vi.fn(async () => {});
+    scroll.mockRejectedValueOnce(new Error(lost));
+    await ServerBrowserPage.click(pageWith(scroll, click), { selector: "#save" });
+    expect(click).toHaveBeenCalledTimes(1);
+
+    scroll.mockRejectedValue(new Error(lost));
+    scroll.mockClear();
+    await expect(
+      ServerBrowserPage.click(pageWith(scroll, click), { selector: "#save" }),
+    ).rejects.toThrow("The page changed");
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not click again when the context went away during the click", async () => {
+    const click = vi.fn(async () => {
+      throw new Error(
+        `${lost}\nCall log:\n  - attempting click action\n  - performing click action`,
+      );
+    });
+    await expect(
+      ServerBrowserPage.click(
+        pageWith(async () => {}, click),
+        { selector: "#save" },
+      ),
+    ).rejects.toThrow("Check the page before retrying");
+    expect(click).toHaveBeenCalledTimes(1);
   });
 });
 

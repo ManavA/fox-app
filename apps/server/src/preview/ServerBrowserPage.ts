@@ -91,15 +91,20 @@ export const toOperationError = (
   });
 };
 
-/** Playwright puts why an element was not actionable in its call log, below the first line. */
-const withActionabilityReason = (message: string, cause: Error) => {
+/** Playwright's call log: what an action waited for, oldest first. */
+const callLog = (cause: unknown) =>
+  cause instanceof Error
+    ? NodeUtil.stripVTControlCharacters(cause.message)
+        .split("\n")
+        .map((entry) => entry.trim().replace(/^(?:-|\d+ ×) /, ""))
+    : [];
+
+/** Why an element was not actionable, from the call log. */
+const lastState = (cause: Error) => {
   // Call logs can include page text, markup and URLs. Only pass through known wait states.
-  const lines = NodeUtil.stripVTControlCharacters(cause.message).split("\n");
-  for (const entry of lines.reverse()) {
-    const line = entry.trim().replace(/^(?:-|\d+ ×) /, "");
-    if (line.endsWith(" intercepts pointer events")) {
-      return `${message} Playwright last saw: another element intercepts pointer events.`;
-    }
+  for (const line of callLog(cause).reverse()) {
+    if (line.endsWith(" intercepts pointer events"))
+      return "another element intercepts pointer events";
     if (
       /^element is (?:not (?:visible|enabled|stable|editable)|outside of the viewport)$/.test(
         line,
@@ -107,14 +112,19 @@ const withActionabilityReason = (message: string, cause: Error) => {
       line === "waiting for scheduled navigations to finish" ||
       line === "element was detached from the DOM, retrying"
     ) {
-      return `${message} Playwright last saw: ${line}.`;
+      return line;
     }
-    if (line.startsWith("locator resolved to ")) break;
-    if (line.startsWith("waiting for locator(")) {
-      return `${message} Playwright was waiting for the locator to match.`;
-    }
+    if (line.startsWith("locator resolved to ")) return;
+    if (line.startsWith("waiting for locator(")) return "waiting for the locator to match";
   }
-  return message;
+};
+
+const withActionabilityReason = (message: string, cause: Error) => {
+  const state = lastState(cause);
+  if (state === undefined) return message;
+  return state === "waiting for the locator to match"
+    ? `${message} Playwright was ${state}.`
+    : `${message} Playwright last saw: ${state}.`;
 };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -213,16 +223,21 @@ const noPointer: PointerReporter = async () => {};
 // Locator.scrollIntoViewIfNeeded resolves its node once and fails when the page replaces it; the
 // input actions after it re-resolve, so the scroll does too, within the same timeout.
 const DETACHED = /^locator\.scrollIntoViewIfNeeded: Element is not attached to the DOM(?:\n|$)/;
+// A navigation between resolving the node and scrolling to it takes the node's context away.
+const CONTEXT_LOST =
+  /Cannot find (?:context with specified id|default execution context)|Execution context was destroyed/;
 
 const scrollIntoView = async (locator: Locator, timeout: number) => {
   const deadline = Date.now() + timeout;
+  let contextLost = false;
   for (;;) {
     try {
       return await locator.scrollIntoViewIfNeeded({ timeout: Math.max(1, deadline - Date.now()) });
     } catch (cause) {
-      if (!(cause instanceof Error && DETACHED.test(cause.message)) || Date.now() >= deadline) {
-        throw cause;
-      }
+      if (!(cause instanceof Error) || Date.now() >= deadline) throw cause;
+      if (DETACHED.test(cause.message)) continue;
+      if (contextLost || !CONTEXT_LOST.test(cause.message)) throw cause;
+      contextLost = true;
     }
   }
 };
@@ -1363,42 +1378,136 @@ export const orDialog = async <A, B>(
   }
 };
 
+const CLICK_ATTEMPT_MS = 5_000;
+
+/**
+ * Clicks one element. Without `patient`, a click on a loaded page stops after one attempt when its
+ * target is missing, hidden or covered, so the agent hears why while it still matters.
+ */
 export const click = async (
   page: Page,
   input: PreviewAutomationClickInput,
   pointer: PointerReporter = noPointer,
+  patient = input.timeoutMs !== undefined,
 ): Promise<{ readonly x: number; readonly y: number }> => {
   // One deadline across steps keeps the reply inside the broker's grace; Playwright reads 0 as none.
   const deadline = Date.now() + (input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  const remaining = () => Math.max(1, deadline - Date.now());
   const locator = targetLocator(page, input);
+  let navigated = false;
+  const onNavigated = (frame: Frame) => {
+    if (frame === page.mainFrame()) navigated = true;
+    else page.once("framenavigated", onNavigated);
+  };
+  page.once("framenavigated", onNavigated);
   try {
-    return await clickTarget(page, locator, input, remaining, pointer);
-  } catch (cause) {
-    throw locator === null ? cause : await namedTargetTimeout("click", locator, cause);
+    // Longer every time, so a page that is slow to answer still gets through one attempt.
+    for (let attemptMs = CLICK_ATTEMPT_MS; ; attemptMs *= 2) {
+      const remaining = () => Math.max(1, Math.min(attemptMs, deadline - Date.now()));
+      try {
+        return await clickTarget(page, locator, input, remaining, pointer);
+      } catch (cause) {
+        if (locator === null) throw cause;
+        const failure = await clickFailure(page, locator, cause, {
+          expired: Date.now() >= deadline,
+          patient,
+          navigated,
+        });
+        if (failure !== undefined) throw failure;
+      }
+    }
+  } finally {
+    page.off("framenavigated", onNavigated);
   }
 };
 
-// A count after the timeout cannot establish dispatch. A click can time out waiting for navigation.
-const namedTargetTimeout = async (action: "click" | "hover", locator: Locator, cause: unknown) => {
+/** What the call log says about the click itself. Playwright retries one that hit another element. */
+const clickSent = (cause: unknown) => {
+  let sent: "no" | "unknown" | "yes" = "no";
+  for (const line of callLog(cause)) {
+    if (line === "performing click action") sent = "unknown";
+    else if (line === "click action done") sent = "yes";
+    else if (line === "retrying click action") sent = "no";
+  }
+  return sent;
+};
+
+const countMatches = (locator: Locator) => answered(locator.count(), TARGET_COUNT_MS);
+
+const isLoaded = (page: Page) =>
+  answered(page.evaluate("document.readyState === 'complete'"), TARGET_COUNT_MS);
+
+/** The error to report for a failed click, or undefined when it is worth another attempt. */
+const clickFailure = async (
+  page: Page,
+  locator: Locator,
+  cause: unknown,
+  { expired, patient, navigated }: Record<"expired" | "patient" | "navigated", boolean>,
+) => {
+  if (!(cause instanceof Error)) return cause;
+  const sent = clickSent(cause);
+  const outcome =
+    sent === "no"
+      ? "Nothing was clicked."
+      : "Click dispatch is unknown. Check the page before retrying.";
+  const failed = (message: string) =>
+    new ServerBrowserOperationError({
+      tag: "PreviewAutomationExecutionError",
+      message: `${message} ${outcome}`,
+      cause,
+    });
+  if (CONTEXT_LOST.test(cause.message))
+    return failed("The page changed to another document during the click.");
+  if (cause.message.includes("strict mode violation")) {
+    const [matches, visible] = await Promise.all([
+      countMatches(locator),
+      countMatches(locator.locator("visible=true")),
+    ]);
+    const hint =
+      visible === 1
+        ? "1 of them is visible: add ' >> visible=true' to the locator to click it."
+        : "Take a fresh snapshot and use the locator of the one you mean.";
+    return failed(
+      `strict mode violation: ${matches ?? "several"} elements matched the locator. ${hint}`,
+    );
+  }
+  if (cause.name !== "TimeoutError") return cause;
+  const state = lastState(cause);
+  const matches = await countMatches(locator);
+  const reason =
+    matches === 0
+      ? `No elements matched${navigated ? " after the page changed to another document" : ""}. Take a fresh snapshot and use its locator.`
+      : state === "element is outside of the viewport"
+        ? "The element stays outside the visible page, and scrolling does not reach it. Make the page larger with preview_resize."
+        : state === "another element intercepts pointer events"
+          ? "The element is there, but another element covers it. Close or click what covers it."
+          : state === "element is not visible"
+            ? "The element is there, but it is hidden. Open what contains it first."
+            : undefined;
+  if (expired || sent === "unknown") {
+    const message = `${reason ?? withActionabilityReason(matches === undefined ? "The number of matches is unknown." : `${matches} element${matches === 1 ? "" : "s"} matched.`, cause)} ${outcome}`;
+    return new ServerBrowserOperationError({
+      tag: "PreviewAutomationTimeoutError",
+      message,
+      detail: { reason: message },
+      cause,
+    });
+  }
+  if (reason === undefined) return;
+  if (patient && state !== "element is outside of the viewport") return;
+  return (await isLoaded(page)) ? failed(reason) : undefined;
+};
+
+const hoverTimeout = async (locator: Locator, cause: unknown) => {
   if (!(cause instanceof Error && cause.name === "TimeoutError")) return cause;
   // The host's reply must still beat the broker's short grace after the operation timeout.
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const matches = await Promise.race([
-    locator.count().catch(() => undefined),
-    new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), TARGET_COUNT_MS);
-    }),
-  ]).finally(() => clearTimeout(timer));
-  const warning =
-    action === "click" ? "Click dispatch is unknown. Check the page before retrying. " : "";
+  const matches = await countMatches(locator);
   const reason =
     matches === undefined
       ? "The number of matches after the timeout is unknown."
       : matches === 0
         ? "No elements matched after the timeout. Take a fresh snapshot and use its locator."
         : `After the timeout, ${matches} element${matches === 1 ? "" : "s"} matched.`;
-  const message = withActionabilityReason(warning + reason, cause);
+  const message = withActionabilityReason(reason, cause);
   return new ServerBrowserOperationError({
     tag: "PreviewAutomationTimeoutError",
     message,
@@ -1420,7 +1529,10 @@ const clickTarget = async (
   const clicked =
     locator === null
       ? page.mouse.click(point.x, point.y, options)
-      : locator.click({ ...options, timeout: timeout() });
+      : locator.click({ ...options, timeout: timeout() }).catch((cause: unknown) => {
+          // Playwright then waits for the page the click opens, which can take longer or go wrong.
+          if (clickSent(cause) !== "yes") throw cause;
+        });
   await orDialog(page, clicked, Function.constVoid);
   return point;
 };
@@ -1826,7 +1938,7 @@ export const hover = async (
     }
     await locator.hover({ timeout: remaining() });
   } catch (cause) {
-    throw locator === null ? cause : await namedTargetTimeout("hover", locator, cause);
+    throw locator === null ? cause : await hoverTimeout(locator, cause);
   }
 };
 
@@ -1938,6 +2050,7 @@ export const scroll = async (page: Page, input: PreviewAutomationScrollInput, ti
 };
 
 const UNRESPONSIVE_SCRIPT_PROBE_MS = 1_000;
+const BODY_WAIT_MS = 5_000;
 
 /**
  * A same-site navigation reuses the renderer, so it never commits while a page script holds it.
@@ -1955,6 +2068,23 @@ export const stopUnresponsiveScript = async (cdp: CDPSession, budgetMs = Infinit
   const responsive = await Promise.race([answered, expired]).finally(() => clearTimeout(timer));
   // Not awaited: a renderer blocked on something other than script may never acknowledge it.
   if (!responsive) void cdp.send("Runtime.terminateExecution").catch(Function.constVoid);
+};
+
+/**
+ * A page that is still arriving has no body, which most scripts read and none can be run twice for.
+ * A page that has arrived costs no call: Playwright already knows its state.
+ */
+export const waitForBody = async (page: Page, cdp: CDPSession, timeoutMs: number) => {
+  const parsed = page
+    .waitForLoadState("domcontentloaded", { timeout: Math.min(timeoutMs / 2, BODY_WAIT_MS) })
+    .then(() => true)
+    .catch(() => false);
+  if (await answered(parsed, 1)) return;
+  const probe = await answered(
+    cdp.send("Runtime.evaluate", { expression: "document.body === null", returnByValue: true }),
+    Math.min(timeoutMs / 4, UNRESPONSIVE_SCRIPT_PROBE_MS),
+  );
+  if (probe?.result.value === true) await parsed;
 };
 
 /** Terminate expired page scripts so a hung expression cannot block the tab's control queue. */

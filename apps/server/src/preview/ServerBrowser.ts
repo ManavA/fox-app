@@ -3494,7 +3494,12 @@ const make = Effect.gen(function* () {
         return runSteps(tab, request, deadlineMs);
       case "click":
         await recordAction(tab, "click", () =>
-          ServerBrowserPage.click(tab.page, input as PreviewAutomationClickInput, pointerFor(tab)),
+          ServerBrowserPage.click(
+            tab.page,
+            input as PreviewAutomationClickInput,
+            pointerFor(tab),
+            (request.input as PreviewAutomationClickInput).timeoutMs !== undefined,
+          ),
         );
         return undefined;
       case "hover":
@@ -3526,11 +3531,12 @@ const make = Effect.gen(function* () {
           ServerBrowserPage.scroll(tab.page, input as PreviewAutomationScrollInput, timeoutMs),
         );
       case "evaluate":
+        await ServerBrowserPage.waitForBody(tab.page, tab.cdp, timeoutMs);
         return ServerBrowserPage.evaluate(
           tab.page,
           tab.cdp,
           input as PreviewAutomationEvaluateInput,
-          timeoutMs,
+          Math.max(1, Math.floor(deadlineMs - performance.now())),
         );
       case "waitFor":
         return ServerBrowserPage.waitFor(tab.page, input as PreviewAutomationWaitForInput);
