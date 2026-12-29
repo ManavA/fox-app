@@ -17,18 +17,11 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as DesktopHandoff from "../desktopHandoff.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { describeRunningWork } from "./describeRunningWork.ts";
 import * as RunningWorkList from "./RunningWork.ts";
 
 const CHECK_INTERVAL = Duration.seconds(10);
 const LIST_TIMEOUT = Duration.seconds(5);
-
-/** The blockers as a short English list, for logs, command output and older clients. */
-export const describeRunningWork = (blockers: ReadonlyArray<RunningWork>) => {
-  const named = blockers.filter(({ title }) => title !== "").map(({ title }) => `"${title}"`);
-  if (named.length === 0) return "work Fox cannot name";
-  const more = blockers.length - 3;
-  return `${named.slice(0, 3).join(", ")}${named.length > 3 ? ` and ${more} more` : ""}`;
-};
 
 export class RunningWorkError extends Schema.TaggedError<RunningWorkError>()("RunningWorkError", {
   description: Schema.String,
