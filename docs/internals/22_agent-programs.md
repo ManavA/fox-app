@@ -61,7 +61,8 @@ Pulls and branch updates that Fox starts by itself never ask. They wait for the 
 - A program that left the scope: through `systemd-run --user`, a D-Bus service or Chrome, which moves
   itself.
 - Without scopes: a program that emptied its environment and whose parent has ended. On macOS also an
-  Apple tool such as `/bin/sleep` whose parent has ended, because macOS hides its environment.
+  Apple tool such as `/bin/sleep` whose parent has ended, because macOS hides its environment. A script
+  that an Apple shell runs (`/bin/sh`, `bash` or `zsh`) is missed in the same way, tested.
 - In a shared Codex process: a program that emptied its environment, once no marked parent is left.
 - A daemon from `SHARED_DAEMONS`, or a program that an agent runs from a file with such a name.
 - A program that poses as a helper of its agent: started directly by the agent, with the chat's id and
