@@ -4,7 +4,6 @@ import {
 } from "@t3tools/contracts/terminal";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { makeCodexFoxSkills } from "./codexFoxSkills.ts";
-import { worktreeCommitAccess } from "./worktreeCommitAccess.ts";
 import {
   recordCodexSteers,
   type CodexSteerState,
@@ -153,7 +152,6 @@ import * as Queue from "effect/Queue";
 import * as Random from "effect/Random";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
-import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -884,10 +882,6 @@ const decodeTurnReasoningEffort = Schema.decodeUnknownEffect(
 );
 
 type CodexTurnStartParams = typeof CodexClient.V2TurnStartParams.Type;
-const decodeCodexThreadStartResponse = Schema.decodeUnknownEffect(
-  CodexSchema.V2ThreadStartResponse,
-);
-const decodeCodexTurnStartResponse = Schema.decodeUnknownEffect(CodexSchema.V2TurnStartResponse);
 const decodeCodexTurnStartParams = Schema.decodeUnknownEffect(CodexClient.V2TurnStartParams);
 const isProviderMcpSignInError = Schema.is(ProviderMcpSignInError);
 const isProviderAdapterRuntimeRequestResponseError = Schema.is(
@@ -2005,18 +1999,7 @@ function codexMcpServerNames(config: {
   };
 }
 
-const COMMIT_PROFILE = "fox_worker";
-/** The profile loads only beside a default one, and every turn names its own permissions. */
-const COMMIT_PROFILE_DEFAULT = ":read-only";
-type CommitAccess = Effect.Success<ReturnType<typeof worktreeCommitAccess>>;
-/** A Codex that does not know permission profiles leaves this out of its answer. */
-const takesCommitProfile = (response: unknown) =>
-  Predicate.hasProperty(response, "activePermissionProfile") &&
-  Predicate.hasProperty(response.activePermissionProfile, "id") &&
-  response.activePermissionProfile.id === COMMIT_PROFILE_DEFAULT;
-
 export function codexThreadRuntimeParams(input: {
-  readonly commitAccess?: CommitAccess;
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly mcpServerNames?: CodexMcpServerNames;
@@ -2071,14 +2054,6 @@ export function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
-      ...(input.commitAccess === undefined
-        ? {}
-        : {
-            default_permissions: COMMIT_PROFILE_DEFAULT,
-            permissions: {
-              [COMMIT_PROFILE]: { extends: ":workspace", filesystem: input.commitAccess },
-            },
-          }),
       ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
       // Without descriptions the model cannot tell when a skill fits.
       ...(McpProviderSession.skillPlugins(mcpSession).length === 0
@@ -3229,29 +3204,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             backgroundCompaction: boolean;
             computerUseOff: boolean;
             hasT3Mcp: boolean;
-            commitProfile: boolean;
           }
         >();
-        const onWindows = (yield* HostProcess.Platform) === "win32";
-        const commitAccessOf = Effect.fnUntraced(function* (
-          policy: ProviderAdapter.ProviderAdapterRuntimePolicy | undefined,
-        ) {
-          if (
-            onWindows ||
-            policy?.commitBranch === undefined ||
-            policy.cwd === null ||
-            policy.sandboxPolicy !== undefined ||
-            (policy.workspace?.extraRoots.length ?? 0) > 0 ||
-            codexRuntimeModeTurnDefaults(policy.runtimeMode).sandboxPolicy.type !== "workspaceWrite"
-          ) {
-            return undefined;
-          }
-          return yield* worktreeCommitAccess(
-            adapterOptions.fileSystem,
-            policy.cwd,
-            policy.commitBranch,
-          );
-        });
         // Codex answers thread/archive for an archived thread with "no rollout found".
         const archivedThreads = new Set<string>();
         const recordLoad = (
@@ -3260,7 +3214,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           backgroundCompaction: boolean,
           computerUseOff: boolean,
           hasT3Mcp: boolean,
-          commitProfile = false,
         ) => {
           beginMcpStartupLoad(id);
           const previous = loadedConfig.get(id);
@@ -3270,7 +3223,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             backgroundCompaction: previous?.backgroundCompaction ?? backgroundCompaction,
             computerUseOff: previous?.computerUseOff ?? computerUseOff,
             hasT3Mcp: previous?.hasT3Mcp ?? hasT3Mcp,
-            commitProfile: previous?.commitProfile ?? commitProfile,
           });
         };
         /** Codex acceptForSession covers only the exact command or patch, not future commands. */
@@ -9667,23 +9619,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           );
         });
 
-        const startNativeThread = (
-          params: CodexSchema.V2ThreadStartParams,
-          commitAccess: boolean,
-        ) =>
-          commitAccess
-            ? client.raw.request("thread/start", params).pipe(
-                Effect.flatMap((raw) =>
-                  Effect.map(decodeCodexThreadStartResponse(raw), (response) => ({
-                    ...response,
-                    commitProfile: takesCommitProfile(raw),
-                  })),
-                ),
-              )
-            : client
-                .request("thread/start", params)
-                .pipe(Effect.map((response) => ({ ...response, commitProfile: false })));
-
         // Codex refuses to resume a session archived elsewhere until it is unarchived, and
         // one it is still unloading after thread/unsubscribe until it emits thread/closed.
         const resumeNativeThread = Effect.fn("CodexAdapter.resumeNativeThread")(function* (
@@ -9744,7 +9679,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }
               }),
             ),
-            Effect.tap((response) =>
+            Effect.tap(() =>
               Effect.sync(() => {
                 archivedThreads.delete(threadId);
                 recordLoad(
@@ -9753,8 +9688,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   Object.hasOwn(params.config, "features.async_compaction"),
                   Object.hasOwn(params.config, Object.keys(CODEX_COMPUTER_USE_OFF)[0]!),
                   Object.hasOwn(params.config, `mcp_servers.${CODEX_T3_MCP_SERVER}`),
-                  Object.hasOwn(params.config, "default_permissions") &&
-                    takesCommitProfile(response),
                 );
               }),
             ),
@@ -9919,7 +9852,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     mcpServerNames,
                   ),
                   mcpServerNames,
-                  commitAccess: yield* commitAccessOf(turnInput.runtimePolicy),
                   runtimeMode: turnInput.runtimePolicy.runtimeMode,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
@@ -9964,10 +9896,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ...(yield* Ref.get(settledTurns)),
               ...(yield* Ref.get(activeTurns)),
             ]);
-            const commitProfile =
-              loadedConfig.get(threadId)?.commitProfile === true &&
-              (yield* commitAccessOf(turnInput.runtimePolicy)) !== undefined;
-            return { pendingTurn, turnStartParams, previousTurns, commitProfile };
+            return { pendingTurn, turnStartParams, previousTurns };
           },
           (effect, threadId) => withRetryDeadline(effect, threadId),
         );
@@ -9980,8 +9909,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             continuesRestartGoal = false,
           ) {
             const threadId = yield* getNativeThreadId(turnInput.providerThread);
-            const { pendingTurn, turnStartParams, previousTurns, commitProfile } =
-              yield* prepareNativeTurn(threadId, turnInput, codexInput);
+            const { pendingTurn, turnStartParams, previousTurns } = yield* prepareNativeTurn(
+              threadId,
+              turnInput,
+              codexInput,
+            );
             const continuation = turnContinuations.get(threadId);
             // An orphan turn can start, and the goal can end or change, at any point before the
             // request. So this reads both again after each wait and marks the request sent in the
@@ -10030,28 +9962,21 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             pendingTurn.hasPrompt = input.length > 0;
             pendingTurn.startSent = true;
             const turnTrigger = pendingTurn.hasPrompt ? codexTurnTrigger(turnInput) : undefined;
-            const params = {
-              ...turnStartParams,
-              input,
-              ...(turnTrigger === undefined ? {} : { turnTrigger }),
-              // Retries and continuations resend no prompt, so they carry no steers to confirm.
-              ...(turnInput.message.carriedSteerMessageIds === undefined || input.length === 0
-                ? {}
-                : { clientUserMessageId: turnInput.message.messageId }),
-            };
-            const { sandboxPolicy: _sandbox, ...unsandboxed } = params;
-            const started = yield* (
-              commitProfile
-                ? // Raw, since the published schema leaves this experimental field out.
-                  client.raw
-                    .request("turn/start", { ...unsandboxed, permissions: COMMIT_PROFILE })
-                    .pipe(Effect.flatMap(decodeCodexTurnStartResponse))
-                : client.request("turn/start", params)
-            ).pipe(withAppServerDeadline("turn/start"), (request) =>
-              continuation === undefined
-                ? request
-                : Effect.raceFirst(request, Deferred.await(continuation.unloaded)),
-            );
+            const started = yield* client
+              .request("turn/start", {
+                ...turnStartParams,
+                input,
+                ...(turnTrigger === undefined ? {} : { turnTrigger }),
+                // Retries and continuations resend no prompt, so they carry no steers to confirm.
+                ...(turnInput.message.carriedSteerMessageIds === undefined || input.length === 0
+                  ? {}
+                  : { clientUserMessageId: turnInput.message.messageId }),
+              })
+              .pipe(withAppServerDeadline("turn/start"), (request) =>
+                continuation === undefined
+                  ? request
+                  : Effect.raceFirst(request, Deferred.await(continuation.unloaded)),
+              );
             const previousTurn =
               previousTurns.get(started.turn.id) ??
               (yield* Ref.get(activeTurns)).get(started.turn.id);
@@ -10588,38 +10513,34 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ),
                   adapterOptions.models ?? Effect.succeed([]),
                   backgroundCompactionEnabled,
-                  commitAccessOf(threadInput.runtimePolicy),
                 ]),
               ),
-              Effect.flatMap(
-                ([[mcpSession, mcpServerNames], models, backgroundCompaction, commitAccess]) =>
-                  startNativeThread(
-                    {
-                      ...codexThreadRuntimeParams({
-                        commitAccess,
-                        backgroundCompaction,
-                        lateBackgroundCompaction: supportsCompactionThreshold,
-                        mcpToolRefresh: supportsMcpToolRefresh,
-                        threadId: threadInput.threadId,
-                        mcpSession,
-                        mcpServerNames,
-                        modelSelection: threadInput.modelSelection,
-                        runtimePolicy: threadInput.runtimePolicy,
-                        reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
-                      }),
-                      ...(adapterOptions.resolveRuntime === undefined
-                        ? {
-                            serviceTier:
-                              getCodexServiceTierOptionValue(threadInput.modelSelection) ??
-                              DEFAULT_CODEX_SERVICE_TIER,
-                          }
-                        : {}),
-                      threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
-                        ? "subagent"
-                        : "user",
-                    },
-                    commitAccess !== undefined,
-                  ).pipe(
+              Effect.flatMap(([[mcpSession, mcpServerNames], models, backgroundCompaction]) =>
+                client
+                  .request("thread/start", {
+                    ...codexThreadRuntimeParams({
+                      backgroundCompaction,
+                      lateBackgroundCompaction: supportsCompactionThreshold,
+                      mcpToolRefresh: supportsMcpToolRefresh,
+                      threadId: threadInput.threadId,
+                      mcpSession,
+                      mcpServerNames,
+                      modelSelection: threadInput.modelSelection,
+                      runtimePolicy: threadInput.runtimePolicy,
+                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
+                    }),
+                    ...(adapterOptions.resolveRuntime === undefined
+                      ? {
+                          serviceTier:
+                            getCodexServiceTierOptionValue(threadInput.modelSelection) ??
+                            DEFAULT_CODEX_SERVICE_TIER,
+                        }
+                      : {}),
+                    threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
+                      ? "subagent"
+                      : "user",
+                  })
+                  .pipe(
                     Effect.tap((response) =>
                       Effect.sync(() => {
                         recordLoad(
@@ -10631,7 +10552,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                             threadInput.runtimePolicy?.runtimeMode,
                           ),
                           mcpSession !== undefined,
-                          response.commitProfile,
                         );
                       }),
                     ),
@@ -10674,7 +10594,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const resume = resumeNativeThread(nativeThreadId, mcpServerNames, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
-                  commitAccess: yield* commitAccessOf(threadInput.runtimePolicy),
                   backgroundCompaction: asyncCompaction,
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   mcpToolRefresh: supportsMcpToolRefresh,

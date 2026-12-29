@@ -77,7 +77,6 @@ import { resolveProviderCompatibility } from "../../provider/providerCompatibili
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
 import { CODEX_DEFAULT_INSTANCE_ID, CODEX_DRIVER_KIND } from "./CodexAdapterSupport.ts";
 import * as CodexAdapter from "./CodexAdapter.ts";
-import { worktreeCommitAccess } from "./worktreeCommitAccess.ts";
 import {
   codexRpcError,
   codexTransportError,
@@ -1460,78 +1459,6 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       const params = start.params as { readonly turnTrigger?: string };
       if (expected === undefined) assert.notProperty(params, "turnTrigger");
       else assert.equal(params.turnTrigger, expected);
-    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect.each([
-    { codex: "one with permission profiles", active: { id: ":read-only" }, opens: true },
-    { codex: "an older one", active: undefined, opens: false },
-  ])("lets a worker commit in its own worktree with $codex", ({ active, opens }) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
-      const worktree = `${root}/one`;
-      const own = `${root}/main/.git/worktrees/one`;
-      yield* fs.makeDirectory(own, { recursive: true });
-      yield* fs.makeDirectory(worktree);
-      yield* fs.writeFileString(`${worktree}/.git`, `gitdir: ${own}\n`);
-      yield* fs.writeFileString(`${own}/commondir`, "../..\n");
-      yield* fs.writeFileString(`${own}/gitdir`, `${worktree}/.git\n`);
-      const { thread, controller } = yield* openCodexHarness({
-        client: {
-          onRequest: (method, _params, _ctrl, fallback) =>
-            method === "thread/start"
-              ? Effect.map(fallback(), (response) => ({
-                  ...(response as object),
-                  approvalsReviewer: "user",
-                  thread: {
-                    ...(response as { readonly thread: object }).thread,
-                    cliVersion: "0.180.0",
-                    ephemeral: false,
-                    modelProvider: "openai",
-                    projectId: null,
-                    sessionId: "session",
-                    source: "appServer",
-                    status: { type: "idle" },
-                  },
-                  ...(active === undefined ? {} : { activePermissionProfile: active }),
-                }))
-              : fallback(),
-        },
-        runtimePolicy: {
-          runtimeMode: "auto-accept-edits",
-          cwd: worktree,
-          commitBranch: "fox/one",
-        },
-      });
-      const paramsOf = (method: string) =>
-        controller.requests().findLast((request) => request.method === method)?.params as {
-          readonly config?: Record<string, unknown>;
-          readonly permissions?: string;
-          readonly sandboxPolicy?: unknown;
-        };
-      yield* (yield* thread.startTurn("Commit it.")).awaitTerminal();
-      assert.equal(paramsOf("thread/start").config?.default_permissions, ":read-only");
-      assert.deepEqual(paramsOf("thread/start").config?.permissions, {
-        fox_worker: {
-          extends: ":workspace",
-          filesystem: yield* worktreeCommitAccess(fs, worktree, "fox/one"),
-        },
-      });
-      const turn = paramsOf("turn/start");
-      if (opens) {
-        assert.equal(turn.permissions, "fox_worker");
-        assert.notProperty(turn, "sandboxPolicy");
-      } else {
-        assert.notProperty(turn, "permissions");
-        assert.deepEqual(turn.sandboxPolicy, { type: "workspaceWrite" });
-      }
-
-      yield* (yield* thread.startTurn("Ask first.", {
-        runtimePolicy: { runtimeMode: "approval-required" },
-      })).awaitTerminal();
-      assert.notProperty(paramsOf("turn/start"), "permissions");
-      assert.deepEqual(paramsOf("turn/start").sandboxPolicy, { type: "readOnly" });
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
