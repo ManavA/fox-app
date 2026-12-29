@@ -46,6 +46,7 @@ import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection"
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { toggleTerminalView } from "../../terminalViewStore";
+import { ThreadNow, useThreadNowDisclosure } from "./ThreadNow";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { SecretRequestCard, fillPendingSecretRequest } from "./SecretRequestCard";
 import { TimelineMinimap } from "./TimelineMinimap";
@@ -1728,6 +1729,47 @@ describe("MessagesTimeline messages", () => {
     });
 
     expect(shortfalls).toEqual(shortfalls.map(() => 0));
+  });
+
+  it("scrolls opened details at the end above the message box", async () => {
+    const composerInset = 160;
+    const props = { ...baseProps(), contentInsetEndAdjustment: composerInset };
+    function Toggle() {
+      const { setOpen } = useThreadNowDisclosure();
+      return <button onClick={() => setOpen(true)}>Details</button>;
+    }
+    function Rows() {
+      const { open } = useThreadNowDisclosure();
+      return open ? <div style={{ height: 200 }}>Worker rows</div> : null;
+    }
+    const work = {
+      id: "work",
+      icon: null,
+      title: "Waiting on 2 subagents",
+      actions: <Toggle />,
+      details: <Rows />,
+    };
+    await using _screen = await renderElement(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={[
+          message("Start both.", {}, "start"),
+          message("x ".repeat(4000), { role: "assistant" }, "reply"),
+        ]}
+        footer={<ThreadNow attention={null} work={work} goal={null} />}
+      />,
+    );
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() =>
+      expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThan(2),
+    );
+    await page.getByRole("button", { name: "Details" }).click();
+    await vi.waitFor(() => {
+      const rows = page.getByText("Worker rows").element().getBoundingClientRect();
+      expect(rows.bottom).toBeLessThanOrEqual(
+        viewport.getBoundingClientRect().bottom - composerInset,
+      );
+    });
   });
 
   it("opens at the last user message and lets go of the end when the reply overflows", async () => {

@@ -79,6 +79,7 @@ import {
   useRef,
   useState,
   type ComponentRef,
+  type CSSProperties,
   type ReactNode,
   type Ref,
   type SyntheticEvent,
@@ -235,11 +236,14 @@ const TIMELINE_LIST_FADE_HEADER = (
 );
 function TimelineListFooter({
   composerInset,
+  endInset,
   onGrow,
   status,
   children,
 }: {
   readonly composerInset: number;
+  /** What the message box covers, also while the list itself keeps that space. */
+  readonly endInset: number;
   readonly onGrow: (() => void) | undefined;
   readonly status: ReactNode;
   readonly children?: ReactNode;
@@ -257,7 +261,7 @@ function TimelineListFooter({
     });
   }, [onGrow]);
   return (
-    <div>
+    <div style={{ "--timeline-end-inset": `${endInset}px` } as CSSProperties}>
       <div ref={contentRef}>{children}</div>
       <div className="relative min-h-4 overflow-clip">
         {status === null ? null : (
@@ -2098,6 +2102,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const timelineListFooter = (
     <TimelineListFooter
       composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
+      endInset={contentInsetEndAdjustment}
       onGrow={followAnswerStart !== null || anchoredEndSpace ? updateLiveScroll : onFooterGrow}
       status={footerStatus}
     >
