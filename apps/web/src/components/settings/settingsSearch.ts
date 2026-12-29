@@ -33,6 +33,7 @@ export type SettingsPath =
   | "/settings/snap-shot"
   | "/settings/providers"
   | "/settings/tools"
+  | "/settings/learning"
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
@@ -123,6 +124,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/computer-control": msg("Computer control"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/tools": msg("Tools"),
+  "/settings/learning": msg("Learning"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
@@ -170,6 +172,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     paths: [
       "/settings/providers",
       "/settings/tools",
+      "/settings/learning",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
@@ -955,7 +958,20 @@ const SETTINGS_ROWS = [
     scope: "environment-defaults",
     searchTerms: [msg("save as skill chat repeat instructions edit remove my skills")],
   },
-
+  {
+    id: "learning",
+    title: msg("Recursive learning and self-improvement"),
+    to: "/settings/learning",
+    scope: "environment-defaults",
+    searchTerms: [msg("learn rules failed checks suggested undo improve skills")],
+  },
+  {
+    id: "learning-tests",
+    title: msg("Test changes on past tasks"),
+    to: "/settings/learning",
+    scope: "environment-defaults",
+    searchTerms: [msg("learning local model codex runs automatic writer")],
+  },
   {
     id: "compact-idle-threads",
     title: msg("Compact idle chats"),
@@ -2313,6 +2329,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
   "/settings/tools": null,
+  "/settings/learning": "environment-defaults",
   "/settings/maintenance": null,
   "/settings/labs": null,
   "/settings/about": null,

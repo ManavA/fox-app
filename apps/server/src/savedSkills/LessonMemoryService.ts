@@ -24,6 +24,7 @@ import {
   saveLesson,
   settleLessons,
   toCandidate,
+  counts,
   type LearningCandidate,
   type Lesson,
   type LessonOffer,
@@ -60,7 +61,13 @@ export class LessonMemoryService extends Context.Service<
       idle: Effect.Effect<boolean>,
     ) => Effect.Effect<void, SavedSkillError>;
     readonly lessons: Effect.Effect<
-      ReadonlyArray<Lesson & { readonly on: boolean; readonly removing: boolean }>
+      ReadonlyArray<
+        Lesson & {
+          readonly on: boolean;
+          readonly removing: boolean;
+          readonly uses: ReturnType<typeof counts>;
+        }
+      >
     >;
     readonly candidates: (projectId: ProjectId) => Effect.Effect<ReadonlyArray<LearningCandidate>>;
     readonly act: (
@@ -149,6 +156,7 @@ export const layer = Layer.effect(
           ...lesson,
           on: lesson.on === true && !lesson.disabled,
           removing: isRemoving(ledger, lesson.id),
+          uses: counts(lesson.samples),
         }));
       }),
       candidates: Effect.fn("LessonMemory.candidates")(function* (projectId) {

@@ -80,7 +80,7 @@ Fox turns checks that failed into short rules for your next chats. You choose th
 
 Your saved skills can get better as well. A model on your Mac suggests a small change, and Fox shows you the old and the new line. If you allow it, Codex first tries the change on past work in your project, with at most 40 runs a week from your subscription. This needs 12 suitable commits, and most projects have fewer. Then Fox says that it cannot tell, and leaves the skill as it is. A change that passes still waits for your **Keep**.
 
-Fox learns while the Mac is idle and plugged in. Turn it on in **Settings → Providers → Fox in your agents**. Rules need no local model. Changes to skills do.
+Fox learns while the Mac is idle and plugged in. Turn it on in **Settings → Learning**. Rules need no local model. Changes to skills do.
 
 This is how the next release works. In beta 2, agents get a rule without asking you, and **Undo** leaves its copy in FoxDB until you press **Forget**.
 

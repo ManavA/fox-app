@@ -143,6 +143,15 @@ const LearnedLesson = Schema.Struct({
   /** Set when its text holds words that the project's files chose. */
   source: Schema.optionalKey(Schema.Literal("repository")),
   threadId: Schema.optionalKey(ThreadId),
+  /** Chats that ran its check, with the rule and without it. */
+  uses: Schema.optionalKey(
+    Schema.Struct({
+      given: Schema.Number,
+      givenFailures: Schema.Number,
+      heldOut: Schema.Number,
+      heldOutFailures: Schema.Number,
+    }),
+  ),
 });
 
 export const SkillImprovementView = Schema.Struct({
@@ -157,6 +166,10 @@ export const SkillImprovementView = Schema.Struct({
       minutesPerRun: Schema.Number,
       runsPerWeek: Schema.Number,
       usedThisWeek: Schema.Number,
+      /** Past tasks that a test can use, in the project that has the most. Absent before a count. */
+      pastTasks: Schema.optionalKey(Schema.Number),
+      /** Working code with one fault that Fox put in. Counted apart from past work. */
+      madeUpTasks: Schema.optionalKey(Schema.Number),
     }),
   ),
   requestedId: Schema.optionalKey(Schema.String),

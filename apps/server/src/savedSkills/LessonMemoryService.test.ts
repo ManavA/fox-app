@@ -84,6 +84,22 @@ it.effect("gives no rule before the person turns it on, and Undo removes it ever
       expect(given[0]?.text).toContain("Not tested");
       expect(given[0]?.text).toContain(text);
 
+      yield* lessons.observe(
+        {
+          projectId,
+          threadId,
+          runId: RunId.make("chat-0"),
+          undone: false,
+          checks: [
+            { command, firstFailed: true, failures: 1, recovered: true, evidenceId: "chat-0" },
+          ],
+        },
+        Effect.undefined,
+        Effect.succeed(true),
+      );
+      const { given: used, heldOut } = (yield* row)!.uses;
+      expect(used + heldOut).toBe(1);
+
       yield* lessons.act(id, "disable");
       for (let run = 0; run < 40; run++) expect(yield* hints(`chat-${run}`)).toEqual([]);
 

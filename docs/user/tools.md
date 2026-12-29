@@ -187,23 +187,27 @@ restarts.
 
 ## Recursive learning and self-improvement
 
-Turn on learning in **Settings → Providers → Fox in your agents**. Fox works on it while the host is
-idle and plugged in.
+Turn on learning in **Settings → Learning**. On a phone it is in **Settings → Providers**. Fox works on
+it while the host is idle and plugged in.
 
-**Rules.** When a check fails in a project, Fox can suggest a short rule under **What Fox learned**.
+**Rules.** When a check fails in a project, Fox can suggest a short rule under **Suggested rules**.
 
 - **Use it** gives the rule to new chats in that project when their first message names the check.
-  Until then no agent gets it. The row and the text for the agent say **Not tested**.
+  Until then no agent gets it. The row and the text for the agent say **Not tested**, which is normal.
+- **Forget** removes a suggestion, and Fox does not suggest it again.
 - **Contains a file name from the project** means that files in the project chose some of its words.
   Read the rule before you use it.
-- Fox leaves a rule out of about one in four of these chats to compare. It turns the rule off if the
+- Fox leaves a rule out of about one in four of these chats to compare. **Rules in use** shows how often
+  the check failed with the rule and without it, or **Too early to tell**. Fox turns the rule off if the
   check fails more often with it.
 - **Undo** removes the rule and its copy in FoxDB, and Fox does not suggest it again. Chats that already
-  read it still have it. **Forget** clears the row, so Fox can suggest the rule again.
+  read it still have it. The rule goes to **Advanced → Removed rules**, where **Clear** lets Fox suggest
+  it again.
 - A rule that fits no chat for 90 days goes away.
 
 **Skills.** Fox can suggest a small change to a skill that you saved for a project. This needs an
-OpenAI-compatible model on the host. **Test** checks the connection. To use a different port, set
+OpenAI-compatible model on the host. **Advanced** has everything about tests and this model. **Test**
+checks the connection. To use a different port, set
 `FOX_LEARNING_MODEL_URL` in the Fox server's environment, for example `http://127.0.0.1:9000/v1`.
 
 - **Test changes on past tasks** lets Codex try a change on past commits, with and without it. It uses
@@ -217,7 +221,7 @@ OpenAI-compatible model on the host. **Test** checks the connection. To use a di
   the checks of your projects without network and starts no model.
 - A test needs 12 suitable commits. With fewer, Fox says **Not enough past tasks to tell**, uses no
   runs and leaves the skill as it is.
-- A change that passes waits for **Keep**. **Automatic** starts the tests without asking, but it never
+- A change that passes waits for **Keep**, and **Leave** drops it. **Start tests without asking** never
   changes a skill by itself.
 - **Improve how Fox writes changes** compares two ways to write them. It is off, and it needs far more
   past tasks than most people have.

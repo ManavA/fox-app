@@ -4,6 +4,7 @@ import type {
   SkillImprovementMode,
   SkillImprovementView,
 } from "@t3tools/contracts/savedSkills";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { msg, type M } from "gt-i18n";
 import type * as Atom from "effect/reactivity/Atom";
 
@@ -60,57 +61,108 @@ export function createSkillLearningEnvironmentAtoms<R, E>(
   };
 }
 
-export const skillLearningModes = ["off", "ask", "automatic"] as const;
+type LearningInput =
+  | { readonly mode: SkillImprovementMode }
+  | { readonly action: SkillImprovementAction["action"] };
 
-export function skillLearningLabels(m: M, view: SkillImprovementView) {
-  const { unavailable } = view;
-  const reasons = {
-    platform: msg("Learning needs macOS or Linux."),
-    bubblewrap: msg("Bubblewrap is unavailable."),
-    "mac-sandbox": msg("The macOS sandbox is unavailable."),
-    node: msg("Node.js is unavailable for checks."),
-    "trial-storage": msg("Trial storage is unavailable."),
-    "codex-setup": msg("Learning needs the default Codex setup."),
-    "codex-sign-in": msg("Learning needs a Codex subscription sign-in."),
-    "codex-usage": msg("Codex usage limits are unavailable."),
-  };
+export interface LearningToggle {
+  readonly title: string;
+  readonly description: string;
+  readonly on: boolean;
+  readonly disabled: boolean;
+  /** What to send when the person flips it. */
+  readonly input: LearningInput;
+}
+
+export interface LearningRow {
+  readonly id: string;
+  readonly depth: number;
+  readonly text: string;
+  readonly lines: ReadonlyArray<string>;
+  readonly acts: ReadonlyArray<{
+    readonly action: SkillImprovementAction["action"];
+    readonly label: string;
+    readonly disabled: boolean;
+  }>;
+  readonly threadId: ThreadId | undefined;
+}
+
+export interface LearningGroup {
+  readonly id: string;
+  readonly title: string;
+  readonly note?: string;
+  readonly rows: ReadonlyArray<LearningRow>;
+}
+
+type Entry = SkillImprovementView["entries"][number];
+type Rule = NonNullable<SkillImprovementView["lessons"]>[number];
+
+const unavailableReasons = {
+  platform: msg("Learning needs macOS or Linux."),
+  bubblewrap: msg("Bubblewrap is unavailable."),
+  "mac-sandbox": msg("The macOS sandbox is unavailable."),
+  node: msg("Node.js is unavailable for checks."),
+  "trial-storage": msg("Trial storage is unavailable."),
+  "codex-setup": msg("Learning needs the default Codex setup."),
+  "codex-sign-in": msg("Learning needs a Codex subscription sign-in."),
+  "codex-usage": msg("Codex usage limits are unavailable."),
+};
+
+const switchLabels = { on: msg("Turn on"), off: msg("Turn off") };
+
+/** The Learning page in reading order. Every client draws it as it is. */
+export function skillLearningPage(view: SkillImprovementView, m: M) {
+  const on = view.mode !== "off";
+  const rules = ruleGroups(view.lessons ?? [], m);
+  const skills = on ? skillGroups(view, m) : { shown: [], advanced: [] };
+  const groups: ReadonlyArray<LearningGroup> = [...rules.shown, ...skills.shown].filter(
+    ({ rows }) => rows.length > 0,
+  );
+  const { tests } = view;
+  const advanced: ReadonlyArray<LearningGroup> = [...rules.advanced, ...skills.advanced].filter(
+    ({ rows }) => rows.length > 0,
+  );
   return {
-    title: m(msg("Recursive learning and self-improvement")),
-    description:
-      unavailable !== undefined && view.entries.some(({ status }) => status === "waiting")
-        ? m(reasons[unavailable])
-        : undefined,
-    learned: m(msg("What Fox learned")),
-    localModel: m(msg("Local model")),
-    noLocalModel: m(msg("No local model found")),
-    testModel: m(msg({ context: "Try the local model" })`Test`),
-    empty: m(msg("Nothing yet")),
-    modes: { off: m(msg("Off")), ask: m(msg("Ask me")), automatic: m(msg("Automatic")) },
-    actions: {
-      try: m(msg("Try it")),
-      keep: m(msg("Keep")),
-      dismiss: m(msg("Dismiss")),
-      undo: m(msg("Undo")),
-      "test-model": m(msg({ context: "Try the local model" })`Test`),
-      "disable-lesson": m(msg("Undo")),
-      "forget-lesson": m(msg({ context: "Remove a learned lesson" })`Forget`),
-      "use-lesson": m(msg("Use it")),
-      "allow-tests": m(msg("Turn on")),
-      "stop-tests": m(msg("Turn off")),
-      "improve-writer": m(msg("Turn on")),
-      "leave-writer": m(msg("Turn off")),
-      "test-locally": m(msg("Turn on")),
-      "test-with-codex": m(msg("Turn off")),
+    toggle: {
+      title: m(msg("Recursive learning and self-improvement")),
+      on,
+      input: { mode: on ? ("off" as const) : ("ask" as const) },
     },
+    empty:
+      groups.length === 0
+        ? m(msg("When a check fails, Fox suggests a rule here and waits for you."))
+        : undefined,
+    groups,
+    advanced: {
+      title: m(msg("Advanced")),
+      shown: on || advanced.length > 0,
+      pastTasks:
+        !on || !tests
+          ? undefined
+          : tests.pastTasks === undefined
+            ? m(msg("Fox has not counted tasks to test with yet."))
+            : m(
+                msg`Tasks to test with: ${{ past: tests.pastTasks }} from past work, ${{ made: tests.madeUpTasks ?? 0 }} with made-up faults.`,
+              ),
+      localModel: on
+        ? {
+            title: m(msg("Local model")),
+            value: view.localModel === null ? m(msg("No local model found")) : view.localModel,
+            test: m(msg({ context: "Try the local model" })`Test`),
+          }
+        : undefined,
+      toggles: advancedToggles(view, m),
+      groups: advanced,
+    },
+    openChat: m(msg("Open its chat")),
+    switchLabels: { on: m(switchLabels.on), off: m(switchLabels.off) },
   };
 }
 
-export function skillLearningMode(value: string): SkillImprovementMode | undefined {
-  return skillLearningModes.find((mode) => mode === value);
-}
-
-/** The switches for what learning may use. Empty for a server that has none. */
-export function skillLearningSwitches({ mode, tests, localModel }: SkillImprovementView, m: M) {
+function advancedToggles(
+  { mode, tests, localModel }: SkillImprovementView,
+  m: M,
+): ReadonlyArray<LearningToggle> {
   if (mode === "off" || !tests) return [];
   const { allowed, improveWriter, local, minutesPerRun, runsPerWeek, usedThisWeek } = tests;
   return [
@@ -127,8 +179,9 @@ export function skillLearningSwitches({ mode, tests, localModel }: SkillImprovem
           : m(
               msg`Uses your Codex subscription: at most ${{ runsPerWeek }} runs a week, ${{ minutesPerRun }} minutes each.`,
             ),
-      action: allowed ? ("stop-tests" as const) : ("allow-tests" as const),
+      on: allowed,
       disabled: false,
+      input: { action: allowed ? "stop-tests" : "allow-tests" },
     },
     ...(local === undefined
       ? []
@@ -138,171 +191,244 @@ export function skillLearningSwitches({ mode, tests, localModel }: SkillImprovem
             description: localModel
               ? m(msg`Runs Codex with ${{ localModel }}, not your subscription.`)
               : m(msg("No local model found")),
-            action: local ? ("test-with-codex" as const) : ("test-locally" as const),
+            on: local,
             disabled: !local && !localModel,
+            input: { action: local ? ("test-with-codex" as const) : ("test-locally" as const) },
           },
         ]),
     {
+      title: m(msg("Start tests without asking")),
+      description: m(msg("A change that passes still waits for you.")),
+      on: mode === "automatic",
+      disabled: !allowed && mode !== "automatic",
+      input: { mode: mode === "automatic" ? "ask" : "automatic" },
+    },
+    {
       title: m(msg("Improve how Fox writes changes")),
       description: m(msg("Needs far more past tasks than most people have.")),
-      action: improveWriter ? ("leave-writer" as const) : ("improve-writer" as const),
+      on: improveWriter,
       disabled: !allowed && !improveWriter,
+      input: { action: improveWriter ? "leave-writer" : "improve-writer" },
     },
   ];
 }
 
-export function skillLearningRows(view: SkillImprovementView, m: M) {
-  const undoable = new Set<string>();
-  const entries = view.mode === "off" ? [] : view.entries;
-  const byParent = Map.groupBy(entries, ({ parentId }) => parentId);
-  const ids = new Set(entries.map(({ id }) => id));
-  const branch = (
-    root: SkillImprovementView["entries"][number],
-  ): SkillImprovementView["entries"] => [root, ...(byParent.get(root.id) ?? []).flatMap(branch)];
-  const ordered = entries
-    .filter(({ parentId }) => parentId === undefined || !ids.has(parentId))
-    .flatMap(branch);
-  for (const { id, name, projectId, status } of entries) {
-    if (status === "kept") {
-      const key = JSON.stringify([projectId, name]);
-      if (!undoable.has(key)) {
-        undoable.add(key);
-        undoable.add(id);
-      }
-    }
-  }
-  const trials = ordered.flatMap(
-    ({
-      id,
-      name,
-      status,
-      baseline,
-      candidate,
-      total,
-      summary,
-      depth,
-      writer,
-      verdict,
-      examSize,
-      removed,
-      added,
-    }) => {
-      if (status === "dismissed") return [];
-      const acts: Array<LearningAct> = [];
-      const lines = [
-        ...(removed ? [m(msg`Before: ${{ text: removed }}`)] : []),
-        ...(added ? [m(msg`After: ${{ text: added }}`)] : []),
-      ];
-      if (status === "waiting" || status === "ready") {
-        if (status === "waiting" && !writer) {
-          acts.push({
-            action: "try",
-            disabled:
-              view.requestedId === id ||
-              view.unavailable !== undefined ||
-              (view.tests?.local === true && !view.localModel) ||
-              view.tests?.allowed === false,
-          });
-        }
-        if (!writer || status === "ready")
-          acts.push({ action: "keep", disabled: status !== "ready" });
-        acts.push({ action: "dismiss", disabled: false });
-      }
-      if (status === "kept" && undoable.has(id)) {
-        acts.push({ action: "undo", disabled: false });
-      }
-      if (depth !== undefined || verdict !== undefined) {
-        const result =
-          status === "undone" || status === "reverted"
-            ? m(msg("Undone"))
-            : status === "kept"
-              ? m(msg("Kept"))
-              : status === "ready" || status === "tested"
-                ? m(msg("Passed"))
-                : status === "superseded"
-                  ? m(msg("Superseded"))
-                  : status === "waiting" || status === "applying"
-                    ? m(msg("Pending"))
-                    : verdict === "refused"
-                      ? m(msg("Refused"))
-                      : m(msg("No clear gain"));
-        const version = m(msg`Version ${{ id }}`);
-        const change = summary ? `${version} · ${name} · ${summary}` : `${version} · ${name}`;
-        const count = writer
-          ? m(msg`${{ candidate }} of ${{ total: total ?? 0 }} children passed`)
-          : undefined;
-        const proof =
-          !writer && status === "dropped" && examSize !== undefined && examSize < 12
-            ? m(msg`Not enough past tasks to tell: ${{ examSize }} of 12`)
-            : count
-              ? `${result} · ${count}`
-              : result;
-        return [{ id, depth: depth ?? 0, change, proof, lines, acts, threadId: undefined }];
-      }
-      const change =
-        status === "waiting" || status === "ready"
-          ? view.requestedId === id
-            ? m(msg`Fox will try a change to ${{ name }} when idle.`)
-            : (summary ?? m(msg`Fox proposed a change to ${{ name }}.`))
-          : status === "dropped"
-            ? m(msg`No gain for ${{ name }}.`)
-            : status === "kept" || status === "applying"
-              ? (summary ?? m(msg`Fox updated ${{ name }}.`))
-              : status === "superseded"
-                ? m(msg`The saved skill ${{ name }} changed before Fox could update it.`)
-                : m(msg`Fox restored the earlier version of ${{ name }}.`);
-      const proof =
-        total === undefined
-          ? undefined
-          : m(
-              msg`${{ baseline }} of ${{ total }} checks before, ${{ candidate }} of ${{ total }} after`,
-            );
-      return [{ id, depth: 0, change, proof, lines, acts, threadId: undefined }];
-    },
-  );
-  const lessons = (view.lessons ?? []).map((lesson) => {
-    const { id, text, project, effect, disabled, tested, removing, source, threadId } = lesson;
-    const on = lesson.on ?? !disabled;
-    const state = removing
-      ? m(msg("Off. The copy in FoxDB goes when FoxDB is available."))
-      : on
-        ? m(msg("In use"))
-        : !disabled
-          ? m(msg("Waiting for you"))
-          : effect === "harmful"
-            ? m(msg("Off. Its check failed more often with it."))
-            : m(msg("Removed"));
-    const acts: ReadonlyArray<LearningAct> = on
-      ? [{ action: "disable-lesson", disabled: false }]
-      : [
-          { action: "use-lesson", disabled: false },
-          disabled
-            ? { action: "forget-lesson", disabled: false }
-            : { action: "disable-lesson", disabled: false, label: m(msg("Dismiss")) },
-        ];
-    return {
-      id,
-      depth: 0,
-      change: text,
-      proof: [
-        project,
-        state,
-        tested ? m(msg("Tested")) : m(msg("Not tested")),
-        ...(source === "repository" ? [m(msg("Contains a file name from the project"))] : []),
-      ].join(" · "),
-      lines: [],
-      acts,
-      threadId,
-    };
+function ruleGroups(rules: ReadonlyArray<Rule>, m: M) {
+  const useIt = { action: "use-lesson", label: m(msg("Use it")), disabled: false } as const;
+  const clear = {
+    action: "forget-lesson",
+    label: m(msg({ context: "Remove a rule from the list" })`Clear`),
+    disabled: false,
+  } as const;
+  const row = (rule: Rule, lines: ReadonlyArray<string>, acts: LearningRow["acts"]) => ({
+    id: rule.id,
+    depth: 0,
+    text: rule.text,
+    lines: [
+      m(msg`From a failed check in ${{ project: rule.project }}`),
+      ...(rule.source === "repository" ? [m(msg("Contains a file name from the project"))] : []),
+      ...lines,
+    ],
+    acts,
+    threadId: rule.threadId,
   });
-  return [...lessons, ...trials];
+  const inUse = (rule: Rule) => rule.on ?? !rule.disabled;
+  const tested = (rule: Rule) => (rule.tested ? m(msg("Tested")) : m(msg("Not tested")));
+  const removed = (harmful: boolean) =>
+    rules
+      .filter((rule) => !inUse(rule) && rule.disabled && (rule.effect === "harmful") === harmful)
+      .map((rule) =>
+        row(
+          rule,
+          [
+            ...(harmful ? [m(msg("Its check failed more often with it."))] : []),
+            ...(harmful ? useLines(rule, m) : []),
+            ...(rule.removing ? [m(msg("Its copy in FoxDB goes when FoxDB is available."))] : []),
+          ],
+          [useIt, clear],
+        ),
+      );
+  return {
+    shown: [
+      {
+        id: "suggested-rules",
+        title: m(msg("Suggested rules")),
+        rows: rules
+          .filter((rule) => !inUse(rule) && !rule.disabled)
+          .map((rule) =>
+            row(
+              rule,
+              [tested(rule)],
+              [
+                useIt,
+                {
+                  // Fox does not suggest it again.
+                  action: "disable-lesson",
+                  label: m(msg({ context: "Remove a learned lesson" })`Forget`),
+                  disabled: false,
+                },
+              ],
+            ),
+          ),
+      },
+      {
+        id: "rules-in-use",
+        title: m(msg("Rules in use")),
+        rows: rules
+          .filter(inUse)
+          .map((rule) =>
+            row(
+              rule,
+              [tested(rule), ...useLines(rule, m)],
+              [{ action: "disable-lesson", label: m(msg("Undo")), disabled: false }],
+            ),
+          ),
+      },
+      { id: "rules-off", title: m(msg("Turned off by Fox")), rows: removed(true) },
+    ],
+    advanced: [{ id: "removed-rules", title: m(msg("Removed rules")), rows: removed(false) }],
+  };
 }
 
-type LearningAct = {
-  readonly action: SkillImprovementAction["action"];
-  readonly disabled: boolean;
-  readonly label?: string;
-};
+function useLines({ uses, effect }: Rule, m: M): ReadonlyArray<string> {
+  if (!uses) return [];
+  const { given, givenFailures, heldOut, heldOutFailures } = uses;
+  return [
+    m(msg`Chats that used it and ran the check: ${{ given }}`),
+    effect === "insufficient"
+      ? m(msg("Too early to tell"))
+      : m(
+          msg`The check failed in ${{ givenFailures }} of ${{ given }} chats with it, and in ${{ heldOutFailures }} of ${{ heldOut }} without it.`,
+        ),
+  ];
+}
+
+function skillGroups(view: SkillImprovementView, m: M) {
+  const shown = view.entries.filter(({ status }) => status !== "dismissed");
+  const undoable = new Set<string>();
+  const seen = new Set<string>();
+  for (const { id, name, projectId, status } of view.entries) {
+    const key = JSON.stringify([projectId, name]);
+    if (status !== "kept" || seen.has(key)) continue;
+    seen.add(key);
+    undoable.add(id);
+  }
+  const suggested = shown.filter(({ writer, status }) => !writer && status === "ready");
+  const kept = shown.filter(({ id, writer }) => !writer && undoable.has(id));
+  const waiting = shown.filter(({ writer, status }) => !writer && status === "waiting");
+  const front = new Set([...suggested, ...kept, ...waiting].map(({ id }) => id));
+  const leave = {
+    action: "dismiss",
+    label: m(msg({ context: "Leave a saved skill as it is" })`Leave`),
+    disabled: false,
+  } as const;
+  const undo = { action: "undo", label: m(msg("Undo")), disabled: false } as const;
+  const keep = { action: "keep", label: m(msg("Keep")), disabled: false } as const;
+  const row = (entry: Entry, acts: LearningRow["acts"], depth = 0): LearningRow => ({
+    id: entry.id,
+    depth,
+    text: entry.summary ? `${entry.name}: ${entry.summary}` : entry.name,
+    lines: [
+      ...(entry.removed ? [m(msg`Before: ${{ text: entry.removed }}`)] : []),
+      ...(entry.added ? [m(msg`After: ${{ text: entry.added }}`)] : []),
+      ...proofLines(entry, m),
+    ],
+    acts,
+    threadId: undefined,
+  });
+  return {
+    shown: [
+      {
+        id: "suggested-skills",
+        title: m(msg("Suggested skill changes")),
+        rows: suggested.map((entry) => row(entry, [keep, leave])),
+      },
+      {
+        id: "changed-skills",
+        title: m(msg("Changed skills")),
+        rows: kept.map((entry) => row(entry, [undo])),
+      },
+    ],
+    advanced: [
+      {
+        id: "untested-skills",
+        title: m(msg("Skill changes to test")),
+        ...(view.unavailable === undefined
+          ? {}
+          : { note: m(unavailableReasons[view.unavailable]) }),
+        rows: waiting.map((entry) =>
+          row(entry, [
+            {
+              action: "try",
+              label: m(msg("Try it")),
+              disabled:
+                view.requestedId === entry.id ||
+                view.unavailable !== undefined ||
+                (view.tests?.local === true && !view.localModel) ||
+                view.tests?.allowed === false,
+            },
+            leave,
+          ]),
+        ),
+      },
+      {
+        id: "past-tests",
+        title: m(msg("Past tests")),
+        rows: inFamilyOrder(shown.filter(({ id }) => !front.has(id))).map((entry) => {
+          const acts =
+            entry.status === "ready"
+              ? [keep, leave]
+              : entry.status === "waiting"
+                ? [leave]
+                : undoable.has(entry.id)
+                  ? [undo]
+                  : [];
+          return row(entry, acts, entry.writer ? (entry.depth ?? 0) : 0);
+        }),
+      },
+    ],
+  };
+}
+
+function inFamilyOrder(entries: ReadonlyArray<Entry>): ReadonlyArray<Entry> {
+  const byParent = Map.groupBy(entries, ({ parentId }) => parentId);
+  const ids = new Set(entries.map(({ id }) => id));
+  const branch = (root: Entry): ReadonlyArray<Entry> => [
+    root,
+    ...(byParent.get(root.id) ?? []).flatMap(branch),
+  ];
+  return entries
+    .filter(({ parentId }) => parentId === undefined || !ids.has(parentId))
+    .flatMap(branch);
+}
+
+function proofLines(entry: Entry, m: M): ReadonlyArray<string> {
+  const { status, verdict, examSize, writer, candidate, baseline, total } = entry;
+  const result =
+    status === "undone" || status === "reverted" || status === "reverting"
+      ? m(msg("Undone"))
+      : status === "superseded"
+        ? m(msg("Superseded"))
+        : status === "dropped"
+          ? !writer && examSize !== undefined && examSize < 12
+            ? m(msg`Not enough past tasks to tell: ${{ examSize }} of 12`)
+            : verdict === "refused"
+              ? m(msg("Refused"))
+              : m(msg("No clear gain"))
+          : status === "ready" || status === "tested"
+            ? m(msg("Passed"))
+            : status === "kept" || status === "applying"
+              ? undefined
+              : m(msg("Not tested"));
+  const count = !total
+    ? undefined
+    : writer
+      ? m(msg`${{ candidate }} of ${{ total }} children passed`)
+      : m(
+          msg`${{ baseline }} of ${{ total }} checks before, ${{ candidate }} of ${{ total }} after`,
+        );
+  return [result, count].filter((line) => line !== undefined);
+}
 
 export const skillLearningSuggestionLabel = msg("Did best on tests in this project");
 

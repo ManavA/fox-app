@@ -143,6 +143,7 @@ const make = Effect.gen(function* () {
 
   const history = (project: ProjectId) =>
     readSkillHistory(store, project).pipe(Effect.orElseSucceed(() => []));
+  const pastTasks = new Map<ProjectId, number>();
   let activeExam: readonly ExamTask[] = [];
   let activeCases: readonly TrialCase[] = [];
   let activeEvidence: readonly SkillImprovementEvidence[] = [];
@@ -238,6 +239,7 @@ const make = Effect.gen(function* () {
         codex && Option.isSome(project)
           ? yield* codex.exam(project.value.workspaceRoot, pinned)
           : [];
+      if (pinned === undefined) pastTasks.set(projectId, activeExam.length);
       activeCases =
         codex && Option.isSome(project)
           ? yield* readChatCases(store, projectId, project.value.workspaceRoot).pipe(
@@ -572,6 +574,7 @@ const make = Effect.gen(function* () {
               on: lesson.on,
               tested: lesson.tested === true,
               removing: lesson.removing,
+              uses: lesson.uses,
               ...(lesson.command.startsWith("node --test ")
                 ? { source: "repository" as const }
                 : {}),
@@ -583,6 +586,10 @@ const make = Effect.gen(function* () {
       );
       return {
         ...view,
+        tests: {
+          ...view.tests,
+          ...(pastTasks.size === 0 ? {} : { pastTasks: Math.max(...pastTasks.values()) }),
+        },
         lessons: items.flatMap((item) => (item._tag === "Some" ? [item.value] : [])),
         ...(localModel === undefined ? {} : { localModel }),
         ...(unavailable === undefined ? {} : { unavailable }),
