@@ -69,12 +69,13 @@ const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
 const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
 const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
 const WRAPPED_COMMAND_DESCRIPTION = msg("Open your T3 Code Wrapped 2026");
-const TERMINAL_COMMAND_DESCRIPTIONS: Partial<Record<ComposerSlashCommand, Msg | string>> = {
+const COMPOSER_COMMAND_DESCRIPTIONS: Partial<Record<ComposerSlashCommand, Msg | string>> = {
   check: msg("Check & search"),
   detail: msg("Chat: Change Detail"),
   info: msg("Info"),
   shell: msg("Shell"),
   panel: msg("Panel"),
+  race: msg("Race this task"),
 };
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
@@ -103,7 +104,7 @@ export function useComposerMenuItems({
   workspaceSkillsScanning,
   questionAttachmentTarget,
   modelMentions,
-  terminalCommands,
+  composerCommands,
 }: {
   readonly composerTrigger: ComposerTrigger | null;
   readonly environmentId: EnvironmentId;
@@ -126,7 +127,7 @@ export function useComposerMenuItems({
   readonly showSkillsInSlashMenu: boolean;
   readonly workspaceSkillsScanning: boolean;
   readonly questionAttachmentTarget: DraftId | null;
-  readonly terminalCommands?: ReadonlyArray<
+  readonly composerCommands?: ReadonlyArray<
     Extract<ComposerCommandItem, { type: "slash-command" }>["command"]
   >;
   readonly modelMentions: {
@@ -295,8 +296,8 @@ export function useComposerMenuItems({
     }
     if (composerTrigger.kind === "slash-command") {
       const builtInSlashCommandItems = [
-        ...(terminalCommands ?? []).map((command) => {
-          const description = TERMINAL_COMMAND_DESCRIPTIONS[command];
+        ...(composerCommands ?? []).map((command) => {
+          const description = COMPOSER_COMMAND_DESCRIPTIONS[command];
           return {
             id: `slash:${command}`,
             type: "slash-command" as const,

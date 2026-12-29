@@ -1691,13 +1691,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const terminalPanelCommands = (
     Object.keys(terminalActions ?? {}) as ComposerSlashCommand[]
   ).filter((command) => terminalActions?.[command] !== undefined);
-  const terminalCommands =
-    terminalLook && !activePendingProgress
+  const canChooseRace = canRace && canWriteRace && activeThreadId !== null;
+  const raceCommands = canChooseRace ? (["race"] as const) : [];
+  const composerCommands = activePendingProgress
+    ? undefined
+    : terminalLook
       ? ([
           ...terminalPanelCommands,
           ...(fileStagingLimit !== null ? (["attach"] as const) : []),
           ...(fileStagingLimit !== null && canPickLocalFolder ? (["attach-folder"] as const) : []),
-          ...(canRace && canWriteRace && activeThreadId !== null ? (["race"] as const) : []),
+          ...raceCommands,
           ...(canOperateThread &&
           !hiddenThread &&
           environmentUnavailable === null &&
@@ -1710,7 +1713,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ? (["send"] as const)
             : []),
         ] as const)
-      : undefined;
+      : raceCommands;
   const {
     items: composerMenuItems,
     settledTrigger: settledComposerTrigger,
@@ -1742,7 +1745,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
     workspaceSkillsScanning,
     questionAttachmentTarget,
-    ...(terminalCommands ? { terminalCommands } : {}),
+    ...(composerCommands ? { composerCommands } : {}),
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
   });
 
@@ -3693,7 +3696,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
-  const canChooseRace = canRace && canWriteRace && activeThreadId !== null;
   const raceControls = (
     <>
       {racePickerOpen && activeThreadId !== null ? (
