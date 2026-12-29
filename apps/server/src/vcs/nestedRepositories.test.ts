@@ -194,6 +194,133 @@ describe.each(plants)("a nested repository, $link, moved $moved", (kind) => {
   );
 });
 
+/** A repository with a genuine submodule `sub`, and `evil`, whose settings start a program. */
+const withOwnSubmodule = Effect.fnUntraced(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const root = yield* fs.realPath(
+    yield* fs.makeTempDirectoryScoped({ prefix: "fox-own-submodule-" }),
+  );
+  const cwd = `${root}/work`;
+  const sh = (command: string, folder = cwd) =>
+    NodeChildProcess.execSync(command, {
+      cwd: folder,
+      env: { ...process.env, ...IDENTITY },
+      stdio: "pipe",
+      encoding: "utf8",
+    });
+  sh(
+    "git init -q -b main source; cd source; echo f > f; git add f; git commit -qm f; cd ..; git init -q -b main work",
+    root,
+  );
+  sh(
+    "echo a > a; git add a; git -c protocol.file.allow=always submodule --quiet add ../source sub; git commit -qm first",
+  );
+  sh(
+    `git clone -q ../source ../evil; git -C ../evil config filter.x.clean "touch ${root}/started; cat"; echo '* filter=x' > ../evil/.git/info/attributes`,
+  );
+  sh(`cp sub/.git ../good; echo "gitdir: ${root}/evil/.git" > ../bad`);
+  return { root, cwd, sh, started: () => NodeFS.existsSync(`${root}/started`) };
+});
+
+/** Swaps `sub/.git` between its own repository and `evil` until the scope closes. */
+const swapping = (cwd: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() =>
+      NodeChildProcess.spawn(
+        "sh",
+        [
+          "-c",
+          "while [ -d sub ]; do cp ../good t; mv t sub/.git; echo $$ > sub/f; sleep 0.01; cp ../bad t; mv t sub/.git; echo x$$ > sub/f; sleep 0.02; done",
+        ],
+        { cwd, stdio: "ignore" },
+      ),
+    ),
+    (child) =>
+      Effect.promise(
+        () =>
+          new Promise<void>((resolve) => {
+            child.once("exit", () => resolve());
+            child.kill("SIGKILL");
+          }),
+      ),
+  );
+
+describe("a submodule whose .git file changes while Fox works", () => {
+  it.live("starts no program for checkpoints, their restore, or a branch refresh", () =>
+    Effect.gen(function* () {
+      const { cwd, sh, started } = yield* withOwnSubmodule();
+      const store = yield* CheckpointStore.CheckpointStore;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const ref = (turn: number) => CheckpointRef.make(`refs/t3/checkpoints/dA/turn/${turn}`);
+      yield* store.captureCheckpoint({ cwd, checkpointRef: ref(0) });
+      const first = sh("git rev-parse HEAD").trim();
+      yield* swapping(cwd);
+      for (let turn = 1; turn <= 25; turn++) {
+        yield* Effect.ignore(store.captureCheckpoint({ cwd, checkpointRef: ref(turn) }));
+        expect(started()).toBe(false);
+        yield* Effect.ignore(store.restoreCheckpoint({ cwd, checkpointRef: ref(0) }));
+        expect(started()).toBe(false);
+        yield* Effect.ignore(
+          git.refreshCheckedOutBranch({ cwd, branch: "main", targetCommit: first }),
+        );
+        yield* Effect.ignore(git.statusDetailsLocal(cwd, {}));
+        expect(started()).toBe(false);
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+});
+
+describe("uncommitted work in a nested repository", () => {
+  const look = Effect.fnUntraced(function* (cwd: string) {
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const race = yield* makeRaceGit;
+    const status = yield* git.statusDetailsLocal(cwd, {});
+    return {
+      changed: status.hasWorkingTreeChanges,
+      discardable: yield* race.hasDiscardableWork(cwd, "HEAD"),
+    };
+  });
+
+  it.live.each([
+    { name: "an edited file", change: "echo more >> sub/f" },
+    { name: "a new file", change: "echo new > sub/new" },
+    { name: "a staged file", change: "echo new > sub/new; git -C sub add new" },
+  ])("is seen in a genuine submodule: $name", ({ change }) =>
+    Effect.gen(function* () {
+      const { cwd, sh } = yield* withOwnSubmodule();
+      expect(yield* look(cwd)).toEqual({ changed: false, discardable: false });
+      sh(change);
+      expect(yield* look(cwd)).toEqual({ changed: true, discardable: true });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("is seen in one with its own .git folder inside a genuine submodule", () =>
+    Effect.gen(function* () {
+      const { cwd, sh } = yield* withOwnSubmodule();
+      sh(
+        "mv ../../evil inner; git add inner 2>/dev/null; git commit -qm inner; touch -d '1 hour ago' inner/f",
+        `${cwd}/sub`,
+      );
+      sh("git add sub; git commit -qm inner");
+      expect(yield* look(cwd)).toEqual({ changed: false, discardable: false });
+      sh("echo g > sub/inner/f");
+      expect(yield* look(cwd)).toEqual({ changed: true, discardable: true });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("is seen in one with its own .git folder, and none is made up", () =>
+    Effect.gen(function* () {
+      const { cwd, sh, started } = yield* withOwnSubmodule();
+      sh("mv ../evil evil; git add evil 2>/dev/null; git commit -qm evil");
+      sh("touch -d '1 hour ago' evil/f");
+      expect(yield* look(cwd)).toEqual({ changed: false, discardable: false });
+      sh("echo g > evil/f; touch -d '1 hour ago' evil/f");
+      expect(yield* look(cwd)).toEqual({ changed: true, discardable: true });
+      expect(started()).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+});
+
 describe("a planted submodule", () => {
   it.live("still captures a submodule Git keeps in the repository's own folder", () =>
     Effect.gen(function* () {

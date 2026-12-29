@@ -3,7 +3,21 @@
  * gitlink in the index, Git looks inside it with its settings: its `core.fsmonitor`, clean filters
  * and remotes are programs. Fox runs Git outside the agent's sandbox, so it must never look inside.
  */
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+
+/**
+ * The repository Git works on, whatever the folder's `.git` file says. For a folder whose agent
+ * could change that file after it was checked.
+ */
+export const BoundRepository = Context.Reference<
+  { readonly gitDir: string; readonly commonDir: string; readonly workTree: string } | undefined
+>("t3/vcs/BoundRepository", { defaultValue: () => undefined });
+
+export const boundRepositoryEnv = (bound: (typeof BoundRepository)["Service"]): NodeJS.ProcessEnv =>
+  bound === undefined
+    ? {}
+    : { GIT_DIR: bound.gitDir, GIT_COMMON_DIR: bound.commonDir, GIT_WORK_TREE: bound.workTree };
 
 const GLOBAL_OPTIONS_WITH_VALUE = new Set([
   "-c",
@@ -44,15 +58,9 @@ export const outsideNestedRepositories = (args: ReadonlyArray<string>): Readonly
   // `all`, which a bare option means, looks inside even less.
   return /^--ignore-submodules(?:=all)?$/.test(rest[given]!)
     ? args
-    : [...before, ...rest.with(given, "--ignore-submodules=dirty")];
+    : // Work inside is looked for apart, with `makeNestedInspection`.
+      [...before, ...rest.with(given, "--ignore-submodules=dirty")];
 };
-
-/**
- * A `git submodule foreach` script that runs `inside` only in submodules whose repository Git keeps
- * in the superproject's own folder. A `.git` folder among the files can be the agent's.
- */
-export const inOwnSubmodules = (inside: string, otherwise = ":") =>
-  `case "$(git rev-parse --absolute-git-dir)" in "$(git -C "$toplevel" rev-parse --absolute-git-dir)"/modules/*) ${inside};; *) ${otherwise};; esac`;
 
 type RunGit<E, R> = (
   args: ReadonlyArray<string>,

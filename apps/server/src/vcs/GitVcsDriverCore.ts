@@ -69,6 +69,7 @@ import { indexLockIdentity, releaseIndexLock } from "./gitIndexLock.ts";
 import { indexRefreshCopyPath, removeIndexRefreshCopy } from "./gitIndexRefreshCopy.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { makeNestedInspection } from "./nestedInspection.ts";
 import * as NestedRepositories from "./nestedRepositories.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { decodeUtf16, utf16ReviewDiff } from "./utf16ReviewDiff.ts";
@@ -2044,17 +2045,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ),
         );
         const hostEnv = yield* HostProcess.Environment;
-        const bound = yield* GitVcsDriver.BoundRepository;
+        const bound = yield* NestedRepositories.BoundRepository;
         const baseEnv = {
           ...hostEnv,
           ...unsetInheritedRepositoryEnv(hostEnv, hostPlatform),
-          ...(bound === undefined
-            ? {}
-            : {
-                GIT_DIR: bound.gitDir,
-                GIT_COMMON_DIR: bound.commonDir,
-                GIT_WORK_TREE: bound.workTree,
-              }),
+          ...NestedRepositories.boundRepositoryEnv(bound),
           // Concurrent status polls must not take index.lock to save refreshed indexes.
           GIT_OPTIONAL_LOCKS: "0",
           ...input.env,
@@ -5209,6 +5204,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const isDefaultRefName = (name: string | null, base: string | null) =>
     name !== null && (name === base || (base === null && (name === "main" || name === "master")));
 
+  const nestedInspection = makeNestedInspection({
+    git: (cwd, args, env) =>
+      executeGit(
+        "GitVcsDriver.nestedRepositories",
+        cwd,
+        [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, ...args],
+        { maxOutputBytes: Number.POSITIVE_INFINITY, ...(env === undefined ? {} : { env }) },
+      ).pipe(Effect.map((result) => result.stdout)),
+    fileSystem,
+    path,
+  });
+
   // Nested status inherits -c even if the submodule opted out. A gitlink can outlive
   // .gitmodules, so check modes once per index version across the whole worktree.
   const indexWithoutGitlinks = yield* Cache.makeWith(
@@ -5867,6 +5874,22 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             isAtRepositoryRoot,
           });
         }
+      }
+    }
+
+    const withoutGitlinks =
+      index !== undefined &&
+      root !== undefined &&
+      (yield* Effect.gen(function* () {
+        const stamp = yield* readIndexStamp(cwd, index);
+        const modesOnly = yield* gitAtLeast(cwd, 38);
+        return yield* Cache.get(indexWithoutGitlinks, { root, stamp, modesOnly });
+      }).pipe(Effect.orElseSucceed(() => false)));
+    if (!withoutGitlinks) {
+      const withWork = nestedInspection.withWork(cwd).pipe(Effect.orElseSucceed(() => []));
+      for (const file of yield* withWork) {
+        hasWorkingTreeChanges = true;
+        changedFilesWithoutNumstat.add(file);
       }
     }
 
@@ -6893,6 +6916,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             "-c",
             "i18n.commitEncoding=UTF-8",
             "commit",
+            ...(options?.unsigned ? ["--no-gpg-sign"] : []),
             ...(stripsMessageLine ? ["--cleanup=whitespace"] : []),
             "-m",
             subject,
@@ -12054,24 +12078,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ],
           { maxOutputBytes: 1, appendTruncationMarker: true },
         ).pipe(Effect.match({ onFailure: () => false, onSuccess: (stdout) => stdout === "" }));
-      // Each parent checks gitlinks. Check each populated worktree once because the parent's
-      // --ignore-submodules flag does not reach nested submodules.
-      const hasSubmodules = yield* hasGitmodules(input.cwd);
-      const status = [
-        "status",
-        "--porcelain",
-        hasSubmodules ? "--ignore-submodules=dirty" : "--ignore-submodules=none",
-      ];
       if (
-        !(yield* isClean(status)) ||
-        (hasSubmodules &&
-          !(yield* isClean([
-            "submodule",
-            "foreach",
-            "--quiet",
-            "--recursive",
-            NestedRepositories.inOwnSubmodules(`git ${status.join(" ")}`, "exit 1"),
-          ])))
+        !(yield* isClean(["status", "--porcelain"])) ||
+        !(yield* nestedInspection.withWork(input.cwd).pipe(
+          Effect.map((files) => files.length === 0),
+          Effect.orElseSucceed(() => false),
+        ))
       ) {
         return { headCommit, moved: false, onTarget: false };
       }

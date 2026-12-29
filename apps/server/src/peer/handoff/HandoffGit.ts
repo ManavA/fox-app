@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
 import { EXCLUDE_NUL_FILES, isNulFileFailure } from "../../vcs/gitNulFiles.ts";
+import { makeNestedInspection } from "../../vcs/nestedInspection.ts";
 import * as NestedRepositories from "../../vcs/nestedRepositories.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 
@@ -492,6 +493,16 @@ const make = Effect.gen(function* () {
         ),
       );
     });
+
+  const nestedInspection = makeNestedInspection({
+    git: (cwd, args, env) =>
+      git(cwd, args, {
+        maxOutputBytes: Number.POSITIVE_INFINITY,
+        ...(env === undefined ? {} : { env }),
+      }).pipe(Effect.map((result) => result.stdout)),
+    fileSystem,
+    path,
+  });
 
   const listTreeGitlinks = (repoRoot: string, tree: string) =>
     Effect.suspend(() => {
@@ -980,6 +991,7 @@ const make = Effect.gen(function* () {
     readonly depth: number;
   }) => Effect.Effect<void, HandoffGitError> = Effect.fn("HandoffGit.verifyTreeGitlinks")(
     function* ({ dir, gitlinks, declaredByPath, tipGitlinks, parentPrefix, depth }) {
+      const gitDir = yield* outPath(dir, ["rev-parse", "--absolute-git-dir"]);
       for (const [subPath, sha] of gitlinks) {
         const subDir = path.join(dir, ...subPath.split("/"));
         const displayPath = parentPrefix === "" ? subPath : `${parentPrefix}/${subPath}`;
@@ -997,12 +1009,20 @@ const make = Effect.gen(function* () {
         } else {
           yield* requireValidDeclaration(decl, displayPath);
           if (hasGit) {
+            // Its settings can start programs, and an agent can write those of a `.git` folder.
+            const repository = yield* nestedInspection.bind(subDir, gitDir);
+            if (repository === null) {
+              return yield* new HandoffGitStepError({
+                step: "submodule",
+                detail: `Submodule ${displayPath} keeps its own .git folder, so Fox does not look inside. Remove its folder, run \`git submodule update --init\`, then move again.`,
+              });
+            }
             yield* verifyCleanSubmodule(
               subDir,
               displayPath,
               parentPrefix === "" ? sha : null,
               depth,
-            );
+            ).pipe(Effect.provideService(NestedRepositories.BoundRepository, repository));
             continue;
           }
         }
@@ -1100,25 +1120,11 @@ const make = Effect.gen(function* () {
       });
       if (topLevel.exitCode !== 0) return;
       if (topLevel.stdout.replace(/\r?\n$/, "") === packedTopLevel) return;
-      const status = yield* git(
-        folder.path,
-        [
-          "--no-optional-locks",
-          "-c",
-          // A stash header is not a change in the working tree.
-          "status.showStash=false",
-          "status",
-          "--porcelain=v2",
-          "-z",
-          "--ignore-submodules=none",
-          "--untracked-files=normal",
-        ],
-        { env: { GIT_OPTIONAL_LOCKS: "0" }, outputMode: "truncate" },
-      );
-      if (status.stdout !== "" || status.stdoutTruncated) {
+      // It can lie in the folder the agent works in, with settings the agent wrote.
+      if (!(yield* nestedInspection.isCleanWithoutItsSettings(folder.path))) {
         return yield* new HandoffGitStepError({
           step: "status",
-          detail: `Tracked repository ${folder.name} has uncommitted changes that a move would leave behind. Commit and push them there, then move again.`,
+          detail: `Tracked repository ${folder.name} has uncommitted changes that a move would leave behind, or Fox could not check it. Commit and push them there, then move again.`,
         });
       }
     },

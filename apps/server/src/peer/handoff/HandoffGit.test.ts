@@ -543,6 +543,56 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
       ),
   );
 
+  it.effect.each([{ declared: true }, { declared: false }])(
+    "starts no program of a nested repository the agent wrote, declared $declared",
+    ({ declared }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { root, laptop, outDir } = yield* repos;
+          const sub = `${laptop}/sub`;
+          yield* fileSystem.makeDirectory(sub);
+          yield* sh(sub, ["init", "--quiet"]);
+          yield* fileSystem.writeFileString(`${sub}/.gitattributes`, "* filter=x\n");
+          yield* fileSystem.writeFileString(`${sub}/f`, "f\n");
+          yield* sh(sub, ["add", "."]);
+          yield* sh(sub, ["commit", "--quiet", "-m", "sub"]);
+          yield* sh(sub, ["config", "filter.x.clean", `touch ${root}/started-clean; cat`]);
+          yield* sh(sub, ["config", "core.fsmonitor", `touch ${root}/started-fsmonitor; false`]);
+          yield* fileSystem.utimes(`${sub}/f`, 1_000, 1_000);
+          if (declared) {
+            yield* fileSystem.writeFileString(
+              `${laptop}/.gitmodules`,
+              '[submodule "sub"]\n\tpath = sub\n\turl = https://example.com/sub.git\n',
+            );
+          }
+
+          const folder = { path: sub, name: "sub" };
+          const tracked = yield* handoff
+            .pack({ cwd: laptop, handoffId: "tracked", outDir, trackedFolders: [folder] })
+            .pipe(Effect.flip);
+          assert.notMatch(tracked.message, /uncommitted changes/);
+          yield* fileSystem.writeFileString(`${sub}/new`, "new\n");
+          const changed = yield* handoff
+            .pack({ cwd: laptop, handoffId: "changed", outDir, trackedFolders: [folder] })
+            .pipe(Effect.flip);
+          assert.match(changed.message, /uncommitted changes/);
+          yield* fileSystem.remove(`${sub}/new`);
+
+          const refused = yield* handoff
+            .pack({ cwd: laptop, handoffId: "planted", outDir })
+            .pipe(Effect.flip);
+
+          assert.match(refused.message, declared ? /keeps its own \.git folder/ : /sub/);
+          const started = (yield* fileSystem.readDirectory(root)).filter((name) =>
+            name.startsWith("started"),
+          );
+          assert.deepEqual(started, []);
+        }),
+      ).pipe(Effect.provide(layer)),
+  );
+
   it.effect("refuses a submodule containing a Git LFS pointer on pack and apply", () =>
     Effect.scoped(
       Effect.gen(function* () {

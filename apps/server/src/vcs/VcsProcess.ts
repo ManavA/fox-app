@@ -26,7 +26,11 @@ import type { SourceControlProcessInput } from "@t3tools/source-control-core/ser
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { outsideNestedRepositories } from "./nestedRepositories.ts";
+import {
+  boundRepositoryEnv,
+  BoundRepository,
+  outsideNestedRepositories,
+} from "./nestedRepositories.ts";
 
 export interface VcsProcessInput {
   readonly operation: string;
@@ -328,6 +332,7 @@ export const make = Effect.gen(function* () {
     baseError: VcsProcessErrorContext,
   ) {
     let failedExit = false;
+    const bound = yield* BoundRepository;
     const execution = processRunner
       .run({
         command: input.command,
@@ -340,7 +345,10 @@ export const make = Effect.gen(function* () {
         ...(input.onSpawn !== undefined ? { onSpawn: input.onSpawn } : {}),
         env: {
           ...(input.command === "git"
-            ? unsetInheritedRepositoryEnv(process.env, hostPlatform)
+            ? {
+                ...unsetInheritedRepositoryEnv(process.env, hostPlatform),
+                ...boundRepositoryEnv(bound),
+              }
             : {}),
           // Failures are read by English patterns; without LANG, macOS Git follows the system language.
           // LANGUAGE leaves LC_CTYPE, which hooks inherit, alone.
