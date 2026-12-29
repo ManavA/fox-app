@@ -311,7 +311,7 @@ export class TaskFolderCheckoutBlockedError extends Schema.TaggedError<TaskFolde
 ) {
   override get message(): string {
     const folder = this.folder === "" ? "The thread's folder" : `The ${this.folder} folder`;
-    return `${folder} holds a separate checkout instead of the thread's worktree. Move it away and try again.`;
+    return `${folder} holds a separate checkout instead of the chat's worktree. Move it away and try again.`;
   }
 }
 
@@ -558,10 +558,10 @@ const make = Effect.gen(function* () {
         return refuse("which this request is not permitted to run.");
       if (asked === "agent-below-full-access")
         return refuse(
-          `which an agent can only have run from a thread in Full access. ${
+          `which an agent can only have run from a chat in Full access. ${
             fullAccessOff === undefined
-              ? "Switch the calling thread to Full access, or start the worktree thread yourself."
-              : `${fullAccessOff} Start the worktree thread yourself.`
+              ? "Switch the calling chat to Full access, or start the worktree chat yourself."
+              : `${fullAccessOff} Start the worktree chat yourself.`
           }`,
         );
       if (layoutCommandsOffBy !== undefined)
@@ -1828,10 +1828,10 @@ const make = Effect.gen(function* () {
         if (yield* isSubmodule(repositoryPath))
           return yield* refuse(`${folder.name} is a submodule, so it comes with its repository.`);
         if (taskFolder.repositories.some((entry) => entry.repositoryPath === repositoryPath))
-          return yield* refuse(`${folder.name} already has a worktree in this thread.`);
+          return yield* refuse(`${folder.name} already has a worktree in this chat.`);
         if (!isWithinRoot(path, repositoryPath, taskFolder.anchor))
           return yield* refuse(
-            `${folder.name} lies outside the folders this thread's worktree was laid out for. Start a new worktree thread to include it.`,
+            `${folder.name} lies outside the folders this chat's worktree was laid out for. Start a new worktree chat to include it.`,
           );
         const worktreePath = mapped(taskFolder, repositoryPath);
         const insideLinkedProject =
@@ -1999,7 +1999,7 @@ const make = Effect.gen(function* () {
       if (threadIds.length > 0) {
         return yield* new TaskFolderError({
           operation: "remove",
-          detail: "The worktree is still used by a thread.",
+          detail: "The worktree is still used by a chat.",
         });
       }
     });

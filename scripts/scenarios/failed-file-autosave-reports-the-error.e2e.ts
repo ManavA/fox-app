@@ -36,7 +36,7 @@ test(
     });
 
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
+    await screen.getByRole("button", "New chat in demo", { exact: true }).tap();
     await browser.keyboard.press("Control+p");
     await screen.getByPlaceholder("Search files…").fill("notes.txt");
     await screen.getByRole("option", "notes.txt", { exact: false }).tap();

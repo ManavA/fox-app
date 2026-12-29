@@ -74,7 +74,7 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
       gt`Current worktree index`,
       worktreeIndex === null ? gt`No worktree selected` : indexLabel[worktreeIndex],
       worktreeIndex === null
-        ? gt`Open Settings from a thread in a worktree.`
+        ? gt`Open Settings from a chat in a worktree.`
         : worktreeIndex === "unindexed"
           ? gt`Use a FoxDB MCP tool from this worktree to index it.`
           : worktreeIndex === "unavailable"

@@ -330,7 +330,7 @@ export function usePreparePullRequestThreadAction(scope: SourceControlActionScop
   };
   return useAction({
     kind: "preparePullRequestThread",
-    label: msg("Preparing pull request thread"),
+    label: msg("Preparing pull request chat"),
     scope,
     action,
   });

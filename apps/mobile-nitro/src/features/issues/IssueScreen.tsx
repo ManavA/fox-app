@@ -485,16 +485,16 @@ function LinkedThreads(props: Rows["linkedThreads"]) {
   if (threads.length === 0) return null;
   return (
     <View layout={{ gap: 8, paddingBottom: 20 }}>
-      <SectionHeading title={m(msg("Linked threads"))} />
+      <SectionHeading title={m(msg("Linked chats"))} />
       {threads.map((thread) => {
-        const title = thread.title || m(msg("Untitled thread"));
+        const title = thread.title || m(msg("Untitled chat"));
         return (
           <LinkCard
             key={thread.id}
             icon="bubble.left"
             iconColor={theme.iconMuted}
             title={title}
-            subtitle={thread.archivedAt !== null ? m(msg("Archived thread")) : null}
+            subtitle={thread.archivedAt !== null ? m(msg("Archived chat")) : null}
             onPress={() =>
               navigation.push("Thread", {
                 environmentId,

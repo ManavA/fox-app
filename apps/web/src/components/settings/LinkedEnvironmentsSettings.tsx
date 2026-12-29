@@ -166,7 +166,7 @@ export function LinkedEnvironmentsSettings({
       ) : links.data.links.length === 0 ? (
         <SettingsRow
           title={gt`No linked environments`}
-          description={gt`Link another machine running Fox, such as a VPS, so agents here can launch and drive threads there.`}
+          description={gt`Link another machine running Fox, such as a VPS, so agents here can launch and drive chats there.`}
         />
       ) : (
         links.data.links.map((link) => (
@@ -588,8 +588,8 @@ export function LinkEnvironmentDialog({
           </DialogTitle>
           <DialogDescription>
             <T>
-              Agents here can then launch, message and wait on threads there. It appears under
-              Clients in that environment's Sharing & access, where it can be revoked.
+              Agents here can then launch, message and wait on chats there. It appears under Clients
+              in that environment's Sharing & access, where it can be revoked.
             </T>
           </DialogDescription>
         </DialogHeader>

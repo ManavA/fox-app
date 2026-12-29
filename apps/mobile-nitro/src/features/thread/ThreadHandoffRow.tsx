@@ -149,9 +149,7 @@ export function ThreadMovedDivider(props: {
       <ThreadContextDivider
         icon="arrow.up.right"
         label={
-          from !== undefined && arrives === null
-            ? m(msg("Thread moved from"))
-            : m(msg("Thread moved"))
+          from !== undefined && arrives === null ? m(msg("Chat moved from")) : m(msg("Chat moved"))
         }
       >
         <View

@@ -1,8 +1,8 @@
 # Permission modes
 
-Permission modes control when an agent must ask for your approval before running commands or editing files. Set the mode per thread from the composer (`mod+shift+a` or the model picker's **Permissions** menu).
+Permission modes control when an agent must ask for your approval before running commands or editing files. Set the mode per chat from the composer (`mod+shift+a` or the model picker's **Permissions** menu).
 
-Configure the default for new threads in **Settings → Agent defaults → New chats → Permissions** (default: **Full access**; projects can override). Administrators can cap available modes with a [managed policy](./managed-policy.md#permission-modes).
+Configure the default for new chats in **Settings → Agent defaults → New chats → Permissions** (default: **Full access**; projects can override). Administrators can cap available modes with a [managed policy](./managed-policy.md#permission-modes).
 
 | Mode                  | Behavior                                                                                  |
 | --------------------- | ----------------------------------------------------------------------------------------- |
@@ -11,15 +11,15 @@ Configure the default for new threads in **Settings → Agent defaults → New c
 | **Auto**              | Uses the provider's automatic review to approve routine actions and ask about risky ones. |
 | **Full access**       | Runs commands and edits without approval prompts.                                         |
 
-To give every agent all permissions in every thread with one switch, see [Super agent mode](./super-agent-mode.md).
+To give every agent all permissions in every chat with one switch, see [Super agent mode](./super-agent-mode.md).
 
-Permission modes never stop an agent from asking clarifying questions. Subagent approval requests appear in the parent conversation with the subagent's name so you can approve without switching threads.
+Permission modes never stop an agent from asking clarifying questions. Subagent approval requests appear in the parent conversation with the subagent's name so you can approve without switching chats.
 
 ## Remembering Fox tool approvals
 
-When Codex asks to run a built-in Fox tool, such as starting a delegate, choose **Always allow in this project** to remember your approval for that tool and Codex instance. New threads in the same project use the saved approval.
+When Codex asks to run a built-in Fox tool, such as starting a delegate, choose **Always allow in this project** to remember your approval for that tool and Codex instance. New chats in the same project use the saved approval.
 
-Open **Settings → Tools → Fox tools** to revoke an approval. On mobile, open **Settings → Threads → Fox tools**. **Reset all** clears the approvals shown by your current filters.
+Open **Settings → Tools → Fox tools** to revoke an approval. On mobile, open **Settings → Chats → Fox tools**. **Reset all** clears the approvals shown by your current filters.
 
 ## Git push hooks below Full access
 
@@ -45,9 +45,9 @@ In every mode, the Git filters you have set up yourself (`filter.<name>.clean`, 
 Providers enforce permissions differently, and some read-only actions proceed even in **Supervised**:
 
 - **Auto mode**: Supported by Codex, Claude, Grok Build, Antigravity (account-dependent; falls back to Supervised if unavailable), Muse Code, fx, and GitHub Copilot. Providers without an equivalent (including OpenCode and DeepSeek Harness) fall back to asking. Agents from the ACP Registry and local ACP agents don't: Fox approves everything they ask about.
-- **Claude**: In **Auto**, asks about actions its review leaves open (unavailable if disabled in Claude settings or by the model). If its review or a command rule blocks an action without asking, the thread shows what was blocked and why. When Claude stops there instead of finding another way, the thread is marked **Needs you** and does not settle automatically until you open it (a delegated thread still settles; its parent gets the reason). An action refused by your own hook or a file path rule shows only as a failed tool call. In **Full access**, Claude's own settings can still require approval, and dangerous removals are blocked, as are PowerShell commands Claude can't check because they contain `using module`, `using assembly`, `#requires`, or `Import-DscResource`, which can load code. While an approval is pending, typing a reply declines it with feedback directly to that agent or subagent.
+- **Claude**: In **Auto**, asks about actions its review leaves open (unavailable if disabled in Claude settings or by the model). If its review or a command rule blocks an action without asking, the chat shows what was blocked and why. When Claude stops there instead of finding another way, the chat is marked **Needs you** and does not settle automatically until you open it (a delegated chat still settles; its parent gets the reason). An action refused by your own hook or a file path rule shows only as a failed tool call. In **Full access**, Claude's own settings can still require approval, and dangerous removals are blocked, as are PowerShell commands Claude can't check because they contain `using module`, `using assembly`, `#requires`, or `Import-DscResource`, which can load code. While an approval is pending, typing a reply declines it with feedback directly to that agent or subagent.
 - **Codex**: In **Full access**, skips dangerous-command prompts, though managed network restrictions can still prompt unless commands were allowed for the session.
-  Codex offers only the modes your organization's `requirements.toml` or device management allows. If it rules out `danger-full-access`, **Full access** is unavailable and a thread already set to it runs in **Supervised**; if it also rules out `read-only`, pick a mode Codex offers. This covers sandbox requirements only, not approval-policy requirements, and when Codex can't report its requirements every mode stays offered.
+  Codex offers only the modes your organization's `requirements.toml` or device management allows. If it rules out `danger-full-access`, **Full access** is unavailable and a chat already set to it runs in **Supervised**; if it also rules out `read-only`, pick a mode Codex offers. This covers sandbox requirements only, not approval-policy requirements, and when Codex can't report its requirements every mode stays offered.
 - **Grok Build**: Restricted modes enable the SDK sandbox where supported. See the [Windows permission limits](./providers-grok.md#capabilities-and-limits).
 - **fx**: No **Auto-accept edits**; **Full access** requires fx 0.0.14+ (otherwise falls back to Supervised).
 - **Muse Code**: No **Auto-accept edits** (falls back to Supervised).

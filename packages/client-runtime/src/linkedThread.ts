@@ -152,10 +152,10 @@ export function linkedThreadFailure(
   if (!hasStringField(error, "_tag") || error._tag !== "PeerLinkThreadReadError") {
     // An environment from before this read answers with an unknown method.
     return {
-      title: resolve(msg`Could not read this thread through ${{ via }}`),
+      title: resolve(msg`Could not read this chat through ${{ via }}`),
       detail:
         serverMessage ||
-        resolve(msg`${{ via }} may need an update before it can read linked threads.`),
+        resolve(msg`${{ via }} may need an update before it can read linked chats.`),
       retryable: true,
     };
   }
@@ -170,7 +170,7 @@ export function linkedThreadFailure(
         detail:
           serverMessage ||
           resolve(
-            msg`Turn it on in ${{ via }}'s Settings → Labs to read threads on the machines it links to.`,
+            msg`Turn it on in ${{ via }}'s Settings → Labs to read chats on the machines it links to.`,
           ),
         retryable,
       };
@@ -178,7 +178,7 @@ export function linkedThreadFailure(
       return {
         title: resolve(msg`${{ via }} is no longer linked to ${{ label }}`),
         detail: resolve(
-          msg`Link it again in ${{ via }}'s Settings → Connections to read its threads from here.`,
+          msg`Link it again in ${{ via }}'s Settings → Connections to read its chats from here.`,
         ),
         retryable,
       };
@@ -198,7 +198,7 @@ export function linkedThreadFailure(
       };
     case "thread_not_found":
       return {
-        title: resolve(msg`This thread is no longer on ${{ label }}`),
+        title: resolve(msg`This chat is no longer on ${{ label }}`),
         detail: resolve(msg("It may have been deleted there.")),
         retryable,
       };

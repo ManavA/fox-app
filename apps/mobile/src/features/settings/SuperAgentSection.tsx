@@ -32,8 +32,8 @@ export function SuperAgentSection({ environmentId }: { readonly environmentId: E
         subtitle={
           on
             ? status?.untilQuit
-              ? gt`On for all threads until Fox closes on that computer: every agent has all permissions and Fox does not ask.`
-              : gt`On for all threads: every agent has all permissions and Fox does not ask.`
+              ? gt`On for all chats until Fox closes on that computer: every agent has all permissions and Fox does not ask.`
+              : gt`On for all chats: every agent has all permissions and Fox does not ask.`
             : gt`You can turn it on only in the Fox desktop app, on the computer it is for.`
         }
         value={on}

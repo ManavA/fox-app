@@ -49,7 +49,7 @@ test(
     if (!worktree) throw new Error("The thread has no linked worktree");
 
     await t3.open({ threadId });
-    await screen.getByRole("button", "Thread actions for Work to delete").tap();
+    await screen.getByRole("button", "Chat actions for Work to delete").tap();
     await screen.getByRole("menuitem", "Delete", { exact: true }).tap();
     const dialog = screen.getByRole("alertdialog");
     await dialog.getByText('Delete thread "Work to delete"?', { exact: false }).waitFor();
@@ -79,11 +79,11 @@ test(
     );
     await dialog.getByRole("button", "Confirm", { exact: true }).tap();
     await screen
-      .getByRole("button", "Thread actions for Work to delete")
+      .getByRole("button", "Chat actions for Work to delete")
       .waitFor({ state: "hidden" });
 
     await t3.open({ threadId: newOwner.threadId });
-    await screen.getByRole("button", "Thread actions for Continuing work").waitFor();
+    await screen.getByRole("button", "Chat actions for Continuing work").waitFor();
     await app.screenshot("continuing-thread-after-other-thread-deleted");
     expect(await runPromise(Effect.flatMap(FileSystem.FileSystem, (fs) => fs.exists(notes)))).toBe(
       true,

@@ -111,7 +111,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const [error, setError] = useState<string | null>(null);
   const source = thread?.worktreePath ?? current?.workspaceRoot;
   const close = () => navigation.goBack();
-  const title = mode === "scratch" ? gt`Continue without project` : gt`Move thread to project`;
+  const title = mode === "scratch" ? gt`Continue without project` : gt`Move chat to project`;
   const submit = async () => {
     const target =
       mode === "scratch" || selection === "scratch"
@@ -143,9 +143,9 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
     >
       <Text className="text-sm text-foreground-secondary">
         {mode === "scratch" ? (
-          <T>This thread will continue in an empty folder. Its conversation stays here.</T>
+          <T>This chat will continue in an empty folder. Its conversation stays here.</T>
         ) : (
-          <T>The conversation stays with the thread. Files stay in their current folder.</T>
+          <T>The conversation stays with the chat. Files stay in their current folder.</T>
         )}
       </Text>
       {mode === "project" && source ? (
@@ -218,7 +218,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
         </Text>
       ) : null}
       <Button
-        label={mode === "scratch" ? gt`Continue` : gt`Move thread`}
+        label={mode === "scratch" ? gt`Continue` : gt`Move chat`}
         tone="primary"
         onPress={() => void submit()}
         loading={pending}

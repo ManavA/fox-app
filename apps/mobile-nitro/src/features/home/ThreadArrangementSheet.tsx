@@ -477,7 +477,7 @@ export function ThreadArrangementSheet() {
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar
-        title={{ text: m(msg("Arrange threads")) }}
+        title={{ text: m(msg("Arrange chats")) }}
         actions={{
           items: [{ id: "close", title: m(msg("Done")), systemImage: "xmark" }],
           onSelect: () => navigation.goBack(),
@@ -647,7 +647,7 @@ export function ThreadArrangementSheet() {
                         {olderSettledShelf.loading
                           ? m(msg({ context: "older threads are loading" })`Loading`)
                           : olderSettledFailed
-                            ? m(msg`Could not load older threads. Retry`)
+                            ? m(msg`Could not load older chats. Retry`)
                             : m(
                                 msg`${plural(
                                   { count: settledCount - visibleSettled.length },

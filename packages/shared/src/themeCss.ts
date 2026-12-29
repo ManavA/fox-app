@@ -119,7 +119,7 @@ export function themeCssLoadsRemoteFiles(css: string): boolean {
 export const THEME_CSS_HOOKS = [
   { selector: '[data-slot="sidebar"]', styles: "app sidebar" },
   { selector: '[data-slot="sidebar-inner"]', styles: "sidebar surface" },
-  { selector: "[data-thread-item]", styles: "sidebar thread row" },
+  { selector: "[data-thread-item]", styles: "sidebar chat row" },
   {
     selector: '[data-slot="project-monogram"]',
     styles: "project icon with letters; its svg holds the tile",
@@ -136,7 +136,7 @@ export const THEME_CSS_HOOKS = [
   { selector: "[data-chat-composer-form]", styles: "composer" },
   { selector: '[data-slot="composer-host"]', styles: "composer card" },
   { selector: ".composer-tiptap", styles: "composer text" },
-  { selector: "[data-thread-details-card]", styles: "thread details card" },
+  { selector: "[data-thread-details-card]", styles: "chat details card" },
   { selector: "[data-thread-terminal-drawer]", styles: "terminal drawer" },
   { selector: "[data-settings-page-scroll]", styles: "settings page" },
   { selector: '[data-slot="button"]', styles: "button" },

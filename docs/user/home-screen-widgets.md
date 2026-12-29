@@ -6,19 +6,19 @@ Ask any agent to make a widget for your phone, such as "a widget with my open PR
 
 ## Add a widget
 
-1. In a thread, describe the widget you want. The agent saves it to that environment.
-2. On your phone, open that thread in T3 Code. The widget shows up as a card in the conversation.
+1. In a chat, describe the widget you want. The agent saves it to that environment.
+2. On your phone, open that chat in T3 Code. The widget shows up as a card in the conversation.
 3. Tap **Add to Home Screen**. On Android, confirm, and the widget lands on your Home Screen already showing it. If your launcher can't place widgets for apps, follow the steps the app shows instead. On iOS, which doesn't let apps place widgets, follow the steps it shows: add the **Custom Widget** from T3 Code, then edit it and pick your widget by title.
 
 You can also add any widget from **Settings → Home Screen widgets** in the app. The web and desktop apps show the card, but only the phone app can place it.
 
-Tapping a widget opens the thread that made it.
+Tapping a widget opens the chat that made it.
 
 ## Buttons, checklists, and counters
 
 Ask for interactive pieces and the agent adds them:
 
-- **Buttons** open a web page, send a message to the thread that made the widget (handy for "Refresh"), or run one of your scheduled tasks. A button that messages an agent or runs a task opens T3 Code to do it.
+- **Buttons** open a web page, send a message to the chat that made the widget (handy for "Refresh"), or run one of your scheduled tasks. A button that messages an agent or runs a task opens T3 Code to do it.
 - **Checklists** you can tick off and **counters** with − and + change right on your Home Screen, without opening the app. T3 Code sends the changes to your machine the next time it syncs, so the agent sees them too.
 
 If the agent rewrites a widget before your taps reach it, your taps still apply to any item or counter that keeps its name and its place in the widget. Taps on ones the agent removed, renamed or moved are skipped.

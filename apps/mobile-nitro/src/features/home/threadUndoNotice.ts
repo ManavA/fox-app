@@ -18,9 +18,9 @@ type UndoNotice = {
 };
 
 const MESSAGES: Record<UndoNotice["action"], string> = {
-  Settled: msg("Settled thread"),
-  Snoozed: msg("Snoozed thread"),
-  Unpinned: msg("Unpinned thread"),
+  Settled: msg("Settled chat"),
+  Snoozed: msg("Snoozed chat"),
+  Unpinned: msg("Unpinned chat"),
 };
 
 function noticeMessage(action: UndoNotice["action"], count: number): string {
@@ -30,8 +30,8 @@ function noticeMessage(action: UndoNotice["action"], count: number): string {
       msg`${plural(
         { count },
         {
-          one: part`Settled ${{ count }} thread`,
-          other: part`Settled ${{ count }} threads`,
+          one: part`Settled ${{ count }} chat`,
+          other: part`Settled ${{ count }} chats`,
         },
       )}`,
     );
@@ -41,8 +41,8 @@ function noticeMessage(action: UndoNotice["action"], count: number): string {
       msg`${plural(
         { count },
         {
-          one: part`Snoozed ${{ count }} thread`,
-          other: part`Snoozed ${{ count }} threads`,
+          one: part`Snoozed ${{ count }} chat`,
+          other: part`Snoozed ${{ count }} chats`,
         },
       )}`,
     );
@@ -51,8 +51,8 @@ function noticeMessage(action: UndoNotice["action"], count: number): string {
     msg`${plural(
       { count },
       {
-        one: part`Unpinned ${{ count }} thread`,
-        other: part`Unpinned ${{ count }} threads`,
+        one: part`Unpinned ${{ count }} chat`,
+        other: part`Unpinned ${{ count }} chats`,
       },
     )}`,
   );

@@ -147,7 +147,7 @@ const expiredReply = (): Reply => ({
 
 const threadMissingReply = (): Reply => ({
   ok: false,
-  message: m(msg("That thread didn't load. Check that its environment is connected.")),
+  message: m(msg("That chat didn't load. Check that its environment is connected.")),
 });
 
 async function perform(request: IntentRequest, expiresAt: number | undefined): Promise<Reply> {

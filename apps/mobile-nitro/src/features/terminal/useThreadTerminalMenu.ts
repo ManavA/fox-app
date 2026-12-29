@@ -142,7 +142,7 @@ export function useThreadTerminalMenu(input: {
           id: "terminal-new",
           title: m(msg("Open new terminal")),
           icon: "plus",
-          subtitle: m(msg("Start another shell for this thread")),
+          subtitle: m(msg("Start another shell for this chat")),
           disabled: !canOperate,
           onPress: () => {
             if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return;

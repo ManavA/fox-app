@@ -4248,7 +4248,7 @@ export const layerWithOptions = (
               instanceId: input.instanceId,
               providerSessionId: input.providerSessionId,
               cause:
-                "This thread belongs to a different provider integration. Choose another provider to continue.",
+                "This chat belongs to a different provider integration. Choose another provider to continue.",
             })
           : Effect.void;
       const lookupAdapter = (input: {

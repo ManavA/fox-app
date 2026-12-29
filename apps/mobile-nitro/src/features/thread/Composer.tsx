@@ -1086,7 +1086,7 @@ export const Composer = memo(function Composer(props: {
               existingCount: keptAttachments.length,
             })
         : null,
-    label: props.run !== undefined ? m(msg("Thread")) : m(msg("New thread")),
+    label: props.run !== undefined ? m(msg("Chat")) : m(msg("New chat")),
     readDraft: () => {
       const loader = draftLoaders.get(composerKey);
       const live = loader?.editor.current?.readDocument();
@@ -1373,7 +1373,7 @@ export const Composer = memo(function Composer(props: {
         : null;
     if (feedbackCommand) {
       if (local.activeProviderThreadId === null) {
-        void showAlert("Start a Codex thread first", "Send a message before you submit feedback.");
+        void showAlert("Start a Codex chat first", "Send a message before you submit feedback.");
         return;
       }
       void sendCodexFeedback({
@@ -1535,7 +1535,7 @@ export const Composer = memo(function Composer(props: {
     const failure =
       result === null
         ? appAtomRegistry.get(environmentThreadDetails.errorAtom(props.threadRef)) === null
-          ? "This thread is still loading."
+          ? "This chat is still loading."
           : m(msg("Could not load conversation"))
         : result._tag === "Failure"
           ? atomCommandFailureMessage(result, m)
@@ -1908,7 +1908,7 @@ export const Composer = memo(function Composer(props: {
       ) : showResume ? (
         <RoundButton
           icon="play"
-          title={m(msg("Resume thread"))}
+          title={m(msg("Resume chat"))}
           onPress={() => void resume()}
           filled
           large={usesLargeControls}
@@ -2062,7 +2062,7 @@ export const Composer = memo(function Composer(props: {
           icon="arrow.clockwise"
           text={m(
             msg(
-              "Your next message starts a fresh session. The agent won't see earlier messages in this thread.",
+              "Your next message starts a fresh session. The agent won't see earlier messages in this chat.",
             ),
           )}
           onDismiss={() => setFreshSessionPending(composerKey, false)}

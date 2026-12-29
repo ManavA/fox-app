@@ -390,7 +390,7 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
         .launch({
           commandId: CommandId.make(yield* randomUUID),
           projectId: project.id,
-          title: "New thread",
+          title: "New chat",
           modelSelection:
             replaceHiddenModel(
               { settings, providers },

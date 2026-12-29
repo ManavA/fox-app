@@ -1,3 +1,4 @@
+import { withFormerChatWords } from "@t3tools/shared/searchRanking";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -732,7 +733,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "shared-threads",
-    title: msg("Shared threads"),
+    title: msg("Shared chats"),
     to: "/settings/access",
     searchTerms: [msg("guest link stop sharing revoke end access")],
   },
@@ -2604,7 +2605,7 @@ export function searchSettings(
       const displayedTitle = normalizeSearchText(translate(item.title));
       const navLabel = SETTINGS_NAV_LABELS[item.to];
       const displayedNavLabel = translate(navLabel);
-      const fields = [
+      const fields = withFormerChatWords([
         title,
         normalizeSearchText(mSource(SETTINGS_SECTION_LABELS[item.to])),
         displayedTitle,
@@ -2615,7 +2616,7 @@ export function searchSettings(
           .flatMap((label) => [mSource(label), translate(label)].map(normalizeSearchText)),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mSource(term))),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
-      ];
+      ]).map(normalizeSearchText);
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
 
       const rank = Math.max(

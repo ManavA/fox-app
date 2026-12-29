@@ -299,7 +299,7 @@ it.live("keeps a Git project and its sibling repository side by side", () =>
         })
         .pipe(Effect.exit);
       assert.isTrue(yield* fileSystem.exists(worktreePath));
-      assert.include((yield* Effect.flip(removal)).message, "still used by a thread");
+      assert.include((yield* Effect.flip(removal)).message, "still used by a chat");
       assert.isTrue(yield* fileSystem.exists(taskFolder.projectPath));
 
       // A file the thread left beside its checkouts keeps the folder, and the record of it.
@@ -627,7 +627,7 @@ it.live("refuses a forced retry after another thread takes the worktree", () =>
       yield* fileSystem.writeFileString(file, "new thread's work");
       const retry = yield* remove(true).pipe(Effect.exit);
       assert.equal(yield* fileSystem.readFileString(file), "new thread's work");
-      assert.include((yield* Effect.flip(retry)).message, "still used by a thread");
+      assert.include((yield* Effect.flip(retry)).message, "still used by a chat");
     }),
   ),
 );
@@ -685,7 +685,7 @@ it.live("keeps a nested checkout until the thread using its task folder is delet
       yield* fileSystem.writeFileString(file, "unsaved work");
       const removal = yield* Effect.exit(remove);
       assert.isTrue(yield* fileSystem.exists(file));
-      assert.include((yield* Effect.flip(removal)).message, "still used by a thread");
+      assert.include((yield* Effect.flip(removal)).message, "still used by a chat");
 
       yield* projections.apply({
         id: EventId.make("deleted"),
@@ -1580,7 +1580,7 @@ it.live("adds a repository to an existing task folder on the thread's branch", (
         .pipe(Effect.flip);
       assert.equal(
         refused.message,
-        "The web folder holds a separate checkout instead of the thread's worktree. Move it away and try again.",
+        "The web folder holds a separate checkout instead of the chat's worktree. Move it away and try again.",
       );
     }),
   ),
@@ -1781,7 +1781,7 @@ it.live("leaves an approved layout command unrun for an agent below Full access"
       yield* approveLayoutCommands;
 
       const refused = yield* createFor("one", "agent-below-full-access").pipe(Effect.flip);
-      assert.include(refused.detail, "only have run from a thread in Full access");
+      assert.include(refused.detail, "only have run from a chat in Full access");
       assert.isFalse(yield* ran("create-1"));
     }),
   ),
@@ -1851,7 +1851,7 @@ it.live("keeps a task folder when a thread attaches while manual teardown waits"
       );
       assert.isFalse(yield* ran("remove"));
       assert.isTrue(yield* fileSystem.exists(worktreePath));
-      assert.include((yield* Effect.flip(removal)).message, "still used by a thread");
+      assert.include((yield* Effect.flip(removal)).message, "still used by a chat");
     }),
   ),
 );

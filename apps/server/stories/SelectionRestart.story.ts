@@ -349,7 +349,7 @@ describe("Regressions: Selection Restart & Workspace Handoff", () => {
             );
             assert.isTrue(
               p.turnItems.some(
-                (item) => item.type === "notification" && item.summary === "Resumed thread",
+                (item) => item.type === "notification" && item.summary === "Resumed chat",
               ),
             );
             assert.equal(p.runs[1]?.providerThreadId, p.runs[0]?.providerThreadId);

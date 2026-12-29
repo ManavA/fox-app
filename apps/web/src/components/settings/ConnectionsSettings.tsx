@@ -706,7 +706,7 @@ function ConnectionsSettingsContent({
     }
     const confirmed = await requestConfirmDialog(
       gt`Remove ${{ environment: environment.label }} from this device?
-This forgets its pairing, credentials, and cached threads here. Switch it off instead to keep it saved.`,
+This forgets its pairing, credentials, and cached chats here. Switch it off instead to keep it saved.`,
       { variant: "destructive" },
     );
     if (confirmed === true) await removeSavedBackend(environment);
@@ -1445,8 +1445,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <AlertDialogDescription>
                   {pendingWslChange?.kind === "disable"
                     ? pendingWslChange.wasWslOnly
-                      ? gt`Fox will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.`
-                      : gt`The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in Fox until you re-enable WSL.`
+                      ? gt`Fox will restart on the Windows backend. Chats and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.`
+                      : gt`The WSL backend will stop. Chats and projects opened against WSL stay safe inside the distro, but they'll be unavailable in Fox until you re-enable WSL.`
                     : pendingWslChange?.kind === "distro"
                       ? gt`Fox will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.`
                       : pendingWslChange?.kind === "enable"

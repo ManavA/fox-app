@@ -350,7 +350,7 @@ export function openThreadLink(navigation: Navigation, via: ScopedThreadRef, lin
           : undefined;
       if (target === undefined) {
         void showAlert(
-          m(msg("Thread not found")),
+          m(msg("Chat not found")),
           m(
             msg`It may be deleted or not on ${{
               environment:
@@ -391,7 +391,7 @@ export function openThreadLink(navigation: Navigation, via: ScopedThreadRef, lin
       openDirect();
     } else {
       // apps/mobile's thread screen says this for an environment this app has not added.
-      void showAlert(m(msg("Environment not added")), m(msg("Add it to open this thread.")));
+      void showAlert(m(msg("Environment not added")), m(msg("Add it to open this chat.")));
     }
   };
   if (!offersLinkedEnvironments(presentations.get(via.environmentId)?.serverConfig)) {
@@ -552,7 +552,7 @@ const MENU_ICONS: Record<MessageLinkMenuItemId, string> = {
 function menuItemLabel(id: MessageLinkMenuItemId, resolve: MessageResolver): string {
   switch (id) {
     case "open-thread":
-      return resolve(msg("Open thread"));
+      return resolve(msg("Open chat"));
     case "copy-thread-link":
     case "copy-link":
       return resolve(msg("Copy link"));

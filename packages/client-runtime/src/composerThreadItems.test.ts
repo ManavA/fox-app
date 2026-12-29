@@ -137,11 +137,11 @@ it("also offers threads on linked machines, naming the machine, but no other mac
     now: Date.parse("2026-10-23T00:00:00.000Z"),
   });
   expect(items.map(({ thread, label, description }) => ({ thread, label, description }))).toEqual([
-    { thread: { environmentId, threadId: "here" }, label: "Deploy script", description: "Thread" },
+    { thread: { environmentId, threadId: "here" }, label: "Deploy script", description: "Chat" },
     {
       thread: { environmentId: vps, threadId: "there" },
       label: "Deploy script",
-      description: "Thread on Hetzner VPS",
+      description: "Chat on Hetzner VPS",
     },
   ]);
 
@@ -160,7 +160,7 @@ it("also offers threads on linked machines, naming the machine, but no other mac
   expect(sameIdItems.map(({ thread, description }) => ({ thread, description }))).toEqual([
     {
       thread: { environmentId: vps, threadId: "same" },
-      description: "Thread on Hetzner VPS",
+      description: "Chat on Hetzner VPS",
     },
   ]);
 });

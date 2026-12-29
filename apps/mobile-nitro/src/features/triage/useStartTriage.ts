@@ -77,7 +77,7 @@ export async function startTriage(environmentId: EnvironmentId): Promise<void> {
       showTriageFailure(
         errorText(
           squashAtomCommandFailure(scratch),
-          mNow(msg("This machine cannot start threads without a project.")),
+          mNow(msg("This machine cannot start chats without a project.")),
         ),
       );
     }

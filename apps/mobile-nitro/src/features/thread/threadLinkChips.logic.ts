@@ -95,9 +95,9 @@ export function liveThreadLinkMarkdown(
       if (title === undefined || typeof title === "string") return title;
       // A thread only the message's environment can reach keeps its written name.
       if ("machine" in title) {
-        return label?.trim() || resolve(msg`Thread on ${{ label: title.machine }}`);
+        return label?.trim() || resolve(msg`Chat on ${{ label: title.machine }}`);
       }
-      return resolve(msg({ context: "fallback title of a linked thread" })`Thread`);
+      return resolve(msg({ context: "fallback title of a linked thread" })`Chat`);
     },
     resolve,
   );

@@ -56,19 +56,19 @@ function ArchivedThreadsHeader(props: {
   const hasCustomFilter = props.selectedEnvironmentId !== null || props.sortOrder !== "newest";
   return (
     <AppBar
-      title={gt`Archived threads`}
+      title={gt`Archived chats`}
       onBack={() => navigation.goBack()}
       search={{
         value: props.searchQuery,
         onChangeText: props.onSearchQueryChange,
-        placeholder: gt`Search archived threads`,
+        placeholder: gt`Search archived chats`,
         compactPlaceholder: gt({ context: "search field placeholder" })`Search`,
         mode: listSearchMode,
         compactToolbar: width < 700,
       }}
       menus={[
         {
-          title: gt`Archived thread options`,
+          title: gt`Archived chat options`,
           icon: hasCustomFilter
             ? "line.3.horizontal.decrease.circle.fill"
             : "line.3.horizontal.decrease.circle",
@@ -112,7 +112,7 @@ function ArchivedThreadsHeader(props: {
             },
             {
               id: "refresh",
-              title: gt`Refresh archived threads`,
+              title: gt`Refresh archived chats`,
               onPress: props.onRefresh,
             },
           ],
@@ -406,9 +406,9 @@ export function ArchivedThreadsScreen(props: {
         detail={
           isFiltered
             ? gt`Try another search or environment.`
-            : gt`Threads you archive will appear here.`
+            : gt`Chats you archive will appear here.`
         }
-        title={isFiltered ? gt`No matching threads` : gt`No archived threads`}
+        title={isFiltered ? gt`No matching chats` : gt`No archived chats`}
       />
     );
   }, [gt, isFiltered, isInitialLoad]);

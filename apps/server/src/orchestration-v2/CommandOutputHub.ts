@@ -322,7 +322,7 @@ export const make = Effect.gen(function* () {
           if (lost !== undefined) {
             return yield* new OrchestrationV2CommandOutputError({
               threadId: target.threadId,
-              message: "Lost the thread's event stream.",
+              message: "Lost the chat's event stream.",
               cause: Cause.squash(lost),
             });
           }

@@ -123,7 +123,7 @@ export function ComponentCatalogScreen() {
                 <ListToggleRow
                   icon="bell.badge"
                   label="Notifications"
-                  description="Updates from your active threads"
+                  description="Updates from your active chats"
                   value={enabled}
                   onValueChange={setEnabled}
                 />
@@ -267,7 +267,7 @@ export function ComponentCatalogScreen() {
             <Progress label="Connecting" />
             <View className="items-start">
               <FloatingActionButton
-                label="New thread"
+                label="New chat"
                 icon="plus"
                 variant="extended"
                 tone="primary"

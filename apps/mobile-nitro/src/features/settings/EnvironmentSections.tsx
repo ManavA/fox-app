@@ -400,7 +400,7 @@ export function ServerUpdateSection(props: {
           confirmTitle={m(
             capabilities?.serverUpdateWaits === true
               ? msg("Tap again to update. The restart waits for agents and terminals to end.")
-              : msg("Tap again to update and restart. Running threads may be interrupted."),
+              : msg("Tap again to update and restart. Running chats may be interrupted."),
           )}
           disabled={busy !== null || running}
           onConfirm={() => void runUpdate(release.targetVersion!, release.fromVersion)}

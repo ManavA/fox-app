@@ -420,8 +420,8 @@ export function NewTaskRepositoriesPickerRouteScreen() {
       <View className="gap-3 pb-3">
         <Text textRole="footnote" className="px-1 text-foreground-muted">
           {selection.needsChoice
-            ? gt`Choose the repositories this thread works on.`
-            : gt`Each gets its own worktree on the thread's branch.`}
+            ? gt`Choose the repositories this chat works on.`
+            : gt`Each gets its own worktree on the chat's branch.`}
         </Text>
         <View className="flex-row gap-2">
           <Button

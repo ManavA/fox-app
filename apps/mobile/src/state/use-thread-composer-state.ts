@@ -901,7 +901,7 @@ export function useThreadComposerState(input: {
         return null;
       if (thread.activeProviderThreadId === null) {
         Dialog.alert(
-          resolve(msg`Start a ${{ provider: "Codex" }} thread first`),
+          resolve(msg`Start a ${{ provider: "Codex" }} chat first`),
           resolve(msg("Send a message before you submit feedback.")),
         );
         return null;
@@ -1052,7 +1052,7 @@ export function useThreadComposerState(input: {
     if (selectedThreadShell?.lineage.sideChat === true)
       return resolve(msg("Side chats cannot start side chats."));
     if (selectedThreadShell?.lineage.relationshipToParent === "subagent") {
-      return resolve(msg("Subagent threads cannot start side chats."));
+      return resolve(msg("Subagent chats cannot start side chats."));
     }
     if (!selectedThreadShell || !serverConfig) {
       return resolve(msg("Side chats are not ready yet. Try again in a moment."));
@@ -1071,7 +1071,7 @@ export function useThreadComposerState(input: {
         selectedThreadProjection?.projection.runs ?? [],
       )
     ) {
-      return resolve(msg("Available once the thread's worktree is set up."));
+      return resolve(msg("Available once the chat's worktree is set up."));
     }
     return null;
   })();

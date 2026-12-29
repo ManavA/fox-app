@@ -65,13 +65,13 @@ export function KeyboardScreen() {
           onPress={() => openCommandPalette()}
         />
         <GroupedRow title={m(msg("Command palette"))} detail="⌘K" />
-        <GroupedRow title={m(msg("New thread"))} detail="⌘N" />
+        <GroupedRow title={m(msg("New chat"))} detail="⌘N" />
         <GroupedRow title={m(msg("Back"))} detail="⌘[" />
-        <GroupedRow title={m(msg("Jump to thread"))} detail="⌘1–9" />
+        <GroupedRow title={m(msg("Jump to chat"))} detail="⌘1–9" />
         <GroupedRow title={m(msg("Open files"))} detail="⇧⌘F" />
         <GroupedRow title={m(msg("Open terminal"))} detail="⇧⌘T" />
         <GroupedRow title={m(msg("Review changes"))} detail="⇧⌘R" />
-        <GroupedRow title={m(msg("Copy PR link or thread"))} detail="⇧⌘C" />
+        <GroupedRow title={m(msg("Copy PR link or chat"))} detail="⇧⌘C" />
         <GroupedRow title={m(msg("Next machine"))} detail="⇧⌘H" />
       </GroupedSection>
     </SettingsPage>
@@ -137,7 +137,7 @@ export function GeneralScreen() {
         title={m(msg("Sidebar"))}
         footer={m(
           msg(
-            "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
+            "Fold working and monitoring chats into a Working section. They return to the top of the list when they need you. While this is on, active chats are ordered by time and cannot be moved.",
           ),
         )}
       >
@@ -147,10 +147,10 @@ export function GeneralScreen() {
           onChange={(workingShelfEnabled) => void savePreferences({ workingShelfEnabled })}
         />
       </GroupedSection>
-      <GroupedSection title={m(msg("New threads"))}>
+      <GroupedSection title={m(msg("New chats"))}>
         <ToggleRow
           title={m(msg("Use last project"))}
-          description={m(msg("Start new threads in the last project you used on this device."))}
+          description={m(msg("Start new chats in the last project you used on this device."))}
           value={preferences.useLastProjectForNewThreads}
           onChange={(useLastProjectForNewThreads) =>
             void savePreferences({ useLastProjectForNewThreads })
@@ -222,9 +222,9 @@ export function ChatScreen() {
       <Note>
         {m(msg("Long-press on send, which uses the other option once, is not available yet."))}
       </Note>
-      <GroupedSection title={m(msg("Opening threads"))}>
+      <GroupedSection title={m(msg("Opening chats"))}>
         <ToggleRow
-          title={m(msg("Open threads at your last message"))}
+          title={m(msg("Open chats at your last message"))}
           description={m(
             msg(
               "Show your last message at the top with the reply below it, instead of jumping to the end.",
@@ -242,7 +242,7 @@ export function ChatScreen() {
           title={m(msg("Resize image attachments"))}
           description={m(
             msg(
-              "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.",
+              "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long chats.",
             ),
           )}
           value={preferences.resizeImageAttachments}

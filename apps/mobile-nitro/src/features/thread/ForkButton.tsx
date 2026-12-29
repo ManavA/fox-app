@@ -129,7 +129,7 @@ export function useForkFromRun(threadRef: ScopedThreadRef) {
     const targetThreadId = ThreadId.make(randomUUID());
     const sourceTitle =
       appAtomRegistry.get(environmentThreadShells.threadShellAtom(threadRef))?.title ??
-      mNow(msg("Thread"));
+      mNow(msg("Chat"));
     const title = mNow(msg`${{ title: sourceTitle }} fork`);
     setBusy(true);
     impactHaptic();
@@ -151,7 +151,7 @@ export function useForkFromRun(threadRef: ScopedThreadRef) {
       setBusy(false);
       void showAlert(
         mNow(msg("Could not confirm fork")),
-        mNow(msg("Reconnect and check the thread list before trying again.")),
+        mNow(msg("Reconnect and check the chat list before trying again.")),
       );
       return;
     }
@@ -162,7 +162,7 @@ export function useForkFromRun(threadRef: ScopedThreadRef) {
         mNow(msg("Fork created")),
         mNow(
           msg(
-            "Its thread data did not reach this client. Reconnect and try opening it from the thread list.",
+            "Its chat data did not reach this client. Reconnect and try opening it from the chat list.",
           ),
         ),
       );

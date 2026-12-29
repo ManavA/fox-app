@@ -207,7 +207,7 @@ export function buildThreadTerminalMenu(
       id: "terminal-new",
       title: resolve(msg("Open new terminal")),
       icon: "plus",
-      subtitle: resolve(msg("Start another shell for this thread")),
+      subtitle: resolve(msg("Start another shell for this chat")),
       disabled: !props.canOperateTerminal,
       onPress: props.onOpenNewTerminal,
     },

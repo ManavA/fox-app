@@ -147,7 +147,7 @@ export function ThreadListSelectionBar(props: {
       props.onSnooze(selection.preset.snoozedUntil);
     } else if (selection._tag === "expired") {
       alert(
-        m(msg("Could not snooze thread")),
+        m(msg("Could not snooze chat")),
         m(msg("That snooze time has passed. Choose another time.")),
       );
     }
@@ -257,7 +257,7 @@ export function ThreadListSelectionBar(props: {
 
   const countLabel =
     selectedCount === 0
-      ? m(msg("Select threads"))
+      ? m(msg("Select chats"))
       : m(
           msg`${plural(
             { count: selectedCount },

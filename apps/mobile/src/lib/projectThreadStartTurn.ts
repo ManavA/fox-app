@@ -98,7 +98,7 @@ export function deriveThreadTitleFromPrompt(
   value: string,
   resolve: MessageResolver = mSource,
 ): string {
-  const title = threadTitleTextFromPrompt(value, resolve) || resolve(msg("New thread"));
+  const title = threadTitleTextFromPrompt(value, resolve) || resolve(msg("New chat"));
   if (title.length <= 72) return title;
   const characters = Array.from(title.slice(0, 71));
   const cut = Array.from(title.slice(0, splitsSurrogatePair(title, 69) ? 68 : 69)).length;

@@ -79,7 +79,7 @@ export function ThreadHandoffSheet() {
     }
     if (isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
-    setError(failure instanceof Error ? failure.message : mNow(msg("Could not move the thread.")));
+    setError(failure instanceof Error ? failure.message : mNow(msg("Could not move the chat.")));
   };
 
   const options = targetsData?.options ?? [];
@@ -104,7 +104,7 @@ export function ThreadHandoffSheet() {
       <Text fontSize={14} lineHeight={20} color={theme.secondary}>
         {m(
           msg(
-            "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
+            "The chat moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
           ),
         )}
       </Text>

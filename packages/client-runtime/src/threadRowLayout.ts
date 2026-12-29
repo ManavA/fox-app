@@ -21,7 +21,7 @@ export type {
 };
 
 export const SIDEBAR_ROW_ITEMS = [
-  { id: "title", label: msg("Thread title") },
+  { id: "title", label: msg("Chat title") },
   { id: "projectIcon", label: msg("Project icon") },
   { id: "projectName", label: msg("Project name") },
   { id: "environment", label: msg("Environment") },

@@ -166,10 +166,10 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
       capabilities.serverSelfUpdate === "desktop-managed"
         ? capabilities.serverUpdateWaits === true
           ? gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The desktop app relaunches when its agents and terminals end.`
-          : gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The desktop app will close and relaunch. Running threads may be interrupted.`
+          : gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The desktop app will close and relaunch. Running chats may be interrupted.`
         : capabilities.serverUpdateWaits === true
           ? gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The server restarts when its agents and terminals end.`
-          : gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The server will restart and reconnect. Running threads may be interrupted.`,
+          : gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The server will restart and reconnect. Running chats may be interrupted.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         {

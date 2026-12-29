@@ -52,7 +52,7 @@ function canChange(threads: ReadonlyArray<Thread>): boolean {
   ) {
     return true;
   }
-  alert(m(msg("Could not update group")), m(msg("This connection cannot change threads.")));
+  alert(m(msg("Could not update group")), m(msg("This connection cannot change chats.")));
   return false;
 }
 
@@ -85,8 +85,8 @@ async function setThreadGroups(changes: ReadonlyArray<GroupChange>) {
           msg`${plural(
             { count },
             {
-              one: part`${{ count }} thread could not be updated`,
-              other: part`${{ count }} threads could not be updated`,
+              one: part`${{ count }} chat could not be updated`,
+              other: part`${{ count }} chats could not be updated`,
             },
           )}`,
         ),
@@ -116,7 +116,7 @@ export async function addThreadToNewGroup(input: Thread) {
   if (!canChange([thread])) return;
   const entered = await prompt({
     title: m(msg("New group")),
-    message: m(msg("Threads in a group list together, also across projects and machines.")),
+    message: m(msg("Chats in a group list together, also across projects and machines.")),
     placeholder: m(msg("Group name")),
     initialValue: "",
     confirmText: m(msg({ context: "verb, creates a thread group" })`Create`),
@@ -152,8 +152,8 @@ export async function ungroupThreadGroup(group: ThreadGroup) {
   if (!canChange(threadGroupEditTargets(liveThreads(), group.id))) return;
   const confirmed = await confirm({
     title: m(msg`Ungroup ${{ name: group.name }}?`),
-    message: m(msg("Threads stay in their current lists.")),
-    confirmText: m(msg("Ungroup threads")),
+    message: m(msg("Chats stay in their current lists.")),
+    confirmText: m(msg("Ungroup chats")),
   });
   if (!confirmed) return;
   const targets = threadGroupEditTargets(liveThreads(), group.id);
@@ -213,7 +213,7 @@ export async function chooseNewThreadInGroup(
     destinations.length === 1
       ? 0
       : await chooseOption(
-          m(msg("New thread in group")),
+          m(msg("New chat in group")),
           destinations.map((destination) => ({
             title: destinationTitle(destination),
             selected: false,

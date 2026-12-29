@@ -83,7 +83,7 @@ async function presentShare(share: ParsedIncomingShare): Promise<boolean> {
   // If an existing thread is currently open on screen, let the user pick current thread vs new chat.
   if (activeRoute.name === "Thread" && activeRoute.threadRef !== null) {
     const choice = await chooseOption(m(msg("Add shared content")), [
-      { title: m(msg("Current thread")), selected: false },
+      { title: m(msg("Current chat")), selected: false },
       { title: m(msg("New chat")), selected: false },
     ]);
     if (choice === 0) {

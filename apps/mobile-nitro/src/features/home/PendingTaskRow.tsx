@@ -80,7 +80,7 @@ export async function openPendingTask(task: PendingTask, environmentLabel: strin
     return;
   }
   if (task.failure !== undefined) {
-    const index = await showAlert(mNow(msg("Could not start thread")), task.failure, [
+    const index = await showAlert(mNow(msg("Could not start chat")), task.failure, [
       { title: mNow(msg("Cancel")), style: "cancel" },
       {
         title: mNow(msg({ context: "verb, deletes a pending task" })`Delete`),

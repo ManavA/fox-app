@@ -195,7 +195,7 @@ export function ProviderProgramSection({
       title: m(
         msg`Remove the downloaded ${{ provider: name }} runtime from ${{ environment: environment.label }}?`,
       ),
-      message: m(msg("Your sign-in and thread history are kept.")),
+      message: m(msg("Your sign-in and chat history are kept.")),
       confirmText: m(msg("Remove")),
       destructive: true,
     });

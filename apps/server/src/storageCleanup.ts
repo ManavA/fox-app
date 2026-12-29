@@ -832,10 +832,10 @@ const make = Effect.gen(function* () {
         reported.set(key, {
           path: worktreePath,
           reason: linked
-            ? "No thread uses this worktree"
+            ? "No chat uses this worktree"
             : scratch
-              ? "No thread uses this folder"
-              : "No thread uses this folder, and it isn't a git worktree",
+              ? "No chat uses this folder"
+              : "No chat uses this folder, and it isn't a git worktree",
         });
       },
       Effect.orElseSucceed(() => undefined),

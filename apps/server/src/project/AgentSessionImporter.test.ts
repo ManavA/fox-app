@@ -97,7 +97,7 @@ function candidate(
       source: provider,
       providerInstanceId,
       providerSessionId,
-      title: "Imported thread",
+      title: "Imported chat",
       model: modelSelection.model,
       contextTokens: null as number | null,
       createdAt: timestamp,

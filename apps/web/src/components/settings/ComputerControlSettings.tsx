@@ -260,7 +260,7 @@ export function ComputerControlStatusSections({
             title={onSetUp ? gt`Needs your answer` : gt`Needs your answer in the desktop app`}
             description={
               onSetUp
-                ? gt`The setting is on, but nobody has allowed it on this computer yet. Agents in threads with Full access can then see the screen and use your apps without asking for each step.`
+                ? gt`The setting is on, but nobody has allowed it on this computer yet. Agents in chats with Full access can then see the screen and use your apps without asking for each step.`
                 : gt`The setting is on, but nobody has allowed it in the desktop app on this environment's computer. Agents cannot use the computer until then.`
             }
             control={
@@ -308,7 +308,7 @@ export function ComputerControlStatusSections({
             description={
               codexUsesOwn
                 ? gt`Codex uses its own computer control, and Fox does not offer its tools to Codex. Fox's Stop button does not stop it: press Stop in the chat instead.`
-                : gt`Codex uses Fox's computer control in threads with Full access, so Fox's Stop button always works. Codex's own stays off meanwhile. Your Codex settings do not change.`
+                : gt`Codex uses Fox's computer control in chats with Full access, so Fox's Stop button always works. Codex's own stays off meanwhile. Your Codex settings do not change.`
             }
             control={
               <Select

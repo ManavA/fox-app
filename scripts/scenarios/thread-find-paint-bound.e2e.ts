@@ -47,7 +47,7 @@ test(
 
     // The CLI's message folds to one line; find unfolds it to reach the first match.
     await browser.keyboard.press("Control+f");
-    const find = screen.getByRole("searchbox", "Find in thread");
+    const find = screen.getByRole("searchbox", "Find in chat");
     await expect(find).toBeVisible();
     await find.fill("the");
     // The count is the server's: every match in the thread, whatever is painted.

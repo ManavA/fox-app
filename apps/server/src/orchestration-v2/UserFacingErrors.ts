@@ -78,10 +78,10 @@ const CAPABILITY_REJECTION_MESSAGES: Record<string, (provider: string) => string
   interrupt_restart_steering: (p) =>
     `${p} cannot redirect an active run. Stop it first, then send the message.`,
   interrupt: (p) => `${p} cannot stop a run once it has started.`,
-  native_fork: (p) => `${p} cannot fork this thread natively.`,
-  fork_from_turn: (p) => `${p} cannot fork from an earlier point in this thread.`,
+  native_fork: (p) => `${p} cannot fork this chat natively.`,
+  fork_from_turn: (p) => `${p} cannot fork from an earlier point in this chat.`,
   rollback: (p) =>
-    `${p} cannot rewind its conversation, so this checkpoint cannot be restored on this thread.`,
+    `${p} cannot rewind its conversation, so this checkpoint cannot be restored on this chat.`,
   rollback_snapshot: (p) =>
     `${p} did not report its rewound conversation state, so the checkpoint was not restored.`,
   context_handoff: (p) => `${p} cannot receive the context handoff needed for this switch.`,

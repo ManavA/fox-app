@@ -47,7 +47,7 @@ function canChange(threads: ReadonlyArray<Thread>, m: M): boolean {
     )
   )
     return true;
-  Dialog.alert(m(msg("Could not update group")), m(msg("This connection cannot change threads.")));
+  Dialog.alert(m(msg("Could not update group")), m(msg("This connection cannot change chats.")));
   return false;
 }
 
@@ -81,8 +81,8 @@ async function setThreadGroups(changes: ReadonlyArray<GroupChange>) {
           msg`${plural(
             { count },
             {
-              one: part`${{ count }} thread could not be updated`,
-              other: part`${{ count }} threads could not be updated`,
+              one: part`${{ count }} chat could not be updated`,
+              other: part`${{ count }} chats could not be updated`,
             },
           )}`,
         ),
@@ -114,7 +114,7 @@ export function addThreadToNewGroup(input: Thread, m: M) {
   if (!canChange([thread], m)) return;
   Dialog.prompt({
     title: m(msg("New group")),
-    message: m(msg("Threads in a group list together, also across projects and machines.")),
+    message: m(msg("Chats in a group list together, also across projects and machines.")),
     placeholder: m(msg("Group name")),
     initialValue: "",
     confirmText: m(msg({ context: "verb, creates a thread group" })`Create`),
@@ -149,8 +149,8 @@ export function ungroupThreadGroup(group: ThreadGroup, m: M) {
   if (!canChange(threadGroupEditTargets(liveThreads(), group.id), m)) return;
   Dialog.confirm({
     title: m(msg`Ungroup ${{ name: group.name }}?`),
-    message: m(msg("Threads stay in their current lists.")),
-    confirmText: m(msg("Ungroup threads")),
+    message: m(msg("Chats stay in their current lists.")),
+    confirmText: m(msg("Ungroup chats")),
     onConfirm: () => {
       const targets = threadGroupEditTargets(liveThreads(), group.id);
       void setThreadGroups(targets.map((thread) => ({ thread, group: null })));

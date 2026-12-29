@@ -880,7 +880,7 @@ export function toolActionLabel(
     case "session-sign-in":
       return msg("Sign in");
     case "open-thread":
-      return msg("Open thread");
+      return msg("Open chat");
     case "recheck":
       return msg("Check again");
     case "add":

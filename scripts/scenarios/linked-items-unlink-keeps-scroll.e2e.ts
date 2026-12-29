@@ -88,7 +88,7 @@ test(
     await screen.getByText("Pull request 106", { exact: true }).hover();
     const before = await listScrollTop();
     await screen.getByRole("button", "Actions for #106", { exact: true }).tap();
-    await screen.getByRole("menuitem", "Unlink from thread", { exact: true }).tap();
+    await screen.getByRole("menuitem", "Unlink from chat", { exact: true }).tap();
     await screen.getByText("Pull request 106", { exact: true }).waitFor({ state: "detached" });
     // Focus that the removed row held is recovered on the next animation frame.
     await expect

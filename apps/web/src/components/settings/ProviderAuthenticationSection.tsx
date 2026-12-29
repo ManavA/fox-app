@@ -266,7 +266,7 @@ export function ProviderAuthenticationSection({
   }
 
   async function signOut() {
-    const question = gt`Sign out of ${{ provider: name }} on ${{ environment: environmentLabel }}? This stops running threads that share this sign-in. Thread history is kept.`;
+    const question = gt`Sign out of ${{ provider: name }} on ${{ environment: environmentLabel }}? This stops running chats that share this sign-in. Chat history is kept.`;
     const note = providerSignOutNote(provider, environmentLabel);
     const confirmed = await ensureLocalApi().dialogs.confirm(
       note === null ? question : `${question} ${m(note)}`,

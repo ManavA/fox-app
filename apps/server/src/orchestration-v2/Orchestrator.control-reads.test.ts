@@ -2787,7 +2787,7 @@ it.effect("rejects thread.create for an existing id", () =>
     assert.ok(Result.isFailure(outcome), "duplicate create must be rejected");
     const refused = outcome.failure;
     assert.equal(refused._tag, "OrchestratorThreadAlreadyExistsError");
-    assert.equal(refused.message, `Thread ${threadId} already exists. Use a new thread id.`);
+    assert.equal(refused.message, `Chat ${threadId} already exists. Use a new chat id.`);
     assert.deepEqual(yield* projections.getThread(threadId), before);
     assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
     const retried = yield* orchestrator.dispatch(duplicate).pipe(Effect.flip);

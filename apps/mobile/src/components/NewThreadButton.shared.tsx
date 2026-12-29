@@ -15,7 +15,7 @@ export function NewThreadButton(props: {
   const gt = useGT();
   return (
     <Pressable
-      accessibilityLabel={gt`New thread`}
+      accessibilityLabel={gt`New chat`}
       accessibilityRole="button"
       onPress={props.onPress}
       className={cn(
@@ -35,7 +35,7 @@ export function NewThreadButton(props: {
       />
       {props.extended && props.expanded !== false ? (
         <AppText className="text-[16px] font-t3-medium text-primary-foreground">
-          <T>New thread</T>
+          <T>New chat</T>
         </AppText>
       ) : null}
     </Pressable>

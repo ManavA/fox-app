@@ -26,7 +26,7 @@ export function ThreadInspectorHeader(
         menus={menus}
         actions={[
           {
-            accessibilityLabel: gt`Maximize thread`,
+            accessibilityLabel: gt`Maximize chat`,
             icon: "arrow.up.left.and.arrow.down.right",
             onPress: props.onMaximize,
           },
@@ -40,7 +40,7 @@ export function ThreadInspectorHeader(
       subtitle={props.subtitle}
       onClose={props.onClose}
       menus={menus}
-      accessibilityLabel={gt`Close thread`}
+      accessibilityLabel={gt`Close chat`}
     />
   );
 }

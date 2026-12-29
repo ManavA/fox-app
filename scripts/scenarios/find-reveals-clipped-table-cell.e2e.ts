@@ -24,7 +24,7 @@ test(
     });
 
     await browser.keyboard.press("Control+f");
-    const find = screen.getByRole("searchbox", "Find in thread");
+    const find = screen.getByRole("searchbox", "Find in chat");
     await find.fill(MATCH);
 
     try {

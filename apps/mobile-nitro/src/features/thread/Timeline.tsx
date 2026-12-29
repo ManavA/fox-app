@@ -1639,7 +1639,7 @@ function ThreadReadLink(props: { readonly target: ScopedThreadRef }) {
   return (
     <Pressable
       onPress={() => openLink(hostedThreadLink(props.target))}
-      accessibilityTitle={m(msg("Open thread"))}
+      accessibilityTitle={m(msg("Open chat"))}
       layout={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}
     >
       <Icon name="arrow.up.right" size={12} color={theme.iconSubtle} />

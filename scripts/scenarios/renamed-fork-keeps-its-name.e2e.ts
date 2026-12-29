@@ -12,15 +12,15 @@ test(
 
     await expect(screen.getByText("first fixture turn complete", { exact: false })).toBeVisible();
     await screen.getByRole("button", "Fork from this response").first().tap();
-    const forkActions = screen.getByRole("button", "Thread actions for Earlier work fork");
+    const forkActions = screen.getByRole("button", "Chat actions for Earlier work fork");
     await expect(forkActions).toBeVisible();
 
     await forkActions.tap();
-    await screen.getByRole("menuitem", "Rename thread").tap();
-    const title = screen.getByRole("textbox", "Thread title");
+    await screen.getByRole("menuitem", "Rename chat").tap();
+    const title = screen.getByRole("textbox", "Chat title");
     await title.fill("Storage notes");
     await title.press("Enter");
-    const renamedActions = screen.getByRole("button", "Thread actions for Storage notes");
+    const renamedActions = screen.getByRole("button", "Chat actions for Storage notes");
     await expect(renamedActions).toBeVisible();
 
     const composer = screen.getByRole("textbox");

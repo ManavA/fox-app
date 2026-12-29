@@ -964,7 +964,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
                 error ? null : (
                   <ContentStatus
                     title={gt`No review diffs`}
-                    detail={gt`This thread has no ready turn diffs and the worktree diff is empty.`}
+                    detail={gt`This chat has no ready turn diffs and the worktree diff is empty.`}
                   />
                 )
               ) : error && selectedSection.diff === null ? null : isFallbackLoadingStatus ? (

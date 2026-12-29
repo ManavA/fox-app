@@ -512,7 +512,7 @@ export const make = Effect.fn("EasDeviceHost.make")(function* (config: EasDevice
             );
           if (!appId) {
             return yield* unavailable(
-              "No Expo project to run the session under. Choose one for this host in Settings, or open the device from a thread whose project names extra.eas.projectId in app.json or its app config.",
+              "No Expo project to run the session under. Choose one for this host in Settings, or open the device from a chat whose project names extra.eas.projectId in app.json or its app config.",
             );
           }
           const entry = { name, appId, recordedAt: yield* Clock.currentTimeMillis };

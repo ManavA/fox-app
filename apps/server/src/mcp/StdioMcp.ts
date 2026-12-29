@@ -582,7 +582,7 @@ export const makeStdioRoute = Effect.fn("McpGateway.makeStdioRoute")(function* <
             waiting.delete(message.id);
             if (!connection)
               return failure(
-                "MCP server failed to start or timed out. Choose “Restart agent session” in the command palette or start a new thread.",
+                "MCP server failed to start or timed out. Choose “Restart agent session” in the command palette or start a new chat.",
               );
             if (connection.closed)
               return failure(

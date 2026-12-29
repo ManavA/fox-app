@@ -1462,7 +1462,7 @@ export const layer: Layer.Layer<
           const failure = isEmptyCompaction
             ? makeProviderFailure({
                 class: "validation_error",
-                message: "Start a conversation before compacting this thread.",
+                message: "Start a conversation before compacting this chat.",
               })
             : authResult?._tag === "Failure"
               ? makeProviderFailure({
@@ -1534,11 +1534,11 @@ export const layer: Layer.Layer<
           itemProviderThreadId: providerThread.id,
           item: {
             type: "error",
-            title: "Cannot compact without the thread's worktree",
+            title: "Cannot compact without the chat's worktree",
             failure: makeProviderFailure({
               class: "validation_error",
               message:
-                "This thread's worktree was removed. Send a message to recreate it before compacting.",
+                "This chat's worktree was removed. Send a message to recreate it before compacting.",
             }),
           },
           providerThreadUpdate: {
@@ -1586,7 +1586,7 @@ export const layer: Layer.Layer<
           !(yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => true)));
         yield* settleStartFailure({
           signal: "worktree-recreate-failure",
-          title: "Couldn't recreate thread workspace",
+          title: "Couldn't recreate chat workspace",
           error: recreateResult.failure,
           ...(stillMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: missingWorkspaceMessage(worktreePath) }
@@ -1667,7 +1667,7 @@ export const layer: Layer.Layer<
         if (input.willRetry === true) return yield* inheritedBackgroundResult.failure;
         yield* settleStartFailure({
           signal: "runtime-recovery-read-failure",
-          title: "Couldn't read thread state",
+          title: "Couldn't read chat state",
           error: inheritedBackgroundResult.failure,
         });
         return;
@@ -1691,7 +1691,7 @@ export const layer: Layer.Layer<
         if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
         yield* settleStartFailure({
           signal: "runtime-mode-above-ceiling",
-          title: "Thread mode is above the policy limit",
+          title: "Chat mode is above the policy limit",
           error,
           message: error.message,
         });
@@ -1918,7 +1918,7 @@ export const layer: Layer.Layer<
             title: "Nothing to compact yet",
             driver: session.driver,
             summary:
-              "This thread's earlier conversation reaches the agent with your next message. Send a message before compacting.",
+              "This chat's earlier conversation reaches the agent with your next message. Send a message before compacting.",
           },
           providerThreadUpdate: {
             ...providerThread,

@@ -170,12 +170,12 @@ async function runThreadAction(
     failure instanceof Error && failure.message.trim() !== ""
       ? (errorDisplayMessage(failure, mNow) ?? failure.message)
       : action === "unarchive"
-        ? mNow(msg("The thread could not be unarchived."))
-        : mNow(msg("The thread could not be deleted."));
+        ? mNow(msg("The chat could not be unarchived."))
+        : mNow(msg("The chat could not be deleted."));
   void showAlert(
     action === "unarchive"
-      ? mNow(msg("Could not unarchive thread"))
-      : mNow(msg("Could not delete thread")),
+      ? mNow(msg("Could not unarchive chat"))
+      : mNow(msg("Could not delete chat")),
     message,
   );
   return false;
@@ -183,7 +183,7 @@ async function runThreadAction(
 
 async function confirmDelete(thread: EnvironmentThreadShell): Promise<boolean> {
   const confirmed = await confirmAlert({
-    title: mNow(msg("Delete thread?")),
+    title: mNow(msg("Delete chat?")),
     message: mNow(
       msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
     ),
@@ -363,7 +363,7 @@ export function ArchiveScreen() {
     <View layout={{ flex: 1 }}>
       <NavigationBar
         itemStyle="standard"
-        search={{ placeholder: m(msg("Search archived threads")), onChange: setQuery }}
+        search={{ placeholder: m(msg("Search archived chats")), onChange: setQuery }}
         filters={menu}
       />
       <SettingsPage
@@ -385,12 +385,12 @@ export function ArchiveScreen() {
           ) : (
             <View key="empty" layout={{ alignItems: "center", gap: 6, paddingTop: 48 }}>
               <Text fontSize={17} fontWeight="semibold" color={theme.foreground}>
-                {filtered ? m(msg("No matching threads")) : m(msg("No archived threads"))}
+                {filtered ? m(msg("No matching chats")) : m(msg("No archived chats"))}
               </Text>
               <Text fontSize={15} color={theme.secondary}>
                 {filtered
                   ? m(msg("Try another search or environment."))
-                  : m(msg("Threads you archive will appear here."))}
+                  : m(msg("Chats you archive will appear here."))}
               </Text>
             </View>
           )

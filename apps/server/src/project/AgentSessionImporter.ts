@@ -190,7 +190,7 @@ function originNoticeEvent(input: {
     `Imported from ${SOURCE_NAMES[input.source]}.`,
     ...(omittedMessageCount > 0
       ? [
-          `${omittedMessageCount} earlier ${omittedMessageCount === 1 ? "message was" : "messages were"} not imported. This thread keeps the first user message and the most recent history.`,
+          `${omittedMessageCount} earlier ${omittedMessageCount === 1 ? "message was" : "messages were"} not imported. This chat keeps the first user message and the most recent history.`,
         ]
       : []),
     ...(input.omittedMedia === true ? ["Images, files and voice were left out."] : []),
@@ -245,7 +245,7 @@ function importedThread(
     ...thread,
     createdBy: "system",
     creationSource: "server",
-    title: thread.title.trim() === "" ? "Untitled thread" : thread.title,
+    title: thread.title.trim() === "" ? "Untitled chat" : thread.title,
     providerInstanceId: thread.modelSelection.instanceId,
     interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
     branch: worktree?.branch ?? null,
@@ -934,7 +934,7 @@ const make = Effect.gen(function* () {
     }
     const freeSlot = threads.findIndex(({ isLive }) => !isLive);
     const threadId = webChatThreadId(chat, freeSlot + 1);
-    const title = `${chat.title.trim() === "" ? "Untitled thread" : chat.title} (newer version)`;
+    const title = `${chat.title.trim() === "" ? "Untitled chat" : chat.title} (newer version)`;
     const committed = yield* createThread({
       threadId,
       wasDeleted: threads[freeSlot]?.exists === true,

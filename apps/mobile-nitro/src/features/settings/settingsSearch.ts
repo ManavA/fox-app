@@ -1,3 +1,4 @@
+import { withFormerChatWords } from "@t3tools/shared/searchRanking";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import type { Msg } from "gt-i18n";
 
@@ -34,11 +35,11 @@ export function filterSettingsSections<
           rankSearchItems(rows, ({ row, section }, options) =>
             scoreSearchTerms(
               normalized,
-              [
+              withFormerChatWords([
                 row.title,
                 ...(section === undefined ? [] : [section]),
                 ...(row.terms ?? []).map((term) => resolve(term)),
-              ],
+              ]),
               options,
             ),
           ).map(({ item }) => item.row),

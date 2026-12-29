@@ -139,7 +139,7 @@ function EnvironmentWidgets(props: { readonly target: SettingsTarget }) {
               { id: "add", title: m(msg("Add to Home Screen")) },
               ...(widget.threadId === undefined
                 ? []
-                : [{ id: "thread", title: m(msg("Open thread")) }]),
+                : [{ id: "thread", title: m(msg("Open chat")) }]),
               { id: "delete", title: m(msg("Delete")), destructive: true, disabled: !canOperate },
             ]}
             onSelect={(id) => {

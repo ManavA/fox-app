@@ -9,7 +9,7 @@ import { T3_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
-// A shell keeps an environment's 25 newest settled threads; older ones come from search.
+// A shell keeps an environment's 25 newest settled chats; older ones come from search.
 const NEWER_SETTLED = 25;
 
 const uuid = Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4());
@@ -48,7 +48,7 @@ const linkEnvironments = Effect.fn("scenario.linkEnvironments")(function* (
 }, Effect.scoped);
 
 test(
-  "The @ picker finds an older settled thread on a linked machine",
+  "The @ picker finds an older settled chat on a linked machine",
   WEB,
   async ({ t3, app, screen }) => {
     const project = await t3.project("primary");
@@ -87,7 +87,7 @@ test(
       await screen.getByRole("textbox").fill("@Ancient");
       try {
         await expect(
-          screen.getByRole("option", "Ancient design notes Thread on Scenario", { exact: false }),
+          screen.getByRole("option", "Ancient design notes Chat on Scenario", { exact: false }),
         ).toBeVisible();
       } finally {
         await app.screenshot("ancient-mention");

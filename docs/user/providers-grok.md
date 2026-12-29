@@ -8,18 +8,18 @@ Run Grok Build locally in Fox through the bundled Cursor SDK.
 - A **paid Grok Build plan** via browser sign-in or an API key.
 - Choose **Sign in** next to Grok Build on the Welcome page or in **Settings → Providers**. It turns Grok Build on and opens a sign-in page at `cursor.com` (works on remote environments and configured mobile instances too). To use a key, open **Settings → Providers → Grok Build** and choose **Use API key**.
 
-Each Grok Build instance keeps its own login separate from the desktop app and CLI. An API key replaces browser sign-in until you remove it. **Switch account** or **Sign out** stops running threads for that instance while keeping history (to revoke a key early, delete it in your account dashboard).
+Each Grok Build instance keeps its own login separate from the desktop app and CLI. An API key replaces browser sign-in until you remove it. **Switch account** or **Sign out** stops running chats for that instance while keeping history (to revoke a key early, delete it in your account dashboard).
 
 ## Upgrading
 
-Existing Cursor SDK threads, provider settings, and sign-in carry over. If you configure Fox with provider IDs, Grok Build still uses `cursor`. The SDK still uses `CURSOR_API_KEY` and the CLI still accepts `agent` commands.
+Existing Cursor SDK chats, provider settings, and sign-in carry over. If you configure Fox with provider IDs, Grok Build still uses `cursor`. The SDK still uses `CURSOR_API_KEY` and the CLI still accepts `agent` commands.
 
-Threads from the retired Grok Build ACP integration remain readable in Fox. To continue work, choose Grok Build or another provider. Fox can carry conversation context forward, while the new provider starts its own session. Set up Grok Build sign-in if you previously used the Grok CLI or `XAI_API_KEY` with the ACP integration.
+Chats from the retired Grok Build ACP integration remain readable in Fox. To continue work, choose Grok Build or another provider. Fox can carry conversation context forward, while the new provider starts its own session. Set up Grok Build sign-in if you previously used the Grok CLI or `XAI_API_KEY` with the ACP integration.
 
 ## Capabilities and limits
 
 - Supports streaming text, reasoning, tool activity, plans, image attachments, mid-turn text steering (steers with attachments or mode changes restart the run), and **Edit from here** / checkpoint rewind (rewinding to the first message starts a fresh session).
-- **Subagents**: `task` subagents appear as read-only child threads; message the parent thread to interact.
+- **Subagents**: `task` subagents appear as read-only child chats; message the parent chat to interact.
 - **Forking**: Uses a [portable handoff](./portable-handoffs.md) into a fresh Grok Build session.
 - **Cloud agents**: Not yet supported—runs operate locally in your Fox workspace.
 - **Permissions**: **Full access** disables the SDK's sandbox; restricted modes enable it. On Windows, the Cursor SDK has no filesystem sandbox, so **Auto** and **Supervised** run without filesystem isolation when the SDK's Auto-review is enabled, while **Auto-accept edits** cannot start on Windows.
