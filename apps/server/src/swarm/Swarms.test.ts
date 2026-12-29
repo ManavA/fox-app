@@ -187,7 +187,10 @@ const makeMachine = Effect.fnUntraced(function* (
   );
   yield* Effect.provide(Effect.void, databaseLayer);
   const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
-  const memory: { level: HostPressureLevel } = { level: "none" };
+  const memory: { level: HostPressureLevel; reading: Effect.Effect<void> } = {
+    level: "none",
+    reading: Effect.void,
+  };
 
   const end = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -348,7 +351,9 @@ const makeMachine = Effect.fnUntraced(function* (
         Layer.succeed(HostResources.HostResources, {
           read: Effect.die("unused"),
           pressure: Stream.empty,
-          readPressure: Effect.sync(() => ({ ...CALM_HOST_PRESSURE, memory: memory.level })),
+          readPressure: Effect.suspend(() => memory.reading).pipe(
+            Effect.andThen(Effect.sync(() => ({ ...CALM_HOST_PRESSURE, memory: memory.level }))),
+          ),
         }),
       ),
       Layer.provideMerge(
@@ -681,6 +686,51 @@ it.live("a worker is not told that the user asked when a scheduled task started 
       expect(text).toContain("sent this message, not the user.]");
     }),
   ),
+);
+
+it.live.each(["start_immediately", "restart_active"] as const)(
+  "a worker that changes provider with %s still reads that the user started its task",
+  (mode) =>
+    onMachine((machine) =>
+      Effect.gen(function* () {
+        yield* openLead(machine);
+        const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [read("First")],
+        });
+        const worker = workers[0]!.threadId!;
+        yield* working(machine, worker);
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const { runs } = yield* orchestrator.getThreadProjection(worker);
+        if (mode === "start_immediately") {
+          yield* machine.end(worker, "completed", "Half done.");
+          yield* eventually(
+            orchestrator.getThreadProjection(worker),
+            ({ runs }) => runs[0]?.status === "completed",
+          );
+        }
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("switch-worker"),
+          threadId: worker,
+          messageId: MessageId.make("message:switch-worker"),
+          text: "Go on with this model.",
+          attachments: [],
+          modelSelection: { instanceId: codex.instanceId, model: codex.model },
+          dispatchMode:
+            mode === "restart_active" ? { type: mode, targetRunId: runs[0]!.id } : { type: mode },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const { contextHandoffs } = yield* eventually(
+          orchestrator.getThreadProjection(worker),
+          ({ contextHandoffs }) => contextHandoffs.length > 0,
+        );
+        expect(contextHandoffs.map(({ summaryText }) => summaryText)).toEqual([
+          expect.stringContaining("the user's own request in the lead chat"),
+        ]);
+      }),
+    ),
 );
 
 it.live("a group message reaches running and queued workers and skips stopped workers", () =>
@@ -1350,6 +1400,30 @@ it.live("no worker starts while memory is short, and the group says so", () =>
       });
       expect(started.waitingFor).toBe("memory");
       expect(started.workers[0]!.state).toBe("queued");
+    }),
+  ),
+);
+
+it.live("a waiting group keeps its reason while Fox looks for places again", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      machine.memory.level = "severe";
+      const service = yield* swarms;
+      const start = (title: string) =>
+        service.start(scopeOf(lead), { leadThreadId: lead, tasks: [read(title)] });
+      yield* start("One");
+      const looking = yield* Deferred.make<void>();
+      const go = yield* Deferred.make<void>();
+      machine.memory.reading = Deferred.succeed(looking, undefined).pipe(
+        Effect.andThen(Deferred.await(go)),
+      );
+      const second = yield* Effect.forkChild(start("Two"));
+      yield* Deferred.await(looking);
+      const meanwhile = yield* groupOf(lead);
+      yield* Deferred.succeed(go, undefined);
+      expect(meanwhile.waitingFor).toBe("memory");
+      expect((yield* Fiber.join(second)).waitingFor).toBe("memory");
     }),
   ),
 );

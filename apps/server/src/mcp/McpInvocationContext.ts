@@ -57,6 +57,8 @@ export interface McpClientCaller {
   readonly narrowedTo?: ClientModes | undefined;
   /** A linked environment's thread this request is made for (`T3-Sender-Thread`). */
   readonly senderThread?: OrchestrationV2LinkedSender | undefined;
+  /** That environment says the user started the task it delegates (`T3-Started-By-User`). */
+  readonly startedByUser?: true | undefined;
   /** An outside client's thread links go through this hosted app, as Copy thread's do. */
   readonly hostedAppUrl?: string | undefined;
 }
@@ -81,6 +83,13 @@ export const LINK_EXPIRES_AT_HEADER = "t3-link-expires-at";
  * it. Read only from a linked client.
  */
 export const SENDER_THREAD_HEADER = "t3-sender-thread";
+
+/**
+ * `T3-Started-By-User: true`: the user's own request led to the task this launch delegates. Read
+ * only from a linked client, and only a launch its link allows uses it. It changes what the worker
+ * is told, never what it may do. A header, so older peers ignore it.
+ */
+export const STARTED_BY_USER_HEADER = "t3-started-by-user";
 
 /** A header because older peers reject unknown tool arguments. */
 export const QUESTION_CURSOR_HEADER = "t3-question-cursor";

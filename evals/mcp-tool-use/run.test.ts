@@ -326,6 +326,26 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
   assert.notEqual(prompt?.text, childCase.prompt);
 });
 
+it("puts T3's sender note, with the task's origin, ahead of a worker's task", () => {
+  const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+  const promptFor = (startedByUser?: true) =>
+    buildMessages(
+      makeSample(
+        {
+          ...childCase,
+          setup: { ...childCase.setup, lead: { threadId: "thread:lead", startedByUser } },
+        },
+        base,
+      ),
+    )
+      .at(-1)
+      ?.content.at(-1)?.text;
+  const origin = "started from the user's own request in the lead chat";
+  assert.include(promptFor(true), origin);
+  assert.include(promptFor(), "sent this message, not the user.]");
+  assert.notInclude(promptFor(), origin);
+});
+
 it("answers simple mocked commands itself and gives the simulator the sample's history", () => {
   const sample = makeSample(
     childCase,

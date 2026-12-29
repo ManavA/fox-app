@@ -1,6 +1,7 @@
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  type MessageReceiver,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2HistoricalMessage,
@@ -155,13 +156,15 @@ export function limitCommandOutput(item: OrchestrationV2TurnItem): Orchestration
 const isCompactionCommand = (message: OrchestrationV2HistoricalMessage): boolean =>
   message.compactionCommand ?? isCompactionCommandMessage(message);
 
+/** `receiver` is the thread the history belongs to, so its lead's messages keep the task's origin. */
 export function historicalMessage(
   item: OrchestrationV2TurnItem,
+  receiver?: MessageReceiver,
 ): OrchestrationV2HistoricalMessage | null {
   let text: string;
   switch (item.type) {
     case "user_message":
-      text = withMessageSenderNote(item, item.text);
+      text = withMessageSenderNote(item, item.text, receiver);
       break;
     case "assistant_message":
       text = item.text;

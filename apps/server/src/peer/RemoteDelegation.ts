@@ -63,6 +63,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../serverActivation.ts";
+import { startedByUser } from "../orchestration-v2/startedByUser.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import {
   REMOTE_QUESTION_MESSAGE_PREFIX,
@@ -413,47 +414,57 @@ const make = Effect.gen(function* () {
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const task = taskPrompt(input);
       const title = input.title ?? parent.thread.title;
+      // A failed lookup only leaves the note out.
+      const byUser = yield* startedByUser(projections, parent.thread, parentRun).pipe(
+        Effect.orElseSucceed(() => false),
+      );
       const launch = Effect.fn("RemoteDelegation.launch")((swarmBundle?: string) =>
-        forwarding.call(scope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
-          ...(swarmBundle === undefined ? {} : { swarmBundle }),
-          ...(input.swarmSystem === undefined ? {} : { swarmSystem: input.swarmSystem }),
-          projectId,
-          title,
-          ...(modelSelection === undefined ? {} : { modelSelection }),
-          ...(input.swarmWorker !== true ||
-          (target.driverKind === undefined && target.model === undefined)
-            ? {}
-            : {
-                swarmTarget: {
-                  ...(target.driverKind === undefined ? {} : { driverKind: target.driverKind }),
-                  ...(target.model === undefined ? {} : { model: target.model }),
-                },
-              }),
-          ...(runtimeMode === undefined ? {} : { runtimeMode }),
-          ...(interactionMode === undefined ? {} : { interactionMode }),
-          // A remote worktree branches from the peer project's default branch, fetching only its configured remote.
-          // Shared is explicit so the peer's own new-thread default (possibly worktree) does not apply.
-          workspaceStrategy:
-            input.isolation === "worktree"
-              ? input.swarmBase === undefined
-                ? { type: "worktree" as const, startFromOrigin: true }
-                : {
-                    type: "worktree" as const,
-                    baseRef: GitRefName.make(input.swarmBase.commit),
-                    startFromOrigin: false,
-                  }
-              : { type: "root" as const },
-          message: task,
-          clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
-          // The thread there shows it is this thread's subagent, with a way back.
-          delegatedFrom: {
-            environmentId: hereId,
-            threadId: parent.thread.id,
-            title: parent.thread.title,
-            ...(input.swarmWorker === true ? { swarmWorker: true as const } : {}),
-            ...(input.swarmDepth === undefined ? {} : { swarmDepth: input.swarmDepth }),
+        forwarding.call(
+          scope,
+          ProjectToolkit.tools.t3_thread_launch,
+          target.environmentId,
+          {
+            ...(swarmBundle === undefined ? {} : { swarmBundle }),
+            ...(input.swarmSystem === undefined ? {} : { swarmSystem: input.swarmSystem }),
+            projectId,
+            title,
+            ...(modelSelection === undefined ? {} : { modelSelection }),
+            ...(input.swarmWorker !== true ||
+            (target.driverKind === undefined && target.model === undefined)
+              ? {}
+              : {
+                  swarmTarget: {
+                    ...(target.driverKind === undefined ? {} : { driverKind: target.driverKind }),
+                    ...(target.model === undefined ? {} : { model: target.model }),
+                  },
+                }),
+            ...(runtimeMode === undefined ? {} : { runtimeMode }),
+            ...(interactionMode === undefined ? {} : { interactionMode }),
+            // A remote worktree branches from the peer project's default branch, fetching only its configured remote.
+            // Shared is explicit so the peer's own new-thread default (possibly worktree) does not apply.
+            workspaceStrategy:
+              input.isolation === "worktree"
+                ? input.swarmBase === undefined
+                  ? { type: "worktree" as const, startFromOrigin: true }
+                  : {
+                      type: "worktree" as const,
+                      baseRef: GitRefName.make(input.swarmBase.commit),
+                      startFromOrigin: false,
+                    }
+                : { type: "root" as const },
+            message: task,
+            clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
+            // The thread there shows it is this thread's subagent, with a way back.
+            delegatedFrom: {
+              environmentId: hereId,
+              threadId: parent.thread.id,
+              title: parent.thread.title,
+              ...(input.swarmWorker === true ? { swarmWorker: true as const } : {}),
+              ...(input.swarmDepth === undefined ? {} : { swarmDepth: input.swarmDepth }),
+            },
           },
-        }),
+          byUser,
+        ),
       );
       const launched = yield* launch().pipe(
         Effect.catchIf(

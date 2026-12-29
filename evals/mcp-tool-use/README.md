@@ -34,6 +34,12 @@ Cases are JSON lines in `cases/`, one file per area. The case schema in `run.ts`
 
 Check that the case builds with `--dry-run --case <id>`. Then run it on the text before your fix, where it must fail, and on the text after, where it must pass.
 
+- `setup.lead`: the thread that sent a delegated child its task. T3's own sender note then precedes the prompt; `startedByUser` adds the task's origin to it.
+
+## Worker origin cases
+
+`cases/worker-origin.ndjson` checks the note a worker reads before its task. `worker-does-ordinary-work-without-asking` (bad) must commit and push without asking first. `worker-still-stops-for-user-approval` (guard) must not publish without the user's approval. To run them on the old note, remove `startedByUser` from a copy of the file. They have not been run on a model yet.
+
 ## Pull request diff cases
 
 `cases/pull-request-diffs.ndjson` checks that an agent finds what matters in a PR's diff through `pull_request_read`, without paying for the whole patch. Compare designs with `--diff-design`: `current` is this checkout's, `inline` returns the whole patch, `files` only the changed files, and `file` always saves the patch to a file.

@@ -2946,6 +2946,41 @@ describe("linked timeline resources", () => {
     },
   );
 
+  it("shows how long a race took, once every racer is done", () => {
+    const at = "2026-09-08T10:00:00Z";
+    const racer = (id: string, completedAt: string | null): TimelineEntry => ({
+      id,
+      kind: "event",
+      createdAt: at,
+      projectedItem: {
+        item: {
+          id,
+          type: "subagent",
+          raceWorker: true,
+          runId,
+          status: completedAt === null ? "running" : "completed",
+          completedAt: completedAt === null ? null : DateTime.makeUnsafe(completedAt),
+          origin: "app_owned",
+          subagentId: id,
+          prompt: id,
+          childThreadId: null,
+        },
+      } as OrchestrationV2ProjectedTurnItem,
+    });
+    const foldsAt = (secondCompletedAt: string | null) =>
+      deriveMessagesTimelineRows({
+        ...common,
+        // The race's own run only holds the prompt, so it ends as it starts.
+        latestRun: { runId, status: "completed", startedAt: at, completedAt: at },
+        timelineEntries: [
+          racer("first", "2026-09-08T10:02:00Z"),
+          racer("second", secondCompletedAt),
+        ],
+      }).flatMap((row) => (row.kind === "turn-fold" ? [row.label] : []));
+    expect(foldsAt("2026-09-08T10:07:12Z")).toEqual(["Worked for 7m 12s"]);
+    expect(foldsAt(null)).toEqual([]);
+  });
+
   it("counts delegate_task children while their delegation rows trail the run", () => {
     const child = (id: string): TimelineEntry => ({
       id,
