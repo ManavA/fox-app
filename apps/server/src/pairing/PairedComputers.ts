@@ -233,6 +233,10 @@ export class PairedComputers extends Context.Service<
       environmentId: EnvironmentId,
       sendsWork: boolean,
     ) => Effect.Effect<void, PairingError>;
+    readonly setAnswersWork: (
+      environmentId: EnvironmentId,
+      answersWork: boolean,
+    ) => Effect.Effect<void, PairingError>;
     readonly remove: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<{ readonly toldThere: boolean }, PairingError>;
@@ -907,6 +911,7 @@ const make = Effect.gen(function* () {
             theirSession: null,
             // Each person chose this on their own computer, for their own work.
             sendsWork: PairKeys.allowsWorkers(access),
+            answersWork: PairKeys.allowsWorkers(access),
             pairedAs: agreed.other.label,
             addresses: agreed.at,
             access,
@@ -1068,6 +1073,12 @@ const make = Effect.gen(function* () {
         Effect.forkIn(scope),
       );
     }),
+    setAnswersWork: Effect.fn("PairedComputers.setAnswersWork")(
+      function* (environmentId, answersWork) {
+        yield* stored(workers.setAnswersWork(environmentId, answersWork));
+        yield* publish;
+      },
+    ),
     setSendsWork: Effect.fn("PairedComputers.setSendsWork")(function* (environmentId, sendsWork) {
       const row = yield* requireRow(environmentId);
       yield* stored(keys.setSendsWork(environmentId, sendsWork));

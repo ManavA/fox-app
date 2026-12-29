@@ -54,11 +54,16 @@ import {
   PeerLinkThreadHistoryInput,
   PeerLinkSubscribeThreadInput,
   PeerLinkThreadItemInput,
+  PeerLinkAnswerError,
+  PeerLinkAnsweringResult,
+  PeerLinkThreadAnswerInput,
+  PeerLinkThreadInput,
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
 import {
   NearbyComputer,
   PairedComputerAccessInput,
+  PairedComputerAnswersInput,
   PairedComputerInput,
   PairedComputerRemoveResult,
   PairedComputerWorkInput,
@@ -835,6 +840,8 @@ export const WS_METHODS = {
   peerLinksSubscribeThread: "peerLinks.subscribeThread",
   peerLinksThreadHistoryPage: "peerLinks.threadHistoryPage",
   peerLinksThreadItem: "peerLinks.threadItem",
+  peerLinksThreadAnswering: "peerLinks.threadAnswering",
+  peerLinksAnswerThread: "peerLinks.answerThread",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
   pairingSubscribe: "pairing.subscribe",
@@ -845,6 +852,7 @@ export const WS_METHODS = {
   pairingCancel: "pairing.cancel",
   pairingSetAccess: "pairing.setAccess",
   pairingSetSendsWork: "pairing.setSendsWork",
+  pairingSetAnswersWork: "pairing.setAnswersWork",
   pairingRemove: "pairing.remove",
   pairingSetRelay: "pairing.setRelay",
   pairingMemorySubscribe: "pairing.memory.subscribe",
@@ -1350,6 +1358,22 @@ const WsPeerLinksThreadItemRpc = Rpc.make(WS_METHODS.peerLinksThreadItem, {
   error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
 });
 
+/** Whether the person here may answer for that thread, asked only while it waits. */
+const WsPeerLinksThreadAnsweringRpc = Rpc.make(WS_METHODS.peerLinksThreadAnswering, {
+  payload: PeerLinkThreadInput,
+  success: PeerLinkAnsweringResult,
+  error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
+});
+
+const WsPeerLinksAnswerThreadRpc = Rpc.make(WS_METHODS.peerLinksAnswerThread, {
+  payload: PeerLinkThreadAnswerInput,
+  error: Schema.Union([
+    PeerLinkAnswerError,
+    PeerLinkThreadReadError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
 const WsPeerLinksPairClientRpc = Rpc.make(WS_METHODS.peerLinksPairClient, {
   payload: PeerLinkClientPairingInput,
   success: PeerLinkClientPairingResult,
@@ -1400,6 +1424,10 @@ const WsPairingSetAccessRpc = Rpc.make(WS_METHODS.pairingSetAccess, {
 });
 const WsPairingSetSendsWorkRpc = Rpc.make(WS_METHODS.pairingSetSendsWork, {
   payload: PairedComputerWorkInput,
+  error: pairingErrors,
+});
+const WsPairingSetAnswersWorkRpc = Rpc.make(WS_METHODS.pairingSetAnswersWork, {
+  payload: PairedComputerAnswersInput,
   error: pairingErrors,
 });
 const WsPairingRemoveRpc = Rpc.make(WS_METHODS.pairingRemove, {
@@ -3560,6 +3588,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksSubscribeThreadRpc,
   WsPeerLinksThreadHistoryPageRpc,
   WsPeerLinksThreadItemRpc,
+  WsPeerLinksThreadAnsweringRpc,
+  WsPeerLinksAnswerThreadRpc,
   WsPeerLinksPairClientRpc,
   WsPeerLinksPairLinkRpc,
   WsPairingSubscribeRpc,
@@ -3570,6 +3600,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPairingCancelRpc,
   WsPairingSetAccessRpc,
   WsPairingSetSendsWorkRpc,
+  WsPairingSetAnswersWorkRpc,
   WsPairingRemoveRpc,
   WsPairingSetRelayRpc,
   WsPairingMemorySubscribeRpc,

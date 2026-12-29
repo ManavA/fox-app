@@ -169,6 +169,8 @@ export interface Preferences {
   /** Per host, when the newest T3 Connect device this phone has announced first signed in. */
   readonly connectDevicesSeenThrough?: Readonly<Record<string, number>>;
   readonly hostPressureDismissals?: HostPressureDismissals;
+  /** Projects, by scoped key, whose home folder warning was dismissed. */
+  readonly homeFolderNoticeDismissed?: readonly string[];
   /** The store release whose update notice was swiped away. */
   readonly dismissedStoreUpdate?: string;
   readonly openedWrapped2026?: boolean;
@@ -301,6 +303,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     collapsedProjectGroups?: readonly string[];
     connectDevicesSeenThrough?: Readonly<Record<string, number>>;
     hostPressureDismissals?: HostPressureDismissals;
+    homeFolderNoticeDismissed?: readonly string[];
     dismissedStoreUpdate?: string;
     openedWrapped2026?: boolean;
     reviewPrompt?: ReviewPromptHistory;
@@ -462,6 +465,11 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (Array.isArray(parsed.hostPressureDismissals)) {
     preferences.hostPressureDismissals =
       parsed.hostPressureDismissals.filter(isHostPressureDismissal);
+  }
+  if (Array.isArray(parsed.homeFolderNoticeDismissed)) {
+    preferences.homeFolderNoticeDismissed = parsed.homeFolderNoticeDismissed.filter(
+      (key) => typeof key === "string",
+    );
   }
   if (typeof parsed.dismissedStoreUpdate === "string") {
     preferences.dismissedStoreUpdate = parsed.dismissedStoreUpdate;

@@ -117,7 +117,10 @@ export const makeComputer = Effect.fn("makeComputer")(function* (
       Effect.map(PairDoor.PairNetwork, (network) => ({ ...network, addresses })),
     ).pipe(Layer.provide(layerPairNetwork)),
   );
-  const descriptor = descriptorOf(id, `Computer ${id}`);
+  const descriptor = descriptorOf(id, `Computer ${id}`, {
+    linkThreadStream: true,
+    linkAnswers: true,
+  });
   let main: NodeHttp.Server | undefined;
   const context = yield* PairedComputers.layer.pipe(
     Layer.provideMerge(PairedWorkers.layer),
@@ -181,7 +184,10 @@ export const makeComputer = Effect.fn("makeComputer")(function* (
     links: Context.get(context, PeerLinks.PeerLinks),
     client: Context.get(context, PeerMcpClient.PeerMcpClient),
     /** Its main server with these agent tools, on a port of its own and behind the door. */
-    serve: <E, R>(tools: Layer.Layer<never, E, R>) =>
+    serve: <E, R, E2 = never, R2 = never>(
+      tools: Layer.Layer<never, E, R>,
+      routes?: Layer.Layer<never, E2, R2>,
+    ) =>
       Layer.build(
         Layer.fresh(
           NodeHttpServer.layer(() => (main = NodeHttp.createServer()), {
@@ -191,7 +197,7 @@ export const makeComputer = Effect.fn("makeComputer")(function* (
         ),
       ).pipe(
         Effect.flatMap((server) =>
-          servePeer(descriptor, tools, undefined, Layer.succeedContext(context)).pipe(
+          servePeer(descriptor, tools, routes, Layer.succeedContext(context)).pipe(
             Effect.provideContext(server),
           ),
         ),

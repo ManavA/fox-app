@@ -587,7 +587,8 @@ function SubagentTimelineLink(props: {
   const reportedProgress = (agent?.progress ?? props.progress)?.trim();
   const progress = (!settled ? props.liveProgress?.trim() : undefined) || reportedProgress;
   const rawDetail = settled ? result || progress : progress || result;
-  const detail = subagentCardDetail(rawDetail || props.background?.prompt.slice(0, 500));
+  const asks = asksThere ? remote?.needsApprovalFor : undefined;
+  const detail = asks ?? subagentCardDetail(rawDetail || props.background?.prompt.slice(0, 500));
   const failed = status === "failed";
   const tokens = agent ? projectedSubagentsToRuntime([agent])[0]?.usage?.totalTokens : undefined;
   const timing = {
@@ -617,7 +618,8 @@ function SubagentTimelineLink(props: {
   );
   if (props.background) {
     const { action, onOpen } = props.background;
-    const showDetail = detail && detail !== props.title;
+    // A title is often the start of the prompt.
+    const showDetail = detail && !detail.startsWith(props.title.replace(/…$/u, ""));
     return (
       <Tooltip>
         <TooltipTrigger
@@ -652,7 +654,10 @@ function SubagentTimelineLink(props: {
             {showDetail ? (
               <span
                 dir="auto"
-                className="truncate text-xs font-normal text-muted-foreground/60 max-sm:hidden"
+                className={cn(
+                  "min-w-0 truncate text-xs font-normal text-muted-foreground/60",
+                  !asks && "max-sm:hidden",
+                )}
               >
                 {detail}
               </span>
@@ -703,7 +708,14 @@ function SubagentTimelineLink(props: {
           </span>
         ) : null}
         {attention ? (
-          <span className="shrink-0 text-xs text-warning-foreground">{attention}</span>
+          <>
+            <span className="shrink-0 text-xs text-warning-foreground">{attention}</span>
+            {asks ? (
+              <span dir="auto" className="min-w-0 flex-1 truncate text-muted-foreground">
+                {asks}
+              </span>
+            ) : null}
+          </>
         ) : detail !== null && detail !== props.title && detail !== statusLabel ? (
           <span className={cn("min-w-0 flex-1 truncate", failed && "text-destructive-foreground")}>
             {detail.includes("/") && !detail.includes(" ") ? (

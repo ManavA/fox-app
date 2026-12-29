@@ -159,6 +159,7 @@ function withFakeCodexEnv<A, E, R>(
     models?: ReadonlyArray<string>;
     defaultModel?: string;
     cliVersion?: string | null;
+    helper?: Parameters<typeof makeCodexTextGeneration>[4];
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
@@ -183,6 +184,8 @@ function withFakeCodexEnv<A, E, R>(
           capabilities: null,
         })),
       }),
+      undefined,
+      input.helper,
     );
     return yield* effectFn(textGeneration);
   }).pipe(Effect.scoped);
@@ -462,5 +465,44 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           }),
       );
     }),
+  );
+
+  const answering = (requirements: unknown) =>
+    ({
+      withClient: (_launch: unknown, use: (opened: unknown) => unknown) =>
+        use({ client: { request: () => Effect.succeed({ requirements }) } }),
+    }) as unknown as NonNullable<Parameters<typeof makeCodexTextGeneration>[4]>;
+  const profile = 'default_permissions="fox-read-only"';
+  it.effect.each([
+    { why: "hides Fox's secrets", version: "0.180.0", requirements: null, hides: true },
+    { why: "an older Codex", version: "0.132.0", requirements: null, hides: false },
+    // Codex would put a writable profile in place of one that is not on the list.
+    { why: "an administrator's limits", version: "0.180.0", requirements: {}, hides: false },
+    {
+      why: "the person's own sandbox",
+      version: "0.180.0",
+      requirements: null,
+      launchArgs: "-c sandbox_mode=danger-full-access",
+      hides: false,
+    },
+  ])("runs read-only: $why", ({ version, requirements, launchArgs, hides }) =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Read the notes" }),
+        cliVersion: version,
+        helper: answering(requirements),
+        ...(launchArgs === undefined ? {} : { launchArgs }),
+        requireArg: hides ? profile : "-s read-only",
+        forbidArg: hides ? "-s read-only" : profile,
+      },
+      (textGeneration) =>
+        textGeneration
+          .generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Name this thread",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          })
+          .pipe(Effect.map(({ title }) => expect(title).toBe("Read the notes"))),
+    ),
   );
 });

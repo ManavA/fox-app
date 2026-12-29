@@ -1272,6 +1272,8 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
   stopCount: Schema.optional(NonNegativeInt),
   /** Since when the thread there waits for the person to approve something. */
   needsApprovalAt: Schema.optional(IsoDateTime),
+  /** What it wants to do, on one line and cut short. */
+  needsApprovalFor: Schema.optional(Schema.String),
   /** The computer there has not answered for a while, so what the thread waits for is not known. */
   unreachable: Schema.optional(Schema.Literal(true)),
 });
@@ -1759,6 +1761,8 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  /** The paired computer whose person answered. */
+  linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
@@ -4554,6 +4558,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     parentThreadId: ThreadId,
     taskId: NodeId,
     needsApprovalAt: Schema.NullOr(IsoDateTime),
+    needsApprovalFor: Schema.optional(Schema.String),
     unreachable: Schema.Boolean,
   }),
   /**

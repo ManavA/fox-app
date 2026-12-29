@@ -86,6 +86,32 @@ const requestMetadata = {
 it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
   "EnvironmentAuth.layer",
   (it) => {
+    it.effect("takes a paired app for the person's, and no script, agent or other computer", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const { credential } = yield* serverAuth.issuePairingCredential();
+        const app = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+          credential,
+          undefined,
+          requestMetadata,
+        );
+        const session = yield* serverAuth.authenticateHttpRequest(
+          makeBearerRequest(app.access_token),
+        );
+        expect(EnvironmentAuth.isPersonsClient(session)).toBe(true);
+        const origin = { sessionId: "pair", label: "Laptop" };
+        expect(EnvironmentAuth.isPersonsClient({ ...session, origin })).toBe(false);
+        expect(EnvironmentAuth.isPersonsClient({ ...session, deviceType: "bot" })).toBe(false);
+        for (const subject of ["cli", undefined]) {
+          const { token } = yield* serverAuth.issueSession(
+            subject === undefined ? undefined : { subject },
+          );
+          const script = yield* serverAuth.authenticateHttpRequest(makeBearerRequest(token));
+          expect(EnvironmentAuth.isPersonsClient(script)).toBe(false);
+        }
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
     it.effect("exchanges the reusable dev token for a local scoped OAuth session", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

@@ -529,6 +529,7 @@ import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/st
 import { useDelayedStatus } from "../hooks/useDelayedStatus";
 import { useTimelineFollow } from "./chat/useTimelineFollow";
 import { useCodexCliNotice } from "./chat/useCodexCliNotice";
+import { useHomeFolderNotice } from "./chat/useHomeFolderNotice";
 import {
   type EnvironmentUnavailableState,
   useSystemComposerBanners,
@@ -3432,6 +3433,11 @@ export default function ChatView(props: ChatViewProps) {
     onOpenProviderSetup: (instanceId) =>
       void navigate({ to: "/settings/providers", search: { environmentId, instanceId } }),
   });
+  const homeFolderNotice = useHomeFolderNotice(
+    activeProjectRef,
+    !isServerThread && envMode === "local" ? (gitCwd ?? null) : null,
+    serverConfig?.homeDirectory,
+  );
   const statusBannerItems = (() => {
     const handoffItems = [threadHandoffBannerItem, agentTerminalBannerItem].filter(
       (item) => item !== null,
@@ -3495,6 +3501,7 @@ export default function ChatView(props: ChatViewProps) {
     const extensionStatusItems = extensionStatusBanner === null ? [] : [extensionStatusBanner];
     const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
     const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
+    const homeFolderItems = homeFolderNotice === null ? [] : [homeFolderNotice];
     const submodulesLeftItems = submodulesLeftBanner === null ? [] : [submodulesLeftBanner];
     // An approval's feedback goes to that approval; the armed session waits for the next message.
     const freshSessionItems =
@@ -3518,6 +3525,7 @@ export default function ChatView(props: ChatViewProps) {
         ...extensionStatusItems,
         ...usageLimitsItems,
         ...projectCloneItems,
+        ...homeFolderItems,
         ...submodulesLeftItems,
         ...freshSessionItems,
         ...heldSendItems,
@@ -3533,6 +3541,7 @@ export default function ChatView(props: ChatViewProps) {
       ...extensionStatusItems,
       ...usageLimitsItems,
       ...projectCloneItems,
+      ...homeFolderItems,
       ...submodulesLeftItems,
       ...freshSessionItems,
       ...heldSendItems,

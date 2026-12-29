@@ -105,6 +105,9 @@ it("asks for memory only unless the person picks more, and says what workers sen
   await expect.element(screen.getByText(/code and task text/i)).not.toBeInTheDocument();
   await screen.getByRole("radio", { name: /Memory and workers/ }).click();
   await expect.element(screen.getByText(/code and task text/i)).toBeVisible();
+  await expect
+    .element(screen.getByText(/Mac mini can also answer what its own workers here ask for/))
+    .toBeVisible();
   await screen.getByRole("button", { name: "Pair", exact: true }).click();
   expect(done).toEqual(["workers"]);
 });
@@ -140,6 +143,7 @@ it("lists a paired computer with its state, rights and removal", async () => {
       busy={false}
       onAccess={(access) => done.push(access)}
       onSendsWork={(sendsWork) => done.push(sendsWork)}
+      onAnswersWork={(answersWork) => done.push({ answersWork })}
       onRemove={() => done.push("remove")}
     />
   );
@@ -154,6 +158,16 @@ it("lists a paired computer with its state, rights and removal", async () => {
   await screen.rerender(row({ ...computer, label: "Studio", theirAccess: "workers" }));
   await expect.element(screen.getByText("You paired it as Mac mini.")).toBeVisible();
   await expect.element(screen.getByText(/lets this computer start workers/)).toBeVisible();
+  // With memory alone there are no workers to answer for, and an older server has no switch.
+  const answers = screen.getByRole("switch", { name: "Let this computer answer for its workers" });
+  await screen.rerender(row({ ...computer, answersWork: false }));
+  await expect.element(answers).not.toBeInTheDocument();
+  await screen.rerender(row({ ...computer, access: "workers" }));
+  await expect.element(answers).not.toBeInTheDocument();
+  await screen.rerender(row({ ...computer, access: "workers", answersWork: true }));
+  await expect.element(answers).toBeChecked();
+  await answers.click();
+  expect(done.at(-1)).toEqual({ answersWork: false });
   await screen.rerender(row({ ...computer, status: "removed" }));
   await expect.element(screen.getByText(/no longer knows this computer/)).toBeVisible();
 });

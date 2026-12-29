@@ -42,7 +42,7 @@ import {
   type FakeMuse,
 } from "./fakeMuseHost.ts";
 import type { MuseItem, MuseSubscriptionUsage } from "./protocol.ts";
-import { museWorkspaceRoot } from "./sdk.ts";
+import { museServeArgs, museWorkspaceRoot } from "./sdk.ts";
 
 const INSTANCE_ID = ProviderInstanceId.make("muse_work");
 const THREAD_ID = ThreadId.make("thread-muse-test");
@@ -197,6 +197,38 @@ describe("MuseAdapter", () => {
           approvalMode,
         );
       }
+    }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
+  );
+
+  it.effect.each([
+    { cwd: "/", runtimeMode: "auto", onlyReads: true },
+    { cwd: "/", runtimeMode: "full-access", onlyReads: false },
+    { cwd: "/usr", runtimeMode: "auto", onlyReads: false },
+  ] as const)("only reads where Fox keeps its files: $cwd, $runtimeMode", (scenario) =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse({ autoReply: true });
+      const started: Array<ReadonlyArray<string>> = [];
+      const { harness, thread } = yield* openMuseHarness(fake, {
+        modelSelection: MODEL_SELECTION,
+        runtimePolicy: { cwd: scenario.cwd, runtimeMode: scenario.runtimeMode },
+        adapterOverrides: {
+          createHost: async (options) => {
+            started.push(museServeArgs(options));
+            return fake.host;
+          },
+        },
+      });
+      yield* thread.turn("one");
+      yield* thread.turn("two");
+      for (const flag of ["--disable-shell", "--disable-write"]) {
+        assert.strictEqual(started[0]?.includes(flag), scenario.onlyReads);
+      }
+      const notices = harness
+        .turnItems()
+        .filter(
+          (item) => item.type === "system_notice" && item.title === "Read-only in this folder",
+        );
+      assert.strictEqual(new Set(notices.map(({ id }) => id)).size, scenario.onlyReads ? 1 : 0);
     }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
   );
 

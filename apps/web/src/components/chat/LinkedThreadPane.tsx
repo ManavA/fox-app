@@ -8,6 +8,7 @@ import { SubagentPaneHeader } from "./SideThreadPane";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type LinkedThreadSurface, linkedThreadTitle } from "../../linkedThreadSurface";
 import { useEnvironmentLabel } from "../../state/environments";
+import { useIsPairedComputer } from "../../state/peerLinks";
 import {
   linkedThreadItemSource,
   useConnectLinkedEnvironment,
@@ -25,6 +26,7 @@ import {
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import type { MessagesTimelineHistoryControls } from "./MessagesTimeline";
+import { LinkedThreadRequest } from "./LinkedThreadRequest";
 import { ReadOnlyThreadTimeline } from "./ReadOnlyThreadTimeline";
 
 /**
@@ -153,7 +155,9 @@ export function LinkedThread(props: {
               ),
             }
           : null;
-  const connectAction = (
+  // A pair already shows the chat and answers for it; connecting would ask for another code.
+  const paired = useIsPairedComputer(surface.viaEnvironmentId, surface.environmentId);
+  const connectAction = paired ? null : (
     <Button size="sm" variant="outline" disabled={connecting} onClick={() => void connect()}>
       <PlugIcon aria-hidden />
       <span className="@max-[320px]/composer-surface:sr-only">
@@ -252,6 +256,7 @@ export function LinkedThread(props: {
                   </div>
                 </div>
               )}
+              <LinkedThreadRequest surface={surface} projection={projection} />
               <LinkedThreadComposer
                 label={label}
                 via={via}

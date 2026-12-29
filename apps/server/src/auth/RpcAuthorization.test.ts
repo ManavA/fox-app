@@ -15,6 +15,7 @@ import {
 import {
   EnvironmentId,
   ProjectId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
   CommandId,
@@ -270,6 +271,8 @@ it.effect("reads a linked environment's thread only for a client that may read t
       WS_METHODS.peerLinksSubscribeThread,
       WS_METHODS.peerLinksThreadHistoryPage,
       WS_METHODS.peerLinksThreadItem,
+      WS_METHODS.peerLinksThreadAnswering,
+      WS_METHODS.peerLinksAnswerThread,
       WS_METHODS.peerLinksNames,
     ] as const;
     const group = WsRpcGroup.omit(
@@ -297,6 +300,8 @@ it.effect("reads a linked environment's thread only for a client that may read t
           read.push(threadId);
           return { item: null };
         }),
+      [WS_METHODS.peerLinksThreadAnswering]: () => Effect.die("unused"),
+      [WS_METHODS.peerLinksAnswerThread]: () => Effect.die("a reader answered"),
       // A thread link resolves to the linked environment by its name.
       [WS_METHODS.peerLinksNames]: () =>
         Effect.succeed({ links: [{ environmentId: input.environmentId, label: "Box" }] }),
@@ -343,6 +348,15 @@ it.effect("reads a linked environment's thread only for a client that may read t
       Array.from(yield* reader[WS_METHODS.peerLinksSubscribeThread](input).pipe(Stream.runCollect)),
     ).toEqual([{ kind: "synchronized" }]);
     expect(read).toEqual([input.threadId]);
+    // Reading is not answering.
+    expect(
+      yield* reader[WS_METHODS.peerLinksAnswerThread]({
+        ...input,
+        requestId: RuntimeRequestId.make("request"),
+        contentHash: "0".repeat(64),
+        answer: { type: "decision", decision: "accept" },
+      }).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
     expect((yield* reader[WS_METHODS.peerLinksNames]({})).links).toEqual([
       { environmentId: input.environmentId, label: "Box" },
     ]);

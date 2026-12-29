@@ -38,6 +38,11 @@ export const PairedComputer = Schema.Struct({
   theirAccess: PairAccess,
   /** The person here lets this computer's agents start work there. Its own word does not. */
   sendsWork: Schema.Boolean,
+  /**
+   * Its person may answer there for the workers it started here. Absent on a server from before
+   * that.
+   */
+  answersWork: Schema.optionalKey(Schema.Boolean),
   /** The name it had when the person paired it. */
   pairedAs: Schema.String,
   /** `removed`: it answers, but no longer knows this computer. */
@@ -180,6 +185,10 @@ export const PairedComputerAccessInput = Schema.Struct({
 export const PairedComputerWorkInput = Schema.Struct({
   environmentId: EnvironmentId,
   sendsWork: Schema.Boolean,
+});
+export const PairedComputerAnswersInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  answersWork: Schema.Boolean,
 });
 export const PairedComputerRemoveResult = Schema.Struct({
   /** Whether the other computer heard of it. */

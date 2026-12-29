@@ -56,6 +56,7 @@ import {
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
+import { HomeFolderNotice } from "./HomeFolderNotice";
 
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 
@@ -1101,6 +1102,11 @@ export function NewTaskDraftScreen(props: {
           />
         </View>
       ) : null}
+      <HomeFolderNotice
+        project={selectedProject}
+        folder={flow.workspaceMode === "local" ? flow.workspaceCwd : null}
+        homeDirectory={selectedEnvironmentServerConfig?.homeDirectory}
+      />
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
       {flow.canChooseWorkspace ? workspaceControls : null}
     </View>

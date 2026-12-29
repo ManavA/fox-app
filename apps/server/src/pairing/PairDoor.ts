@@ -8,6 +8,7 @@ import * as NodeTls from "node:tls";
 import {
   PEER_LINK_THREAD_HISTORY_ROUTE,
   PEER_LINK_THREAD_ITEM_ROUTE,
+  PEER_LINK_THREAD_REQUEST_ROUTE,
   PEER_LINK_THREAD_STREAM_ROUTE,
 } from "@t3tools/contracts/peerLink";
 import type { ByteStream } from "@t3tools/shared/foxLink/client";
@@ -93,6 +94,8 @@ const LINK_ROUTES: ReadonlyArray<readonly [method: string, path: string]> = [
   ["GET", PEER_LINK_THREAD_STREAM_ROUTE],
   ["GET", PEER_LINK_THREAD_HISTORY_ROUTE],
   ["GET", PEER_LINK_THREAD_ITEM_ROUTE],
+  ["GET", PEER_LINK_THREAD_REQUEST_ROUTE],
+  ["POST", PEER_LINK_THREAD_REQUEST_ROUTE],
 ];
 const LINK_ROUTE_PREFIXES: ReadonlyArray<readonly [method: string, prefix: string]> = [
   ["GET", `${ASSET_ROUTE_PREFIX}/`],

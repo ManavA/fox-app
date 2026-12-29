@@ -36,6 +36,8 @@ const PairRow = Schema.Struct({
   /** The session that this computer's link there belongs to. */
   theirSession: Schema.NullOr(Schema.String),
   sendsWork: Schema.BooleanFromBit,
+  /** Its person may answer here for the workers it started. */
+  answersWork: Schema.BooleanFromBit,
   pairedAs: PairedComputer.fields.pairedAs,
   /** `address:port`, tried in order. */
   addresses: Schema.fromJsonString(Schema.Array(Schema.String)),
@@ -93,6 +95,10 @@ export class PairKeys extends Context.Service<
       environmentId: EnvironmentId,
       sendsWork: boolean,
     ) => Effect.Effect<void, PairStoreError>;
+    readonly setAnswersWork: (
+      environmentId: EnvironmentId,
+      answersWork: boolean,
+    ) => Effect.Effect<void, PairStoreError>;
     readonly seen: (
       computer: PairComputer,
       theirAccess: PairAccess,
@@ -137,7 +143,8 @@ const make = Effect.gen(function* () {
   const list = stored(
     sql`
       SELECT environment_id AS environmentId, key_fingerprint AS fingerprint, key_hash AS keyHash, session_id AS sessionId,
-        their_session AS theirSession, sends_work AS sendsWork, paired_as AS pairedAs,
+        their_session AS theirSession, sends_work AS sendsWork,
+        answers_work AS answersWork, paired_as AS pairedAs,
         label, os, version,
         addresses_json AS addresses, access, their_access AS theirAccess,
         paired_at AS pairedAt, last_seen_at AS lastSeenAt
@@ -170,11 +177,12 @@ const make = Effect.gen(function* () {
             Effect.tap(
               () => sql`
                 INSERT INTO paired_computers (
-                  environment_id, key_fingerprint, key_hash, session_id, their_session, sends_work, paired_as, label, os, version, addresses_json,
+                  environment_id, key_fingerprint, key_hash, session_id, their_session, sends_work, answers_work, paired_as, label, os, version, addresses_json,
                   access, their_access, paired_at, last_seen_at
                 ) VALUES (
                   ${row.environmentId}, ${row.fingerprint}, ${row.keyHash}, ${row.sessionId},
-                  ${row.theirSession}, ${row.sendsWork ? 1 : 0}, ${row.pairedAs}, ${row.label},
+                  ${row.theirSession}, ${row.sendsWork ? 1 : 0},
+                  ${row.answersWork ? 1 : 0}, ${row.pairedAs}, ${row.label},
                   ${row.os}, ${row.version}, ${encodeAddresses(row.addresses)}, ${row.access},
                   ${row.theirAccess}, ${DateTime.formatIso(row.pairedAt)},
                   ${row.lastSeenAt === null ? null : DateTime.formatIso(row.lastSeenAt)}
@@ -200,7 +208,9 @@ const make = Effect.gen(function* () {
     ),
     setAccess: Effect.fn("PairKeys.setAccess")((environmentId, access) =>
       stored(sql`
-        UPDATE paired_computers SET access = ${access} WHERE environment_id = ${environmentId}
+        UPDATE paired_computers SET access = ${access},
+          answers_work = ${allowsWorkers(access) ? sql`answers_work` : 0}
+        WHERE environment_id = ${environmentId}
       `),
     ),
     setSession: Effect.fn("PairKeys.setSession")((environmentId, sessionId) =>
@@ -216,6 +226,12 @@ const make = Effect.gen(function* () {
     setSendsWork: Effect.fn("PairKeys.setSendsWork")((environmentId, sendsWork) =>
       stored(sql`
         UPDATE paired_computers SET sends_work = ${sendsWork ? 1 : 0}
+        WHERE environment_id = ${environmentId}
+      `),
+    ),
+    setAnswersWork: Effect.fn("PairKeys.setAnswersWork")((environmentId, answersWork) =>
+      stored(sql`
+        UPDATE paired_computers SET answers_work = ${answersWork ? 1 : 0}
         WHERE environment_id = ${environmentId}
       `),
     ),

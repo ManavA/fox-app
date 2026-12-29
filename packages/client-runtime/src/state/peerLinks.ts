@@ -6,10 +6,16 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { isPairAddress } from "@t3tools/contracts/pairing";
-import type { PeerLinkSummary, PeerLinkThreadInput } from "@t3tools/contracts/peerLink";
+import type {
+  PeerLinkAnswerRefusal,
+  PeerLinkSummary,
+  PeerLinkThreadInput,
+} from "@t3tools/contracts/peerLink";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
+import type { M } from "gt-i18n";
+import { msg } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -206,7 +212,56 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
       },
       onSuccess: ({ environmentId }, registry) => refreshLinks(registry, environmentId),
     }),
+    /** Whether the person here may answer for a worker on a paired computer. */
+    threadAnswering: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:peer-links:thread-answering",
+      tag: WS_METHODS.peerLinksThreadAnswering,
+      idleTtlMs: 0,
+    }),
+    answerThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:peer-links:answer-thread",
+      tag: WS_METHODS.peerLinksAnswerThread,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.environmentId, input.threadId, input.requestId]),
+      },
+    }),
   };
+}
+
+/** Why the person cannot answer here for a worker on `computer`, and what helps. */
+export function linkAnswerRefusalText(
+  reason: PeerLinkAnswerRefusal,
+  computer: string,
+  m: M,
+): string {
+  switch (reason) {
+    case "off":
+      return m(
+        msg`${{ computer }} does not let this computer answer. Turn it on there in Settings, Environments.`,
+      );
+    case "not_ours":
+      return m(msg`This computer did not start this work. Answer on ${{ computer }}.`);
+    case "older":
+      return m(msg`Update Fox on ${{ computer }} to answer here.`);
+    case "not_paired":
+      return m(msg`Pair this computer with ${{ computer }} to answer here.`);
+    case "changed":
+      return m(msg("The request changed. Read it again before you answer."));
+    case "settled":
+      return m(msg("This request is no longer open."));
+    case "unanswered":
+      return m(msg("Answer each question before sending."));
+    case "not_fitting":
+      return m(msg("The answer does not fit the request. Read it again and answer once more."));
+    case "too_long":
+      return m(msg("The answer is too long. Shorten it and send it again."));
+    case "not_answerable":
+      return m(msg`This request can only be answered on ${{ computer }}.`);
+    case "not_a_person":
+      return m(msg("This device is not signed in as a person, so it cannot answer."));
+  }
 }
 
 /** Moving threads to linked environments, as one environment's server does it. */

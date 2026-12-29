@@ -65,6 +65,17 @@ export class PairedWorkers extends Context.Service<
       environmentId: EnvironmentId,
       access: PairAccess,
     ) => Effect.Effect<void, PairKeys.PairStoreError>;
+    readonly setAnswersWork: (
+      environmentId: EnvironmentId,
+      answersWork: boolean,
+    ) => Effect.Effect<void, PairKeys.PairStoreError>;
+    /**
+     * Whether the person at the computer with this session may answer here for its workers, now.
+     * It holds nothing up, so ask again right before the answer is given.
+     */
+    readonly mayAnswer: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<boolean, PairKeys.PairStoreError>;
     /** Ends all that the pairs that `drops` names had here, then drops them with `change`. */
     readonly ending: <E>(
       drops: (row: PairKeys.PairRow) => boolean,
@@ -169,6 +180,23 @@ const make = Effect.gen(function* () {
     admitting.withPermits(1),
   );
 
+  const sessionOf: PairedWorkers["Service"]["sessionOf"] = Effect.fn("PairedWorkers.sessionOf")(
+    function* ({ sessionId }) {
+      return sessionId !== null && (yield* auth.pairedSession.isActive(sessionId))
+        ? sessionId
+        : null;
+    },
+  );
+
+  const mayAnswer: PairedWorkers["Service"]["mayAnswer"] = Effect.fn("PairedWorkers.mayAnswer")(
+    function* (sessionId) {
+      if (!(yield* auth.pairedSession.isActive(sessionId))) return false;
+      // Last, so nothing can come between the switch and the answer.
+      const row = (yield* keys.list).find((known) => known.sessionId === sessionId);
+      return row?.answersWork === true;
+    },
+  );
+
   const lockOf = (environmentId: EnvironmentId) => {
     const known = linking.get(environmentId);
     if (known !== undefined) return known;
@@ -263,12 +291,13 @@ const make = Effect.gen(function* () {
 
   return PairedWorkers.of({
     admit,
-    sessionOf: Effect.fn("PairedWorkers.sessionOf")(function* ({ sessionId }) {
-      return sessionId !== null && (yield* auth.pairedSession.isActive(sessionId))
-        ? sessionId
-        : null;
-    }),
+    sessionOf,
     setAccess,
+    setAnswersWork: Effect.fn("PairedWorkers.setAnswersWork")(
+      (environmentId, answersWork) => keys.setAnswersWork(environmentId, answersWork),
+      admitting.withPermits(1),
+    ),
+    mayAnswer,
     ending,
     ended: Stream.fromPubSub(endedWork),
     follow,

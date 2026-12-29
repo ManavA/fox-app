@@ -44,7 +44,12 @@ import { vi } from "vite-plus/test";
 import { cursorMcpServers, cursorRuntimeAgentPolicy, makeCursorAgentOptions } from "./adapter.ts";
 import * as CursorAgentSdk from "./CursorAgentSdk.ts";
 import * as CursorSdk from "./CursorSdk.ts";
-import { CURSOR_TEST_LAYER, cursorRunResult, openCursorHarness } from "./fakeCursorRunner.ts";
+import {
+  CURSOR_TEST_LAYER,
+  cursorRunResult,
+  makeCursorRunner,
+  openCursorHarness,
+} from "./fakeCursorRunner.ts";
 import { loadCursorSqlite } from "./sdk.ts";
 import { cursorWorkspaceMcpServers } from "./workspaceMcpServers.ts";
 
@@ -1996,6 +2001,40 @@ describe("CursorAdapter", () => {
       "secret-cursor-mcp-token",
     );
   });
+
+  it.effect.each([
+    { cwd: "/", runtimeMode: "auto", onlyReads: true },
+    { cwd: "/", runtimeMode: "full-access", onlyReads: false },
+    { cwd: undefined, runtimeMode: "auto", onlyReads: false },
+  ] as const)("only reads where Fox keeps its files: $cwd, $runtimeMode", (scenario) =>
+    Effect.gen(function* () {
+      const opened: Array<CursorAgentSdk.CursorAgentSdkOpenInput> = [];
+      const fake = makeCursorRunner();
+      const { harness, thread } = yield* openCursorHarness({
+        open: (input) => {
+          opened.push(input);
+          return fake.open(input);
+        },
+        ...(scenario.cwd === undefined ? {} : { cwd: scenario.cwd }),
+        runtimePolicy: { runtimeMode: scenario.runtimeMode },
+      });
+      yield* thread.turn("one");
+      yield* thread.turn("two");
+      const { tools = [] } = opened.at(-1)!.options;
+      if (scenario.onlyReads) {
+        assert.include(tools, "read");
+        for (const name of ["shell", "edit", "delete", "applyAgentDiff", "task"]) {
+          assert.notInclude(tools, name);
+        }
+      } else assert.isEmpty(tools);
+      const notices = harness
+        .turnItems()
+        .filter(
+          (item) => item.type === "system_notice" && item.title === "Read-only in this folder",
+        );
+      assert.strictEqual(new Set(notices.map(({ id }) => id)).size, scenario.onlyReads ? 1 : 0);
+    }).pipe(Effect.scoped, Effect.provide(CURSOR_TEST_LAYER)),
+  );
 
   it("loads project settings only when runtime policy permits unrestricted execution", () => {
     const input = {

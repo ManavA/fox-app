@@ -71,11 +71,9 @@ the home folder can read it too. The check of the caller is what keeps sandboxed
 that uses none of the things above, for example only an AppArmor profile, is not recognised.
 
 **The state folder.** The file `end-terminals` and the keys are as safe as Fox's state folder: who can
-write there can end the waiting terminals. The sandbox that Codex gets from Fox can write to the
-thread's folder, the folders added to it and the folders for temporary files. The state folder is in
-none of these, and neither are worktrees or threads without a project, which are beside it. It is when
-someone opens the home folder or Fox's own folder as a project. Fox gives Claude and ACP agents no
-sandbox of the system: a command that they may run can write wherever the person can.
+write there can end the waiting terminals. A limited Codex agent cannot, whatever its project is; see
+[Fox's state folder](./21_state-folder.md). Fox gives Claude and ACP agents no sandbox of the system: a
+command that they may run can write wherever the person can.
 
 **Compared with `node-pty`.** There is no socket then, so a sandboxed program has nothing to connect to.
 A program without a sandbox can reach a shell of `node-pty` as well: it can trace the server, or put

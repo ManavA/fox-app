@@ -94,6 +94,8 @@ export const V2TurnStartParams = CodexSchema.V2TurnStartParams.pipe(
       Schema.Record(Schema.String, CodexSchema.V2AdditionalContextEntry),
     ),
     cyberAccessProgram: Schema.optionalKey(CodexSchema.V2CyberAccessProgram),
+    permissions: Schema.optionalKey(Schema.String),
+    runtimeWorkspaceRoots: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
 );
 

@@ -5026,3 +5026,34 @@ it("the Cite shortcut quotes HTML preview text when the last input in the chat w
   // regression: #67468
   await expect.element(page.getByPlaceholder("Add an optional comment...")).toBeVisible();
 });
+
+it.each([
+  { homeDirectory: "/workspace/render", envMode: "local" as const, warns: true },
+  { homeDirectory: "/workspace/render", envMode: "worktree" as const, warns: false },
+  { homeDirectory: "/workspace", envMode: "local" as const, warns: false },
+])(
+  "a new chat warns that agents can reach the home folder: $homeDirectory, $envMode",
+  async ({ homeDirectory, envMode, warns }) => {
+    using _environment = installFakeEnvironment([], { homeDirectory });
+    const draftId = DraftId.make("draft-home-folder");
+    useComposerDraftStore
+      .getState()
+      .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+        threadId: ThreadId.make("thread-home-folder"),
+        envMode,
+        workspaceExplicit: true,
+      });
+    await using _app = await openApp(`/draft/${draftId}`);
+    await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    const warning = page.getByText(/Your home folder is in this project/);
+    if (!warns) return expect(warning.query()).toBeNull();
+    await expect.element(warning).toBeVisible();
+    await page.getByRole("button", { name: "Dismiss home folder warning" }).click();
+    await expect.poll(() => warning.query()).toBeNull();
+    await _app[Symbol.asyncDispose]();
+    await using _again = await openApp(`/draft/${draftId}`);
+    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    expect(warning.query()).toBeNull();
+  },
+);

@@ -1,6 +1,8 @@
 {
   "4a315b5961cba6d7": "Nie udało się wrócić do Fox",
+  "5e3add7df7032180": "Twój folder domowy jest w tym projekcie, więc agenci mogą zmieniać pliki uruchamiane przy otwieraniu terminala.",
   "5efd7ec793b1e740": "Kontynuuj w widoku Fox",
+  "7db7251d8f8c4783": "Zamknij ostrzeżenie o folderze domowym",
   "a26a46c274b18a09": "Napisz wiadomość",
   "0790045604eb5316": "Wyloguj się z Fox Connect i zaloguj ponownie.",
   "08329bedfc48c6a3": "Działa wszędzie tam, gdzie adres tego środowiska jest osiągalny, na przykład przez Tailscale lub własny proxy. Połącz Fox Connect, aby uzyskać publiczny URL.",
@@ -9137,6 +9139,17 @@
   "8f761dd2e82d6d3d": "Synchronizowanie…",
   "3e7ff6d870850f7b": "Jeszcze nie zsynchronizowano.",
   "34ff6eba9492ef25": ["Ostatnia synchronizacja: ", ["time"], "."],
+  "2954bd760fb72aee": [["computer"], " nie pozwala temu komputerowi odpowiadać. Włącz to tam w Ustawieniach, Środowiska."],
+  "536619bd41f6b536": ["Ten komputer nie rozpoczął tej pracy. Odpowiedz na ", ["computer"], "."],
+  "8744acdf6b0459ab": ["Zaktualizuj Fox na ", ["computer"], ", aby odpowiadać tutaj."],
+  "748487551e6e568c": ["Sparuj ten komputer z ", ["computer"], ", aby odpowiadać tutaj."],
+  "df85cb8e16ceeb19": "Prośba się zmieniła. Przeczytaj ją ponownie przed odpowiedzią.",
+  "150096d4e4d9e941": "Ta prośba nie jest już otwarta.",
+  "2d9adda81374ec2c": "Odpowiedz na każde pytanie przed wysłaniem.",
+  "3bafa48edff3c68d": "Odpowiedź nie pasuje do prośby. Przeczytaj ją ponownie i odpowiedz jeszcze raz.",
+  "dea466164c3ce527": "Odpowiedź jest za długa. Skróć ją i wyślij ponownie.",
+  "9dce39f3ec99b3eb": ["Na tę prośbę można odpowiedzieć tylko na ", ["computer"], "."],
+  "276608ff69700bcc": "To urządzenie nie jest zalogowane jako osoba, więc nie może odpowiadać.",
   "6fdd8fd42b4a270e": "Folder dla czatów bez projektu nie dotarł jeszcze na to urządzenie. Spróbuj ponownie.",
   "24c9739ea1feb2ef": [
     [

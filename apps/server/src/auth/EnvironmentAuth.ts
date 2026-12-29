@@ -108,6 +108,7 @@ const PEER_LINK_RENEWAL_STEP = Duration.days(1);
 const RENEWABLE_ACCESS_TOKEN_TTL = Duration.hours(1);
 const RENEWABLE_SESSION_WINDOW = Duration.days(30);
 const PAIRING_LINK_SUBJECT = "one-time-token";
+const DEV_TOKEN_CHILD_SUBJECT = "reusable-dev-token-child";
 
 // Fox Connect logins last 50 to 60 minutes, so apps that signed in together do not all ask the relay
 // for new ones together. Fixed per device, never random per login: a device can hold two logins, and
@@ -148,6 +149,27 @@ export interface AuthenticatedSession {
   readonly expiresAt?: DateTime.DateTime;
   readonly deviceType?: AuthClientMetadata["deviceType"];
 }
+
+/** Desktop, a paired phone or browser, and the hosted app. A token from the command line is none. */
+const PERSON_SUBJECTS: ReadonlySet<string> = new Set([
+  "desktop-bootstrap",
+  PAIRING_LINK_SUBJECT,
+  CLOUD_CONNECT_SUBJECT,
+  INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
+  DEV_TOKEN_CHILD_SUBJECT,
+]);
+
+/** Whether a session is an app of the person here: no agent, script or paired computer's client. */
+export const isPersonsClient = ({
+  subject,
+  origin,
+  pairedSessionId,
+  deviceType,
+}: AuthenticatedSession) =>
+  PERSON_SUBJECTS.has(subject) &&
+  origin === undefined &&
+  pairedSessionId === undefined &&
+  deviceType !== "bot";
 
 /** What a client may do here. One that a paired computer let in lets nobody else in. */
 const scopesInUse = ({ scopes, pairedSessionId }: SessionStore.VerifiedSession) =>
@@ -1244,7 +1266,7 @@ export const make = Effect.gen(function* () {
           ({
             method: "reusable-dev-token",
             scopes: session.scopes,
-            subject: "reusable-dev-token-child",
+            subject: DEV_TOKEN_CHILD_SUBJECT,
           }) satisfies ResolvedBootstrapGrant,
       ),
     );
