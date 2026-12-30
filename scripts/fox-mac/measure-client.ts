@@ -11,6 +11,8 @@ import * as Flag from "effect/cli/Flag";
 
 import { run } from "../scenarios/shell.ts";
 
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
 export function firstContent(fps: number, start: number, content: number) {
   return fps > 0 && start >= 0 && content > start ? ((content - start) * 1000) / fps : null;
 }
@@ -170,32 +172,28 @@ const command = Command.make(
       : null;
     const firstContentMs = firstContent(fps, start, content);
     yield* Console.log(
-      JSON.stringify(
-        {
-          executable,
-          version,
-          allocatedKiB: Number.parseInt(disk.stdout, 10),
-          firstContentMs,
-          startupNote:
-            firstContentMs === null
-              ? "Needs a window and launch/content frames at known fps."
+      yield* encodeJson({
+        executable,
+        version,
+        allocatedKiB: Number.parseInt(disk.stdout, 10),
+        firstContentMs,
+        startupNote:
+          firstContentMs === null
+            ? "Needs a window and launch/content frames at known fps."
+            : undefined,
+        roots,
+        server,
+        samples: usage ? seconds : 0,
+        usage,
+        samplingNote: !roots.length
+          ? "No matching running process visible. Check process access or pass --pid."
+          : !usage
+            ? "Incomplete top data. Check process access, POWER support and PID lifetime."
+            : !server.length
+              ? "No server separated. Client includes every descendant."
               : undefined,
-          roots,
-          server,
-          samples: usage ? seconds : 0,
-          usage,
-          samplingNote: !roots.length
-            ? "No matching running process visible. Check process access or pass --pid."
-            : !usage
-              ? "Incomplete top data. Check process access, POWER support and PID lifetime."
-              : !server.length
-                ? "No server separated. Client includes every descendant."
-                : undefined,
-          energyUnit: "macOS top POWER score (relative, not joules)",
-        },
-        null,
-        2,
-      ),
+        energyUnit: "macOS top POWER score (relative, not joules)",
+      }),
     );
   }),
 );
