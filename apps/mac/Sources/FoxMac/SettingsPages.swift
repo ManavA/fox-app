@@ -108,13 +108,19 @@ import FoxKit
       needsLayout = true
     }
 
+    func setRow(_ title: String, visible: Bool) {
+      guard let row = sections.lazy.flatMap(\.items).first(where: { $0.label == title }) else { return }
+      row.isHidden = !visible
+      needsLayout = true
+    }
+
     func scrollOffset(for title: String) -> CGFloat? {
-      guard let row = sections.lazy.flatMap(\.items).first(where: { $0.label == title }) else { return nil }
+      guard let row = sections.lazy.flatMap(\.items).first(where: { !$0.isHidden && $0.label == title }) else { return nil }
       return body.convert(row.bounds, from: row).minY
     }
 
     func reveal(_ title: String) -> Bool {
-      guard let row = sections.lazy.flatMap(\.items).first(where: { $0.label == title }) else {
+      guard let row = sections.lazy.flatMap(\.items).first(where: { !$0.isHidden && $0.label == title }) else {
         return false
       }
       layoutSubtreeIfNeeded()
@@ -374,7 +380,7 @@ import FoxKit
       let fontPickers = appearancePage && controls.count == 2 &&
         controls.allSatisfy { ($0 as? Choice)?.accessibilityLabel()?.hasPrefix(name + " ") == true }
       let stacked = (general && width < 450 || fontPickers && width < 585
-        || chatPage && width < 480 && controls.contains { $0 is Choice }) && !controls.isEmpty
+        || chatPage && width < 544 && controls.contains { $0 is Choice }) && !controls.isEmpty
       var right = width - 16
       separator.isHidden = !separated
       put(separator, 1, 0, width - 2, chatPage ? 1 : 0.5)
@@ -402,13 +408,16 @@ import FoxKit
         else if general, control is GeneralClock { preferredWidth = max(70, intrinsic + 6) }
         else if general, (control as? ActionButton)?.toolTip == "Set up Phone" { preferredWidth = max(63, intrinsic + 6) }
         else { preferredWidth = intrinsic + 6 }
-        let controlWidth = min(max(36, preferredWidth), max(36, floor(width * 0.40)))
+        let controlLimit = chatPage && name == "Send shortcut"
+          ? width - left - 16 : floor(width * 0.40)
+        let controlWidth = min(max(36, preferredWidth), max(36, controlLimit))
         right -= controlWidth
         let height = control is NSSwitch ? (general ? 22 : control.intrinsicContentSize.height)
           : control is AppearancePanelAnimation ? control.intrinsicContentSize.height : 28
         let controlContentWidth = control is NSSwitch ? (general ? 34 : intrinsic) : controlWidth
         positions.append((control, right + controlWidth - controlContentWidth + (general && control is NSSwitch ? 2 : 0), controlContentWidth, height))
-        right -= control is NSSwitch && controls.contains(where: { $0 is NSTextField }) ? 6 : 12
+        if chatPage && !stacked && control is Choice { right -= 32 }
+        else { right -= control is NSSwitch && controls.contains(where: { $0 is NSTextField }) ? 6 : 12 }
       }
       let labelWidth = max(1, (stacked ? width - 16 : right) - left)
       let titleWidth = reset == nil ? labelWidth : max(1, labelWidth - 24)

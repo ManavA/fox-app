@@ -158,25 +158,31 @@ extension Settings {
       \.resizeImageAttachments, default: true, reset: "Reset image attachment resizing to default")
     if targetRow == "Show skills in slash menu" { composerAdvancedExpanded = true }
     let style = workspace.s
-    let advanced = SidebarAction(NativeStrings.text("Advanced"), nil, style) { [weak self] in
-      guard let self else { return }
+    let skillsRow = "Show skills in slash menu"
+    let advanced = SidebarAction(NativeStrings.text("Advanced"), nil, style) {}
+    func updateDisclosure(_ button: SidebarAction, _ expanded: Bool, language: String?) {
+      button.icon.image = style.symbol(expanded ? "chevron.down" : "chevron.right", size: 10)
+      button.setAccessibilityValue(NativeStrings.text(expanded ? "Expanded" : "Collapsed", language: language))
+    }
+    let language = workspace.p.language
+    advanced.run = { [weak self, weak rows, weak advanced] in
+      guard let self, let advanced else { return }
       composerAdvancedExpanded.toggle()
       targetRow = nil
-      render()
+      rows?.setRow(skillsRow, visible: composerAdvancedExpanded)
+      updateDisclosure(advanced, composerAdvancedExpanded, language: language)
     }
     advanced.leadingIconX = 16
     advanced.leadingLabelX = 36
-    advanced.icon.image = style.symbol(composerAdvancedExpanded ? "chevron.down" : "chevron.right", size: 10)
     advanced.iconSize = 10
     advanced.label.font = style.font(-2)
     advanced.label.textColor = style.muted
-    advanced.setAccessibilityValue(NativeStrings.text(composerAdvancedExpanded ? "Expanded" : "Collapsed"))
+    updateDisclosure(advanced, composerAdvancedExpanded, language: language)
     rows.block(advanced, height: 42, target: "Advanced")
-    if composerAdvancedExpanded {
-      chatToggle(rows, "Show skills in slash menu",
-        "Also include skills in the / command menu. Skills always appear when you type $.",
-        \.showSkillsInSlashMenu, default: true, reset: "Reset skills in slash menu to default")
-    }
+    chatToggle(rows, skillsRow,
+      "Also include skills in the / command menu. Skills always appear when you type $.",
+      \.showSkillsInSlashMenu, default: true, reset: "Reset skills in slash menu to default")
+    rows.setRow(skillsRow, visible: composerAdvancedExpanded)
 
     rows.section("Follow-ups")
     chatChoice(rows, "Follow-up behavior", FollowUpBehavior.help(for: shortcut),
@@ -278,7 +284,7 @@ extension Settings {
     control.shownTitle = NativeStrings.text(title(current))
     if let colors = current as? DiffColors {
       control.settingsSwatches = colors == .redGreen
-        ? [workspace.s.codeRemoved, workspace.s.codeAdded] : [workspace.s.codeAdded, workspace.s.codeRemoved]
+        ? [workspace.s.diffRemovedFill, workspace.s.diffAddedFill] : [workspace.s.diffAddedFill, workspace.s.diffRemovedFill]
     }
     let restore = chatReset(label, reset, changed: baseline != nil && current != baseline) { [weak self] in
       guard let baseline else { return }

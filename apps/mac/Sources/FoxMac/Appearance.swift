@@ -340,6 +340,7 @@ extension NSColor {
   let composerHighlight, composerBottom: NSColor?
   let sidebarGrainOpacity: CGFloat
   let settingsControlAccent: NSColor
+  let diffAddedFill, diffRemovedFill: NSColor
   let code: [String: NSColor]
   var sendHover: NSColor { accent.mixed(toward: canvas, amount: 0.12).readable(on: [onAccent]) }
   var keyword: NSColor { code["keyword"] ?? text }
@@ -487,9 +488,13 @@ extension NSColor {
     codeMuted = adjusted(NSColor(rgb: colors.muted)).readable(on: [codeSurface, header, hover, pressed])
     let diffSurfaces = [codeSurface, canvas, panel]
     if p.diffColors == .blueOrange {
+      diffAddedFill = NSColor(rgb: dark ? 0x51a2ff : 0x155dfb)
+      diffRemovedFill = NSColor(rgb: dark ? 0xff8904 : 0xf54900)
       codeAdded = NSColor(rgb: dark ? 0x78b9ff : 0x1154a2).readable(on: diffSurfaces)
       codeRemoved = NSColor(rgb: dark ? 0xffad75 : 0xa63e08).readable(on: diffSurfaces)
     } else {
+      diffAddedFill = NSColor(rgb: colors.added)
+      diffRemovedFill = NSColor(rgb: colors.removed)
       codeAdded = NSColor(rgb: colors.addedForeground).readable(on: diffSurfaces)
       codeRemoved = NSColor(rgb: colors.removedForeground).readable(on: diffSurfaces)
     }
@@ -696,7 +701,7 @@ class Choice: NSPopUpButton {
     paint(fill, 8, style.muted.withAlphaComponent(isEnabled ? 0.75 : 0.45))
     let disclosure = ChoiceChevron()
     disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
-    disclosure.contentTintColor = style.muted.mixed(toward: style.text, amount: isEnabled ? 0.44 : 0.12)
+    disclosure.contentTintColor = style.muted.mixed(toward: style.text, amount: isEnabled ? 0.55 : 0.12)
     disclosure.setAccessibilityElement(false)
     addSubview(disclosure)
     chevron = disclosure

@@ -72,6 +72,12 @@ enum ChatLink: Equatable {
     }) {
       return request(authority, parts[..<marker], parts[marker + 2])
     }
+    if let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+      let match = path.firstMatch(of: #/^\/(?!groups\/)([^/]+(?:\/[^/]+)+)\/-\/(?:issues(?:\/incident)?|work_items)\/([0-9]+)(?:\/|$)/#),
+      let number = Int(match.2), number > 0, number <= 9_007_199_254_740_991 {
+      return .issue(ChatIssueRef(projectId: project, tracker: "gitlab", host: authority,
+        scope: match.1.lowercased(), key: String(number)))
+    }
     if parts.count >= 5, ["cursor.com", "www.cursor.com"].contains(host),
       parts[0] == "codebase", parts[3] == "pull" {
       return request("origin.cursor.com", parts[1..<3], parts[4])
@@ -230,17 +236,32 @@ extension Workspace {
     panel.customContent = conversation
   }
 
-  private func forgeTarget(_ url: URL, projectID: String?, projects: [Project]) -> ChatForgeItem? {
+  func forgeTarget(_ url: URL, projectID: String?, projects: [Project]) -> ChatForgeItem? {
     guard let reference = ChatLink.web(url).forgeItem(project: projectID ?? "") else { return nil }
-    guard case .pullRequest(let ref) = reference else {
-      return projectID == nil ? nil : reference
-    }
     let ordered = projects.filter { $0.id == projectID } + projects.filter { $0.id != projectID }
+    if case .issue(let ref) = reference {
+      guard ref.tracker == "gitlab" else { return projectID == nil ? nil : reference }
+      return gitLabIssueTarget(ref, hostname: url.host?.lowercased() ?? ref.host, projects: ordered)
+    }
+    guard case .pullRequest(let ref) = reference else { return nil }
     let exact = ordered.first { $0.repositoryKey?.lowercased() == "\(ref.host)/\(ref.repository)" }
     let sameHost = ordered.first { $0.repositoryKey?.lowercased().hasPrefix(ref.host + "/") == true }
     let workspaceFolder = ordered.first { $0.id == projectID && $0.repositoryKey == nil }
     guard let project = exact ?? sameHost ?? workspaceFolder else { return nil }
     return ChatLink.web(url).forgeItem(project: project.id)
+  }
+
+  private func gitLabIssueTarget(_ ref: ChatIssueRef, hostname: String, projects: [Project]) -> ChatForgeItem? {
+    let matches = projects.compactMap { project -> (id: String, binding: GitLabIssueBinding)? in
+      guard let binding = project.gitLabIssueBinding,
+        binding.host == ref.host || binding.host == hostname else { return nil }
+      return (project.id, binding)
+    }
+    let onAuthority = matches.filter { $0.binding.host == ref.host }
+    let bound = onAuthority.isEmpty ? matches : onAuthority
+    guard let lender = bound.first(where: { $0.binding.scopes.contains(ref.scope) }) ?? bound.first else { return nil }
+    return .issue(ChatIssueRef(projectId: lender.id, tracker: ref.tracker,
+      host: lender.binding.host, scope: ref.scope, key: ref.key))
   }
 
   @discardableResult
@@ -288,6 +309,9 @@ extension Workspace {
   }
 
   func offerChatPanel(previous: Chat? = nil) {
+    if let panel = inspector, panel.subagentRoster != nil {
+      panel.updateSubagentRoster(shell.chats.filter { $0.parentID == panel.chat })
+    }
     guard p.proactivePanelsEnabled == true, connected, let chat = current else { return }
     let children = shell.chats.filter { $0.parentID == chat.id }
     let activeChildren = children.contains { $0.status == .working || $0.needsYou }
@@ -301,10 +325,11 @@ extension Workspace {
       if activeChildren {
         if offeredChatPanels[chat.id, default: []].insert(.subagents).inserted,
           let panel = inspector("Subagents", chatID: chat.id) {
-          panel.status.stringValue = "Subagents"
-          for child in children {
-            panel.line(child.title) { [weak self] in self?.openSideThread(child.id) }
+          panel.reloadAction = { [weak self, weak panel] in
+            guard let self, let panel else { return }
+            panel.updateSubagentRoster(shell.chats.filter { $0.parentID == panel.chat })
           }
+          panel.reload()
         }
       } else {
         let observed = offeredPullRequests[chat.id] ?? []
@@ -424,6 +449,30 @@ extension Workspace {
     case .plan: toggleChatPlan()
     }
     inspector?.pinnedKind = pane
+  }
+}
+
+final class SubagentRow: ActionButton {
+  var open: ((Bool) -> Void)?
+  private var alternate = false
+
+  override func mouseDown(with event: NSEvent) {
+    alternate = event.modifierFlags.contains(.command)
+    defer { alternate = false }
+    super.mouseDown(with: event)
+  }
+
+  override func otherMouseUp(with event: NSEvent) {
+    if isEnabled && event.buttonNumber == 2 { open?(true) }
+    else { super.otherMouseUp(with: event) }
+  }
+
+  @objc override func invoke() { open?(alternate) }
+
+  func apply(_ style: Style) {
+    font = style.font(-2)
+    contentTintColor = style.text
+    setInteraction(hover: style.hover, pressed: style.pressed)
   }
 }
 
@@ -549,6 +598,36 @@ struct ChatReviewFile {
 }
 
 extension Inspector {
+  func updateSubagentRoster(_ children: [Chat]) {
+    let roster = children.map { SubagentEntry(id: $0.id, title: $0.title) }
+    guard roster != subagentRoster else { return }
+    subagentRoster = roster
+    status.stringValue = roster.isEmpty ? "No subagents yet" : "Subagents"
+    let existing = Dictionary(uniqueKeysWithValues: doc.subviews.compactMap { view in
+      (view as? SubagentRow).flatMap { row in row.identifier.map { ($0.rawValue, row) } }
+    })
+    let rows = roster.map { entry -> SubagentRow in
+      let row: SubagentRow
+      if let previous = existing[entry.id] { row = previous }
+      else {
+        row = SubagentRow(title: "", target: nil, action: nil)
+        row.identifier = NSUserInterfaceItemIdentifier(entry.id)
+        row.target = row
+        row.action = #selector(ActionButton.invoke)
+        row.isBordered = false
+        row.alignment = .left
+        row.lineBreakMode = .byTruncatingTail
+        row.apply(s)
+        row.open = { [weak workspace] alternate in workspace?.openSideThread(entry.id, alternate: alternate) }
+      }
+      row.title = entry.title
+      row.setAccessibilityLabel(entry.title)
+      return row
+    }
+    doc.subviews = rows
+    needsLayout = true
+  }
+
   func loadLinkedItem(_ reference: ChatForgeItem, url: URL, reader: (any ChatLinkSourceControl)?) {
     guard !busy else { return }
     reset()

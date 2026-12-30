@@ -52,8 +52,14 @@ public struct Project: Codable, Sendable, Identifiable, Equatable {
   package var updatedAt: Date?
   package var pinnedAt: Date?
   package var repositoryKey: String?
+  package var gitLabIssueBinding: GitLabIssueBinding?
   package var scripts: [ComposerProjectScript]?
   package var icon: NamedChatGroup.Icon?
+}
+
+package struct GitLabIssueBinding: Codable, Sendable, Equatable {
+  package let host: String
+  package let scopes: [String]
 }
 
 public struct Chat: Codable, Sendable, Identifiable, Equatable {

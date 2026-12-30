@@ -30,39 +30,48 @@ struct Attachment: Codable, Sendable, Equatable {
       ? "application/octet-stream" : type?.preferredMIMEType ?? "application/octet-stream"
   }
 
-  func scaledImage(maximum: Int = 2000) -> Self {
-    guard let bytes, let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+  func scaledImage(maximum: Int = 2000, resize: Bool = true) -> Self {
+    let limit = 10_485_760
+    guard let bytes, bytes.count <= 50 * 1024 * 1024, resize || bytes.count > limit,
+      let source = CGImageSourceCreateWithData(bytes as CFData, nil),
       CGImageSourceGetCount(source) == 1,
       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
       let width = properties[kCGImagePropertyPixelWidth] as? Int,
-      let height = properties[kCGImagePropertyPixelHeight] as? Int,
-      max(width, height) > maximum,
-      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-        kCGImageSourceThumbnailMaxPixelSize: maximum,
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-      ] as CFDictionary) else { return self }
-    func encode(_ type: UTType, quality: Double? = nil) -> Data? {
+      let height = properties[kCGImagePropertyPixelHeight] as? Int
+    else { return self }
+    let originalEdge = max(width, height)
+    guard originalEdge > maximum && resize || bytes.count > limit else { return self }
+    let original = CGImageSourceGetType(source).flatMap { UTType($0 as String) }
+    let base = resize ? min(maximum, originalEdge) : originalEdge
+    let scales = [1.0, 0.75, 0.55]
+    var edges = scales.map { max(1, Int((Double(base) * $0).rounded())) }
+    if !resize, originalEdge > maximum {
+      edges += scales.map { max(1, Int((Double(maximum) * $0).rounded())) }
+        .filter { $0 < (edges.last ?? base) }
+    }
+    func encode(_ image: CGImage, as type: UTType, quality: Double) -> Self? {
       let resized = NSMutableData()
       guard let writer = CGImageDestinationCreateWithData(resized, type.identifier as CFString, 1, nil)
       else { return nil }
-      let properties = quality.map { [kCGImageDestinationLossyCompressionQuality: $0] as CFDictionary }
-      CGImageDestinationAddImage(writer, image, properties)
-      return CGImageDestinationFinalize(writer) ? resized as Data : nil
+      CGImageDestinationAddImage(writer, image,
+        [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+      guard CGImageDestinationFinalize(writer), resized.length <= limit else { return nil }
+      let label = type == original ? name
+        : (name as NSString).deletingPathExtension + "." + (type.preferredFilenameExtension ?? "jpg")
+      return Self(name: label, bytes: resized as Data)
     }
-    if let identifier = CGImageSourceGetType(source), let original = UTType(identifier as String),
-      original == .jpeg || original == .png || original == .webP,
-      let resized = encode(original, quality: 0.92), resized.count <= 10_485_760
-    {
-      return Self(name: name, bytes: resized)
-    }
-    if let resized = encode(.png), resized.count <= 10_485_760 {
-      return Self(name: (name as NSString).deletingPathExtension + ".png", bytes: resized)
-    }
-    for quality in [0.85, 0.7, 0.5] {
-      if let resized = encode(.jpeg, quality: quality), resized.count <= 10_485_760 {
-        let label = mime == "image/jpeg" ? name : (name as NSString).deletingPathExtension + ".jpg"
-        return Self(name: label, bytes: resized)
+    for edge in edges {
+      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        kCGImageSourceThumbnailMaxPixelSize: edge,
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+      ] as CFDictionary) else { return self }
+      if let original, [.jpeg, .png, .webP].contains(original),
+        let fitted = encode(image, as: original, quality: 0.92) { return fitted }
+      if original != .jpeg, original != .png,
+        let fitted = encode(image, as: .png, quality: 1) { return fitted }
+      for quality in [0.85, 0.78, 0.68] {
+        if let fitted = encode(image, as: .jpeg, quality: quality) { return fitted }
       }
     }
     return self
@@ -223,7 +232,7 @@ extension Conversation {
         let resize = resizeImageAttachments
         let files = try await Task.detached {
           let files = try Attachment.read(urls, remaining: 83_886_080)
-          return resize ? files.map { $0.scaledImage() } : files
+          return files.map { $0.scaledImage(resize: resize) }
         }.value
         finishComposerIntake(success: appendPrepared(files))
       } catch {
@@ -234,7 +243,7 @@ extension Conversation {
   }
   @discardableResult
   func append(_ values: [Attachment]) -> Bool {
-    appendPrepared(resizeImageAttachments ? values.map { $0.scaledImage() } : values)
+    appendPrepared(values.map { $0.scaledImage(resize: resizeImageAttachments) })
   }
 
   private func appendPrepared(_ values: [Attachment]) -> Bool {

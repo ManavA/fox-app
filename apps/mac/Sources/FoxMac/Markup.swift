@@ -683,7 +683,7 @@ final class MessageRow: Surface {
   func bind(
     _ item: ChatMessage, width: CGFloat, style s: Style, open: Bool, answer: String?,
     agent: String, agentLogo: String = "", root: String?, proposal: ChatMessage?, groupCount: Int?, showGroup: Bool,
-    insideGroup: Bool = false, toggleGroup: @escaping () -> Void, failure: String?,
+    summaryOnly: Bool = false, insideGroup: Bool = false, toggleGroup: @escaping () -> Void, failure: String?,
     toggle: @escaping () -> Void, respond: @escaping (String) -> Void, topGap: CGFloat = 0
   ) -> CGFloat {
     searchOffset = 0
@@ -814,7 +814,7 @@ final class MessageRow: Surface {
       groupButton.setAccessibilityLabel(workSummary ?? "\(groupCount) steps")
       box.put(groupButton, 0, y, w, height)
       y += height
-      if !showGroup && workSummary == nil {
+      if summaryOnly || !showGroup && workSummary == nil {
         disclosureButton.isHidden = true
         body.isHidden = true
         if tinted {

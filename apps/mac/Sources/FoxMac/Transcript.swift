@@ -177,10 +177,16 @@ final class Transcript: OverlayScroll {
   func groupIsOpen(_ index: Int) -> Bool {
     guard groupSizes[index] != nil else { return false }
     let id = items[index].id
-    return ((terminalView || chatDetail.showsSteps) != openedGroups.contains(id))
+    return (groupStartsOpen(index) != openedGroups.contains(id))
       || matchingGroups.contains(id)
   }
+  private func groupStartsOpen(_ index: Int) -> Bool {
+    terminalView || chatDetail.showsSteps && !longCompletedGroups.contains(index)
+  }
+
   private var groupSizes = [Int: Int]()
+  private var longCompletedGroups = Set<Int>()
+  private var groupSummaryOnly = Set<Int>()
   private var indentedRows = Set<Int>()
   private var foldedRows = Set<Int>()
   private var runs = [Int: TranscriptRun]()
@@ -215,7 +221,7 @@ final class Transcript: OverlayScroll {
         changed.insert(i)
       }
       openedGroups = Set(groupSizes.keys.compactMap { index in
-        enabled != chatDetail.showsSteps ? items[index].id : nil
+        enabled != groupStartsOpen(index) ? items[index].id : nil
       })
       openedRuns = Set(runs.values.compactMap { enabled != chatDetail.showsSteps ? $0.id : nil })
       regroup()
@@ -281,6 +287,8 @@ final class Transcript: OverlayScroll {
     groupTitles.removeAll(keepingCapacity: true)
     indentedRows.removeAll(keepingCapacity: true)
     groupSizes.removeAll(keepingCapacity: true)
+    longCompletedGroups.removeAll(keepingCapacity: true)
+    groupSummaryOnly.removeAll(keepingCapacity: true)
     var answers = [String: Date]()
     var evidence = [String: TranscriptProof]()
     var starts = [String: Date]()
@@ -330,19 +338,25 @@ final class Transcript: OverlayScroll {
           runs[i] = TranscriptRun(id: id, started: start, elapsed: elapsed,
             finished: finished, expanded: expanded, ended: date)
         }
+        groupSizes[i] = range.count
+        if finished && chatDetail == .normal && range.count > 5 { longCompletedGroups.insert(i) }
         if !expanded {
           for index in range where runs[index] == nil { foldedRows.insert(index) }
-          groupSizes[i] = range.count
           continue
         }
-        groupSizes[i] = range.count
         groupTitles[i] = ChatMessage.workSummary(steps)
         changed.insert(i)
         let commands = range.filter { items[$0].isCommand == true }
         let lastCommands = Set(commands.suffix(2))
         let expandedGroup = groupIsOpen(i)
         indentedRows.formUnion(range)
-        if !expandedGroup && range.count > 3 {
+        if finished && chatDetail == .normal && !expandedGroup {
+          let tailCount = longCompletedGroups.contains(i) && !openedGroups.contains(items[i].id) ? 2 : 0
+          for index in range.dropLast(tailCount) where !items[index].workFailed {
+            if index == i { groupSummaryOnly.insert(i) }
+            else { foldedRows.insert(index) }
+          }
+        } else if !expandedGroup && range.count > 3 {
           for index in range.dropFirst()
           where !lastCommands.contains(index) && !items[index].workFailed
             && items[index].role != .diff && !items[index].activityInProgress
@@ -998,7 +1012,7 @@ final class Transcript: OverlayScroll {
           if let target = item.targetChatID {
             let title = item.activityVerb == "Subagent" ? "Open subagent" : "Open chat"
             row.activityActions.append((title, "arrow.up.right", { [weak self] in
-              self?.conversation?.workspace?.open(target)
+              self?.conversation?.workspace?.openSideThread(target)
             }))
           }
           #if !FOX_STORE
@@ -1027,7 +1041,7 @@ final class Transcript: OverlayScroll {
             item, width: w, style: style, open: open, answer: answers[id],
             agent: agent, agentLogo: agentLogo, root: root, proposal: proposal,
             groupCount: groupSizes[i], showGroup: groupIsOpen(i),
-            insideGroup: indentedRows.contains(i),
+            summaryOnly: groupSummaryOnly.contains(i), insideGroup: indentedRows.contains(i),
             toggleGroup: { [weak self] in self?.toggleGroup(id) },
             failure: failures[proposal?.id ?? id],
             toggle: { [weak self] in self?.toggle(id) },

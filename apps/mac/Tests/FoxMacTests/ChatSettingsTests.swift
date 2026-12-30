@@ -727,7 +727,7 @@ extension ChatSettingsTests {
     #expect(failures == 1)
   }
 
-  @Test func chatNormalKeepsCompletedAndLongActiveStepsAvailable() throws {
+  @Test func chatNormalFoldsOnlyLongCompletedGroupsByDefault() throws {
     let transcript = Transcript(Style(Preferences()))
     transcript.frame.size = NSSize(width: 900, height: 820)
     let commands = (0..<8).map {
@@ -736,12 +736,141 @@ extension ChatSettingsTests {
     }
     let answer = ChatMessage(id: "answer", role: .assistant, text: "The trail is 6.4 km.",
       createdAt: .now, runID: "trail-map")
-    for rows in [commands, commands + [answer]] {
-      transcript.accept(.snapshot(rows))
+    transcript.accept(.snapshot(commands))
+    #expect(transcript.groupIsOpen(0))
+    #expect(transcript.sheet.subviews.compactMap { $0 as? MessageRow }.count == commands.count)
+    transcript.accept(.snapshot(Array(commands.prefix(5)) + [answer]))
+    #expect(transcript.groupIsOpen(0))
+    transcript.accept(.snapshot(commands + [answer]))
+    #expect(!transcript.groupIsOpen(0))
+    #expect(transcript.sheet.subviews.compactMap { $0 as? MessageRow }.count == 4)
+    transcript.toggleGroup(commands[0].id)
+    #expect(transcript.groupIsOpen(0))
+    #expect(transcript.sheet.subviews.compactMap { $0 as? MessageRow }.count == commands.count + 1)
+    #if !FOX_STORE
+      transcript.setToolDetails(false)
+      #expect(!transcript.groupIsOpen(0))
+      transcript.setToolDetails(true)
       #expect(transcript.groupIsOpen(0))
-      #expect(transcript.sheet.subviews.compactMap { $0 as? MessageRow }.count == rows.count)
+    #endif
+  }
+
+  @Test func chatAdvancedPreservesTheScrollPositionAndMultilineChoiceFitsIntermediateWidths() throws {
+    var preferences = Preferences()
+    preferences.sendShortcut = .multiline
+    let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    settings.frame.size = NSSize(width: 820, height: 640)
+    settings.select(.chat)
+    settings.layoutSubtreeIfNeeded()
+    func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    func rows() throws -> SettingsRows {
+      try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
     }
-    transcript.setChatDetail(.brief)
-    #expect(transcript.sheet.subviews.compactMap { $0 as? MessageRow }.count < commands.count)
+    let original = try rows()
+    let send = try #require(descendants(original).compactMap { $0 as? ChatSettingsChoice }
+      .first { $0.accessibilityLabel() == "Send shortcut" })
+    let width = (SendShortcut.multiline.title as NSString).size(withAttributes: [.font: try #require(send.font)]).width
+    #expect(send.frame.width >= width + 32)
+    original.contentView.scroll(to: NSPoint(x: 0, y: 163))
+    original.reflectScrolledClipView(original.contentView)
+    for expanded in [true, false] {
+      let advanced = try #require(descendants(try rows()).compactMap { $0 as? SidebarAction }
+        .first { $0.accessibilityLabel() == "Advanced" })
+      advanced.performClick(nil)
+      settings.layoutSubtreeIfNeeded()
+      #expect(settings.composerAdvancedExpanded == expanded)
+      let current = try rows()
+      #expect(current === original)
+      #expect(current.contentView.bounds.minY == 163)
+    }
+  }
+
+  @Test func chatOversizedJPEGIsReencodedAtFullDimensionsWithResizeOff() throws {
+    let source = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2200,
+      pixelsHigh: 10, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false,
+      isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    let bytes = try #require(source.representation(using: .jpeg, properties: [:]))
+    var oversized = bytes
+    oversized.append(Data(count: 10_485_760))
+    var preferences = Preferences()
+    preferences.resizeImageAttachments = false
+    let workspace = Workspace(FixtureServer(sample: true), preferences, Tabs(), live: false)
+    workspace.open("trail-map")
+    let composer = try #require(workspace.focused)
+    #expect(composer.append([Attachment(name: "field-notes.jpg", bytes: bytes)]))
+    #expect(composer.draft.files.first?.data == bytes)
+    #expect(composer.append([Attachment(name: "trail-map.jpg", bytes: oversized)]))
+    let fitted = try #require(composer.draft.files.first { $0.name == "trail-map.jpg" })
+    #expect(fitted.data.count <= 10_485_760)
+    #expect(fitted.mime == "image/jpeg")
+    #expect(NSBitmapImageRep(data: fitted.data)?.pixelsWide == 2200)
+  }
+
+  @Test func chatGitLabIssueLinksUseTheMatchingProject() async throws {
+    let server = FixtureServer()
+    let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+    workspace.connected = true
+    let decoder = JSONDecoder()
+    let trail = try decoder.decode(WireProject.self, from: Data(
+      #"{"id":"trail-map","title":"trail-map","workspaceRoot":"/sample/trail-map","repositoryIdentity":{"canonicalKey":"gitlab.example/maps/trail-map","provider":"gitlab"}}"#.utf8)).row
+    let notes = try decoder.decode(WireProject.self, from: Data(
+      #"{"id":"field-notes","title":"field-notes","workspaceRoot":"/sample/field-notes","repositoryIdentity":{"canonicalKey":"gitlab.example/maps/north/field-notes","provider":"gitlab","origin":{"canonicalKey":"another.example/maps/field-notes"}}}"#.utf8)).row
+    let chat = Chat(id: "trail-map", projectID: trail.id, title: "Check the trail", status: .idle, updatedAt: .now)
+    let projects = [trail, notes]
+    workspace.update(.init(projects: projects, chats: [chat]))
+    var external = [URL]()
+    workspace.externalChatLinkOpen = { external.append($0) }
+    let reader = ChatLinkFixture()
+    for route in ["issues/42", "issues/incident/42", "work_items/42"] {
+      let url = try #require(URL(string: "https://gitlab.example/maps/north/field-notes/-/" + route))
+      let target = try #require(workspace.forgeTarget(url, projectID: chat.projectID, projects: projects))
+      workspace.openChatLink(.web(url), in: chat.id)
+      let panel = try #require(workspace.inspector)
+      #expect(panel.titleLabel.stringValue == "Issue 42 for Check the trail")
+      panel.loadLinkedItem(target, url: url, reader: reader)
+      await panel.loadTask?.value
+      #expect(await reader.requestedIssue == ChatIssueRef(projectId: notes.id, tracker: "gitlab",
+        host: "gitlab.example", scope: "maps/north/field-notes", key: "42"))
+      panel.dismiss()
+    }
+    #expect(external.isEmpty)
+    let origin = try #require(URL(string: "https://another.example/maps/field-notes/-/issues/42"))
+    let group = try #require(URL(string: "https://gitlab.example/groups/maps/-/work_items/42"))
+    let issue = try #require(URL(string: "https://gitlab.example/maps/north/field-notes/-/issues/42"))
+    workspace.openChatLink(.web(origin), in: chat.id)
+    workspace.openChatLink(.web(group), in: chat.id)
+    workspace.openChatLink(.web(issue), in: chat.id, alternate: true)
+    workspace.p.pullRequestLinksOpenInApp = false
+    workspace.openChatLink(.web(issue), in: chat.id)
+    #expect(external == [origin, group, issue, issue])
+    #expect(workspace.inspector == nil)
+  }
+
+  @Test func chatProactiveSubagentsFollowTheRosterAndMiddleClickSwitchesDestination() throws {
+    var preferences = Preferences()
+    preferences.proactivePanelsEnabled = true
+    preferences.sideThreadOpenTarget = .panel
+    let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+    workspace.connected = true
+    let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+    let parent = Chat(id: "trail-map", projectID: project.id, title: "Check the trail", status: .working, updatedAt: .now)
+    var child = Chat(id: "verify", projectID: project.id, title: "Verify trail-map", status: .working, updatedAt: .now)
+    child.parentID = parent.id
+    var next = Chat(id: "notes", projectID: project.id, title: "Read field-notes", status: .working, updatedAt: .now)
+    next.parentID = parent.id
+    workspace.update(.init(projects: [project], chats: [parent, child]))
+    let panel = try #require(workspace.inspector)
+    workspace.update(.init(projects: [project], chats: [parent, child, next]))
+    #expect(workspace.inspector === panel)
+    #expect(panel.doc.subviews.compactMap { ($0 as? ActionButton)?.title } == [child.title, next.title])
+    workspace.update(.init(projects: [project], chats: [parent]))
+    #expect(panel.status.stringValue == "No subagents yet")
+    #expect(panel.doc.subviews.isEmpty)
+    workspace.update(.init(projects: [project], chats: [parent, child]))
+    let row = try #require(panel.doc.subviews.compactMap { $0 as? ActionButton }.first)
+    let event = try #require(CGEvent(mouseEventSource: nil, mouseType: .otherMouseUp,
+      mouseCursorPosition: .zero, mouseButton: .center))
+    row.otherMouseUp(with: try #require(NSEvent(cgEvent: event)))
+    #expect(workspace.current?.id == child.id)
   }
 }
