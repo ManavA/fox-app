@@ -180,7 +180,7 @@ extension Settings {
     }
     gallery.lightTheme = nil
     gallery.darkTheme = nil
-    let cards = AppearanceThemeCards(gallery) { [weak self] look in self?.useGalleryTheme(look) }
+    let cards = AppearanceThemeCards(gallery, columns: 5) { [weak self] look in self?.useGalleryTheme(look) }
     cards.filter(themeQuery)
     rows.block(cards)
     if let themes = preferences.customThemes, !themes.isEmpty {

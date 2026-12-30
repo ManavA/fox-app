@@ -240,6 +240,11 @@ final class Inspector: Surface {
     }
   }
   func render(_ value: Checkout) {
+    defer {
+      if workspace?.current?.id == chat, value.workingTree.filesOmitted != true {
+        workspace?.chromeChangesCount = value.workingTree.files.count
+      }
+    }
     guard !showingChanges || changesScope.readsWorkingTree else { return }
     if showingChanges, changesScope == .staged || changesScope == .unstaged {
       #if !FOX_STORE

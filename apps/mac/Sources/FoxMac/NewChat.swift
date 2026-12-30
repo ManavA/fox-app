@@ -1,132 +1,306 @@
 import AppKit
 import FoxKit
 
-@MainActor final class NewChat {
-  let projects: [Project], providers: [Provider]
-  let project, branch, agent, model, mode: Choice
-  let panel = NSAlert()
-  let remote: RemoteServer
-  let style: Style
-  var refs = [Branch]()
-  var generation = 0
-  let modes = ["approval-required", "auto-accept-edits", "auto", "full-access"]
-  init(_ w: Workspace, _ server: RemoteServer, _ id: String) {
-    style = w.s
-    projects = w.shell.projects
-    providers = w.providers
-    remote = server
-    project = Choice("Project", [], "") { _ in }
-    branch = Choice("Checkout", [], "") { _ in }
-    agent = Choice("Agent", [], "") { _ in }
-    model = Choice("Model", [], "") { _ in }
-    mode = Choice(
-      "Permissions", ["Ask for approval", "Accept edits", "Automatic", "Full access"],
-      "Ask for approval"
-    ) { _ in }
+struct NewChatChoices: Codable, Equatable {
+  var projectID: String?
+  var folder: String? = nil
+  var permission: String
+  var branch: String? = nil
+  var worktree = false
+  var scratch: Bool?
+  var commandID = UUID().uuidString
+  var messageID = UUID().uuidString
+
+  static let permissions = ["approval-required", "auto-accept-edits", "auto", "full-access"]
+  static let permissionNames = ["Supervised", "Auto-accept edits", "Auto", "Full access"]
+}
+
+extension Workspace {
+  var lastDraftPermission: String {
+    #if FOX_STORE
+      p.lastDraftPermission ?? "full-access"
+    #else
+      p.lastDraftPermission ?? p.threadPermissions ?? "full-access"
+    #endif
+  }
+
+  func openProjectMenu() {
+    if let focused, focused.draft.newChat != nil {
+      focused.showDraftProjects(anchor: projectMenu)
+      return
+    }
+    let menu = NSMenu()
+    menu.appearance = appearance
+    if let project = chromeProject?.id {
+      menu.chatAction("New chat in this project") { [weak self] in self?.newChat(project) }
+    }
+    menu.chatAction("Add project") { [weak self] in self?.addProject() }
+    menu.popUp(positioning: nil, at: .zero, in: projectMenu)
+  }
+
+  func chooseDraftFolder(_ chat: Conversation) {
+    guard let window else { return }
     #if !FOX_STORE
-      if let index = modes.firstIndex(of: w.p.threadPermissions ?? "") {
-        mode.selectItem(at: index)
+      if owner?.root.localSetup != nil {
+        let panel = NSOpenPanel()
+        panel.title = "Open Folder"
+        panel.prompt = "Open"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.beginSheetModal(for: window) { [weak chat] result in
+          if result == .OK, let path = panel.url?.path { chat?.setDraftFolder(path) }
+        }
+        return
       }
     #endif
-    panel.messageText = "New Chat"
-    panel.informativeText =
-      "Choose a branch. Fox creates a worktree for branches without a checkout."
-    panel.addButton(withTitle: "Create Chat")
-    panel.addButton(withTitle: "Cancel")
-    let form = Surface(frame: NSRect(x: 0, y: 0, width: 390, height: 195))
-    for (i, field) in [project, branch, agent, model, mode].enumerated() {
-      let y = CGFloat(i) * 38
-      form.put(NSTextField(labelWithString: field.toolTip ?? ""), 0, y + 6, 105, 24)
-      form.put(field, 108, y, 282, 30)
-    }
-    panel.accessoryView = form
-    for p in projects {
-      project.menu?.addItem(withTitle: p.name, action: nil, keyEquivalent: "").toolTip = p.path
-    }
-    project.selectItem(at: projects.firstIndex { $0.id == id } ?? 0)
-    agent.autoenablesItems = false
-    for p in providers {
-      let item = NSMenuItem(title: p.title, action: nil, keyEquivalent: "")
-      item.image = p.icon(style)
-      item.isEnabled = !p.models.isEmpty
-      item.toolTip = p.status
-      agent.menu?.addItem(item)
-    }
-    agent.selectItem(at: providers.firstIndex { $0.instanceId == w.defaultModel?.instanceId } ?? 0)
-    agent.choose = { [weak self] _ in self?.models(nil) }
-    project.choose = { [weak self] _ in self?.load() }
-    models(w.defaultModel?.model)
-    load()
-  }
-  func models(_ slug: String?) {
-    model.removeAllItems()
-    guard providers.indices.contains(agent.indexOfSelectedItem) else { return }
-    let provider = providers[agent.indexOfSelectedItem]
-    let list = provider.models
-    for m in list {
-      let item = model.menu?.addItem(withTitle: m.name, action: nil, keyEquivalent: "")
-      item?.image = provider.icon(style, model: m.slug)
-      item?.toolTip = m.slug
-    }
-    model.selectItem(at: list.firstIndex { $0.slug == slug } ?? 0)
-  }
-  func load() {
-    generation += 1
-    let token = generation
-    let cwd = projects[project.indexOfSelectedItem].path
-    branch.removeAllItems()
-    branch.addItem(withTitle: "Loading…")
-    panel.buttons[0].isEnabled = false
-    Task {
-      let list = (try? await remote.branches(cwd)) ?? []
-      guard token == generation else { return }
-      refs = list
-      branch.removeAllItems()
-      branch.addItem(withTitle: "Project folder")
-      for ref in list {
-        let suffix =
-          ref.current ? "Current" : ref.worktreePath == nil ? "Create worktree" : "Worktree"
-        branch.addItem(withTitle: ref.name + " (" + suffix + ")")
-      }
-      branch.selectItem(at: list.firstIndex { $0.current }.map { $0 + 1 } ?? 0)
-      panel.buttons[0].isEnabled = true
+    prompt("Open Folder", "Enter an existing folder on the connected computer.", submit: "Open") {
+      [weak chat] path in chat?.setDraftFolder(path)
     }
   }
-  func present(_ w: Workspace) {
-    guard let window = w.window else { return }
-    panel.beginSheetModal(for: window) { [self] result in
-      guard result == .alertFirstButtonReturn, w.connected,
-        providers.indices.contains(agent.indexOfSelectedItem)
-      else { return }
-      let provider = providers[agent.indexOfSelectedItem]
-      guard provider.models.indices.contains(model.indexOfSelectedItem) else { return }
-      let slug = provider.models[model.indexOfSelectedItem].slug
+}
+
+extension Conversation {
+  var draftProject: Project? {
+    let id = draft.newChat?.projectID ?? workspace?.shell.chats.first { $0.id == self.id }?.projectID
+    return workspace?.shell.projects.first { $0.id == id }
+  }
+
+  var isScratchChat: Bool {
+    draft.newChat?.scratch == true
+      || draftProject.map { $0.path == workspace?.scratchRoot } == true
+  }
+
+  var hasDraftProject: Bool { !isScratchChat && (draftProject != nil || draft.newChat?.folder != nil) }
+  var canLaunchDraft: Bool { hasDraftProject || isScratchChat }
+
+  func startWithoutProject() {
+    guard let remote = server as? RemoteServer, workspace?.scratchRoot != nil,
+      !draft.sending, let original = draft.newChat, draft.pendingFirstMessage == nil else { return }
+    let request = Task { [weak self] in
+      do {
+        let id = try await remote.ensureScratchProject()
+        guard let self, !Task.isCancelled, draft.newChat == original, !draft.sending else { return }
+        draft.newChat?.projectID = id
+        draft.newChat?.scratch = true
+        draft.newChat?.folder = nil
+        draft.newChat?.branch = nil
+        draft.newChat?.worktree = false
+        draft.registeredFolder = false
+        refresh()
+        window?.makeFirstResponder(editor)
+      } catch { self?.report?(error.localizedDescription) }
+    }
+    scratchTask?.cancel()
+    scratchTask = request
+  }
+
+  func updateDraftBranch() {
+    let current = hasDraftProject && draft.newChat != nil ? draftProject?.path ?? draft.newChat?.folder : nil
+    guard draftBranchPath != current else { return }
+    draftBranchPath = current
+    draftBranchName = nil
+    draftBranchTask?.cancel()
+    guard let current, let reader = server as? any ProjectReader else { return }
+    draftBranchTask = Task { [weak self] in
+      let checkout = try? await reader.checkout(current)
+      guard let self, !Task.isCancelled, draftBranchPath == current else { return }
+      draftBranchName = checkout?.refName
+      refresh()
+    }
+  }
+
+  func setDraftFolder(_ path: String) {
+    guard let workspace, draft.newChat != nil, !draft.sending else { return }
+    let existing = workspace.shell.projects.first { $0.path == path }
+    if draft.newChat?.folder == path || (existing != nil && draft.newChat?.projectID == existing?.id) { return }
+    draft.registeredFolder = false
+    draft.newChat?.projectID = existing?.id ?? UUID().uuidString
+    draft.newChat?.scratch = nil
+    draft.newChat?.folder = existing == nil ? path : nil
+    draft.newChat?.branch = nil
+    workspace.recentDraftFolders.removeAll { $0 == path }
+    workspace.recentDraftFolders.insert(path, at: 0)
+    workspace.recentDraftFolders = Array(workspace.recentDraftFolders.prefix(8))
+    refresh()
+  }
+
+  func refreshDraftControls() {
+    updateDraftBranch()
+    let empty = isHero
+    heroHeading.stringValue = hasDraftProject ? "What should we build?" : "Add a project to start"
+    let title = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
+    heroProject.title = isScratchChat ? "No project" : title ?? "Open Folder…"
+    scratchLink.isHidden = !empty || isScratchChat || workspace?.scratchRoot == nil || draft.newChat == nil
+    heroProject.setAccessibilityLabel(heroProject.title)
+    let editable = !draft.sending && draft.pendingFirstMessage == nil
+    heroProject.isEnabled = draft.newChat != nil && editable
+    heroHeading.isHidden = !empty
+    heroProject.isHidden = !empty || (draft.newChat == nil && title == nil)
+    let new = draft.newChat != nil
+    permission.isHidden = !new && !empty
+    checkout.isHidden = isScratchChat || !new && !empty
+    branch.isHidden = isScratchChat || !new && !empty && existingCheckout?.branch == nil
+    if let choices = draft.newChat {
+      permission.selectItem(at: NewChatChoices.permissions.firstIndex(of: choices.permission) ?? 0)
+      checkout.selectItem(at: choices.worktree ? 1 : 0)
+      branch.title = choices.branch ?? draftBranchName ?? "Current branch"
+      branch.isEnabled = hasDraftProject && editable
+      checkout.isEnabled = hasDraftProject && editable
+      permission.isEnabled = editable
+    } else {
+      checkout.selectItem(at: existingCheckout?.worktreePath == nil ? 0 : 1)
+      checkout.isEnabled = false
+      branch.title = existingCheckout?.branch ?? "Current branch"
+      branch.isEnabled = false
+      permission.selectItem(at: NewChatChoices.permissions.firstIndex(of: existingCheckout?.runtimeMode ?? "") ?? 0)
       #if FOX_STORE
-        let selected = FoxModel(instanceId: provider.instanceId, model: slug)
+        permission.isEnabled = false
       #else
-        let selected = FoxModel(
-          instanceId: provider.instanceId, model: slug,
-          options: w.p.settingOptions(agent: provider.instanceId, model: slug))
+        permission.isEnabled = existingCheckout != nil && online && !draft.sending
       #endif
-      let folder = projects[project.indexOfSelectedItem]
-      let i = branch.indexOfSelectedItem - 1
-      let ref = refs.indices.contains(i) ? refs[i] : nil
-      let permission = modes[mode.indexOfSelectedItem]
-      let id = UUID().uuidString
-      w.pendingChats.insert(id)
-      Task {
-        defer { w.pendingChats.remove(id) }
-        var path = ref?.current == true ? nil : ref?.worktreePath
-        do {
-          if let ref, !ref.current, path == nil {
-            path = try await remote.createWorktree(folder.path, ref.name)
-          }
-          try await remote.startChat(
-            project: folder.id, id: id, model: selected, mode: permission, branch: ref?.name,
-            path: path)
-          w.open(id)
-        } catch { w.report(error.localizedDescription + (path.map { "\nWorktree: " + $0 } ?? "")) }
+    }
+    hint.stringValue = if new && !canLaunchDraft {
+      "Choose a project above to start a chat"
+    } else {
+      s.terminal ? "" : "Ask anything. @ files, $ skills, / commands"
+    }
+    #if !FOX_STORE
+      chatActions.isHidden = new
+    #endif
+  }
+
+  func showDraftProjects(anchor: NSView? = nil) {
+    guard let workspace, draft.newChat != nil else { return }
+    if workspace.shell.projects.isEmpty && workspace.recentDraftFolders.isEmpty && workspace.scratchRoot == nil {
+      workspace.chooseDraftFolder(self)
+      return
+    }
+    let menu = NSMenu()
+    menu.appearance = appearance
+    for project in workspace.shell.projects where project.path != workspace.scratchRoot {
+      let item = menu.addItem(withTitle: project.name, action: #selector(selectDraftProject), keyEquivalent: "")
+      item.representedObject = project.path
+      item.target = self
+    }
+    let recent = workspace.recentDraftFolders.filter { path in
+      !workspace.shell.projects.contains { $0.path == path }
+    }
+    if !recent.isEmpty {
+      if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+      for folder in recent {
+        let item = menu.addItem(withTitle: folder, action: #selector(selectDraftProject), keyEquivalent: "")
+        item.representedObject = folder
+        item.target = self
       }
+    }
+    if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+    if workspace.scratchRoot != nil {
+      menu.chatAction("Start without a project") { [weak self] in self?.startWithoutProject() }
+    }
+    menu.addItem(withTitle: "Open Folder…", action: #selector(openDraftFolder), keyEquivalent: "").target = self
+    menu.popUp(positioning: nil, at: .zero, in: anchor ?? heroProject)
+  }
+
+  @objc private func openDraftFolder() { workspace?.chooseDraftFolder(self) }
+
+  @objc private func selectDraftProject(_ item: NSMenuItem) {
+    if let path = item.representedObject as? String { setDraftFolder(path) }
+  }
+
+  func showDraftBranches() {
+    guard let path = draftProject?.path ?? draft.newChat?.folder else { return }
+    #if !FOX_STORE
+      if workspace?.owner?.root.localSetup != nil {
+        branch.isEnabled = false
+        Task { [weak self] in
+          let names = await Task.detached { try? LocalGitIndex.branchNames(in: path) }.value
+          guard let self, (draftProject?.path ?? draft.newChat?.folder) == path else { return }
+          refresh()
+          if window?.isKeyWindow == true { draftBranchMenu(names ?? []) }
+        }
+        return
+      }
+    #endif
+    draftBranchMenu([])
+  }
+
+  private func draftBranchMenu(_ names: [String]) {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    menu.addItem(withTitle: draftBranchName.map { "Current branch (\($0))" } ?? "Current branch", action: #selector(selectDraftBranch), keyEquivalent: "").target = self
+    for name in names {
+      let item = menu.addItem(withTitle: name, action: #selector(selectDraftBranch), keyEquivalent: "")
+      item.target = self
+      item.representedObject = name
+      item.state = draft.newChat?.branch == name ? .on : .off
+    }
+    if names.isEmpty {
+      menu.chatAction("Choose branch…") { [weak self] in
+        guard let self else { return }
+        prompt("Branch", "Enter a branch on the connected computer.",
+          draft.newChat?.branch ?? "", submit: "Choose") { [weak self] value in
+          self?.draft.newChat?.branch = value
+          self?.refresh()
+        }
+      }
+    }
+    menu.popUp(positioning: nil, at: .zero, in: branch)
+  }
+
+  @objc private func selectDraftBranch(_ item: NSMenuItem) {
+    draft.newChat?.branch = item.representedObject as? String
+    refresh()
+  }
+
+  func sendFirstMessage(
+    _ choices: NewChatChoices, text: String, attachments: [FoxKit.Attachment]
+  ) async throws {
+    guard let workspace, let model = draft.selection, let project = choices.projectID else {
+      throw FoxClientError.rejected("Choose a project and set up an agent to send a message.")
+    }
+    if let folder = choices.folder, !workspace.shell.projects.contains(where: { $0.id == project }),
+      !draft.registeredFolder {
+      try await server.send(.newProject(id: project, title: (folder as NSString).lastPathComponent, path: folder, commandID: project))
+      draft.registeredFolder = true
+    }
+    workspace.pendingChats.insert(id)
+    do {
+      let message: FirstMessage
+      if let pending = draft.pendingFirstMessage {
+        message = pending
+      } else {
+        let branch = if choices.worktree && choices.branch == nil, let server = server as? RemoteServer,
+          let cwd = draftProject?.path ?? choices.folder {
+          try await server.checkout(cwd).refName
+        } else { choices.branch }
+        message = FirstMessage(
+          commandID: choices.commandID, chat: id, project: project, model: model,
+          permission: choices.permission, workspace: .init(worktree: choices.worktree, branch: branch),
+          messageID: choices.messageID, text: text, attachments: attachments)
+        draft.pendingFirstMessage = message
+        workspace.owner?.root.save()
+      }
+      try await server.send(.firstMessage(message))
+      draft.pendingFirstMessage = nil
+      draft.newChat = nil
+      draft.launched = true
+      let defaults = workspace.owner?.root.workspace ?? workspace
+      defaults.p.lastDraftPermission = choices.permission
+      defaults.p.agent = model.instanceId
+      defaults.p.model = model.model
+      defaults.changed?()
+      if workspace.shell.chats.contains(where: { $0.id == id }) { workspace.pendingChats.remove(id) }
+      draft.visible?.finishDraftLaunch(
+        text: message.initialMessage.text, messageID: message.initialMessage.messageId,
+        attachments: message.initialMessage.attachments)
+    } catch {
+      if case FoxClientError.rejected = error {
+        draft.pendingFirstMessage = nil
+        draft.newChat?.commandID = UUID().uuidString
+        draft.newChat?.messageID = UUID().uuidString
+      }
+      workspace.pendingChats.remove(id)
+      throw error
     }
   }
 }

@@ -82,6 +82,15 @@
         .compactMap { $0 }.joined(separator: ", ")
     }
 
+    var ready: Bool { enabled && found && auth == "authenticated" }
+    var onboardingState: String {
+      if ready { return "Ready" }
+      if !enabled { return "Off" }
+      if !found { return "Not set up" }
+      if auth == "unauthenticated" { return "Sign in to use this agent" }
+      return status
+    }
+
     var actionTitle: String {
       if auth == "authenticated" { return "Manage" }
       if canSignIn && (found || driver == "github") { return "Sign in…" }
@@ -96,6 +105,8 @@
     let local: Bool
     @Published var style: Style?
     var provider: ((String) -> Provider?)?
+    var expandMoreAgents = false
+    @Published var onboardingQueue = [SetupRow]()
     @Published var agents: [SetupRow] = []
     @Published var github: GitHubSetup?
     @Published var loaded = false
@@ -306,18 +317,57 @@
     }
   }
 
+  private struct OnboardingOutlineButton: ButtonStyle {
+    let style: Style?
+
+    func makeBody(configuration: Configuration) -> some View {
+      let outline = RoundedRectangle(cornerRadius: 6)
+      configuration.label
+        .font(.callout.weight(.medium))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background {
+          outline.fill(Color(nsColor: configuration.isPressed
+            ? style?.pressed ?? .controlBackgroundColor : style?.panel ?? .windowBackgroundColor))
+        }
+        .overlay { outline.strokeBorder(Color(nsColor: style?.line ?? .separatorColor)) }
+        .contentShape(outline)
+    }
+  }
+
   struct AgentSetupPage: View {
     @ObservedObject var model: AgentSetupModel
     var firstRun = false
     var focusedOnly = false
+    var embedded = false
     @Environment(\.colorScheme) private var colorScheme
     var done: (() -> Void)?
     var openProject: (() -> Void)?
+    var onSummary: ((Int, Bool) -> Void)?
     @State private var reload = 0
+    @State private var moreAgents = false
+    @State private var catalog: OnboardingAgentCatalog?
+    private let featured = ["claudeAgent", "codex", "antigravity", "cursor"]
+
+    private var featuredAgents: [SetupRow] {
+      let first = featured.flatMap { driver in model.agents.filter { $0.driver == driver } }
+      return first + model.agents.filter { $0.enabled && !featured.contains($0.driver) }
+    }
+
+    private var additionalAgents: [SetupRow] {
+      model.agents.filter { !$0.enabled && !featured.contains($0.driver) }
+    }
+
 
     var body: some View {
+      let contents = setupContents
+      if embedded { contents.buttonStyle(OnboardingOutlineButton(style: model.style)) }
+      else { contents }
+    }
+
+    private var setupContents: some View {
       VStack(alignment: .leading, spacing: 0) {
-        if !focusedOnly {
+        if !focusedOnly && !embedded {
           HStack {
             VStack(alignment: .leading, spacing: 4) {
               Text(firstRun ? "Set up agents" : "Agents").font(.title2.weight(.semibold))
@@ -338,8 +388,55 @@
         } else {
           ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-              ForEach(model.agents) { row in line(row) }
-              if model.githubLoaded { line(SetupRow(github: model.github)) }
+              if embedded {
+                ForEach(featuredAgents) { row in line(row) }
+                if !additionalAgents.isEmpty || model.loaded {
+                  Button {
+                    moreAgents.toggle()
+                  } label: {
+                    HStack(spacing: 6) {
+                      Label("Add more agents", systemImage: "plus")
+                      if !moreAgents {
+                        ForEach(additionalAgents) { row in icon(row) }
+                      }
+                      Spacer(minLength: 4)
+                      Image(systemName: moreAgents ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 9, weight: .medium))
+                    }
+                    .contentShape(Rectangle())
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 11)
+                  }
+                  .buttonStyle(.plain)
+                  .accessibilityValue(moreAgents ? "Expanded" : "Collapsed")
+                  if moreAgents {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 0) {
+                      ForEach(additionalAgents) { row in line(row) }
+                      if model.githubLoaded { line(SetupRow(github: model.github)) }
+                    }
+                    if model.agents.contains(where: { $0.driver == "claudeAgent" && $0.found }) {
+                      catalogRow(.openrouter, symbol: "link.circle")
+                      catalogRow(.deepseek, symbol: "circle.hexagongrid")
+                      catalogRow(.opencode, symbol: "terminal")
+                    }
+                    catalogRow(.registry, symbol: "infinity")
+                  }
+                  if model.loaded && !featuredAgents.contains(where: \.ready) && !featuredAgents.isEmpty {
+                    HStack {
+                      Spacer()
+                      Button("Set up all") {
+                        model.onboardingQueue = featuredAgents.filter { !$0.ready }
+                        advanceSetup()
+                      }
+                      .buttonStyle(OnboardingOutlineButton(style: model.style))
+                    }
+                  }
+                }
+              } else {
+                ForEach(model.agents) { row in line(row) }
+                if model.githubLoaded { line(SetupRow(github: model.github)) }
+              }
               if !model.loaded && model.failure == nil {
                 ProgressView("Checking agents…").padding()
               }
@@ -347,7 +444,8 @@
                 Text("No agents are configured on this computer.").padding()
               }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, embedded ? 17 : 20)
+            .padding(.vertical, embedded ? 12 : 0)
           }
         }
         if let error = model.failure {
@@ -366,11 +464,43 @@
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .foregroundStyle(Color(nsColor: model.style?.text ?? .labelColor))
-      .background(Color(nsColor: model.style?.canvas ?? .windowBackgroundColor))
-      .task(id: reload) { await model.watch() }
+      .background(embedded ? Color.clear : Color(nsColor: model.style?.canvas ?? .windowBackgroundColor))
+      .task(id: reload) {
+        moreAgents = model.expandMoreAgents
+        await model.watch()
+      }
+      .onChange(of: model.agents.filter(\.ready).count, initial: true) { _, ready in
+        if model.loaded { onSummary?(ready, moreAgents) }
+      }
+      .onChange(of: model.loaded) { _, loaded in
+        if loaded { onSummary?(model.agents.filter(\.ready).count, moreAgents) }
+      }
+      .onChange(of: moreAgents) { _, expanded in
+        onSummary?(model.agents.filter(\.ready).count, expanded)
+      }
+      .sheet(item: $catalog) { catalog in
+        OnboardingAgentCatalogSheet(catalog: catalog, server: model.server) {
+          self.catalog = nil
+        }
+      }
       .onReceive(NotificationCenter.default.publisher(for: .nativeGitHubStatusNeedsRefresh)) { _ in
         Task { await model.refreshGitHub() }
       }
+    }
+
+    private func advanceSetup() {
+      if model.onboardingQueue.isEmpty { model.clear() }
+      else { model.select(model.onboardingQueue.removeFirst()) }
+    }
+
+    private func catalogRow(_ item: OnboardingAgentCatalog, symbol: String) -> some View {
+      HStack {
+        Label(item.title, systemImage: symbol)
+        Spacer()
+        Button(item == .registry ? "Browse" : "Add") { catalog = item }
+          .help(item.title)
+      }
+      .padding(.vertical, 5)
     }
 
     func icon(_ row: SetupRow) -> some View {
@@ -397,19 +527,38 @@
           icon(row)
           VStack(alignment: .leading, spacing: 3) {
             Text(row.title).fontWeight(.medium)
-            Text(row.status).foregroundStyle(.secondary).font(.callout)
+            if !embedded {
+              Text(row.status).foregroundStyle(.secondary).font(.callout)
+            } else if row.driver == "cursor" {
+              Text("Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if row.driver == "antigravity" && !row.ready {
+              Text("Use Gemini models with your Google account.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if !row.found {
+              Text("Not set up").font(.caption).foregroundStyle(.secondary)
+            }
           }
           Spacer()
-          if !row.enabled {
-            Button("Turn on") { model.enable(row) }.disabled(model.busy)
+          if embedded {
+            if row.ready {
+              Label("Ready", systemImage: "checkmark")
+                .font(.callout.weight(.medium))
+                .foregroundStyle(Color(nsColor: model.style?.green ?? .systemGreen))
+            } else {
+              Button(row.found || row.driver == "cursor" ? "Sign in" : "Set up") { model.select(row) }
+                .buttonStyle(OnboardingOutlineButton(style: model.style))
+                .disabled(model.busy)
+            }
+          } else {
+            if !row.enabled {
+              Button("Turn on") { model.enable(row) }.disabled(model.busy)
+            }
+            Button(row.actionTitle) { model.select(row) }.disabled(model.busy)
           }
-          Button(row.actionTitle) {
-            model.select(row)
-          }
-          .disabled(model.busy)
         }
-        .padding(.vertical, 10)
-        Divider()
+        .padding(.vertical, embedded ? 8 : 10)
+        if !embedded { Divider() }
       }
     }
 
@@ -423,10 +572,17 @@
           if focusedOnly {
             Button("Done") { done?() }
           } else {
-            Button {
-              model.clear()
-            } label: {
-              Label("All Agents", systemImage: "chevron.left")
+            HStack {
+              Button {
+                model.onboardingQueue.removeAll()
+                model.clear()
+              } label: {
+                Label("All Agents", systemImage: "chevron.left")
+              }
+              Spacer()
+              if !model.onboardingQueue.isEmpty {
+                Button("Next agent", action: advanceSetup).disabled(model.busy)
+              }
             }
           }
           HStack(spacing: 12) {

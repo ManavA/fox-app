@@ -59,19 +59,11 @@ extension Workspace {
 
 extension SourceList {
   func settingsInboxSections(_ chats: [Chat]) -> [(title: String, chats: [Chat])] {
-    let waiting = chats.filter(\.needsYou)
-    let pinned = chats.filter { !$0.needsYou && pins.contains($0.id) }
-    let inbox = chats.filter { !$0.needsYou && !pins.contains($0.id) }
-    if s.sidebarGroupChatsByProject { return [("Needs you", waiting), ("Pinned", pinned)] }
-    if s.sidebarAgentsByState {
-      return [("Needs you", waiting), ("Pinned", pinned)]
-        + ChatStatus.allCases.filter { $0 != .needsYou }.map { state in
-          (state.title, inbox.filter { $0.status == state })
-        }
+    let working = s.sidebarAgentsByState || s.sidebarWorkingShelfEnabled
+    return ChatStatus.allCases.filter { working || $0 != .working }.map { state in
+      let title = !working && state == .idle ? "Chats" : state.title
+      return (title, chats.filter { $0.status == state || !working && state == .idle && $0.status == .working })
     }
-    let working = s.sidebarWorkingShelfEnabled ? inbox.filter { $0.status == .working } : []
-    let remaining = s.sidebarWorkingShelfEnabled ? inbox.filter { $0.status != .working } : inbox
-    return [("Needs you", waiting), ("Pinned", pinned), ("Working", working), ("Chats", remaining)]
   }
 
   func confirmSettingsUnpin(_ chat: Chat) -> Bool {

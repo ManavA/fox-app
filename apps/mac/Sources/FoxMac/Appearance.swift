@@ -164,6 +164,7 @@ struct Preferences: Codable {
   var restore = true
   #if !FOX_STORE
     var terminalColors: TerminalColors?
+    var importedTerminalLook: GhosttyLook?
     var terminalPrefixSpace: Bool?
     var terminalLayouts: [String: Layout]?
     var agentModels: [String: String]?
@@ -181,6 +182,8 @@ struct Preferences: Codable {
   var origin = ""
   var agent = "codex"
   var model = ""
+  var lastDraftPermission: String?
+  var favoriteModels: [String]?
 
   func settingsStyleDiffers(from other: Self) -> Bool {
     look != other.look || appLook != other.appLook || mode != other.mode

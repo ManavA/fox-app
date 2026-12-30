@@ -157,6 +157,13 @@
       return result
     }
 
+    var completedOnboarding: Bool {
+      guard let value = storage?["t3code:client-settings:v1"],
+        let settings = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any]
+      else { return false }
+      return settings["onboardingCompletedAt"] is String
+    }
+
     func drafts(for environment: String)
       -> (threads: [String: SavedWorkspace.Message], unsent: [SavedWorkspace.Message])
     {

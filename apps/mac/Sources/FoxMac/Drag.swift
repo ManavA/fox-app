@@ -502,6 +502,7 @@ extension Application: NSWindowDelegate {
     w.providers = workspace.providers
     w.connected = workspace.connected
     w.permissions = workspace.permissions
+    w.scratchRoot = workspace.scratchRoot
     w.terminals = workspace.terminals
     w.status.stringValue = workspace.status.stringValue
     w.update(workspace.shell)

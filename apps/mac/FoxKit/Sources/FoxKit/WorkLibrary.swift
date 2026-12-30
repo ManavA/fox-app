@@ -11,6 +11,7 @@ package struct AgentImportCandidate: Decodable, Sendable {
   package let path, title: String
   package let projectId: String?
   package let sources: [String]
+  package let lastActiveAt: String?
   package let threadCount: Int
   package let alreadyImported: Bool
 }

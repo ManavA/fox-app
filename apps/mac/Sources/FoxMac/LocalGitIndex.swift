@@ -112,6 +112,12 @@
       else { throw Problem.wrongCheckout }
     }
 
+    static func branchNames(in folder: String) throws -> [String] {
+      let index = Self(root: URL(filePath: folder), branch: "")
+      let refs = try index.git(["for-each-ref", "--count=200", "--format=%(refname:short)", "refs/heads"])
+      return String(decoding: refs, as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init)
+    }
+
     private func git(_ arguments: [String], input: Data? = nil) throws -> Data {
       let child = Process()
       child.executableURL = URL(filePath: "/usr/bin/git")

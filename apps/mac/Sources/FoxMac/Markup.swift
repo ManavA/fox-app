@@ -425,24 +425,37 @@ final class ActivityRow: ActionButton {
 }
 
 private final class MessageCopyButton: ActionButton {
-  var rowHovered = false { didSet { updateVisibility() } }
+  var showOnHover = false { didSet { updateVisibility() } }
+  private var focused = false
+  private var voiceOverObservation: NSKeyValueObservation?
 
   override var acceptsFirstResponder: Bool { true }
 
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    voiceOverObservation = window == nil ? nil : NSWorkspace.shared.observe(\.isVoiceOverEnabled) {
+      [weak self] _, _ in
+      Task { @MainActor in self?.updateVisibility() }
+    }
+    updateVisibility()
+  }
+
   override func becomeFirstResponder() -> Bool {
     guard super.becomeFirstResponder() else { return false }
-    alphaValue = 1
+    focused = true
+    updateVisibility()
     return true
   }
 
   override func resignFirstResponder() -> Bool {
     guard super.resignFirstResponder() else { return false }
-    alphaValue = rowHovered ? 1 : 0
+    focused = false
+    updateVisibility()
     return true
   }
 
   private func updateVisibility() {
-    alphaValue = rowHovered || window?.firstResponder === self ? 1 : 0
+    alphaValue = showOnHover || focused || NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0
   }
 }
 
@@ -500,12 +513,12 @@ final class MessageRow: Surface {
 
   override func mouseEntered(with event: NSEvent) {
     hovering = true
-    copyButton?.rowHovered = true
+    copyButton?.showOnHover = true
   }
 
   override func mouseExited(with event: NSEvent) {
     hovering = false
-    copyButton?.rowHovered = false
+    copyButton?.showOnHover = false
   }
 
 
@@ -737,24 +750,23 @@ final class MessageRow: Surface {
         board.clearContents()
         board.writeObjects([s.messageClipboard(item)])
       }
-      let label = user ? "Copy prompt" : "Copy answer"
-      let copy = MessageCopyButton(title: label, target: nil, action: nil)
-      copy.setAccessibilityLabel(label)
-      copy.toolTip = label
-      copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
-      copy.imagePosition = .imageOnly
-      copy.isBordered = false
-      copy.contentTintColor = s.text
+      let title = user ? "Copy prompt" : "Copy answer"
+      let copy = MessageCopyButton(title: title, target: nil, action: nil)
+      copy.setAccessibilityLabel(title)
+      copy.toolTip = title
       copy.target = copy
       copy.action = #selector(ActionButton.invoke)
+      copy.isBordered = false
+      copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+      copy.imagePosition = .imageOnly
+      copy.contentTintColor = s.muted
+      copy.showOnHover = hovering
       copy.run = { [weak self] in self?.copyMessage() }
-      copy.rowHovered = hovering
       copyButton = copy
       body.menu = menu
       box.menu = menu
       copy.menu = menu
-      put(copy, user ? left + column - 25 : left, topGap + y + 1, 25, 23)
-      return topGap + y + 26
+      put(copy, user ? max(0, x - 25) : min(width - 25, x + w), max(0, topGap + y - 22), 25, 23)
     }
     return topGap + y + bottom
   }

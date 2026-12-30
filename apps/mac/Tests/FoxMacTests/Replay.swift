@@ -88,7 +88,9 @@ import Testing
       }
       try picture("15-file-suggestion")
       chat.editor.keyDown(with: try pressKey("\t", code: 48, flags: [], in: app.main))
-      #expect(chat.editor.string.contains("](./Trail%20Notes.swift)"))
+      #expect(chat.editor.attributedString().containsAttachments(in: NSRange(
+        location: 0, length: chat.editor.attributedString().length)))
+      #expect(chat.editor.promptText.contains("](./Trail%20Notes.swift)"))
 
       #expect(menu.performKeyEquivalent(with: try pressKey("p", code: 35, flags: .command, in: app.main)))
       let files = try #require(workspace.palette)
@@ -107,8 +109,13 @@ import Testing
       try picture("17-search-project")
       search.performSelection()
       let panel = try #require(workspace.inspector)
-      await panel.loadTask?.value
-      #expect((panel.detail.documentView as? NSTextView)?.string.contains("let viewport") == true)
+      let preview = try #require(panel.files)
+      await preview.load?.value
+      await preview.preview?.value
+      let source = try #require(preview.subviews.compactMap {
+        ($0 as? NSScrollView)?.documentView as? NSTextView
+      }.first { $0.accessibilityLabel() == "Source preview" })
+      #expect(source.string.contains("let viewport"))
       try picture("18-project-file-preview")
     }
   }

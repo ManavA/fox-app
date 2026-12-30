@@ -258,7 +258,9 @@ extension DailyPartTwoTests {
     let fixture = FixtureServer()
     var stream = fixture.shell().makeAsyncIterator()
     let state = try #require(try await stream.next())
-    let workspace = Workspace(fixture, Preferences(), Tabs(), live: false)
+    var preferences = Preferences()
+    preferences.boringSidebarEnabled = true
+    let workspace = Workspace(fixture, preferences, Tabs(), live: false)
     workspace.update(state)
     let first = state.projects[0].id, second = state.projects[1].id
     workspace.moveProject(second, before: first)

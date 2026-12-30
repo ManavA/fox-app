@@ -52,6 +52,7 @@ cat >"$contents/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSScreenCaptureUsageDescription</key><string>Fox uses screen capture when an authorized agent needs to see an app.</string>
 <key>NSMicrophoneUsageDescription</key><string>Fox uses the microphone for dictation.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Fox uses on-device speech recognition to turn dictation into draft chat text.</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>

@@ -308,10 +308,9 @@ import FoxKit
         rows.item("What’s new", icon: "sparkles", controls: [
           rows.action("View", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) }
         ])
-        if let setup = workspace.owner?.root.localSetup {
-          let open = rows.action("Open", for: "welcome page") { [weak self] in
-            self?.window?.close()
-            setup.start()
+        if let app = workspace.owner?.root, app.localSetup != nil {
+          let open = rows.action("Open", for: "welcome page") { [weak app] in
+            app?.showFirstRun()
           }
           rows.item("Welcome page", "Choose a look, set up agents and import projects.",
             icon: "list.bullet", controls: [open])

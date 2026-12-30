@@ -490,6 +490,14 @@ final class Transcript: OverlayScroll {
     if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
     revealDestinationMessage()
   }
+  func scrollToMessage(_ id: String) {
+    guard let index = indices[id], offsets.indices.contains(index) else { return }
+    let top = min(offsets[index], max(0, (offsets.last ?? 0) - contentSize.height))
+    contentView.scroll(to: NSPoint(x: 0, y: top))
+    reflectScrolledClipView(contentView)
+    refresh(follow: false)
+  }
+
   func scrollToEnd() {
     refresh(follow: true)
   }

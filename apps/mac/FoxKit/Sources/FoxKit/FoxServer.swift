@@ -63,13 +63,13 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   public var pendingSummary: String?
   public var unread = false
   public var failed: Bool?
+  public var snoozedUntil: Date?
+  public var settledOverride: String?
   package var requestID: String?
   package var resultID: String?
   package var interrupted: Bool?
   package var resultAt: Date?
   package var namedGroup: NamedChatGroup?
-  package var settledOverride: String?
-  package var snoozedUntil: Date?
   package var snoozedAt: Date?
   public var needsYou: Bool { status == .needsYou }
 }
@@ -117,13 +117,65 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   package var activitySubject: String?
 }
 
+extension ChatMessage {
+  package static func outgoing(id: String, text: String, attachments: [Attachment]) -> Self {
+    Self(id: id, role: .user, text: text, createdAt: .now, attachments: attachments)
+  }
+}
+
 public enum ChatUpdate: Sendable, Equatable {
   case snapshot([ChatMessage])
   case upsert(ChatMessage)
   case remove(String)
 }
 
+public struct FirstMessage: Codable, Sendable {
+  public struct Workspace: Codable, Sendable {
+    let type: String
+    let branch, baseRef: String?
+
+    package init(worktree: Bool, branch: String?) {
+      type = worktree ? "worktree" : "root"
+      self.branch = worktree ? nil : branch
+      baseRef = worktree ? branch : nil
+    }
+  }
+
+  package let commandId, threadId, projectId, title: String
+  package let modelSelection: FoxModel
+  package let runtimeMode: String
+  package let workspaceStrategy: Workspace
+  package let initialMessage: Message
+  let creationSource: String
+  let interactionMode: String
+  let generateTitle: Bool
+
+  package struct Message: Codable, Sendable {
+    package let messageId, text: String
+    package let attachments: [Attachment]
+  }
+
+  package init(
+    commandID: String, chat: String, project: String, model: FoxModel, permission: String,
+    workspace: Workspace, messageID: String, text: String, attachments: [Attachment]
+  ) {
+    commandId = commandID
+    threadId = chat
+    projectId = project
+    let summary = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    title = summary.isEmpty ? "New chat" : String(summary.prefix(80))
+    modelSelection = model
+    runtimeMode = permission
+    workspaceStrategy = workspace
+    initialMessage = .init(messageId: messageID, text: text, attachments: attachments)
+    creationSource = "web"
+    interactionMode = "default"
+    generateTitle = true
+  }
+}
+
 public enum FoxCommand: Sendable {
+  case firstMessage(FirstMessage)
   case newChat(projectID: ProjectID, id: ChatID, title: String)
   case message(ChatID, text: String)
   case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate, freshContext: Bool? = nil)
@@ -132,7 +184,7 @@ public enum FoxCommand: Sendable {
   case steerQueued(ChatID, runID: String, targetRunID: String)
   case approve(ChatID, requestID: String, decision: ApprovalDecision, feedback: String? = nil)
   case selectModel(ChatID, FoxModel)
-  case newProject(id: ProjectID, title: String, path: String)
+  case newProject(id: ProjectID, title: String, path: String, commandID: String? = nil)
   case delete(ChatID)
   case undo(ChatID, scopeID: String, checkpointID: String)
   case markRead(ChatID, Bool)

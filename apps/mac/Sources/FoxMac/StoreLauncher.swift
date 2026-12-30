@@ -165,6 +165,7 @@
               }
               app = controller
               controller.start()
+              controller.offerFirstRun(upgraded: previous != nil)
             }
             if let app {
               app.connection(state)

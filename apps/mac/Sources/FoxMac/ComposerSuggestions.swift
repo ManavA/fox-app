@@ -134,7 +134,7 @@ extension Conversation {
       } else if value == "/model" {
         replaceSuggestion("", range: range)
         dismissSuggestions()
-        model.performClick(nil)
+        showModelMenu()
         return
       } else {
         if value.hasPrefix("@") {
@@ -151,7 +151,7 @@ extension Conversation {
       let shownSkills = showSkillsInSlashMenu ? provider?.skills ?? [] : []
       let skills = shownSkills.map { "/" + $0.name }
       var appCommands = working ? [] : ["/clear"]
-      if !model.isHidden && model.isEnabled { appCommands.append("/model") }
+      if !modelControl.isHidden && modelControl.isEnabled { appCommands.append("/model") }
       suggestions.show(
         Array(Set(appCommands + commands + skills)).sorted().filter {
           $0.localizedStandardContains(token)
@@ -160,7 +160,7 @@ extension Conversation {
             + (provider?.slashCommands ?? []).map { ("/" + $0.name, $0.description ?? "Agent command") }
             + shownSkills.map { ("/" + $0.name, $0.description ?? "Skill") },
           uniquingKeysWith: { first, _ in first }))
-    } else if let remote = server as? RemoteServer {
+    } else if draft.newChat == nil, let remote = server as? RemoteServer {
       let id = self.id
       suggestionTask = Task { [weak self] in
         do {

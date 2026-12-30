@@ -8,6 +8,10 @@ import UniformTypeIdentifiers
   var files = [Attachment]()
   var answers = [String: String]()
   var selection: FoxModel?
+  var newChat: NewChatChoices?
+  var launched = false
+  var registeredFolder = false
+  var pendingFirstMessage: FirstMessage?
   var loadingFiles = 0
   var sending = false
   weak var visible: Conversation?
@@ -81,6 +85,73 @@ final class Conversation: Surface, NSTextViewDelegate {
   var historyDraft = ""
   var applyingHistory = false
   let composer = Surface()
+  weak var workspace: Workspace?
+  var hasSnapshot = false
+  var existingCheckout: ComposerCheckout?
+  var checkoutTask: Task<Void, Never>?
+  var draftBranchTask: Task<Void, Never>?
+  var draftBranchPath: String?
+  var draftBranchName: String?
+  var scratchTask: Task<Void, Never>?
+  lazy var scratchLink: ActionButton = {
+    let button = s.button("or start without a project") { [weak self] in self?.startWithoutProject() }
+    button.contentTintColor = s.muted
+    return button
+  }()
+
+  var isHero: Bool {
+    draft.newChat != nil || (!draft.launched && hasSnapshot && transcript.items.isEmpty)
+  }
+  lazy var heroHeading = s.label("", 15)
+  lazy var heroProject: ActionButton = {
+    let button = s.button("Open Folder", "chevron.down") { [weak self] in self?.showDraftProjects() }
+    button.imagePosition = .noImage
+    button.image = button.image?.withSymbolConfiguration(.init(pointSize: 8, weight: .semibold))
+    button.interaction = { [weak button] hover, _ in
+      button?.imagePosition = hover ? .imageTrailing : .noImage
+    }
+    button.font = s.font(2, .medium)
+    return button
+  }()
+  lazy var branch: ActionButton = {
+    let button = s.button("Branch", "arrow.triangle.branch") { [weak self] in self?.showDraftBranches() }
+    button.imagePosition = .imageLeading
+    button.contentTintColor = s.muted
+    button.font = s.font(-3)
+    return button
+  }()
+  lazy var permission = Choice("Permissions", NewChatChoices.permissionNames, "") { [weak self] title in
+    guard let self, let index = NewChatChoices.permissionNames.firstIndex(of: title) else { return }
+    let mode = NewChatChoices.permissions[index]
+    if draft.newChat != nil {
+      draft.newChat?.permission = mode
+      refresh()
+    }
+    #if !FOX_STORE
+      if draft.newChat == nil, let remote = server as? RemoteServer {
+        let apply = {
+          self.changeChat {
+            try await remote.configureChat(self.id, permissions: mode)
+            self.existingCheckout = try await remote.composerCheckout(self.id)
+            self.refresh()
+          }
+        }
+        if mode == "approval-required" { apply() }
+        else {
+          confirmChat("Change permissions to \(title.lowercased())?",
+            "This sets permissions for agent work in this chat.", action: "Change Permissions", apply)
+        }
+      }
+    #endif
+  }
+  lazy var checkout = Choice("Workspace", ["Current checkout", "New worktree"], "Current checkout") { [weak self] title in
+    self?.draft.newChat?.worktree = title == "New worktree"
+    self?.refresh()
+  }
+  lazy var draftFolder = s.button("Open Folder…", "folder") { [weak self] in
+    guard let self else { return }
+    workspace?.chooseDraftFolder(self)
+  }
   let editor = Editor()
   var followUpBehavior = FollowUpBehavior.steer
   var resizeImageAttachments = true
@@ -121,10 +192,18 @@ final class Conversation: Surface, NSTextViewDelegate {
       && draft.files.isEmpty && draft.loadingFiles == 0 && resumableRun != nil
   }
   var displayed = [Attachment]()
-  let agent, model: Choice
-  let options, chooseAgent: ActionButton
+  lazy var modelControl: ActionButton = {
+    let button = s.button("Choose a model") { [weak self] in self?.showModelMenu() }
+    button.setAccessibilityLabel("Model and effort")
+    button.imagePosition = .imageLeading
+    button.setInteraction(hover: s.hover, pressed: s.pressed)
+    return button
+  }()
+  let chooseAgent: ActionButton
   var openAgentSettings: (() -> Void)?
   #if !FOX_STORE
+    let speech = ComposerDictation()
+    lazy var microphone = s.button("Dictate", "mic") { [weak self] in self?.toggleDictation() }
     lazy var chatActions = s.button("Chat actions", "ellipsis.circle") { [weak self] in
       self?.showChatActions()
     }
@@ -134,6 +213,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   var online = true { didSet { if online != oldValue { refresh() } } }
   var catalog = [Provider]()
   var changingModel = false
+  var modelPopover: NSPopover?
   var activeRunID: String? { didSet { if oldValue != activeRunID { refresh() } } }
   let s: Style
   let server: any FoxServer
@@ -168,9 +248,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     attach = s.button("Attach files", "paperclip") {}
 
     send = s.button("Send", "arrow.up") {}
+    send.alignment = .center
     stop = s.button("Stop", "stop.fill") {}
-    agent = Choice("Agent", [], "") { _ in }
-    model = Choice("Model", [], "") { _ in }
     chooseAgent = s.button("Choose agent") {}
     chooseAgent.attributedTitle = NSAttributedString(
       string: chooseAgent.title,
@@ -178,7 +257,6 @@ final class Conversation: Surface, NSTextViewDelegate {
         .font: s.font(-2, .medium),
         .foregroundColor: s.muted.readable(on: [s.panel], minimum: 4.55),
       ])
-    options = s.button("Model options", "slider.horizontal.3") {}
     super.init(frame: .zero)
     paint(s.canvas)
     if let remote = server as? RemoteServer {
@@ -242,21 +320,30 @@ final class Conversation: Surface, NSTextViewDelegate {
     stop.contentTintColor = s.red
     stop.isHidden = true
     chooseAgent.run = { [weak self] in self?.openAgentSettings?() }
-    agent.choose = { [weak self] _ in self?.chooseModel(agentChanged: true) }
-    model.choose = { [weak self] _ in self?.chooseModel(agentChanged: false) }
-    options.run = { [weak self] in self?.showOptions() }
-    for choice in [agent, model] {
-      choice.font = s.font(-2)
+    for choice in [checkout, permission] {
+      choice.font = s.font(-3)
       choice.isBordered = false
-      choice.contentTintColor = s.text
+      choice.contentTintColor = s.muted
+      (choice.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
     }
+    for (index, name) in ["folder", "arrow.triangle.branch"].enumerated() {
+      checkout.item(at: index)?.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    }
+    for (index, name) in ["hand.raised", "pencil", "shield.lefthalf.filled", "lock.slash"].enumerated() {
+      permission.item(at: index)?.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    }
+    heroHeading.alignment = .center
     refresh()
     draft.visible = self
   }
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    if live && window != nil {
+    #if !FOX_STORE
+      if window == nil { speech.cancel() }
+    #endif
+    if window == nil { modelPopover?.close(); modelPopover = nil }
+    if live && window != nil && draft.newChat == nil {
       listen()
     } else {
       stream?.cancel()
@@ -265,14 +352,22 @@ final class Conversation: Surface, NSTextViewDelegate {
     workerApprovals.observe(waitingWorkers, live: live && window != nil && online)
   }
 
+  func finishDraftLaunch(text: String, messageID: String, attachments: [FoxKit.Attachment]) {
+    transcript.accept(.snapshot([
+      .outgoing(id: messageID, text: text, attachments: attachments)
+    ]))
+    refresh()
+    if live && window != nil && stream == nil { listen() }
+  }
+
   private func listen() {
     stream?.cancel()
     stream = Task { [weak self, server, id] in
       do {
         for try await change in server.chat(id) {
           if Task.isCancelled { return }
-          self?.announceUpdate(change)
-          self?.transcript.accept(change)
+          guard let self else { return }
+          acceptChatUpdate(change)
         }
       } catch { if !Task.isCancelled { self?.report?(error.localizedDescription) } }
     }
@@ -288,8 +383,28 @@ final class Conversation: Surface, NSTextViewDelegate {
       element: self, notification: .announcementRequested,
       userInfo: [.announcement: row.displayText, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
   }
+
+  func acceptChatUpdate(_ change: ChatUpdate) {
+    announceUpdate(change)
+    let hero = isHero
+    if case .snapshot = change {
+      hasSnapshot = true
+      if existingCheckout == nil, checkoutTask == nil, draft.newChat == nil,
+        let remote = server as? RemoteServer {
+        checkoutTask = Task { [weak self, id] in
+          let context = try? await remote.composerCheckout(id)
+          guard let self else { return }
+          existingCheckout = context
+          checkoutTask = nil
+          refresh()
+        }
+      }
+    }
+    transcript.accept(change)
+    if hero != isHero { refresh() }
+  }
   required init?(coder: NSCoder) { fatalError() }
-  deinit { stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel() }
+  deinit { stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
   func textDidChange(_ notification: Notification) {
     draft.text = editor.promptText
     editor.styleMarkdown(s)
@@ -299,17 +414,42 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   func refresh() {
     edited?()
+    refreshDraftControls()
     hint.isHidden = !draft.text.isEmpty
+    chooseAgent.title = isHero ? "Set up an agent" : "Choose agent"
+    chooseAgent.attributedTitle = NSAttributedString(
+      string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
+        .foregroundColor: s.muted.readable(on: [s.panel], minimum: 4.55)])
     chooseAgent.isHidden = !catalog.isEmpty
-    agent.isHidden = catalog.isEmpty
-    model.isHidden = provider == nil || model.numberOfItems == 0
-    agent.isEnabled = online && !changingModel && !catalog.isEmpty
-    model.isEnabled = online && !changingModel && provider != nil
-    options.isHidden = currentModel?.options.isEmpty != false
-    options.isEnabled = model.isEnabled
+    modelControl.isHidden = catalog.isEmpty
+    modelControl.isEnabled = online && !changingModel && !draft.sending
+      && draft.pendingFirstMessage == nil
+    modelControl.title = if let provider, let currentModel, let selection = draft.selection {
+      [currentModel.triggerName(driver: provider.driver), currentModel.effort(selection)]
+        .compactMap { $0 }.joined(separator: " ")
+    } else { "Choose a model" }
+    if let effort = draft.selection.flatMap({ currentModel?.effort($0) }) {
+      let title = NSMutableAttributedString(string: modelControl.title,
+        attributes: [.font: s.font(-2, .medium), .foregroundColor: s.text])
+      title.addAttributes([.font: s.font(-2), .foregroundColor: s.muted],
+        range: NSRange(location: title.length - effort.utf16.count, length: effort.utf16.count))
+      modelControl.attributedTitle = title
+    }
+    modelControl.image = provider?.icon(s, model: draft.selection?.model).withSymbolConfiguration(
+      .init(pointSize: 13, weight: .medium)) ?? provider?.icon(s, model: draft.selection?.model)
+    modelControl.toolTip = modelControl.title
+    modelControl.setAccessibilityValue(modelControl.title)
+    #if !FOX_STORE
+      microphone.image = NSImage(systemSymbolName: speech.active ? "stop.circle" : "mic",
+        accessibilityDescription: nil)
+      microphone.setAccessibilityLabel(speech.active ? "Stop dictation" : "Dictate")
+      microphone.contentTintColor = speech.active ? s.accent : s.muted
+      microphone.isEnabled = !draft.sending && draft.pendingFirstMessage == nil
+    #endif
     stop.isEnabled = online
     send.isEnabled =
       online && !changingModel && !draft.sending && draft.loadingFiles == 0
+      && (draft.newChat == nil || draft.pendingFirstMessage != nil || (canLaunchDraft && currentModel != nil))
       && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty)
     send.isHidden = canResume
@@ -318,8 +458,9 @@ final class Conversation: Surface, NSTextViewDelegate {
     sendOptions.isEnabled = send.isEnabled
     freshSessionButton.isHidden = !draft.freshContext
     stop.isEnabled = online && working
-    attach.isEnabled = !draft.sending
-    send.paint(send.isEnabled ? s.accent : .clear, 15)
+    editor.isEditable = draft.newChat == nil || (!draft.sending && draft.pendingFirstMessage == nil)
+    attach.isEnabled = !draft.sending && draft.pendingFirstMessage == nil
+    send.paint(send.isEnabled ? s.accent : s.line.withAlphaComponent(0.42), 15)
     send.contentTintColor = send.isEnabled ? s.onAccent : s.muted
     previews()
     needsLayout = true
@@ -386,6 +527,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       return
     }
     let urls = draft.files
+    let choices = draft.newChat
     dismissSuggestions()
     let mode = delivery ?? (queue ? .queue : working
       ? followUpBehavior.delivery(runID: activeRunID) : .immediate)
@@ -400,7 +542,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
       do {
         var refs = [FoxKit.Attachment]()
-        for file in urls {
+        for file in draft.pendingFirstMessage == nil ? urls : [] {
           if let remote = server as? RemoteServer {
             refs.append(try await remote.upload(name: file.name, mime: file.mime, data: file.data))
           } else {
@@ -410,8 +552,12 @@ final class Conversation: Surface, NSTextViewDelegate {
                 sizeBytes: file.data.count))
           }
         }
-        try await server.send(
-          .deliver(id, text: text, attachments: refs, mode: mode, freshContext: clear ? true : nil))
+        if let choices {
+          try await sendFirstMessage(choices, text: text, attachments: refs)
+        } else {
+          try await server.send(
+            .deliver(id, text: text, attachments: refs, mode: mode, freshContext: clear ? true : nil))
+        }
         // A newly queued run can arrive without a run.updated event. Refresh its queue position from the snapshot.
         if enqueue, let view = draft.visible, view.stream != nil { view.listen() }
         if draft.files == urls { draft.files = [] }
@@ -426,10 +572,64 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   override func layout() {
     super.layout()
-    let w = min(s.column, bounds.width - 32)
+    let w = min(isHero ? 1088 : s.column, bounds.width - (isHero ? 64 : 32))
     let sessionHeight: CGFloat = draft.freshContext ? 25 : 0
     let h: CGFloat = sessionHeight + (draft.files.isEmpty ? 0 : 56) + (bounds.height < 355 ? 84 : 110)
-    let base = bounds.height - h - 14
+    let statusHeight: CGFloat = isHero || branch.isHidden ? 0 : 29
+    let base = isHero ? max(118, floor(bounds.midY - 85)) : bounds.height - h - 14 - statusHeight
+    transcript.isHidden = isHero
+    if isHero {
+      let inline = hasDraftProject && (workspace?.bounds.width ?? bounds.width) >= 1024
+        && bounds.width >= 650
+      heroHeading.stringValue = inline ? "What should we build in "
+        : hasDraftProject ? "What should we build?" : "What should we work on?"
+      let name = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
+      heroProject.title = inline ? (name ?? "Project") + "?" : isScratchChat ? "No project" : name ?? "Open Folder…"
+      let projectFont = s.font(inline ? 15 : -1, .semibold)
+      heroProject.font = projectFont
+      let projectText = NSMutableAttributedString(string: heroProject.title,
+        attributes: [.font: projectFont, .foregroundColor: s.text])
+      if inline, projectText.length > 0 {
+        projectText.addAttribute(.font, value: s.font(15),
+          range: NSRange(location: projectText.length - 1, length: 1))
+      }
+      heroProject.attributedTitle = projectText
+      let projectWidth = min(290, ceil(projectText.size().width))
+      if inline {
+        let headingWidth = ceil((heroHeading.stringValue as NSString)
+          .size(withAttributes: [.font: s.font(15)]).width)
+        let start = floor(bounds.midX - (headingWidth + projectWidth) / 2)
+        heroHeading.alignment = .left
+        heroProject.alignment = .left
+        put(heroHeading, start, base - 84, headingWidth + 2, 38)
+        put(heroProject, start + headingWidth, base - 84, projectWidth + 18, 38)
+      } else {
+        heroHeading.alignment = .center
+        heroProject.alignment = .center
+        put(heroHeading, 8, base - 76, bounds.width - 16, 38)
+        put(heroProject, bounds.midX - (projectWidth + 18) / 2, base - 39, projectWidth + 18, 27)
+      }
+      put(scratchLink, bounds.midX - 116, base - (inline ? 42 : 20), 232, 22)
+      if !inline && !scratchLink.isHidden {
+        heroHeading.frame.origin.y -= 14
+        heroProject.frame.origin.y -= 14
+      }
+    }
+    draftFolder.isHidden = draft.newChat == nil
+    draftFolder.contentTintColor = s.muted
+    draftFolder.isEnabled = !draft.sending && draft.pendingFirstMessage == nil
+    if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden {
+      let x = floor((bounds.width - w) / 2)
+      let rowY = base + h + 4
+      let choiceWidth = min(135, max(102, w / 4))
+      let folderWidth: CGFloat = draftFolder.isHidden ? 0 : 30
+      let branchWidth = min(125, branch.intrinsicContentSize.width + 6)
+      branch.alignment = .left
+      put(checkout, x + 7, rowY, choiceWidth, 26)
+      put(draftFolder, x + w - folderWidth - 8, rowY, folderWidth, 26)
+      put(permission, x + w - folderWidth - choiceWidth - 12, rowY, choiceWidth, 26)
+      put(branch, permission.frame.minX - branchWidth - 5, rowY, branchWidth, 26)
+    }
     let findHeight: CGFloat = finding ? 38 : 0
     let requests = workerApprovals.height
     put(transcript, 0, findHeight, bounds.width, max(0, base - 6 - findHeight - requests))
@@ -446,17 +646,18 @@ final class Conversation: Surface, NSTextViewDelegate {
     let y = h - 38
     let extra: CGFloat = working || canResume ? 25 : 0
     composer.put(attach, 8, y, 28, 28)
-    #if FOX_STORE
-      let available = w - (working ? 120 : 88) - extra - (options.isHidden ? 0 : 30)
+    let right = w - (working ? 115 : 47) - extra
+    #if !FOX_STORE
+      composer.put(microphone, right - 25, y, 24, 28)
+      composer.put(chatActions, right - 53, y, 25, 28)
+      let trailing = right - (chatActions.isHidden ? 26 : 54)
     #else
-      let available = w - (working ? 151 : 119) - extra - (options.isHidden ? 0 : 30)
-      composer.put(chatActions, w - (working ? 105 : 73) - extra, y, 28, 28)
+      let trailing = right
     #endif
-    let a = max(0, min(124, model.isHidden ? available : floor(available * 0.45)))
-    composer.put(chooseAgent, 39, y, a, 28)
-    composer.put(agent, 39, y, a, 28)
-    composer.put(model, 39 + a, y, min(156, available - a), 28)
-    composer.put(options, 41 + a + min(156, available - a), y, 28, 28)
+    let choice = catalog.isEmpty ? chooseAgent : modelControl
+    let choiceWidth = max(0, min(trailing - 39, choice.intrinsicContentSize.width + 15))
+    composer.put(chooseAgent, trailing - choiceWidth, y, choiceWidth, 28)
+    composer.put(modelControl, trailing - choiceWidth, y, choiceWidth, 28)
     composer.put(stop, w - 72 - extra, y, 28, 28)
     composer.put(send, w - 39 - (working ? extra : 0), y - 1, 30, 30)
     composer.put(sendOptions, w - 34, y, 25, 28)

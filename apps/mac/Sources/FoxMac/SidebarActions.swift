@@ -10,9 +10,7 @@ extension Workspace {
 
   func moveProject(_ source: String, before destination: String) {
     guard source != destination, shell.projects.contains(where: { $0.id == source }) else { return }
-    let available = shell.projects.map(\.id)
-    var order = tabs.projectOrder.filter { available.contains($0) }
-    order.append(contentsOf: available.filter { !order.contains($0) })
+    var order = orderedSettingsProjects.map(\.id)
     order.removeAll { $0 == source }
     guard let index = order.firstIndex(of: destination) else { return }
     order.insert(source, at: index)
@@ -45,13 +43,14 @@ extension Workspace {
           }
         } catch { report(error.localizedDescription) }
       }
-    case "Mark as Read":
+    case "Mark as Read", "Mark read":
       Task {
         do {
           for chat in chats { try await server.send(.markRead(chat.id, true)) }
         } catch { report(error.localizedDescription) }
       }
-    case "New Group…", "Rename Group…":
+    case "New Group…", "New group…", "Rename Group…", "Rename group…":
+      let group = ["Rename Group…", "Rename group…"].contains(action) ? group : nil
       prompt(action, "Choose a name for this group.", group?.name ?? "") { [weak self] name in
         guard let self else { return }
         let clean = name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
@@ -59,7 +58,7 @@ extension Workspace {
         guard !title.isEmpty else { return }
         setSidebarGroup(chats, group: .init(id: group?.id ?? UUID().uuidString, name: title, icon: group?.icon))
       }
-    case "Add to Group…":
+    case "Add to Group…", "Add to group…", "Move to group…":
       let groups = Dictionary(shell.chats.compactMap(\.namedGroup).map { ($0.id, $0) },
         uniquingKeysWith: { first, _ in first })
       let actions = groups.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -70,20 +69,19 @@ extension Workspace {
         self?.performSidebarAction("New Group…", chats: chats)
       }
       showSidebarChoices([create] + actions, title: "Add to Group")
-    case "Dissolve Group", "Remove from Group":
+    case "Dissolve Group", "Dissolve group", "Remove from Group", "Remove from group":
       setSidebarGroup(chats, group: nil)
-    case "Snooze…":
-      let choices: [(String, TimeInterval)] = [("In 1 hour", 3600), ("In 4 hours", 14_400), ("Tomorrow", 86_400)]
-      showSidebarChoices(choices.map { title, delay in
-        Command("Snooze", title) { [weak self] in
-          self?.mutateSidebar("thread.snooze", chats: chats, until: Date().addingTimeInterval(delay))
+    case "Snooze…", "Snooze":
+      showSidebarChoices(SourceList.snoozePresets.map { preset in
+        Command("Snooze", preset.title) { [weak self] in
+          self?.performSidebarAction(preset.title, chats: chats)
         }
       }, title: "Snooze")
     case "Wake":
       mutateSidebar("thread.unsnooze", chats: chats)
     case "Settle":
       mutateSidebar("thread.settle", chats: chats)
-    case "Unsettle":
+    case "Unsettle", "Un-settle":
       mutateSidebar("thread.unsettle", chats: chats)
     case "Delete…":
       if p.confirmThreadDelete == false {
@@ -100,7 +98,10 @@ extension Workspace {
       alert.beginSheetModal(for: window) { [weak self] result in
         if result == .alertSecondButtonReturn { self?.mutateSidebar("thread.delete", chats: chats) }
       }
-    default: break
+    default:
+      if let preset = SourceList.snoozePresets.first(where: { $0.title == action }) {
+        mutateSidebar("thread.snooze", chats: chats, until: Date().addingTimeInterval(preset.delay))
+      }
     }
   }
 

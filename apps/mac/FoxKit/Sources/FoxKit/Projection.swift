@@ -291,11 +291,12 @@ extension WireThread {
       unread: status != "cancelled" && status != "interrupted" && lastVisitedAt != nil
         && date(completion ?? "") > date(lastVisitedAt ?? ""),
       failed: status == "failed" && pendingRuntimeRequest == nil ? true : nil,
+      snoozedUntil: snoozedUntil.map(date),
+      settledOverride: settledOverride,
       requestID: pendingRuntimeRequest?.id,
       resultID: latestRunId,
       interrupted: status == "interrupted",
-      resultAt: completion.map(date), namedGroup: group, settledOverride: settledOverride,
-      snoozedUntil: snoozedUntil.map(date), snoozedAt: snoozedAt.map(date))
+      resultAt: completion.map(date), namedGroup: group, snoozedAt: snoozedAt.map(date))
   }
 }
 extension WireProject {

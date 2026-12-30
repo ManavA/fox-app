@@ -69,7 +69,7 @@ import AppKit
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = height > 46 ? .center : .left
     paragraph.lineBreakMode = .byTruncatingTail
-    (label as NSString).draw(in: NSRect(x: 8, y: height + 10, width: bounds.width - 16, height: 17),
+    (label as NSString).draw(in: NSRect(x: 8, y: height + 9, width: bounds.width - 16, height: 17),
       withAttributes: [.font: style.font(-2, .medium), .foregroundColor: style.text,
         .paragraphStyle: paragraph])
   }
@@ -193,12 +193,14 @@ import AppKit
 }
 
 @MainActor final class AppearanceThemeCards: NSScrollView {
+  private let columns: Int
   private let preferences: Preferences
   private let choose: (Look) -> Void
   private let content = NSStackView()
   private var measuredHeight: CGFloat = 0
 
-  init(_ preferences: Preferences, choose: @escaping (Look) -> Void) {
+  init(_ preferences: Preferences, columns: Int = 3, choose: @escaping (Look) -> Void) {
+    self.columns = columns
     self.preferences = preferences
     self.choose = choose
     super.init(frame: .zero)
@@ -235,8 +237,8 @@ import AppKit
         content.setCustomSpacing(14, after: previous)
       }
       content.addArrangedSubview(title)
-      for start in stride(from: 0, to: looks.count, by: 5) {
-        let cards = looks[start..<min(start + 5, looks.count)].map { look in
+      for start in stride(from: 0, to: looks.count, by: columns) {
+        let cards = looks[start..<min(start + columns, looks.count)].map { look in
           var sample = preferences
           sample.look = look
           let colors = Style(sample, offscreen: true)
@@ -263,7 +265,7 @@ import AppKit
           return AppearanceCard(label: look.label, selected: preferences.look == look,
             style: style, preview: preview, previewHeight: 42) { [choose] in choose(look) }
         }
-        let row = AppearanceCardGrid(cards, height: 68, columns: 5)
+        let row = AppearanceCardGrid(cards, height: 72, columns: columns)
         content.addArrangedSubview(row)
         row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24).isActive = true
       }

@@ -217,7 +217,7 @@ public actor FixtureServer: FoxServer {
     case .closeTerminal(let ref):
       tabs.removeAll { $0.ref == ref }
       for c in tabObservers.values { c.yield(tabs) }
-    case .newProject(let id, let title, let path):
+    case .newProject(let id, let title, let path, _):
       state.projects.append(.init(id: id, name: title, path: path))
     case .selectModel(let id, let model):
       if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].model = model }
@@ -294,6 +294,14 @@ public actor FixtureServer: FoxServer {
       {
         for (key, c) in chats.values where key == id { c.yield(.remove(row.id)) }
       }
+    case .firstMessage(let input):
+      guard !state.chats.contains(where: { $0.id == input.threadId }) else { return }
+      state.chats.append(
+        Chat(id: input.threadId, projectID: input.projectId, title: input.title, status: .idle,
+          updatedAt: Date(), model: input.modelSelection))
+      try await send(.deliver(input.threadId, text: input.initialMessage.text,
+        attachments: input.initialMessage.attachments))
+      return
     case .newChat(let project, let id, let title):
       state.chats.append(
         Chat(id: id, projectID: project, title: title, status: .idle, updatedAt: Date()))

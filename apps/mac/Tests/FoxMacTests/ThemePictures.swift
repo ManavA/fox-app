@@ -1,6 +1,7 @@
 import AppKit
 import FoxTerm
 import QuartzCore
+import SwiftUI
 import Testing
 import WebKit
 
@@ -410,14 +411,14 @@ struct ThemePictures {
         #expect(workspace.bar.contentInsets.top == 0)
         #expect(workspace.bar.contentView.bounds.minY == 0)
         for button in [
-          workspace.toggle, workspace.newTab, workspace.shellButton,
+          workspace.toggle, workspace.newTab, workspace.split,
           workspace.split,
         ] {
           #expect(button.image != nil && button.contentTintColor == workspace.s.text)
           #expect(!button.frame.isEmpty)
         }
-        #expect(workspace.search.icon.image != nil)
-        #expect(workspace.search.icon.contentTintColor == workspace.s.sidebarText)
+        #expect(workspace.sidebarFilter.image != nil)
+        #expect(workspace.sidebarQuery.superview === workspace.rail)
         let id = try #require(workspace.tabs.active)
         let active = try #require(workspace.tabCells[id])
         #expect(active.layer?.borderWidth == 1)
@@ -432,7 +433,7 @@ struct ThemePictures {
           continue
         }
         let transcript = try #require(workspace.primary?.transcript)
-        transcript.accept(.snapshot(comparisonChat(at: timestamp)))
+        transcript.accept(.snapshot(Self.comparisonChat(at: timestamp)))
         transcript.flush()
         transcript.scrollToEnd()
         try await shot("chat")
@@ -443,28 +444,14 @@ struct ThemePictures {
         settings.page = .appearance
         settings.render()
 
-        let picker = try #require(workspace.primary?.model)
-        let menu = try #require(picker.menu)
-        #expect(picker.titleOfSelectedItem == "6.2 Sol Low")
-        #expect(menu.items.allSatisfy { $0.image != nil })
-        if !menus {
-          let preview = Surface()
-          let style = workspace.s
-          preview.paint(style.panel, 8, style.tabEdge)
-          let anchor = picker.convert(picker.bounds, to: workspace)
-          let height = CGFloat(menu.items.count * 25 + 12)
-          workspace.put(preview, anchor.minX, anchor.minY - height - 4, 168, height)
-          defer { preview.removeFromSuperview() }
-          for (i, item) in menu.items.enumerated() {
-            let y = CGFloat(i * 25 + 6)
-            if let image = item.image { preview.put(ProviderLogo.view(image), 10, y + 4, 16, 16) }
-            preview.put(style.label(item.title, -2), 32, y, 128, 24)
-          }
-          try await shot("models")
-        } else {
-          try await shot("models", menu: menu, anchor: picker)
-        }
-
+        let conversation = try #require(workspace.primary)
+        let picker = conversation.modelControl
+        #expect(picker.title == "6.2 Sol Low")
+        let preview = NSHostingView(rootView: conversation.modelPicker())
+        let anchor = picker.convert(picker.bounds, to: workspace)
+        workspace.put(preview, max(0, anchor.maxX - 536), max(0, anchor.minY - 368), 536, 364)
+        try await shot("models")
+        preview.removeFromSuperview()
 
         let panel = try #require(workspace.inspector("Changes"))
         panel.render(await fixture.checkout("/sample/trail-atlas"))
@@ -530,7 +517,7 @@ struct ThemePictures {
             try await shot("welcome", on: welcome)
           }
           let liveTranscript = try #require(workspace.primary?.transcript)
-          liveTranscript.accept(.snapshot(comparisonChat(at: timestamp)))
+          liveTranscript.accept(.snapshot(Self.comparisonChat(at: timestamp)))
           liveTranscript.flush()
           window.setContentSize(NSSize(width: 700, height: 860))
           window.contentView?.layoutSubtreeIfNeeded()
@@ -563,7 +550,7 @@ struct ThemePictures {
     #expect(hasPixelVariation(rep, in: area, size: size))
   }
 
-  private func comparisonChat(at date: Date) -> [ChatMessage] {
+  static func comparisonChat(at date: Date) -> [ChatMessage] {
     [
       .init(
         id: "prompt", role: .user,
@@ -629,7 +616,7 @@ struct ThemePictures {
     w.tabs.active = selected
     w.update(expanded)
     if let transcript = w.primary?.transcript {
-      transcript.accept(.snapshot(comparisonChat(at: .distantPast)))
+      transcript.accept(.snapshot(Self.comparisonChat(at: .distantPast)))
       transcript.scrollToEnd()
     }
     defer {
@@ -801,6 +788,15 @@ struct ThemePictures {
     let view = try #require(window.contentView)
     view.layoutSubtreeIfNeeded()
     let workspace = view as? Workspace
+    // The centered palette shades the whole canvas, including the verification pixel.
+    let expectedCanvas: NSColor
+    if workspace?.palette?.centered == true, let rgb = style.canvas.usingColorSpace(.sRGB) {
+      let transmission: CGFloat = style.dark ? 0.62 : 0.85
+      expectedCanvas = NSColor(srgbRed: rgb.redComponent * transmission,
+        green: rgb.greenComponent * transmission, blue: rgb.blueComponent * transmission, alpha: 1)
+    } else {
+      expectedCanvas = style.canvas
+    }
     let sample = NSPoint(
       x: (workspace?.canvas.frame.minX ?? view.bounds.maxX - 19) + 6, y: view.bounds.maxY - 7)
     func hasTerminalText(_ rep: NSBitmapImageRep, real: Bool) -> Bool {
@@ -828,9 +824,9 @@ struct ThemePictures {
       }
       let pixel = view.isFlipped ? sample : NSPoint(x: sample.x, y: view.bounds.height - sample.y)
       let color = pixelColor(rep, at: pixel, size: view.bounds.size)
-      guard matches(color, style.canvas) else {
+      guard matches(color, expectedCanvas) else {
         throw CaptureFailure.staleFrame(
-          name, expected: "\(style.canvas)", actual: "\(String(describing: color))")
+          name, expected: "\(expectedCanvas)", actual: "\(String(describing: color))")
       }
     } else {
       try await waitForIdle()
@@ -869,7 +865,7 @@ struct ThemePictures {
           try #require(!NSApp.isActive && !window.isKeyWindow)
           if let candidate = windowImage(window) {
             lastColor = pixelColor(candidate, at: canvas, size: window.frame.size)
-            if matches(lastColor, style.canvas),
+            if matches(lastColor, expectedCanvas),
               matches(pixelColor(candidate, at: stamp, size: window.frame.size), nonce, within: 7)
             {
               blankTerminal = !hasTerminalText(candidate, real: true)
@@ -887,14 +883,14 @@ struct ThemePictures {
           }
           if lastColor == nil { throw CaptureFailure.windowImageUnavailable }
           throw CaptureFailure.staleFrame(
-            name, expected: "\(style.canvas)", actual: "\(String(describing: lastColor))")
+            name, expected: "\(expectedCanvas)", actual: "\(String(describing: lastColor))")
         }
         rep = frame
       }
       let sampled = pixelColor(rep, at: canvas, size: window.frame.size)
-      guard matches(sampled, style.canvas) else {
+      guard matches(sampled, expectedCanvas) else {
         throw CaptureFailure.staleFrame(
-          name, expected: "\(style.canvas)", actual: "\(String(describing: sampled))")
+          name, expected: "\(expectedCanvas)", actual: "\(String(describing: sampled))")
       }
       let sx = CGFloat(rep.pixelsWide) / window.frame.width
       let sy = CGFloat(rep.pixelsHigh) / window.frame.height

@@ -197,11 +197,11 @@ extension Workspace {
       })
     }
     #if !FOX_STORE
-      if let setup = owner?.root.localSetup {
+      if let app = owner?.root, app.localSetup != nil {
         items.append(Command(group, "Open setup", icon: "list.bullet",
           subtitle: "Look, agents, permissions, projects and phone, step by step",
           searchTerms: "set up welcome tour guide onboarding first run getting started import"
-        ) { [weak setup] in setup?.start() })
+        ) { [weak app] in app?.showFirstRun() })
       }
     #endif
     items.append(Command(group, "Open settings", ",", icon: "gearshape",

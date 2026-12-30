@@ -1,5 +1,6 @@
 import AppKit
 import FoxKit
+import SwiftUI
 
 extension Provider {
   var title: String { displayName ?? instanceId }
@@ -54,7 +55,7 @@ extension Provider.Model {
 
 extension Conversation {
   func configureModels(_ providers: [Provider], _ selected: FoxModel?) {
-    let usable = providers.filter { !$0.models.isEmpty }
+    let usable = providers.filter(\.acceptsMessages)
     let selected = selected ?? draft.selection
     if catalog.elementsEqual(usable, by: {
       $0.instanceId == $1.instanceId && $0.driver == $1.driver && $0.title == $1.title
@@ -66,52 +67,53 @@ extension Conversation {
     }
     catalog = usable
     draft.selection = selected
-    agent.removeAllItems()
-    model.removeAllItems()
-    for provider in catalog {
-      var title = provider.title
-      if agent.itemTitles.contains(title) { title += " (\(provider.instanceId))" }
-      agent.addItem(withTitle: title)
-      agent.lastItem?.image = provider.icon(s)
-      agent.lastItem?.representedObject = provider.instanceId
-    }
-    if let i = catalog.firstIndex(where: { $0.instanceId == selected?.instanceId }) {
-      agent.selectItem(at: i)
-      let provider = catalog[i]
-      for m in provider.models {
-        let effort = selected.flatMap { $0.model == m.slug ? m.effort($0) : nil }
-        let title = [m.triggerName(driver: provider.driver), effort].compactMap { $0 }.joined(separator: " ")
-        model.addItem(withTitle: model.itemTitles.contains(title) ? title + " (\(m.slug))" : title)
-        model.lastItem?.image = provider.icon(s, model: m.slug)
-        model.lastItem?.toolTip = m.name
-      }
-      if let j = catalog[i].models.firstIndex(where: { $0.slug == selected?.model }) {
-        model.selectItem(at: j)
-      } else {
-        model.insertItem(withTitle: selected?.model ?? "Choose model", at: 0)
-        model.item(at: 0)?.image = provider.icon(s, model: selected?.model)
-        model.item(at: 0)?.isEnabled = false
-        model.selectItem(at: 0)
-      }
-    } else {
-      agent.insertItem(withTitle: "Choose agent", at: 0)
-      agent.item(at: 0)?.isEnabled = false
-      agent.selectItem(at: 0)
-    }
     refresh()
   }
   var provider: Provider? { catalog.first { $0.instanceId == draft.selection?.instanceId } }
   var currentModel: Provider.Model? { provider?.models.first { $0.slug == draft.selection?.model } }
-  func chooseModel(agentChanged: Bool) {
-    guard let id = agent.selectedItem?.representedObject as? String,
-      let p = catalog.first(where: { $0.instanceId == id })
-    else { return }
-    let j = agentChanged ? 0 : model.indexOfSelectedItem - (model.numberOfItems - p.models.count)
-    guard p.models.indices.contains(j) else { return }
-    changeModel(FoxModel(instanceId: p.instanceId, model: p.models[j].slug))
+
+  func showModelMenu() {
+    if catalog.isEmpty { chooseAgent.performClick(nil); return }
+    if modelPopover?.isShown == true { modelPopover?.close(); return }
+    guard window != nil else { return }
+    let popover = NSPopover()
+    popover.behavior = .transient
+    popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    popover.appearance = appearance ?? s.appearance
+    popover.contentViewController = NSHostingController(rootView: modelPicker())
+    modelPopover = popover
+    popover.show(relativeTo: modelControl.bounds, of: modelControl, preferredEdge: .minY)
   }
+
+  func modelPicker() -> ComposerModelPicker {
+    ComposerModelPicker(catalog: catalog, style: s, choose: { [weak self] model in
+      guard let self else { return }
+      if draft.selection != model {
+        changeModel(model)
+        if draft.newChat == nil { modelPopover?.close() }
+      }
+    }, setUp: { [weak self] in
+      self?.modelPopover?.close()
+      self?.openAgentSettings?()
+    }, saveFavorites: { [weak self] favorites in
+      guard let workspace = self?.workspace else { return }
+      let root = workspace.owner?.root.workspace ?? workspace
+      root.p.favoriteModels = favorites.sorted()
+      root.changed?()
+    }, permissionNames: permission.isEnabled ? NewChatChoices.permissionNames : [],
+      changePermission: { [weak self] name in
+        self?.permission.selectItem(withTitle: name)
+        self?.permission.change()
+      }, favorites: Set((workspace?.owner?.root.workspace ?? workspace)?.p.favoriteModels ?? []),
+      permission: permission.titleOfSelectedItem ?? "Permissions", selection: draft.selection)
+  }
+
   func changeModel(_ value: FoxModel) {
-    guard online, !changingModel else { return }
+    guard online, !changingModel, !draft.sending, draft.pendingFirstMessage == nil else { return }
+    if draft.newChat != nil {
+      configureModels(catalog, value)
+      return
+    }
     changingModel = true
     refresh()
     Task {
@@ -129,32 +131,5 @@ extension Conversation {
         report?(error.localizedDescription)
       }
     }
-  }
-  func showOptions() {
-    guard let selection = draft.selection, let m = currentModel else { return }
-    let menu = NSMenu()
-    for option in m.options {
-      let root = menu.addItem(withTitle: option.label, action: nil, keyEquivalent: "")
-      let sub = NSMenu()
-      root.submenu = sub
-      var choices = (option.options ?? []).map { ($0.label, ModelValue.choice($0.id)) }
-      if option.type == "boolean" { choices = [("On", .toggle(true)), ("Off", .toggle(false))] }
-      for (title, value) in choices {
-        let item = sub.addItem(withTitle: title, action: #selector(applyOption), keyEquivalent: "")
-        item.target = self
-        item.representedObject = ModelSetting(option.id, value)
-        let current =
-          selection.options?.first(where: { $0.id == option.id })?.value ?? option.currentValue
-        item.state = current == value ? .on : .off
-      }
-    }
-    menu.popUp(positioning: nil, at: .zero, in: options)
-  }
-  @objc private func applyOption(_ sender: NSMenuItem) {
-    guard let selection = draft.selection, let value = sender.representedObject as? ModelSetting
-    else { return }
-    let others = (selection.options ?? []).filter { $0.id != value.id }
-    changeModel(
-      .init(instanceId: selection.instanceId, model: selection.model, options: others + [value]))
   }
 }

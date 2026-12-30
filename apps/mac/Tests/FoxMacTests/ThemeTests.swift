@@ -113,7 +113,10 @@ struct NativeThemeTests {
 
   @Test func sidebarActionsAlignAndTheTabButtonStaysVisible() throws {
     _ = NSApplication.shared
+    var preferences = Preferences()
+    preferences.boringSidebarEnabled = true
     let app = Application(server: FixtureServer(), live: false)
+    app.workspace.apply(preferences)
     defer { app.main.close() }
     let workspace = app.workspace
     workspace.update(
@@ -131,13 +134,18 @@ struct NativeThemeTests {
       #expect(workspace.newTab.accessibilityLabel() == "New tab")
       #expect(!workspace.newTab.isHiddenOrHasHiddenAncestor)
       #expect(workspace.newTab.frame.minX == workspace.bar.frame.maxX)
-      #expect(workspace.newTab.frame.maxX <= workspace.shellButton.frame.minX)
+      let firstToolbarButton = workspace.projectMenu.isHidden ? workspace.foxMenu : workspace.projectMenu
+      let lastTabButton = workspace.undoClose.isHidden ? workspace.newTab : workspace.undoClose
+      #expect(lastTabButton.frame.maxX <= firstToolbarButton.frame.minX)
+      #expect(!workspace.subviews.contains { $0.accessibilityLabel() == "Split with Terminal" })
     }
     workspace.setFrameSize(NSSize(width: 1440, height: 800))
     workspace.layoutSubtreeIfNeeded()
     let actions = workspace.rail.subviews.compactMap { $0 as? NSButton }
-      .filter { ["Search", "New chat", "Add project"].contains($0.accessibilityLabel() ?? "") }
-    #expect(actions.count == 3)
+      .filter { ["New chat", "Add project"].contains($0.accessibilityLabel() ?? "") }
+    #expect(actions.count == 2)
+    #expect(workspace.sidebarQuery.superview === workspace.rail)
+    #expect(workspace.sidebarFilter.superview === workspace.rail)
     let columns = try actions.map { action in
       let icon = try #require(action.subviews.compactMap { $0 as? NSImageView }.first)
       let label = try #require(action.subviews.compactMap { $0 as? NSTextField }.first)
@@ -155,10 +163,14 @@ struct NativeThemeTests {
       let rowAction = cell.subviews.compactMap { $0 as? SidebarAction }.first
       let label = try #require(
         rowAction?.label ?? cell.subviews.compactMap { $0 as? NSTextField }.first)
-      let icon = try #require(
-        rowAction?.icon ?? cell.subviews.compactMap { $0 as? NSImageView }.first)
-      #expect(icon.convert(.zero, to: workspace.rail).x == actionColumns[0])
-      #expect(label.convert(.zero, to: workspace.rail).x == actionColumns[1])
+      if let rowAction {
+        let icon = try #require(rowAction.subviews.compactMap { $0 as? NSImageView }.first { $0.image != nil })
+        #expect(icon.convert(.zero, to: workspace.rail).x == actionColumns[0])
+        #expect(label.convert(.zero, to: workspace.rail).x == actionColumns[1])
+      } else {
+        #expect(cell.subviews.compactMap { $0 as? NSImageView }.isEmpty)
+        #expect(label.convert(.zero, to: workspace.rail).x > actionColumns[1])
+      }
     }
     #expect(!workspace.rail.subviews.contains { ($0 as? NSTextField)?.stringValue == "Chats" })
   }
@@ -533,21 +545,20 @@ extension NativeThemeTests {
     let fixture = FixtureServer(sample: true)
     let conversation = Conversation(
       "chat-0", Draft(Preferences()), Preferences(), fixture, live: false)
-    #expect(
-      !conversation.chooseAgent.isHidden && conversation.agent.isHidden
-        && conversation.model.isHidden)
+    #expect(!conversation.chooseAgent.isHidden)
+    #expect(conversation.modelControl.isHidden)
     let catalog = await fixture.providers()
     let provider = try #require(catalog.first { !$0.models.isEmpty })
     let model = try #require(provider.models.first)
     conversation.configureModels(catalog, nil)
-    #expect(
-      conversation.chooseAgent.isHidden && !conversation.agent.isHidden
-        && conversation.model.isHidden)
-    #expect(conversation.agent.titleOfSelectedItem == "Choose agent")
+    #expect(conversation.chooseAgent.isHidden)
+    #expect(!conversation.modelControl.isHidden)
+    #expect(conversation.modelControl.title == "Choose a model")
     conversation.configureModels(
       catalog, FoxModel(instanceId: provider.instanceId, model: model.slug))
-    #expect(!conversation.model.isHidden)
-    #expect(conversation.model.titleOfSelectedItem == "Replay Low")
+    #expect(conversation.modelControl.title == "Replay Low")
+    #expect(conversation.modelPicker().catalog.first?.title == provider.title)
+    #expect(conversation.currentModel?.options.contains { $0.role == "reasoning" } == true)
     #expect(!conversation.send.isEnabled)
     conversation.draft.text = "Run the tests"
     conversation.refresh()

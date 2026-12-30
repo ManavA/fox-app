@@ -152,8 +152,11 @@ final class Welcome: Surface {
   private var updatePipe: Pipe?
   private var updateWorker: Process?
   private var startingUpdate = false
+  private var permissionRestart = false
+  private var permissionRestartPipe: Pipe?
   private var handoffSettings: DesktopHandoff.Settings?
   private var restoreTask: Task<Void, Never>?
+  private var resumePhonePairing = false
   var saved: Destination? {
     UserDefaults.standard.data(forKey: "destination").flatMap {
       try? JSONDecoder().decode(Destination.self, from: $0)
@@ -393,6 +396,20 @@ final class Welcome: Surface {
             if local {
               controller.localSetup = EngineSetup(controller, server: server, local: true)
               controller.localSetup?.hasComputerChannel = engine.allowsComputerControl
+              controller.phoneNetworkURL = { [weak self] in
+                guard let self, let host = localHost else { return nil }
+                return engine.localNetworkURL(for: host)
+              }
+              if engine.ownsRunningHost {
+                controller.allowPhoneNetwork = { [weak self, weak controller] in
+                  guard let self, let controller, app === controller else { throw FoxClientError.disconnected }
+                  try await allowPhonePairing(controller, server: server, destination: destination)
+                }
+              }
+              controller.localSetup?.permissions.restart = { [weak self] in
+                self?.permissionRestart = true
+                NSApp.terminate(nil)
+              }
             }
             controller.connection(state)
             controller.start()
@@ -404,12 +421,14 @@ final class Welcome: Surface {
             }
             if handoffSettings != nil {
               defaults.set(true, forKey: "nativeDesktopSettingsImported")
-              defaults.set(true, forKey: "nativeSetupOffered")
               handoffSettings = nil
             }
-            if local, !UserDefaults.standard.bool(forKey: "nativeSetupOffered") {
-              UserDefaults.standard.set(true, forKey: "nativeSetupOffered")
-              controller.localSetup?.start()
+            let upgraded = handoff.completedOnboarding ||
+              (defaults.bool(forKey: "nativeDesktopSettingsImported") && defaults.bool(forKey: "nativeSetupOffered"))
+            controller.offerFirstRun(upgraded: upgraded)
+            if resumePhonePairing {
+              resumePhonePairing = false
+              controller.firstRun?.pairPhone()
             }
             continue
           }
@@ -439,6 +458,32 @@ final class Welcome: Surface {
       }
     }
   }
+  private func allowPhonePairing(
+    _ controller: Application, server: RemoteServer, destination: Destination
+  ) async throws {
+    guard destination.local, engine.ownsRunningHost, Engine.localNetworkAddress() != nil else {
+      throw FoxClientError.rejected("Connect this Mac to a private network and try again.")
+    }
+    let handoff = UUID()
+    guard await server.reserveDesktopHandoff(handoff) else {
+      throw FoxClientError.rejected("Fox is busy. Try again after current work finishes.")
+    }
+    guard app === controller, engine.ownsRunningHost else {
+      await server.releaseDesktopHandoff(handoff)
+      throw FoxClientError.disconnected
+    }
+    do { try await engine.stop() }
+    catch {
+      await server.releaseDesktopHandoff(handoff)
+      throw error
+    }
+    engine.allowLocalNetwork = true
+    engine.resetRetryLimit()
+    resumePhonePairing = true
+    showWelcome()
+    connect(local: true, previous: destination)
+  }
+
   func showEngineError(_ message: String) {
     showConnectionError(message)
     welcome.starting = false
@@ -537,7 +582,9 @@ final class Welcome: Surface {
             sender.reply(toApplicationShouldTerminate: false)
           }
         }
-      default: sender.reply(toApplicationShouldTerminate: false)
+      default:
+        permissionRestart = false
+        sender.reply(toApplicationShouldTerminate: false)
       }
     }
     return .terminateLater
@@ -551,6 +598,14 @@ final class Welcome: Surface {
     engine.detach()
     app?.save()
     task?.cancel()
+    if permissionRestart, Bundle.main.bundleURL.pathExtension == "app" {
+      let pipe = Pipe()
+      let restart = Process()
+      restart.executableURL = URL(filePath: "/bin/sh")
+      restart.arguments = ["-c", "read -r ignored; exec /usr/bin/open -a \"$1\"", "fox-restart", Bundle.main.bundlePath]
+      restart.standardInput = pipe
+      if (try? restart.run()) != nil { permissionRestartPipe = pipe }
+    }
     if let updatePipe, updateWorker?.isRunning == true {
       try? updatePipe.fileHandleForWriting.write(contentsOf: Data([1]))
       // Leave the writer open until exit, so the worker cannot exchange a running bundle.

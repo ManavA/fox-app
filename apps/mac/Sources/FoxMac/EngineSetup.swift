@@ -29,7 +29,8 @@
     private var terminalWatch: Task<Void, Never>?
     private var terminalRow: SetupRow?
     private var fromSettings = false
-    private var firstRun = false
+    private var embeddedDisplay: ((NSView) -> Void)?
+    private var embeddedSummary: ((Int, Bool) -> Void)?
 
     init(_ controller: Application, server: RemoteServer, local: Bool) {
       self.controller = controller
@@ -42,19 +43,33 @@
       model.runCommand = { [weak self] command, row in self?.run(command, for: row) }
     }
 
-    func start() { agents(firstRun: true) }
-
-    func agents(firstRun: Bool = false) {
+    func firstRunAgents(
+      onSummary: ((Int, Bool) -> Void)? = nil, show: @escaping (NSView) -> Void
+    ) -> NSView {
+      embeddedDisplay = show
+      if let onSummary { embeddedSummary = onSummary }
       fromSettings = false
-      self.firstRun = firstRun
-      displayPage()
-      window.makeKeyAndOrderFront(nil)
+      model.style = controller?.workspace.s
+      return NSHostingView(rootView: AgentSetupPage(model: model, embedded: true, onSummary: embeddedSummary))
+    }
+
+    func leaveFirstRunAgents() {
+      guard embeddedDisplay != nil else { return }
+      embeddedDisplay = nil
+      embeddedSummary = nil
+      model.onboardingQueue.removeAll()
+      dismissTerminal()
+      model.clear()
+    }
+
+    private func displayAfterCommand() {
+      if let show = embeddedDisplay { show(firstRunAgents(show: show)) }
+      else { displayPage() }
     }
 
     func manage(_ row: SetupRow, github: GitHubSetup? = nil) {
       guard terminal == nil else { return }
       fromSettings = true
-      firstRun = false
       if row.driver == "github" { model.github = github }
       model.select(row)
       displayPage()
@@ -68,16 +83,11 @@
     private func displayPage() {
       model.style = controller?.workspace.s
       window.appearanceSource = controller?.main
-      window.title = firstRun ? "Set Up Fox" : fromSettings ? model.focused?.title ?? "Agents" : "Agents"
+      window.title = fromSettings ? model.focused?.title ?? "Agents" : "Agents"
       window.contentView = NSHostingView(
         rootView: AgentSetupPage(
-          model: model, firstRun: firstRun, focusedOnly: fromSettings,
-          done: { [weak self] in self?.window.close() },
-          openProject: firstRun
-            ? { [weak self] in
-              self?.window.close()
-              self?.openProject()
-            } : nil))
+          model: model, focusedOnly: fromSettings,
+          done: { [weak self] in self?.window.close() }))
     }
 
     private func run(_ command: SetupCommand, for row: SetupRow) {
@@ -97,13 +107,19 @@
           window.close()
         } else {
           dismissTerminal()
-          displayPage()
+          displayAfterCommand()
         }
       }
-      window.title = row.title + " Setup Terminal"
-      window.contentView = stack
-      window.makeKeyAndOrderFront(nil)
-      window.makeFirstResponder(view)
+      if let embeddedDisplay {
+        embeddedDisplay(stack)
+        controller?.main.contentView?.layoutSubtreeIfNeeded()
+        controller?.main.makeFirstResponder(view)
+      } else {
+        window.title = row.title + " Setup Terminal"
+        window.contentView = stack
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(view)
+      }
       let size = view.terminalSize
       let session = server.terminal(ref, size: size)
 
@@ -127,7 +143,7 @@
             controller?.workspace.report("Couldn’t run the command in Fox.")
           } else {
             model.failure = "Couldn’t run the command in Fox."
-            displayPage()
+            displayAfterCommand()
           }
         } catch {}
       }
