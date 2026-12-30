@@ -1,12 +1,10 @@
 # Fox for agents
 
-You are an agent, and a person wants to know what Fox is, set it up or get more from it. Use this page to explain it, do the setup steps you can do, and choose the right Fox tool.
+Use this guide when someone asks you to explain Fox, help set it up, or choose the right workflow. The [README](./README.md) has a quick start, the provider list, and the beta limits. If you're editing Fox itself, follow [AGENTS.md](./AGENTS.md). The product site is [foxapp.us](https://foxapp.us).
 
-To change Fox's own source code, read [AGENTS.md](./AGENTS.md) instead.
+## What Fox does
 
-## Explain Fox in three sentences
-
-Fox is a Mac app that runs Claude Code, Codex, OpenCode and other coding agents in one window, on the subscriptions the person already has. It adds groups of agents that work in parallel, computer control, memory that all agents share, a map of the code, and panes for terminals and previews. It is free, open source (MIT) and in beta.
+Fox is a Mac app that runs Codex, Claude Code, OpenCode, Google Antigravity (Gemini), Grok Build, GitHub Copilot, Muse Code, Kiro, Pi, fx, DeepSeek Harness, and other ACP agents alongside terminals and previews. Agents can work in parallel in separate Git worktrees, share a local code index and memory, and use the browser or desktop apps with permission. Fox is free, open source under MIT, and in beta.
 
 | Part                                         | What it is                                                                                  | Works without the app         |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------- |
@@ -18,17 +16,17 @@ The app brings fox-db and fox-dev with it. Install them separately only for agen
 
 ## Find out where you are
 
-- **You have `t3_*` tools.** You are in a Fox chat, or you connected to Fox over MCP. Fox keeps the `t3` prefix from the project it started from.
-- **`fox-app status` works, but you have no `t3_*` tools.** You are in a terminal on a computer with Fox. If the shell cannot find `fox-app`, try `~/.fox/bin/fox-app`.
-- **Neither.** Fox is not installed or not yet opened on the computer you run on. If you run in the cloud or on another machine, ask what the person's Mac has. Go to the next section.
+- If your tool list includes `t3_*` tools, you may be in a Fox chat or connected to Fox over MCP.
+- On the user's Mac, run `fox-app --version` to check the CLI version and `fox-app status` to see service setup and remote access settings. The status command reports configuration without testing connections. If the command is missing from PATH, try `~/.fox/bin/fox-app`.
+- In a remote shell, confirm which Mac runs Fox before using host commands.
 
-You may have some of the tools below and not others. That depends on the agent, the chat's permission mode and the settings. Look at your own tool list before you promise something.
+Tool access depends on the agent, the chat's permission mode, and Fox settings. Check which tools your chat exposes.
 
 ## Set it up with the person
 
 The Mac app needs Apple silicon and macOS 13 or later. Computer control needs macOS 14.
 
-1. Get the DMG from [GitHub Releases](https://github.com/ManavA/fox-app/releases). Ask before you download it.
+1. Get the signed and notarized 264 MB `Fox-2.0.0-beta.2-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases/tag/v2.0.0-beta.2). Ask before downloading it.
 2. The person drags Fox to **Applications** and opens it.
 3. The setup finds the installed agents. If Claude Code or Codex is missing, **Set up** installs it and opens its own sign-in. Both work with a subscription and need no API key.
 4. Add a project: **Add project** in the app, or `fox-app project add <path>`.
@@ -40,55 +38,93 @@ For fox-db alone, follow its [AGENTS-SETUP.md](https://github.com/ManavA/fox-db/
 
 ## What you can do in a Fox chat
 
-| The person wants                        | Use                                                        | Good to know                                                                                               |
-| --------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Several tasks at once                   | `t3_swarm`                                                 | Each worker gets its own worktree and branch. End your turn after `start`; results and questions wake you. |
-| One task for another agent or model     | `delegate_task`                                            |                                                                                                            |
-| Who calls this, what breaks             | `fox_graph`                                                | `rel=callers` or `rel=impact`. Run `fox check` after you change a signature.                               |
-| Find or read code and docs              | `fox_find`, `fox_read`                                     | Search with grep for literal strings.                                                                      |
-| Remember a decision                     | `fox_memory op=note`                                       | Add the reason. Every other agent can find it later.                                                       |
-| What did we decide                      | `fox_memory op=recall`                                     | Try it before you ask the person again.                                                                    |
-| Leave work for the next agent           | `fox_memory op=packet`                                     | The next agent takes it with `op=pickup`.                                                                  |
-| Use an app on the computer              | `computer_apps`, `computer_look`, `computer_act`           | Needs Full access and computer control. The person can press **Stop** at any time.                         |
-| Check a website                         | `preview_open`, `preview_snapshot`, `preview_act`          | The person sees the same page beside the chat.                                                             |
-| Show a chart, a diagram or a small tool | `html_preview`, then `html_render`                         | The person can use it in the chat.                                                                         |
-| Run a server, watch its output          | `t3_terminal_open`, `t3_terminal_read`, `t3_terminal_wait` | Needs Full access. The person sees the same terminal.                                                      |
-| Do it every morning                     | `schedule_task`                                            |                                                                                                            |
-| Get a key or a password                 | `request_secret`                                           | The person types it into Fox. Never ask for it in the chat.                                                |
+<details>
+<summary>Choose a tool for a task</summary>
 
-The fox-dev skills cover the usual steps: `shape`, `plan`, `build`, `debug`, `review`, `verify` and `ship`. Claude Code calls them as `/fox-dev:build`, Codex as `$fox-dev:build`.
+| Task                                    | Tool and usage                                                                                                                      |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Several tasks at once                   | `t3_swarm` Each worker gets its own worktree and branch. End your turn after `start`; results and questions wake you.               |
+| One task for another agent or model     | `delegate_task`                                                                                                                     |
+| Who calls this, what breaks             | `fox_graph` `rel=callers` or `rel=impact`. Run `fox check` after you change a signature.                                            |
+| Find or read code and docs              | `fox_find`, `fox_read` Search with grep for literal strings.                                                                        |
+| Remember a decision                     | `fox_memory op=note` Add the reason. Every other agent can find it later.                                                           |
+| What did we decide                      | `fox_memory op=recall` Try it before you ask the person again.                                                                      |
+| Leave work for the next agent           | `fox_memory op=packet` The next agent takes it with `op=pickup`.                                                                    |
+| Use an app on the computer              | `computer_apps`, `computer_look`, `computer_act` Needs Full access and computer control. The person can press **Stop** at any time. |
+| Check a website                         | `preview_open`, `preview_snapshot`, `preview_act` The person sees the same page beside the chat.                                    |
+| Show a chart, a diagram or a small tool | `html_preview`, then `html_render` The person can use it in the chat.                                                               |
+| Run a server, watch its output          | `t3_terminal_open`, `t3_terminal_read`, `t3_terminal_wait` Needs Full access. The person sees the same terminal.                    |
+| Do it every morning                     | `schedule_task`                                                                                                                     |
+| Get a key or a password                 | `request_secret` The person types it into Fox. Never ask for it in the chat.                                                        |
 
-## What you can do from a terminal
+The </details>
 
-Start one agent and wait for its answer:
+fox-dev skills cover the usual steps: `shape`, `plan`, `build`, `debug`, `review`, `verify` and `ship`. Claude Code calls them as `/fox-dev:build`, Codex as `$fox-dev:build`.
+
+## Commands for the Fox host
+
+Run these on the computer running Fox. Use `--help` on a subcommand to see its flags.
+
+List chats in the current project, or start a chat and wait for its reply. With `--wait`, exit code 1 means the run failed and exit code 2 means the agent needs an answer.
 
 ```sh
-fox-app thread start --wait . "Find why the tests are slow"
+fox-app thread list --json
+fox-app thread start --wait . "Find out why the tests are slow"
 ```
 
-Start a group. The results go to the chat that you name:
+Set `thread_id` to a chat ID from the list. Use it to inspect the chat or send a follow-up.
 
 ```sh
-fox-app thread list
-fox-app swarm start --thread <chat id> --provider claudeAgent,codex "Fix the login test" "Update the docs"
-fox-app swarm wait <group id>
-fox-app swarm read <worker id>
+fox-app thread show "$thread_id" --messages 5
+fox-app thread send --wait "$thread_id" "Which test should we inspect first?"
 ```
 
-In a Fox terminal with Full access, open another agent beside you and give it a task:
+Start a group whose results go to that chat. By default each worker gets its own Git worktree. The CLI assigns providers in the order you list them. Agents use the user's subscriptions, so tell the user before starting a large group.
 
 ```sh
-worker=$(fox-app terminal open --split right --name "Review" -- codex)
+fox-app swarm start --thread "$thread_id" --provider claudeAgent,codex "Find slow tests" "Check the setup docs"
+fox-app swarm list --thread "$thread_id"
+```
+
+Set `group_id` and `worker_id` from the group output, then wait for workers to finish or ask for input, or read one worker's output.
+
+```sh
+fox-app swarm wait "$group_id"
+fox-app swarm read "$worker_id"
+```
+
+From a Fox terminal in a **Full access** chat, find the active IDs or open Codex in a pane beside you.
+
+```sh
+fox-app terminal whoami --json
+fox-app terminal list
+worker=$(fox-app terminal open --split right --name Review -- codex)
+```
+
+Wait for Codex to show its input prompt, then send the task. Terminal waits return when one of the comma-separated conditions matches.
+
+```sh
 fox-app terminal send "$worker" "Review the current diff." --enter
-fox-app terminal wait "$worker" --for needs-you,done,failed --timeout 10m
+fox-app terminal wait "$worker" --for needs-you,done,failed,exit --timeout 10m
 fox-app terminal read "$worker" --lines 30
 ```
 
-Wait until the program shows its prompt before you send. See the [terminal commands](./docs/user/cli.md#terminal-commands).
+Use `--thread "$thread_id"` to target a chat's terminal from an ordinary shell. See the [CLI reference](./docs/user/cli.md#terminal-commands). To give an agent the `t3_*` tools outside Fox, [connect it over MCP](./docs/user/outside-agents.md).
 
-Most of these commands take `--json`. Add `--help` to any command for its flags. To give an agent the `t3_*` tools outside Fox, [connect it over MCP](./docs/user/outside-agents.md).
+## Inspect code with FoxDB
 
-Agents use the person's subscriptions. Say so before you start a large group.
+Run from an indexed project. Replace the search term and symbol below with ones from that project.
+
+```sh
+fox find "session timeout"
+fox code parseSession --rel callers
+fox code parseSession --rel impact
+fox check
+```
+
+FoxDB marks calls it can prove as **certain**. Inspect the source around results FoxDB marks as guesses. Run `fox check` after changing an API or renaming or removing a definition. Use `fox check --base main` to compare against an existing branch called `main`.
+
+Use the graph to find relevant lines and read the surrounding code as needed. The large estimated token savings compare a single lookup with reading whole files. Our tests with real agents have yet to show a clear saving. See the [code lookup benchmarks](https://github.com/ManavA/fox-db/blob/main/docs/benchmarks.md#versus-grepread-and-caller-recall-021).
 
 ## Suggest a first task
 
@@ -107,18 +143,20 @@ Offer one of these that fits the person's project:
 - **Why does an agent ask for each command, or never ask?** See [permission modes](./docs/user/permission-modes.md).
 - **Can I keep my other skill pack?** Yes. [Choose which one goes first](./docs/user/tools.md#fox-in-your-agents).
 - **Can I use local models?** Yes, for chat titles, commit messages and pull request text through Ollama or LM Studio, and for speech.
-- **How do I update?** Download the new DMG. The beta does not update itself.
+- **How do I update?** Let agents and terminals finish, quit Fox, then replace it in **Applications** using the new DMG. Fox keeps chats, settings, and memory.
 
-## New in beta 2
+## Check the installed version
 
-Check the installed version with `fox-app --version` before you offer these. Beta 1 does not have them.
+Use `fox-app --version`. For beta 2, see the [release notes](./docs/releases/2.0.0-beta.2.md) and the [README beta limits](./README.md#beta-limits).
 
-- **Recursive learning:** Fox suggests a short rule after a failed check. No agent gets it until the person turns it on, and it then says that it is not tested. With a model on the person's own computer, Fox also suggests changes to saved skills. The person can use a change at once, untested. If the person allows tests, Codex tries it on past commits or on small faults that Fox puts into tested code, and Fox says which of the two it was. The person turns learning on in **Settings → Learning** (beta 2: **Settings → Providers → Fox in your agents**). **Undo** removes a rule there, also its copy in FoxDB.
-- **`fox-app terminal`:** open, read, write to and wait for Fox terminals from a script.
-- **tmux-style keys:** off until the person chooses a prefix in **Settings → Keybindings → Terminal prefix key**.
+- **Recursive learning:** Fox suggests a short rule after a failed check. No agent gets it until the person turns it on, and it then says that it is not tested. With a model on the person's own computer, Fox also suggests changes to saved skills. The person can use a change at once, untested. If the person allows tests, Codex tries it on past commits or on small faults that Fox puts into tested code, and Fox says which of the two it was. The person turns learning on in **Settings → Learning**. **Undo** removes a rule there, also its copy in FoxDB.
+- **`fox-app terminal`.** Open terminals, read output, send input, and wait for a program to finish or need input. Check your access before opening a pane.
+- **Races.** Type `/race` in the message box to give the same task to up to four agents. Use races for competing approaches and groups for distinct tasks.
+- **Terminal prefix keys.** Choose `Ctrl+B` or `Ctrl+Space` in **Settings → Keybindings → Terminal prefix key**. This is off by default. Press the prefix and wait briefly to see shortcuts.
+- **Remote access today.** The phone browser can already pair over a LAN or private network. Keep the host awake. Pairing remains untested on a physical phone in this beta. The phone interface shows one terminal at a time and does not accept pasted files in a terminal. A native iPhone app is planned. [Pair a phone](./docs/user/remote-access.md#pair-over-a-lan-or-private-network)
 
 ## When something fails
 
-1. Run `fox-app doctor --help` and read what it does before you run it. It can pause the background service.
+1. Run `fox-app doctor --dry-run` to inspect database storage and see proposed repairs. Applying repairs can pause the background service.
 2. Look in [the user guide](./docs/user/README.md) for the page about that feature.
 3. Search the [issues](https://github.com/ManavA/fox-app/issues). If the problem is new, show the person a draft and ask before you post it. Leave out private paths, keys and project names.
