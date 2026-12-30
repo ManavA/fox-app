@@ -427,3 +427,42 @@ What disappears when Electron leaves? The Mac needs a window and command owner o
 | Guard track switch against database history, verify staged archive again, recover missing cache, wait for idle work, stop host and SSH, install/relaunch, restore after failure. Remote prepare/cancel/commit, expiry and target-version confirmation. `updates/DesktopUpdates.ts:532–535,1059–1088,1262–1522,1851–1858`, `updates/{DesktopRemoteUpdates,installChecks,remoteUpdateFlow}.ts`                                       | Separate verified native installer and durable handoff record. Retain remote protocol and compatibility checks. Prove restart and failure recovery on isolated builds. | L    | H · incompatible rollback or interrupted work | no     | 5    |
 
 Platform boundary · WSL backend, distro, path and paste conversion, Windows focus and logoff, Linux tray recovery, primary paste, portal and compositor capture setup, secret-store selection, AppImage and package-manager handling stay with their current platforms. The Mac still needs to connect to environments hosted there. See `wsl/*`, `window/{WslImagePaste,LinuxTrayHost,AltMenuTap}.ts`, `electron/{WindowsForeground*,Linux*,appImageRelaunch}.ts`, `snapShot/{Linux*,Niri*,Hyprland*,Kde*,Gnome*,Portal*}.ts`, `app/Desktop{PrimaryPaste,EarlyElectronStartup,PreReadyPlatform}.ts` and `updates/DesktopUpdates.ts:400–421,611–621`.
+
+## Before Fox Native replaces Fox
+
+- On a clean Apple silicon Mac, install the signed, notarized download and launch with the current Fox closed.
+- In setup, open a throwaway project and sign in to one agent and GitHub.
+- In Settings, confirm signed-in agents show Manage, model options save, and search finds closed Advanced pages.
+- Check GitHub in Source control and review computer pairing, memory sync, and sharing on Computers.
+- Grant and revoke Accessibility, Screen Recording, Full Disk Access, and notifications in macOS.
+- Confirm Super agent mode starts off, approval expires on quit, and Stop ends a computer-control session.
+- Send a chat, approve a tool, echo in a terminal, stage and commit a file, then rewind a turn.
+- Quit with Keep working, reopen the chat and terminal, then choose Stop everything and verify local work ends.
+- Pair a phone browser and open a guest chat link from another device.
+- Rehearse the signed upgrade and rollback with a backed-up throwaway profile and confirm history and drafts survive.
+- Launch the Store edition separately and verify pairing and chat still work.
+
+## What still opens a web page
+This covers the directly downloaded Swift app. Use the Web settings page or linked chat reader for the remaining web flows. The Store edition keeps its existing Settings and workspace behavior.
+
+| Area                           | Native now                                                                                                          | Remaining web or host work                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| General, Appearance, Shortcuts | Alerts, chat width, restoration, send key, themes, terminal palette and preview, shortcut search and recording      | Alert categories, navigation preferences, custom themes, independent typography and full shortcut catalog                             |
+| Agents                         | Installed-agent health, refresh and model options                                                                   | Provider setup, sign-in, custom models and automated updates                                                                          |
+| Chat and Threads               | Agent/model/permission defaults, prompt suggestions, queue actions and export                                       | Per-project and fallback defaults, snooze, rich question attachments, mentions and detail controls                                    |
+| Maintenance                    | Cleanup, database size, restart continuation, terminal persistence and wake policy                                  | Restart and update workflows, database reclaim and detailed retention                                                                 |
+| Learning                       | Rule text, before/after, available test results, use/undo and saved skills                                          | Trial management, discovery and richer evidence                                                                                       |
+| Sharing and Environments       | Authorized clients, revocation, guest-link management, pairing, access and FoxDB sync                               | Creating shares, guest reader, device and relay onboarding, remote route administration and multi-host preferences                    |
+| Tools and About                | MCP setup/removal and discovery, skills, version, bundled licences and manual update link                           | Editing or importing MCP configs, project overlays, secret-backed tools, updater and CLI preferences                                  |
+| Scheduling                     | Create and edit interval tasks, pause/resume, run, remove and see last run                                          | Fixed-time, one-off and webhook editing, templates, longer history and delivery detail                                                |
+| Archived                       | Title search and restore                                                                                            | Cross-environment archive search and permanent delete                                                                                 |
+| Worktrees                      | Host directory, cleanup switches and retention, confirmed cleanup                                                   | Full checkout inventory, manual per-worktree removal, scoped policies and scripts                                                     |
+| Source control and Diagnostics | Auto-pull, merge and credit defaults, resource process/CPU/memory summaries                                         | Forge hosts and sign-in, fetch cadence, writing guidance, traces, logs and export                                                     |
+| Changes                        | Real local and remote file staging, commit staged content, local hunk staging, branch actions and existing PR links | Remote hunks and staged-patch preview, richer review and full PR workflows                                                            |
+| Needs you                      | Local and full-access paired chats, delegated workers, limited/offline state                                        | Linked chats open in the web reader. Live multi-computer delivery and replying need proof                                             |
+| Groups and races               | Lead and worker cards, host choice, result selection and undo controls                                              | Native linked-worker reader, detailed comparison and live result selection/undo proof                                                 |
+| Search and Import              | Local and message search, Claude Code/Codex import                                                                  | Other sources, richer search navigation and live import proof                                                                         |
+| Terminal and Preview           | Responsive padded terminal, single preview toolbar, optional console drawer and send to draft                       | Terminal restoration, remote preview routing, browser profiles, advanced inspection and live console delivery                         |
+| Specialized pages              | Web fallback                                                                                                        | Projects, devices, desktop capture, voice, secrets, experiments, guest chats, handoff, workflows, usage, issues and PR administration |
+
+The isolated Replay scenario covers opening a project and chat, approval, stage/unstage, staged commit, archive/restore, interval scheduling and race creation. Replay did not expose a checkpoint for conversation rewind. The paired-attention RPC ran against an empty pairing list. Populated paired-computer rows use fixtures.
