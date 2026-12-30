@@ -93,8 +93,8 @@ struct WireSend: Codable, Sendable {
   let text: String
   let attachments: [Attachment]
   let dispatchMode: [String: String]
-  var freshContext: Bool? = nil
-  var manualContinuationOfRunId: String? = nil
+  let freshContext: Bool?
+  let manualContinuationOfRunId: String?
 }
 
 struct WireAnswer: Codable, Sendable {
@@ -156,7 +156,9 @@ struct WireThread: Codable, Sendable {
   let latestRunQuiet: Bool?
   let lastResultAt: String?
   let group: NamedChatGroup?
-  let settledOverride, snoozedUntil, snoozedAt: String?
+  let settledOverride: String?
+  let snoozedUntil: String?
+  let snoozedAt: String?
 }
 
 struct WireSnapshot: Codable, Sendable {

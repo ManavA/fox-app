@@ -11,6 +11,23 @@ struct CustomTheme: Codable, Equatable, Identifiable {
       light: light, dark: dark)
   }
 
+  static var roles: [String: WritableKeyPath<ThemeColors, Int>] { [
+    "canvas": \.canvas, "sidebar": \.sidebar, "surface": \.panel, "surfaceRaised": \.raised,
+    "border": \.line, "text": \.text, "textMuted": \.muted, "sidebarForeground": \.sidebarText,
+    "sidebarMutedForeground": \.sidebarMuted, "accent": \.accent, "accentForeground": \.onAccent,
+    "messageSurface": \.message, "errorForeground": \.red, "warningForeground": \.amber,
+    "codeBackground": \.codeBackground, "sidebarRowHover": \.hover,
+    "sidebarRowActive": \.active, "sidebarRowSelected": \.selected,
+    "terminalBackground": \.terminalBackground, "terminalForeground": \.terminalText,
+    "terminalCursor": \.terminalCursor, "terminalSelection": \.terminalSelection,
+  ] }
+  static var states: [String: WritableKeyPath<ThemeColors, Int>] { [
+    "success": \.success, "successForeground": \.successForeground,
+    "info": \.info, "infoForeground": \.infoForeground,
+    "added": \.added, "addedForeground": \.addedForeground,
+    "removed": \.removed, "removedForeground": \.removedForeground,
+  ] }
+
   static func importFoxFile(_ data: Data) throws -> Self {
     struct File: Decodable {
       let version: Int
@@ -55,22 +72,6 @@ struct CustomTheme: Codable, Equatable, Identifiable {
       let blue = channel(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
       return red << 16 | green << 8 | blue
     }
-    let roles: [String: WritableKeyPath<ThemeColors, Int>] = [
-      "canvas": \.canvas, "sidebar": \.sidebar, "surface": \.panel, "surfaceRaised": \.raised,
-      "border": \.line, "text": \.text, "textMuted": \.muted, "sidebarForeground": \.sidebarText,
-      "sidebarMutedForeground": \.sidebarMuted, "accent": \.accent, "accentForeground": \.onAccent,
-      "messageSurface": \.message, "errorForeground": \.red, "warningForeground": \.amber,
-      "codeBackground": \.codeBackground, "sidebarRowHover": \.hover,
-      "sidebarRowActive": \.active, "sidebarRowSelected": \.selected,
-      "terminalBackground": \.terminalBackground, "terminalForeground": \.terminalText,
-      "terminalCursor": \.terminalCursor, "terminalSelection": \.terminalSelection,
-    ]
-    let states: [String: WritableKeyPath<ThemeColors, Int>] = [
-      "success": \.success, "successForeground": \.successForeground,
-      "info": \.info, "infoForeground": \.infoForeground,
-      "added": \.added, "addedForeground": \.addedForeground,
-      "removed": \.removed, "removedForeground": \.removedForeground,
-    ]
     func palette(for mode: String, base: ThemeColors) throws -> ThemeColors? {
       guard let raw = mode == file.appearance ? file.colors : file.variants?[mode] else {
         return nil
@@ -129,18 +130,24 @@ extension Settings {
   func showAppearanceCards(_ rows: SettingsRows) {
     let preferences = workspace.p
     let style = workspace.s
+    rows.section("Look")
+    rows.block(
+      SettingsLookCards(style: style, selection: preferences.appLook ?? (style.terminal ? .terminal : .standard)) {
+        [weak self] look in self?.change { $0.appLook = look }
+      }, target: "Look")
     var modePreview = preferences
     if preferences.lightTheme != nil || preferences.darkTheme != nil { modePreview.look = .fox }
-    rows.section("Light or dark")
+    rows.section("Color scheme")
     rows.block(
-      AppearanceModeCards(modePreview) { [weak self] mode in self?.change { $0.mode = mode } })
+      AppearanceModeCards(modePreview) { [weak self] mode in self?.change { $0.mode = mode } },
+      target: "Color scheme")
 
-    rows.section("Theme")
-    let titles = ["Both", "Light theme", "Dark theme"]
+    rows.section("Themes")
+    let titles = ["Both", "Light", "Dark"]
     let slots = Mode.allCases
     let current = slots.firstIndex(of: themeGallerySlot) ?? 0
-    let slot = Choice("Theme appearance", titles, titles[current]) { [weak self] selected in
-      guard let self, let index = titles.firstIndex(of: selected) else { return }
+    let slot = SettingsThemeSlot(labels: titles, selected: current) { [weak self] index in
+      guard let self, slots.indices.contains(index) else { return }
       themeGallerySlot = slots[index]
       render()
     }
@@ -149,7 +156,12 @@ extension Settings {
     }
     let add = rows.action("Add theme", for: "Appearance") { [weak self] in self?.importNativeTheme()
     }
-    rows.item("Theme", icon: "paintpalette", controls: [slot, create, add])
+    rows.item("Themes", controls: [slot, create, add])
+    themeSearch.placeholderString = "Search themes"
+    themeSearch.setAccessibilityLabel("Search themes")
+    themeSearch.stringValue = themeQuery
+    themeSearch.delegate = self
+    rows.item("Search themes", controls: [themeSearch])
     if themeGallerySlot != .system {
       let isLight = themeGallerySlot == .light
       let applied = preferences.theme(for: themeGallerySlot)
@@ -168,13 +180,12 @@ extension Settings {
     }
     gallery.lightTheme = nil
     gallery.darkTheme = nil
-    rows.block(
-      AppearanceThemeCards(gallery) { [weak self] look in
-        self?.useGalleryTheme(look)
-      })
+    let cards = AppearanceThemeCards(gallery) { [weak self] look in self?.useGalleryTheme(look) }
+    cards.filter(themeQuery)
+    rows.block(cards)
     if let themes = preferences.customThemes, !themes.isEmpty {
       rows.section("Custom themes")
-      for theme in themes {
+      for theme in themes where themeQuery.isEmpty || theme.name.localizedStandardContains(themeQuery) {
         let use = rows.action("Use", for: theme.name) { [weak self] in
           self?.useGalleryTheme(theme.look)
         }
@@ -215,7 +226,7 @@ extension Settings {
     }
   }
 
-  private func themeGallery() -> AppearanceThemeCards? {
+  func themeGallery() -> AppearanceThemeCards? {
     func gallery(in view: NSView) -> AppearanceThemeCards? {
       (view as? AppearanceThemeCards) ?? view.subviews.lazy.compactMap { gallery(in: $0) }.first
     }
@@ -252,38 +263,23 @@ extension Settings {
     let name = form.field("Name", value: existing?.name ?? "")
     let light = existing?.light ?? workspace.p.theme(for: .light).light ?? Look.fox.light!
     let dark = existing?.dark ?? workspace.p.theme(for: .dark).dark ?? Look.fox.dark!
-    let fields: [(String, WritableKeyPath<ThemeColors, Int>)] = [
-      ("Background", \.canvas), ("Text", \.text), ("Accent", \.accent),
-    ]
-    func wells(_ mode: String, colors: ThemeColors) -> [NSColorWell] {
-      fields.map { title, key in
-        let well = NSColorWell()
-        well.color = NSColor(rgb: colors[keyPath: key])
-        well.setAccessibilityLabel(mode + " " + title)
-        form.add(mode + " " + title, well, height: 22)
-        return well
-      }
+    let lightWells = ThemeColorEditor("Light", colors: light)
+    let darkWells = ThemeColorEditor("Dark", colors: dark)
+    let editor = NSTabView()
+    for (label, view) in [("Light", lightWells), ("Dark", darkWells)] {
+      let item = NSTabViewItem(identifier: label)
+      item.label = label
+      item.view = view
+      editor.addTabViewItem(item)
     }
-    let lightWells = wells("Light", colors: light)
-    let darkWells = wells("Dark", colors: dark)
-    func updated(_ base: ThemeColors, wells: [NSColorWell]) -> ThemeColors {
-      var colors = base
-      for (field, well) in zip(fields, wells) {
-        guard let rgb = well.color.usingColorSpace(.sRGB) else { continue }
-        colors[keyPath: field.1] =
-          Int(round(rgb.redComponent * 255)) << 16
-          | Int(round(rgb.greenComponent * 255)) << 8 | Int(round(rgb.blueComponent * 255))
-      }
-      return colors
-    }
+    form.add("Colors", editor, height: 340)
     form.present(on: window) { [weak self] in
       let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       guard (1...100).contains(title.count) else { return "Enter a name of up to 100 characters." }
       self?.installNativeTheme(
         CustomTheme(
           id: existing?.id ?? "native-" + UUID().uuidString.lowercased(),
-          name: title, light: updated(light, wells: lightWells),
-          dark: updated(dark, wells: darkWells)))
+          name: title, light: lightWells.updatedColors(), dark: darkWells.updatedColors()))
       return nil
     }
   }
@@ -315,5 +311,65 @@ extension Settings {
         self?.installNativeTheme(theme)
       } catch { self?.showThemeMessage("Choose a valid Fox theme JSON file.") }
     }
+  }
+}
+
+private final class ThemeColorEditor: NSScrollView {
+  private let base: ThemeColors
+  private var fields: [(NSColorWell, (inout ThemeColors, Int) -> Void)] = []
+
+  init(_ appearance: String, colors: ThemeColors) {
+    base = colors
+    super.init(frame: .zero)
+    hasVerticalScroller = true
+    autohidesScrollers = true
+    let document = Surface()
+    var y: CGFloat = 8
+    func heading(_ title: String) {
+      let label = NSTextField(labelWithString: title)
+      label.font = .systemFont(ofSize: 13, weight: .semibold)
+      document.put(label, 10, y, 275, 22)
+      y += 27
+    }
+    func add(_ name: String, value: Int, set: @escaping (inout ThemeColors, Int) -> Void) {
+      let label = name.replacingOccurrences(
+        of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
+      let well = NSColorWell()
+      well.color = NSColor(rgb: value)
+      well.setAccessibilityLabel(appearance + " " + label)
+      document.put(NSTextField(labelWithString: label), 10, y + 4, 274, 20)
+      document.put(well, 292, y, 38, 24)
+      fields.append((well, set))
+      y += 28
+    }
+    for (title, roles) in [("Interface", CustomTheme.roles), ("States", CustomTheme.states)] {
+      heading(title)
+      for (name, key) in roles.sorted(by: { $0.key < $1.key }) {
+        add(name, value: colors[keyPath: key]) { $0[keyPath: key] = $1 }
+      }
+    }
+    heading("Code")
+    for (name, value) in colors.code.sorted(by: { $0.key < $1.key }) {
+      add(name, value: value) { $0.code[name] = $1 }
+    }
+    heading("Terminal palette")
+    for (index, value) in colors.ansi.enumerated() {
+      add("ANSI \(index)", value: value) { $0.ansi[index] = $1 }
+    }
+    document.setFrameSize(NSSize(width: 342, height: y + 8))
+    documentView = document
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  func updatedColors() -> ThemeColors {
+    var colors = base
+    for (well, set) in fields {
+      guard let rgb = well.color.usingColorSpace(.sRGB) else { continue }
+      let value = Int(round(rgb.redComponent * 255)) << 16
+        | Int(round(rgb.greenComponent * 255)) << 8 | Int(round(rgb.blueComponent * 255))
+      set(&colors, value)
+    }
+    return colors
   }
 }

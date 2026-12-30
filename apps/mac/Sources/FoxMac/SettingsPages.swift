@@ -30,7 +30,7 @@ import FoxKit
 
     override func layout() {
       super.layout()
-      let width = max(0, min(720, contentSize.width - 12))
+      let width = max(0, min(776, contentSize.width - 12))
       let left = floor((contentSize.width - width) / 2)
       var y: CGFloat = 4
       for section in sections {
@@ -38,8 +38,8 @@ import FoxKit
         section.card.isHidden = section.items.isEmpty
         guard !section.items.isEmpty else { continue }
         if !section.title.stringValue.isEmpty {
-          body.put(section.title, left + 8, y, width - 16, 19)
-          y += 25
+          body.put(section.title, left + 16, y, width - 32, 23)
+          y += 33
         }
         var rowY: CGFloat = 0
         for (index, item) in section.items.enumerated() {
@@ -48,7 +48,7 @@ import FoxKit
           rowY += height
         }
         body.put(section.card, left, y, width, rowY)
-        y += rowY + 21
+        y += rowY + 32
       }
       body.setFrameSize(NSSize(width: contentSize.width, height: max(y, contentSize.height)))
     }
@@ -72,10 +72,10 @@ import FoxKit
       needsLayout = true
     }
 
-    func section(_ title: String) {
+    func section(_ title: String, framed: Bool = true) {
       let card = Surface()
-      card.paint(style.panel, 10, style.line.withAlphaComponent(0.19))
-      let label = style.label(title, -2, style.muted, .semibold)
+      if framed { card.paint(style.panel, 8, style.line.withAlphaComponent(0.4)) }
+      let label = style.label(title, 0, style.text, .semibold)
       if !title.isEmpty { body.addSubview(label) }
       body.addSubview(card)
       sections.append(Section(title: label, card: card))
@@ -135,12 +135,13 @@ import FoxKit
       item(title, state, icon: icon, controls: [control])
     }
 
-    func block(_ view: NSView, height: CGFloat? = nil) {
+    func block(_ view: NSView, height: CGFloat? = nil, target: String = "") {
       let section = current
       let row = SettingsItem(
-        style, "", "", icon: "", image: nil, details: [], controls: [],
+        style, target, "", icon: "", image: nil, details: [], controls: [],
         multilineTitle: false)
-      row.block = (view, height ?? view.intrinsicContentSize.height)
+      row.block = (view, height)
+      row.setAccessibilityLabel(target.isEmpty ? nil : target)
       row.addSubview(view)
       section.card.addSubview(row)
       sections[sections.count - 1].items.append(row)
@@ -159,7 +160,7 @@ import FoxKit
     private let details: [NSTextField]
     private let controls: [NSView]
     private let separator = Surface()
-    var block: (view: NSView, height: CGFloat)?
+    var block: (view: NSView, height: CGFloat?)?
     var label: String { title.stringValue }
     var focusControl: NSControl? {
       controls.compactMap { $0 as? NSControl }.first { $0.isEnabled }
@@ -185,12 +186,16 @@ import FoxKit
         return field
       }
       self.controls = controls
+      for control in controls {
+        (control as? SettingsSwitch)?.useTheme(style)
+        (control as? Choice)?.useSettingsStyle(style)
+      }
       let disabled = !controls.isEmpty && controls.allSatisfy { ($0 as? NSControl)?.isEnabled == false }
       if disabled { title.textColor = style.muted }
       super.init(frame: .zero)
-      icon.image = image ?? (symbol.isEmpty ? nil : NSImage(systemSymbolName: symbol, accessibilityDescription: nil))
+      icon.image = image
       icon.imageScaling = .scaleProportionallyDown
-      icon.contentTintColor = disabled ? style.muted : style.accent
+      icon.contentTintColor = style.muted
       icon.setAccessibilityElement(false)
       separator.paint(style.line.withAlphaComponent(0.23))
       subviews = [separator, icon, title, state] + controls + self.details
@@ -199,29 +204,31 @@ import FoxKit
 
     func place(width: CGFloat, separated: Bool) -> CGFloat {
       if let block {
-        put(block.view, 8, 6, width - 16, block.height)
-        return block.height + 12
+        title.isHidden = true
+        state.isHidden = true
+        separator.isHidden = true
+        let height = max(0, block.height ?? block.view.intrinsicContentSize.height)
+        put(block.view, 8, 6, width - 16, height)
+        return height + 12
       }
-      let left: CGFloat = icon.image == nil ? 13 : 43
+      let left: CGFloat = icon.image == nil ? 16 : 43
       let hasState = !state.stringValue.isEmpty
       let titleHeight = ceil(title.font?.boundingRectForFont.height ?? 16) + 2
       let stateHeight = ceil(state.font?.boundingRectForFont.height ?? 15) + 2
-      let top: CGFloat = 10
-      var right = width - 12
+      let top: CGFloat = 12
+      var right = width - 16
       separator.isHidden = !separated
-      put(separator, left, 0, width - left - 12, 1)
-      let center = top + titleHeight / 2
-      put(icon, 13, round(center - 9.5), 19, 19)
-      let controlHeight: CGFloat = 25
+      put(separator, 1, 0, width - 2, 0.5)
+      var positions: [(NSView, CGFloat, CGFloat, CGFloat)] = []
       for control in controls.reversed() {
-        let intrinsic = control is NSTextField ? 220 : control.intrinsicContentSize.width
-        let controlWidth = min(max(36, intrinsic + 6), max(36, floor(width * 0.40)))
+        let intrinsic = control.intrinsicContentSize.width
+        let preferredWidth = control is Choice ? 160 : control is NSTextField ? 220 : intrinsic + 6
+        let controlWidth = min(max(36, preferredWidth), max(36, floor(width * 0.40)))
         right -= controlWidth
-        let height = control is NSSwitch ? control.intrinsicContentSize.height : controlHeight
+        let height = control is NSSwitch ? control.intrinsicContentSize.height : 28
         let controlContentWidth = control is NSSwitch ? intrinsic : controlWidth
-        put(control, right + controlWidth - controlContentWidth, round(center - height / 2),
-          controlContentWidth, height)
-        right -= 7
+        positions.append((control, right + controlWidth - controlContentWidth, controlContentWidth, height))
+        right -= 12
       }
       let labelWidth = max(1, right - left)
       let lines = title.cell?.cellSize(
@@ -235,6 +242,15 @@ import FoxKit
         put(state, left, y + 2, labelWidth, max(stateHeight, height))
         y += max(stateHeight, height) + 2
       }
+      let rowHeight = max(hasState ? 68 : 44, y + top)
+      if !hasState {
+        put(title, left, (rowHeight - titleSize) / 2, labelWidth, titleSize)
+      }
+      put(icon, 14, (rowHeight - 19) / 2, 19, 19)
+      for (control, x, controlWidth, height) in positions {
+        put(control, x, round((rowHeight - height) / 2), controlWidth, height)
+      }
+      y = rowHeight - top
       for detail in details {
         let detailWidth = max(1, width - left - 16)
         let size = detail.cell?.cellSize(
@@ -244,7 +260,7 @@ import FoxKit
         put(detail, left, y, detailWidth, detailHeight)
         y += detailHeight
       }
-      return max(44, y + 10)
+      return y + top
     }
   }
 
@@ -315,10 +331,6 @@ import FoxKit
           icon: "doc.text", controls: [licence])
         return
       }
-      if page == .chat {
-        composerSettings(rows)
-        return
-      }
       guard workspace.connected, let server = workspace.server as? RemoteServer else {
         if page == .sourceControl { githubCard(rows, github: nil, available: false) }
         rows.section("Environment")
@@ -378,7 +390,7 @@ import FoxKit
             try Task.checkCancellation()
             showArchived(rows, chats: chats, server: server)
           case .tools:
-            async let tools = server.settingsTools()
+            async let tools = server.settingsTools(project: scopedProjectIDs.first)
             async let discovered = server.settingsAgentTools()
             let configured = try await tools
             let agents = try? await discovered
@@ -429,23 +441,23 @@ import FoxKit
       configured: SettingsTools, discovered: [SettingsAgentTool]?
     ) {
       rows.clear()
-      rows.section("MCP servers")
-      for (name, state, http) in [
-        ("HTTP server", "Connect to a tool server by URL.", true),
-        ("Command server", "Run a tool server on this computer.", false),
-      ] {
-        rows.item(
-          name, state, icon: "plus.circle",
-          controls: [
-            rows.action("Add", for: name) { [weak self, weak rows] in
-              guard let self, let rows else { return }
-              editTool(rows, server, http: http)
-            }
-          ])
+      let projectServers = configured.mcpServers.filter { $0.definedBy == "project" }
+      if !projectServers.isEmpty {
+        rows.section("This project’s servers")
+        for tool in projectServers { rows.item(tool.name, tool.summary ?? "") }
       }
-      for tool in configured.mcpServers {
+      rows.section("MCP servers")
+      let transport = Choice("Add server", ["Add server", "HTTP server", "Command server"], "Add server") {
+        [weak self, weak rows] title in
+        guard let self, let rows, title != "Add server" else { return }
+        editTool(rows, server, http: title == "HTTP server")
+      }
+      transport.item(at: 0)?.isEnabled = false
+      transport.isEnabled = scopedProject == nil && canWriteHostSettings("providers:manage")
+      rows.item("Server", "Address or command", controls: [transport])
+      for tool in configured.mcpServers where tool.definedBy == "settings" {
         var controls: [NSView] = []
-        if tool.definedBy == "settings" {
+        if scopedProject == nil {
           controls.append(
             rows.action("Remove", for: tool.name, destructive: true) {
               [weak self, weak rows] in
@@ -458,15 +470,28 @@ import FoxKit
               }
             })
         }
-        rows.item(tool.name, tool.enabled ? "On" : "Off", icon: "server.rack", controls: controls)
+        let detail = [tool.summary, tool.enabled ? "On" : "Off"].compactMap { $0 }.joined(separator: " · ")
+        rows.item(tool.name, detail, icon: "server.rack", controls: controls)
       }
-      rows.section("Agent MCP servers")
-      for tool in discovered ?? [] {
+      rows.section("Found in your agents")
+      let sources = Set((discovered ?? []).flatMap { $0.sources.map(\.agent) }).sorted()
+      let all = "All agents"
+      let source = toolSource.flatMap { sources.contains($0) ? $0 : nil } ?? all
+      let filter = Choice("Show servers from", [all] + sources, source) { [weak self, weak rows] name in
+        guard let self, let rows else { return }
+        toolSource = name == all ? nil : name
+        toolsPage(rows, server, configured: configured, discovered: discovered)
+      }
+      filter.isEnabled = !sources.isEmpty
+      rows.item("Show servers from", "Servers from your agents’ own configs. Adding one copies it to Fox without changing their files.", controls: [filter])
+      for tool in discovered ?? [] where source == all || tool.sources.contains(where: { $0.agent == source }) {
+        let alreadyInFox = configured.mcpServers.contains { $0.name == tool.name }
         let state =
-          tool.unsupported != nil
-          ? "Unsupported transport"
+          alreadyInFox ? "Already in Fox." : tool.unsupported != nil
+          ? "Unsupported"
           : tool.sources.allSatisfy({ $0.disabled == true }) ? "Off" : "Available"
-        rows.item(tool.name, state, icon: "server.rack")
+        let origin = tool.sources.map(\.agent).joined(separator: ", ")
+        rows.item(tool.name, [origin, state].filter { !$0.isEmpty }.joined(separator: " · "))
       }
       if discovered?.isEmpty != false {
         rows.item(
@@ -477,10 +502,8 @@ import FoxKit
             rows.action("Refresh", for: "agent configurations") { [weak self] in self?.render() }
           ])
       }
-      rows.section("Skills")
-      for skill in configured.skills {
-        rows.item(skill.name, skill.description ?? (skill.enabled ? "On" : "Off"), icon: "book")
-      }
+      rows.section("FoxDB")
+      rows.item("Shared with the FoxDB on this computer")
     }
 
     func maintenance(
@@ -522,25 +545,22 @@ import FoxKit
       skills: [SettingsSkill]
     ) {
       rows.clear()
-      rows.section("Preferences")
-      let modes = [("Off", "off"), ("Ask first", "ask"), ("Automatic", "automatic")]
-      let selection = modes.first { $0.1 == learning.mode }?.0 ?? ""
-      let mode = Choice("Improve skills", modes.map { $0.0 }, selection) {
-        [weak self, weak rows] label in
-        guard let self, let rows, let value = modes.first(where: { $0.0 == label })?.1 else {
-          return
-        }
-        hostAction(rows) { try await server.settingsLearningMode(value) }
+      rows.toggle(
+        "Recursive learning and self-improvement", state: "", on: learning.mode != "off",
+        enabled: canWriteHostSettings()
+      ) { [weak self, weak rows] on in
+        guard let self, let rows else { return }
+        hostAction(rows) { try await server.settingsLearningMode(on ? "ask" : "off") }
       }
-      rows.picker(
-        "Improve skills", mode, state: "Review improvements learned from past work.", icon: "book")
-      rows.section("Rule changes")
-      let entries = learning.entries.filter { $0.status != "dismissed" }
-      if entries.isEmpty {
-        rows.item(
-          "No rule changes", "Proposed and applied changes appear here.",
-          icon: "list.bullet.rectangle")
+      let entries = learning.mode == "off" ? [] : learning.entries.filter { $0.status != "dismissed" }
+      if entries.isEmpty && learning.lessons?.isEmpty != false {
+        rows.section("", framed: false)
+        let style = workspace.s
+        rows.block(style.label("When a check fails, Fox suggests a rule here and waits for you.",
+          -1, style.muted), height: 23)
+        if learning.mode == "off" { return }
       }
+      if !entries.isEmpty { rows.section("Rule changes") }
       var seen = [String: Set<String>]()
       for entry in entries {
         let title = entry.summary ?? "Rule change"

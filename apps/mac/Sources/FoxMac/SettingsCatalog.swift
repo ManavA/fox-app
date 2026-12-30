@@ -1,4 +1,5 @@
 import AppKit
+import FoxKit
 
 extension Settings.Page {
   var icon: String {
@@ -98,7 +99,7 @@ extension Settings {
     let pages: [Page]
   }
 
-  static let sidebarWidth: CGFloat = 219
+  static let sidebarWidth: CGFloat = 240
   #if FOX_STORE
     static let navGroups = [
       NavGroup(pages: [.general, .appearance, .chat, .keyboard, .voice]),
@@ -145,26 +146,47 @@ extension Settings {
 
   private static var searchableRows: [SearchResult] {
     let common: [SearchResult] = [
-      .row(.general, "Background alerts", "notifications"),
       .row(.general, "Needs you", "thread notifications request approval sound"),
       .row(.general, "Done", "thread notifications finished"),
       .row(.general, "Failed", "thread notifications failed"),
       .row(.general, "Alert panel", "notification status menu"),
+      .row(.general, "Alert panel shortcut", "record global hotkey alerts"),
+      .row(.general, "Phone", "phone alerts notifications push setup"),
       .row(.general, "Delete confirmation", "confirm chat deletion"),
       .row(.general, "Unpin confirmation", "confirm chat unpinning"),
       .row(.general, "Archive confirmation", "confirm chat archiving"),
+      .row(.general, "Quit shortcut", "command q hold press twice"),
       .row(.general, "Project order", "sidebar sort manual"),
       .row(.general, "Working section", "sidebar working monitoring"),
       .row(.labs, "Agents by state", "sidebar status"),
       .row(.labs, "Group chats by project", "sidebar folders"),
-      .row(.general, "Timestamp format", "clock time format"),
+      .row(.general, "Time format", "clock timestamp format"),
       .row(.general, "Language", "locale translation"),
-      .row(.appearance, "Theme", "themes palette light dark"),
-      SearchResult(.appearance, "Light or dark", "appearance mode light dark system", row: "Theme"),
+      .row(.appearance, "Look", "standard terminal monospace font"),
+      .row(.appearance, "Themes", "palette light dark"),
+      .row(.appearance, "Search themes", "find built-in and custom colors"),
+      .row(.appearance, "Color scheme", "appearance mode light dark system theme"),
       .row(.appearance, "Chat width", "wide full width column layout messages composer monitor"),
+      .row(.appearance, "Interface font", "typography family system SF Pro"),
+      .row(.appearance, "Monospace font", "terminal code diffs typeface"),
+      .row(.appearance, "Monospace font size", "terminal code diffs typography"),
+      .row(.appearance, "Text size", "interface typography font size"),
       .row(.chat, "Send shortcut", "enter return command ctrl multiline prompt new line composer"),
+      .row(.chat, "Rich text composer", "formatted Markdown bold italic"),
+      .row(.chat, "Resize image attachments", "scale original dimensions pixels"),
+      .row(.chat, "Show skills in slash menu", "composer advanced commands"),
+      .row(.chat, "Follow-up behavior", "steer queue running message"),
+      .row(.chat, "Open chats at your last message", "opening scroll conversation"),
+      .row(.chat, "Chat detail", "brief normal everything thinking steps summaries"),
+      .row(.chat, "Tool calls in chat", "hide successful zen commands edits"),
       .row(.chat, "Diff layout", "stacked unified split side by side changes"),
+      .row(.chat, "Hide whitespace changes", "diff ignore spaces tabs"),
+      .row(.chat, "Diff colors", "additions deletions red green blue orange"),
+      .row(.chat, "Tabs", "window show hide tab bar"),
+      .row(.chat, "Screen reader announcements", "accessibility voiceover chat messages status"),
+      .row(.chat, "Screen reader window title", "accessibility voiceover chat status title"),
       .row(.keyboard, "Terminal prefix key", "keyboard terminal shortcuts"),
+      .row(.keyboard, "Search keybindings", "find shortcuts commands"),
       .row(.voice, "Cleanup model", "voice speech dictation model"),
       .row(.voice, "Microphone", "voice sound audio input"),
     ]
@@ -179,6 +201,8 @@ extension Settings {
         .row(.snapshots, "Enable snapshots", "screen capture attach window shortcut both shift"),
         .row(.snapshots, "Include app text in snapshots", "captured accessibility text controls"),
         .row(.threads, "Default agent", "provider model"),
+        .row(.threads, "Add project starts in", "base directory folder browse"),
+        .row(.threads, "Clone into host folders", "ghq clone layout"),
         .row(.threads, "Default model", "agent provider model"),
         .row(.threads, "Default permissions", "approvals"),
         .row(.threads, "Suggest next prompt", "suggestions"),
@@ -189,6 +213,10 @@ extension Settings {
         .row(.threads, "Response streaming", "paragraph full turn"),
         .row(.agents, "Automatically update provider CLIs", "install version"),
         .row(.agents, "Refresh provider status", "provider health"),
+        .row(.agents, "Show in Usage", "provider session history limits"),
+        .row(.agents, "Launch settings", "provider command config account folder arguments"),
+        .row(.agents, "Account", "provider sign in manage"),
+        .row(.agents, "Model", "provider models capability"),
         .row(.sourceControl, "GitHub", "account sign in source control"),
         .row(.maintenance, "Continue chats after restarts", "updates resume interrupted"),
         .row(
@@ -197,6 +225,11 @@ extension Settings {
         .row(.maintenance, "Keep terminals running when Fox restarts", "restart terminal"),
         .row(.maintenance, "Check provider versions", "updates"),
         .row(.permissions, "Full Disk Access", "macOS permission protected folders"),
+        .row(.permissions, "Computer control", "screen apps access enable"),
+        SearchResult(.permissions, "Computer control for Codex", "own computer use", row: "Codex"),
+        .row(.tools, "Show servers from", "MCP discovered agent configurations"),
+        .row(.tools, "Shared with the FoxDB on this computer", "index tools foxdb"),
+        .row(.learning, "Recursive learning and self-improvement", "skill rules tests"),
         .row(.worktrees, "Worktrees folder", "worktree location directory path"),
         .row(.about, "Open-source licenses", "licences acknowledgements"),
         .row(.about, "Privacy policy", "telemetry guide"),
@@ -204,15 +237,21 @@ extension Settings {
     #endif
   }
 
-  static func searchResults(_ value: String) -> [SearchResult] {
+  static func searchResults(
+    _ value: String, keybindings: SettingsKeybindings? = nil
+  ) -> [SearchResult] {
     let terms = value.split(whereSeparator: \.isWhitespace)
     guard !terms.isEmpty else { return [] }
-    let all = searchableRows + pages.map { SearchResult($0, $0.rawValue) }
-    return Array(
-      all.filter { item in
-        let index = [item.title, item.page.rawValue, item.keywords].joined(separator: " ")
-        return terms.allSatisfy { index.localizedStandardContains(String($0)) }
-      }.prefix(35))
+    var seen = Set<String>()
+    let shortcuts = keybindings?.keybindings.compactMap { rule in
+      seen.insert(rule.command).inserted
+        ? SearchResult.row(.keyboard, rule.label, rule.shortcut.source + " " + rule.command) : nil
+    } ?? []
+    let all = searchableRows + shortcuts + pages.map { SearchResult($0, $0.rawValue) }
+    return all.filter { item in
+      let index = [item.title, item.page.rawValue, item.keywords].joined(separator: " ")
+      return terms.allSatisfy { index.localizedStandardContains(String($0)) }
+    }
   }
 
   #if !FOX_STORE
@@ -263,12 +302,28 @@ extension Settings {
   static let deviceSettings: [DeviceSetting] = {
     var settings = [
       DeviceSetting("look", "Theme", \.look),
+      DeviceSetting("appLook", "Look", \.appLook),
       DeviceSetting("lightTheme", "Light theme", \.lightTheme),
       DeviceSetting("darkTheme", "Dark theme", \.darkTheme),
       DeviceSetting("mode", "Mode", \.mode),
       DeviceSetting("language", "Language", \.language),
       DeviceSetting("wide", "Chat width", \.wide),
+      DeviceSetting("chatWidth", "Chat width", \.chatWidth),
+      DeviceSetting("interfaceFont", "Interface font", \.interfaceFont),
       DeviceSetting("sendReturn", "Send shortcut", \.sendReturn),
+      DeviceSetting("sendShortcut", "Send shortcut", \.sendShortcut),
+      DeviceSetting("followUpBehavior", "Follow-up behavior", \.followUpBehavior),
+      DeviceSetting("chatDetail", "Chat detail", \.chatDetail),
+      DeviceSetting("toolCallVisibility", "Tool calls in chat", \.toolCallVisibility),
+      DeviceSetting("openChatAtLastMessage", "Open chats at your last message", \.openChatAtLastMessage),
+      DeviceSetting("resizeImageAttachments", "Resize image attachments", \.resizeImageAttachments),
+      DeviceSetting("richTextComposer", "Rich text composer", \.richTextComposer),
+      DeviceSetting("showSkillsInSlashMenu", "Show skills in slash menu", \.showSkillsInSlashMenu),
+      DeviceSetting("showTabs", "Tabs", \.showTabs),
+      DeviceSetting("screenReaderAnnouncements", "Screen reader announcements", \.screenReaderAnnouncements),
+      DeviceSetting("screenReaderWindowTitle", "Screen reader window title", \.screenReaderWindowTitle),
+      DeviceSetting("diffColors", "Diff colors", \.diffColors),
+      DeviceSetting("diffIgnoreWhitespace", "Hide whitespace changes", \.diffIgnoreWhitespace),
       DeviceSetting("diffLayout", "Diff layout", \.diffLayout),
       DeviceSetting("browserDefaultZoomFactor", "Default browser zoom", \.browserDefaultZoomFactor),
       DeviceSetting(
@@ -281,12 +336,14 @@ extension Settings {
       DeviceSetting("confirmThreadDelete", "Delete confirmation", \.confirmThreadDelete),
       DeviceSetting("confirmThreadUnpin", "Unpin confirmation", \.confirmThreadUnpin),
       DeviceSetting("confirmThreadArchive", "Archive confirmation", \.confirmThreadArchive),
+      DeviceSetting("quitShortcut", "Quit shortcut", \.quitShortcut),
       DeviceSetting("sidebarProjectSortOrder", "Project order", \.sidebarProjectSortOrder),
       DeviceSetting("sidebarAgentsByState", "Agents by state", \.sidebarAgentsByState),
       DeviceSetting("sidebarWorkingShelfEnabled", "Working section", \.sidebarWorkingShelfEnabled),
       DeviceSetting("boringSidebarEnabled", "Group chats by project", \.boringSidebarEnabled),
       DeviceSetting("timestampFormat", "Timestamp format", \.timestampFormat),
       DeviceSetting("attentionPanelEnabled", "Alert panel", \.attentionPanelEnabled),
+      DeviceSetting("attentionPanelShortcut", "Alert panel shortcut", \.attentionPanelShortcut),
       DeviceSetting("alerts", "Legacy alerts", \.alerts),
       DeviceSetting("alertKinds", "Per-event notifications", \.alertKinds),
       DeviceSetting("alertSound", "Notification sound", \.alertSound),

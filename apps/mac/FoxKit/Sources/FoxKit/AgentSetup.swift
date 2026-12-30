@@ -92,7 +92,7 @@ package struct AgentSignInReply: Encodable, Sendable {
 }
 
 extension RemoteServer {
-  private func setupStream<T: Decodable & Sendable>(
+  func setupStream<T: Decodable & Sendable>(
     _ tag: String, _ input: SetupInput, unpack: @escaping @Sendable (Data) throws -> [T]
   ) -> AsyncThrowingStream<T, Error> {
     AsyncThrowingStream { sink in
@@ -182,6 +182,38 @@ extension RemoteServer {
     try await updateSetupInstance(instanceId, driver: driver, operation: "create") {
       $0["displayName"] = .string(name)
     }
+  }
+
+  package struct ProviderSettingsSummary: Decodable, Sendable {
+    package struct Instance: Decodable, Sendable {
+      package let usageAccess: String?
+      private let values: [String: JSONValue]?
+      package var config: [String: String]? {
+        values?.compactMapValues { if case .string(let value) = $0 { value } else { nil } }
+      }
+      private enum CodingKeys: String, CodingKey {
+        case usageAccess
+        case values = "config"
+      }
+    }
+    package let providerInstances: [String: Instance]
+  }
+
+  package func providerSettingsSummary() async throws -> ProviderSettingsSummary {
+    try await read("server.getSettings", [String: String]())
+  }
+
+  package func setProviderUsageAccess(_ id: String, driver: String, allowed: Bool) async throws {
+    try await updateSetupInstance(id, driver: driver) { instance in
+      instance["usageAccess"] = .string(allowed ? "allowed" : "denied")
+    }
+  }
+
+  package func removeSettingsProvider(_ id: String) async throws {
+    try await link.call("server.updateSettings", [
+      "patch": [:],
+      "providerInstanceMutation": ["operation": "remove", "instanceId": id],
+    ])
   }
 
   package func providerLaunchFields(_ id: String) async throws -> [String: String] {
@@ -330,22 +362,54 @@ extension RemoteServer {
   }
 
   package struct MacControlStatus: Sendable {
+    package struct Controller: Decodable, Sendable {
+      package let title: String
+      package let app: String?
+    }
+    package let enabled: Bool
     package let computerApproved: Bool
+    package let availability: String?
+    package let platform: String?
+    package let controller: Controller?
+    package let ownComputerControl: [String]
     package let superAgentOn: Bool
     package let superAgentAvailable: Bool
   }
 
   package func macControlStatus() async throws -> MacControlStatus {
-    struct Computer: Decodable { let approved: Bool }
+    struct Computer: Decodable {
+      let approved: Bool
+      let availability, platform: String?
+      let controller: MacControlStatus.Controller?
+    }
     struct SuperAgent: Decodable { let on: Bool; let availability: String }
-    struct Config: Decodable { let superAgent: SuperAgent? }
+    struct Config: Decodable {
+      struct Settings: Decodable {
+        let enableComputerControl: Bool?
+        let ownComputerControl: [String]?
+      }
+      let superAgent: SuperAgent?
+      let settings: Settings?
+    }
     let empty = [String: String]()
     async let computer: Computer = read("computerControl.status", empty)
     async let config: Config = read(Wire.config, empty)
-    let (control, mode) = try await (computer, config.superAgent)
+    let (control, settings) = try await (computer, config)
+    let mode = settings.superAgent
     return MacControlStatus(
-      computerApproved: control.approved, superAgentOn: mode?.on == true,
+      enabled: settings.settings?.enableComputerControl ?? control.approved,
+      computerApproved: control.approved, availability: control.availability, platform: control.platform,
+      controller: control.controller, ownComputerControl: settings.settings?.ownComputerControl ?? [],
+      superAgentOn: mode?.on == true,
       superAgentAvailable: mode?.availability == "ready")
+  }
+
+  package func setCodexOwnComputerControl(_ enabled: Bool) async throws {
+    struct Settings: Decodable { let ownComputerControl: [String]? }
+    let settings: Settings = try await read("server.getSettings", [String: String]())
+    var own = (settings.ownComputerControl ?? []).filter { $0 != "codex" }
+    if enabled { own.append("codex") }
+    try await link.call("server.updateSettings", ["patch": ["ownComputerControl": own]])
   }
 
   package func setMacSuperAgent(_ enabled: Bool) async throws {

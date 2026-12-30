@@ -90,6 +90,7 @@ package struct SettingsCleanup: Decodable, Sendable {
 package struct SettingsTools: Decodable, Sendable {
   package struct Server: Decodable, Sendable {
     package let name, definedBy: String
+    package let summary: String?
     package let enabled: Bool
   }
   package struct Skill: Decodable, Sendable {
@@ -243,8 +244,9 @@ extension RemoteServer {
     try await read("server.runStorageCleanup", [String: String]())
   }
 
-  package func settingsTools() async throws -> SettingsTools {
-    try await read("tools.list", [String: String]())
+  package func settingsTools(project: String? = nil) async throws -> SettingsTools {
+    let input = project.map { ["projectId": $0] } ?? [:]
+    return try await read("tools.list", input)
   }
 
   package func settingsAddTool(

@@ -1,5 +1,6 @@
 import AppKit
 import FoxKit
+import CoreImage.CIFilterBuiltins
 
 enum ProjectSortOrder: String, Codable, CaseIterable {
   case updated = "updated_at"
@@ -114,4 +115,57 @@ func settingsArchiveButton(_ style: Style, _ chat: Chat, archive: @escaping () -
     }
   }
   return button
+}
+
+extension Settings {
+  func phoneAlertsRow(_ rows: SettingsRows) {
+    let setup = rows.action("Set up", for: "Phone") { [weak self] in self?.showPhoneAlertsSetup() }
+    setup.isEnabled = workspace.connected
+    rows.item(
+      "Phone",
+      "A message on your phone when an agent finishes, fails or needs you, also with Fox closed on the phone. There is no app to install. The computer must be on.",
+      controls: [setup])
+  }
+
+  private func showPhoneAlertsSetup() {
+    guard let window, workspace.live, let server = workspace.server as? RemoteServer else { return }
+    let generation = hostGeneration
+    Task { [weak self, weak window] in
+      let address: PhoneAlertsSetup
+      do { address = try await server.phoneAlertsSetup() }
+      catch {
+        guard let self, generation == hostGeneration else { return }
+        confirm("Set up phone alerts", message: "The environment could not provide an address. Try again when it is connected.", action: "Done")
+        return
+      }
+      guard let self, let window, window.isVisible, generation == hostGeneration else { return }
+      let addressURL = address.url ?? workspace.owner?.destination?.base
+      guard let url = addressURL, url.scheme == "https", url.user == nil, url.password == nil,
+        url.query == nil, url.fragment == nil else {
+        let instruction = switch address.state {
+        case "no-tailscale": "Install Tailscale on this computer and your phone."
+        case "tailscale-off": "Sign in to Tailscale on this computer."
+        case "no-certificates": "Enable HTTPS certificates for your tailnet."
+        default: "Share Fox at an HTTPS address the phone can open."
+        }
+        confirm("Set up phone alerts", message: instruction, action: "Done")
+        return
+      }
+      let form = SettingsForm(title: "Set up phone alerts", verb: "Done")
+      let field = form.field("An address with HTTPS that the phone can open", value: url.absoluteString)
+      field.isEditable = false
+      let qr = CIFilter.qrCodeGenerator()
+      qr.message = Data(url.absoluteString.utf8)
+      if let output = qr.outputImage {
+        let scaled = output.transformed(by: .init(scaleX: 6, y: 6))
+        if let image = CIContext().createCGImage(scaled, from: scaled.extent) {
+          let view = NSImageView(image: NSImage(cgImage: image, size: NSSize(width: 130, height: 130)))
+          view.imageScaling = .scaleProportionallyDown
+          form.add("Scan with your phone", view, height: 132)
+        }
+      }
+      form.note("On iPhone, open the address in Safari and choose Share → Add to Home Screen. Open Fox from the Home Screen. On Android, open the address in your browser. In Fox, go to Settings → General → Phone and turn on alerts.")
+      form.present(on: window) { nil }
+    }
+  }
 }

@@ -6,6 +6,7 @@ package struct HostPreferences: Decodable, Sendable {
     case enableProviderUpdateChecks, autoUpdateProviders, promptSuggestionsEnabled
     case defaultAutoPull, removeAgentCreditsOnMerge, newWorktreesStartFromOrigin
     case sidebarAutoSettleOnMerge, sidebarAutoSettleKeepPullRequests
+    case ghqCloneLayout
 
     package var projectScoped: Bool {
       switch self {
@@ -31,6 +32,8 @@ package struct HostPreferences: Decodable, Sendable {
   package let sidebarAutoSettleAfterDays: Int?
   package let sidebarAutoSettleOnMerge, sidebarAutoSettleKeepPullRequests: Bool?
   package let responseStreamingMode: ResponseStreamingMode?
+  package let addProjectBaseDirectory: String?
+  package let ghqCloneLayout: Bool?
   private let projectSettingsOverrides: [String: [String: JSONValue]]?
 
   package enum ResponseStreamingMode: String, Decodable, CaseIterable, Sendable {
@@ -65,6 +68,7 @@ package struct HostPreferences: Decodable, Sendable {
     case .newWorktreesStartFromOrigin: newWorktreesStartFromOrigin
     case .defaultAutoPull: defaultAutoPull
     case .removeAgentCreditsOnMerge: removeAgentCreditsOnMerge
+    case .ghqCloneLayout: ghqCloneLayout
     }
   }
 
@@ -120,6 +124,10 @@ extension RemoteServer {
 
   package func hostFlag(_ flag: HostPreferences.Flag, on: Bool) async throws {
     try await link.call("server.updateSettings", HostPreferences.FlagUpdate(flag, on: on))
+  }
+
+  package func setAddProjectBaseDirectory(_ directory: String) async throws {
+    try await link.call("server.updateSettings", ["patch": ["addProjectBaseDirectory": directory]])
   }
 
   package func projectFlag(_ flag: HostPreferences.Flag, on: Bool?, projects: [String]) async throws {

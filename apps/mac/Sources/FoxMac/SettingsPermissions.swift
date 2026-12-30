@@ -10,29 +10,87 @@
       addSubview(rows)
       let setup = workspace.owner?.root.localSetup
       permissionCards(rows, setup: setup)
-      guard workspace.live, let setup, let server = workspace.server as? RemoteServer else {
+      guard workspace.live, workspace.connected, let server = workspace.server as? RemoteServer else {
         return
       }
       hostTask = Task { [weak self, weak rows] in
         let helper = Bundle.main.resourceURL?.appending(path: "computer-control/t3-computer-control")
         async let status = try? server.macControlStatus()
-        let answers = if let helper { await EnginePermissions.check(helper) } else {
+        let answers = if let helper, setup != nil { await EnginePermissions.check(helper) } else {
           nil as EnginePermissions.Answers?
         }
-        let notification = await UNUserNotificationCenter.current().notificationSettings()
+        let notifications = if setup != nil, Bundle.main.bundleURL.pathExtension == "app" {
+          await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        } else { nil as UNAuthorizationStatus? }
         let controls = await status
         guard let self, let rows, !Task.isCancelled else { return }
         permissionCards(rows, setup: setup, answers: answers,
-          notifications: notification.authorizationStatus, controls: controls)
+          notifications: notifications, controls: controls, loadFailed: controls == nil)
+        revealSearchTarget(in: rows)
       }
     }
 
     func permissionCards(
       _ rows: SettingsRows, setup: EngineSetup? = nil, answers: EnginePermissions.Answers? = nil,
-      notifications: UNAuthorizationStatus? = nil, controls: RemoteServer.MacControlStatus? = nil
+      notifications: UNAuthorizationStatus? = nil, controls: RemoteServer.MacControlStatus? = nil,
+      loadFailed: Bool = false
     ) {
       rows.clear()
-      rows.section("macOS permissions")
+      let title = "Computer control"
+      let enabled = controls?.enabled == true
+      rows.toggle(
+        title,
+        state: "Agents with Full access can use the screen and apps. Use Stop on that computer to end access. Open chats pick up changes on the next message.",
+        on: enabled, enabled: controls != nil && canWriteHostSettings()
+      ) { [weak self, weak rows] value in
+        guard let self, let rows else { return }
+        changePermission(rows) { server in
+          if value { _ = try await server.turnOnMacComputerControl() }
+          else { try await server.turnOffMacComputerControl() }
+        }
+      }
+      if loadFailed {
+        rows.section("Permissions")
+        rows.item("Could not check permissions", controls: [
+          rows.action("Try again", for: "computer control") { [weak self] in self?.render() },
+        ])
+      }
+      guard let controls, enabled || controls.superAgentOn else { return }
+      if !controls.computerApproved, controls.availability == "ready" {
+        let ask = rows.action(setup == nil ? "Ask in the desktop app" : "Turn on computer control",
+          for: title) { [weak self, weak rows] in
+          guard let self, let rows else { return }
+          changePermission(rows) { _ = try await $0.turnOnMacComputerControl() }
+        }
+        ask.isEnabled = canWriteHostSettings()
+        rows.section("Not on yet")
+        rows.item("Needs your answer", "Allow computer control on the environment’s computer.", controls: [ask])
+      }
+      if let controller = controls.controller {
+        rows.section("Now")
+        let stop = rows.action("Stop", for: title, destructive: true) { [weak self, weak rows] in
+          guard let self, let rows else { return }
+          changePermission(rows) { try await $0.stopMacComputerControl() }
+        }
+        stop.isEnabled = workspace.permissions.contains("orchestration:operate")
+        rows.item(controller.app.map { "Fox is controlling " + $0 } ?? "Fox is controlling this computer",
+          controller.title, controls: [stop])
+      }
+      if controls.platform == "darwin" {
+        let own = controls.ownComputerControl.contains("codex")
+        rows.section("Agents with their own computer use")
+        let picker = Choice("Computer control for Codex", ["Fox", "Codex’s own"], own ? "Codex’s own" : "Fox") {
+          [weak self, weak rows] label in
+          guard let self, let rows else { return }
+          changePermission(rows) { try await $0.setCodexOwnComputerControl(label != "Fox") }
+        }
+        picker.isEnabled = canWriteHostSettings()
+        rows.picker("Codex", picker, state: own
+          ? "Codex uses its own computer control. Press Stop in the chat to stop it."
+          : "Codex uses Fox’s computer control in chats with Full access.")
+      }
+      guard setup != nil else { return }
+      rows.section("Permissions")
       let grants: [(String, String, String, Bool?)] = [
         ("Accessibility", "Let agents click and type.", "accessibility", answers?.accessibility),
         ("Screen Recording", "Let agents see the apps they work with.",
@@ -53,40 +111,6 @@
             rows.action("Manage", for: "macOS permissions") { setup.permissionCard() },
             rows.action("Refresh", for: "macOS permissions") { [weak self] in self?.render() },
           ])
-      }
-      rows.section("Agent access")
-      let computerOn = controls?.computerApproved == true
-      let superOn = controls?.superAgentOn == true
-      let available = setup?.hasComputerChannel == true && controls != nil
-      rows.item(
-        "Computer control",
-        available ? (computerOn ? "Allowed until quit" : "Off") : "Available on a local Fox host.",
-        icon: "cursorarrow.rays", controls: available ? [
-          rows.action(computerOn ? "Turn off" : "Allow…", for: "computer control") { [weak self] in
-            self?.changePermission(rows) { server in
-              if computerOn { try await server.turnOffMacComputerControl() }
-              else { _ = try await server.turnOnMacComputerControl() }
-            }
-          },
-          rows.action("Stop", for: "computer control") { [weak self] in
-            self?.changePermission(rows) { try await $0.stopMacComputerControl() }
-          },
-        ] : [])
-      rows.item(
-        "Super agent mode",
-        superOn ? "On until quit" : "Off. Full access for all agents requires your approval.",
-        icon: "lock.shield",
-        controls: available && controls?.superAgentAvailable == true
-          ? [
-            rows.action(superOn ? "Turn off" : "Allow…", for: "Super agent mode") { [weak self] in
-              self?.changePermission(rows) { try await $0.setMacSuperAgent(!superOn) }
-            }
-          ] : [])
-      let scopes = workspace.permissions.sorted()
-      if !scopes.isEmpty {
-        rows.section("Session permissions")
-        rows.item("Granted by this server", icon: "checkmark.shield",
-          details: [scopes.joined(separator: ", ")])
       }
     }
 

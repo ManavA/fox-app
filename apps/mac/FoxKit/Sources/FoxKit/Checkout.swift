@@ -38,6 +38,10 @@ extension RemoteServer: ProjectReader {
     try await read("vcs.refreshStatus", ["cwd": cwd])
   }
   package func patch(_ cwd: String, path: String) async throws -> String {
+    try await patch(cwd, path: path, ignoreWhitespace: false)
+  }
+
+  package func patch(_ cwd: String, path: String, ignoreWhitespace: Bool) async throws -> String {
     struct File: Encodable {
       let path: String
       let previousPath = WireNull()
@@ -47,6 +51,7 @@ extension RemoteServer: ProjectReader {
       let cwd: String
       let file: File
       let sourceKind = "working-tree"
+      let ignoreWhitespace: Bool
     }
     struct Preview: Decodable {
       struct Source: Decodable {
@@ -56,7 +61,7 @@ extension RemoteServer: ProjectReader {
       let sources: [Source]
     }
     let result: Preview = try await read(
-      "review.getDiffPreview", Input(cwd: cwd, file: File(path: path)))
+      "review.getDiffPreview", Input(cwd: cwd, file: File(path: path), ignoreWhitespace: ignoreWhitespace))
     return result.sources.map { $0.diff + ($0.truncated ? "\n… truncated" : "") }.joined(
       separator: "\n")
   }

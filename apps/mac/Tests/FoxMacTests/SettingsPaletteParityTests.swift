@@ -109,12 +109,22 @@ struct SettingsPaletteParityTests {
 
     @Test func restoreEveryDeviceSetting() throws {
       let fixtures: [String: Any] = [
-        "look": "fox-paper", "mode": "Dark", "language": "fr", "wide": false,
-        "sendReturn": false, "alerts": true, "alertKinds": ["requests": false],
+        "look": "fox-paper", "appLook": "monospace", "mode": "Dark", "language": "fr", "wide": false,
+        "chatWidth": "full", "interfaceFont": "Helvetica",
+        "sendReturn": false, "sendShortcut": "mod-enter-multiline", "followUpBehavior": "queue",
+        "chatDetail": "everything", "openChatAtLastMessage": true, "resizeImageAttachments": false,
+        "showTabs": false, "screenReaderAnnouncements": "everything", "screenReaderWindowTitle": true,
+        "diffColors": "blue-orange",
+        "diffIgnoreWhitespace": false,
+        "toolCallVisibility": "hideSuccessful",
+        "richTextComposer": false, "showSkillsInSlashMenu": false,
+        "alerts": true, "alertKinds": ["requests": false],
         "alertSound": "Glass", "terminalColors": "Dark", "needsYouAlert": "off",
         "doneAlert": "off", "failedAlert": "off", "confirmThreadDelete": false,
         "attentionPanelEnabled": false, "diffLayout": "split",
+        "attentionPanelShortcut": ["key": "Space", "keyCode": 49, "modifiers": 6400],
         "confirmThreadUnpin": true, "confirmThreadArchive": true, "sidebarProjectSortOrder": "manual",
+        "quitShortcut": "direct",
         "timestampFormat": "24-hour", "sidebarAgentsByState": true,
         "sidebarWorkingShelfEnabled": false, "boringSidebarEnabled": true,
         "lightTheme": "fox-paper", "darkTheme": "fox-green-phosphor",
@@ -192,9 +202,9 @@ extension SettingsPaletteParityTests {
     migrated.alertKinds = ["failed": false]
     #expect(migrated.alertMode(.request) == .quiet)
     #expect(migrated.alertMode(.failed) == .off)
-    migrated.setBackgroundAlerts(false)
-    #expect(AttentionKind.allCases.allSatisfy { migrated.alertMode($0) == .off })
-    migrated.setBackgroundAlerts(true)
+    migrated.migrateBackgroundAlerts()
+    #expect(migrated.alerts == nil)
+    #expect(migrated.alertKinds == nil)
     #expect(migrated.alertMode(.request) == .quiet)
     #expect(migrated.alertMode(.failed) == .off)
   }

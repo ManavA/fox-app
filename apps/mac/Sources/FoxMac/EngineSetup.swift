@@ -180,13 +180,16 @@
       }
     }
 
-    func openProject() {
+    func openProject(startingAt path: String? = nil) {
       guard let controller else { return }
       let panel = NSOpenPanel()
       panel.title = "Open Project"
       panel.canChooseFiles = false
       panel.canChooseDirectories = true
       panel.prompt = "Open"
+      if let path {
+        panel.directoryURL = URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory)
+      }
       panel.beginSheetModal(for: controller.main) { [weak controller] answer in
         guard answer == .OK, let folder = panel.url, let controller else { return }
         let workspace = controller.workspace

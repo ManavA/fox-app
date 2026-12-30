@@ -68,6 +68,28 @@
       })
     }
 
+    func showNewProjectDefaults(_ rows: SettingsRows, server: RemoteServer, preferences: HostPreferences) {
+      rows.section("New projects")
+      let edit = rows.action("Edit", for: "Add project starts in") { [weak self, weak rows] in
+        guard let self, let rows, let window else { return }
+        let form = SettingsForm(title: "Add project starts in")
+        let directory = form.field("Folder", value: preferences.addProjectBaseDirectory ?? "")
+        directory.placeholderString = "~/"
+        form.note("Leave empty to use ~/ when the Add Project browser opens.")
+        form.present(on: window) { [weak self, weak rows] in
+          guard let self, let rows else { return nil }
+          let value = directory.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+          hostAction(rows) { try await server.setAddProjectBaseDirectory(value) }
+          return nil
+        }
+      }
+      edit.isEnabled = canWriteHostSettings()
+      let value = preferences.addProjectBaseDirectory ?? ""
+      rows.item("Add project starts in", value.isEmpty ? "~/" : value, controls: [edit])
+      flag(rows, server, prefs: preferences, .ghqCloneLayout, "Clone into host folders",
+        "Clones go to github.com/owner/repo under the folder above, like ghq.", icon: "folder")
+    }
+
     private func showAgentDefaults(_ rows: SettingsRows) {
       if scopedProject == nil { showLocalAgentDefaults(rows) }
       guard workspace.connected, let server = workspace.server as? RemoteServer else {
@@ -80,7 +102,10 @@
           let prefs = try await server.hostPreferences()
           guard !Task.isCancelled, let self, let rows else { return }
           rows.clear()
-          if scopedProject == nil { showLocalAgentDefaults(rows) }
+          if scopedProject == nil {
+            showNewProjectDefaults(rows, server: server, preferences: prefs)
+            showLocalAgentDefaults(rows)
+          }
           showAutoSettle(rows, server, prefs: prefs)
           rows.section("Prompts")
           showPromptSuggestions(rows, server, prefs: prefs)

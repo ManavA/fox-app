@@ -326,6 +326,11 @@ extension Workspace {
   }
 
   func layoutTabs(left: CGFloat, available: CGFloat) {
+    bar.isHidden = p.showTabs == false
+    if bar.isHidden {
+      put(newTab, left, 6, 28, 28)
+      return
+    }
     let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
     tabWidth = heldTabWidth ?? dragSession?.width ?? max(110, min(220, fit))
     let total = tabWidth * CGFloat(tabs.ids.count)

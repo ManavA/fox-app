@@ -445,8 +445,15 @@ final class Inspector: Surface {
       }
     #endif
     previewTask = Task {
-      let result = try? await remote.patch(cwd, path: path)
+      let result = try? await previewPatch(path)
       if revision == token { show(result?.isEmpty == false ? result! : "No preview for " + path) }
+    }
+  }
+  func previewPatch(_ path: String) async throws -> String {
+    if let server = remote as? RemoteServer {
+      try await server.patch(cwd, path: path, ignoreWhitespace: workspace?.p.diffIgnoreWhitespace != false)
+    } else {
+      try await remote.patch(cwd, path: path)
     }
   }
   override func layout() {

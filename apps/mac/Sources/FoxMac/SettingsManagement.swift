@@ -109,26 +109,6 @@
         "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.", icon: "bolt")
     }
 
-    func composerSettings(_ rows: SettingsRows) {
-      rows.section("Composer")
-      let sendKey = Choice(
-        "Send shortcut", ["Return", "⌘ Return"], workspace.p.sendReturn ? "Return" : "⌘ Return"
-      ) {
-        [weak self] choice in self?.change { $0.sendReturn = choice == "Return" }
-      }
-      rows.picker(
-        "Send shortcut", sendKey, state: "Choose when Enter sends a prompt or inserts a new line.", icon: "return")
-      rows.section("Diffs")
-      let layout = Choice("Diff layout", DiffLayoutPreference.allCases.map(\.title),
-        (workspace.p.diffLayout ?? .stacked).title) { [weak self] label in
-        guard let value = DiffLayoutPreference.allCases.first(where: { $0.title == label }) else { return }
-        self?.change { $0.diffLayout = value }
-      }
-      rows.picker("Diff layout", layout,
-        state: "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.",
-        icon: "rectangle.split.2x1")
-    }
-
     func showPromptSuggestions(_ rows: SettingsRows, _ server: RemoteServer, prefs: HostPreferences) {
       flag(
         rows, server, prefs: prefs, .promptSuggestionsEnabled, "Suggest next prompt",

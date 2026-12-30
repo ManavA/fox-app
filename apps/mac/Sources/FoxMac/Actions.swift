@@ -37,6 +37,20 @@ extension Workspace {
   }
   func addProject() {
     guard connected else { return }
+    if let remote = server as? RemoteServer, live {
+      Task { [weak self] in
+        let preferences = try? await remote.hostPreferences()
+        guard let self, (server as? RemoteServer) === remote else { return }
+        let base = preferences?.addProjectBaseDirectory ?? ""
+        let start = base.isEmpty ? "~/" : base
+        #if !FOX_STORE
+          if let setup = owner?.root.localSetup { setup.openProject(startingAt: start); return }
+        #endif
+        let suffix = start.hasSuffix("/") || start.hasSuffix("\\") ? "" : start.contains("\\") ? "\\" : "/"
+        browseServerFolders(remote, initial: start + suffix)
+      }
+      return
+    }
     #if !FOX_STORE
       if let setup = owner?.root.localSetup { setup.openProject(); return }
     #endif

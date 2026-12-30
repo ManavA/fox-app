@@ -292,14 +292,14 @@ extension Link {
         WireSend(
           type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
           creationSource: "web", messageId: UUID().uuidString, text: text, attachments: attachments,
-          dispatchMode: mode.wire, freshContext: freshContext))
+          dispatchMode: mode.wire, freshContext: freshContext, manualContinuationOfRunId: nil))
     case .resume(let id, let run):
       try await call(
         Wire.dispatch,
         WireSend(
           type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
           creationSource: "web", messageId: UUID().uuidString, text: "", attachments: [],
-          dispatchMode: Delivery.immediate.wire, manualContinuationOfRunId: run))
+          dispatchMode: Delivery.immediate.wire, freshContext: nil, manualContinuationOfRunId: run))
     case .answer(let id, let request, let answers):
       try await dispatch(
         .respond(id, requestID: request, answers: answers.mapValues(QuestionAnswer.text)))

@@ -166,7 +166,7 @@ export const generate = Effect.gen(function* () {
       record(
         "Send",
         commandShape("message.dispatch"),
-        "type commandId threadId createdBy creationSource messageId text attachments dispatchMode",
+        "type commandId threadId createdBy creationSource messageId text attachments dispatchMode freshContext manualContinuationOfRunId",
         { attachments: "[Attachment]", dispatchMode: "[String: String]" },
       ),
       record(
@@ -204,11 +204,13 @@ export const generate = Effect.gen(function* () {
           ...shapes.Thread,
           required: shapes.Thread.required?.filter((k) => k !== "modelSelection") ?? [],
         },
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt latestRunCompletedAt latestRunQuiet lastResultAt",
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt latestRunId latestRunCompletedAt latestRunQuiet lastResultAt group settledOverride snoozedUntil snoozedAt",
         {
           modelSelection: "FoxModel",
           lineage: "WireLineage",
           pendingRuntimeRequest: "WirePending",
+          group: "NamedChatGroup",
+          settledOverride: "String",
           status: "String",
         },
       ),

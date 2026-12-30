@@ -17,6 +17,27 @@ struct Attachment: Codable, Sendable, Equatable {
     return type?.conforms(to: .image) == true
       ? "application/octet-stream" : type?.preferredMIMEType ?? "application/octet-stream"
   }
+
+  func scaledImage(maximum: Int = 2000) -> Self {
+    guard let bytes, let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+      CGImageSourceGetCount(source) == 1,
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = properties[kCGImagePropertyPixelWidth] as? Int,
+      let height = properties[kCGImagePropertyPixelHeight] as? Int,
+      max(width, height) > maximum,
+      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        kCGImageSourceThumbnailMaxPixelSize: maximum,
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+      ] as CFDictionary) else { return self }
+    let resized = NSMutableData()
+    guard let writer = CGImageDestinationCreateWithData(resized, UTType.png.identifier as CFString, 1, nil)
+    else { return self }
+    CGImageDestinationAddImage(writer, image, nil)
+    guard CGImageDestinationFinalize(writer) else { return self }
+    let label = (name as NSString).deletingPathExtension + ".png"
+    return Self(name: label, bytes: resized as Data)
+  }
   static func read(_ urls: [URL], remaining: Int) throws -> [Self] {
     var budget = remaining
     return try urls.map { url in
@@ -161,13 +182,20 @@ extension Conversation {
         draft.visible?.refresh()
       }
       do {
-        let files = try await Task.detached { try Attachment.read(urls, remaining: 83_886_080) }
-          .value
-        append(files)
+        let resize = resizeImageAttachments
+        let files = try await Task.detached {
+          let files = try Attachment.read(urls, remaining: 83_886_080)
+          return resize ? files.map { $0.scaledImage() } : files
+        }.value
+        appendPrepared(files)
       } catch { report?("Choose nonempty files up to 50 MB each and 80 MB total.") }
     }
   }
   func append(_ values: [Attachment]) {
+    appendPrepared(resizeImageAttachments ? values.map { $0.scaledImage() } : values)
+  }
+
+  private func appendPrepared(_ values: [Attachment]) {
     let all = draft.files + values
     guard all.count <= 100, all.reduce(0, { $0 + $1.data.count }) <= 83_886_080,
       values.allSatisfy({ $0.data.count <= 10_485_760 || !$0.mime.hasPrefix("image/") })

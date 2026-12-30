@@ -78,9 +78,11 @@ import AppKit
 @MainActor private final class AppearanceCardGrid: Surface {
   let cards: [AppearanceCard]
   let height: CGFloat
-  init(_ cards: [AppearanceCard], height: CGFloat) {
+  let columns: Int
+  init(_ cards: [AppearanceCard], height: CGFloat, columns: Int = 3) {
     self.cards = cards
     self.height = height
+    self.columns = columns
     super.init(frame: .zero)
     cards.forEach(addSubview)
   }
@@ -92,7 +94,7 @@ import AppKit
 
   override func layout() {
     super.layout()
-    let width = floor((bounds.width - 20) / 3)
+    let width = floor((bounds.width - CGFloat(columns - 1) * 10) / CGFloat(columns))
     for (index, card) in cards.enumerated() {
       put(card, CGFloat(index) * (width + 10), 0, width, height)
     }
@@ -191,21 +193,41 @@ import AppKit
 }
 
 @MainActor final class AppearanceThemeCards: NSScrollView {
+  private let preferences: Preferences
+  private let choose: (Look) -> Void
+  private let content = NSStackView()
+  private var measuredHeight: CGFloat = 0
+
   init(_ preferences: Preferences, choose: @escaping (Look) -> Void) {
+    self.preferences = preferences
+    self.choose = choose
     super.init(frame: .zero)
-    let style = Style(preferences)
     drawsBackground = false
-    hasVerticalScroller = true
+    hasVerticalScroller = false
     scrollerStyle = .overlay
     verticalScrollElasticity = .none
-    let content = NSStackView()
     content.orientation = .vertical
     content.alignment = .leading
     content.spacing = 8
     content.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+    let document = Surface()
+    document.addSubview(content)
+    documentView = document
+    setAccessibilityLabel("Themes")
+    filter("")
+  }
+
+  func filter(_ query: String) {
+    for view in content.arrangedSubviews { view.removeFromSuperview() }
+    let style = Style(preferences)
     let names = ["fox": "Fox", "t3-code": "T3 Code", "classics": "Classics",
       "vivid": "Vivid", "terminal": "Terminal", "accessible": "Accessible"]
-    let groups = Dictionary(grouping: Look.allCases, by: \.group)
+    let terms = query.split(whereSeparator: \.isWhitespace)
+    let matches = Look.settingsChoices.filter { look in
+      let searchable = look.label + " " + (names[look.group] ?? look.group)
+      return terms.allSatisfy { searchable.localizedStandardContains(String($0)) }
+    }
+    let groups = Dictionary(grouping: matches, by: \.group)
     for id in ["fox", "t3-code", "classics", "vivid", "terminal", "accessible"] {
       guard let looks = groups[id] else { continue }
       let title = style.label(names[id] ?? id, -3, style.muted, .medium)
@@ -213,8 +235,8 @@ import AppKit
         content.setCustomSpacing(14, after: previous)
       }
       content.addArrangedSubview(title)
-      for start in stride(from: 0, to: looks.count, by: 3) {
-        let cards = looks[start..<min(start + 3, looks.count)].map { look in
+      for start in stride(from: 0, to: looks.count, by: 5) {
+        let cards = looks[start..<min(start + 5, looks.count)].map { look in
           var sample = preferences
           sample.look = look
           let colors = Style(sample, offscreen: true)
@@ -239,22 +261,23 @@ import AppKit
             return true
           }
           return AppearanceCard(label: look.label, selected: preferences.look == look,
-            style: style, preview: preview, previewHeight: 42) { choose(look) }
+            style: style, preview: preview, previewHeight: 42) { [choose] in choose(look) }
         }
-        let row = AppearanceCardGrid(cards, height: 68)
+        let row = AppearanceCardGrid(cards, height: 68, columns: 5)
         content.addArrangedSubview(row)
         row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24).isActive = true
       }
     }
-    let document = Surface()
-    document.addSubview(content)
-    documentView = document
-    setAccessibilityLabel("Colors")
+    if matches.isEmpty { content.addArrangedSubview(style.label("No matching themes", -2, style.muted)) }
+    measuredHeight = content.fittingSize.height
+    invalidateIntrinsicContentSize()
+    contentView.scroll(to: .zero)
+    needsLayout = true
   }
 
   required init?(coder: NSCoder) { fatalError() }
 
-  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 320) }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: measuredHeight) }
 
   override func layout() {
     super.layout()

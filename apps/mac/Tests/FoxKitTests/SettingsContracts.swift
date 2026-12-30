@@ -16,6 +16,7 @@ import Testing
     (.newWorktreesStartFromOrigin, "newWorktreesStartFromOrigin"),
     (.sidebarAutoSettleOnMerge, "sidebarAutoSettleOnMerge"),
     (.sidebarAutoSettleKeepPullRequests, "sidebarAutoSettleKeepPullRequests"),
+    (.ghqCloneLayout, "ghqCloneLayout"),
   ]
   #expect(Set(cases.map { $0.0 }) == Set(HostPreferences.Flag.allCases))
   for (flag, key) in cases {

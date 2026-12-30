@@ -148,7 +148,8 @@ extension Conversation {
     }
     if token.hasPrefix("/") {
       let commands = (provider?.slashCommands ?? []).map { "/" + $0.name }
-      let skills = (provider?.skills ?? []).map { "/" + $0.name }
+      let shownSkills = showSkillsInSlashMenu ? provider?.skills ?? [] : []
+      let skills = shownSkills.map { "/" + $0.name }
       var appCommands = working ? [] : ["/clear"]
       if !model.isHidden && model.isEnabled { appCommands.append("/model") }
       suggestions.show(
@@ -157,7 +158,7 @@ extension Conversation {
         }, descriptions: Dictionary(
           [("/clear", "Start with fresh context"), ("/model", "Choose a model")]
             + (provider?.slashCommands ?? []).map { ("/" + $0.name, $0.description ?? "Agent command") }
-            + (provider?.skills ?? []).map { ("/" + $0.name, $0.description ?? "Skill") },
+            + shownSkills.map { ("/" + $0.name, $0.description ?? "Skill") },
           uniquingKeysWith: { first, _ in first }))
     } else if let remote = server as? RemoteServer {
       let id = self.id
@@ -318,6 +319,7 @@ extension Editor {
       value.replaceCharacters(in: match.range, with: attachment)
     }
     textStorage?.setAttributedString(value)
+    styleMarkdown(style)
   }
 
   func insertFileMention(_ path: String, in range: NSRange, style: Style) {

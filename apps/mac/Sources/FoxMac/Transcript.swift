@@ -79,7 +79,7 @@ final class Transcript: OverlayScroll {
   func toggle(_ id: String) {
     guard let i = indices[id] else { return }
     expanded.formSymmetricDifference([id])
-    if expanded.contains(id) { load(items[i]) }
+    if detailIsOpen(items[i]) { load(items[i]) }
     invalidate(id)
   }
   func proposedEdit(at i: Int) -> ChatMessage? {
@@ -99,6 +99,69 @@ final class Transcript: OverlayScroll {
   private var visible = [Int: MessageRow]()
   private var changed = Set<Int>()
   private var expanded = Set<String>()
+  private var chatDetail = ChatDetail.normal
+  private var toolCallVisibility = ToolCallVisibility.showAll
+  private var hiddenAnswers = Set<Int>()
+
+  func setChatDetail(_ detail: ChatDetail) {
+    guard chatDetail != detail else { return }
+    chatDetail = detail
+    expanded.removeAll()
+    openedGroups.removeAll()
+    #if !FOX_STORE
+      showToolDetails = false
+    #endif
+    let follow = following
+    resetRows()
+    refresh(follow: follow)
+  }
+
+  func detailIsOpen(_ item: ChatMessage) -> Bool {
+    let opensByDefault = chatDetail == .everything && (item.role == .tool || item.role == .diff)
+    return opensByDefault != expanded.contains(item.id)
+  }
+
+  func setToolCallVisibility(_ value: ToolCallVisibility) {
+    guard toolCallVisibility != value else { return }
+    let follow = following
+    toolCallVisibility = value
+    resetRows()
+    if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
+  }
+
+  func hidesTool(_ item: ChatMessage) -> Bool {
+    toolCallVisibility.hidesWork(item)
+  }
+
+  private func updateZenAnswers() {
+    var latestByRun = [String: Int]()
+    var hidden = Set<Int>()
+    var turn = 0
+    if toolCallVisibility == .zen {
+      for (index, row) in items.enumerated() {
+        if row.role == .user { turn += 1 }
+        guard row.role == .assistant else { continue }
+        let key = row.runID ?? "turn-" + String(turn)
+        if let previous = latestByRun.updateValue(index, forKey: key) { hidden.insert(previous) }
+        if row.streaming { hidden.insert(index) }
+      }
+    }
+    for index in hiddenAnswers.subtracting(hidden) where items.indices.contains(index) {
+      heights[index] = 64
+    }
+    for index in hidden {
+      heights[index] = 0
+      visible.removeValue(forKey: index)?.removeFromSuperview()
+    }
+    hiddenAnswers = hidden
+  }
+
+  func groupIsOpen(_ index: Int) -> Bool {
+    guard let count = groupSizes[index] else { return false }
+    let id = items[index].id
+    return (chatDetail.opensGroup(stepCount: count) != openedGroups.contains(id))
+      || matchingGroups.contains(id)
+  }
   private var groupSizes = [Int: Int]()
   private var indentedRows = Set<Int>()
   #if !FOX_STORE
@@ -107,20 +170,21 @@ final class Transcript: OverlayScroll {
     func setToolDetails(_ enabled: Bool) {
       showToolDetails = enabled
       for i in items.indices where items[i].role == .tool || items[i].role == .diff {
-        if enabled { expanded.insert(items[i].id) } else { expanded.remove(items[i].id) }
+        if enabled != (chatDetail == .everything) {
+          expanded.insert(items[i].id)
+        } else { expanded.remove(items[i].id) }
         changed.insert(i)
       }
-      if enabled {
-        openedGroups.formUnion(groupSizes.keys.map { items[$0].id })
-      } else {
-        openedGroups.removeAll()
-      }
+      openedGroups = Set(groupSizes.compactMap { index, count in
+        enabled != chatDetail.opensGroup(stepCount: count) ? items[index].id : nil
+      })
       regroup()
       refresh(follow: following)
     }
   #endif
   private var openedGroups = Set<String>()
   private func quiet(_ item: ChatMessage) -> Bool {
+    guard !hidesTool(item) else { return false }
     guard item.role == .tool && item.state == .completed && !item.streaming else { return false }
     switch item.detail {
     case .thinking: return true
@@ -131,7 +195,9 @@ final class Transcript: OverlayScroll {
   }
   private func regroup() {
     for (i, count) in groupSizes {
-      for j in i..<(i + count) where heights[j] == 0 { heights[j] = ActivityRow.minimumHeight }
+      for j in i..<(i + count) where heights[j] == 0 && !hidesTool(items[j]) {
+        heights[j] = ActivityRow.minimumHeight
+      }
       changed.insert(i)
     }
     changed.formUnion(indentedRows)
@@ -148,7 +214,7 @@ final class Transcript: OverlayScroll {
       guard cursor > i + 1 else { continue }
       groupSizes[i] = cursor - i
       changed.insert(i)
-      if openedGroups.contains(items[i].id) || matchingGroups.contains(items[i].id) {
+      if groupIsOpen(i) {
         let range = i..<cursor
         indentedRows.formUnion(range)
         changed.formUnion(range)
@@ -174,6 +240,8 @@ final class Transcript: OverlayScroll {
   private var matches = [(id: String, occurrence: Int)]()
   private var selectedMatch: Int?
   private var destinationMessage: String?
+  var openAtLastUserMessage = false
+  private var receivedInitialSnapshot = false
   var matchChanged: ((Int?, Int) -> Void)?
 
   func revealMessage(_ id: String) {
@@ -208,6 +276,7 @@ final class Transcript: OverlayScroll {
       var group: Int?
       for index in items.indices {
         let item = displayItem(at: index)
+        guard !hidesTool(item), !hiddenAnswers.contains(index) else { continue }
         if groupSizes[index] != nil { group = index }
         if let start = group, index >= start + groupSizes[start, default: 0] { group = nil }
         let segments: [String]
@@ -315,13 +384,16 @@ final class Transcript: OverlayScroll {
       lastWidth = contentSize.width
       lastHeight = contentSize.height
       refresh(follow: follow)
+      revealDestinationMessage()
     }
   }
   private func resetRows() {
     for row in visible.values { row.removeFromSuperview() }
     visible.removeAll()
     changed.removeAll()
-    heights = items.map { $0.role == .tool ? ActivityRow.minimumHeight : 64 }
+    heights = items.map { hidesTool($0) ? 0 : $0.role == .tool ? ActivityRow.minimumHeight : 64 }
+    hiddenAnswers.removeAll()
+    updateZenAnswers()
     offsets = Array(repeating: 0, count: items.count + 1)
     groupSizes.removeAll()
     indentedRows.removeAll()
@@ -334,6 +406,10 @@ final class Transcript: OverlayScroll {
     switch change {
     case .snapshot(let rows):
       let follow = items.isEmpty || following
+      if !receivedInitialSnapshot, openAtLastUserMessage, destinationMessage == nil {
+        destinationMessage = rows.last { $0.role == .user && $0.state != .queued }?.id
+      }
+      receivedInitialSnapshot = true
       pending.removeAll()
       for task in loading.values { task.cancel() }
       loading.removeAll()
@@ -363,8 +439,9 @@ final class Transcript: OverlayScroll {
         if quiet(row) { groupingChanged = true }
         indices[row.id] = items.count
         items.append(row)
-        heights.append(60)
-        offsets.append((offsets.last ?? 0) + 60)
+        let height: CGFloat = hidesTool(row) ? 0 : 60
+        heights.append(height)
+        offsets.append((offsets.last ?? 0) + height)
       }
       pending[row.id] = row
       if flushTask == nil {
@@ -383,6 +460,11 @@ final class Transcript: OverlayScroll {
     for (id, row) in pending {
       guard let i = indices[id] else { continue }
       if quiet(row) != quiet(items[i]) { groupingChanged = true }
+      if hidesTool(row) != hidesTool(items[i]) {
+        heights[i] = hidesTool(row) ? 0 : 60
+        visible.removeValue(forKey: i)?.removeFromSuperview()
+        groupingChanged = true
+      }
       if row != items[i] {
         loading.removeValue(forKey: id)?.cancel()
         failures[id] = nil
@@ -394,6 +476,10 @@ final class Transcript: OverlayScroll {
       items[i] = row
       if refreshPreview { load(row) }
       if visible[i] != nil { changed.insert(i) }
+    }
+    if toolCallVisibility == .zen {
+      updateZenAnswers()
+      groupingChanged = true
     }
     if groupingChanged {
       regroup()
@@ -483,7 +569,7 @@ final class Transcript: OverlayScroll {
           let id = item.id
           let proposal = proposedEdit(at: i)
           if let proposal, failures[proposal.id] == nil { load(proposal) }
-          let open = expanded.contains(id) || matchingDetails.contains(id)
+          let open = detailIsOpen(item) || matchingDetails.contains(id)
           if open, failures[id] == nil { load(items[i]) }
           row.thread = thread
           row.openWeb = openWeb
@@ -510,7 +596,7 @@ final class Transcript: OverlayScroll {
           let height = row.bind(
             item, width: w, style: style, open: open, answer: answers[id],
             agent: agent, agentLogo: agentLogo, root: root, proposal: proposal,
-            groupCount: groupSizes[i], showGroup: openedGroups.contains(id) || matchingGroups.contains(id),
+            groupCount: groupSizes[i], showGroup: groupIsOpen(i),
             insideGroup: indentedRows.contains(i),
             toggleGroup: { [weak self] in self?.toggleGroup(id) },
             failure: failures[proposal?.id ?? id],

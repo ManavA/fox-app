@@ -49,7 +49,7 @@
         } else if staged.contains(path) {
           show("No unstaged patch for " + path)
         } else {
-          let fallback = try? await remote.patch(cwd, path: path)
+          let fallback = try? await previewPatch(path)
           guard revision == token, !Task.isCancelled else { return }
           show(fallback?.isEmpty == false ? fallback! : "No preview for " + path)
         }

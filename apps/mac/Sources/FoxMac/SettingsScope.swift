@@ -1,10 +1,10 @@
-#if !FOX_STORE
-  import AppKit
-  import FoxKit
+import AppKit
+import FoxKit
 
-  extension Settings {
+extension Settings {
+  #if !FOX_STORE
     var scopedProject: Project? {
-      guard [.threads, .sourceControl, .worktrees].contains(page) else { return nil }
+      guard [.threads, .sourceControl, .worktrees, .tools].contains(page) else { return nil }
       return workspace.shell.projects.first { $0.id == scopeProjectID }
     }
 
@@ -20,8 +20,48 @@
       return ids
     }
 
-    func configureSettingsScope() {
-      guard [.threads, .sourceControl, .worktrees].contains(page) else { return }
+  #endif
+
+  func configureSettingsScope() {
+    var scopePages: [Page] = [.voice, .agents, .keyboard]
+    #if !FOX_STORE
+      scopePages += [.threads, .sourceControl, .worktrees, .tools, .learning, .permissions]
+    #endif
+    guard scopePages.contains(page) else { return }
+    let style = workspace.s
+    let device = workspace.owner?.destination?.base.host ?? "Connected environment"
+    let singleEnvironment: Bool
+    #if FOX_STORE
+      singleEnvironment = page == .agents
+    #else
+      singleEnvironment = [.agents, .tools].contains(page)
+      if [.threads, .sourceControl, .worktrees, .tools].contains(page) {
+        configureProjectSettingsScope(device)
+        return
+      }
+    #endif
+    let projects = Choice("Project", ["All projects"], "All projects") { _ in }
+    projects.isEnabled = false
+    let title = singleEnvironment ? device : "All environments"
+    let computer = Choice("Environment", [title], title) { _ in }
+    computer.isEnabled = false
+    installScopeBar([
+      style.label("Applying settings for", -2, style.muted), projects,
+      style.label(singleEnvironment ? "on" : "across", -2, style.muted), computer,
+    ])
+  }
+
+  private func installScopeBar(_ views: [NSView]) {
+    let controls = NSStackView(views: views + [NSView()])
+    controls.orientation = .horizontal
+    controls.alignment = .centerY
+    controls.spacing = 6
+    scopeBar = controls
+    addSubview(controls)
+  }
+
+  #if !FOX_STORE
+    private func configureProjectSettingsScope(_ device: String) {
       let projects = workspace.orderedSettingsProjects
       let names = ["All projects"] + distinctDisplayNames(projects.map(\.name))
       let selected = projects.firstIndex { $0.id == scopeProjectID }.map { $0 + 1 } ?? 0
@@ -32,18 +72,14 @@
         render()
       }
       project.isEnabled = !projects.isEmpty
-      let device = workspace.owner?.destination?.base.host ?? "Connected environment"
       let computer = Choice("Computer", [device], device) { _ in }
       computer.toolTip = "Settings for the environment connected to this window."
       computer.isEnabled = false
       let style = workspace.s
-      let controls = NSStackView(views: [
+      var controls: [NSView] = [
         style.label("Applying settings for", -2, style.muted), project,
         style.label("on", -2, style.muted), computer,
-      ])
-      controls.orientation = .horizontal
-      controls.alignment = .centerY
-      controls.spacing = 6
+      ]
       let checkouts = scopeCheckouts
       if !checkouts.isEmpty {
         let labels = ["All checkouts"] + distinctDisplayNames(checkouts.map { project in
@@ -61,13 +97,9 @@
         for (item, project) in zip(checkout.itemArray.dropFirst(), checkouts) {
           item.toolTip = project.path
         }
-        controls.addArrangedSubview(checkout)
+        controls.append(checkout)
       }
-      let spacer = NSView()
-      spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-      controls.addArrangedSubview(spacer)
-      scopeBar = controls
-      addSubview(controls)
+      installScopeBar(controls)
     }
-  }
-#endif
+  #endif
+}

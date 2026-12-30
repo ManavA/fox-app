@@ -44,18 +44,22 @@ final class Editor: NSTextView {
   let edits = UndoManager()
   override var undoManager: UndoManager? { edits }
   var submit: (() -> Void)?
+  var alternateSubmit: (() -> Bool)?
   var steer: (() -> Bool)?
   var handleKey: ((NSEvent) -> Bool)?
-  var sendReturn = true
+  var sendShortcut = SendShortcut.enter
+  var showsMarkdown = true
   override func keyDown(with event: NSEvent) {
     if !hasMarkedText(), handleKey?(event) == true { return }
     if !hasMarkedText(), [36, 76].contains(event.keyCode),
       event.modifierFlags.intersection([.command, .shift, .option, .control]) == .control,
       steer?() == true { return }
     if [36, 76].contains(event.keyCode), !hasMarkedText() {
-      if event.modifierFlags.contains(.command)
-        || (sendReturn && event.modifierFlags.intersection([.shift, .option, .control]).isEmpty)
-      {
+      let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+      let requiresModifier = sendShortcut.requiresModifier(promptText)
+      let alternate: NSEvent.ModifierFlags = requiresModifier ? [.command, .shift] : .command
+      if modifiers == alternate, alternateSubmit?() == true { return }
+      if modifiers == .command || (modifiers.isEmpty && !requiresModifier) {
         submit?()
         return
       }
@@ -78,6 +82,10 @@ final class Conversation: Surface, NSTextViewDelegate {
   var applyingHistory = false
   let composer = Surface()
   let editor = Editor()
+  var followUpBehavior = FollowUpBehavior.steer
+  var resizeImageAttachments = true
+  var showSkillsInSlashMenu = true
+  var screenReaderAnnouncements = ScreenReaderAnnouncements.status
   let scroll = OverlayScroll()
   let hint: NSTextField
   let attach, send, stop: ActionButton
@@ -198,14 +206,27 @@ final class Conversation: Surface, NSTextViewDelegate {
     editor.isVerticallyResizable = true
     editor.autoresizingMask = [.width]
     editor.textContainer?.widthTracksTextView = true
+    editor.showsMarkdown = p.richTextComposer != false
     editor.setPrompt(draft.text, style: s)
     editor.delegate = self
-    editor.sendReturn = p.sendReturn
+    editor.sendShortcut = p.effectiveSendShortcut
+    followUpBehavior = p.followUpBehavior ?? .steer
+    resizeImageAttachments = p.resizeImageAttachments != false
+    showSkillsInSlashMenu = p.showSkillsInSlashMenu != false
+    screenReaderAnnouncements = p.screenReaderAnnouncements ?? .status
+    transcript.openAtLastUserMessage = p.openChatAtLastMessage == true
+    transcript.setChatDetail(p.chatDetail ?? .normal)
+    transcript.setToolCallVisibility(p.toolCallVisibility ?? .showAll)
     editor.setAccessibilityLabel("Message \(clientName)")
     scroll.drawsBackground = false
     scroll.documentView = editor
     hint.isHidden = !draft.text.isEmpty
     editor.submit = { [weak self] in self?.submit() }
+    editor.alternateSubmit = { [weak self] in
+      guard let self, working, !draft.freshContext else { return false }
+      submit(delivery: followUpBehavior.delivery(runID: activeRunID, reversed: true))
+      return true
+    }
     editor.handleKey = { [weak self] in self?.handleEditorKey($0) ?? false }
     editor.steer = { [weak self] in self?.steerDraft() ?? false }
     #if !FOX_STORE
@@ -250,15 +271,28 @@ final class Conversation: Surface, NSTextViewDelegate {
       do {
         for try await change in server.chat(id) {
           if Task.isCancelled { return }
+          self?.announceUpdate(change)
           self?.transcript.accept(change)
         }
       } catch { if !Task.isCancelled { self?.report?(error.localizedDescription) } }
     }
   }
+  private func announceUpdate(_ change: ChatUpdate) {
+    guard screenReaderAnnouncements != .status,
+      NSWorkspace.shared.isVoiceOverEnabled, window?.isKeyWindow == true,
+      case .upsert(let row) = change, !row.streaming, !row.displayText.isEmpty,
+      row.role == .assistant || (screenReaderAnnouncements == .everything && row.role == .tool),
+      transcript.items.first(where: { $0.id == row.id })?.displayText != row.displayText
+    else { return }
+    NSAccessibility.post(
+      element: self, notification: .announcementRequested,
+      userInfo: [.announcement: row.displayText, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+  }
   required init?(coder: NSCoder) { fatalError() }
   deinit { stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel() }
   func textDidChange(_ notification: Notification) {
     draft.text = editor.promptText
+    editor.styleMarkdown(s)
     if !applyingHistory { historyPosition = nil }
     refresh()
     updateSuggestions()
@@ -353,7 +387,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     let urls = draft.files
     dismissSuggestions()
-    let mode = delivery ?? (working || queue ? .queue : .immediate)
+    let mode = delivery ?? (queue ? .queue : working
+      ? followUpBehavior.delivery(runID: activeRunID) : .immediate)
     let enqueue: Bool
     if case .queue = mode { enqueue = true } else { enqueue = false }
     draft.sending = true

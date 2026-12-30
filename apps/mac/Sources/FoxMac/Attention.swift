@@ -59,12 +59,13 @@ extension Preferences {
     }
   }
 
-  mutating func setBackgroundAlerts(_ enabled: Bool) {
-    if alerts == true {
-      let legacyModes = AttentionKind.allCases.map { ($0, alertMode($0)) }
-      for (kind, mode) in legacyModes { setAlertMode(mode, for: kind) }
-    }
-    alerts = enabled ? nil : false
+  mutating func migrateBackgroundAlerts() {
+    guard alerts != nil else { return }
+    let modes = AttentionKind.allCases.map { ($0, alertMode($0)) }
+    for (kind, mode) in modes { setAlertMode(mode, for: kind) }
+    alerts = nil
+    alertKinds = nil
+    if alertSound == "Silent" { alertSound = nil }
   }
 }
 
@@ -81,9 +82,21 @@ extension Preferences {
   private var observations = [String: Chat]()
   private var lastFrontChat: String?
   var center: UNUserNotificationCenter?
+  private let hotKey = AttentionHotKey()
+
+  func setShortcut(_ shortcut: AttentionShortcut?) -> Bool {
+    hotKey.set(shortcut, attention: self)
+  }
+
+  func revealPanel() {
+    if let button = item?.button { button.performClick(nil) }
+  }
 
   func start(_ app: Application) {
     self.app = app
+    if app.workspace.p.attentionPanelEnabled != false {
+      _ = setShortcut(app.workspace.p.attentionPanelShortcut)
+    }
     for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
       NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: name, object: NSApp)
     }
@@ -112,7 +125,7 @@ extension Preferences {
 
   func stop() {
     for id in Array(pending.keys) { remove(id) }
-    setWaiting([])
+    setWaiting([], showPanel: false)
   }
 
   private func remove(_ id: String) {
@@ -197,7 +210,7 @@ extension Preferences {
 
   private func setWaiting(_ chats: [Chat], showPanel: Bool = true) {
     NSApp.dockTile.badgeLabel = chats.isEmpty ? nil : String(chats.count)
-    guard showPanel, !chats.isEmpty else {
+    guard showPanel else {
       if let item {
         NSStatusBar.system.removeStatusItem(item)
         self.item = nil
@@ -207,9 +220,9 @@ extension Preferences {
     let count = String(chats.count)
     let entry = item ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item = entry
-    entry.button?.title = clientName + " " + count
+    entry.button?.title = chats.isEmpty ? clientName : clientName + " " + count
     let menu = NSMenu()
-    menu.addItem(withTitle: count + " waiting", action: nil, keyEquivalent: "")
+    menu.addItem(withTitle: chats.isEmpty ? "No alerts" : count + " waiting", action: nil, keyEquivalent: "")
     for chat in chats {
       let action = menu.addItem(
         withTitle: chat.title, action: #selector(selectChat), keyEquivalent: "")

@@ -480,6 +480,7 @@ extension Application: NSWindowDelegate {
     child.disconnect = disconnect
     let w = child.workspace
     w.apply(workspace.p)
+    w.sharedKeybindings = workspace.sharedKeybindings
     w.commands = child.catalog()
     saved.restore(w)
     w.drafts.merge(workspace.drafts) { _, shared in shared }

@@ -149,10 +149,9 @@
         result.timestampFormat = (settings["timestampFormat"] as? String).flatMap(TimestampFormat.init)
         result.attentionPanelEnabled = settings["attentionPanelEnabled"] as? Bool
         result.diffLayout = (settings["diffLayout"] as? String).flatMap(DiffLayoutPreference.init)
-        if let key = settings["sendShortcut"] as? String,
-          ["enter", "mod-enter", "mod-enter-multiline"].contains(key)
-        {
-          result.sendReturn = key == "enter"
+        if let mode = (settings["sendShortcut"] as? String).flatMap(SendShortcut.init) {
+          result.sendShortcut = mode
+          result.sendReturn = mode != .modifier
         }
       }
       return result

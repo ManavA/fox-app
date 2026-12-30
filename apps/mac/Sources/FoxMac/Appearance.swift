@@ -11,6 +11,34 @@ struct Look: Codable, Equatable {
   static let oled = Look(rawValue: "fox-basic")!
   static let paper = Look(rawValue: "fox-paper")!
   static let terminal = Look(rawValue: "fox-green-phosphor")!
+  static let classic: Look = {
+    guard var light = fox.light, var dark = fox.dark else { return fox }
+    light.canvas = 0xf8f8f9
+    light.sidebar = 0xfafafa
+    light.panel = 0xffffff
+    light.raised = 0xffffff
+    light.selected = 0xffffff
+    light.line = 0xe4e4e7
+    light.accent = 0x1b4ed8
+    light.terminalBackground = light.canvas
+    light.terminalText = light.text
+    light.terminalCursor = 0x26384e
+    dark.canvas = 0x000000
+    dark.sidebar = 0x121212
+    dark.panel = 0x121212
+    dark.raised = 0x121212
+    dark.selected = 0x1a1a1a
+    dark.line = 0x232323
+    dark.accent = 0x346bf1
+    dark.terminalBackground = dark.canvas
+    dark.terminalText = dark.text
+    dark.terminalCursor = 0xb4cbff
+    return Look(id: "classic", label: "Classic", group: "fox", defaultMode: .light, light: light, dark: dark)
+  }()
+
+  static var settingsChoices: [Look] {
+    allCases.flatMap { $0 == .fox ? [$0, .classic] : [$0] }
+  }
 
   init(
     id: String, label: String, group: String, defaultMode: Mode,
@@ -25,6 +53,10 @@ struct Look: Codable, Equatable {
   }
 
   init?(rawValue: String) {
+    if rawValue == "classic" || rawValue == "Classic" {
+      self = .classic
+      return
+    }
     let id: String
     switch rawValue {
     case "Fox": id = "fox-default"
@@ -73,6 +105,7 @@ enum DiffLayoutPreference: String, CaseIterable, Codable {
 }
 struct Preferences: Codable {
   var look = Look.fox
+  var appLook: AppLook?
   var lightTheme: String?
   var darkTheme: String?
   var customThemes: [CustomTheme]?
@@ -89,6 +122,7 @@ struct Preferences: Codable {
   var confirmThreadDelete: Bool?
   var confirmThreadUnpin: Bool?
   var confirmThreadArchive: Bool?
+  var quitShortcut: QuitShortcut?
   var sidebarProjectSortOrder: ProjectSortOrder?
   var sidebarAgentsByState: Bool?
   var sidebarWorkingShelfEnabled: Bool?
@@ -106,9 +140,26 @@ struct Preferences: Codable {
   var snapShotFlash: Bool?
   var snapShotAnimations: Bool?
   var attentionPanelEnabled: Bool?
+  var attentionPanelShortcut: AttentionShortcut?
   var wide: Bool?
+  var chatWidth: ChatWidth?
+  var interfaceFont: String?
   var size = 15
   var sendReturn = true
+  var sendShortcut: SendShortcut?
+  var effectiveSendShortcut: SendShortcut { sendShortcut ?? (sendReturn ? .enter : .modifier) }
+  var followUpBehavior: FollowUpBehavior?
+  var chatDetail: ChatDetail?
+  var toolCallVisibility: ToolCallVisibility?
+  var openChatAtLastMessage: Bool?
+  var resizeImageAttachments: Bool?
+  var richTextComposer: Bool?
+  var showSkillsInSlashMenu: Bool?
+  var showTabs: Bool?
+  var screenReaderAnnouncements: ScreenReaderAnnouncements?
+  var screenReaderWindowTitle: Bool?
+  var diffColors: DiffColors?
+  var diffIgnoreWhitespace: Bool?
   var diffLayout: DiffLayoutPreference?
   var restore = true
   #if !FOX_STORE
@@ -132,7 +183,10 @@ struct Preferences: Codable {
   var model = ""
 
   func settingsStyleDiffers(from other: Self) -> Bool {
-    look != other.look || mode != other.mode || confirmThreadUnpin != other.confirmThreadUnpin
+    look != other.look || appLook != other.appLook || mode != other.mode
+      || chatWidth != other.chatWidth || interfaceFont != other.interfaceFont
+      || diffColors != other.diffColors || showTabs != other.showTabs
+      || confirmThreadUnpin != other.confirmThreadUnpin
       || confirmThreadArchive != other.confirmThreadArchive || timestampFormat != other.timestampFormat
       || lightTheme != other.lightTheme || darkTheme != other.darkTheme || customThemes != other.customThemes
       || browserDefaultZoomFactor != other.browserDefaultZoomFactor
@@ -203,7 +257,9 @@ extension NSColor {
   let terminalTheme: TerminalTheme
   let column: CGFloat
   let size: CGFloat
-  let terminal, dark: Bool
+  let interfaceFont, monospaceFont: String?
+  let monospaceSize: CGFloat
+  let terminal, monospaced, dark: Bool
   let confirmThreadUnpin, confirmThreadArchive: Bool
   let timestampFormat: TimestampFormat
   let sidebarAgentsByState, sidebarWorkingShelfEnabled, sidebarGroupChatsByProject: Bool
@@ -219,12 +275,11 @@ extension NSColor {
   }
 
   init(_ p: Preferences, offscreen: Bool = false, systemDark: Bool? = nil) {
-    #if FOX_STORE
-      column = p.wide == false ? 780 : 1120
-    #else
-      column = p.wide == false ? 780 : 1100
-    #endif
+    column = (p.chatWidth ?? (p.wide == false ? .comfortable : .wide)).column
     size = CGFloat(p.size)
+    interfaceFont = p.interfaceFont
+    monospaceFont = p.terminalFont
+    monospaceSize = CGFloat(p.terminalFontSize ?? p.size)
     confirmThreadUnpin = p.confirmThreadUnpin == true
     confirmThreadArchive = p.confirmThreadArchive == true
     timestampFormat = p.timestampFormat ?? .locale
@@ -237,18 +292,23 @@ extension NSColor {
     browserCustomSearchUrl = p.browserCustomSearchUrl
     let night = p.mode == .dark || p.mode == .system && (systemDark ?? Self.systemDark)
     let look = p.theme(for: night ? .dark : .light)
-    terminal = look == .terminal || look.group == "terminal" && look != .paper
+    let legacyTerminal = look == .terminal || look.group == "terminal" && look != .paper
+    terminal = p.appLook.map { $0 == .terminal } ?? legacyTerminal
+    monospaced = terminal || p.appLook == .monospace
     dark = look.light == nil || (look.dark != nil && night)
     guard let colors = dark ? look.dark : look.light else {
       preconditionFailure("A built-in theme must have an appearance")
     }
-    canvas = NSColor(rgb: colors.canvas)
-    let sidebarBase = NSColor(rgb: colors.sidebar)
+    let terminalLook = p.appLook == .terminal
+    let terminalCanvas = NSColor(rgb: colors.terminalBackground)
+    let terminalForeground = NSColor(rgb: colors.terminalText)
+    canvas = terminalLook ? terminalCanvas : NSColor(rgb: colors.canvas)
+    let sidebarBase = terminalLook ? terminalCanvas : NSColor(rgb: colors.sidebar)
     sidebar = sidebarBase
-    panel = NSColor(rgb: colors.panel)
-    raised = NSColor(rgb: colors.raised)
-    message = NSColor(rgb: colors.message)
-    let ink = NSColor(rgb: colors.text)
+    panel = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.05) : NSColor(rgb: colors.panel)
+    raised = terminalLook ? panel : NSColor(rgb: colors.raised)
+    message = terminalLook ? terminalCanvas : NSColor(rgb: colors.message)
+    let ink = terminalLook ? terminalForeground : NSColor(rgb: colors.text)
     hover = NSColor(rgb: colors.hover)
     pressed = NSColor(rgb: colors.active)
     activeTab = pressed
@@ -281,8 +341,14 @@ extension NSColor {
     let codeSurfaces = [codeSurface, canvas, panel]
     code = colors.code.mapValues { NSColor(rgb: $0).readable(on: codeSurfaces) }
     codeMuted = NSColor(rgb: colors.muted).readable(on: [codeSurface, hover, pressed])
-    codeAdded = NSColor(rgb: colors.addedForeground).readable(on: [codeSurface, canvas, panel])
-    codeRemoved = NSColor(rgb: colors.removedForeground).readable(on: [codeSurface, canvas, panel])
+    let diffSurfaces = [codeSurface, canvas, panel]
+    if p.diffColors == .blueOrange {
+      codeAdded = NSColor(rgb: dark ? 0x78b9ff : 0x1154a2).readable(on: diffSurfaces)
+      codeRemoved = NSColor(rgb: dark ? 0xffad75 : 0xa63e08).readable(on: diffSurfaces)
+    } else {
+      codeAdded = NSColor(rgb: colors.addedForeground).readable(on: diffSurfaces)
+      codeRemoved = NSColor(rgb: colors.removedForeground).readable(on: diffSurfaces)
+    }
     let chip = canvas.mixed(toward: text, amount: 0.08)
     inlineCodeSurface = chip
     inlineLink = accent.readable(on: [chip])
@@ -310,9 +376,16 @@ extension NSColor {
 
   func font(_ delta: CGFloat = 0, _ weight: NSFont.Weight = .regular, mono: Bool = false) -> NSFont
   {
-    let points = max(11, size + delta)
-    return terminal || mono
-      ? .monospacedSystemFont(ofSize: points, weight: weight)
+    let points = max(11, (mono ? monospaceSize : size) + delta)
+    let fixed = monospaced || mono
+    if let family = fixed ? monospaceFont : interfaceFont,
+      let font = NSFontManager.shared.font(
+        withFamily: family, traits: [], weight: weight.rawValue >= NSFont.Weight.semibold.rawValue ? 9 : 5,
+        size: points)
+    {
+      return font
+    }
+    return fixed ? .monospacedSystemFont(ofSize: points, weight: weight)
       : .systemFont(ofSize: points, weight: weight)
   }
   func label(
@@ -380,6 +453,7 @@ class ActionButton: NSButton {
 }
 final class Choice: NSPopUpButton {
   var choose: ((String) -> Void)?
+  private var chevron: NSImageView?
   init(
     _ name: String, _ options: [String], _ selected: String, _ choose: @escaping (String) -> Void
   ) {
@@ -394,6 +468,30 @@ final class Choice: NSPopUpButton {
   }
   required init?(coder: NSCoder) { fatalError() }
   @objc func change() { if let value = titleOfSelectedItem { choose?(value) } }
+
+  func useSettingsStyle(_ style: Style) {
+    guard chevron == nil else { return }
+    isBordered = false
+    alignment = .left
+    font = style.font(-2)
+    (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+    paint(style.canvas, 7, style.muted.withAlphaComponent(0.65))
+    let disclosure = ChoiceChevron()
+    disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
+    disclosure.contentTintColor = style.muted
+    disclosure.setAccessibilityElement(false)
+    addSubview(disclosure)
+    chevron = disclosure
+  }
+
+  override func layout() {
+    super.layout()
+    chevron?.frame = NSRect(x: bounds.width - 17, y: bounds.midY - 4, width: 9, height: 8)
+  }
+}
+
+private final class ChoiceChevron: NSImageView {
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 class Surface: NSView {
   override var isFlipped: Bool { true }

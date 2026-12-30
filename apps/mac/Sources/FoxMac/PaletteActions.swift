@@ -185,6 +185,8 @@ extension Workspace {
         self?.changePaletteAppearance { $0.boringSidebarEnabled = $0.boringSidebarEnabled != true }
       })
     if let chat = contextChat {
+      items.append(Command(group, "Change chat detail", icon: "text.alignleft",
+        searchTerms: "brief normal everything activity") { [weak self] in self?.cycleChatDetail() })
       let muted = p.mutedChats?.contains(chat.id) == true
       items.append(Command(group, muted ? "Unmute" : "Mute", icon: muted ? "bell" : "bell.slash") { [weak self] in
         self?.changePaletteAppearance {
@@ -294,7 +296,7 @@ extension Workspace {
   }
 
   private var paletteAppearanceActions: [Command] {
-    let themes = Look.allCases + (p.customThemes ?? []).map(\.look)
+    let themes = Look.settingsChoices + (p.customThemes ?? []).map(\.look)
     func themeAction(_ title: String, slot: Mode) -> Command {
       Command("Actions", title, icon: "paintpalette", next: { [weak self] in
         let items = themes.filter {
@@ -365,7 +367,7 @@ extension Workspace {
         self?.openPaletteChat(chat.id)
       }
     }
-    let settings = Settings.searchResults(phrase).map { item in
+    let settings = Settings.searchResults(phrase, keybindings: sharedKeybindings).map { item in
         Command("Settings", item.title, icon: item.page.icon, subtitle: item.page.rawValue) {
           [weak self] in self?.owner?.root.openSettings(item.page, target: item.row)
         }
@@ -460,11 +462,30 @@ extension Workspace {
   private func clonePaletteProject(_ remote: RemoteServer) {
     prompt("Clone repository", "Enter the Git repository URL.", submit: "Continue") {
       [weak self] url in
-      self?.prompt("Clone destination", "Enter a folder path on the connected environment.", submit: "Clone") {
-        [weak self] path in
-        self?.openCreatedPaletteProject(remote) { try await remote.clonePaletteProject(remoteURL: url, to: path) }
+      Task { [weak self] in
+        let preferences = try? await remote.hostPreferences()
+        guard let self, (server as? RemoteServer) === remote else { return }
+        let start = Self.suggestedClonePath(
+          url, base: preferences?.addProjectBaseDirectory, grouped: preferences?.ghqCloneLayout == true)
+        prompt("Clone destination", "Enter a folder path on the connected environment.", start, submit: "Clone") {
+          [weak self] path in
+          self?.openCreatedPaletteProject(remote) { try await remote.clonePaletteProject(remoteURL: url, to: path) }
+        }
       }
     }
+  }
+
+  static func suggestedClonePath(_ remote: String, base: String?, grouped: Bool) -> String {
+    let value = remote.contains("://") ? remote : "ssh://" + remote.replacingOccurrences(of: ":", with: "/")
+    guard let url = URL(string: value), let host = url.host else { return "" }
+    let parts = url.path.split(separator: "/").map(String.init)
+    guard let last = parts.last else { return "" }
+    let name = last.hasSuffix(".git") ? String(last.dropLast(4)) : last
+    let prefix = base.flatMap { $0.isEmpty ? nil : $0 } ?? "~/"
+    let safe: (String) -> Bool = { !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") }
+    let relative = grouped ? [host] + parts.dropLast() + [name] : [name]
+    guard relative.allSatisfy(safe) else { return "" }
+    return prefix + (prefix.hasSuffix("/") ? "" : "/") + relative.joined(separator: "/")
   }
 
   private func sharePaletteChat(_ chat: Chat, via remote: RemoteServer) {

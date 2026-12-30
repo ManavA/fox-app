@@ -5,18 +5,25 @@ import FoxKit
 extension Settings {
   func showVoice(_ rows: SettingsRows) {
     loadFeaturePage(
-      rows, section: "Dictation",
+      rows, section: "Transcription",
       load: { server in
         async let catalog = server.settingsVoiceModels()
         async let cleanup = try? server.settingsCleanupModel()
         return try await (catalog, cleanup)
       }
     ) { settings, rows, server, info in
-      settings.voiceDevice(rows)
-      settings.voiceModels(rows, server, catalog: info.0)
-      settings.voiceCleanup(rows, server, selected: info.1)
+      settings.voiceContent(rows, server, catalog: info.0, cleanup: info.1)
     }
     if !workspace.connected { voiceDevice(rows) }
+  }
+
+  func voiceContent(
+    _ rows: SettingsRows, _ server: RemoteServer, catalog: VoiceModelCatalog, cleanup: FoxModel?
+  ) {
+    voiceModels(rows, server, catalog: catalog)
+    voiceCleanup(rows, server, selected: cleanup)
+    rows.section("Microphone")
+    voiceDevice(rows)
   }
 
   private func voiceDevice(_ rows: SettingsRows) {
@@ -33,7 +40,6 @@ extension Settings {
 
   private func voiceModels(_ rows: SettingsRows, _ server: RemoteServer, catalog: VoiceModelCatalog)
   {
-    rows.section("Models")
     if catalog.models.isEmpty { rows.item("No models available", icon: "waveform") }
     for model in catalog.models {
       var actions: [NSView] = []
@@ -66,9 +72,11 @@ extension Settings {
       }
       let state = model.active ? "Selected" : model.state.capitalized
       let translation = model.supportsTranslation ? " · Translate" : ""
-      rows.item(
-        model.name, state + translation, icon: "waveform", details: [model.description],
-        controls: actions)
+      let size = Int64(exactly: model.size.rounded()).map {
+        ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
+      }
+      let subtitle = [model.name, size, state + translation].compactMap { $0 }.joined(separator: " · ")
+      rows.item(model.active || catalog.models.count == 1 ? "Model" : model.name, subtitle, controls: actions)
     }
   }
 

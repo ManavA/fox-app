@@ -19,9 +19,11 @@ import FoxKit
   var archivedPaletteChats: [String: String] = [:]
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
+  private var keybindingsTask: Task<Void, Never>?
   deinit {
     terminalTask?.cancel()
     shellTask?.cancel()
+    keybindingsTask?.cancel()
     saveTask?.cancel()
     DistributedNotificationCenter.default().removeObserver(self)
   }
@@ -114,7 +116,12 @@ import FoxKit
     workspace.changed = { [weak self] in
       guard let self else { return }
       scheduleSave()
-      main.title = workspace.selected.map(workspace.paneTitle) ?? clientName
+      let title = workspace.selected.map(workspace.paneTitle) ?? clientName
+      if workspace.p.screenReaderWindowTitle == true, let chat = workspace.current {
+        main.title = chat.status.title + " · " + title
+      } else {
+        main.title = title
+      }
       main.subtitle =
         workspace.shell.projects.first { $0.id == workspace.current?.projectID }?.name ?? ""
     }
@@ -152,6 +159,7 @@ import FoxKit
     quickEntry = nil
   }
   let attention = Attention()
+  private let quitShortcutMonitor = QuitShortcutMonitor()
   func start(hidden: Bool = false) {
     if workspace.live, parent == nil {
       watchingAppearance = true
@@ -162,10 +170,29 @@ import FoxKit
     }
     if !hidden {
       attention.start(self)
+      if workspace.live, parent == nil { quitShortcutMonitor.install(for: self) }
       if workspace.p.quick == true { quick.configure(self, enabled: true) }
     }
     main.setContentSize(NSSize(width: 1230, height: 820))
     installMenus()
+    if let server = workspace.server as? RemoteServer, workspace.live {
+      keybindingsTask = Task { [weak self] in
+        do {
+          for try await config in server.observeSettingsKeybindings() {
+            guard let self, !Task.isCancelled, (workspace.server as? RemoteServer) === server else { return }
+            let updated = config.fillingMetadata(from: workspace.sharedKeybindings)
+            if let settings = preferences?.contentView as? Settings, settings.page == .keyboard {
+              settings.applyKeybindings(updated)
+            } else {
+              workspace.acceptKeybindings(updated)
+              if main.isKeyWindow { installMenus() }
+            }
+          }
+        } catch {
+          if !Task.isCancelled { self?.workspace.report("Unable to follow changes to keybindings.") }
+        }
+      }
+    }
     main.center()
     #if !FOX_STORE
       if workspace.p.restore { main.setFrameUsingName("FoxWorkspace") }
@@ -320,29 +347,32 @@ import FoxKit
   func showSettings() { openSettings() }
 
   func openSettings(_ page: Settings.Page? = nil, target: String? = nil, project: String? = nil) {
-    if preferences == nil {
-      let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 570, height: 275),
-        styleMask: [.titled, .closable], backing: .buffered, defer: false)
-      window.appearanceSource = main
-      window.title = "Settings"
-      window.isReleasedWhenClosed = false
-      window.center()
-      preferences = window
-    }
-    let settings = preferences?.contentView as? Settings ?? Settings(workspace)
+    let window = (preferences as? SettingsWindow) ?? SettingsWindow(workspace)
+    preferences = window
+    let settings = window.settings
     if let page {
       #if !FOX_STORE
         if let project { settings.projectSelection = project }
       #endif
       settings.select(page, target: target)
-    } else if preferences?.contentView === settings, preferences?.isVisible == false {
+    } else if !window.isVisible {
       settings.render()
     }
-    if preferences?.contentView !== settings { preferences?.contentView = settings }
-    preferences?.makeKeyAndOrderFront(nil)
+    window.present(over: main)
   }
-  @objc func command(_ item: NSMenuItem) { workspace.commands[item.tag].run() }
+  @objc func command(_ item: NSMenuItem) {
+    guard workspace.commands.indices.contains(item.tag) else { return }
+    let command = workspace.commands[item.tag]
+    if let event = NSApp.currentEvent, event.type == .keyDown,
+      workspace.sharedKeybindings?.keybindings.contains(where: {
+        workspace.keybindingCommand($0.command) == command.title
+      }) == true
+    {
+      _ = workspace.runSharedKeybinding(event)
+      return
+    }
+    command.run()
+  }
   func installMenus() {
     #if !FOX_STORE
       root.snapshots.configure(root)
@@ -532,6 +562,7 @@ import FoxKit
     }
     add("Edit", "Find Next", "g") { _, w in w.stepFind(1) }
     add("Edit", "Find Previous", "g", [.command, .shift]) { _, w in w.stepFind(-1) }
+    add("Chat", "Change Chat Detail") { _, w in w.cycleChatDetail() }
     add("File", "Reopen Closed Tab", "t", [.command, .shift]) { _, w in w.reopenClosedTab() }
     add("Terminal", "Clear Screen", "l", [.control]) { _, w in w.terminal?.clearScreen(nil) }
     add("Terminal", "Clear History", "k") { _, w in
@@ -696,6 +727,16 @@ import FoxKit
     #endif
     add("Pane", "Close Split", "w", [.option, .command]) { _, w in w.showPanel(nil) }
     return items.map { c in
+      if let config = workspace.sharedKeybindings {
+        let rules = config.keybindings.filter { workspace.keybindingCommand($0.command) == c.title }
+        if !rules.isEmpty {
+          let representative = rules.last {
+            $0.whenAst?.matches(["isMac": true]) != false
+          }?.shortcut.binding
+          return Command(c.group, c.title, representative?.key ?? "",
+            NSEvent.ModifierFlags(rawValue: representative?.flags ?? 0), c.run)
+        }
+      }
       guard let b = workspace.p.shortcuts?[c.title] else { return c }
       return Command(c.group, c.title, b.key, .init(rawValue: b.flags), c.run)
     }

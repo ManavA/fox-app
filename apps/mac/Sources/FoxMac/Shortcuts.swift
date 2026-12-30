@@ -14,6 +14,7 @@ struct Binding: Codable {
 
 final class ShortcutButton: NSButton {
   var record: ((Binding?) -> Bool)?
+  var recordEvent: ((NSEvent?) -> Bool)?
   override var acceptsFirstResponder: Bool { true }
   override func mouseDown(with event: NSEvent) {
     window?.makeFirstResponder(self)
@@ -38,7 +39,12 @@ final class ShortcutButton: NSButton {
       return
     }
     if event.keyCode == 51 {
-      if record?(nil) != true { title = "Conflict" }
+      if (recordEvent?(nil) ?? record?(nil)) != true { title = "Conflict" }
+      return
+    }
+    if let recordEvent {
+      guard AttentionShortcut(event) != nil else { title = "Use ⌘, ⌃ or ⌥"; return }
+      if !recordEvent(event) { title = "Conflict" }
       return
     }
     guard let key = event.charactersIgnoringModifiers?.lowercased(), key.count == 1,

@@ -119,11 +119,13 @@ final class Workspace: Surface {
   #endif
   var palette: Palette?
   var commands = [Command]() { didSet { sidebarShortcuts() } }
+  var sharedKeybindings: SettingsKeybindings?
   var changed: (() -> Void)?
   private(set) var s: Style
   init(_ server: any FoxServer, _ p: Preferences, _ tabs: Tabs, live: Bool = true) {
     self.server = server
     self.p = p
+    self.p.migrateBackgroundAlerts()
     self.tabs = tabs
     self.live = live
     if live { NativeStrings.choice = p.language }
@@ -238,6 +240,7 @@ final class Workspace: Surface {
       let previous = p
       if previous.settingsStyleDiffers(from: value)
         || previous.wide != value.wide || previous.size != value.size || previous.language != value.language
+        || previous.terminalFont != value.terminalFont || previous.terminalFontSize != value.terminalFontSize
       {
         apply(value, refreshSettings: refreshSettings)
         return
@@ -245,7 +248,24 @@ final class Workspace: Surface {
       p = value
       if previous.sidebarProjectSortOrder != value.sidebarProjectSortOrder { updateSidebar() }
       for host in Array(panes.values) + Array(parked.values) {
-        (host.content as? Conversation)?.editor.sendReturn = value.sendReturn
+        if let conversation = host.content as? Conversation {
+          conversation.editor.sendShortcut = value.effectiveSendShortcut
+          conversation.followUpBehavior = value.followUpBehavior ?? .steer
+          conversation.resizeImageAttachments = value.resizeImageAttachments != false
+          conversation.showSkillsInSlashMenu = value.showSkillsInSlashMenu != false
+          if previous.richTextComposer != value.richTextComposer {
+            conversation.editor.showsMarkdown = value.richTextComposer != false
+            conversation.editor.styleMarkdown(s)
+          }
+          conversation.screenReaderAnnouncements = value.screenReaderAnnouncements ?? .status
+          conversation.transcript.openAtLastUserMessage = value.openChatAtLastMessage == true
+          if previous.chatDetail != value.chatDetail {
+            conversation.transcript.setChatDetail(value.chatDetail ?? .normal)
+          }
+          if previous.toolCallVisibility != value.toolCallVisibility {
+            conversation.transcript.setToolCallVisibility(value.toolCallVisibility ?? .showAll)
+          }
+        }
         if previous.terminalColors != value.terminalColors
           || previous.terminalFont != value.terminalFont || previous.terminalFontSize != value.terminalFontSize
           || previous.terminalPrefix != value.terminalPrefix
@@ -501,6 +521,7 @@ final class Workspace: Surface {
     {
       return true
     }
+    if runSharedKeybinding(event) { return true }
     return super.performKeyEquivalent(with: event)
   }
   override func hitTest(_ point: NSPoint) -> NSView? {
