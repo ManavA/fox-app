@@ -14717,7 +14717,6 @@
   "36dcbdfecc0d78f1": ["Ceux-ci gardent leurs modifications : ", ["names"], ". Vérifiez-les vous-même."],
   "f98f2bbd187874ad": ["Ceux-ci gardent leurs modifications : ", ["names"], ". Pour les annuler, arrêtez d’abord tous les agents de ce dossier, puis exécutez ceci dans un terminal. Les fichiers ajoutés depuis restent."],
   "4546893ce077a93f": ["Fox n’a pas exécuté les hooks de commit : ", ["hooks"]],
-  "b447d6cc43e835b5": "Activer",
   "080bfd8ab68f8753": ["Reprendre le téléchargement de ", ["name"]],
   "61a3d1ef248832b0": ["Télécharger ", ["name"]],
   "c2a488045eec8479": "Exécuteur arrêté",
@@ -14751,24 +14750,9 @@
   "f39d879d3d5ea5b9": "Sur cet ordinateur",
   "ce0558b3d242cb2c": "Mettez cet environnement à jour pour utiliser son générateur de texte intégré.",
   "fa26305507cc6941": "Puce Apple",
-  "0addddbe685982af": [
-    [
-      "memory"
-    ],
-    " Go de mémoire"
-  ],
-  "ac5c0699f2bf9135": [
-    [
-      "free"
-    ],
-    " Go libres"
-  ],
-  "185a03928db1db14": [
-    "Cet ordinateur : ",
-    [
-      "hardware"
-    ]
-  ],
+  "0addddbe685982af": [["memory"], " Go de mémoire"],
+  "ac5c0699f2bf9135": [["free"], " Go libres"],
+  "185a03928db1db14": ["Cet ordinateur : ", ["hardware"]],
   "762d4363369e82da": "Cet ordinateur : informations matérielles indisponibles",
   "02b06b6febd20125": "Petites décisions",
   "ee0a00dc1e620f5e": "Titres et messages de commit",
@@ -14777,36 +14761,10 @@
   "cee55f65dad23097": "Essayer sur cet ordinateur",
   "990bfca747769ae2": "Rédige les titres des discussions, les messages de commit et les textes de demande de tirage sur cet ordinateur.",
   "ad0c2496f53ad505": "Aide à repérer les questions des agents, à retrouver les leçons enregistrées et à prioriser les vérifications des appelants.",
-  "c9208c87980a3e8f": [
-    [
-      "size"
-    ],
-    " Go, ",
-    [
-      "license"
-    ]
-  ],
-  "2cbf081562042e0c": [
-    [
-      "tryLabel"
-    ],
-    " : ",
-    [
-      "name"
-    ]
-  ],
-  "263a68303cccdf1c": [
-    "Actions pour ",
-    [
-      "name"
-    ]
-  ],
-  "0296cd31e7e43dfc": [
-    [
-      "progress"
-    ],
-    " pour cent"
-  ],
+  "c9208c87980a3e8f": [["size"], " Go, ", ["license"]],
+  "2cbf081562042e0c": [["tryLabel"], " : ", ["name"]],
+  "263a68303cccdf1c": ["Actions pour ", ["name"]],
+  "0296cd31e7e43dfc": [["progress"], " pour cent"],
   "114b17de5d4b8a92": "Vérification du fichier",
   "11fbf275fa170b96": "Choisissez Sur cet ordinateur dans Réglages → Fournisseurs pour chaque tâche de rédaction à lui confier.",
   "c0c04933e2aa4ab4": "Meilleur que les règles sur cet ordinateur",
@@ -14816,70 +14774,18 @@
   "f7fa329011e13dd6": "Un agent qui pose une question indirectement apparaît dans À votre attention.",
   "67c38c6964043315": "Une leçon enregistrée adaptée à la tâche peut être proposée à l’agent au début d’une discussion.",
   "e2defbdf3150c84b": "Les vérifications des appelants les plus pertinents s’affichent en premier.",
-  "15dca4b4f0a4f51e": [
-    [
-      "wrong"
-    ],
-    " erreurs, ",
-    [
-      "unsure"
-    ],
-    " incertains, ",
-    [
-      "harmful"
-    ],
-    " nuisibles"
-  ],
-  "c8671ca8f057c183": [
-    [
-      "calls"
-    ],
-    " appels au modèle, médiane de ",
-    [
-      "median"
-    ],
-    " ms"
-  ],
+  "15dca4b4f0a4f51e": [["wrong"], " erreurs, ", ["unsure"], " incertains, ", ["harmful"], " nuisibles"],
+  "c8671ca8f057c183": [["calls"], " appels au modèle, médiane de ", ["median"], " ms"],
   "e8f853ea51321f6c": "le modèle",
   "ce1ed92f705dc093": "Activé par l’essai",
   "9d1287db888f6bcb": "Laissé désactivé par l’essai",
-  "e75d06659574f1b5": [
-    "Avec les règles : ",
-    [
-      "right"
-    ],
-    " sur ",
-    [
-      "total"
-    ],
-    "."
-  ],
-  "975a55ff9e4a0abc": [
-    "Avec ",
-    [
-      "model"
-    ],
-    " : ",
-    [
-      "right"
-    ],
-    " sur ",
-    [
-      "total"
-    ],
-    "."
-  ],
+  "e75d06659574f1b5": ["Avec les règles : ", ["right"], " sur ", ["total"], "."],
+  "975a55ff9e4a0abc": ["Avec ", ["model"], " : ", ["right"], " sur ", ["total"], "."],
   "be6d19e415f0572e": "Détails de l’essai",
   "1df1e192a1af0cd3": "Premier ensemble",
   "42c31bba1d3d79aa": "Ensemble indépendant",
   "8ecb3d65dd6a4bb5": "Les règles ont suffi",
-  "b188f740991dcfb2": [
-    "Modèle, sûr à ",
-    [
-      "confidence"
-    ],
-    " pour cent"
-  ],
+  "b188f740991dcfb2": ["Modèle, sûr à ", ["confidence"], " pour cent"],
   "6d1433c7ab71db75": "Incertitude, aucun changement",
   "d3f14bae0a5b1fab": [["free"], " sur ", ["total"], " Go de mémoire graphique libres"],
   "ab08aafbad377d0b": [["size"], " Go à télécharger, moteur d’exécution compris"],

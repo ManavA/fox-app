@@ -14644,7 +14644,6 @@
   "36dcbdfecc0d78f1": ["Estos conservan sus cambios: ", ["names"], ". Revísalos tú mismo."],
   "f98f2bbd187874ad": ["Estos conservan sus cambios: ", ["names"], ". Para deshacerlos, detén primero todos los agentes de esta carpeta y luego ejecuta esto en un terminal. Los archivos añadidos desde entonces se quedan."],
   "4546893ce077a93f": ["Fox no ejecutó los hooks de commit: ", ["hooks"]],
-  "b447d6cc43e835b5": "Activar",
   "080bfd8ab68f8753": ["Reanudar descarga de ", ["name"]],
   "61a3d1ef248832b0": ["Descargar ", ["name"]],
   "c2a488045eec8479": "Ejecutor detenido",
@@ -14678,24 +14677,9 @@
   "f39d879d3d5ea5b9": "En este equipo",
   "ce0558b3d242cb2c": "Actualiza este entorno para usar su generador de texto integrado.",
   "fa26305507cc6941": "Chip de Apple",
-  "0addddbe685982af": [
-    [
-      "memory"
-    ],
-    " GB de memoria"
-  ],
-  "ac5c0699f2bf9135": [
-    [
-      "free"
-    ],
-    " GB libres"
-  ],
-  "185a03928db1db14": [
-    "Este equipo: ",
-    [
-      "hardware"
-    ]
-  ],
+  "0addddbe685982af": [["memory"], " GB de memoria"],
+  "ac5c0699f2bf9135": [["free"], " GB libres"],
+  "185a03928db1db14": ["Este equipo: ", ["hardware"]],
   "762d4363369e82da": "Este equipo: datos del hardware no disponibles",
   "02b06b6febd20125": "Pequeñas decisiones",
   "ee0a00dc1e620f5e": "Títulos y mensajes de commit",
@@ -14704,36 +14688,10 @@
   "cee55f65dad23097": "Probar en este equipo",
   "990bfca747769ae2": "Escribe títulos de chats, mensajes de commit y textos de pull requests en este equipo.",
   "ad0c2496f53ad505": "Ayuda a detectar preguntas de agentes, encontrar lecciones guardadas y priorizar comprobaciones de llamadas.",
-  "c9208c87980a3e8f": [
-    [
-      "size"
-    ],
-    " GB, ",
-    [
-      "license"
-    ]
-  ],
-  "2cbf081562042e0c": [
-    [
-      "tryLabel"
-    ],
-    ": ",
-    [
-      "name"
-    ]
-  ],
-  "263a68303cccdf1c": [
-    "Acciones para ",
-    [
-      "name"
-    ]
-  ],
-  "0296cd31e7e43dfc": [
-    [
-      "progress"
-    ],
-    " por ciento"
-  ],
+  "c9208c87980a3e8f": [["size"], " GB, ", ["license"]],
+  "2cbf081562042e0c": [["tryLabel"], ": ", ["name"]],
+  "263a68303cccdf1c": ["Acciones para ", ["name"]],
+  "0296cd31e7e43dfc": [["progress"], " por ciento"],
   "114b17de5d4b8a92": "Comprobando el archivo",
   "11fbf275fa170b96": "Elige En este equipo en Ajustes → Proveedores para cada tarea de texto que quieras asignarle.",
   "c0c04933e2aa4ab4": "Mejor que las reglas en este equipo",
@@ -14743,70 +14701,18 @@
   "f7fa329011e13dd6": "Un agente que pregunta de forma indirecta aparece en Requiere tu atención.",
   "67c38c6964043315": "Al iniciar un chat se puede ofrecer al agente una lección guardada pertinente para la tarea.",
   "e2defbdf3150c84b": "Las comprobaciones de llamadas más relevantes aparecen primero.",
-  "15dca4b4f0a4f51e": [
-    [
-      "wrong"
-    ],
-    " incorrectas, ",
-    [
-      "unsure"
-    ],
-    " dudosas, ",
-    [
-      "harmful"
-    ],
-    " perjudiciales"
-  ],
-  "c8671ca8f057c183": [
-    [
-      "calls"
-    ],
-    " llamadas al modelo, mediana de ",
-    [
-      "median"
-    ],
-    " ms"
-  ],
+  "15dca4b4f0a4f51e": [["wrong"], " incorrectas, ", ["unsure"], " dudosas, ", ["harmful"], " perjudiciales"],
+  "c8671ca8f057c183": [["calls"], " llamadas al modelo, mediana de ", ["median"], " ms"],
   "e8f853ea51321f6c": "el modelo",
   "ce1ed92f705dc093": "Activado por la prueba",
   "9d1287db888f6bcb": "Desactivado tras la prueba",
-  "e75d06659574f1b5": [
-    "Con reglas: ",
-    [
-      "right"
-    ],
-    " de ",
-    [
-      "total"
-    ],
-    "."
-  ],
-  "975a55ff9e4a0abc": [
-    "Con ",
-    [
-      "model"
-    ],
-    ": ",
-    [
-      "right"
-    ],
-    " de ",
-    [
-      "total"
-    ],
-    "."
-  ],
+  "e75d06659574f1b5": ["Con reglas: ", ["right"], " de ", ["total"], "."],
+  "975a55ff9e4a0abc": ["Con ", ["model"], ": ", ["right"], " de ", ["total"], "."],
   "be6d19e415f0572e": "Detalles de la prueba",
   "1df1e192a1af0cd3": "Primer conjunto",
   "42c31bba1d3d79aa": "Conjunto independiente",
   "8ecb3d65dd6a4bb5": "Las reglas fueron suficientes",
-  "b188f740991dcfb2": [
-    "Modelo, ",
-    [
-      "confidence"
-    ],
-    " por ciento de confianza"
-  ],
+  "b188f740991dcfb2": ["Modelo, ", ["confidence"], " por ciento de confianza"],
   "6d1433c7ab71db75": "Sin certeza, se dejó como estaba",
   "d3f14bae0a5b1fab": [["free"], " de ", ["total"], " GB de memoria gráfica libres"],
   "ab08aafbad377d0b": [["size"], " GB de descarga, incluido el ejecutable"],
