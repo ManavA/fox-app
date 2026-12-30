@@ -23,6 +23,11 @@ enum NativeStrings {
   }()
 
   static let languages = ["en", "de", "es", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"]
+  static let languageNames = [
+    "en": "English", "de": "Deutsch", "es": "Español", "fr": "Français",
+    "ja": "日本語", "ko": "한국어", "pl": "Polski", "pt-BR": "Português (Brasil)",
+    "ru": "Русский", "sv": "Svenska", "zh": "中文（简体）",
+  ]
   static var choice: String?
   static func language(preferred: [String]) -> String {
     for value in preferred {
@@ -38,8 +43,15 @@ enum NativeStrings {
     return "en"
   }
 
-  static func text(_ source: String) -> String {
-    let language = choice == "system" ? language(preferred: Locale.preferredLanguages) : (choice ?? "en")
-    return catalog?.strings[source]?.localizations?[language]?.stringUnit.value ?? source
+  static var resolvedLanguage: String { resolvedLanguage(for: choice) }
+
+  static func resolvedLanguage(for choice: String?) -> String {
+    choice.map { languages.contains($0) ? $0 : language(preferred: Locale.preferredLanguages) } ?? "en"
+  }
+
+  static func text(_ source: String) -> String { text(source, language: choice) }
+
+  static func text(_ source: String, language: String?) -> String {
+    catalog?.strings[source]?.localizations?[resolvedLanguage(for: language)]?.stringUnit.value ?? source
   }
 }

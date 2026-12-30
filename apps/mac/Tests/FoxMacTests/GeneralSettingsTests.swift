@@ -10,6 +10,15 @@ struct GeneralSettingsTests {
     (view as? NSControl).map { [$0] } ?? view.subviews.flatMap(controls)
   }
 
+  private func settingsWindow(_ content: NSView) -> NSWindow {
+    let window = GeneralSheetWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 650),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = content
+    content.layoutSubtreeIfNeeded()
+    return window
+  }
+
   @Test func generalDeviceControlsSaveAndRestore() throws {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     let settings = Settings(workspace)
@@ -41,21 +50,7 @@ struct GeneralSettingsTests {
     #expect(!controls(settings).contains { $0.accessibilityLabel() == "Reopen tabs and panes" })
   }
 
-  @Test func generalNavigationChoicesPersistIndependently() throws {
-    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
-    let settings = Settings(workspace)
-    settings.select(.general)
-    var expected = Set<String>()
-    for (key, title) in [("pullRequests", "Pull requests"), ("issues", "Issues"), ("usage", "Usage")] {
-      let choice = try #require(controls(settings).compactMap { $0 as? Choice }
-        .first { $0.accessibilityLabel() == "Navigation entries" })
-      choice.choose?(title)
-      expected.insert(key)
-      let data = try JSONEncoder().encode(workspace.p)
-      let saved = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-      #expect(Set(saved["hiddenNavigationEntries"] as? [String] ?? []) == expected)
-    }
-  }
+
 }
 
 extension GeneralSettingsTests {
@@ -69,7 +64,7 @@ extension GeneralSettingsTests {
       ("Failed", "failedAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
       ("Project order", "sidebarProjectSortOrder", [("Last user message", "updated_at"),
         ("Created at", "created_at"), ("Manual", "manual")]),
-      ("Quit shortcut", "quitShortcut", [("Direct", "direct"), ("Hold", "hold"), ("Double press", "double-click")]),
+      ("Quit shortcut", "confirmQuit", [("Direct", "direct"), ("Hold", "hold"), ("Double press", "double-click")]),
       ("Language", "language", [("System default", "system"), ("English", "en")]),
       ("Time format", "timestampFormat", [("System default", "locale"), ("12-hour", "12-hour"), ("24-hour", "24-hour")]),
     ] {
@@ -134,7 +129,7 @@ extension GeneralSettingsTests {
     workspace.connected = false
     settings.render()
     #expect(!controls(settings).contains { $0.accessibilityLabel() == "Super agent mode" })
-    #expect(controls(settings).first { $0.accessibilityLabel() == "Set up Phone" }?.isEnabled == false)
+    #expect(!controls(settings).contains { $0.accessibilityLabel() == "Set up Phone" })
   }
 }
 
@@ -156,7 +151,7 @@ extension GeneralSettingsTests {
     #expect(preferences.sidebarWorkingShelfEnabled == false)
     #expect(preferences.hostRequestNotificationsEnabled == false)
     #expect(preferences.usageLimitsShowUsed == true)
-    #expect(preferences.quitShortcut == .doublePress)
+    #expect(preferences.confirmQuit == .doublePress)
     #expect(preferences.language == "fr")
     #expect(preferences.telemetryTier == .minimal)
   }
@@ -173,7 +168,12 @@ extension GeneralSettingsTests {
     var tabs = Tabs()
     tabs.projectOrder = ["notes", "trail"]
     let workspace = Workspace(FixtureServer(), Preferences(), tabs, live: false)
-    workspace.update(ShellState(projects: projects))
+    workspace.update(ShellState(projects: projects, chats: [
+      Chat(id: "trail", projectID: "trail", title: "trail-map", status: .idle,
+        updatedAt: Date(timeIntervalSince1970: 60), createdAt: Date(timeIntervalSince1970: 10)),
+      Chat(id: "notes", projectID: "notes", title: "field-notes", status: .idle,
+        updatedAt: Date(timeIntervalSince1970: 40), createdAt: Date(timeIntervalSince1970: 20)),
+    ]))
     #expect(workspace.orderedSettingsProjects.map(\.id) == ["trail", "notes"])
     var preferences = workspace.p
     preferences.sidebarProjectSortOrder = .manual
@@ -277,6 +277,22 @@ extension GeneralSettingsTests {
     preferences.setProjectGrouping(false)
     workspace.apply(preferences)
     #expect(workspace.projectPickerGroups.count == 3)
+    preferences.sidebarProjectGroupingMode = .repository
+    preferences.sidebarProjectGroupingOverrides = ["field-notes:/sample/second/trail-map": .separate]
+    workspace.apply(preferences)
+    #expect(workspace.projectPickerGroups.allSatisfy { $0.count == 1 })
+    let command = try #require(workspace.commandPaletteActions().first { $0.title == "New chat in..." })
+    #expect(command.next?().commands.count == 3)
+
+    preferences.sidebarProjectGroupingMode = .separate
+    preferences.lastEnabledProjectGroupingMode = .repositoryPath
+    workspace.apply(preferences)
+    let settings = Settings(workspace)
+    let reset = try #require(controls(settings).compactMap { $0 as? ActionButton }
+      .first { $0.accessibilityLabel() == "Reset project grouping to default" })
+    reset.performClick(nil)
+    #expect(workspace.p.sidebarProjectGroupingMode == .repository)
+    #expect(workspace.p.lastEnabledProjectGroupingMode == .repositoryPath)
   }
 }
 
@@ -303,6 +319,12 @@ extension GeneralSettingsTests {
     toggle.change?()
     #expect(bars().map(\.reading) == ["30% used", "23% used"])
     #expect(bars().map(\.fillWidth) == [30, 23])
+    let reset = try #require(controls(settings).compactMap { $0 as? ActionButton }
+      .first { $0.accessibilityLabel() == "Reset usage limit bar direction to default" })
+    reset.performClick(nil)
+    #expect(workspace.p.usageLimitsShowUsed == false)
+    #expect(bars().map(\.reading) == ["70% remaining", "77% remaining"])
+    #expect(bars().map(\.fillWidth) == [70, 77])
   }
 
   @Test func workingShelfHoldsMonitoringAndReturnsItToTheTop() throws {
@@ -322,8 +344,10 @@ extension GeneralSettingsTests {
     preferences.sidebarAgentsByState = true
     preferences.sidebarWorkingShelfEnabled = false
     sidebar.s = Style(preferences)
-    sidebar.update(ShellState(chats: [monitor, idle]), nil)
-    #expect(sidebar.entries.allSatisfy { $0.name != "Working" })
+    var working = monitor
+    working.status = .working
+    sidebar.update(ShellState(chats: [working, idle]), nil)
+    #expect(sidebar.entries.contains { $0.name == "Working" })
   }
 
   @Test func generalTimeFormatChangesTheRenderedMessageTimestamp() throws {
@@ -369,12 +393,15 @@ extension GeneralSettingsTests {
     let settings = Settings(workspace)
     let select = try #require(controls(settings).compactMap { $0 as? Choice }
       .first { $0.accessibilityLabel() == "Language" })
-    let french = try #require(Locale(identifier: "fr").localizedString(forIdentifier: "fr"))
+    let french = "Français"
     select.choose?(french)
     #expect(workspace.p.language == "fr")
     let fields = controls(settings).compactMap { ($0 as? NSTextField)?.stringValue }
     #expect(!fields.contains("Working section"))
     #expect(!fields.contains("Privacy & telemetry"))
+    let labels = controls(settings.selection).compactMap { $0.accessibilityLabel() }
+    #expect(labels.contains("Général"))
+    #expect(labels.contains("Apparence"))
   }
 
   @Test func shiftOnlyAlertShortcutKeepsARealKey() throws {
@@ -395,6 +422,10 @@ actor GeneralHostFixture: GeneralHostAPI {
   var phones: GeneralPhoneStatus
   var mode: GeneralHostConfiguration.SuperAgent
   var tested: [String] = []
+  var removed: [String] = []
+  var requestedCode: URL?
+  var testResult = "sent"
+  var failStatus = false
   var changes: [Bool] = []
   var failSuperAgent = false
   let stream = AsyncThrowingStream<GeneralHostConfiguration, Error>.makeStream()
@@ -418,24 +449,45 @@ actor GeneralHostFixture: GeneralHostAPI {
 
   func setMacSuperAgent(_ enabled: Bool) async throws {
     changes.append(enabled)
-    if failSuperAgent { throw FoxClientError.rejected("Approval declined") }
+    if failSuperAgent {
+      failSuperAgent = false
+      throw FoxClientError.rejected("Approval declined")
+    }
     mode = try JSONDecoder().decode(GeneralHostConfiguration.SuperAgent.self,
-      from: Data(#"{"on":false,"availability":"ready"}"#.utf8))
+      from: Data("{\"on\":\(enabled),\"availability\":\"ready\"}".utf8))
     stream.continuation.yield(GeneralHostConfiguration(telemetry: nil, superAgent: mode))
   }
 
   func declineSuperAgent() { failSuperAgent = true }
-  func generalPhoneStatus() async throws -> GeneralPhoneStatus { phones }
-  func testGeneralPhone(_ id: String) async throws -> String { tested.append(id); return "sent" }
-  func removeGeneralPhone(_ id: String) async throws {}
+  func generalPhoneStatus() async throws -> GeneralPhoneStatus {
+    if failStatus { throw FoxClientError.disconnected }
+    return phones
+  }
+
+  func failPhoneStatus() { failStatus = true }
+  func failPhoneTest() { testResult = "failed" }
+  func testGeneralPhone(_ id: String) async throws -> String { tested.append(id); return testResult }
+  func removeGeneralPhone(_ id: String) async throws {
+    removed.append(id)
+    phones = try JSONDecoder().decode(GeneralPhoneStatus.self, from:
+      JSONEncoder().encode(FixtureStatus(phones: [], options: phones.options)))
+  }
+
   func setGeneralPhoneOptions(_ options: GeneralPhoneStatus.Options) async throws {
     phones = try JSONDecoder().decode(GeneralPhoneStatus.self, from:
-      JSONEncoder().encode(FixtureStatus(options: options)))
+      JSONEncoder().encode(FixtureStatus(phones: phones.phones.map {
+        FixtureStatus.Phone(id: $0.id, label: $0.label, current: $0.current, confirmedAt: $0.confirmedAt)
+      }, options: options)))
   }
+
   func phoneAlertsSetup() async throws -> PhoneAlertsSetup {
-    try JSONDecoder().decode(PhoneAlertsSetup.self, from: Data(#"{"state":"tailscale-off"}"#.utf8))
+    try JSONDecoder().decode(PhoneAlertsSetup.self, from: Data(#"{"state":"ready","url":"https://trail-map.example"}"#.utf8))
   }
-  func phonePairingLink(at base: URL) async throws -> (id: String, url: URL) { ("sample", base) }
+
+  func phonePairingLink(at base: URL) async throws -> (id: String, url: URL) {
+    requestedCode = base
+    return ("sample", try #require(URL(string: "https://trail-map.example/#token=field-notes")))
+  }
   func closePhonePairingLink(_ id: String) async throws {}
   func confirm() throws {
     phones = try JSONDecoder().decode(GeneralPhoneStatus.self, from: Data(
@@ -445,8 +497,9 @@ actor GeneralHostFixture: GeneralHostAPI {
   private struct FixtureStatus: Encodable {
     struct Phone: Encodable {
       var id = "field-notes"
-      var label = "Phone"
+      var label: String? = "Phone"
       var current = false
+      var confirmedAt: String?
     }
 
     var phones = [Phone()]
@@ -473,12 +526,57 @@ extension GeneralSettingsTests {
     #expect(settings.acceptGeneralPhoneStatus(try await api.generalPhoneStatus(), from: api))
     #expect(settings.generalHost.phoneTests["field-notes"] == nil)
 
+    let chats = try #require(controls(settings).compactMap { $0 as? Choice }
+      .first { $0.accessibilityLabel() == "Chats that alert the phone" })
+    chats.selectItem(withTitle: "Pinned chats")
+    chats.change()
+    await settings.generalPhoneWrite?.value
+    #expect(try await api.generalPhoneStatus().options.chats == "pinned")
+    for label in ["Phone: only when a chat needs you", "Phone: show what the agent wrote"] {
+      let option = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
+        .first { $0.accessibilityLabel() == label })
+      option.state = .on
+      #expect(option.sendAction(option.action, to: option.target))
+      await settings.generalPhoneWrite?.value
+    }
+    let saved = try await api.generalPhoneStatus().options
+    #expect(saved.onlyWhenNeeded && saved.showContents)
     let quiet = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
       .first { $0.accessibilityLabel() == "Phone: quiet hours" })
     quiet.state = .on
     quiet.change?()
     await settings.generalPhoneWrite?.value
     #expect(try await api.generalPhoneStatus().options.quietHours?.start == "22:00")
+    for (label, minute) in [("Quiet from", 19 * 60 + 15), ("Quiet until", 8 * 60 + 5)] {
+      let picker = try #require(controls(settings).compactMap { $0 as? NSDatePicker }
+        .first { $0.accessibilityLabel() == label })
+      #expect(picker.datePickerElements == .hourMinute)
+      picker.dateValue = Date(timeIntervalSince1970: TimeInterval(minute * 60))
+      #expect(picker.sendAction(picker.action, to: picker.target))
+      await settings.generalPhoneWrite?.value
+    }
+    let hours = try await api.generalPhoneStatus().options.quietHours
+    #expect(hours?.start == "19:15")
+    #expect(hours?.end == "08:05")
+    #expect(hours?.timeZone == TimeZone.current.identifier)
+    let clear = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
+      .first { $0.accessibilityLabel() == "Phone: quiet hours" })
+    clear.state = .off
+    #expect(clear.sendAction(clear.action, to: clear.target))
+    await settings.generalPhoneWrite?.value
+    #expect(try await api.generalPhoneStatus().options.quietHours == nil)
+    let confirmed = try #require(settings.generalHost.phones?.phones.first)
+    #expect(settings.generalPhoneTestColor(confirmed) == workspace.s.green)
+    await api.failPhoneTest()
+    let retry = try #require(controls(settings).compactMap { $0 as? ActionButton }
+      .first { $0.accessibilityLabel() == "Send a test Phone" })
+    retry.performClick(nil)
+    await settings.generalPhoneWrite?.value
+    #expect(settings.generalPhoneTestColor(confirmed) == workspace.s.red)
+    await api.failPhoneStatus()
+    #expect(settings.acceptGeneralPhoneStatus(try? await api.generalPhoneStatus(), from: api))
+    #expect(!controls(settings).contains { $0.accessibilityLabel() == "Phone: quiet hours" })
+    #expect(!controls(settings).contains { $0.accessibilityLabel() == "Set up Phone" })
     settings.stopGeneralObservers()
   }
 
@@ -501,6 +599,15 @@ extension GeneralSettingsTests {
     #expect(settings.generalHost.superAgentMessage != nil)
     #expect(settings.generalHost.telemetryMessage == nil)
     #expect(settings.generalHost.config?.superAgent?.on == true)
+    let retry = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
+      .first { $0.accessibilityLabel() == "Super agent mode" })
+    #expect(retry.state == .on)
+    retry.state = .off
+    #expect(retry.sendAction(retry.action, to: retry.target))
+    await settings.generalSuperAgentWrite?.value
+    #expect(await api.changes == [false, false])
+    #expect(settings.generalHost.superAgentMessage == nil)
+    #expect(settings.generalHost.config?.superAgent?.on == false)
     settings.stopGeneralObservers()
   }
 }
@@ -523,22 +630,24 @@ extension GeneralSettingsTests {
     #expect(choice.accessibilityPerformPress())
     let popup = try #require(settings.generalNavigationMenu)
     let menu = try #require(popup.contentViewController?.view)
-    let usage = try #require(controls(menu).compactMap { $0 as? ActionButton }.first { $0.title == "Usage" })
-    #expect(usage.state == .on)
-    usage.run?()
-    #expect(settings.generalNavigationMenu === popup)
-    #expect(usage.state == .off)
-    #expect(workspace.p.hiddenNavigationEntries == [.usage])
     workspace.frame.size = NSSize(width: 1440, height: 900)
-    workspace.needsLayout = true
-    workspace.layoutSubtreeIfNeeded()
-    #expect(workspace.footerButtons[2].isHidden)
-    usage.run?()
-    #expect(usage.state == .on)
-    workspace.needsLayout = true
-    workspace.layoutSubtreeIfNeeded()
-    #expect(!workspace.footerButtons[2].isHidden)
-    #expect(workspace.p.hiddenNavigationEntries == nil)
+    for (entry, index) in [(NavigationEntry.pullRequests, 0), (.issues, 1), (.usage, 2)] {
+      let option = try #require(controls(menu).compactMap { $0 as? ActionButton }.first { $0.title == entry.title })
+      #expect(option.state == .on)
+      option.performClick(nil)
+      #expect(settings.generalNavigationMenu === popup)
+      #expect(option.state == .off)
+      #expect(workspace.p.hiddenNavigationEntries == [entry])
+      workspace.needsLayout = true
+      workspace.layoutSubtreeIfNeeded()
+      #expect(workspace.footerButtons[index].isHidden)
+      option.performClick(nil)
+      #expect(option.state == .on)
+      workspace.needsLayout = true
+      workspace.layoutSubtreeIfNeeded()
+      #expect(!workspace.footerButtons[index].isHidden)
+      #expect(workspace.p.hiddenNavigationEntries == [])
+    }
     #expect(!app.isActive)
   }
 }
@@ -548,21 +657,37 @@ extension GeneralSettingsTests {
     var preferences = Preferences()
     preferences.confirmThreadArchive = true
     preferences.attentionPanelEnabled = false
+    preferences.hiddenNavigationEntries = [.usage]
+    preferences.timestampFormat = .twentyFourHour
+    preferences.mode = .dark
+    preferences.sidebarAgentsByState = true
     let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
     let settings = Settings(workspace)
-    let cancelDialog = try #require(settings.restoreDefaultsConfirmation())
-    let cancelView = try #require(cancelDialog.panel.contentView)
-    let cancel = try #require(controls(cancelView).compactMap { $0 as? ActionButton }
+    let window = settingsWindow(settings)
+    defer { window.close() }
+    func show() throws -> NSView {
+      let restore = try #require(controls(settings).compactMap { $0 as? ActionButton }
+        .first { $0.title == "Restore device defaults" })
+      restore.performClick(nil)
+      return try #require(window.attachedSheet?.contentView)
+    }
+    let firstSheet = try show()
+    #expect(controls(firstSheet).compactMap { $0 as? NSTextField }.contains {
+      $0.stringValue == "This will reset: Navigation entries, Follow system, Time format, Archive confirmation."
+    })
+    let cancel = try #require(controls(firstSheet).compactMap { $0 as? ActionButton }
       .first { $0.title == "Cancel" })
-    cancel.run?()
+    cancel.performClick(nil)
     #expect(workspace.p.confirmThreadArchive == true)
-    let restoreDialog = try #require(settings.restoreDefaultsConfirmation())
-    let restoreView = try #require(restoreDialog.panel.contentView)
-    let restore = try #require(controls(restoreView).compactMap { $0 as? ActionButton }
-      .first { $0.title == "Restore" })
-    restore.run?()
+    let restore = try #require(controls(try show()).compactMap { $0 as? ActionButton }
+      .first { $0.title == "Confirm" })
+    restore.performClick(nil)
     #expect(workspace.p.confirmThreadArchive != true)
     #expect(workspace.p.attentionPanelEnabled == false)
+    #expect(workspace.p.sidebarAgentsByState == true)
+    #expect(workspace.p.hiddenNavigationEntries == nil)
+    #expect(workspace.p.timestampFormat == nil)
+    #expect(workspace.p.mode == .system)
     #expect(settings.restoreDefaultsConfirmation() == nil)
   }
 }
@@ -582,6 +707,386 @@ extension GeneralSettingsTests {
     #expect(workspace.p.telemetryTier == .off)
     await settings.generalTelemetryWrite?.value
     #expect(workspace.p.telemetryTier == .off)
-    #expect(settings.generalHost.telemetryMessage == "Could not save telemetry on trail-map.")
+    #expect(settings.generalHost.telemetryMessage == "Not changed: trail-map.")
+  }
+}
+
+extension GeneralSettingsTests {
+  @Test func setupShowsCodeAndRemovesPhone() async throws {
+    let api = try GeneralHostFixture()
+    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    workspace.permissions = ["access:write", "orchestration:operate"]
+    let settings = Settings(workspace, generalHostAPI: api)
+    #expect(!controls(settings).contains { $0.accessibilityLabel() == "Set up Phone" })
+    #expect(settings.acceptGeneralPhoneStatus(try await api.generalPhoneStatus(), from: api))
+    let window = settingsWindow(settings)
+    defer {
+      settings.generalPhoneDialog?.dialog.close()
+      settings.stopGeneralObservers()
+      window.close()
+    }
+    let setup = GeneralPhoneDialog(settings: settings, server: api, address: try await api.phoneAlertsSetup())
+    settings.generalPhoneDialog = setup
+    setup.present(on: window)
+    let sheet = try #require(window.attachedSheet?.contentView)
+    func button(_ title: String) throws -> ActionButton {
+      try #require(controls(sheet).compactMap { $0 as? ActionButton }.first { $0.title == title })
+    }
+    try button("Android").performClick(nil)
+    try button("Show the code").performClick(nil)
+    await setup.codeRequest?.value
+    #expect(await api.requestedCode?.host == "trail-map.example")
+    #expect(try button("New code").isEnabled)
+    func pairingImage(in view: NSView) -> NSImage? {
+      if let image = view as? NSImageView, image.accessibilityLabel() == "Address of Fox for the phone" {
+        return image.image
+      }
+      return view.subviews.lazy.compactMap { pairingImage(in: $0) }.first
+    }
+    #expect(pairingImage(in: sheet) != nil)
+    try button("Remove").performClick(nil)
+    await settings.generalPhoneWrite?.value
+    #expect(await api.removed == ["field-notes"])
+    #expect(settings.generalHost.phones?.phones.isEmpty == true)
+    #expect(!controls(sheet).contains { $0.accessibilityLabel() == "Remove Phone" })
+  }
+
+  @Test func telemetryCheckboxesPreviewWritesAndRejectStaleRaises() async throws {
+    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    let settings = Settings(workspace)
+    let window = settingsWindow(settings)
+    defer { window.close() }
+    let hostStatus = try telemetryStatus(.minimal)
+    let trail = TelemetryRecorder()
+    let notes = TelemetryRecorder()
+    let hosts = [
+      GeneralTelemetryHost(id: "trail-map", name: "trail-map", status: hostStatus, writable: true,
+        write: { tier, _, raise in await trail.record(tier, raise: raise); return tier }),
+      GeneralTelemetryHost(id: "field-notes", name: "field-notes", status: hostStatus, writable: true,
+        write: { tier, _, raise in await notes.record(tier, raise: raise); return tier }),
+    ]
+    settings.generalPeerHosts = Dictionary(uniqueKeysWithValues: hosts.map { ($0.id, $0) })
+    let review = settings.telemetryReview(.full, current: .off, hosts: hosts, raises: hosts)
+    review.present(on: window)
+    let content = try #require(window.attachedSheet?.contentView)
+    let buttons = controls(content).compactMap { $0 as? NSButton }
+    let note = try #require(controls(content).compactMap { $0 as? NSTextField }
+      .first { $0.stringValue.hasPrefix("Applies to:") })
+    let option = try #require(buttons.first { $0.title == "field-notes" })
+    option.performClick(nil)
+    #expect(note.stringValue == "Applies to: this device, trail-map.")
+    option.performClick(nil)
+    #expect(note.stringValue == "Applies to: this device, trail-map, field-notes.")
+    settings.generalPeerHosts["trail-map"]?.status = try telemetryStatus(.off)
+    let confirm = try #require(buttons.first { $0.title == "Use Full" })
+    confirm.performClick(nil)
+    #expect(window.attachedSheet === review.panel)
+    #expect(!option.isEnabled && !confirm.isEnabled)
+    #expect(buttons.first { $0.title == "Cancel" }?.isEnabled == false)
+    await settings.generalTelemetryWrite?.value
+    #expect(window.attachedSheet == nil)
+    #expect(await trail.tiers.isEmpty)
+    #expect(await notes.tiers == [.full])
+    #expect(await notes.raises == [true])
+    #expect(settings.generalHost.telemetryMessage == "Not changed: trail-map.")
+  }
+
+  @Test func newerTelemetryReductionReachesDeviceAndReturningHost() async throws {
+    let fleet = GeneralTelemetryFleet()
+    let first = "2026-12-29T00:00:00Z"
+    let second = "2026-12-30T00:00:00.123Z"
+    let lockedAt = "2026-12-31T00:00:00Z"
+    var local = GeneralTelemetryFleet.Choice(tier: .full, timestamp: first)
+    fleet.local = { local }
+    fleet.save = { local = $0 }
+    let recorder = TelemetryRecorder()
+    var target = GeneralTelemetryHost(id: "trail-map", name: "trail-map", status: try telemetryStatus(.full),
+      writable: true, connected: false, choice: .init(tier: .full, timestamp: first), syncWrite: { tier, stamp in
+        await recorder.record(tier, stamp: stamp)
+        return try telemetryStatus(tier)
+      })
+    fleet.update(target)
+    fleet.update(GeneralTelemetryHost(id: "lock", name: "Lock",
+      status: try telemetryStatus(.off, lock: "managed_policy"), writable: true,
+      choice: .init(tier: .off, timestamp: lockedAt)))
+    #expect(local.tier == .full)
+    fleet.update(GeneralTelemetryHost(id: "field-notes", name: "field-notes", status: try telemetryStatus(.minimal),
+      writable: true, choice: .init(tier: .minimal, timestamp: second)))
+    #expect(local == .init(tier: .minimal, timestamp: second))
+    #expect(await recorder.tiers.isEmpty)
+    target.connected = true
+    fleet.update(target)
+    await fleet.waitForWrites()
+    #expect(await recorder.tiers == [.minimal])
+    #expect(await recorder.stamps == [second])
+    #expect(fleet.hosts["trail-map"]?.status?.configuredTier == .minimal)
+  }
+
+  @Test func alertShortcutRecordingCanCancelAndLeavesTabAvailable() throws {
+    let control = ShortcutButton(title: "Set shortcut", target: nil, action: nil)
+    control.toolTip = control.title
+    let view = Surface()
+    view.put(control, 20, 20, 130, 30)
+    let window = settingsWindow(view)
+    defer { window.close() }
+    var hint: String?
+    var recorded: AttentionShortcut?
+    control.recordStatus = { hint = $0 }
+    control.recordEvent = { recorded = $0.flatMap(AttentionShortcut.init); return true }
+    let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero,
+      modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+      eventNumber: 0, clickCount: 1, pressure: 1))
+    func key(_ type: NSEvent.EventType, _ keyCode: UInt16, _ value: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+      try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
+        timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: value,
+        charactersIgnoringModifiers: value, isARepeat: false, keyCode: keyCode))
+    }
+    #expect(window.makeFirstResponder(control))
+    #expect(!control.isRecording)
+    control.mouseDown(with: click)
+    #expect(control.isRecording)
+    let tab = try key(.keyDown, 48, "\t", [])
+    #expect(!control.performKeyEquivalent(with: tab))
+    control.flagsChanged(with: try key(.flagsChanged, 56, "", [.control, .shift]))
+    #expect(hint == "Try a shortcut such as Ctrl+Shift+2.")
+    control.mouseDown(with: click)
+    #expect(!control.isRecording && hint == nil)
+    control.mouseDown(with: click)
+    control.keyDown(with: try key(.keyDown, 0, "A", .shift))
+    #expect(recorded?.title == "⇧A")
+    #expect(!control.isRecording)
+  }
+}
+
+private func telemetryStatus(_ tier: GeneralTelemetryTier, lock: String? = nil) throws -> GeneralHostConfiguration.Telemetry {
+  var status = ["effectiveTier": tier.rawValue, "configuredTier": tier.rawValue]
+  status["lockedBy"] = lock
+  return try JSONDecoder().decode(GeneralHostConfiguration.Telemetry.self, from: JSONEncoder().encode(status))
+}
+
+private actor TelemetryRecorder {
+  var tiers: [GeneralTelemetryTier] = []
+  var raises: [Bool] = []
+  var stamps: [String] = []
+  func record(_ tier: GeneralTelemetryTier, raise: Bool = false, stamp: String? = nil) {
+    tiers.append(tier)
+    raises.append(raise)
+    if let stamp { stamps.append(stamp) }
+  }
+}
+
+
+@MainActor
+private final class GeneralSheetWindow: NSWindow {
+  private var presentedSheet: NSWindow?
+  private var completion: ((NSApplication.ModalResponse) -> Void)?
+  override var attachedSheet: NSWindow? { presentedSheet }
+
+  override func beginSheet(_ sheetWindow: NSWindow,
+    completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil
+  ) {
+    presentedSheet = sheetWindow
+    completion = handler
+  }
+
+  override func endSheet(_ sheetWindow: NSWindow, returnCode: NSApplication.ModalResponse) {
+    guard presentedSheet === sheetWindow else { return }
+    let complete = completion
+    presentedSheet = nil
+    completion = nil
+    complete?(returnCode)
+  }
+}
+
+extension GeneralSettingsTests {
+  @Test func joinRequestPreferenceHidesTheNoticeAndNoticeActionsMute() async throws {
+    let request = try JSONDecoder().decode(ConnectHostRequest.self, from: Data(
+      #"{"requestId":"hr_aaaaaaaaaaaaaaaa","status":"pending","environmentPublicKey":"YWJj","hostKeyThumbprint":"ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0","reported":{"hostName":"trail-map","platform":"darwin","arch":"arm64","version":"1.0.0"},"expiresAt":"2099-12-30T00:00:00Z"}"#.utf8))
+    let original = Surface()
+    let main = settingsWindow(original)
+    let app = Application(server: FixtureServer(), live: false, window: main)
+    let settings = Settings(app.workspace)
+    let service = ConnectRequestFixture()
+    let defaults = try #require(UserDefaults(suiteName: "fox-general-join-test-" + UUID().uuidString))
+    let muteKey = "connectJoinRequestsMutedUntil"
+    defer {
+      defaults.removeObject(forKey: muteKey)
+      app.connectJoinNotices.stop()
+      main.close()
+    }
+    app.connectJoinNotices.attach(app, defaults: defaults)
+    func notice(_ control: String) -> ActionButton? {
+      controls(app.workspace).compactMap { $0 as? ActionButton }.first { $0.title == control }
+    }
+    func toggle(_ value: Bool) throws {
+      let setting = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
+        .first { $0.accessibilityLabel() == "Fox Connect join requests" })
+      setting.state = value ? .on : .off
+      #expect(setting.sendAction(setting.action, to: setting.target))
+    }
+    app.connectJoinNotices.receive([request], from: service)
+    #expect(notice("Review") != nil)
+    try toggle(false)
+    #expect(notice("Review") == nil)
+    try toggle(true)
+    try #require(notice("Dismiss")).performClick(nil)
+    let dismissedUntil = try #require(defaults.object(forKey: muteKey) as? Date)
+    #expect((86_390...86_400).contains(dismissedUntil.timeIntervalSinceNow))
+    app.connectJoinNotices.receive([request], from: service)
+    #expect(notice("Review") == nil)
+
+    defaults.removeObject(forKey: muteKey)
+    app.connectJoinNotices.attach(app, defaults: defaults)
+    try #require(notice("Review")).performClick(nil)
+    let review = try #require(main.attachedSheet?.contentView)
+    let reject = try #require(controls(review).compactMap { $0 as? ActionButton }.first { $0.title == "Reject" })
+    reject.performClick(nil)
+    await app.connectJoinNotices.operation?.value
+    #expect(await service.decisions == [false])
+    let rejectedUntil = try #require(defaults.object(forKey: muteKey) as? Date)
+    #expect((86_390...86_400).contains(rejectedUntil.timeIntervalSinceNow))
+    #expect(notice("Review") == nil)
+  }
+}
+
+private actor ConnectRequestFixture: ConnectHostRequestService {
+  var decisions: [Bool] = []
+  func list() async throws -> [ConnectHostRequest] { [] }
+  func decide(_ request: ConnectHostRequest, approve: Bool) async throws { decisions.append(approve) }
+}
+
+extension GeneralSettingsTests {
+  @Test func quitMonitorHandlesCommandQWithoutTerminatingTestApp() throws {
+    let main = settingsWindow(Surface())
+    let app = Application(server: FixtureServer(), live: false, window: main)
+    let settings = Settings(app.workspace)
+    let quitChoice = try #require(controls(settings).compactMap { $0 as? Choice }
+      .first { $0.accessibilityLabel() == "Quit shortcut" })
+    quitChoice.selectItem(withTitle: "Hold")
+    quitChoice.change()
+    let monitor = QuitShortcutMonitor()
+    var quits = 0
+    monitor.install(for: app) { quits += 1 }
+    defer { main.close() }
+
+    for (type, time) in [(NSEvent.EventType.keyDown, 1.0), (.keyUp, 1.1), (.keyDown, 1.2)] {
+      let event = try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .command,
+        timestamp: time, windowNumber: main.windowNumber, context: nil, characters: "q",
+        charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12))
+      NSApp.sendEvent(event)
+    }
+    #expect(quits == 1)
+  }
+}
+
+extension GeneralSettingsTests {
+  @Test(.timeLimit(.minutes(1))) func chatConfirmationsCancelAndCommitFromSidebar() async throws {
+    let server = FixtureServer()
+    try await server.send(.newProject(id: "trail-map", title: "trail-map", path: "/sample/trail-map"))
+    try await server.send(.newProject(id: "field-notes", title: "field-notes", path: "/sample/field-notes"))
+    try await server.send(.newChat(projectID: "trail-map", id: "trail-map", title: "Check trail distances"))
+    try await server.send(.newChat(projectID: "field-notes", id: "field-notes", title: "Summarize field notes"))
+    var states = server.shell().makeAsyncIterator()
+    let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+    let state = try #require(try await states.next())
+    workspace.update(state)
+    let trail = try #require(state.chats.first { $0.id == "trail-map" })
+    let notes = try #require(state.chats.first { $0.id == "field-notes" })
+    let settings = Settings(workspace)
+    let main = settingsWindow(workspace)
+    defer { main.close() }
+
+    func enable(_ label: String) throws {
+      let control = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
+        .first { $0.accessibilityLabel() == label })
+      control.state = .on
+      #expect(control.sendAction(control.action, to: control.target))
+    }
+    func respond(_ title: String) throws {
+      let content = try #require(main.attachedSheet?.contentView)
+      let button = try #require(controls(content).compactMap { $0 as? ActionButton }.first { $0.title == title })
+      button.performClick(nil)
+    }
+    let hover = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero,
+      modifierFlags: [], timestamp: 0, windowNumber: main.windowNumber, context: nil,
+      eventNumber: 0, trackingNumber: 0, userData: nil))
+    func sidebarButton(_ title: String) throws -> ActionButton {
+      workspace.layoutSubtreeIfNeeded()
+      let sidebar = workspace.sidebar
+      let index = try #require(sidebar.entries.firstIndex { $0.chat?.id == trail.id })
+      let row = try #require(sidebar.table.view(atColumn: 0, row: index, makeIfNecessary: true))
+      row.mouseEntered(with: hover)
+      return try #require(controls(row).compactMap { $0 as? ActionButton }.first { $0.title == title })
+    }
+    try enable("Confirm chat unpinning")
+    try sidebarButton("Pin").performClick(nil)
+    #expect(workspace.sidebar.pins.contains(trail.id))
+    try sidebarButton("Unpin").performClick(nil)
+    try respond("Cancel")
+    #expect(workspace.sidebar.pins.contains(trail.id))
+    try sidebarButton("Unpin").performClick(nil)
+    try respond("Unpin")
+    #expect(!workspace.sidebar.pins.contains(trail.id))
+
+    try enable("Confirm chat archiving")
+    workspace.performSidebarAction("Archive", chats: [trail])
+    try respond("Cancel")
+    #expect(workspace.archived.isEmpty)
+    let inlineArchive = try sidebarButton("Archive")
+    inlineArchive.mouseEntered(with: hover)
+    inlineArchive.performClick(nil)
+    #expect(inlineArchive.accessibilityLabel() == "Confirm archive")
+    #expect(workspace.archived.isEmpty)
+    inlineArchive.performClick(nil)
+    let archived = try #require(try await states.next())
+    #expect(!archived.chats.contains { $0.id == trail.id })
+
+    try enable("Confirm chat deletion")
+    workspace.performSidebarAction("Delete…", chats: [notes])
+    try respond("Cancel")
+    workspace.performSidebarAction("Delete…", chats: [notes])
+    try respond("Delete")
+    let deleted = try #require(try await states.next())
+    #expect(!deleted.chats.contains { $0.id == notes.id })
+  }
+}
+
+extension GeneralSettingsTests {
+  @Test func generalSearchClearsAndShowsLocalizedEmptyState() throws {
+    var preferences = Preferences()
+    preferences.language = "fr"
+    let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    let window = settingsWindow(settings)
+    defer { window.close() }
+    #expect(settings.search.placeholderString == "Rechercher")
+    settings.search.stringValue = "Apparence"
+    settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: settings.search))
+    #expect(controls(settings.selection).contains { $0.accessibilityLabel() == "Apparence" })
+    #expect(settings.searchHint.isHidden)
+    settings.search.stringValue = "trail-map-field-notes"
+    settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: settings.search))
+    #expect(controls(settings.selection).compactMap { $0 as? NSTextField }
+      .contains { $0.stringValue == "Aucun paramètre trouvé" })
+    let clear = try #require(controls(settings).compactMap { $0 as? ActionButton }
+      .first { $0 === settings.clearGeneralSearch })
+    clear.performClick(nil)
+    #expect(settings.search.stringValue.isEmpty)
+    #expect(!settings.searchHint.isHidden)
+  }
+
+  @Test func unknownLanguageUsesSystemAndLanguageChoicesKeepEndonyms() throws {
+    var preferences = Preferences()
+    preferences.language = "field-notes"
+    let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    let choice = try #require(controls(settings).compactMap { $0 as? Choice }
+      .first { $0.accessibilityLabel() == "Language" })
+    #expect(choice.titleOfSelectedItem == "System default")
+    #expect(choice.itemTitles.contains("中文（简体）"))
+    #expect(choice.itemTitles.contains("Português (Brasil)"))
+    let defaults = try JSONEncoder().encode(Preferences())
+    var legacyValues = try #require(JSONSerialization.jsonObject(with: defaults) as? [String: Any])
+    legacyValues["quitShortcut"] = "double-click"
+    let legacy = try Preferences.decodeSaved(JSONSerialization.data(withJSONObject: legacyValues))
+    #expect(legacy.confirmQuit == .doublePress)
   }
 }

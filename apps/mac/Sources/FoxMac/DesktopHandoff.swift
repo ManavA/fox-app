@@ -155,10 +155,12 @@
         result.sidebarProjectSortOrder = (settings["sidebarProjectSortOrder"] as? String).flatMap(ProjectSortOrder.init)
         result.sidebarProjectGroupingMode = (settings["sidebarProjectGroupingMode"] as? String)
           .flatMap(ProjectGroupingMode.init)
+        result.sidebarProjectGroupingOverrides = (settings["sidebarProjectGroupingOverrides"] as? [String: String])?
+          .compactMapValues(ProjectGroupingMode.init)
         result.sidebarWorkingShelfEnabled = settings["sidebarWorkingShelfEnabled"] as? Bool
         result.hostRequestNotificationsEnabled = settings["hostRequestNotificationsEnabled"] as? Bool
         result.usageLimitsShowUsed = settings["usageLimitsShowUsed"] as? Bool
-        result.quitShortcut = (settings["confirmQuit"] as? String).flatMap(QuitShortcut.init)
+        result.confirmQuit = (settings["confirmQuit"] as? String).flatMap(QuitShortcut.init)
         result.language = settings["language"] as? String
         result.telemetryTier = (settings["telemetryTier"] as? String).flatMap(GeneralTelemetryTier.init)
         result.telemetryTierUpdatedAt = settings["telemetryTierUpdatedAt"] as? String

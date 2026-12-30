@@ -52,11 +52,9 @@ extension Workspace {
       }
       if p.confirmThreadArchive == true {
         guard let window else { return }
-        let alert = NSAlert()
-        alert.messageText = chats.count == 1 ? "Archive “" + chats[0].title + "”?" : "Archive \(chats.count) chats?"
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Archive")
-        alert.beginSheetModal(for: window) { if $0 == .alertSecondButtonReturn { apply() } }
+        let title = chats.count == 1 ? "Archive “" + chats[0].title + "”?" : "Archive \(chats.count) chats?"
+        GeneralDialog.confirmation(s, title: title, message: "", action: "Archive", perform: apply)
+          .present(on: window)
       } else {
         apply()
       }
@@ -102,23 +100,26 @@ extension Workspace {
       mutateSidebar("thread.unsettle", chats: chats)
     case "Delete…":
       if p.confirmThreadDelete == false {
-        mutateSidebar("thread.delete", chats: chats)
+        deleteSidebarChats(chats)
         return
       }
       guard let window else { return }
-      let alert = NSAlert()
-      alert.alertStyle = .warning
-      alert.messageText = chats.count == 1 ? "Delete “" + chats[0].title + "”?" : "Delete \(chats.count) chats?"
-      alert.informativeText = "This permanently removes the selected chats."
-      alert.addButton(withTitle: "Cancel")
-      alert.addButton(withTitle: "Delete").hasDestructiveAction = true
-      alert.beginSheetModal(for: window) { [weak self] result in
-        if result == .alertSecondButtonReturn { self?.mutateSidebar("thread.delete", chats: chats) }
-      }
+      let title = chats.count == 1 ? "Delete “" + chats[0].title + "”?" : "Delete \(chats.count) chats?"
+      GeneralDialog.confirmation(s, title: title, message: "This permanently removes the selected chats.",
+        action: "Delete", destructive: true) { [weak self] in self?.deleteSidebarChats(chats) }
+        .present(on: window)
     default:
       if let preset = SourceList.snoozePresets.first(where: { $0.title == action }) {
         mutateSidebar("thread.snooze", chats: chats, until: Date().addingTimeInterval(preset.delay))
       }
+    }
+  }
+
+  private func deleteSidebarChats(_ chats: [Chat]) {
+    Task {
+      do {
+        for chat in chats { try await server.send(.delete(chat.id)) }
+      } catch { report(error.localizedDescription) }
     }
   }
 

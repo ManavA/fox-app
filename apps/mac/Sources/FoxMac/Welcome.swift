@@ -239,7 +239,7 @@ final class Welcome: Surface {
     restoreTask = Task { [weak self] in
       guard let self,
         let appearance = UserDefaults.standard.data(forKey: "appearance"),
-        let preferences = try? JSONDecoder().decode(Preferences.self, from: appearance),
+        let preferences = try? Preferences.decodeSaved(appearance),
         preferences.restore,
         let data = UserDefaults.standard.data(forKey: previous.key),
         let key = try? await store.workspaceKey(previous)

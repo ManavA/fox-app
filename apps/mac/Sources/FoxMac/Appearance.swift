@@ -122,10 +122,11 @@ struct Preferences: Codable {
   var confirmThreadDelete: Bool?
   var confirmThreadUnpin: Bool?
   var confirmThreadArchive: Bool?
-  var quitShortcut: QuitShortcut?
+  var confirmQuit: QuitShortcut?
   var quitAction: QuitAction?
   var hiddenNavigationEntries: Set<NavigationEntry>?
   var sidebarProjectGroupingMode: ProjectGroupingMode?
+  var sidebarProjectGroupingOverrides: [String: ProjectGroupingMode]?
   var lastEnabledProjectGroupingMode: ProjectGroupingMode?
   var usageLimitsShowUsed: Bool?
   var hostRequestNotificationsEnabled: Bool?
@@ -192,6 +193,16 @@ struct Preferences: Codable {
   var model = ""
   var lastDraftPermission: String?
   var favoriteModels: [String]?
+
+  static func decodeSaved(_ data: Data) throws -> Preferences {
+    let decoder = JSONDecoder()
+    var preferences = try decoder.decode(Preferences.self, from: data)
+    if preferences.confirmQuit == nil {
+      struct LegacyQuit: Decodable { let quitShortcut: QuitShortcut? }
+      preferences.confirmQuit = try? decoder.decode(LegacyQuit.self, from: data).quitShortcut
+    }
+    return preferences
+  }
 
   func settingsStyleDiffers(from other: Self) -> Bool {
     look != other.look || appLook != other.appLook || mode != other.mode
@@ -498,7 +509,8 @@ class Choice: NSPopUpButton {
       }
     }
     (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
-    let fill = general && style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas
+    let fill = self is NavigationEntriesChoice ? style.panel
+      : general && style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas
     paint(fill, 8, style.muted.withAlphaComponent(isEnabled ? 0.75 : 0.45))
     let disclosure = ChoiceChevron()
     disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)

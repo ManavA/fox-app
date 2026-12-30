@@ -16,28 +16,71 @@ final class ShortcutButton: NSButton {
   var record: ((Binding?) -> Bool)?
   var recordEvent: ((NSEvent?) -> Bool)?
   var recordStatus: ((String?) -> Void)?
+  private(set) var isRecording = false
   override var acceptsFirstResponder: Bool { true }
   override func mouseDown(with event: NSEvent) {
-    window?.makeFirstResponder(self)
+    if recordEvent == nil {
+      window?.makeFirstResponder(self)
+    } else if window?.makeFirstResponder(self) == true {
+      toggleRecording()
+    }
   }
   override func becomeFirstResponder() -> Bool {
-    title = recordEvent == nil ? "Press keys…" : NativeStrings.text("Press shortcut…")
-    recordStatus?(nil)
+    if recordEvent == nil {
+      isRecording = true
+      title = "Press keys…"
+    }
     return true
   }
   override func resignFirstResponder() -> Bool {
-    title = toolTip ?? "Set…"
+    stopRecording()
     return true
   }
+
+  private func toggleRecording() {
+    if isRecording {
+      stopRecording()
+    } else {
+      isRecording = true
+      title = NativeStrings.text("Press shortcut…")
+      recordStatus?(nil)
+    }
+  }
+
+  private func stopRecording() {
+    isRecording = false
+    title = toolTip ?? "Set…"
+    recordStatus?(nil)
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    guard window?.firstResponder === self else { return false }
+    guard window?.firstResponder === self, isRecording, event.keyCode != 48 else { return false }
     keyDown(with: event)
     return true
   }
+
+  override func flagsChanged(with event: NSEvent) {
+    let flags = event.modifierFlags.intersection([.control, .command, .option, .shift])
+    if isRecording && recordEvent != nil && flags.rawValue.nonzeroBitCount >= 2 {
+      recordStatus?("Try a shortcut such as Ctrl+Shift+2.")
+    }
+    super.flagsChanged(with: event)
+  }
+
   override func keyDown(with event: NSEvent) {
+    if event.keyCode == 48 {
+      super.keyDown(with: event)
+      return
+    }
+    if !isRecording && recordEvent != nil {
+      if event.keyCode == 49 || event.keyCode == 36 { toggleRecording() }
+      else { super.keyDown(with: event) }
+      return
+    }
     let flags = event.modifierFlags.intersection([.control, .command, .option, .shift])
     if event.keyCode == 53 {
-      window?.makeFirstResponder(nil)
+      if recordEvent != nil { stopRecording() }
+      else { window?.makeFirstResponder(nil) }
       return
     }
     if let recordEvent {
@@ -46,8 +89,10 @@ final class ShortcutButton: NSButton {
         return
       }
       if !recordEvent(event.keyCode == 51 ? nil : event) {
+        stopRecording()
         recordStatus?("Could not set shortcut")
-        window?.makeFirstResponder(nil)
+      } else {
+        stopRecording()
       }
       return
     }

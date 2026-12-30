@@ -18,9 +18,10 @@ struct ConnectNoticeState {
 final class ConnectJoinNotices {
   private weak var app: Application?
   private var account: ConnectAccount?
+  private var requestService: (any ConnectHostRequestService)?
   private var polling: Task<Void, Never>?
   private var signIn: Task<Void, Never>?
-  private var operation: Task<Void, Never>?
+  private(set) var operation: Task<Void, Never>?
   private var dialog: GeneralDialog?
   private var notice: ConnectJoinBanner?
   private var requests: [ConnectHostRequest] = []
@@ -49,7 +50,7 @@ final class ConnectJoinNotices {
     self.app = app
     self.defaults = defaults
     state.mutedUntil = defaults.object(forKey: dismissKey) as? Date
-    if let account { refresh(service: account) }
+    if let requestService { refresh(service: requestService) }
   }
 
   func showAccount() {
@@ -130,7 +131,13 @@ final class ConnectJoinNotices {
 
   private func accept(_ requests: [ConnectHostRequest], service: any ConnectHostRequestService, generation: Int) -> Bool {
     guard generation == self.generation else { return false }
+    receive(requests, from: service)
+    return app != nil
+  }
+
+  func receive(_ requests: [ConnectHostRequest], from service: any ConnectHostRequestService) {
     self.requests = requests
+    requestService = service
     if let reviewing, !requests.contains(where: { $0.requestId == reviewing.requestId
       && $0.environmentPublicKey == reviewing.environmentPublicKey && $0.pending(at: .now) }),
       operation == nil
@@ -140,7 +147,6 @@ final class ConnectJoinNotices {
       dialog = nil
     }
     refresh(service: service)
-    return app != nil
   }
 
   func preferenceChanged() {
@@ -151,8 +157,8 @@ final class ConnectJoinNotices {
         dialog?.close()
         dialog = nil
       }
-    } else if let account {
-      refresh(service: account)
+    } else if let requestService {
+      refresh(service: requestService)
     }
   }
 
@@ -272,6 +278,7 @@ final class ConnectJoinNotices {
     operation = nil
     requests.removeAll()
     account = nil
+    requestService = nil
     closeReview()
     hide()
   }

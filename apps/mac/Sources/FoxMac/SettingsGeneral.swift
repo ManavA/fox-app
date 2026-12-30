@@ -40,7 +40,7 @@ extension ShellState {
     var latest: [String: Date] = [:]
     for chat in chats where chat.archivedAt == nil && chat.parentID == nil {
       let stamp = order == .created ? chat.createdAt ?? chat.updatedAt
-        : chat.latestUserAuthoredMessageAt ?? chat.createdAt ?? chat.updatedAt
+        : chat.latestUserAuthoredMessageAt ?? chat.updatedAt
       latest[chat.projectID] = max(latest[chat.projectID] ?? .distantPast, stamp)
     }
     return latest
@@ -84,10 +84,8 @@ extension SourceList {
       return left > right
     }
     if s.sidebarAgentsByState {
-      return ChatStatus.allCases.filter { s.sidebarWorkingShelfEnabled || $0 != .working }.map { status in
-        (status.title, ranked.filter {
-          $0.status == status || status == .idle && !s.sidebarWorkingShelfEnabled && $0.status == .working
-        })
+      return ChatStatus.allCases.map { status in
+        (status.title, ranked.filter { $0.status == status })
       }
     }
     let shelf = working ? ranked.filter(\.belongsToWorkingShelf) : []
@@ -98,15 +96,10 @@ extension SourceList {
 
   func confirmSettingsUnpin(_ chat: Chat) -> Bool {
     guard let window else { return false }
-    let alert = NSAlert()
-    alert.messageText = "Unpin “" + chat.title + "”?"
-    alert.addButton(withTitle: "Unpin")
-    alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { [weak self] response in
-      if response == .alertFirstButtonReturn, self?.pins.contains(chat.id) == true {
-        self?.togglePin(chat, confirmed: true)
-      }
-    }
+    GeneralDialog.confirmation(s, title: "Unpin “" + chat.title + "”?", message: "",
+      action: "Unpin") { [weak self] in
+      if self?.pins.contains(chat.id) == true { self?.togglePin(chat, confirmed: true) }
+    }.present(on: window)
     return true
   }
 }
@@ -141,11 +134,10 @@ func settingsArchiveButton(_ style: Style, _ chat: Chat, archive: @escaping () -
 
 extension Settings {
   func phoneAlertsRow(_ rows: SettingsRows) {
-    let status = workspace.connected ? generalHost.phones : nil
-    if workspace.live && (!workspace.connected || generalHost.loaded && status == nil) { return }
-    let phones = status?.phones ?? []
+    guard workspace.connected, let status = generalHost.phones else { return }
+    let phones = status.phones
     let setup = rows.action(phones.isEmpty ? "Set up" : "Add a phone", for: "Phone") { [weak self] in self?.showPhoneAlertsSetup() }
-    setup.isEnabled = workspace.connected && (!workspace.live || status != nil)
+    setup.isEnabled = workspace.connected
     rows.item(
       "Phone",
       "A message on your phone when an agent finishes, fails or needs you, also with Fox closed on the phone. There is no app to install. The computer must be on.",
@@ -157,7 +149,7 @@ extension Settings {
       rows.block(phonesList, height: CGFloat(min(4, phones.count)) * 70 + 4, target: "Paired phones")
     }
     if let message = generalHost.phoneMessage { rows.item(message, multilineTitle: true) }
-    if let status, !phones.isEmpty { generalPhoneOptions(rows, status.options) }
+    if !phones.isEmpty { generalPhoneOptions(rows, status.options) }
   }
 
   private func showPhoneAlertsSetup() {
@@ -195,7 +187,12 @@ final class NavigationEntriesChoice: Choice {
 
   static func summary(_ hidden: Set<NavigationEntry>) -> String {
     let names = NavigationEntry.allCases.filter { !hidden.contains($0) }.map { NativeStrings.text($0.title) }
-    return names.isEmpty ? NativeStrings.text("None") : names.joined(separator: ", ")
+    guard !names.isEmpty else { return NativeStrings.text("None") }
+    let language = NativeStrings.resolvedLanguage
+    if language == "en" { return names.joined(separator: ", ") }
+    let formatter = ListFormatter()
+    formatter.locale = Locale(identifier: language)
+    return formatter.string(from: names) ?? names.joined(separator: ", ")
   }
 
   override func mouseDown(with event: NSEvent) { showChoices() }
@@ -217,10 +214,11 @@ final class NavigationEntriesChoice: Choice {
       settings.generalNavigationMenu = nil
     }
     let style = settings.workspace.s
-    let menu = Surface(frame: NSRect(x: 0, y: 0, width: 229, height: 92))
+    let menuWidth = max(bounds.width, 166)
+    let menu = Surface(frame: NSRect(x: 0, y: 0, width: menuWidth, height: 92))
     menu.paint(style.panel, 8)
     for (index, entry) in NavigationEntry.allCases.enumerated() {
-      let name = NativeStrings.text(entry.title)
+      let name = NativeStrings.text(entry.title, language: settings.workspace.p.language)
       let row = style.button(name, entry.symbol) {}
       row.isBordered = false
       row.imagePosition = .imageLeading
@@ -236,14 +234,14 @@ final class NavigationEntriesChoice: Choice {
         row.setAccessibilityValue(shown ? 1 : 0)
       }
       update(settings.workspace.p.hiddenNavigationEntries ?? [])
-      menu.put(row, 6, CGFloat(index) * 28 + 4, 217, 28)
-      row.put(check, 193, 8, 12, 12)
+      menu.put(row, 6, CGFloat(index) * 28 + 4, menuWidth - 12, 28)
+      row.put(check, menuWidth - 36, 8, 12, 12)
       row.run = { [weak settings, weak row, weak check] in
         guard let settings, let row, let check else { return }
         settings.change {
           var hidden = $0.hiddenNavigationEntries ?? []
           if !hidden.insert(entry).inserted { hidden.remove(entry) }
-          $0.hiddenNavigationEntries = hidden.isEmpty ? nil : hidden
+          $0.hiddenNavigationEntries = hidden
         }
         let shown = !(settings.workspace.p.hiddenNavigationEntries ?? []).contains(entry)
         row.state = shown ? .on : .off
@@ -259,7 +257,9 @@ final class NavigationEntriesChoice: Choice {
     popover.appearance = settings.appearance
     popover.behavior = .transient
     settings.generalNavigationMenu = popover
-    popover.show(relativeTo: settings.convert(bounds, from: self), of: settings, preferredEdge: .maxY)
+    let anchor = settings.convert(bounds, from: self)
+    let aligned = NSRect(x: anchor.maxX - menuWidth / 2, y: anchor.minY, width: 0, height: anchor.height)
+    popover.show(relativeTo: aligned, of: settings, preferredEdge: .maxY)
   }
 }
 
@@ -315,10 +315,14 @@ extension Settings {
       record.title = p.attentionPanelShortcut?.title ?? NativeStrings.text("Set shortcut")
       record.toolTip = record.title
       record.setAccessibilityLabel("Alert panel shortcut")
-      record.recordStatus = { [weak self] message in
-        guard let self, generalShortcutStatus != message else { return }
-        generalShortcutStatus = message
-        if message == "Could not set shortcut" { refreshGeneralHost() }
+      let hint = NSTextField(wrappingLabelWithString: NativeStrings.text(
+        workspace.live && supported == false ? "Global shortcuts are unavailable here" : generalShortcutStatus ?? ""))
+      hint.font = workspace.s.font(-2.5)
+      hint.textColor = workspace.s.muted
+      record.recordStatus = { [weak self, weak hint, weak rows] message in
+        self?.generalShortcutStatus = message
+        hint?.stringValue = NativeStrings.text(message ?? "")
+        rows?.needsLayout = true
       }
       record.recordEvent = { [weak self] event in
         guard let self else { return false }
@@ -333,8 +337,7 @@ extension Settings {
         if record?.recordEvent?(nil) != true { record?.recordStatus?("Could not set shortcut") }
       }
       rows.item("Alert panel shortcut", controls: canRecord ? [record] : [],
-        status: workspace.live && supported == false ? "Global shortcuts are unavailable here" : generalShortcutStatus,
-        reset: reset)
+        reset: reset, liveStatus: hint)
     }
     phoneAlertsRow(rows)
     generalToggle(rows, "Fox Connect join requests",
@@ -351,13 +354,13 @@ extension Settings {
       self?.change {
         var next = $0.hiddenNavigationEntries ?? []
         if !next.insert(entry).inserted { next.remove(entry) }
-        $0.hiddenNavigationEntries = next.isEmpty ? nil : next
+        $0.hiddenNavigationEntries = next
       }
     }
     navigation.settings = self
     navigation.item(at: 0)?.isHidden = true
     let resetNavigation = generalReset(!hidden.isEmpty, "Show all navigation entries") { [weak self] in
-      self?.change { $0.hiddenNavigationEntries = nil }
+      self?.change { $0.hiddenNavigationEntries = [] }
     }
     rows.item("Navigation entries",
       "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
@@ -366,8 +369,7 @@ extension Settings {
     let groupingReset = generalReset((p.sidebarProjectGroupingMode ?? .repository) != .repository,
       "Reset project grouping to default") { [weak self] in
       self?.change {
-        $0.sidebarProjectGroupingMode = nil
-        $0.lastEnabledProjectGroupingMode = nil
+        $0.sidebarProjectGroupingMode = .repository
       }
     }
     rows.item("Project grouping", "Combine matching repositories across environments.", controls: [
@@ -409,19 +411,18 @@ extension Settings {
       }
     #endif
     generalChoice(rows, "Quit shortcut", "Hold mode also quits on two quick presses.",
-      choices: QuitShortcut.allCases, selection: p.quitShortcut ?? .hold, defaultValue: .hold,
-      key: \.quitShortcut, title: \.title)
+      choices: QuitShortcut.allCases, selection: p.confirmQuit ?? .hold, defaultValue: .hold,
+      key: \.confirmQuit, title: \.title)
 
     rows.section("Display")
     generalToggle(rows, "Show usage consumed",
       "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
-      value: p.usageLimitsShowUsed == true, key: \.usageLimitsShowUsed, defaultValue: false)
+      value: p.usageLimitsShowUsed == true, key: \.usageLimitsShowUsed, defaultValue: false,
+      resetLabel: "Reset usage limit bar direction to default")
     generalChoice(rows, "Language", "System default follows your browser or OS language.",
-      choices: ["system"] + NativeStrings.languages, selection: p.language ?? "en",
-      defaultValue: "en", key: \.language) { language in
-        guard language != "system" else { return "System default" }
-        return Locale(identifier: language).localizedString(forIdentifier: language) ?? language
-      }
+      choices: ["system"] + NativeStrings.languages,
+      selection: p.language.map { NativeStrings.languages.contains($0) ? $0 : "system" } ?? "en",
+      defaultValue: "en", key: \.language) { NativeStrings.languageNames[$0] ?? "System default" }
     generalChoice(rows, "Time format", "System default follows your browser or OS clock preference.",
       choices: TimestampFormat.allCases, selection: p.timestampFormat ?? .locale, defaultValue: .locale,
       key: \.timestampFormat, title: \.title)
@@ -438,14 +439,15 @@ extension Settings {
 
   private func generalToggle(
     _ rows: SettingsRows, _ label: String, _ help: String, value: Bool,
-    key: WritableKeyPath<Preferences, Bool?>, defaultValue: Bool? = nil, accessibility: String? = nil
+    key: WritableKeyPath<Preferences, Bool?>, defaultValue: Bool? = nil, accessibility: String? = nil,
+    resetLabel: String? = nil
   ) {
     let toggle = SettingsSwitch(accessibility ?? label, on: value) { [weak self] on in
       self?.change { $0[keyPath: key] = on }
     }
     let reset = generalReset(defaultValue.map { value != $0 } ?? false,
-      "Reset " + label.lowercased() + " to default") { [weak self] in
-        self?.change { $0[keyPath: key] = nil }
+      resetLabel ?? ("Reset " + label.lowercased() + " to default")) { [weak self] in
+        self?.change { $0[keyPath: key] = defaultValue }
       }
     rows.item(label, help, controls: [toggle], reset: reset)
   }
@@ -488,7 +490,15 @@ extension Workspace {
     }
     let mode = p.sidebarProjectGroupingMode ?? .repository
     func key(_ choice: ProjectChoice) -> String {
-      let key = mode.key(for: choice.project)
+      let environment = choice.destination?.environmentID ?? owner?.destination?.environmentID ?? ""
+      let path = choice.project.path.trimmingCharacters(in: .whitespacesAndNewlines)
+      let windows = path.hasPrefix("\\\\") || path.range(of: #"^[A-Za-z]:"#, options: .regularExpression) != nil
+      let trimmed = path.replacingOccurrences(of: windows ? #"[\\/]+$"# : #"/+$"#,
+        with: "", options: .regularExpression)
+      let normalized = trimmed.isEmpty || windows && trimmed.count == 2 ? path : trimmed
+      let keyPath = windows ? normalized.replacingOccurrences(of: "/", with: "\\").lowercased() : normalized
+      let override = p.sidebarProjectGroupingOverrides?[environment + ":" + keyPath]
+      let key = (override ?? mode).key(for: choice.project)
       if key.hasPrefix("project:") { return (choice.destination?.environmentID ?? "") + "\0" + key }
       return key
     }

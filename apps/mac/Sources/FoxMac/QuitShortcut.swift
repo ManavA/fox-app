@@ -61,7 +61,7 @@ final class QuitShortcutMonitor {
   private var gesture = QuitGesture()
   private var pressedKey: UInt16?
 
-  func install(for app: Application) {
+  func install(for app: Application, quit: @escaping () -> Void = { NSApp.terminate(nil) }) {
     guard monitor == nil else { return }
     monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) {
       [weak self, weak app] event in
@@ -74,7 +74,7 @@ final class QuitShortcutMonitor {
         progress?.stop()
         if gesture.release(at: event.timestamp) {
           hideHint()
-          NSApp.terminate(nil)
+          quit()
         } else if let hint, dismiss == nil {
           dismissHint(hint, after: .milliseconds(1200))
         }
@@ -83,7 +83,7 @@ final class QuitShortcutMonitor {
       let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
       guard event.type == .keyDown else { return event }
       guard event.charactersIgnoringModifiers?.lowercased() == "q", modifiers == .command,
-        !(NSApp.keyWindow?.firstResponder is ShortcutButton)
+        (NSApp.keyWindow?.firstResponder as? ShortcutButton)?.isRecording != true
       else {
         if !event.isARepeat {
           gesture = QuitGesture()
@@ -92,7 +92,7 @@ final class QuitShortcutMonitor {
         }
         return event
       }
-      let mode = app.workspace.p.quitShortcut ?? .hold
+      let mode = app.workspace.p.confirmQuit ?? .hold
       guard mode != .direct else { return event }
       guard !event.isARepeat else { return nil }
       switch gesture.press(mode, at: event.timestamp) {
@@ -100,7 +100,7 @@ final class QuitShortcutMonitor {
       case .quit:
         pressedKey = nil
         hideHint()
-        NSApp.terminate(nil)
+        quit()
       case .prompt:
         pressedKey = event.keyCode
         showHint(mode, in: app)

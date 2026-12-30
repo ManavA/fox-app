@@ -14,12 +14,19 @@ final class GeneralPhoneDialog {
   private var problem: String?
   private var refresh: Task<Void, Never>?
   private var sameAddress: URL?
+  private static let qrRenderer = CIContext(options: [.useSoftwareRenderer: true])
+  private let phonesBefore: Set<String>
+  private(set) var codeRequest: Task<Void, Never>?
 
-  init(settings: Settings, server: any GeneralHostAPI, address: PhoneAlertsSetup? = nil) {
+  init(settings: Settings, server: any GeneralHostAPI, address: PhoneAlertsSetup? = nil,
+    link: (id: String, url: URL)? = nil
+  ) {
     self.settings = settings
     self.server = server
     self.address = address
-    dialog = GeneralDialog(settings.workspace.s)
+    self.link = link
+    phonesBefore = Set(settings.generalHost.phones?.phones.map(\.id) ?? [])
+    dialog = GeneralDialog(settings.workspace.s, language: settings.workspace.p.language)
   }
 
   func present(on window: NSWindow) {
@@ -39,7 +46,7 @@ final class GeneralPhoneDialog {
   }
 
   private func accept(_ next: PhoneAlertsSetup?) -> Bool {
-    guard let settings, dialog.panel.sheetParent != nil else { return false }
+    guard let settings, dialog.isPresented else { return false }
     let resolved = settings.workspace.connected ? next : nil
     let wasLoading = address == nil && problem == nil
     if resolved == nil, wasLoading || address != nil {
@@ -66,53 +73,35 @@ final class GeneralPhoneDialog {
     dialog.clear()
     dialog.note("Alerts on your phone", heading: true)
     dialog.note("Fox sends each message encrypted, through the push service of the phone’s browser: Google’s for Chrome, Apple’s for an iPhone. You need no account with them for this.")
-    dialog.step(1, "An address with HTTPS that the phone can open")
+    dialog.step(1, "An address with HTTPS that the phone can open", done: base != nil)
     if let base {
       dialog.note(base.absoluteString).isSelectable = true
-      dialog.step(2, "Open Fox on the phone")
-      let choice = Choice("Kind of phone", ["iPhone", "Android"], kind) { [weak self] value in
-        self?.kind = value
-        self?.render()
+      let phones = settings.generalHost.phones?.phones ?? []
+      dialog.step(2, "On the phone", done: phones.contains { !phonesBefore.contains($0.id) })
+      let picker = Surface()
+      for (index, platform) in ["iPhone", "Android"].enumerated() {
+        let button = settings.workspace.s.button(platform) { [weak self] in
+          self?.kind = platform
+          self?.render()
+        }
+        button.paint(platform == kind ? settings.workspace.s.sidebarSelected : settings.workspace.s.panel,
+          8, settings.workspace.s.line)
+        button.setAccessibilitySelected(platform == kind)
+        picker.put(button, 30 + CGFloat(index) * 78, 0, 74, 28)
       }
-      dialog.add(choice, height: 28, width: 160)
+      dialog.add(picker, height: 28)
       if settings.workspace.permissions.contains("access:write") {
-        dialog.note("Install Tailscale on the phone and sign in to the same account.")
-        dialog.note("Scan the code with the phone’s camera and open the page.")
-        if kind == "iPhone" {
-          dialog.note("In Safari, tap Share, then Add to Home Screen. You need iOS 16.4 or later.")
-          dialog.note("Open Fox from the Home Screen and enter this pairing token:")
-          if let fragment = link?.url.fragment,
-            let token = URLComponents(string: "?" + fragment)?.queryItems?.first?.value
-          {
-            dialog.note(token).isSelectable = true
-          }
-        }
-        dialog.note("On the phone, open Settings, General, and press Turn on for this phone. Allow notifications.")
-        if let link {
-          let qr = CIFilter.qrCodeGenerator()
-          qr.message = Data((kind == "iPhone" ? base : link.url).absoluteString.utf8)
-          if let output = qr.outputImage?.transformed(by: .init(scaleX: 6, y: 6)),
-            let image = CIContext().createCGImage(output, from: output.extent)
-          {
-            let code = NSImageView(image: NSImage(cgImage: image, size: NSSize(width: 148, height: 148)))
-            code.setAccessibilityLabel("Address of Fox for the phone")
-            dialog.add(code, height: 148, width: 148)
-          }
-          dialog.note("Works once, for five minutes.")
-        }
-        dialog.button(link == nil ? "Show the code" : "New code", primary: link == nil) {
-          [weak self] in self?.requestCode(at: base)
-        }.isEnabled = !requesting
+        phoneInstructions(base, style: settings.workspace.s)
       } else {
         dialog.note("This connection may not add devices. Open this page on the computer that runs Fox.")
       }
-      dialog.step(3, "Send a test message")
-      let phones = settings.generalHost.phones?.phones ?? []
+      dialog.step(3, "Send a test message", done: phones.contains { $0.confirmedAt != nil })
       if phones.isEmpty { dialog.note("The phone appears here once you turned alerts on there.") }
-      for phone in phones {
-        dialog.note((phone.label ?? "Phone") + " · " + settings.generalPhoneTestStatus(phone))
-        dialog.button("Send a test") { [weak settings] in settings?.sendGeneralPhoneTest(phone) }
-          .isEnabled = !settings.generalHost.writing
+      else {
+        let rows = SettingsRows(settings.workspace.s, general: true, embedded: true)
+        rows.section("")
+        for phone in phones { settings.generalPhoneRow(rows, phone) }
+        dialog.add(rows, height: CGFloat(min(3, phones.count)) * 72 + 4)
       }
     } else {
       switch address?.state {
@@ -136,9 +125,85 @@ final class GeneralPhoneDialog {
     }
     if let problem { dialog.note(problem) }
     if let problem = settings.generalHost.phoneMessage { dialog.note(problem) }
-    let close = dialog.button("Done", footer: true) { [weak self] in self?.dialog.close() }
+    let close = dialog.button("Close", footer: true) { [weak self] in self?.dialog.close() }
     close.keyEquivalent = "\u{1b}"
     dialog.layout()
+  }
+
+  private func phoneInstructions(_ base: URL, style: Style) {
+    let body = Surface()
+    let x: CGFloat = 30
+    let codeWidth: CGFloat = 172
+    let proseWidth = dialog.contentWidth - x - codeWidth - 16
+    var steps = [
+      "Install Tailscale on the phone and sign in to the same account.",
+      "Scan the code with the phone's camera and open the page.",
+    ]
+    let token = link?.url.fragment.flatMap { URLComponents(string: "?" + $0)?.queryItems?.first?.value }
+    if kind == "iPhone" {
+      steps.append("In Safari, tap Share, then Add to Home Screen. You need iOS 16.4 or later.")
+      steps.append("Open Fox from the Home Screen and enter this pairing token:")
+    }
+    steps.append("On the phone, open Settings, General, and press Turn on for this phone. Allow notifications.")
+    var y: CGFloat = 0
+    for (index, instruction) in steps.enumerated() {
+      let number = style.label(String(index + 1) + ".", -1, style.muted)
+      let copy = dialog.text(instruction) + (kind == "iPhone" && index == 3 ? token.map { " " + $0 } ?? "" : "")
+      let label = NSTextField(wrappingLabelWithString: copy)
+      label.font = style.font(-1)
+      label.textColor = style.text
+      label.isSelectable = kind == "iPhone" && index == 3
+      let height = ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: proseWidth - 20, height: 2000)).height ?? 24)
+      body.put(number, x, y, 18, 18)
+      body.put(label, x + 20, y, proseWidth - 20, height)
+      y += height + 8
+    }
+    let codeX = dialog.contentWidth - codeWidth
+    var codeY: CGFloat = 0
+    if let link {
+      let qr = CIFilter.qrCodeGenerator()
+      qr.message = Data((kind == "iPhone" ? base : link.url).absoluteString.utf8)
+      qr.correctionLevel = "M"
+      if let output = qr.outputImage,
+        let source = output.cgImage ?? Self.qrRenderer.createCGImage(output, from: output.extent),
+        let image = Self.upscaleCode(source)
+      {
+        let background = Surface()
+        background.paint(.white, 12)
+        let code = NSImageView(image: NSImage(cgImage: image, size: NSSize(width: 148, height: 148)))
+        code.setAccessibilityLabel("Address of Fox for the phone")
+        background.put(code, 12, 12, 148, 148)
+        body.put(background, codeX, 0, codeWidth, codeWidth)
+        codeY = codeWidth + 8
+      }
+      let caption = NSTextField(wrappingLabelWithString: dialog.text("Works once, for five minutes."))
+      caption.font = style.font(-2.5)
+      caption.textColor = style.muted
+      caption.alignment = .center
+      let captionHeight = ceil(caption.cell?.cellSize(
+        forBounds: NSRect(x: 0, y: 0, width: codeWidth, height: 200)).height ?? 20)
+      body.put(caption, codeX, codeY, codeWidth, captionHeight)
+      codeY += captionHeight + 8
+    }
+    let button = style.button(dialog.text(link == nil ? "Show the code" : "New code")) {
+      [weak self] in self?.requestCode(at: base)
+    }
+    button.paint(link == nil ? style.text : style.panel, 8, style.line)
+    button.contentTintColor = link == nil ? style.canvas : style.text
+    button.isEnabled = !requesting
+    let width = min(codeWidth, button.intrinsicContentSize.width + 12)
+    body.put(button, codeX + (codeWidth - width) / 2, codeY, width, 30)
+    dialog.add(body, height: max(y, codeY + 30))
+  }
+
+  private static func upscaleCode(_ code: CGImage) -> CGImage? {
+    let size = max(1, 296 / code.width) * code.width
+    guard let bitmap = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
+      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    bitmap.interpolationQuality = .none
+    bitmap.draw(code, in: CGRect(x: 0, y: 0, width: size, height: size))
+    return bitmap.makeImage()
   }
 
   private func requestCode(at base: URL) {
@@ -146,10 +211,10 @@ final class GeneralPhoneDialog {
     requesting = true
     problem = nil
     render()
-    Task { [weak self, server] in
+    codeRequest = Task { [weak self, server] in
       do {
         let code = try await server.phonePairingLink(at: base)
-        guard let self, dialog.panel.sheetParent != nil, self.base == base else {
+        guard let self, dialog.isPresented, self.base == base else {
           try? await server.closePhonePairingLink(code.id)
           self?.requesting = false
           return

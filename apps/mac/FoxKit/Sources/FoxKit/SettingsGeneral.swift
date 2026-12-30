@@ -46,21 +46,41 @@ package struct GeneralHostConfiguration: Decodable, Sendable, Equatable {
     }
   }
 
+  package struct TelemetryChoice: Decodable, Sendable, Equatable {
+    package let telemetryTier: GeneralTelemetryTier?
+    package let telemetryTierUpdatedAt: String?
+  }
+
+  package let telemetryChoice: TelemetryChoice?
+  package let telemetryNeedsReload: Bool
   package let telemetry: Telemetry?
   package let superAgent: SuperAgent?
 
-  private enum CodingKeys: String, CodingKey { case telemetry, observability, superAgent }
+  private enum CodingKeys: String, CodingKey { case telemetry, observability, superAgent, settings, telemetryTier, telemetryTierUpdatedAt }
   private struct Observability: Decodable { let telemetry: Telemetry? }
 
   package init(from decoder: Decoder) throws {
     let fields = try decoder.container(keyedBy: CodingKeys.self)
     telemetry = try fields.decodeIfPresent(Telemetry.self, forKey: .telemetry)
       ?? fields.decodeIfPresent(Observability.self, forKey: .observability)?.telemetry
+    telemetryChoice = try fields.decodeIfPresent(TelemetryChoice.self, forKey: .settings)
+    telemetryNeedsReload = false
     superAgent = try fields.decodeIfPresent(SuperAgent.self, forKey: .superAgent)
   }
 
-  package init(telemetry: Telemetry?, superAgent: SuperAgent?) {
+  fileprivate init(patch decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: CodingKeys.self)
+    telemetry = try fields.decodeIfPresent(Telemetry.self, forKey: .telemetry)
+    superAgent = try fields.decodeIfPresent(SuperAgent.self, forKey: .superAgent)
+    // A sparse patch can omit either field. Fetch a complete settings snapshot for a new choice.
+    telemetryChoice = nil
+    telemetryNeedsReload = fields.contains(.telemetryTier) || fields.contains(.telemetryTierUpdatedAt)
+  }
+
+  package init(telemetry: Telemetry?, superAgent: SuperAgent?, telemetryChoice: TelemetryChoice? = nil) {
     self.telemetry = telemetry
+    self.telemetryChoice = telemetryChoice
+    telemetryNeedsReload = false
     self.superAgent = superAgent
   }
 
@@ -79,8 +99,9 @@ extension RemoteServer {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         config = switch try fields.decode(String.self, forKey: .type) {
         case "snapshot": try fields.decode(GeneralHostConfiguration.self, forKey: .config)
-        case "settingsUpdated", "settingsPatched":
-          try fields.decode(GeneralHostConfiguration.self, forKey: .payload)
+        case "settingsUpdated": try fields.decode(GeneralHostConfiguration.self, forKey: .payload)
+        case "settingsPatched":
+          try GeneralHostConfiguration(patch: fields.superDecoder(forKey: .payload))
         default: nil
         }
       }
@@ -89,7 +110,7 @@ extension RemoteServer {
       SetupInput(workspaceSnapshotsOnDemand: true, providerCatalogsOnDemand: true)
     ) { frame in
       try JSONDecoder().decode(Chunk<Event>.self, from: frame).values.compactMap(\.config)
-        .filter { $0.telemetry != nil || $0.superAgent != nil }
+        .filter { $0.telemetry != nil || $0.superAgent != nil || $0.telemetryChoice != nil || $0.telemetryNeedsReload }
     }
   }
 
@@ -104,13 +125,15 @@ extension RemoteServer {
   }
 
   package func setGeneralTelemetry(
-    _ tier: GeneralTelemetryTier, updatedAt: String, raise: Bool
+    _ tier: GeneralTelemetryTier, updatedAt: String, raise: Bool, syncing: Bool = false
   ) async throws -> GeneralHostConfiguration.Telemetry {
     struct Input: Encodable {
       let tier: GeneralTelemetryTier
       let updatedAt: String
-      let raise: Bool
+      let raise: Bool?
+      let source: String?
     }
-    return try await read("server.setTelemetryTier", Input(tier: tier, updatedAt: updatedAt, raise: raise))
+    return try await read("server.setTelemetryTier", Input(tier: tier, updatedAt: updatedAt, raise: raise ? true : nil,
+      source: syncing ? "fleet_sync" : nil))
   }
 }

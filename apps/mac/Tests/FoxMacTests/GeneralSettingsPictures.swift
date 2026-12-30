@@ -37,6 +37,8 @@ struct GeneralSettingsPictures {
     workspace.connected = true
     let settings = Settings(workspace)
     settings.generalHost.loaded = true
+    settings.generalHost.phones = try decoder.decode(GeneralPhoneStatus.self, from: Data(
+      #"{"phones":[],"options":{"chats":"all","onlyWhenNeeded":false,"showContents":false,"quietHours":null}}"#.utf8))
     settings.generalHost.config = try decoder.decode(GeneralHostConfiguration.self, from: Data(
       #"{"telemetry":{"effectiveTier":"off","configuredTier":"off","lockedBy":"environment"},"superAgent":{"on":false,"availability":"unavailable"}}"#.utf8))
     let scene = Surface(frame: frame), shadow = Surface(), border = Surface()
@@ -138,7 +140,14 @@ struct GeneralSettingsPictures {
     setup.render()
     try writeDialog(setup.dialog, over: scene, frame: frame, directory: directory, name: "phone-setup")
 
-    settings.generalHost.phones = nil
+    let code = try #require(URL(string: "https://trail-map.example/#token=field-notes"))
+    let pairedSetup = GeneralPhoneDialog(settings: settings, server: try GeneralHostFixture(), address: address,
+      link: (id: "field-notes", url: code))
+    pairedSetup.render()
+    try writeDialog(pairedSetup.dialog, over: scene, frame: frame, directory: directory, name: "phone-setup-code")
+
+    settings.generalHost.phones = try JSONDecoder().decode(GeneralPhoneStatus.self, from: Data(
+      #"{"phones":[],"options":{"chats":"all","onlyWhenNeeded":false,"showContents":false,"quietHours":null}}"#.utf8))
     settings.change { $0.confirmThreadArchive = nil }
     workspace.permissions = []
     settings.appearance = style.appearance

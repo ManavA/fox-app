@@ -127,7 +127,6 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var generalPhoneWrite: Task<Void, Never>?
   var generalTelemetryWrite: Task<Void, Never>?
   var generalSuperAgentWrite: Task<Void, Never>?
-  var generalPeersTask: Task<Void, Never>?
   var generalPeerHosts: [String: GeneralTelemetryHost] = [:]
   var generalConfigTask: Task<Void, Never>?
   var generalPhoneRefresh: Task<Void, Never>?
@@ -151,10 +150,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
   let header = SettingsDragRegion()
   let title = NSTextField(labelWithString: "")
   let headerLine = Surface()
+  private let generalSidebarLine = Surface()
   let restore = ActionButton()
   let closeButton = ActionButton()
   var fallback: ActionButton?
   let searchHint = NSTextField(labelWithString: "/")
+  let clearGeneralSearch = ActionButton()
+  private lazy var searchCancelCell = (search.cell as? NSSearchFieldCell)?.cancelButtonCell
   var targetRow: String?
   private var activeResult = 0
   var scopeBar: NSView?
@@ -196,7 +198,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
   }
   private var searchResults: [SearchResult] {
-    Self.searchResults(search.stringValue, keybindings: workspace.sharedKeybindings)
+    let previous = NativeStrings.choice
+    if page == .general { NativeStrings.choice = workspace.p.language }
+    defer { NativeStrings.choice = previous }
+    return Self.searchResults(search.stringValue, keybindings: workspace.sharedKeybindings,
+      localized: page == .general)
   }
 
   @objc func openSearchResult() {
@@ -216,9 +222,6 @@ final class Settings: Surface, NSSearchFieldDelegate {
   func stopGeneralObservers() {
     generalNavigationMenu?.close()
     generalNavigationMenu = nil
-    generalPeersTask?.cancel()
-    generalPeersTask = nil
-    generalPeerHosts.removeAll()
     generalConfigTask?.cancel()
     generalConfigTask = nil
     generalPhoneRefresh?.cancel()
@@ -328,6 +331,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
     if let owner = workspace.owner {
       workspace.commands = owner.catalog()
+      if old.hostRequestNotificationsEnabled != p.hostRequestNotificationsEnabled {
+        owner.root.connectJoinNotices.preferenceChanged()
+      }
       if workspace.live {
         for child in owner.children {
           #if FOX_STORE
@@ -350,9 +356,6 @@ final class Settings: Surface, NSSearchFieldDelegate {
         if old.telemetryTier != p.telemetryTier || old.telemetryTierUpdatedAt != p.telemetryTierUpdatedAt {
           owner.root.updateDeviceTelemetry()
         }
-        if old.hostRequestNotificationsEnabled != p.hostRequestNotificationsEnabled {
-          owner.root.connectJoinNotices.preferenceChanged()
-        }
         owner.root.attention.refresh()
       }
     }
@@ -366,7 +369,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
   }
   func renderSelection() {
+    let priorLanguage = NativeStrings.choice
+    if page == .general { NativeStrings.choice = workspace.p.language }
+    defer { NativeStrings.choice = priorLanguage }
     let s = workspace.s
+    let searching = !search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    searchHint.isHidden = page == .general && searching
+    clearGeneralSearch.isHidden = page != .general || !searching
     selection.subviews = []
     selection.paint(s.sidebar)
     selection.setAccessibilityLabel("Settings sections")
@@ -377,6 +386,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       _ title: String, icon: String, selected: Bool, subtitle: String? = nil,
       action: @escaping () -> Void
     ) {
+      let title = page == .general ? NativeStrings.text(title) : title
       let button = SettingsSidebarButton(title: "", target: nil, action: nil)
       button.isBordered = false
       button.target = button
@@ -385,7 +395,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       button.setAccessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
       button.setAccessibilitySelected(selected)
       if selected { selectedButton = button }
-      let selectedFill = page == .general && s.dark ? s.hover : s.raised
+      let selectedFill = page == .general && s.dark ? s.sidebar.mixed(toward: s.text, amount: 0.035) : s.raised
       let fill = selected ? selectedFill : NSColor.clear
       let radius: CGFloat = page == .general ? 8 : 6
       button.paint(fill, radius)
@@ -424,18 +434,20 @@ final class Settings: Surface, NSSearchFieldDelegate {
           }
           if !advancedExpanded { continue }
         } else if let heading = group.heading {
-          selection.put(s.label(heading, -3, s.muted, .medium), 16, y + 2, width - 32, 19)
-          y += page == .general ? 22 : 23
+          selection.put(s.label(page == .general ? NativeStrings.text(heading) : heading, -3, s.muted, .medium), 16, y + 2, width - 32, 19)
+          y += page == .general ? 21 : 23
         }
         for item in group.pages where pageIsAvailable(item) {
           addItem(item.rawValue, icon: item.icon, selected: item == page.sidebarPage) {
             [weak self] in self?.select(item)
           }
         }
-        y += 12
+        y += page == .general && group.heading == "Projects & environments" ? 10 : 12
       }
     } else if searchResults.isEmpty {
-      selection.put(s.label("No matching settings", -2, s.muted), 16, y, width - 32, 24)
+      let empty = s.label(page == .general ? NativeStrings.text("No settings found") : "No matching settings", -2, s.muted)
+      if page == .general { empty.alignment = .center }
+      selection.put(empty, 16, y + (page == .general ? 12 : 0), width - 32, 24)
     } else {
       for (index, item) in searchResults.enumerated() {
         addItem(
@@ -491,6 +503,10 @@ final class Settings: Surface, NSSearchFieldDelegate {
       title.stringValue = "Settings / " + page.rawValue
     }
     headerLine.paint(s.line)
+    let cancelCell = searchCancelCell
+    (search.cell as? NSSearchFieldCell)?.cancelButtonCell = page == .general ? nil : cancelCell
+    search.placeholderString = page == .general ? NativeStrings.text("Search") : "Search"
+    search.setAccessibilityLabel(page == .general ? NativeStrings.text("Search Settings") : "Search Settings")
     search.isBezeled = page != .general
     search.drawsBackground = page != .general
     search.focusRingType = page == .general ? .none : .default
@@ -705,6 +721,25 @@ final class Settings: Surface, NSSearchFieldDelegate {
     searchHint.font = s.font(-3)
     searchHint.paint(s.sidebarSelected, 4)
     addSubview(searchHint)
+    if page == .general {
+      generalSidebarLine.paint(s.line)
+      addSubview(generalSidebarLine)
+      clearGeneralSearch.isBordered = false
+      clearGeneralSearch.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
+      clearGeneralSearch.imagePosition = .imageOnly
+      clearGeneralSearch.contentTintColor = s.muted
+      clearGeneralSearch.setAccessibilityLabel(NativeStrings.text("Clear settings search"))
+      clearGeneralSearch.target = clearGeneralSearch
+      clearGeneralSearch.action = #selector(ActionButton.invoke)
+      clearGeneralSearch.run = { [weak self] in
+        guard let self else { return }
+        search.stringValue = ""
+        activeResult = 0
+        renderSelection()
+        window?.makeFirstResponder(search)
+      }
+      addSubview(clearGeneralSearch)
+    }
     #if !FOX_STORE
       configureFallback()
     #endif
@@ -932,6 +967,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     put(sidebarHead, 0, 0, sidebar, top)
     put(search, 12, 13, sidebar - 50, 26)
     put(searchHint, sidebar - 31, 16, 20, 20)
+    if page == .general { put(clearGeneralSearch, sidebar - 31, 16, 20, 20) }
     put(navigation, 0, top, sidebar, bounds.height - top)
     put(header, sidebar, 0, w - sidebar, top)
     header.put(title, 20, page == .general ? 15 : 10, max(0, w - sidebar - 234), 27)
@@ -942,6 +978,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     if let rows = subviews.compactMap({ $0 as? SettingsRows }).first {
       if page == .general {
         put(rows, sidebar, top, w - sidebar, bounds.height - top)
+        put(generalSidebarLine, sidebar - 0.5, 0, 0.5, bounds.height)
         revealSearchTarget(in: rows)
         return
       }

@@ -242,7 +242,7 @@ extension Settings {
   }
 
   static func searchResults(
-    _ value: String, keybindings: SettingsKeybindings? = nil
+    _ value: String, keybindings: SettingsKeybindings? = nil, localized: Bool = false
   ) -> [SearchResult] {
     let terms = value.split(whereSeparator: \.isWhitespace)
     guard !terms.isEmpty else { return [] }
@@ -253,7 +253,9 @@ extension Settings {
     } ?? []
     let all = searchableRows + shortcuts + pages.map { SearchResult($0, $0.rawValue) }
     return all.filter { item in
-      let index = [item.title, item.page.rawValue, item.keywords].joined(separator: " ")
+      var words = [item.title, item.page.rawValue, item.keywords]
+      if localized { words += [NativeStrings.text(item.title), NativeStrings.text(item.page.rawValue)] }
+      let index = words.joined(separator: " ")
       return terms.allSatisfy { index.localizedStandardContains(String($0)) }
     }
   }
@@ -314,12 +316,15 @@ extension Settings {
 
   static let deviceSettings: [DeviceSetting] = {
     var settings = [
+      DeviceSetting("hiddenNavigationEntries", "Navigation entries", \.hiddenNavigationEntries, default: []),
       DeviceSetting("look", "Theme", \.look),
       DeviceSetting("appLook", "Look", \.appLook),
       DeviceSetting("lightTheme", "Light theme", \.lightTheme),
       DeviceSetting("darkTheme", "Dark theme", \.darkTheme),
-      DeviceSetting("mode", "Mode", \.mode),
+      DeviceSetting("mode", "Follow system", \.mode),
       DeviceSetting("language", "Language", \.language, default: "en"),
+      DeviceSetting("usageLimitsShowUsed", "Show usage consumed", \.usageLimitsShowUsed, default: false),
+      DeviceSetting("timestampFormat", "Time format", \.timestampFormat, default: .locale),
       DeviceSetting("wide", "Chat width", \.wide),
       DeviceSetting("chatWidth", "Chat width", \.chatWidth),
       DeviceSetting("interfaceFont", "Interface font", \.interfaceFont),
@@ -346,20 +351,16 @@ extension Settings {
       DeviceSetting("needsYouAlert", "Needs you", \.needsYouAlert, default: .sound),
       DeviceSetting("doneAlert", "Done", \.doneAlert, default: .quiet),
       DeviceSetting("failedAlert", "Failed", \.failedAlert, default: .quiet),
-      DeviceSetting("confirmThreadDelete", "Delete confirmation", \.confirmThreadDelete, default: true),
+      DeviceSetting("hostRequestNotificationsEnabled", "Fox Connect join requests", \.hostRequestNotificationsEnabled, default: true),
+      DeviceSetting("sidebarProjectGroupingMode", "Project Grouping", \.sidebarProjectGroupingMode, default: .repository),
+      DeviceSetting("sidebarProjectSortOrder", "Project order", \.sidebarProjectSortOrder, default: .updated),
+      DeviceSetting("sidebarWorkingShelfEnabled", "Working section", \.sidebarWorkingShelfEnabled, default: true),
       DeviceSetting("confirmThreadUnpin", "Unpin confirmation", \.confirmThreadUnpin, default: false),
       DeviceSetting("confirmThreadArchive", "Archive confirmation", \.confirmThreadArchive, default: false),
-      DeviceSetting("quitShortcut", "Quit shortcut", \.quitShortcut, default: .hold),
-      DeviceSetting("hiddenNavigationEntries", "Navigation entries", \.hiddenNavigationEntries, default: []),
-      DeviceSetting("sidebarProjectGroupingMode", "Project grouping", \.sidebarProjectGroupingMode, default: .repository),
-      DeviceSetting("usageLimitsShowUsed", "Show usage consumed", \.usageLimitsShowUsed, default: false),
-      DeviceSetting("hostRequestNotificationsEnabled", "Fox Connect join requests", \.hostRequestNotificationsEnabled, default: true),
-      DeviceSetting("sidebarProjectSortOrder", "Project order", \.sidebarProjectSortOrder, default: .updated),
-      DeviceSetting("sidebarAgentsByState", "Agents by state", \.sidebarAgentsByState),
-      DeviceSetting("sidebarWorkingShelfEnabled", "Working section", \.sidebarWorkingShelfEnabled, default: true),
-      DeviceSetting("boringSidebarEnabled", "Group chats by project", \.boringSidebarEnabled),
-      DeviceSetting("timestampFormat", "Timestamp format", \.timestampFormat, default: .locale),
       DeviceSetting("optionMeta", "Option as Meta", \.optionMeta, default: false),
+      DeviceSetting("confirmThreadDelete", "Delete confirmation", \.confirmThreadDelete, default: true),
+      DeviceSetting("confirmQuit", "Quit shortcut", \.confirmQuit, default: .hold),
+      DeviceSetting("boringSidebarEnabled", "Group chats by project", \.boringSidebarEnabled),
       DeviceSetting("alerts", "Legacy alerts", \.alerts),
       DeviceSetting("alertKinds", "Per-event notifications", \.alertKinds),
       DeviceSetting("alertSound", "Notification sound", \.alertSound),
@@ -388,8 +389,8 @@ extension Settings {
 
   func restoreDefaultsConfirmation() -> GeneralDialog? {
     guard !changedDeviceSettings.isEmpty else { return nil }
-    return generalConfirmation("Restore default settings?",
-      message: "This will reset: " + changedDeviceSettings.map(\.title).joined(separator: ", ") + ".",
-      action: "Restore") { [weak self] in self?.restoreDeviceDefaults() }
+    return GeneralDialog.confirmation(workspace.s, title: "Restore default settings?",
+      message: "This will reset: " + changedDeviceSettings.map { NativeStrings.text($0.title, language: workspace.p.language) }.joined(separator: ", ") + ".",
+      action: "Confirm", destructive: true, language: workspace.p.language) { [weak self] in self?.restoreDeviceDefaults() }
   }
 }

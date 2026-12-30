@@ -122,13 +122,15 @@ import FoxKit
     func item(
       _ title: String, _ state: String = "", icon: String = "gearshape", image: NSImage? = nil,
       details: [String] = [], controls: [NSView] = [], multilineTitle: Bool = false,
-      status: String? = nil, link: (String, URL)? = nil, reset: NSView? = nil
+      status: String? = nil, link: (String, URL)? = nil, reset: NSView? = nil,
+      below: NSView? = nil, stateColor: NSColor? = nil, liveStatus: NSTextField? = nil
     ) {
       let section = current
       let item = SettingsItem(
         style, title, state,
         icon: general ? "" : icon, image: image, details: details, controls: controls,
-        multilineTitle: multilineTitle, general: general, link: link, status: status, reset: reset)
+        multilineTitle: multilineTitle, general: general, link: link, status: status, reset: reset, below: below,
+        stateColor: stateColor, liveStatus: liveStatus)
       section.card.addSubview(item)
       sections[sections.count - 1].items.append(item)
       needsLayout = true
@@ -206,6 +208,7 @@ import FoxKit
     private let general: Bool
     private let status: NSTextField?
     private let reset: NSView?
+    private let below: NSView?
     private let name: String
     private var helpLink: (button: ActionButton, x: CGFloat)?
     var block: (view: NSView, height: CGFloat?)?
@@ -217,12 +220,14 @@ import FoxKit
     init(
       _ style: Style, _ name: String, _ subtitle: String, icon symbol: String, image: NSImage?,
       details: [String], controls: [NSView], multilineTitle: Bool, general: Bool = false,
-      link: (String, URL)? = nil, status: String? = nil, reset: NSView? = nil
+      link: (String, URL)? = nil, status: String? = nil, reset: NSView? = nil,
+      below: NSView? = nil, stateColor: NSColor? = nil, liveStatus: NSTextField? = nil
     ) {
       self.general = general
       self.name = name
       self.reset = reset
-      self.status = status.map {
+      self.below = below
+      self.status = liveStatus ?? status.map {
         let field = NSTextField(wrappingLabelWithString: general ? NativeStrings.text($0) : $0)
         field.font = style.font(-2.5)
         field.textColor = style.muted
@@ -235,7 +240,7 @@ import FoxKit
       title.toolTip = name
       state = NSTextField(wrappingLabelWithString: general ? NativeStrings.text(subtitle) : subtitle)
       state.font = style.font(general ? -2.5 : -2)
-      state.textColor = style.muted
+      state.textColor = stateColor ?? style.muted
       state.toolTip = subtitle.isEmpty ? nil : subtitle
       if let (label, url) = link, let range = subtitle.range(of: label) {
         let font = style.font(-2.5)
@@ -279,6 +284,7 @@ import FoxKit
       if let helpLink { addSubview(helpLink.button) }
       if let reset { addSubview(reset) }
       if let status = self.status { addSubview(status) }
+      if let below { addSubview(below) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -309,7 +315,12 @@ import FoxKit
         case "Project order": choiceWidth = 176
         default: choiceWidth = 160
         }
-        let preferredWidth = control is Choice ? choiceWidth : control is NSTextField ? (general ? 64 : 220) : intrinsic + 6
+        let preferredWidth: CGFloat
+        if control is Choice { preferredWidth = choiceWidth }
+        else if control is NSTextField { preferredWidth = general ? 64 : 220 }
+        else if general, control is GeneralClock { preferredWidth = max(70, intrinsic + 6) }
+        else if general, (control as? ActionButton)?.toolTip == "Set up Phone" { preferredWidth = max(63, intrinsic + 6) }
+        else { preferredWidth = intrinsic + 6 }
         let controlWidth = min(max(36, preferredWidth), max(36, floor(width * 0.40)))
         right -= controlWidth
         let height = control is NSSwitch ? (general ? 22 : control.intrinsicContentSize.height) : 28
@@ -332,16 +343,16 @@ import FoxKit
         if let helpLink {
           let linkWidth = helpLink.button.intrinsicContentSize.width
           if helpLink.x + linkWidth <= labelWidth {
-            put(helpLink.button, left + helpLink.x - 2, y + 1, linkWidth, stateHeight)
+            put(helpLink.button, left + helpLink.x - 2, y + (general ? 4 : 1), linkWidth, stateHeight)
           } else {
             put(helpLink.button, left - 2, y + height + 2, linkWidth, stateHeight)
             y += stateHeight
           }
         }
-        put(state, left, top + titleSize + 2, labelWidth, max(stateHeight, height))
+        put(state, left, top + titleSize + (general ? 5 : 2), labelWidth, max(stateHeight, height))
         y += max(stateHeight, height) + 2
       }
-      if let status {
+      if let status, !status.stringValue.isEmpty {
         let bounds = NSRect(x: 0, y: 0, width: labelWidth, height: 2000)
         let height = max(stateHeight, ceil(status.cell?.cellSize(forBounds: bounds).height ?? stateHeight))
         y += 6
@@ -351,14 +362,14 @@ import FoxKit
       let minimum: CGFloat
       if hasState {
         if general && name == "Telemetry" { minimum = 60 }
-        else if general && status != nil { minimum = 90 }
-        else if general && multiline { minimum = 85 }
+        else if general && status?.stringValue.isEmpty == false { minimum = 90 }
+        else if general && multiline { minimum = name == "Working section" ? 87 : 85 }
         else { minimum = general ? 67 : 68 }
       }
       else { minimum = general ? (controls.contains { $0 is Choice } ? 53 : 45) : 44 }
       let extra = stacked ? (positions.map { $0.3 }.max() ?? 28) + 10 : 0
       let rowHeight = max(minimum, y + top + extra + (general && hasState && name != "Telemetry" ? 2 : 0))
-      let titleY = hasState || stacked ? top : (rowHeight - titleSize) / 2
+      let titleY = (hasState || stacked ? top : (rowHeight - titleSize) / 2) + (general ? 1 : 0)
       put(title, left, titleY, titleWidth, titleSize)
       if let reset {
         let labelLength = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 13)]).width
@@ -382,6 +393,11 @@ import FoxKit
         y += 7
         put(detail, left, y, detailWidth, detailHeight)
         y += detailHeight
+      }
+      if let below {
+        let height = below.fittingSize.height
+        put(below, left, y + 8, max(0, width - left - 16), height)
+        y += height + 8
       }
       return y + top
     }

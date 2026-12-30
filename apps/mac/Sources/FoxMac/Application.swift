@@ -147,11 +147,10 @@ import FoxKit
     destination: Destination? = nil, workspaceKey: SymmetricKey? = nil
   ) {
     let defaults = UserDefaults.standard
-    let decoder = JSONDecoder()
     let p =
       live
       ? defaults.data(forKey: "appearance").flatMap {
-        try? decoder.decode(Preferences.self, from: $0)
+        try? Preferences.decodeSaved($0)
       } ?? Preferences() : Preferences()
     self.destination = destination
     self.workspaceKey = workspaceKey
@@ -233,6 +232,30 @@ import FoxKit
   }
   let attention = Attention()
   private let quitShortcutMonitor = QuitShortcutMonitor()
+  lazy var deviceTelemetryFleet: GeneralTelemetryFleet = {
+    let fleet = GeneralTelemetryFleet()
+    fleet.local = { [weak self] in
+      guard let self else { return nil }
+      let stamp = workspace.p.telemetryTierUpdatedAt
+      return .init(tier: stamp == nil ? .off : workspace.p.telemetryTier ?? .off, timestamp: stamp)
+    }
+    fleet.save = { [weak self] choice in
+      guard let self else { return }
+      workspace.p.telemetryTier = choice.tier
+      workspace.p.telemetryTierUpdatedAt = choice.timestamp
+      for child in children {
+        child.workspace.p.telemetryTier = choice.tier
+        child.workspace.p.telemetryTierUpdatedAt = choice.timestamp
+      }
+      saveDevicePreferences()
+      updateDeviceTelemetry()
+    }
+    fleet.changed = { [weak self] in
+      (self?.preferences?.contentView as? Settings)?.refreshGeneralHost()
+    }
+    return fleet
+  }()
+
   func updateDeviceTelemetry() {
     guard parent == nil, workspace.live, let server = workspace.server as? RemoteServer else { return }
     let chosen: GeneralTelemetryTier = workspace.p.telemetryTierUpdatedAt == nil ? .off : workspace.p.telemetryTier ?? .off
@@ -293,7 +316,13 @@ import FoxKit
       connectJoinNotices.attach(self)
       monitorPairedProjects()
       updateDeviceTelemetry()
-      if let server = workspace.server as? RemoteServer { observeDeviceTelemetryPolicy(server) }
+      if let server = workspace.server as? RemoteServer {
+        observeDeviceTelemetryPolicy(server)
+        if let destination { deviceTelemetryFleet.watch(destination, server: server) }
+      }
+      for peer in pairedEnvironments {
+        if let server = pairedServers[peer.environmentID] { deviceTelemetryFleet.watch(peer, server: server) }
+      }
     }
     if workspace.live, parent == nil {
       watchingAppearance = true
@@ -453,7 +482,11 @@ import FoxKit
       page.generalPhoneRefresh?.cancel()
       page.generalPhoneRefresh = nil
       let configuration = destination?.local == true ? page.generalHost.config : nil
-      page.generalHost = GeneralHostState(server: page.generalHost.server, config: configuration)
+      page.generalHost.config = configuration
+      page.generalHost.phones = nil
+      page.generalHost.loaded = false
+      page.generalHost.phoneTests.removeAll()
+      page.generalPhoneDialog?.render()
       page.refreshGeneralHost()
     }
     attention.refresh()
@@ -472,10 +505,15 @@ import FoxKit
       self?.save()
     }
   }
+  func saveDevicePreferences() {
+    guard destination != nil else { return }
+    UserDefaults.standard.set(try? JSONEncoder().encode(workspace.p), forKey: "appearance")
+  }
+
   func save() {
     guard let destination else { return }
     let defaults = UserDefaults.standard
-    defaults.set(try? JSONEncoder().encode(workspace.p), forKey: "appearance")
+    saveDevicePreferences()
     guard workspace.hasShell else { return }
     var saved = SavedWorkspace(workspace)
     for child in children {

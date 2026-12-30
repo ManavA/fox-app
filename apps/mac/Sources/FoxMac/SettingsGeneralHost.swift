@@ -47,7 +47,6 @@ extension Settings {
 
   func loadGeneralHost() {
     guard workspace.connected, let server = generalAPI, window?.isVisible != false else { return }
-    loadGeneralPeers()
     let id = ObjectIdentifier(server)
     if generalHost.server != id { generalHost = GeneralHostState(server: id) }
     if generalConfigTask == nil {
@@ -89,8 +88,9 @@ extension Settings {
 
   func acceptGeneralPhoneStatus(_ status: GeneralPhoneStatus?, from server: any GeneralHostAPI) -> Bool {
     guard isGeneralServer(server) else { return false }
-    if !generalHost.writing && (!generalHost.loaded || status != nil && status != generalHost.phones) {
+    if !generalHost.writing && (!generalHost.loaded || status != generalHost.phones) {
       if let status { generalHost.acceptPhones(status) }
+      else { generalHost.phones = nil; generalHost.phoneTests.removeAll() }
       generalHost.loaded = true
       refreshGeneralHost()
       generalPhoneDialog?.render()
@@ -203,8 +203,10 @@ extension Settings {
   }
 
   func sendGeneralPhoneTest(_ phone: GeneralPhoneStatus.Phone) {
+    guard !generalHost.writing, workspace.connected, generalAPI != nil else { return }
+    generalHost.phoneTests[phone.id] = "Sent. Look at the phone."
     generalWrite { [weak self] server in
-      let result = try await server.testGeneralPhone(phone.id)
+      let result = (try? await server.testGeneralPhone(phone.id)) ?? "failed"
       guard let self, isGeneralServer(server) else { return }
       generalHost.phoneTests[phone.id] = switch result {
       case "sent": "Sent. Look at the phone."
@@ -212,6 +214,13 @@ extension Settings {
       default: "The phone’s push service did not take the message. Check that this computer is online and try again."
       }
     }
+  }
+
+  func generalPhoneTestColor(_ phone: GeneralPhoneStatus.Phone) -> NSColor {
+    if let test = generalHost.phoneTests[phone.id] {
+      return test == "Sent. Look at the phone." ? workspace.s.muted : workspace.s.red
+    }
+    return phone.confirmedAt == nil ? workspace.s.muted : workspace.s.green
   }
 
   func generalPhoneRow(_ rows: SettingsRows, _ phone: GeneralPhoneStatus.Phone) {
@@ -224,11 +233,11 @@ extension Settings {
     }
     test.isEnabled = !generalHost.writing
     remove.isEnabled = !generalHost.writing && workspace.permissions.contains("orchestration:operate")
-    let color = phone.confirmedAt == nil ? workspace.s.muted : workspace.s.green
+    let color = generalPhoneTestColor(phone)
     let image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 7, weight: .regular).applying(.init(paletteColors: [color])))
     rows.item(phone.current ? label + " (this phone)" : label, generalPhoneTestStatus(phone),
-      image: image, controls: [test, remove])
+      image: image, controls: [test, remove], stateColor: color == workspace.s.green ? color : workspace.s.muted)
   }
 
   func generalPhoneOptions(_ rows: SettingsRows, _ saved: GeneralPhoneStatus.Options) {
@@ -282,39 +291,45 @@ extension Settings {
   }
 }
 
-private final class GeneralClock: NSTextField, NSTextFieldDelegate {
-  private let saved: String
-  private let save: (String) -> Void
+typealias GeneralClockTheme = Style
 
-  init(_ label: String, _ value: String, _ style: Style, _ save: @escaping (String) -> Void) {
-    saved = value
+final class GeneralClock: NSDatePicker {
+  private let save: (String) -> Void
+  private static let zone = TimeZone(secondsFromGMT: 0)!
+  private static var clockCalendar: Calendar {
+    var value = Calendar(identifier: .gregorian)
+    value.timeZone = zone
+    return value
+  }
+
+  init(_ label: String, _ value: String, _ style: GeneralClockTheme, _ save: @escaping (String) -> Void) {
     self.save = save
     super.init(frame: .zero)
-    stringValue = value
-    setAccessibilityLabel(label)
-    toolTip = label
+    let parts = value.split(separator: ":").compactMap { Int($0) }
+    let hour = parts.first ?? 0
+    let minute = parts.dropFirst().first ?? 0
+    timeZone = Self.zone
+    calendar = Self.clockCalendar
+    locale = Locale(identifier: "en_GB")
+    datePickerStyle = .textFieldAndStepper
+    datePickerElements = .hourMinute
+    dateValue = Date(timeIntervalSince1970: TimeInterval(hour * 3600 + minute * 60))
+    setAccessibilityLabel(NativeStrings.text(label))
+    toolTip = NativeStrings.text(label)
     font = style.font(-1)
     textColor = style.text
     backgroundColor = style.panel
     drawsBackground = true
     isBezeled = false
     isBordered = false
-    focusRingType = .none
-    alignment = .center
     paint(style.panel, 8, style.line)
-    delegate = self
+    target = self
+    action = #selector(commit)
   }
 
-  func controlTextDidEndEditing(_ notice: Notification) {
-    let parts = stringValue.split(separator: ":", omittingEmptySubsequences: false)
-    guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]),
-      (0...23).contains(hour), (0...59).contains(minute) else {
-      stringValue = saved
-      return
-    }
-    let value = String(format: "%02d:%02d", hour, minute)
-    stringValue = value
-    if value != saved { save(value) }
+  @objc private func commit() {
+    let parts = Self.clockCalendar.dateComponents([.hour, .minute], from: dateValue)
+    save(String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0))
   }
 
   required init?(coder: NSCoder) { fatalError() }
