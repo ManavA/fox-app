@@ -149,10 +149,9 @@ final class Transcript: OverlayScroll {
     if effectiveToolCallVisibility == .zen {
       for (index, row) in items.enumerated() {
         if row.role == .user { turn += 1 }
-        guard row.role == .assistant else { continue }
+        guard row.role == .assistant, !suppress(row) else { continue }
         let key = row.runID ?? "turn-" + String(turn)
         if let previous = latestByRun.updateValue(index, forKey: key) { hidden.insert(previous) }
-        if row.streaming { hidden.insert(index) }
       }
     }
     for index in hiddenAnswers.subtracting(hidden) where items.indices.contains(index) {

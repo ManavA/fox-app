@@ -47,6 +47,7 @@ struct ChatSettingsPictures {
       preferences.look = .classic
       preferences.language = "en"
       preferences.sidebarAgentsByState = true
+      preferences.sidebarRowLayout = ["top": ["agents", "title"], "middle": [], "bottom": []]
       workspace.apply(preferences)
       workspace.status.stringValue = ""
       let style = workspace.s

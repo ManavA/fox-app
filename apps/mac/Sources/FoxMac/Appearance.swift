@@ -694,7 +694,7 @@ class Choice: NSPopUpButton {
     paint(fill, 8, style.muted.withAlphaComponent(isEnabled ? 0.75 : 0.45))
     let disclosure = ChoiceChevron()
     disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
-    disclosure.contentTintColor = style.muted
+    disclosure.contentTintColor = style.muted.mixed(toward: style.text, amount: 0.25)
     disclosure.setAccessibilityElement(false)
     addSubview(disclosure)
     chevron = disclosure

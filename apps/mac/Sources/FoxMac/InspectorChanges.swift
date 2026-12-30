@@ -43,7 +43,8 @@
         guard revision == token, !Task.isCancelled else { return }
         if let patch, !patch.header.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           localPatch = patch
-          show(patch.header + patch.hunks.joined())
+          let raw = patch.header + patch.hunks.joined()
+          show(workspace?.p.diffIgnoreWhitespace != false ? DiffWhitespace.filtered(raw) : raw)
         } else if showing {
           show("No staged patch for " + path)
         } else if staged.contains(path) {
@@ -55,6 +56,22 @@
         }
         addPatchControls(index, path: path)
       }
+    }
+
+    func displayIndexPatch(_ row: InspectorDiffFile) {
+      let patch = row.indexPatch.map { $0.header + $0.hunks.joined() } ?? ""
+      let text = workspace?.p.diffIgnoreWhitespace != false ? DiffWhitespace.filtered(patch) : patch
+      row.show(text.trimmingCharacters(in: .newlines).isEmpty ? "" : text,
+        sideBySide: sideBySide, style: s)
+      if let index = localIndex, selectedPath == row.path { configureIndexActions(index, for: row) }
+      needsLayout = true
+    }
+
+    func configureIndexActions(_ index: LocalGitIndex, for row: InspectorDiffFile) {
+      selectedPath = row.path
+      clearPatchControls()
+      localPatch = row.indexPatch
+      addPatchControls(index, path: row.path)
     }
 
     private func addPatchControls(_ index: LocalGitIndex, path: String) {
@@ -75,8 +92,15 @@
         : localPatch != nil || !self.staged.contains(path)
       fileRow.addArrangedSubview(file)
       if let patch = localPatch, patch.hunk(0) != nil {
-        let labels = patch.hunks.map { String($0.prefix(while: { !$0.isNewline })) }
-        let hunks = Choice("Hunk", labels, labels[0]) { _ in }
+        let indices = patch.hunks.indices.filter { index in
+          guard workspace?.p.diffIgnoreWhitespace != false else { return true }
+          return DiffWhitespace.filtered(patch.hunks[index]).split(separator: "\n").contains {
+            $0.hasPrefix("+") || $0.hasPrefix("-")
+          }
+        }
+        guard let first = indices.first else { needsLayout = true; return }
+        let labels = indices.map { String(patch.hunks[$0].prefix(while: { !$0.isNewline })) }
+        let hunks = Choice("Hunk", labels, String(patch.hunks[first].prefix(while: { !$0.isNewline }))) { _ in }
         hunks.widthAnchor.constraint(lessThanOrEqualToConstant: 125).isActive = true
         let hunkRow = NSStackView(views: [hunks])
         hunkRow.spacing = 6
@@ -84,7 +108,7 @@
         let button = s.button(staged ? "Unstage hunk" : "Stage hunk") { [weak self, weak hunks] in
           guard let hunk = hunks?.indexOfSelectedItem, hunk >= 0 else { return }
           self?.changeIndex {
-            try index.stageHunk(hunk, path: path, displayed: patch, staged: !staged)
+            try index.stageHunk(indices[hunk], path: path, displayed: patch, staged: !staged)
           }
         }
         button.isBordered = true

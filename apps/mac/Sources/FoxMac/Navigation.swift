@@ -29,6 +29,15 @@ extension ChatStatus {
   }
 }
 extension Chat {
+  var windowTitleStatus: String? {
+    switch pendingRequestKind {
+    case "user_input": return "Needs your input"
+    case "auth_refresh": return "Needs your input"
+    case nil: return status == .working || activeRunID != nil ? "Working" : nil
+    default: return "Needs approval"
+    }
+  }
+
   var sidebarAttentionReason: String? {
     if failed == true { return "\(title) failed" }
     switch pendingRequestKind {
@@ -198,6 +207,7 @@ final class SidebarAction: ActionButton {
   var leadingIconX = SidebarAction.iconX
   var leadingLabelX = SidebarAction.labelX
   var labelVerticalOffset: CGFloat = 0
+  var iconSize = Measures.standardSymbol
   init(_ title: String, _ symbol: String?, _ style: Style, _ action: @escaping () -> Void) {
     label = style.label(title, -1, style.sidebarText)
     super.init(frame: .zero)
@@ -222,7 +232,6 @@ final class SidebarAction: ActionButton {
   override func layout() {
     super.layout()
     let height = ceil(label.fittingSize.height)
-    let iconSize = Measures.standardSymbol
     put(icon, leadingIconX, floor((bounds.height - iconSize) / 2), iconSize, iconSize)
     put(
       label, leadingLabelX, floor((bounds.height - height) / 2) + labelVerticalOffset,

@@ -362,10 +362,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
     if old.diffLayout != p.diffLayout {
       workspace.inspector?.setSideBySide(p.diffLayout == .split, save: false)
     }
-    if old.diffIgnoreWhitespace != p.diffIgnoreWhitespace,
-      let inspector = workspace.inspector, let path = inspector.selectedPath
-    {
-      inspector.diff(path)
+    if old.diffIgnoreWhitespace != p.diffIgnoreWhitespace {
+      workspace.inspector?.refreshDiffWhitespace()
     }
     if let owner = workspace.owner {
       workspace.commands = owner.catalog()
@@ -381,6 +379,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
           #endif
           if old.diffLayout != p.diffLayout {
             child.workspace.inspector?.setSideBySide(p.diffLayout == .split, save: false)
+          }
+          if old.diffIgnoreWhitespace != p.diffIgnoreWhitespace {
+            child.workspace.inspector?.refreshDiffWhitespace()
           }
           child.workspace.commands = child.catalog()
         }
@@ -728,10 +729,10 @@ final class Settings: Surface, NSSearchFieldDelegate {
     searchHint.textColor = s.muted
     searchHint.alignment = .center
     searchHint.font = s.font(-3)
-    searchHint.paint(s.sidebarSelected, 4)
+    searchHint.paint(page == .chat ? s.sidebar.mixed(toward: s.text, amount: 0.08) : s.sidebarSelected, 4)
     addSubview(searchHint)
     if page == .general || page == .chat {
-      generalSidebarLine.paint(s.line)
+      generalSidebarLine.paint(s.windowLine.withAlphaComponent(0.6))
       addSubview(generalSidebarLine)
       clearGeneralSearch.isBordered = false
       clearGeneralSearch.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)

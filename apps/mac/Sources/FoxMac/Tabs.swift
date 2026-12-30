@@ -82,6 +82,7 @@ indirect enum Layout: Codable, Equatable {
   }
 }
 struct Tabs: Codable {
+  private static let classicSelectionID = "classic-chat"
   private(set) var ids = [String]()
   var active: String?
   var layouts = [String: Layout]()
@@ -156,6 +157,28 @@ struct Tabs: Codable {
   mutating func remember(_ pane: Pane, in id: String) {
     guard layouts[id]?.leaves.contains(pane) == true else { return }
     focus[id] = pane
+  }
+
+  mutating func openClassicChat(_ chat: String) {
+    if containing(.chat(chat)) != nil {
+      open(chat)
+    } else if layouts[Self.classicSelectionID] != nil {
+      replace(Self.classicSelectionID, with: .pane(.chat(chat)))
+      active = Self.classicSelectionID
+    } else {
+      insert(.pane(.chat(chat)), id: Self.classicSelectionID)
+    }
+  }
+
+  mutating func promoteClassicChat() {
+    let classic = Self.classicSelectionID
+    guard let index = ids.firstIndex(of: classic), let tree = layouts.removeValue(forKey: classic) else { return }
+    let tab = UUID().uuidString
+    ids[index] = tab
+    layouts[tab] = tree
+    focus[tab] = focus.removeValue(forKey: classic)
+    if unreadTabs.remove(classic) != nil { unreadTabs.insert(tab) }
+    if active == classic { active = tab }
   }
 
   @discardableResult

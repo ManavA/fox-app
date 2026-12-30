@@ -159,6 +159,7 @@ extension Workspace {
   }
 
   func beginDrag(tab: String, pane: Pane?, at point: NSPoint) {
+    guard usesWorkspaceTabs else { return }
     cancelDrag()
     let offset = strip.convert(point, from: nil).x - (tabCells[tab]?.frame.minX ?? 0)
     dragSession = WorkspaceDrag(
@@ -416,6 +417,7 @@ extension Workspace {
   }
 
   func separate(_ tab: String, _ pane: Pane?, at index: Int? = nil) {
+    guard usesWorkspaceTabs else { return }
     guard let pane, let tree = tabs.layouts[tab] else { return }
     if tree.leaves.count == 1 {
       guard let index, let old = tabs.ids.firstIndex(of: tab) else { return }

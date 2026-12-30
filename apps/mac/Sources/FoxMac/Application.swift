@@ -210,8 +210,8 @@ import FoxKit
       guard let self else { return }
       scheduleSave()
       let title = workspace.selected.map(workspace.paneTitle) ?? clientName
-      if workspace.p.screenReaderWindowTitle == true, let chat = workspace.current {
-        main.title = chat.status.title + " · " + title
+      if workspace.p.screenReaderWindowTitle == true, let status = workspace.current?.windowTitleStatus {
+        main.title = status + " · " + title
       } else {
         main.title = title
       }
@@ -685,6 +685,12 @@ import FoxKit
       _ flags: NSEvent.ModifierFlags = .command,
       _ action: @escaping (Application, Workspace) -> Void
     ) {
+      if !workspace.usesWorkspaceTabs {
+        let workspaceCommands = ["New Terminal Tab", "Move Pane to New Tab", "Move Pane to New Window",
+          "Split…", "Split with Terminal", "Split Down", "Split with Browser",
+          "Next Pane", "Previous Pane", "Expand Main Pane", "Shrink Main Pane", "Zoom Pane"]
+        if group == "Tab" || workspaceCommands.contains(title) { return }
+      }
       items.append(
         Command(group, title, key, flags) { [weak self] in
           guard let self else { return }
@@ -822,8 +828,8 @@ import FoxKit
     add("Chat", "Restore Last Archived Chat") { _, w in w.restoreLast() }
     add("Pane", "Codex Terminal") { _, w in w.addTerminal(agent: .codex) }
     add("Pane", "Claude Code Terminal") { _, w in w.addTerminal(agent: .claude) }
-    add("File", "New Tab", "t") { _, w in w.newChat() }
-    add("File", "Close Tab", "w") { a, w in
+    if workspace.usesWorkspaceTabs { add("File", "New Tab", "t") { _, w in w.newChat() } }
+    add("File", workspace.usesWorkspaceTabs ? "Close Tab" : "Close", "w") { a, w in
       if NSApp.currentEvent?.isARepeat == true { return }
       if let key = NSApp.keyWindow, key !== a.main {
         key.performClose(nil)
@@ -831,8 +837,10 @@ import FoxKit
         w.hidePalette()
       } else if w.overlay {
         w.toggleSidebar()
-      } else if w.terminal == nil, let inspector = w.inspector {
+      } else if let inspector = w.inspector, !w.usesWorkspaceTabs || w.terminal == nil {
         inspector.dismiss()
+      } else if !w.usesWorkspaceTabs {
+        a.main.close()
       } else if w.zoomed != nil {
         w.toggleZoom(w.selected)
       } else if w.terminal != nil, w.leaves.count > 1, let key = w.selected {
@@ -857,7 +865,9 @@ import FoxKit
     add("Edit", "Find Next", "g") { _, w in w.stepFind(1) }
     add("Edit", "Find Previous", "g", [.command, .shift]) { _, w in w.stepFind(-1) }
     add("Chat", "Change Chat Detail") { _, w in w.cycleChatDetail() }
-    add("File", "Reopen Closed Tab", "t", [.command, .shift]) { _, w in w.reopenClosedTab() }
+    if workspace.usesWorkspaceTabs {
+      add("File", "Reopen Closed Tab", "t", [.command, .shift]) { _, w in w.reopenClosedTab() }
+    }
     add("Terminal", "Clear Screen", "l", [.control]) { _, w in w.terminal?.clearScreen(nil) }
     add("Terminal", "Clear History", "k") { _, w in
       if let terminal = w.terminal { terminal.clearHistory(nil) } else { w.showPalette() }
@@ -982,7 +992,9 @@ import FoxKit
     add("Pane", "Split Down", "d", [.shift, .command]) { _, w in w.addTerminal(down: true) }
     add("Pane", "New Terminal Tab", "t", [.option, .command]) { _, w in w.addTerminal(tab: true) }
     add("Pane", "Toggle Terminal", "j") { _, w in
-      if let key = w.leaves.first(where: {
+      if !w.usesWorkspaceTabs {
+        w.toggleTerminalDrawer()
+      } else if let key = w.leaves.first(where: {
         if case .terminal = $0 { return true }
         return false
       }) {

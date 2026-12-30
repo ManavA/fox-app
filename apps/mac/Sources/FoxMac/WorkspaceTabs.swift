@@ -363,11 +363,8 @@ extension Workspace {
   }
 
   func layoutTabs(left: CGFloat, available: CGFloat) {
-    bar.isHidden = p.showTabs == false
-    if bar.isHidden {
-      put(newTab, left, 6, 28, 28)
-      return
-    }
+    bar.isHidden = !usesWorkspaceTabs
+    guard usesWorkspaceTabs else { return }
     let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
     tabWidth = heldTabWidth ?? dragSession?.width ?? max(110, min(220, fit))
     if dragSession == nil && heldTabWidth == nil {
@@ -463,12 +460,12 @@ extension Workspace {
   }
 
   func cycleTab(_ direction: Int) {
-    guard let id = tabs.active, let index = tabs.ids.firstIndex(of: id) else { return }
+    guard usesWorkspaceTabs, let id = tabs.active, let index = tabs.ids.firstIndex(of: id) else { return }
     selectTab(tabs.ids[(index + direction + tabs.ids.count) % tabs.ids.count])
   }
 
   func selectTabNumber(_ number: Int) {
-    guard (1...9).contains(number) else { return }
+    guard usesWorkspaceTabs, (1...9).contains(number) else { return }
     if number == 9, let last = tabs.ids.last {
       selectTab(last)
     } else if tabs.ids.indices.contains(number - 1) {

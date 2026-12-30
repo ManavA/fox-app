@@ -122,7 +122,7 @@ extension Workspace {
       items.append(Command(group, "Terminals", icon: "terminal", next: { [weak self] in
         let items = self?.terminals.map { info in
           Command("Terminals", info.label, icon: "terminal") { [weak self] in
-            self?.revealPaletteTerminal(chat: info.threadId, terminal: info.terminalId)
+            self?.resumeWorkspaceTerminal(chat: info.threadId, terminal: info.terminalId)
           }
         } ?? []
         return Palette.Level(prompt: "Search terminals…", commands: items)
@@ -347,8 +347,13 @@ extension Workspace {
     settings.change(change)
   }
 
-  private func revealPaletteTerminal(chat: String, terminal: String) {
+  func resumeWorkspaceTerminal(chat: String, terminal: String) {
     let pane = Pane.terminal(chat, terminal)
+    if !usesWorkspaceTabs {
+      open(chat)
+      showPanel(pane)
+      return
+    }
     if let existing = tabs.containing(pane) {
       tabs.remember(pane, in: existing)
       selectTab(existing)
@@ -520,7 +525,7 @@ extension Workspace {
   }
 
   private func dropPaletteChat(_ id: String, at screenPoint: NSPoint) -> Bool {
-    guard let window, let tree = tabs.layout, let tab = tabs.active else { return false }
+    guard usesWorkspaceTabs, let window, let tree = tabs.layout, let tab = tabs.active else { return false }
     let point = window.convertPoint(fromScreen: screenPoint)
     let moved = Pane.chat(id)
     let source = tabs.containing(moved)

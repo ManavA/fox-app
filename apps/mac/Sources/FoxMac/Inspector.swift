@@ -10,6 +10,7 @@ extension Workspace {
       return nil
     }
     inspector?.dismiss()
+    inspectorRevision += 1
     let panel = Inspector(title, chat, remote, self)
     inspector = panel
     addSubview(panel)
@@ -68,12 +69,13 @@ final class Inspector: Surface {
     var localPatch: LocalGitIndex.Patch?
     let patchControls = NSStackView()
   #endif
-  var loadTask, previewTask: Task<Void, Never>?
+  var loadTask, previewTask, initialDiffLoads: Task<Void, Never>?
   var busy = false
   var reloadAction: (() -> Void)?
   var previewLanguage = "diff"
   var showingChanges = false
   var changesScope = ChangesScope.uncommitted
+  var proactiveTurnPatch: String?
   var baseRef: String?
   var selectedCommit: String?
   var forceLoadScope: Task<Void, Never>?
@@ -91,6 +93,7 @@ final class Inspector: Surface {
     }
 
   var pinnedKind: PinnedChatPane?
+  var classicPane: PaneView?
   var customContent: NSView? {
     didSet {
       oldValue?.removeFromSuperview()
@@ -151,7 +154,9 @@ final class Inspector: Surface {
     status.textColor = s.muted
     status.font = s.font(-2)
     files?.apply(style)
+    if let prefs = workspace?.p { classicPane?.configure(style, prefs) }
     for button in [close, refresh] { button.contentTintColor = s.text }
+    refreshInlineDiffStyle()
     if let view = detail.documentView as? NSTextView {
       view.backgroundColor = s.canvas
       show(patchText)
@@ -159,9 +164,8 @@ final class Inspector: Surface {
     for row in doc.subviews {
       let selected = row.subviews.first?.identifier?.rawValue == selectedPath && selectedPath != nil
       row.paint(selected ? s.raised : .clear, 6)
-      for case let stats as NSTextField in row.subviews {
-        stats.textColor = s.muted
-        stats.font = s.font(-4)
+      if let counts = (row as? InspectorDiffFile)?.counts {
+        updateChangeCounts(counts.label, added: counts.added, removed: counts.removed)
       }
       for case let button as ActionButton in row.subviews {
         button.font = s.font(-2, .medium)
@@ -172,6 +176,7 @@ final class Inspector: Surface {
   func dismiss() {
     revision += 1
     previewTask?.cancel()
+    cancelDiffFiles()
     forceLoadScope?.cancel()
     loadTask?.cancel()
     if let workspace { workspace.animateAppearancePanel(self, showing: false) }
@@ -214,6 +219,7 @@ final class Inspector: Surface {
   func setSideBySide(_ split: Bool, save: Bool = true) {
     let layout: DiffLayoutPreference = split ? .split : .stacked
     sideBySide = split
+    refreshInlineDiffStyle()
     layoutControl.selectItem(withTitle: split ? "Side by Side" : "Unified")
     workspace?.needsLayout = true
     show(patchText)
@@ -222,6 +228,7 @@ final class Inspector: Surface {
   }
 
   func reset() {
+    cancelDiffFiles()
     revision += 1
     doc.subviews = []
     for child in controls.arrangedSubviews { child.removeFromSuperview() }
@@ -351,8 +358,13 @@ final class Inspector: Surface {
     commit.isBordered = true
     commit.isEnabled = canWrite && !staged.isEmpty
     if canWrite && !files.isEmpty { controls.addArrangedSubview(commit) }
+    let small = value.workingTree.filesOmitted != true && files.count <= 10
+      && files.reduce(0, { $0 + $1.insertions + $1.deletions }) <= 400
+    let expanded = showingChanges && (small || workspace?.p.diffFilesCollapsed == false)
+    var inlineFiles = [InspectorDiffFile]()
     for file in files {
-      let row = Surface()
+      let inline = showingChanges ? InspectorDiffFile(path: file.path) : nil
+      let row = inline ?? Surface()
       let check = NSButton(checkboxWithTitle: "", target: self, action: #selector(stage))
       check.identifier = .init(file.path)
       check.toolTip = "Stage for this commit"
@@ -366,26 +378,26 @@ final class Inspector: Surface {
         }
       #endif
       check.state = staged.contains(file.path) ? .on : .off
-      let button = s.button(file.path) {
+      let button = inline.map(diffDisclosure) ?? s.button(file.path) {
         [weak self] in self?.toggleDiff(file.path)
       }
       button.alignment = .left
       button.lineBreakMode = .byTruncatingMiddle
       let stats = s.label("", -4, s.muted)
-      let counts = NSMutableAttributedString(string: "+\(file.insertions)", attributes: [
-        .font: s.font(-4), .foregroundColor: s.codeAdded,
-      ])
-      counts.append(NSAttributedString(string: " −\(file.deletions)", attributes: [
-        .font: s.font(-4), .foregroundColor: s.codeRemoved,
-      ]))
-      stats.attributedStringValue = counts
+      updateChangeCounts(stats, added: file.insertions, removed: file.deletions)
+      inline?.counts = (stats, file.insertions, file.deletions)
       stats.alignment = .right
       button.setAccessibilityLabel(
         "\(file.path), \(file.insertions) added, \(file.deletions) removed")
       stats.setAccessibilityElement(false)
       row.subviews = [check, button, stats]
       doc.addSubview(row)
+      if let inline {
+        inlineFiles.append(inline)
+        setDiffExpanded(expanded, row: inline, load: false)
+      }
     }
+    loadDiffFiles(inlineFiles.filter(\.expanded))
     if let pr = value.pr, pr.state == "open" {
       let open = s.button("Open pull request") { Self.openPR(pr.url) }
       #if !FOX_STORE
@@ -414,17 +426,23 @@ final class Inspector: Surface {
       controls.addArrangedSubview(create)
     }
     needsLayout = true
-    #if FOX_STORE
-      if workspace?.p.diffFilesCollapsed == false, let first = files.first { diff(first.path) }
-    #else
+    #if !FOX_STORE
       if canWrite { addBranchControls(value) }
-      if let previous = selectedPath, files.contains(where: { $0.path == previous }) {
+      if !showingChanges, let previous = selectedPath, files.contains(where: { $0.path == previous }) {
         diff(previous)
-      } else if workspace?.p.diffFilesCollapsed == false, let first = files.first {
-        diff(first.path)
       }
     #endif
   }
+  private func updateChangeCounts(_ label: NSTextField, added: Int, removed: Int) {
+    let counts = NSMutableAttributedString(string: "+\(added)", attributes: [
+      .font: s.font(-4), .foregroundColor: s.codeAdded,
+    ])
+    counts.append(NSAttributedString(string: " −\(removed)", attributes: [
+      .font: s.font(-4), .foregroundColor: s.codeRemoved,
+    ]))
+    label.attributedStringValue = counts
+  }
+
   static func openPR(_ raw: String) {
     if let url = webAddress(raw) { NSWorkspace.shared.open(url) }
   }
@@ -470,6 +488,10 @@ final class Inspector: Surface {
     (controls.arrangedSubviews.first as? NSButton)?.isEnabled = !staged.isEmpty
   }
   func toggleDiff(_ path: String) {
+    if let row = doc.subviews.compactMap({ $0 as? InspectorDiffFile }).first(where: { $0.path == path }) {
+      setDiffExpanded(!row.expanded, row: row)
+      return
+    }
     if selectedPath != path {
       diff(path)
       return
@@ -485,6 +507,10 @@ final class Inspector: Surface {
   }
 
   func diff(_ path: String) {
+    if let row = doc.subviews.compactMap({ $0 as? InspectorDiffFile }).first(where: { $0.path == path }) {
+      setDiffExpanded(true, row: row)
+      return
+    }
     revision += 1
     selectedPath = path
     for row in doc.subviews {
@@ -516,7 +542,7 @@ final class Inspector: Surface {
     super.layout()
     let w = bounds.width
     let h = bounds.height
-    let l = min(floor(h * 0.3), CGFloat(doc.subviews.count) * 30 + 12)
+    let inline = doc.subviews.contains { $0 is InspectorDiffFile }
     put(titleLabel, 16, 9, w - 133, 26)
     put(close, w - 40, 8, 28, 28)
     put(maximize, w - 73, 8, 28, 28)
@@ -543,13 +569,27 @@ final class Inspector: Surface {
     put(status, 16, 39 + offset, w - 32, 22)
     put(controls, 12, 66 + offset, w - 24, 32)
     let top: CGFloat = (controls.arrangedSubviews.isEmpty ? 66 : 104) + offset
-    put(list, 12, top, w - 24, l)
-    doc.frame.size = NSSize(width: list.contentSize.width, height: CGFloat(doc.subviews.count) * 30)
-    for (i, row) in doc.subviews.enumerated() {
-      row.frame = NSRect(x: 0, y: i * 30, width: Int(doc.bounds.width), height: 30)
-      if row is ActionButton {
-        (row as? ActionButton)?.alignment = .left
-      } else if row.subviews.count == 3 {
+    #if !FOX_STORE
+      let indexInset = CGFloat(patchControls.arrangedSubviews.count) * 32
+      if inline, indexInset > 0 { put(patchControls, 12, top, w - 24, indexInset - 5) }
+    #else
+      let indexInset: CGFloat = 0
+    #endif
+    let listTop = top + (inline ? indexInset : 0)
+    let l = inline ? max(0, h - listTop - 8) : min(floor(h * 0.3), CGFloat(doc.subviews.count) * 30 + 12)
+    put(list, 12, listTop, w - 24, l)
+    let rowWidth = list.contentSize.width
+    var y: CGFloat = 0
+    for row in doc.subviews {
+      let file = row as? InspectorDiffFile
+      let height = file?.layoutPatch(width: rowWidth) ?? 30
+      row.frame = NSRect(x: 0, y: y, width: rowWidth, height: height)
+      y += height
+      if let button = row as? ActionButton {
+        button.alignment = .left
+      } else if let file, file.sourcePatch != nil, let button = file.disclosure {
+        row.put(button, 8, 2, rowWidth - 16, 26)
+      } else if row.subviews.count >= 3 {
         row.put(row.subviews[0], 0, 2, 24, 26)
         let x: CGFloat = row.subviews[0].isHidden ? 9 : 26
         let stats = row.subviews[2]
@@ -557,6 +597,12 @@ final class Inspector: Surface {
         row.put(row.subviews[1], x, 2, row.bounds.width - x - width - 16, 26)
         row.put(stats, row.bounds.width - width - 8, 7, width, 18)
       }
+    }
+    doc.frame.size = NSSize(width: rowWidth, height: y)
+    detail.isHidden = inline
+    if inline {
+      oldDetail.isHidden = true
+      return
     }
     let detailTop = top + l + 6
     #if FOX_STORE

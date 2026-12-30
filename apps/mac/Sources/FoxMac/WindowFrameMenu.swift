@@ -9,6 +9,37 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
   private let list = Surface()
   private let scroll = NSScrollView()
   var selection: (() -> Void)?
+  var cancelMenu: (() -> Void)?
+  override var acceptsFirstResponder: Bool { cancelMenu != nil }
+
+  func focusMenu(at index: Int) {
+    window?.makeFirstResponder(self)
+    highlightRow(index)
+  }
+
+  override func keyDown(with event: NSEvent) {
+    guard cancelMenu != nil, !highlightedRows.isEmpty else { super.keyDown(with: event); return }
+    switch event.keyCode {
+    case 53: cancelMenu?()
+    case 36, 49, 76: highlightedRows[highlight ?? 0].invoke()
+    case 125, 126:
+      let count = highlightedRows.count
+      let step = event.keyCode == 125 ? 1 : -1
+      highlightRow(((highlight ?? 0) + count + step) % count)
+    default: super.keyDown(with: event)
+    }
+  }
+
+  private func highlightRow(_ index: Int) {
+    guard highlightedRows.indices.contains(index) else { return }
+    highlight = index
+    for (offset, row) in highlightedRows.enumerated() {
+      row.paint(offset == index || row.accessibilityValue() as? Int == 1 ? style.hover : .clear,
+        Measures.rowRadius)
+    }
+    let row = highlightedRows[index]
+    row.scrollToVisible(row.bounds)
+  }
   var resized: ((NSSize) -> Void)?
   var reloadActions: (() -> NSMenu)?
   private var highlight: Int?

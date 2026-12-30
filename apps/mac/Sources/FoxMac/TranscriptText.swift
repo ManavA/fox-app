@@ -55,6 +55,7 @@ extension NSAttributedString.Key {
 @MainActor
 final class TranscriptText: NSTextView, NSTextViewDelegate {
   var openFile: ((TranscriptFileLink) -> Void)?
+  var openLink: ((ChatLink, Bool) -> Void)?
   var fileActions: ((TranscriptFileLink) -> NSMenu?)?
 
   override func menu(for event: NSEvent) -> NSMenu? {
@@ -135,13 +136,16 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
   }
 
   func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-    guard let url = link as? URL else { return false }
-    if let file = TranscriptFileLink(url: url) {
+    guard let target = ChatLink(attribute: link) else { return false }
+    if let openLink {
+      openLink(target, target.opensAlternate(NSApp.currentEvent))
+      return true
+    }
+    if let url = link as? URL, let file = TranscriptFileLink(url: url) {
       openFile?(file)
       return true
     }
-    guard let external = webAddress(url.absoluteString) else { return true }
-    NSWorkspace.shared.open(external)
+    if case .web(let url) = target { NSWorkspace.shared.open(url) }
     return true
   }
 }

@@ -301,8 +301,18 @@ final class PaneHeader: Surface {
 }
 
 extension Workspace {
-  var leaves: [Pane] { tabs.layout?.leaves ?? [] }
-  var selected: Pane? { tabs.active.flatMap { tabs.focused(in: $0) } }
+  var usesWorkspaceTabs: Bool { p.showTabs != false }
+  var workspaceLayout: Layout? {
+    usesWorkspaceTabs ? tabs.layout : selected.map(Layout.pane)
+  }
+  var leaves: [Pane] { workspaceLayout?.leaves ?? [] }
+  var selected: Pane? {
+    let selected = tabs.active.flatMap { tabs.focused(in: $0) }
+    guard !usesWorkspaceTabs else { return selected }
+    if case .chat = selected { return selected }
+    return tabs.layout?.leaves.first(where: \.isConversation)
+      ?? selected?.chatID.flatMap { id in shell.chats.contains { $0.id == id } ? .chat(id) : nil }
+  }
   var terminal: TerminalView? { window?.firstResponder as? TerminalView }
   var focused: Conversation? { selected.flatMap { panes[$0]?.content as? Conversation } }
   var primary: Conversation? {
@@ -375,6 +385,12 @@ extension Workspace {
   }
   func toggleTerminalDrawer() {
     guard let chat = contextChat, !openingDrawer else { return }
+    if !usesWorkspaceTabs {
+      if let panel = inspector, panel.classicPane?.content is TerminalView { panel.dismiss() }
+      else if let pane = drawerPanes[chat.id] { showClassicPanel(pane, for: chat.id) }
+      else { addTerminal(down: true, drawer: true) }
+      return
+    }
     if let pane = drawerPanes[chat.id] {
       if leaves.contains(pane) {
         closePane(pane)
@@ -407,7 +423,11 @@ extension Workspace {
     let mount = { [weak self] in
       guard let self else { return }
       let pane = Pane.terminal(chat.id, ref.terminalID)
-      if drawer { self.drawerPanes[chat.id] = pane; self.openingDrawer = false }
+      if drawer || !usesWorkspaceTabs { self.drawerPanes[chat.id] = pane; self.openingDrawer = false }
+      if !usesWorkspaceTabs {
+        showClassicPanel(pane, for: chat.id)
+        return
+      }
       #if !FOX_STORE
         let fits = down || self.bounds.width >= 860
       #else
@@ -447,12 +467,40 @@ extension Workspace {
   }
   @discardableResult
   func showBrowser() -> Browser? {
+    if !usesWorkspaceTabs, let chat = current?.id {
+      if let browser = inspector?.classicPane?.content as? Browser { return browser }
+      return showClassicPanel(.browser(UUID()), for: chat)?.content as? Browser
+    }
     let browser = leaves.first(where: \.isBrowser) ?? .browser(UUID())
     showPanel(browser)
     return panes[browser]?.content as? Browser
   }
 
+  @discardableResult
+  private func showClassicPanel(_ value: Pane, for chat: String) -> PaneView? {
+    guard current?.id == chat,
+      let panel = inspector(value.isBrowser ? "Browser" : "Terminal", chatID: chat)
+    else { return nil }
+    let host = makePane(value)
+    host.standalone = true
+    host.focused = true
+    host.close.run = { [weak panel] in panel?.dismiss() }
+    panel.classicPane = host
+    panel.customContent = host
+    if let target = host.content as? TerminalView { window?.makeFirstResponder(target) }
+    return host
+  }
+
   func showPanel(_ value: Pane?, down: Bool = false) {
+    if !usesWorkspaceTabs {
+      switch value {
+      case .chat(let id): openSideThread(id)
+      case .some(let pane):
+        if let chat = current?.id { showClassicPanel(pane, for: chat) }
+      case nil: inspector?.dismiss()
+      }
+      return
+    }
     guard let id = tabs.active, let tree = tabs.layout, let target = selected else { return }
     guard let value else {
       closePane(target)
@@ -605,6 +653,12 @@ extension Workspace {
     host.zoom.run = { [weak host] in host?.workspace?.toggleZoom(key) }
   }
   func displayTab() {
+    let chat = current?.id
+    if chat != lastProactiveChat {
+      lastProactiveChat = chat
+      inspectorRevision += 1
+      proactiveTurnTask?.cancel()
+    }
     if let inspector, !leaves.contains(where: { $0.chatID == inspector.chat }) {
       inspector.dismiss()
     }
@@ -659,9 +713,10 @@ extension Workspace {
       host.needsLayout = true
       if host.superview == nil { canvas.addSubview(host, positioned: .below, relativeTo: nil) }
     }
-    rebuildStrip()
-    if lastDisplayedTab != tabs.active { revealActiveTab() }
+    if usesWorkspaceTabs { rebuildStrip() } else { bar.isHidden = true; newTab.isHidden = true }
+    if usesWorkspaceTabs && lastDisplayedTab != tabs.active { revealActiveTab() }
     lastDisplayedTab = tabs.active
+    needsLayout = true
     changed?()
   }
   #if !FOX_STORE
@@ -708,7 +763,7 @@ extension Workspace {
           axisIsDown ? rect.width : 7, axisIsDown ? 7 : rect.height)
       }
     }
-    let tree = zoomed.map(Layout.pane) ?? tabs.layout
+    let tree = usesWorkspaceTabs ? zoomed.map(Layout.pane) ?? workspaceLayout : workspaceLayout
     let shown = tree?.presentation(in: canvas.bounds, focused: selected)
     let collapsed = tree != shown
     switchPane.isHidden = !collapsed

@@ -98,6 +98,7 @@ extension MessageRow {
         let measure = table ? width : min(width, s.readingMeasure)
         let prose = TranscriptText()
         prose.openFile = openFileLink
+        prose.openLink = openLink
         prose.fileActions = fileLinkActions
         let height = prose.bind(decorate(s.rich(segment, tableRule: Measures.hairline(in: window)), in: prose, style: s), width: measure)
         stack.put(prose, 0, y, measure, height)

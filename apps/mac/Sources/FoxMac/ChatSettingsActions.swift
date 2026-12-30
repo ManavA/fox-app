@@ -6,6 +6,22 @@ enum ChatLink: Equatable {
   case file(String, line: Int?)
   case chat(String, environment: String?)
 
+  init?(attribute: Any) {
+    if let url = attribute as? URL, let file = TranscriptFileLink(url: url) {
+      self = .file(file.path, line: file.line)
+    } else if let raw = (attribute as? URL)?.absoluteString ?? attribute as? String {
+      self.init(raw)
+    } else { return nil }
+  }
+
+  func opensAlternate(_ event: NSEvent?) -> Bool {
+    guard let event else { return false }
+    if case .web = self {
+      return event.buttonNumber == 2 || !event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty
+    }
+    return event.buttonNumber == 2 || event.modifierFlags.contains(.command)
+  }
+
   init?(_ raw: String) {
     if let url = URL(string: raw) {
       let parts = url.path.split(separator: "/").map(String.init)
@@ -43,14 +59,37 @@ enum ChatLink: Equatable {
 
   func forgeItem(project: String) -> ChatForgeItem? {
     guard case .web(let url) = self, let host = url.host?.lowercased() else { return nil }
+    let authority = host + (url.port.map { ":\($0)" } ?? "")
     let parts = url.path.split(separator: "/").map(String.init)
-    if host == "github.com", parts.count >= 4, let number = Int(parts[3]), number > 0 {
-      let repository = parts.prefix(2).joined(separator: "/")
-      if parts[2] == "pull" {
-        return .pullRequest(ChatPullRequestRef(projectId: project, host: host, repository: repository, number: number))
+    func request(_ host: String, _ repository: ArraySlice<String>, _ number: String) -> ChatForgeItem? {
+      guard let value = Int(number), value > 0, value <= 9_007_199_254_740_991,
+        number.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+      return .pullRequest(ChatPullRequestRef(projectId: project, host: host,
+        repository: repository.joined(separator: "/").lowercased(), number: value))
+    }
+    if let marker = parts.indices.first(where: {
+      $0 >= 2 && $0 + 2 < parts.count && parts[$0] == "-" && parts[$0 + 1] == "merge_requests"
+    }) {
+      return request(authority, parts[..<marker], parts[marker + 2])
+    }
+    if parts.count >= 5, ["cursor.com", "www.cursor.com"].contains(host),
+      parts[0] == "codebase", parts[3] == "pull" {
+      return request("origin.cursor.com", parts[1..<3], parts[4])
+    }
+    if parts.count >= 5, let marker = parts.firstIndex(of: "_git"),
+      marker > 0, marker + 3 < parts.count, parts[marker + 2].lowercased() == "pullrequest",
+      host == "dev.azure.com" || host.hasSuffix(".visualstudio.com") {
+      return request(authority, parts[...(marker + 1)], parts[marker + 3])
+    }
+    if parts.count >= 4, !["cursor.com", "www.cursor.com"].contains(host) {
+      if parts[2] == "pull" || parts[2] == "pulls" && (host == "git.cafe" || host.hasSuffix(".git.cafe"))
+        || parts[2] == "pull-requests" && host == "bitbucket.org" {
+        return request(authority, parts.prefix(2), parts[3])
       }
-      if parts[2] == "issues" {
-        return .issue(ChatIssueRef(projectId: project, tracker: "github", host: host, scope: repository, key: parts[3]))
+      if parts[2] == "issues", ["github.com", "www.github.com"].contains(host),
+        let number = Int(parts[3]), number > 0 {
+        return .issue(ChatIssueRef(projectId: project, tracker: "github", host: host,
+          scope: parts.prefix(2).joined(separator: "/").lowercased(), key: parts[3]))
       }
     }
     if host == "linear.app", parts.count >= 3, parts[1] == "issue" {
@@ -73,7 +112,11 @@ enum ProactiveChatPanel: Hashable {
 extension Workspace {
   func openSideThread(_ id: String, alternate: Bool = false) {
     if (p.sideThreadOpenTarget ?? .panel).opensInPanel(alternate: alternate), selected != nil {
-      showPanel(.chat(id))
+      if usesWorkspaceTabs {
+        showPanel(.chat(id))
+      } else if let source = current?.id {
+        showSideConversation(id, source: source, server: server, info: shell.chats.first { $0.id == id })
+      }
     } else {
       open(id)
     }
@@ -82,7 +125,7 @@ extension Workspace {
   func openChatLink(_ target: ChatLink, in chat: String, alternate: Bool = false) {
     switch target {
     case .chat(let id, let environment):
-      if let environment, let current = owner?.root.destination?.environmentID, environment != current {
+      if let environment, let current = owner?.destination?.environmentID, environment != current {
         openPairedChat(id, environment: environment, source: chat, alternate: alternate)
       } else if shell.chats.contains(where: { $0.id == id }) {
         openSideThread(id, alternate: alternate)
@@ -90,24 +133,32 @@ extension Workspace {
         report("This chat is unavailable.")
       }
     case .file(let path, let line):
-      if p.fileLinkOpenTarget == .panel || inspector?.files?.superview != nil || path == "." || path.hasSuffix("/") {
+      if (usesWorkspaceTabs && leaves.contains(.chat(chat))) || p.fileLinkOpenTarget == .panel
+        || path == "." || path.hasSuffix("/") || path.hasSuffix("\\") {
         inspectFiles(path: path, line: line, chat: chat)
       } else {
         showChatFile(path, line: line, chat: chat)
       }
     case .web(let url):
-      if target.isForgeItem && p.pullRequestLinksOpenInApp != false {
-        showForgeLink(url, chat: chat)
-      } else {
-        NSWorkspace.shared.open(url)
-      }
+      if !alternate, p.pullRequestLinksOpenInApp != false, showForgeLink(url, chat: chat) { return }
+      openExternalChatURL(url)
     }
   }
 
+  private func openExternalChatURL(_ url: URL) {
+    if let externalChatLinkOpen { externalChatLinkOpen(url) }
+    else { NSWorkspace.shared.open(url) }
+  }
+
   private func openPairedChat(_ id: String, environment: String, source: String, alternate: Bool) {
-    guard let root = owner?.root, let server = root.pairedServers[environment],
-      let peer = root.pairedEnvironments.first(where: { $0.environmentID == environment }),
-      root.pairedPermissions[environment] != nil else {
+    guard let root = owner?.root else { return }
+    let isRoot = root.destination?.environmentID == environment
+    let server: (any FoxServer)? = isRoot
+      ? (root.workspace.connected ? root.workspace.server : nil)
+      : root.pairedServers[environment]
+    let peer = isRoot ? root.destination : root.pairedEnvironments.first { $0.environmentID == environment }
+    let permissions = isRoot ? root.workspace.permissions : root.pairedPermissions[environment]
+    guard let server, let peer, let permissions else {
       report("Connect the linked environment to open this chat.")
       return
     }
@@ -121,7 +172,7 @@ extension Workspace {
       app.workspace.pendingChats.insert(id)
       app.workspace.open(id)
       app.workspace.connected = true
-      app.workspace.permissions = root.pairedPermissions[environment] ?? []
+      app.workspace.permissions = permissions
       if let shell = root.workspace.pairedProjectShells[environment]?.1 { app.workspace.update(shell) }
       root.retainLinkedChatWindow(app)
       if live {
@@ -130,11 +181,47 @@ extension Workspace {
       }
       return
     }
+    let peerShell = isRoot ? root.workspace.shell : root.workspace.pairedProjectShells[environment]?.1
+    let info = peerShell?.chats.first { $0.id == id }
+    showSideConversation(id, source: source, server: server, info: info, peer: (environment, peerShell))
+  }
+
+  private func showSideConversation(
+    _ id: String, source: String, server: any FoxServer, info: Chat?, peer: (String, ShellState?)? = nil
+  ) {
     guard let panel = inspector("Side chat", chatID: source) else { return }
-    let conversation = Conversation(id, Draft(p), p, server, live: live)
+    let conversation = peer == nil ? self.conversation(id) : Conversation(id, Draft(p), p, server, live: live)
+    if let (environment, peerShell) = peer {
+      conversation.transcript.openLink = { [weak self, weak conversation] target, alternate in
+        guard let self, let conversation else { return }
+        switch target {
+        case .chat(let linkedID, let linkedEnvironment):
+          openChatLink(.chat(linkedID, environment: linkedEnvironment ?? environment), in: source, alternate: alternate)
+        case .file(let path, let line):
+          guard let reader = server as? any ProjectFilesReader else { return }
+          let relative = ProjectFilesView.relativePath(path, cwd: conversation.transcript.root ?? "")
+          if usesWorkspaceTabs || p.fileLinkOpenTarget == .panel || relative == "." || relative.hasSuffix("/") {
+            guard let panel = inspector("Files", chatID: source) else { return }
+            let files = ProjectFilesView(reader, chat: id, style: s, local: false)
+            panel.customContent = files
+            panel.reloadAction = { [weak files] in files?.reload() }
+            files.reload(path: relative, line: line)
+          } else {
+            showChatFile(relative, line: line, chat: id, remoteReader: reader)
+          }
+        case .web(let url):
+          if !alternate, p.pullRequestLinksOpenInApp != false,
+            let reference = forgeTarget(url, projectID: info?.projectID, projects: peerShell?.projects ?? []),
+            let panel = inspector(reference.title, chatID: source) {
+            configureForgePanel(panel, ref: reference, url: url, reader: server as? any ChatLinkSourceControl)
+          } else { openExternalChatURL(url) }
+        }
+      }
+      conversation.transcript.root = peerShell?.projects.first { $0.id == info?.projectID }?.path
+    }
     conversation.online = true
     conversation.report = { [weak self] in self?.report($0) }
-    if let peerChat = root.workspace.pairedProjectShells[environment]?.1.chats.first(where: { $0.id == id }) {
+    if let peerChat = info {
       conversation.activeRunID = peerChat.activeRunID
       conversation.working = peerChat.status == .working
       let agent = peerChat.model?.instanceId ?? ""
@@ -143,23 +230,39 @@ extension Workspace {
     panel.customContent = conversation
   }
 
-  func showForgeLink(_ url: URL, chat: String) {
-    guard let project = shell.chats.first(where: { $0.id == chat })?.projectID,
-      let reference = ChatLink.web(url).forgeItem(project: project),
-      let panel = inspector(reference.title, chatID: chat)
-    else {
-      report("Connect and open a project chat to view this link.")
-      return
+  private func forgeTarget(_ url: URL, projectID: String?, projects: [Project]) -> ChatForgeItem? {
+    guard let reference = ChatLink.web(url).forgeItem(project: projectID ?? "") else { return nil }
+    guard case .pullRequest(let ref) = reference else {
+      return projectID == nil ? nil : reference
     }
+    let ordered = projects.filter { $0.id == projectID } + projects.filter { $0.id != projectID }
+    let exact = ordered.first { $0.repositoryKey?.lowercased() == "\(ref.host)/\(ref.repository)" }
+    let sameHost = ordered.first { $0.repositoryKey?.lowercased().hasPrefix(ref.host + "/") == true }
+    let workspaceFolder = ordered.first { $0.id == projectID && $0.repositoryKey == nil }
+    guard let project = exact ?? sameHost ?? workspaceFolder else { return nil }
+    return ChatLink.web(url).forgeItem(project: project.id)
+  }
+
+  @discardableResult
+  func showForgeLink(_ url: URL, chat: String) -> Bool {
+    let project = shell.chats.first { $0.id == chat }?.projectID
+    guard let reference = forgeTarget(url, projectID: project, projects: shell.projects),
+      let panel = inspector(reference.title, chatID: chat) else { return false }
+    configureForgePanel(panel, ref: reference, url: url, reader: panel.remote as? any ChatLinkSourceControl)
+    return true
+  }
+
+  private func configureForgePanel(
+    _ panel: Inspector, ref: ChatForgeItem, url: URL, reader: (any ChatLinkSourceControl)?
+  ) {
     panel.reloadAction = { [weak panel] in
-      guard let panel else { return }
-      panel.loadLinkedItem(reference, url: url, reader: panel.remote as? any ChatLinkSourceControl)
+      panel?.loadLinkedItem(ref, url: url, reader: reader)
     }
     panel.reload()
   }
 
-  func showChatFile(_ path: String, line: Int?, chat: String) {
-    guard connected, let reader = server as? any ProjectFilesReader else {
+  func showChatFile(_ path: String, line: Int?, chat: String, remoteReader: (any ProjectFilesReader)? = nil) {
+    guard connected, let reader = remoteReader ?? (server as? any ProjectFilesReader) else {
       report("Connect to the chat's environment to open this file.")
       return
     }
@@ -171,7 +274,7 @@ extension Workspace {
     let scene = Surface()
     panel.contentView = scene
     let files = ProjectFilesView(reader, chat: chat, style: s,
-      local: owner?.root.destination?.local == true, contentsOnly: true)
+      local: remoteReader == nil && owner?.destination?.local == true, contentsOnly: true)
     scene.put(files, 0, 0, 860, 526)
     files.autoresizingMask = [.width, .height]
     let close = s.button("Done") { [weak panel, weak window] in
@@ -184,28 +287,76 @@ extension Workspace {
     files.reload(path: path, line: line)
   }
 
-  func offerChatPanel(checkout: Checkout? = nil) {
-    guard p.proactivePanelsEnabled == true, connected, inspector == nil, let chat = current else { return }
+  func offerChatPanel(previous: Chat? = nil) {
+    guard p.proactivePanelsEnabled == true, connected, let chat = current else { return }
     let children = shell.chats.filter { $0.parentID == chat.id }
-    let pullRequest = chat.sidebarPullRequests?.first.flatMap { webAddress($0.url) }
-      ?? checkout?.pr.flatMap { webAddress($0.url) }
-    let files = checkout?.workingTree.files ?? []
-    guard let kind = ProactiveChatPanel.choose(
-      subagents: children.contains { $0.status == .working || $0.needsYou },
-      pullRequest: pullRequest != nil, files: files.count,
-      lines: files.reduce(0) { $0 + $1.insertions + $1.deletions }
-    ), offeredChatPanels[chat.id, default: []].insert(kind).inserted else { return }
-    switch kind {
-    case .subagents:
-      guard let panel = inspector("Subagents", chatID: chat.id) else { return }
-      panel.status.stringValue = "Subagents"
-      for child in children {
-        panel.line(child.title) { [weak self] in self?.openSideThread(child.id) }
+    let activeChildren = children.contains { $0.status == .working || $0.needsYou }
+    let pullRequest = chat.sidebarPullRequests?.lazy.compactMap { webAddress($0.url) }
+      .first { forgeTarget($0, projectID: chat.projectID, projects: shell.projects) != nil }
+    let kind = ProactiveChatPanel.choose(subagents: activeChildren, pullRequest: pullRequest != nil, files: 0, lines: 0)
+    if let kind, inspector == nil, offeredChatPanels[chat.id, default: []].insert(kind).inserted {
+      switch kind {
+      case .subagents:
+        if let panel = inspector("Subagents", chatID: chat.id) {
+          panel.status.stringValue = "Subagents"
+          for child in children {
+            panel.line(child.title) { [weak self] in self?.openSideThread(child.id) }
+          }
+        }
+      case .pullRequest:
+        if let pullRequest { showForgeLink(pullRequest, chat: chat.id) }
+      case .changes: break
       }
-    case .pullRequest:
-      if let pullRequest { showForgeLink(pullRequest, chat: chat.id) }
-    case .changes:
-      inspectChanges()
+    }
+
+    guard chat.status == .done, chat.activeRunID == nil, let run = chat.resultID,
+      proactiveTurnSeen[chat.id] != run, pullRequest == nil, !activeChildren,
+      previous?.id != chat.id || previous?.activeRunID == nil || previous?.activeRunID == run else { return }
+    guard inspector == nil else {
+      proactiveTurnSeen[chat.id] = run
+      return
+    }
+    let read: (String, String) async throws -> CompletedTurnChanges
+    if let proactiveTurnRead { read = proactiveTurnRead }
+    else if let remote = server as? RemoteServer {
+      read = { try await remote.completedTurnChanges(chat: $0, run: $1) }
+    } else { return }
+    let prior = proactiveTurnRequest
+    if prior?.chat == chat.id, prior?.run == run {
+      if prior?.revision != inspectorRevision { proactiveTurnSeen[chat.id] = run }
+      if proactiveTurnTask != nil || prior?.revision != inspectorRevision { return }
+    }
+    proactiveTurnTask?.cancel()
+    let revision = inspectorRevision
+    proactiveTurnRequest = (chat.id, run, revision)
+    proactiveTurnTask = Task { [weak self] in
+      defer {
+        if self?.proactiveTurnRequest?.revision == revision, self?.proactiveTurnRequest?.run == run {
+          self?.proactiveTurnTask = nil
+        }
+      }
+      for delay in [0, 1, 2, 4, 8] {
+        if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+        guard !Task.isCancelled, self?.inspectorRevision == revision else { return }
+        let response = try? await read(chat.id, run)
+        guard let self, !Task.isCancelled, p.proactivePanelsEnabled == true, connected,
+          current?.id == chat.id, current?.resultID == run, current?.activeRunID == nil,
+          inspector == nil, inspectorRevision == revision else { return }
+        switch response {
+        case .waiting, nil: continue
+        case .belowThreshold:
+          proactiveTurnSeen[chat.id] = run
+          return
+        case .ready(let patch):
+          proactiveTurnSeen[chat.id] = run
+          guard !patch.isEmpty, let panel = inspector("Changes", chatID: chat.id) else { return }
+          panel.showingChanges = true
+          panel.changesScope = .turn
+          panel.proactiveTurnPatch = patch
+          panel.reload()
+          return
+        }
+      }
     }
   }
 
@@ -278,9 +429,9 @@ final class ChatLinkLabel: NSTextField {
     guard glyph < manager.numberOfGlyphs else { return false }
     let index = manager.characterIndexForGlyph(at: glyph)
     guard index < storage.length,
-      let raw = storage.attribute(.link, at: index, effectiveRange: nil) as? String,
-      let target = ChatLink(raw) else { return false }
-    openLink(target, event.buttonNumber == 2 || event.modifierFlags.contains(.command))
+      let attribute = storage.attribute(.link, at: index, effectiveRange: nil),
+      let target = ChatLink(attribute: attribute) else { return false }
+    openLink(target, target.opensAlternate(event))
     return true
   }
 }
@@ -299,6 +450,12 @@ enum ChatForgeItem {
 
 struct ChatReviewFile {
   let name, patch: String
+
+  var changedLines: Int {
+    patch.split(separator: "\n").filter {
+      ($0.hasPrefix("+") || $0.hasPrefix("-")) && !$0.hasPrefix("+++ ") && !$0.hasPrefix("--- ")
+    }.count
+  }
 
   static func read(_ patch: String) -> [Self] {
     var files = [Self]()
@@ -353,6 +510,7 @@ extension Inspector {
   func loadPullRequestCode(_ ref: ChatPullRequestRef, reader: any ChatLinkSourceControl, cursor: String?) {
     guard !busy else { return }
     if cursor == nil {
+      cancelDiffFiles()
       doc.subviews = []
       selectedPath = nil
       show("")
@@ -368,18 +526,8 @@ extension Inspector {
       if let previous = doc.subviews.last, previous.identifier?.rawValue == "more" {
         previous.removeFromSuperview()
       }
-      for file in files {
-        line(file.name) { [weak self] in
-          guard let self else { return }
-          let closing = selectedPath == file.name
-          selectedPath = closing ? nil : file.name
-          show(closing ? "" : file.patch)
-        }
-      }
-      if workspace?.p.diffFilesCollapsed == false, let first = files.first, selectedPath == nil {
-        selectedPath = first.name
-        show(first.patch)
-      }
+      addReviewFiles(files, expanded: workspace?.p.diffFilesCollapsed == false)
+      if files.isEmpty, !diff.patch.isEmpty { show(diff.patch) }
       if let next = diff.nextCursor, next != cursor {
         line("Load more files") { [weak self] in
           self?.loadPullRequestCode(ref, reader: reader, cursor: next)

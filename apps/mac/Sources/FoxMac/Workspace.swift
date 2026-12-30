@@ -235,6 +235,13 @@ final class Workspace: Surface {
   }
   lazy var pinnedChatPane = s.button("Pin a pane") { [weak self] in self?.togglePinnedChatPane() }
   var offeredChatPanels: [String: Set<ProactiveChatPanel>] = [:]
+  var externalChatLinkOpen: ((URL) -> Void)?
+  var lastProactiveChat: String?
+  var proactiveTurnRead: ((String, String) async throws -> CompletedTurnChanges)?
+  var proactiveTurnTask: Task<Void, Never>?
+  var proactiveTurnSeen: [String: String] = [:]
+  var proactiveTurnRequest: (chat: String, run: String, revision: Int)?
+  var inspectorRevision = 0
   private var changesChat: String?
   private(set) var changesTask: Task<Void, Never>?
   var sidebarChangesRead: ((String) async throws -> Int?)?
@@ -265,14 +272,9 @@ final class Workspace: Surface {
         } else if let path = await reader.directory(target) {
           if let remote {
             count = try await remote.branchChangesFileCount(path)
-            if self?.p.proactivePanelsEnabled == true, self?.inspector == nil,
-              let checkout = try? await reader.checkout(path), !Task.isCancelled {
-              self?.offerChatPanel(checkout: checkout)
-            }
           } else {
             let checkout = try await reader.checkout(path)
             count = checkout.workingTree.filesOmitted == true ? nil : checkout.workingTree.files.count
-            if !Task.isCancelled { self?.offerChatPanel(checkout: checkout) }
           }
         } else {
           count = nil
@@ -1012,7 +1014,17 @@ final class Workspace: Surface {
     }
   }
   func apply(_ value: Preferences, refreshSettings: Bool = true, appearancePreview: Preferences? = nil) {
+    let changedLayout = p.showTabs != value.showTabs
+    let previousChat = current?.id ?? selected?.chatID
     p = value
+    if changedLayout {
+      cancelDrag()
+      zoomed = nil
+      if usesWorkspaceTabs { tabs.promoteClassicChat() }
+      if !usesWorkspaceTabs, selected == nil, let id = previousChat ?? shell.chats.first?.id {
+        tabs.openClassicChat(id)
+      }
+    }
     if live { NativeStrings.choice = value.language }
     s = Style(appearancePreview ?? value)
     configure()
@@ -1051,6 +1063,7 @@ final class Workspace: Surface {
         return
       }
       p = value
+      if previous.pinnedWorkspacePane != value.pinnedWorkspacePane { needsLayout = true }
       if previous.sidebarProjectSortOrder != value.sidebarProjectSortOrder { updateSidebar() }
       for host in Array(panes.values) + Array(parked.values) {
         if let conversation = host.content as? Conversation {
@@ -1106,6 +1119,7 @@ final class Workspace: Surface {
     let ids = Set(shell.chats.map(\.id))
     pendingChats.subtract(ids)
     offeredChatPanels = offeredChatPanels.filter { ids.contains($0.key) }
+    proactiveTurnSeen = proactiveTurnSeen.filter { ids.contains($0.key) }
     for id in tabs.ids {
       var tree = tabs.layouts[id]
       for pane in tree?.leaves ?? [] {
@@ -1128,7 +1142,7 @@ final class Workspace: Surface {
       if let first = shell.chats.first(where: { row in
         !elsewhere.contains { $0.workspace.tabs.containing(.chat(row.id)) != nil }
       }) {
-        tabs.open(first.id)
+        if usesWorkspaceTabs { tabs.open(first.id) } else { tabs.openClassicChat(first.id) }
       }
     }
     if let pendingDraftLink, !state.stale {
@@ -1144,12 +1158,8 @@ final class Workspace: Surface {
       if let announcement = ScreenReaderAnnouncements.statusChange(from: previousChat.status, to: chat.status) {
         focused?.announceChat(announcement)
       }
-      if p.proactivePanelsEnabled == true, previousChat.status == .working, chat.status == .done {
-        changesChat = nil
-        updateChromeChanges(for: chat.id)
-      }
     }
-    offerChatPanel()
+    offerChatPanel(previous: previousChat)
   }
   private func recoverOlderTab(_ id: String, shelf: OlderSettledShelf, remote: RemoteServer) {
     guard connected, hasShell, !shell.stale, recoveringOlderTabs.insert(id).inserted else { return }
@@ -1188,10 +1198,11 @@ final class Workspace: Surface {
       return
     }
     let previous = tabs.active
-    tabs.open(id)
+    if usesWorkspaceTabs { tabs.open(id) } else { tabs.openClassicChat(id) }
     rememberPreviousTab(previous)
     displayTab()
     focus(selected)
+    offerChatPanel()
   }
   func selectTab(_ id: String) {
     guard tabs.layouts[id] != nil else { return }
@@ -1211,6 +1222,7 @@ final class Workspace: Surface {
     closeTabs([id])
   }
   func reopenClosedTab() {
+    guard usesWorkspaceTabs else { return }
     guard hasShell, !shell.stale else {
       report("Wait for the workspace to connect first.")
       return
@@ -1326,8 +1338,13 @@ final class Workspace: Surface {
         browser.loadPage()
       #endif
     }
-    view.transcript.openLink = { [weak self] target, alternate in
-      self?.openChatLink(target, in: id, alternate: alternate)
+    view.transcript.openLink = { [weak self, weak view] target, alternate in
+      if case .file(let path, let line) = target {
+        let relative = ProjectFilesView.relativePath(path, cwd: view?.transcript.root ?? "")
+        self?.openChatLink(.file(relative, line: line), in: id, alternate: alternate)
+      } else {
+        self?.openChatLink(target, in: id, alternate: alternate)
+      }
     }
     view.workspace = self
     view.workerApprovals.openWorker = { [weak self] in self?.openSideThread($0) }
@@ -1395,7 +1412,7 @@ final class Workspace: Surface {
   }
 
   private func launchTerminalTab(agent: NativeAgent?, worktree: Bool) {
-    guard canLaunchTerminal, let project = chromeProject else { return }
+    guard usesWorkspaceTabs, canLaunchTerminal, let project = chromeProject else { return }
     let thread = UUID().uuidString.lowercased()
     let ref = agent.map { TerminalRef(chatID: thread, agent: $0) }
       ?? TerminalRef(chatID: thread, terminalID: "term-1")
@@ -1566,17 +1583,7 @@ final class Workspace: Surface {
       }
       options += terminals.map { info in
         Command("Terminal", "Resume " + info.label) { [weak self] in
-          guard let self else { return }
-          let pane = Pane.terminal(info.threadId, info.terminalId)
-          if let existing = tabs.containing(pane) {
-            tabs.remember(pane, in: existing)
-            selectTab(existing)
-          } else {
-            tabs.insert(.pane(pane))
-            zoomed = nil
-            displayTab()
-            focus(pane)
-          }
+          self?.resumeWorkspaceTerminal(chat: info.threadId, terminal: info.terminalId)
         }
       }
       #if !FOX_STORE
@@ -1753,12 +1760,13 @@ final class Workspace: Surface {
     let showChanges = canReadWorkspaceFiles && (changeCount ?? 0) > 0 && inspector?.showingChanges != true
     let changesWidth = showChanges ? rightPanel.intrinsicContentSize.width + Measures.toolbarChangesInset : 0
     let detailsWidth = current == nil ? 0 : Measures.chromeControl
-    let hasWorkspaceTab = !tabs.ids.isEmpty
+    let hasWorkspaceTab = selected != nil
     let pin = p.pinnedWorkspacePane ?? .none
     pinnedChatPane.title = pin.title
     pinnedChatPane.setAccessibilityLabel(pin.title)
     pinnedChatPane.contentTintColor = s.text
-    let pinVisible = p.showTabs != false && current != nil && pin != .none && pin != .changes
+    let pinVisible = usesWorkspaceTabs && current != nil && pin != .none
+    if pin == .changes { pinnedChatPane.title = rightPanel.title }
     let pinWidth = pinVisible ? pinnedChatPane.intrinsicContentSize.width + 12 : 0
     foxMenu.setAccessibilityRole(.checkBox)
     foxMenu.state = foxPanelOpen ? .on : .off
@@ -1773,8 +1781,8 @@ final class Workspace: Surface {
     details.toolTip = detailLabel
     let controls: [(ActionButton, CGFloat)] = [
       (projectMenu, projectWidth), (foxMenu, hasWorkspaceTab && !scratch && canReadWorkspaceFiles && chromeProject != nil ? Measures.chromeControl : 0), (details, detailsWidth),
-      (pinnedChatPane, pinWidth), (rightPanel, changesWidth),
-      (split, hasWorkspaceTab ? Measures.splitControlWidth : 0),
+      (pinnedChatPane, pinWidth), (rightPanel, pinVisible && pin == .changes ? 0 : changesWidth),
+      (split, usesWorkspaceTabs && hasWorkspaceTab ? Measures.splitControlWidth : 0),
     ]
     let toolbarLeft = w - Measures.toolbarTrailingInset - controls.reduce(0) { $0 + $1.1 }
     let rule = Measures.hairline(in: window)
@@ -1802,10 +1810,10 @@ final class Workspace: Surface {
     let disclosure = Measures.disclosureSymbol
     put(projectChevron, projectMenu.frame.maxX - Measures.toolbarProjectInset,
       projectMenu.frame.midY - disclosure / 2, disclosure, disclosure)
-    undoClose.isHidden = tabs.recentlyClosed.isEmpty
+    undoClose.isHidden = !usesWorkspaceTabs || tabs.recentlyClosed.isEmpty
     let reservedTabs = Measures.chromeControl * (undoClose.isHidden ? 1 : 2)
     layoutTabs(left: left, available: max(0, toolbarLeft - left - reservedTabs))
-    newTab.isHidden = hasShell && !hasProjects && !hasWorkspaceTab
+    newTab.isHidden = !usesWorkspaceTabs || hasShell && !hasProjects && !hasWorkspaceTab
     put(undoClose, newTab.frame.maxX, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
     notice.isHidden = warning.isEmpty
     let warningInset = Measures.toolbarWarningInset

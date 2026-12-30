@@ -153,23 +153,21 @@ extension Settings {
       "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long chats. Saved on this device.",
       \.resizeImageAttachments, default: true, reset: "Reset image attachment resizing to default")
     if targetRow == "Show skills in slash menu" { composerAdvancedExpanded = true }
-    let advanced = workspace.s.button("Advanced", composerAdvancedExpanded ? "chevron.down" : "chevron.right") {
-      [weak self] in
+    let style = workspace.s
+    let advanced = SidebarAction("Advanced", nil, style) { [weak self] in
       guard let self else { return }
       composerAdvancedExpanded.toggle()
       targetRow = nil
       render()
     }
-    advanced.imagePosition = .imageLeading
-    advanced.contentTintColor = workspace.s.muted
-    advanced.attributedTitle = NSAttributedString(string: "Advanced", attributes: [
-      .font: workspace.s.font(-2), .foregroundColor: workspace.s.muted,
-    ])
-    advanced.image = advanced.image?.withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
+    advanced.leadingIconX = 17
+    advanced.leadingLabelX = 37
+    advanced.icon.image = style.symbol(composerAdvancedExpanded ? "chevron.down" : "chevron.right", size: 10)
+    advanced.iconSize = 10
+    advanced.label.font = style.font(-2)
+    advanced.label.textColor = style.muted
     advanced.setAccessibilityValue(composerAdvancedExpanded ? "Expanded" : "Collapsed")
-    let disclosure = Surface()
-    disclosure.put(advanced, 8, 0, 84, 29)
-    rows.block(disclosure, height: 30, target: "Advanced")
+    rows.block(advanced, height: 42, target: "Advanced")
     if composerAdvancedExpanded {
       chatToggle(rows, "Show skills in slash menu",
         "Also include skills in the / command menu. Skills always appear when you type $.",
@@ -267,7 +265,7 @@ extension Settings {
     reset: String? = nil, _ save: @escaping (inout Preferences, Value) -> Void
   ) {
     let names = options.map(menuTitle ?? title)
-    let control = Choice(label, names, (menuTitle ?? title)(current)) { [weak self] selected in
+    let control = ChatSettingsChoice(workspace.s, label, names, (menuTitle ?? title)(current)) { [weak self] selected in
       guard let index = names.firstIndex(of: selected) else { return }
       self?.change { save(&$0, options[index]) }
     }
@@ -306,5 +304,65 @@ extension Workspace {
     #else
       applySettings(next)
     #endif
+  }
+}
+
+final class ChatSettingsChoice: Choice {
+  private let style: Style
+  private let popup = NSPopover()
+
+  init(_ style: Style, _ label: String, _ values: [String], _ selected: String, _ choose: @escaping (String) -> Void) {
+    self.style = style
+    super.init(label, values, selected, choose)
+    popup.behavior = .transient
+    popup.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func mouseDown(with event: NSEvent) { openChoices() }
+  override func keyDown(with event: NSEvent) {
+    if [36, 49, 76, 125, 126].contains(event.keyCode) { openChoices() }
+    else { super.keyDown(with: event) }
+  }
+  override func accessibilityPerformPress() -> Bool {
+    guard isEnabled else { return false }
+    openChoices()
+    return true
+  }
+
+  func choices() -> WindowFrameMenu {
+    let actions = NSMenu()
+    actions.autoenablesItems = false
+    for (index, option) in itemArray.enumerated() {
+      let item = ChatMenuItem(title: option.title, action: #selector(ChatMenuItem.invokeChatAction), keyEquivalent: "")
+      item.target = item
+      item.state = index == indexOfSelectedItem ? .on : .off
+      item.isEnabled = option.isEnabled
+      item.run = { [weak self] in
+        self?.selectItem(at: index)
+        self?.change()
+      }
+      actions.addItem(item)
+    }
+    let font = style.font(-2)
+    let width = itemTitles.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 46 }.max() ?? 0
+    let menu = WindowFrameMenu(actions, style: style, width: max(bounds.width, width))
+    menu.selection = { [weak self] in self?.popup.close() }
+    menu.cancelMenu = { [weak self] in self?.popup.close() }
+    return menu
+  }
+
+  private func openChoices() {
+    guard isEnabled, window != nil else { return }
+    if popup.isShown { popup.close(); return }
+    let menu = choices()
+    let controller = NSViewController()
+    controller.view = menu
+    popup.contentViewController = controller
+    popup.contentSize = menu.frame.size
+    popup.appearance = style.appearance
+    popup.show(relativeTo: bounds, of: self, preferredEdge: isFlipped ? .maxY : .minY)
+    menu.focusMenu(at: indexOfSelectedItem)
   }
 }

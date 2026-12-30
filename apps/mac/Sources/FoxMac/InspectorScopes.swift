@@ -45,8 +45,10 @@ extension Inspector {
   func setScope(_ scope: ChangesScope) {
     guard showingChanges else { return }
     previewTask?.cancel()
+    cancelDiffFiles()
     forceLoadScope?.cancel()
     changesScope = scope
+    proactiveTurnPatch = nil
     selectedPath = nil
     patchText = ""
     show("")
@@ -69,11 +71,18 @@ extension Inspector {
   }
 
   func loadReviewScope() {
+    if changesScope == .turn, let proactiveTurnPatch {
+      reset()
+      status.stringValue = changesScope.rawValue
+      showReviewPatch(proactiveTurnPatch)
+      return
+    }
     guard let remote = remote as? RemoteServer else {
       status.stringValue = "This comparison requires a connected server."
       return
     }
     let scope = changesScope
+    cancelDiffFiles()
     doc.subviews = []
     controls.arrangedSubviews.forEach { $0.removeFromSuperview() }
     status.stringValue = "Loading changes…"
@@ -110,7 +119,7 @@ extension Inspector {
             doc.addSubview(row)
           }
         } else {
-          show(patch)
+          showReviewPatch(patch)
           if scope == .commit, let commit = selectedCommit {
             let button = s.button("Choose Another Commit") { [weak self] in
               self?.selectedCommit = nil
@@ -135,5 +144,13 @@ extension Inspector {
         self?.status.stringValue = error.localizedDescription
       }
     }
+  }
+
+  private func showReviewPatch(_ patch: String) {
+    let files = ChatReviewFile.read(patch)
+    let small = files.count <= 10 && files.reduce(0, { $0 + $1.changedLines }) <= 400
+    addReviewFiles(files, expanded: small || workspace?.p.diffFilesCollapsed == false)
+    show(files.isEmpty ? patch : "")
+    needsLayout = true
   }
 }

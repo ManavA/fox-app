@@ -135,7 +135,7 @@ import FoxKit
     func section(_ title: String, framed: Bool = true, gapAfter: CGFloat? = nil) {
       let card = Surface()
       if framed {
-        card.paint(style.panel, 8, style.line.withAlphaComponent(general ? 0.75 : 0.4))
+        card.paint(style.panel, 8, style.line.withAlphaComponent(general ? 0.75 : chatPage ? 0.55 : 0.4))
         if general { card.layer?.masksToBounds = true }
       }
       let label = style.label(general ? NativeStrings.text(title) : title, general ? 1 : 0, style.text, chatPage ? .medium : .semibold)
@@ -262,7 +262,7 @@ import FoxKit
         return field
       }
       let displayName = general ? NativeStrings.text(name) : name
-      title = multilineTitle ? NSTextField(wrappingLabelWithString: displayName) : style.label(displayName, -1)
+      title = (multilineTitle || chatPage) ? NSTextField(wrappingLabelWithString: displayName) : style.label(displayName, -1)
       title.font = style.font(-1)
       title.textColor = style.text
       title.toolTip = name
@@ -316,7 +316,7 @@ import FoxKit
       icon.imageScaling = .scaleProportionallyDown
       icon.contentTintColor = style.muted
       icon.setAccessibilityElement(false)
-      separator.paint(style.line.withAlphaComponent(general ? 0.58 : 0.23))
+      separator.paint(style.line.withAlphaComponent(general ? 0.58 : chatPage ? 0.32 : 0.23))
       subviews = [separator, icon, title, state] + controls + self.details
       if let helpLink { addSubview(helpLink.button) }
       if let reset { addSubview(reset) }
@@ -333,7 +333,12 @@ import FoxKit
         state.isHidden = true
         let disclosure = chatPage && name == "Advanced"
         separator.isHidden = !disclosure || !separated
-        if disclosure { put(separator, 1, 0, width - 2, 0.5) }
+        if disclosure {
+          put(separator, 1, 0, width - 2, 0.5)
+          let height = block.height ?? 42
+          put(block.view, 0, 0, width, height)
+          return height
+        }
         let compact = appearancePage && ["Look", "Color scheme", "Terminal settings scope"].contains(name)
         let inset: CGFloat = appearancePage && ["Look", "Color scheme"].contains(name) ? 0 : 8
         let contentWidth = width - inset * 2
@@ -351,7 +356,8 @@ import FoxKit
       let top: CGFloat = 12
       let fontPickers = appearancePage && controls.count == 2 &&
         controls.allSatisfy { ($0 as? Choice)?.accessibilityLabel()?.hasPrefix(name + " ") == true }
-      let stacked = (general && width < 450 || fontPickers && width < 585) && !controls.isEmpty
+      let stacked = (general && width < 450 || fontPickers && width < 585
+        || chatPage && width < 480 && controls.contains { $0 is Choice }) && !controls.isEmpty
       var right = width - 16
       separator.isHidden = !separated
       put(separator, 1, 0, width - 2, 0.5)

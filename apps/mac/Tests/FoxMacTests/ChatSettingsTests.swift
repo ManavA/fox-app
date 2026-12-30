@@ -43,6 +43,8 @@ extension ChatSettingsTests {
     #expect(ChatLink("Sources/route.swift:42:7") == .file("Sources/route.swift", line: 42))
     #expect(ChatLink("https://github.com/fox/trail-map/pull/2")?.isForgeItem == true)
     #expect(ChatLink("https://github.com/fox/trail-map")?.isForgeItem == false)
+    #expect(ChatLink("https://gitlab.example/fox/maps/trail-map/-/merge_requests/2")?.isForgeItem == true)
+    #expect(ChatLink("https://github.example/fox/trail-map/pull/2")?.isForgeItem == true)
     #expect(ChatLink("javascript:alert(1)") == nil)
     #expect(ProactiveChatPanel.choose(subagents: true, pullRequest: true, files: 4, lines: 100) == .subagents)
     #expect(ProactiveChatPanel.choose(subagents: false, pullRequest: true, files: 4, lines: 100) == .pullRequest)
@@ -167,7 +169,6 @@ extension ChatSettingsTests {
     workspace.togglePinnedChatPane()
     #expect(workspace.inspector == nil)
 
-    workspace.p.fileLinkOpenTarget = .panel
     workspace.openChatLink(.file("Sources/MapCamera.swift", line: 8), in: "trail-map")
     #expect(workspace.inspector?.chat == "trail-map")
     #expect(workspace.inspector?.files != nil)
@@ -175,15 +176,17 @@ extension ChatSettingsTests {
     workspace.inspectChanges()
     let inspector = try #require(workspace.inspector)
     await inspector.loadTask?.value
-    #expect(inspector.selectedPath == nil)
+    await inspector.initialDiffLoads?.value
+    let auto = inspector.expandedDiffPaths
+    #expect(auto.count > 1)
+    let path = try #require(auto.sorted().first)
+    inspector.toggleDiff(path)
+    #expect(inspector.expandedDiffPaths == auto.subtracting([path]))
     workspace.p.diffFilesCollapsed = false
     inspector.reload()
     await inspector.loadTask?.value
-    let expanded = try #require(inspector.selectedPath)
-    await inspector.previewTask?.value
-    #expect(!inspector.patchText.isEmpty)
-    inspector.toggleDiff(expanded)
-    #expect(inspector.selectedPath == nil && inspector.patchText.isEmpty)
+    await inspector.initialDiffLoads?.value
+    #expect(inspector.expandedDiffPaths == auto)
     inspector.dismiss()
 
     workspace.p.proactivePanelsEnabled = true
@@ -192,6 +195,25 @@ extension ChatSettingsTests {
     workspace.inspector?.dismiss()
     workspace.offerChatPanel()
     #expect(workspace.inspector == nil)
+  }
+
+  @Test func classicLayoutAndPinChangesUpdateTheVisibleWorkspace() throws {
+    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    workspace.frame.size = NSSize(width: 1440, height: 900)
+    workspace.update(try JSONDecoder().decode(ShellState.self, from: Data(
+      #"{"projects":[],"chats":[{"id":"trail-map","projectID":"trail-map","title":"Check the trail","status":"idle","updatedAt":0,"unread":false}],"groups":[],"stale":false}"#.utf8)))
+    workspace.showPanel(.chat("field-notes"))
+    workspace.layoutSubtreeIfNeeded()
+    let settings = Settings(workspace)
+    settings.change { $0.pinnedWorkspacePane = .files }
+    workspace.layoutSubtreeIfNeeded()
+    #expect(workspace.pinnedChatPane.title == "Files")
+    settings.change { $0.showTabs = false }
+    workspace.layoutSubtreeIfNeeded()
+    #expect(workspace.newTab.isHidden)
+    #expect(workspace.leaves == [.chat("field-notes")])
+    settings.change { $0.showTabs = true }
+    #expect(workspace.leaves.contains(.chat("trail-map")))
   }
 
   @Test func linkReferencesAndStatusTransitionsMatchTheirConsumers() throws {
@@ -229,7 +251,10 @@ extension ChatSettingsTests {
   @Test func linkedItemActionsLoadOverviewCodeAndErrorsFromTheEnvironment() async throws {
     let remote = FixtureServer()
     let workspace = Workspace(remote, Preferences(), Tabs(), live: false)
+    workspace.update(.init(projects: [Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")],
+      chats: [Chat(id: "trail-map", projectID: "trail-map", title: "Check the trail", status: .idle, updatedAt: .now)]))
     let inspector = Inspector("Pull request #2", "trail-map", remote, workspace)
+    workspace.inspector = inspector
     let reference = ChatPullRequestRef(projectId: "trail-map", host: "github.com",
       repository: "fox/trail-map", number: 2)
     let url = try #require(URL(string: "https://github.com/fox/trail-map/pull/2"))
@@ -241,17 +266,22 @@ extension ChatSettingsTests {
     let code = try #require(inspector.controls.arrangedSubviews.compactMap { $0 as? ActionButton }.first { $0.title == "Code" })
     code.run?()
     await inspector.loadTask?.value
-    #expect(inspector.selectedPath == nil)
-    let file = try #require(inspector.doc.subviews.first as? ActionButton)
-    #expect(file.title == "route.swift")
-    file.run?()
-    #expect(inspector.patchText.contains("+northRidge"))
-    file.run?()
-    #expect(inspector.patchText.isEmpty)
+    #expect(inspector.expandedDiffPaths.isEmpty)
+    let file = try #require(inspector.doc.subviews.first as? InspectorDiffFile)
+    #expect(file.path == "route.swift")
+    file.disclosure?.run?()
+    #expect(file.renderedPatch.contains("+northRidge"))
+    file.disclosure?.run?()
+    #expect(inspector.expandedDiffPaths.isEmpty)
     workspace.p.diffFilesCollapsed = false
     code.run?()
     await inspector.loadTask?.value
-    #expect(inspector.selectedPath == "route.swift")
+    #expect(inspector.expandedDiffPaths == ["route.swift", "notes.md"])
+    let notes = try #require(inspector.doc.subviews.last as? InspectorDiffFile)
+    #expect(!notes.renderedPatch.contains("+  field notes"))
+    Settings(workspace).change { $0.diffIgnoreWhitespace = false }
+    #expect(notes.renderedPatch.contains("+  field notes"))
+    #expect(inspector.expandedDiffPaths == ["route.swift", "notes.md"])
 
     let issue = ChatIssueRef(projectId: "field-notes", tracker: "github", host: "github.com",
       scope: "fox/field-notes", key: "4")
@@ -283,6 +313,175 @@ private actor ChatLinkFixture: ChatLinkSourceControl {
   func chatPullRequestDiff(_ ref: ChatPullRequestRef, cursor: String?) throws -> ChatPullRequestDiff {
     guard ref == requestedPullRequest, cursor == nil else { throw FoxClientError.invalidFrame }
     return try JSONDecoder().decode(ChatPullRequestDiff.self, from: Data(
-      #"{"patch":"diff --git a/route.swift b/route.swift\n--- a/route.swift\n+++ b/route.swift\n@@ -1 +1 @@\n-old\n+northRidge","truncated":false,"nextCursor":null}"#.utf8))
+      #"{"patch":"diff --git a/route.swift b/route.swift\n--- a/route.swift\n+++ b/route.swift\n@@ -1 +1 @@\n-old\n+northRidge\ndiff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-field notes\n+  field notes","truncated":false,"nextCursor":null}"#.utf8))
+  }
+}
+
+
+extension ChatSettingsTests {
+  @Test func proactiveChangesWaitForTheCompletedTurnAndShowItsDiff() async throws {
+    var settings = Preferences()
+    settings.proactivePanelsEnabled = true
+    let workspace = Workspace(FixtureServer(sample: true), settings, Tabs(), live: false)
+    workspace.connected = true
+    var reads = [String]()
+    workspace.proactiveTurnRead = { chat, run in
+      reads.append(chat + "/" + run)
+      guard run == "ridge" else { return .belowThreshold }
+      return .ready("diff --git a/route.swift b/route.swift\n--- a/route.swift\n+++ b/route.swift\n@@ -1 +1 @@\n-old\n+ridge")
+    }
+    func update(_ state: String, _ run: String, completed: Bool) throws {
+      let details = completed ? #""resultID":"\#(run)""# : #""activeRunID":"\#(run)""#
+      workspace.update(try JSONDecoder().decode(ShellState.self, from: Data(
+        #"""
+        {"projects":[{"id":"trail-map","name":"trail-map","path":"/sample/trail-map"}],"chats":[
+        {"id":"trail-map","projectID":"trail-map","title":"Check the trail","status":"\#(state)",
+        "updatedAt":0,"unread":false,\#(details)}],"groups":[],"stale":false}
+        """#.utf8)))
+    }
+    try update("working", "short", completed: false)
+    await workspace.changesTask?.value
+    #expect(workspace.inspector == nil && reads.isEmpty)
+    try update("done", "short", completed: true)
+    await workspace.proactiveTurnTask?.value
+    #expect(workspace.inspector == nil && reads == ["trail-map/short"])
+    try update("working", "ridge", completed: false)
+    #expect(workspace.inspector == nil)
+    try update("done", "ridge", completed: true)
+    await workspace.proactiveTurnTask?.value
+    #expect(reads == ["trail-map/short", "trail-map/ridge"])
+    #expect(workspace.inspector?.changesScope == .turn)
+    #expect(workspace.inspector?.expandedDiffPaths == ["route.swift"])
+    workspace.inspector?.dismiss()
+    workspace.offerChatPanel()
+    #expect(workspace.inspector == nil)
+  }
+
+  @Test func narrowChatRowsPreserveTheTitleAndSelectionAndThemedChoicesInvoke() throws {
+    var preferences = Preferences()
+    preferences.sendShortcut = .multiline
+    let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    settings.frame.size = SettingsWindow.minimumSize
+    settings.select(.chat)
+    settings.layoutSubtreeIfNeeded()
+    func descendants(_ view: NSView) -> [NSView] {
+      [view] + view.subviews.flatMap(descendants)
+    }
+    let views = descendants(settings)
+    let send = try #require(views.compactMap { $0 as? ChatSettingsChoice }.first { $0.accessibilityLabel() == "Send shortcut" })
+    #expect(send.frame.width >= 240)
+    let menu = send.choices()
+    #expect(menu.visibleTitles == SendShortcut.allCases.map(\.title))
+    let enter = try #require(descendants(menu).compactMap { $0 as? ActionButton }.first { $0.accessibilityLabel() == "Enter" })
+    enter.run?()
+    #expect(settings.workspace.p.effectiveSendShortcut == .enter)
+    settings.layoutSubtreeIfNeeded()
+    let name = "Open subagents, pull requests, and changes panels proactively"
+    let title = try #require(views.compactMap { $0 as? NSTextField }.first { $0.stringValue == name })
+    #expect(title.frame.height >= 30)
+    let advanced = try #require(descendants(settings).compactMap { $0 as? SidebarAction }.first { $0.accessibilityLabel() == "Advanced" })
+    #expect(advanced.frame.width >= 300)
+    advanced.run?()
+    #expect(settings.composerAdvancedExpanded)
+  }
+
+  @Test func screenReaderTitleDistinguishesInputApprovalAndSettled() {
+    var chat = Chat(id: "trail-map", projectID: "trail-map", title: "Check the trail",
+      status: .needsYou, updatedAt: .now)
+    chat.pendingRequestKind = "command"
+    #expect(chat.windowTitleStatus == "Needs approval")
+    chat.pendingRequestKind = "user_input"
+    #expect(chat.windowTitleStatus == "Needs your input")
+    chat.pendingRequestKind = nil
+    chat.status = .working
+    #expect(chat.windowTitleStatus == "Working")
+    chat.status = .done
+    #expect(chat.windowTitleStatus == nil)
+    chat.status = .idle
+    #expect(chat.windowTitleStatus == nil)
+  }
+}
+
+
+extension ChatSettingsTests {
+  @Test func supportedForgeLinksOpenInFoxUnlessModifiedOrDisabled() throws {
+    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    workspace.frame.size = NSSize(width: 1440, height: 900)
+    workspace.connected = true
+    workspace.update(.init(projects: [Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")],
+      chats: [Chat(id: "trail-map", projectID: "trail-map", title: "Check the trail", status: .idle, updatedAt: .now)]))
+    let url = try #require(URL(string: "https://gitlab.example/fox/maps/trail-map/-/merge_requests/2"))
+    var external = [URL]()
+    workspace.externalChatLinkOpen = { external.append($0) }
+    workspace.layoutSubtreeIfNeeded()
+    let transcript = try #require(workspace.focused?.transcript)
+    transcript.accept(.snapshot([ChatMessage(id: "link", role: .assistant,
+      text: "[Review the merge request](\(url.absoluteString))", createdAt: .now)]))
+    transcript.flush()
+    func prose(in view: NSView) -> TranscriptText? {
+      view as? TranscriptText ?? view.subviews.lazy.compactMap { prose(in: $0) }.first
+    }
+    let rendered = try #require(prose(in: transcript.sheet))
+    let link = try #require(rendered.textStorage?.attribute(.link, at: 0, effectiveRange: nil))
+    #expect(rendered.textView(rendered, clickedOnLink: link, at: 0))
+    #expect(workspace.inspector?.titleLabel.stringValue == "Pull request #2 for Check the trail")
+    workspace.inspector?.dismiss()
+    let event = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero,
+      modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+      clickCount: 1, pressure: 1))
+    let target = try #require(ChatLink(attribute: link))
+    rendered.openLink?(target, target.opensAlternate(event))
+    #expect(external == [url])
+    #expect(workspace.inspector == nil)
+    Settings(workspace).change { $0.pullRequestLinksOpenInApp = false }
+    workspace.openChatLink(.web(url), in: "trail-map")
+    #expect(external == [url, url])
+    #expect(workspace.inspector == nil)
+  }
+
+  @Test func zenShowsTheStreamingAnswerAndKeepsTheFinalAnswer() {
+    let transcript = Transcript(Style(Preferences()))
+    transcript.frame = NSRect(x: 0, y: 0, width: 820, height: 480)
+    transcript.setToolCallVisibility(.zen)
+    let tool = ChatMessage(id: "tool", role: .tool, text: "Check trail-map", createdAt: .now, runID: "ridge")
+    let earlier = ChatMessage(id: "earlier", role: .assistant, text: "I will check the ridge.", createdAt: .now, runID: "ridge")
+    var answer = ChatMessage(id: "answer", role: .assistant, text: "The ridge is 6.4 km.", createdAt: .now, streaming: true, runID: "ridge")
+    transcript.accept(.snapshot([tool, earlier, answer]))
+    transcript.flush()
+    func answers(in view: NSView) -> [String] {
+      if let text = view as? NSTextView { return [text.string] }
+      if let field = view as? NSTextField { return [field.stringValue] }
+      return view.subviews.flatMap { answers(in: $0) }
+    }
+    #expect(answers(in: transcript.sheet).contains { $0.hasPrefix(answer.text) })
+    #expect(!answers(in: transcript.sheet).contains(earlier.text))
+    answer.streaming = false
+    transcript.accept(.upsert(answer))
+    transcript.flush()
+    #expect(answers(in: transcript.sheet).contains(answer.text))
+  }
+
+  @Test func whitespaceFilteringPreservesRealEditsWithinTheSameHunk() {
+    let patch = """
+      @@ -1,2 +1,2 @@
+      -old
+      -same
+      +new
+      +  same
+      """
+    let visible = DiffWhitespace.filtered(patch)
+    #expect(visible.contains("-old\n+new\n   same"))
+    #expect(!visible.contains("+  same"))
+    #expect(patch.contains("+  same"))
+    let noNewline = #"""
+      @@ -1 +1 @@
+      -same
+      \ No newline at end of file
+      +  same
+      \ No newline at end of file
+      """#
+    let rendered = DiffWhitespace.filtered(noNewline)
+    #expect(!rendered.contains("+  same") && !rendered.contains("-same"))
+    #expect(rendered.contains("\n   same\n"))
   }
 }
