@@ -98,7 +98,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     let s = Style(p)
     self.s = s
     transcript = Transcript(s)
-    hint = s.label(s.terminal ? "> Ask Fox…" : "Message Fox…", 0, s.muted)
+    hint = s.label(s.terminal ? "> Ask \(clientName)…" : "Message \(clientName)…", 0, s.muted)
     attach = s.button("Attach files", "paperclip") {}
     files = s.button("Attachments") {}
     send = s.button("Send", "arrow.up") {}
@@ -130,7 +130,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     editor.string = draft.text
     editor.delegate = self
     editor.sendReturn = p.sendReturn
-    editor.setAccessibilityLabel("Message Fox")
+    editor.setAccessibilityLabel("Message \(clientName)")
     scroll.drawsBackground = false
     scroll.documentView = editor
     hint.isHidden = !draft.text.isEmpty

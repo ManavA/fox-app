@@ -255,7 +255,10 @@ public actor FixtureServer: FoxServer {
         let row = ChatMessage(id: "result", role: .assistant, text: result, createdAt: Date())
         history[id]?.append(row)
         emit(id, row)
-        if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].status = .done }
+        if let i = state.chats.firstIndex(where: { $0.id == id }) {
+          state.chats[i].status = .done
+          state.chats[i].pendingSummary = nil
+        }
       } else {
         append(id, decision.rawValue)
       }

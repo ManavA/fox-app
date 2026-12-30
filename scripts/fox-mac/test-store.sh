@@ -3,18 +3,27 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 archive=${1:?Pass the unsigned xcarchive path}
 tmp=$(mktemp -d apps/mac/.build/store-check.XXXXXX)
-app="$tmp/Fox.app"
-ditto "$archive/Products/Applications/Fox.app" "$app"
+app="$tmp/FoxApp.app"
+ditto "$archive/Products/Applications/FoxApp.app" "$app"
 codesign --force --sign - --entitlements scripts/fox-mac/Store.entitlements "$app"
 codesign --verify --strict "$app"
 codesign -d --entitlements - "$app"
 start=$(date '+%Y-%m-%d %H:%M:%S')
-"$app/Contents/MacOS/Fox" --hidden-self-test &
+"$app/Contents/MacOS/FoxApp" --hidden-self-test &
 pid=$!
 result=0
 wait "$pid" || result=$?
 /usr/bin/log show --start "$start" --style compact --predicate \
-  "eventMessage CONTAINS 'Fox($pid)' AND eventMessage CONTAINS[c] 'deny'" > "$tmp/sandbox.log"
+  "eventMessage CONTAINS 'FoxApp($pid)' AND eventMessage CONTAINS[c] 'deny'" > "$tmp/sandbox.log"
 cat "$tmp/sandbox.log"
-if grep -i "Fox($pid).*deny" "$tmp/sandbox.log"; then exit 1; fi
+if grep -i "FoxApp($pid).*deny" "$tmp/sandbox.log"; then exit 1; fi
+if [[ $result == 0 && -n ${2:-} ]]; then
+  probe="$tmp/Probe.app"
+  mkdir -p "$probe/Contents/MacOS"
+  cp "$app/Contents/Info.plist" "$probe/Contents/"
+  swiftc scripts/fox-mac/StoreATS.swift -o "$probe/Contents/MacOS/FoxApp"
+  codesign --force --sign - --entitlements scripts/fox-mac/Store.entitlements "$probe"
+  codesign --verify --strict "$probe"
+  python3 scripts/fox-mac/test-store-ats.py "$probe/Contents/MacOS/FoxApp" "$2"
+fi
 exit "$result"

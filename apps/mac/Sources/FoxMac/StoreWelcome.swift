@@ -18,11 +18,8 @@
 
     init() {
       let s = Style(Preferences())
-      heading = s.label("Connect to Fox", 12, nil, .semibold)
-      instructions = NSTextField(
-        wrappingLabelWithString:
-          "In Fox, open Settings → Access and select your server. Choose Create pairing link, then paste it here."
-      )
+      heading = s.label("Welcome to FoxApp", 12, nil, .semibold)
+      instructions = NSTextField(wrappingLabelWithString: "")
       note = NSTextField(wrappingLabelWithString: "")
       submit = s.button("Continue") {}
       sample = s.button("Try a sample project") {}
@@ -62,7 +59,7 @@
           pair?(url)
         } catch {
           note.stringValue =
-            "Use a fresh Fox pairing link or an HTTPS address and code. HTTP works on this Mac only."
+            "Check your link or code. Use HTTPS except for local or private addresses."
         }
       }
       change()
@@ -107,6 +104,9 @@
 
     @objc func change() {
       address.isHidden = method.selectedSegment == 0
+      instructions.stringValue = address.isHidden
+        ? "In Fox, open Settings → Access and select your server. Choose Create pairing link, then paste it here."
+        : "Enter your Fox server address and the one-time code from Settings → Access on that server."
       address.stringValue = ""
       secret.stringValue = ""
       let prompt = address.isHidden ? "Paste pairing link" : "Pairing code"

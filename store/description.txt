@@ -1,7 +1,7 @@
-Fox brings your coding conversations, code changes and terminals together on your Mac. Review a patch beside the discussion that led to it. When an agent asks to run a command, read the request and decide whether to allow it.
+FoxApp brings your coding conversations, code changes and terminals together on your Mac. Review a patch beside the discussion that led to it. When an agent asks to run a command, read the request and decide whether to allow it.
 
 Find conversations that need your attention, search with Command-K, and keep separate projects in tabs. Split a tab into as many as four panes to compare chats and watch terminal output side by side. Adjust text size or choose a light, dark, paper or terminal theme.
 
 Choose Try a sample project to explore Trail Atlas offline. You can inspect a map fix, answer a sample approval and see a recorded test run.
 
-For live projects, connect to a Fox server you run on this Mac, another Mac or a Linux computer. Open Settings → Access in Fox on the server and create a pairing link. Use HTTPS for connections to other computers. Your server runs the commands and connects to the AI providers you configure.
+For live projects, connect to a Fox server you run on this Mac, another Mac or a Linux computer. Open Settings → Access in Fox on the server and create a pairing link. Use HTTPS whenever possible. FoxApp asks before using unencrypted HTTP on a local or private network. Your server runs the commands and connects to the AI providers you configure.

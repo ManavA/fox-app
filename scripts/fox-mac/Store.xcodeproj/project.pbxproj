@@ -28,8 +28,8 @@
       buildPhases = (100000000000000000000008);
       buildRules = ();
       dependencies = ();
-      name = Fox;
-      productName = Fox;
+      name = FoxApp;
+      productName = FoxApp;
       productReference = 100000000000000000000006;
       productType = "com.apple.product-type.application";
     };
@@ -41,7 +41,7 @@
     100000000000000000000006 = {
       isa = PBXFileReference;
       explicitFileType = wrapper.application;
-      path = Fox.app;
+      path = FoxApp.app;
       sourceTree = BUILT_PRODUCTS_DIR;
     };
     100000000000000000000007 = {
@@ -68,7 +68,7 @@
         ENABLE_HARDENED_RUNTIME = YES;
         ENABLE_USER_SCRIPT_SANDBOXING = NO;
         INFOPLIST_FILE = "Store-Info.plist";
-        PRODUCT_NAME = Fox;
+        PRODUCT_NAME = FoxApp;
         SKIP_INSTALL = NO;
       };
       name = Release;

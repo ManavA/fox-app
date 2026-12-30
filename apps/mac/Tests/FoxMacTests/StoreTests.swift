@@ -34,3 +34,24 @@ import Testing
   }
   #expect(row.id == request.id && row.state == .completed)
 }
+
+#if FOX_STORE
+  @Test func storeHTTPOrigins() throws {
+    for host in [
+      "192.168.4.1", "desk.local", "DEV.local", "10.0.0.1", "172.16.0.1",
+      "172.31.255.254", "100.64.0.1", "100.127.255.254", "[fdab::1]", "localhost",
+      "127.0.0.1", "[::1]",
+    ] {
+      #expect(throws: Never.self) { try storeLink("http://\(host):8080", code: "abc") }
+    }
+    for host in [
+      "192.169.0.1", "172.15.255.255", "172.32.0.1", "100.63.255.255", "100.128.0.1",
+      "[fc00::1]", "[fe80::1]", "10.0.0.1.example.org", "server.local.example.org",
+      "server", "10.001.002.003", "10.1", "10.0.0.999", ".local", "a..local",
+    ] {
+      #expect(throws: FoxClientError.invalidEndpoint) {
+        try storeLink("http://\(host)", code: "abc")
+      }
+    }
+  }
+#endif

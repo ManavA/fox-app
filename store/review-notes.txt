@@ -1,10 +1,10 @@
-Fox is a native client for a user-operated Fox server. The built-in sample uses local project data. No account, network connection or separate computer is needed to explore it.
+FoxApp is a native client for a user-operated Fox server. The built-in sample uses local project data. No account, network connection or separate computer is needed to explore it.
 
-1. Launch Fox and click Try a sample project. The sidebar identifies Trail Atlas as a sample.
-2. In Pinch to zoom, expand Read MapCamera.swift. Review the diff and choose Allow once or Decline. The decision and sample result appear in the conversation.
+1. Launch FoxApp and click Try a sample project. The sidebar identifies Trail Atlas as a sample.
+2. In Pinch to zoom, expand Edited Sources/MapCamera.swift. Review the diff and choose Allow once or Decline. The decision and sample result appear in the conversation.
 3. Open Offline map size. Press Command-K to search for another chat.
 4. Press Command-D to split with a terminal. The sample replays a test run. Use Pane → Split Down and Pane → Split… to add panes, up to four. Commands in the sample are simulated.
-5. Open Fox → Settings → Appearance to change theme and text size.
+5. Open FoxApp → Settings → Appearance to change theme and text size.
 6. Choose File → Connect to Server… to return. Starting the sample again resets the project.
 
-Live use requires the user's server. The server supplies a pairing link in Settings → Access. Fox displays the destination and asks permission before pairing. It renders project data and terminal output locally. Commands execute on the server, including when the owner hosts it on the same Mac. The client has no listener, installer, updater or local shell. Only text files the user selects and sends are included with messages.
+Live use requires the user's server. The server supplies a pairing link in Settings → Access. FoxApp displays the destination and asks permission before pairing. Private HTTP connections require explicit confirmation, including when reopening a recent server. This Mac edition does not use the invitation-only publisher relay. It renders project data and terminal output locally. Commands execute on the server, including when the owner hosts it on the same Mac. The client has no listener, installer, updater or local shell. Only text files the user selects and sends are included with messages.

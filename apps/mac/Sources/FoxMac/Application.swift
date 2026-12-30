@@ -2,6 +2,12 @@ import AppKit
 import CryptoKit
 import FoxKit
 
+#if FOX_STORE
+  let clientName = "FoxApp"
+#else
+  let clientName = "Fox"
+#endif
+
 @MainActor final class Application: NSObject {
   let workspace: Workspace
   let main: NSWindow
@@ -58,12 +64,12 @@ import FoxKit
       main.titlebarAppearsTransparent = true
       main.titlebarSeparatorStyle = .none
     }
-    main.title = "Fox"
+    main.title = clientName
     workspace.commands = catalog()
     workspace.changed = { [weak self] in
       guard let self else { return }
       scheduleSave()
-      main.title = workspace.current?.title ?? "Fox"
+      main.title = workspace.current?.title ?? clientName
       main.appearance = workspace.appearance
       main.subtitle =
         workspace.shell.projects.first { $0.id == workspace.current?.projectID }?.name ?? ""
@@ -189,15 +195,15 @@ import FoxKit
       }
       return m
     }
-    let app = menu("Fox")
+    let app = menu(clientName)
     let services = NSMenu(title: "Services")
     app.addItem(withTitle: "Services", action: nil, keyEquivalent: "").submenu = services
     NSApp.servicesMenu = services
     app.addItem(.separator())
     app.addItem(
-      withTitle: "Hide Fox", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+      withTitle: "Hide \(clientName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
     app.addItem(
-      withTitle: "Quit Fox", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+      withTitle: "Quit \(clientName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     _ = menu("File")
     let edit = menu("Edit")
     for (title, key, action) in [
@@ -232,7 +238,7 @@ import FoxKit
           action(self, self.workspace)
         })
     }
-    add("Fox", "Settings…", ",") { a, _ in a.showSettings() }
+    add(clientName, "Settings…", ",") { a, _ in a.showSettings() }
     add("File", "Connect to Server…") { a, _ in a.disconnect?() }
     add("File", "Sign Out") { a, w in
       guard let server = w.server as? RemoteServer else { return }
@@ -409,7 +415,7 @@ import FoxKit
     }
     add("Pane", "Back in Browser") { _, w in (w.secondary as? Browser)?.page?.goBack() }
     #else
-    add("Fox", "Privacy Policy…") { _, _ in StoreWelcome.privacy() }
+    add(clientName, "Privacy Policy…") { _, _ in StoreWelcome.privacy() }
     if destination == nil { items.removeAll { $0.title == "Sign Out" } }
     #endif
     add("Pane", "Close Split", "w", [.option, .command]) { _, w in w.showPanel(nil) }

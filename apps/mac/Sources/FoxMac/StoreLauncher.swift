@@ -28,7 +28,16 @@
       main.center()
       welcome.sample.run = { [weak self] in self?.sample() }
       welcome.pair = { [weak self] in self?.confirm($0) }
-      welcome.resume = { [weak self] in self?.connect(previous: $0) }
+      welcome.resume = { [weak self] destination in
+        guard let parts = URLComponents(url: destination.base, resolvingAgainstBaseURL: false),
+          Destination.allows(parts)
+        else { return }
+        if parts.scheme == "http" {
+          self?.confirm(destination.base, previous: destination)
+        } else {
+          self?.connect(previous: destination)
+        }
+      }
       showWelcome()
       main.makeKeyAndOrderFront(nil)
       launched = true
@@ -41,8 +50,10 @@
       if launched { confirm(link) } else { pending = link }
     }
 
-    func confirm(_ link: URL) {
-      guard main.attachedSheet == nil, let base = try? Destination.origin(link) else { return }
+    func confirm(_ link: URL, previous: Destination? = nil) {
+      guard main.attachedSheet == nil,
+        let base = previous?.base ?? (try? Destination.origin(link))
+      else { return }
       main.makeKeyAndOrderFront(nil)
       let alert = NSAlert()
       alert.messageText = "Connect to \(base.host ?? "")?"
@@ -51,12 +62,19 @@
 
         Only connect to a server you trust. It receives your pairing code, messages, selected file contents and terminal input. It can share project data and messages with the AI providers you choose there. Commands run on that server.
         """
+      if base.scheme == "http" {
+        alert.informativeText = """
+          The connection to this computer is not encrypted. Use it only in a network you trust.
+
+          \(alert.informativeText)
+          """
+      }
       alert.addButton(withTitle: "Cancel")
       alert.addButton(withTitle: "Allow and Connect")
       alert.beginSheetModal(for: main) { [weak self] response in
         guard let self, response == .alertSecondButtonReturn else { return }
         showWelcome()
-        connect(link: link)
+        connect(previous: previous, link: previous == nil ? link : nil)
       }
     }
 
@@ -68,19 +86,22 @@
       app?.terminalTask?.cancel()
       app = nil
       main.toolbar = nil
-      main.title = "Fox"
+      main.styleMask.remove(.fullSizeContentView)
+      main.titleVisibility = .visible
+      main.titlebarAppearsTransparent = false
+      main.title = clientName
       main.subtitle = ""
       main.appearance = nil
       main.contentMinSize = NSSize(width: 500, height: 610)
       main.contentView = welcome
       welcome.reset(recent)
       let bar = NSMenu()
-      let fox = NSMenu(title: "Fox")
-      bar.addItem(withTitle: "Fox", action: nil, keyEquivalent: "").submenu = fox
+      let fox = NSMenu(title: clientName)
+      bar.addItem(withTitle: clientName, action: nil, keyEquivalent: "").submenu = fox
       fox.addItem(
         withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
       fox.addItem(
-        withTitle: "Quit Fox", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        withTitle: "Quit \(clientName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
       let edit = NSMenu(title: "Edit")
       bar.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
       for (label, key, action) in [("Paste", "v", "paste:"), ("Select All", "a", "selectAll:")] {

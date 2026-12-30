@@ -1,1 +1,1 @@
-Chats, diffs and terminals
+Coding agents, side by side

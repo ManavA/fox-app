@@ -20,6 +20,7 @@
     window.setContentSize(NSSize(width: 1440, height: 900))
     let w = app.workspace
     var shell = server.shell().makeAsyncIterator()
+    w.tabs.sideWidth = 250
     w.providers = await server.providers()
     w.status.stringValue = "Sample project"
     for id in ["chat-0", "chat-2", "chat-1"] { w.tabs.open(id) }
@@ -30,19 +31,30 @@
     w.apply(prefs)
 
     func capture(_ name: String, _ view: NSView) async throws {
+      let width: CGFloat = switch name {
+      case "06-connect": 1024
+      case "04-terminal": 1200
+      case "02-chats", "05-themes": 1152
+      case "03-four-panes": 1504
+      default: 1280
+      }
+      window.setContentSize(NSSize(width: width, height: width * 5 / 8))
       view.layoutSubtreeIfNeeded()
       if view === w {
         for host in w.panes.values {
           if let chat = host.content as? Conversation {
             var stream = server.chat(chat.id).makeAsyncIterator()
             if let update = try await stream.next() { chat.transcript.accept(update) }
+            if name == "01-approval" || name == "04-terminal" { chat.transcript.toggle("patch") }
+            if name == "02-chats" { chat.transcript.toggle("tool") }
+            if name == "03-four-panes" && chat.id == "chat-0" { chat.transcript.toggle("patch") }
             chat.transcript.flush()
             chat.transcript.scrollToEnd()
           }
         }
       }
       view.layoutSubtreeIfNeeded()
-      try #require(view.bounds.size == NSSize(width: 1440, height: 900))
+      try #require(view.bounds.size == NSSize(width: width, height: width * 5 / 8))
       let image = try #require(
         NSBitmapImageRep(
           bitmapDataPlanes: nil, pixelsWide: 2880,
@@ -84,22 +96,31 @@
       try bytes.write(to: folder.appending(path: name + ".png"))
       #expect(!window.isVisible)
     }
-    try await capture("01-chats", w)
+    try await capture("02-chats", w)
     w.open("chat-0")
-    try await capture("02-approval", w)
+    try await capture("01-approval", w)
+    w.open("chat-2")
     prefs.look = .paper
     w.apply(prefs)
     try await capture("05-themes", w)
+    try await server.send(.approve("chat-0", requestID: "verify", decision: .accept))
+    w.update(try #require(try await shell.next()))
+    w.open("chat-0")
     prefs.look = .fox
     prefs.mode = .dark
     prefs.size = 15
     w.apply(prefs)
     w.showPanel(.terminal("chat-0", "sample"))
+    w.toggleSidebar()
     try await capture("04-terminal", w)
+    w.toggleSidebar()
     w.showPanel(.chat("chat-3"), down: true)
     w.focus(.chat("chat-0"))
     w.showPanel(.chat("chat-1"), down: true)
     try #require(w.leaves.count == 4)
+    if case .split(_, _, _, .split(let divider, _, _, _, _), _) = w.tabs.layout {
+      w.tabs.layouts["chat-0"] = w.tabs.layout?.resized(divider, 0.49)
+    }
     try await capture("03-four-panes", w)
     let welcome = StoreWelcome()
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -108,6 +129,8 @@
     window.appearance = NSApp.effectiveAppearance
     window.contentView = welcome
     welcome.reset([])
+    welcome.method.selectedSegment = 1
+    welcome.change()
     try await capture("06-connect", welcome)
   }
 #endif

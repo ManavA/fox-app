@@ -10,11 +10,7 @@ struct Destination: Codable, Equatable {
 
   static func origin(_ link: URL) throws -> URL {
     guard var parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
-      parts.path.hasSuffix("/pair"), parts.fragment != nil, parts.user == nil,
-      parts.password == nil,
-      let host = parts.host, !host.isEmpty,
-      parts.scheme == "https"
-        || (parts.scheme == "http" && ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host))
+      parts.path.hasSuffix("/pair"), parts.fragment != nil, allows(parts)
     else { throw FoxClientError.invalidEndpoint }
     parts.fragment = nil
     parts.query = nil
@@ -22,6 +18,38 @@ struct Destination: Codable, Equatable {
     guard let url = parts.url else { throw FoxClientError.invalidEndpoint }
     return url
   }
+  static func allows(_ parts: URLComponents) -> Bool {
+    guard let host = parts.host?.lowercased(), !host.isEmpty,
+      parts.user == nil, parts.password == nil
+    else { return false }
+    if parts.scheme == "https" { return true }
+    guard parts.scheme == "http" else { return false }
+    if ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host) { return true }
+    #if FOX_STORE
+      if host.hasSuffix(".local") {
+        return host.utf8.count <= 253 && host.split(separator: ".", omittingEmptySubsequences: false)
+          .allSatisfy { label in
+            (1...63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
+              && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+          }
+      }
+      if host.first == "[", host.last == "]" {
+        var address = in6_addr()
+        return inet_pton(AF_INET6, String(host.dropFirst().dropLast()), &address) == 1
+          && address.__u6_addr.__u6_addr8.0 == 0xfd
+      }
+      let bytes = host.split(separator: ".").compactMap { UInt8($0) }
+      guard bytes.count == 4, bytes.map(String.init).joined(separator: ".") == host else {
+        return false
+      }
+      let a = bytes[0], b = bytes[1]
+      return a == 10 || (a == 192 && b == 168) || (a == 172 && (16...31).contains(b))
+        || (a == 100 && (64...127).contains(b))
+    #else
+      return false
+    #endif
+  }
+
   var key: String { "workspace." + base.absoluteString + "#" + environmentID }
 }
 

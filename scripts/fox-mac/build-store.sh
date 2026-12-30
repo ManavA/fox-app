@@ -30,25 +30,25 @@ for arch in arm64 x86_64; do
   cp "$bin/FoxMac" "$out/Fox-$arch"
 done
 lipo -create "$out/Fox-arm64" "$out/Fox-x86_64" -output "$out/Fox"
-archive="$out/Fox-$1-$2.xcarchive"
+archive="$out/FoxApp-$1-$2.xcarchive"
 signing=(CODE_SIGNING_ALLOWED=NO)
 if [[ ${FOX_STORE_EXPORT:-0} == 1 ]]; then
   signing=(DEVELOPMENT_TEAM="${FOX_TEAM_ID:?Set FOX_TEAM_ID for automatic signing}" -allowProvisioningUpdates)
 fi
-xcodebuild archive -project "$scripts/Store.xcodeproj" -scheme Fox -configuration Release \
+xcodebuild archive -project "$scripts/Store.xcodeproj" -scheme FoxApp -configuration Release \
   -destination 'generic/platform=macOS' -derivedDataPath "$scratch/DerivedData" \
   -archivePath "$scratch/Fox.xcarchive" PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" \
   MARKETING_VERSION="$1" CURRENT_PROJECT_VERSION="$2" FOX_PRODUCT="$out/Fox" \
   ARCHS="arm64 x86_64" "${signing[@]}"
 plutil -lint "$scratch/Fox.xcarchive/Info.plist"
 # Keep each archive intact, including its matching signature and symbols.
-if [[ -e "$archive" ]]; then archive="$out/Fox-$1-$2-$(date +%s).xcarchive"; fi
+if [[ -e "$archive" ]]; then archive="$out/FoxApp-$1-$2-$(date +%s).xcarchive"; fi
 ditto "$scratch/Fox.xcarchive" "$archive"
-dsymutil "$out/Fox" -o "$archive/dSYMs/Fox.app.dSYM"
-contents="$archive/Products/Applications/Fox.app/Contents"
+contents="$archive/Products/Applications/FoxApp.app/Contents"
+dsymutil "$contents/MacOS/FoxApp" -o "$archive/dSYMs/FoxApp.app.dSYM"
 plutil -lint "$contents/Info.plist" "$contents/Resources/PrivacyInfo.xcprivacy"
 for arch in arm64 x86_64; do
-  lipo -verify_arch "$arch" "$contents/MacOS/Fox"
+  lipo -verify_arch "$arch" "$contents/MacOS/FoxApp"
 done
 echo "$archive"
 if [[ ${FOX_STORE_EXPORT:-0} == 1 ]]; then

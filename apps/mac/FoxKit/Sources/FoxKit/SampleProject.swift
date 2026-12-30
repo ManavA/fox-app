@@ -10,11 +10,11 @@ struct SampleProject {
     let now = Date()
     func conversation(
       _ title: String, _ prompt: String, _ reply: String,
-      _ status: ChatStatus = .done
+      _ status: ChatStatus = .done, minutesAgo: Int
     ) -> ChatID {
       let index = shell.chats.count
       let id = "chat-\(index)"
-      let date = now.addingTimeInterval(-Double(index * 720))
+      let date = now.addingTimeInterval(-Double(minutesAgo * 60))
       shell.chats.append(
         Chat(
           id: id, projectID: "trail", title: title, status: status, updatedAt: date,
@@ -28,8 +28,9 @@ struct SampleProject {
     let zoom = conversation(
       "Pinch to zoom",
       "The trail marker slides away from my fingers when I zoom in. Can we keep it in place?",
-      "The camera scales around the map origin. I moved the origin to the pinch point for the duration of the gesture. The marker now stays under your fingers.",
-      .needsYou)
+      "I changed the camera to scale around the pinch point. The trail marker stays under your fingers.",
+      .needsYou, minutesAgo: 2)
+    shell.chats[0].pendingSummary = "Run camera tests?"
     history[zoom]?.insert(
       .init(
         id: "read", role: .tool, text: "Read MapCamera.swift",
@@ -57,7 +58,7 @@ struct SampleProject {
       .init(
         id: "check", role: .assistant,
         text:
-          "I added a regression test for a pinch near the edge of the map. Let’s check that a second pinch also returns to the original scale.",
+          "I added a test for a pinch near the edge of the map. Let’s check that zooming back out restores the view.",
         createdAt: now),
       .init(
         id: "test", role: .question, text: "Run camera tests?", createdAt: now,
@@ -69,7 +70,7 @@ struct SampleProject {
     let tiles = conversation(
       "Offline map size",
       "How much space would we need to save the entire North Ridge loop for a weekend hike?",
-      "At zoom levels 10 through 16, the loop covers **1,284 tiles**. The latest pack averages 32 KB per tile, so the map needs about **41 MB**. Allow another 3 MB for contours and trail labels."
+      "At zoom levels 10 through 16, the loop covers **1,284 tiles**. The latest pack averages 32 KB per tile, so the map needs about **41 MB**. Allow another 3 MB for contours and trail labels.", minutesAgo: 14
     )
     history[tiles]! += [
       .init(
@@ -94,18 +95,35 @@ struct SampleProject {
           That leaves 612 tiles. With labels and contours the pack comes to **22.6 MB**. All eight switchbacks are inside the corridor.
           """, createdAt: now),
     ]
-    _ = conversation(
+    let contours = conversation(
       "Contour labels", "Keep elevation labels readable on steep slopes.",
-      "I spaced the labels 120 points apart and skipped curves tighter than the label width. The summit has room for two labels now."
+      "I spaced the labels 120 points apart and skipped curves tighter than the label width. That leaves room for two labels near the summit.", minutesAgo: 45
     )
+    history[contours]! += [
+      .init(
+        id: "compare", role: .user, text: "How does that change the North Ridge map?", createdAt: now),
+      .init(
+        id: "counts", role: .assistant,
+        text: """
+          The new spacing removes **12 overlapping labels**. Every major contour still has a height marker.
+
+          | Section | Before | After |
+          | --- | --- | --- |
+          | Valley floor | 8 | 8 |
+          | Switchbacks | 16 | 7 |
+          | Summit | 5 | 2 |
+
+          The biggest change is on the **switchbacks**. You can now follow the trail through all eight turns without a number covering the path.
+          """, createdAt: now),
+    ]
     _ = conversation(
       "GPX export", "What should we include in the route file?",
       "Save the track, elevation and named waypoints. Leave timestamps out of shared routes so the file doesn’t reveal when someone was on the trail.",
-      .idle)
+      .idle, minutesAgo: 120)
     _ = conversation(
       "Compass heading", "Why does the needle spin when we cross north?",
       "The animation travels from 359° to 1° the long way around. Use the shortest signed angle between readings.",
-      .idle)
+      .idle, minutesAgo: 300)
   }
 
   static let replay = """

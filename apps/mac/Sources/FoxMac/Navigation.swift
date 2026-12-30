@@ -11,22 +11,6 @@ extension ChatStatus {
     case .idle: "Idle"
     }
   }
-  var symbol: String {
-    switch self {
-    case .needsYou: "questionmark.circle.fill"
-    case .working: "circle.dotted"
-    case .done: "checkmark.circle"
-    case .idle: "circle"
-    }
-  }
-  func tint(_ s: Style) -> NSColor {
-    switch self {
-    case .needsYou: s.amber
-    case .working: s.accent
-    case .done: s.green
-    case .idle: s.muted
-    }
-  }
 }
 private final class ChatCell: NSTableCellView {
   let actions = Surface()
@@ -72,11 +56,15 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
   var pins = Set<String>()
   var pinned: (() -> Void)?
   private var expanded = Set<String>()
-  private static let time: DateFormatter = {
-    let format = DateFormatter()
-    format.dateFormat = "HH:mm"
-    return format
-  }()
+  private static func age(_ date: Date) -> String {
+    if date == .distantPast { return "" }
+    let minutes = Int(-date.timeIntervalSinceNow / 60)
+    if minutes < 1 { return "now" }
+    if minutes < 60 { return "\(minutes)m" }
+    if minutes < 1440 { return "\(minutes / 60)h" }
+    if minutes < 10080 { return "\(minutes / 1440)d" }
+    return date.formatted(.dateTime.month(.abbreviated).day())
+  }
   private var minute: Timer?
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
@@ -229,17 +217,10 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     let selected = chat.id == active
     if selected { cell.paint(s.accent.withAlphaComponent(0.16), s.terminal ? 0 : 8) }
     let y = h - floor((max(33, s.size + 18) + s.size + 4) / 2)
-    var left: CGFloat = 10
-    if chat.status != .idle {
-      let glyph = chat.unread && chat.status == .done ? "checkmark.circle.fill" : chat.status.symbol
-      let icon = NSImageView(
-        image: NSImage(systemSymbolName: glyph, accessibilityDescription: chat.status.title)!)
-      icon.contentTintColor = chat.status.tint(s)
-      cell.put(icon, 8, y + 2, 16, 16)
-      left = 30
-    }
-    let label = s.label(chat.title, -1, s.text, selected ? .semibold : .regular)
+    let left: CGFloat = 10
+    let label = s.label(chat.title, -1, s.text, selected || chat.unread ? .semibold : .regular)
     label.autoresizingMask = [.width]
+    label.setAccessibilityLabel("\(chat.title), \(chat.status.title)")
     cell.name = label
     cell.put(label, left, y, w - left - 53, s.size + 4)
     if let summary = e.summary {
@@ -247,11 +228,7 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
       detail.autoresizingMask = [.width]
       cell.put(detail, left, 5, w - left - 12, s.size + 1)
     }
-    let date = chat.updatedAt
-    let stamp =
-      Calendar.current.isDateInToday(date)
-      ? Self.time.string(from: date) : date.formatted(.dateTime.month(.abbreviated).day())
-    let time = s.label(date == .distantPast ? "" : stamp, -4, s.muted)
+    let time = s.label(Self.age(chat.updatedAt), -4, s.muted)
     time.alignment = .right
     time.autoresizingMask = [.minXMargin]
     cell.time = time
@@ -276,7 +253,7 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
       for (i, b) in buttons.enumerated() { cell.actions.put(b, CGFloat(i * 25), 0, 25, 26) }
     }
     cell.hover(false)
-    cell.toolTip = [chat.title, e.summary, date.formatted()].compactMap { $0 }.joined(
+    cell.toolTip = [chat.title, e.summary, chat.updatedAt.formatted()].compactMap { $0 }.joined(
       separator: "\n")
     return cell
   }

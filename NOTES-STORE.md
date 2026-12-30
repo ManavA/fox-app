@@ -1,22 +1,15 @@
-# Fox Mac Store handoff
+# FoxApp · Store round 2
 
-## Ready
+Unsigned universal archive in `apps/mac/.build/store/FoxApp-1.0.0-6.xcarchive`. Both dSYM UUIDs match. Shared macOS and iOS listing, com.foxapp.mac. Owner verified sandbox startup and sample on the prior build, then distribution signing on build 5. Build 6 passed the standalone hidden sample, approval and terminal split.
 
-Unsigned Xcode Release archive in `apps/mac/.build/store/Fox-1.0.0-4.xcarchive`. Verified arm64 and x86_64, matching debug symbols, bundle metadata and privacy resources. FOX_STORE excludes host discovery and process launch. It supports Fox app links, pasted links, address plus code, recent servers and the offline Trail Atlas sample. Remote pairing requires HTTPS.
+Both Swift release suites reported 45 tests passing. Two non-Store live shell checks failed initially and passed on rerun without terminal changes. Sustained load passed separately there. Services pasteboard was unavailable.
 
-The Store suite passed 43 tests including live pairing on isolated loopback servers, terminal sharing, app replay, sample approval, eight generated web terminal comparisons and sustained load. The executable passed the hidden sample check outside its bundle. Six opaque 2880 × 1800 captures and submission text are in `store/`. [Submission notes](store/Submission.md) include Apple sources, build steps and release checks.
+## Network
 
-## Open
+Store HTTP requires confirmation for localhost, 127.0.0.1, ::1, .local, 192.168/16, 10/8, 172.16/12, 100.64/10 and fd00::/8, including recent servers. Other servers require HTTPS.
 
-The disposable ad hoc signature verified with three sandbox entitlements. The bundled app aborted at startup here. A minimal bundled probe aborted during AppKit initialization too. System logs were blocked. Run `scripts/fox-mac/test-store.sh` outside the worker sandbox and investigate any denials. Verify signed Keychain persistence, Intel runtime, Services pasteboard, real desktop interactions and automatic distribution export. No certificate signing or upload performed.
+On macOS 27.2 the Foundation probe using build 6’s Info.plist and NSAllowsLocalNetworking received HTTP 200 from a one-request server on this Mac’s LAN IPv4 address, port 55984. Worker sandbox only. Apple App Sandbox verification needs a signed probe, excluded this round. Outside the worker, run `scripts/fox-mac/test-store.sh <archive> <Mac-LAN-IPv4>` for the disposable ad hoc check.
 
-## Review risks
+## Submission
 
-Support and privacy URLs returned 404. Publish both with contact details. Confirm privacy recipients, age answers, name availability, AI disclosure and whether review requires live credentials or advance demo approval. Explain that commands run on the chosen host.
-
-## Intended commits
-
-- Isolate Store pairing and session storage
-- Add the offline Trail Atlas workspace
-- Archive a universal sandboxed Mac client
-- Prepare Store metadata and offscreen captures
+Six reviewed 2880 × 1800 images start with the approval. The Mac client has no Fox Link transport and sends no workspace data to the publisher. Check iOS collection for the combined listing. Replace {{PUBLISHER}}, publish both pages and rebuild before distribution. See [submission notes](store/Submission.md). Verify signed Keychain persistence, local network permissions, Intel runtime and Services pasteboard. No signing, upload or commit.
