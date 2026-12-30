@@ -2,7 +2,7 @@
 
 # Fox
 
-**Run a swarm. Watch every pane.** Fox is an agent multiplexer and swarm coordinator for your Mac. Split live agents and terminals across panes and tabs. Give a lead the job. It splits the work, gives each writer a branch, passes messages between the workers and brings back one change for you to review.
+**Multiplex your agents. Watch every pane.** Fox is a multi-agent multiplexer and swarm coordinator for your Mac. Keep live agents and terminals side by side in panes and tabs. When a job is big, a lead splits it, gives each worker a branch, passes messages between them and brings back one change for you to review.
 
 - **Multiplexer.** Up to four panes in a tab. Zoom one while the others run. Agents and terminals keep working when you close the window, and **Needs you** lists the ones that wait for an answer.
 - **Swarms.** 1 to 64 workers at once, each on its own branch and worktree. Message one worker or the whole group, and see where branches overlap before you merge.
