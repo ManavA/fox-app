@@ -152,9 +152,42 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       return "\(name), \(count) \(count == 1 ? "chat" : "chats")"
     }
   }
+  enum Filter: String, CaseIterable {
+    case all = "All chats"
+    case working = "Working"
+    case attention = "Needs you"
+    case snoozed = "Snoozed"
+    case settled = "Settled"
+
+    func includes(_ chat: Chat) -> Bool {
+      let snoozed = chat.snoozedUntil.map { $0 > .now } ?? false
+      switch self {
+      case .all: return true
+      case .working: return !snoozed && chat.status == .working
+      case .attention: return !snoozed && chat.needsYou
+      case .snoozed: return snoozed
+      case .settled: return !snoozed && chat.settledOverride == "settled"
+      }
+    }
+  }
+  enum Scope: Equatable {
+    case all, noProject, project(String)
+  }
+  var scope = Scope.all { didSet { if oldValue != scope { update(shell, active) } } }
+  var filter = Filter.all { didSet { if oldValue != filter { update(shell, active) } } }
+  var scratchRoot: String?
+  private var query = ""
+  private var knownProjects = Set<String>()
+
+  func setSearch(_ value: String) {
+    query = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    update(shell, active)
+  }
   var entries = [Entry]()
   var stopGroup: ((Chat) -> Void)?
   var rename: ((Chat) -> Void)?
+  var settle: ((Chat) -> Void)?
+  var snooze: ((Chat) -> Void)?
   var archive: ((Chat) -> Void)?
   var markUnread: ((Chat) -> Void)?
   var create: ((Project) -> Void)?
@@ -178,7 +211,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     minute?.invalidate()
     if window != nil {
       minute = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-        MainActor.assumeIsolated { self?.table.reloadData() }
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.update(self.shell, self.active)
+        }
       }
     }
   }
@@ -221,14 +257,24 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     self.shell = shell
     self.active = active
     entries = []
-    let sorted = shell.chats.sorted { $0.updatedAt > $1.updatedAt }
+    let realProjects = shell.projects.filter { $0.path != scratchRoot }
+    let ids = Set(realProjects.map(\.id))
+    let projects = realProjects.filter { matchesScope($0.id, known: ids) }
+    opened.formUnion(ids.subtracting(knownProjects))
+    knownProjects = ids
+    let projectsByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let sorted = shell.chats.filter { chat in
+      guard filter.includes(chat), matchesScope(chat.projectID, known: ids) else { return false }
+      return query.isEmpty || chat.title.localizedStandardContains(query)
+        || projectsByID[chat.projectID]?.name.localizedStandardContains(query) == true
+    }.sorted { $0.updatedAt > $1.updatedAt }
     let rootChats = sorted.filter { $0.parentID == nil }
     func section(_ name: String, _ rows: [Chat], project: Project? = nil) {
       if rows.isEmpty && project == nil { return }
       let key = project.map { "project:" + $0.id } ?? name
       entries.append(
         Entry(name: name, project: project, count: rows.count))
-      if let project, !opened.contains(project.id) { return }
+      if let project, !opened.contains(project.id), query.isEmpty { return }
       var shown = rows
       if rows.count > 6 && !expanded.contains(key) {
         shown = Array(rows.prefix(6))
@@ -257,16 +303,14 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
             fold: key))
       }
     }
-    let states = [ChatStatus.needsYou, .done, .idle, .working]
-    for state in states {
-      if state == .done {
-        section("Pinned", rootChats.filter { !$0.needsYou && pins.contains($0.id) })
-      }
-      section(
-        state.title,
-        rootChats.filter { $0.status == state && ($0.needsYou || !pins.contains($0.id)) })
+    section("Needs you", rootChats.filter(Filter.attention.includes))
+    section("Pinned", rootChats.filter { pins.contains($0.id) && !Filter.attention.includes($0) })
+    let unpinned = rootChats.filter { !pins.contains($0.id) }
+    for category in [Filter.working, .snoozed, .settled] {
+      section(category.rawValue, unpinned.filter(category.includes))
     }
-    let tree = shell.agentTree
+    let included = Set(sorted.map(\.id))
+    let tree = shell.agentTree.filter { included.contains($0.0.id) }
     let grouped = Set(tree.map { $0.0.id })
     let ungrouped = sorted.filter { $0.parentID != nil && !grouped.contains($0.id) }
     if !tree.isEmpty || !ungrouped.isEmpty {
@@ -278,12 +322,17 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
             summary: chat.parentID == nil ? "Lead chat" : "Worker chat", depth: depth))
       }
     }
-    if shell.chats.isEmpty {
-      entries.append(Entry(name: shell.projects.isEmpty ? "No projects yet" : "No chats yet"))
+    let ordinary = rootChats.filter { !Filter.snoozed.includes($0) && !Filter.settled.includes($0) }
+    let scratch = ordinary.filter { !ids.contains($0.projectID) }
+    section("No project", scratch)
+    for project in projects {
+      let chats = ordinary.filter { $0.projectID == project.id }
+      if !chats.isEmpty || filter == .all && (query.isEmpty || project.name.localizedStandardContains(query)) {
+        section(project.name, chats, project: project)
+      }
     }
-    for p in shell.projects {
-      section(
-        p.name, rootChats.filter { $0.projectID == p.id }, project: p)
+    if entries.isEmpty {
+      entries.append(Entry(name: query.isEmpty && filter == .all ? "No chats yet" : "No matching chats"))
     }
     selecting = true
     defer { selecting = false }
@@ -294,6 +343,14 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       table.deselectAll(nil)
     }
   }
+  private func matchesScope(_ id: String, known: Set<String>) -> Bool {
+    switch scope {
+    case .all: true
+    case .noProject: !known.contains(id)
+    case .project(let selected): id == selected
+    }
+  }
+
   func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
     max(33, s.size + 18) + (entries[row].summary == nil ? 0 : s.size + 3)
@@ -696,6 +753,12 @@ extension SourceList: NSMenuDelegate {
       entry.chat.map { [pins.contains($0.id) ? "Unpin" : "Pin", "Rename…", "Mark as Unread", "Archive"] } ?? [
         "New Chat"
       ]
+    if let chat = entry.chat {
+      if settle != nil { titles.append(chat.settledOverride == "settled" ? "Move to active" : "Settle") }
+      if snooze != nil {
+        titles.append(Filter.snoozed.includes(chat) ? "Unsnooze" : "Snooze for one hour")
+      }
+    }
     if entry.depth != nil { titles.append("Stop Agent Group…") }
     for title in titles {
       let item = menu.addItem(withTitle: title, action: #selector(contextAction), keyEquivalent: "")
@@ -712,6 +775,10 @@ extension SourceList: NSMenuDelegate {
         togglePin(chat)
       } else if sender.title == "Mark as Unread" {
         markUnread?(chat)
+      } else if ["Settle", "Move to active"].contains(sender.title) {
+        settle?(chat)
+      } else if ["Unsnooze", "Snooze for one hour"].contains(sender.title) {
+        snooze?(chat)
       } else if sender.title == "Archive" {
         archive?(chat)
       } else {

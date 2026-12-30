@@ -94,7 +94,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     #if FOX_STORE
       term.theme = s.terminalTheme
     #else
-      term.theme = (prefs.terminalColors ?? .matchTheme).theme(s)
+      let base = (prefs.terminalColors ?? .matchTheme).theme(s)
+      term.theme = prefs.importedTerminalLook?.apply(to: base) ?? base
       term.alternatePrefix = prefs.terminalPrefixSpace == true
       terminalMenu?.contentTintColor = s.muted
     #endif
@@ -593,7 +594,11 @@ extension Workspace {
           provider?.title ?? (instance.isEmpty ? "Agent" : instance),
           driver: provider?.driver ?? instance, vendor: provider?.vendor)
         chat.transcript.root = shell.projects.first { $0.id == info?.projectID }?.path
-        chat.openAgentSettings = { [weak self] in self?.owner?.openSettings(.agents) }
+        chat.openAgentSettings = { [weak self, weak chat] in
+          guard let self, let owner, let chat else { return }
+          if chat.draft.newChat != nil { owner.showAgentOnboarding() }
+          else { owner.openSettings(.agents) }
+        }
         chat.configureModels(providers, info?.model ?? (chat.draft.newChat != nil
           ? chat.draft.selection ?? defaultModel : nil))
         chat.refresh()

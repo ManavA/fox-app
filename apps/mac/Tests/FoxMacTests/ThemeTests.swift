@@ -134,8 +134,10 @@ struct NativeThemeTests {
     workspace.setFrameSize(NSSize(width: 1440, height: 800))
     workspace.layoutSubtreeIfNeeded()
     let actions = workspace.rail.subviews.compactMap { $0 as? NSButton }
-      .filter { ["Search", "New chat", "Add project"].contains($0.accessibilityLabel() ?? "") }
-    #expect(actions.count == 3)
+      .filter { ["New chat", "Add project"].contains($0.accessibilityLabel() ?? "") }
+    #expect(actions.count == 2)
+    #expect(workspace.sidebarQuery.superview === workspace.rail)
+    #expect(workspace.sidebarFilter.superview === workspace.rail)
     let columns = try actions.map { action in
       let icon = try #require(action.subviews.compactMap { $0 as? NSImageView }.first)
       let label = try #require(action.subviews.compactMap { $0 as? NSTextField }.first)
@@ -535,21 +537,20 @@ extension NativeThemeTests {
     let fixture = FixtureServer(sample: true)
     let conversation = Conversation(
       "chat-0", Draft(Preferences()), Preferences(), fixture, live: false)
-    #expect(
-      !conversation.chooseAgent.isHidden && conversation.agent.isHidden
-        && conversation.model.isHidden)
+    #expect(!conversation.chooseAgent.isHidden)
+    #expect(conversation.modelControl.isHidden)
     let catalog = await fixture.providers()
     let provider = try #require(catalog.first { !$0.models.isEmpty })
     let model = try #require(provider.models.first)
     conversation.configureModels(catalog, nil)
-    #expect(
-      conversation.chooseAgent.isHidden && !conversation.agent.isHidden
-        && conversation.model.isHidden)
-    #expect(conversation.agent.titleOfSelectedItem == "Choose agent")
+    #expect(conversation.chooseAgent.isHidden)
+    #expect(!conversation.modelControl.isHidden)
+    #expect(conversation.modelControl.title == "Choose a model")
     conversation.configureModels(
       catalog, FoxModel(instanceId: provider.instanceId, model: model.slug))
-    #expect(!conversation.model.isHidden)
-    #expect(conversation.model.titleOfSelectedItem == "Replay Low")
+    #expect(conversation.modelControl.title == "Replay Low")
+    #expect(conversation.modelPicker().catalog.first?.title == provider.title)
+    #expect(conversation.currentModel?.options.contains { $0.role == "reasoning" } == true)
     #expect(!conversation.send.isEnabled)
     conversation.draft.text = "Run the tests"
     conversation.refresh()

@@ -554,7 +554,7 @@ import Testing
       {"id":"p","title":"Project","workspaceRoot":"/sample"},
       {"id":"empty","title":"Empty","workspaceRoot":"/empty"}
     ],"threads":[
-      {"id":"done","projectId":"p","title":"Done chat","status":"completed","updatedAt":"2026-04-01T10:00:04Z","lineage":{}},
+      {"id":"done","projectId":"p","title":"Done chat","status":"completed","settledOverride":"settled","updatedAt":"2026-04-01T10:00:04Z","lineage":{}},
       {"id":"pin","projectId":"p","title":"Pinned chat","status":"completed","updatedAt":"2026-04-01T10:00:03Z","lineage":{}},
       {"id":"wait","projectId":"p","title":"Waiting chat","status":"waiting","updatedAt":"2026-04-01T10:00:02Z","lineage":{}},
       {"id":"worker","projectId":"p","title":"Worker","status":"completed","updatedAt":"2026-04-01T10:00:01Z","lineage":{"parentThreadId":"done","relationshipToParent":"subagent"}}
@@ -570,14 +570,14 @@ import Testing
   sidebar.opened = ["p"]
   sidebar.update(shell.state, nil)
   for (name, ids) in [
-    ("Needs you", ["wait"]), ("Pinned", ["pin"]), ("Done", ["done"]),
-    ("Project", ["done", "pin", "wait"]), ("Empty", []),
+    ("Needs you", ["wait"]), ("Pinned", ["pin"]), ("Settled", ["done"]),
+    ("Project", ["pin", "wait"]), ("Empty", []),
   ] {
     let index = try #require(sidebar.entries.firstIndex { $0.name == name })
     let header = sidebar.entries[index]
     #expect(header.count == ids.count)
     #expect(header.countLabel == (ids.isEmpty ? nil : String(ids.count)))
-    if name == "Done" { #expect(header.accessibilityName == "Done, 1 chat") }
+    if name == "Settled" { #expect(header.accessibilityName == "Settled, 1 chat") }
     let rows = sidebar.entries.dropFirst(index + 1).prefix { $0.chat != nil }
     #expect(Set(rows.compactMap { $0.chat?.id }) == Set(ids))
   }
@@ -589,7 +589,7 @@ import Testing
   #expect(archived)
   sidebar.update(shell.state, nil)
   #expect(!sidebar.entries.contains { $0.name == "Pinned" || $0.chat?.id == "pin" })
-  #expect(sidebar.entries.first { $0.name == "Project" }?.count == 2)
+  #expect(sidebar.entries.first { $0.name == "Project" }?.count == 1)
 
   let removedParent = Data(
     #"""

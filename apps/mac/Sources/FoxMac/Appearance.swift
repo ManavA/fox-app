@@ -80,6 +80,7 @@ struct Preferences: Codable {
   var restore = true
   #if !FOX_STORE
     var terminalColors: TerminalColors?
+    var importedTerminalLook: GhosttyLook?
     var terminalPrefixSpace: Bool?
     var terminalLayouts: [String: Layout]?
     var agentModels: [String: String]?

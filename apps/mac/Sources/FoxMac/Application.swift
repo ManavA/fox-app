@@ -54,6 +54,13 @@ import FoxKit
     main.tintTitleBar(workspace.s.canvas)
     main.makeKeyAndOrderFront(nil)
   }
+  func showAgentOnboarding() {
+    let progress = FirstRunProgress(.standard)
+    progress.project = nil
+    progress.move(to: .agents)
+    showFirstRun(progress: progress)
+  }
+
   func closeFirstRun(project: String?) {
     #if !FOX_STORE
       localSetup?.leaveFirstRunAgents()
@@ -182,11 +189,7 @@ import FoxKit
       localSetup?.applyAppearance(workspace.s)
       settings?.remoteSetup?.applyAppearance(workspace.s)
     #endif
-    if let page = firstRun, page.step == .look {
-      let refreshed = FirstRunPage(self, progress: page.progress, step: page.step)
-      firstRun = refreshed
-      main.contentView = refreshed
-    }
+    firstRun?.updateAppearance(workspace.s)
     if refreshSettings { settings?.render() }
   }
   private var quickEntry: QuickEntry?
@@ -233,6 +236,9 @@ import FoxKit
     center.addObserver(
       self, selector: #selector(accessibilityChanged),
       name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    if let remote = workspace.server as? RemoteServer {
+      Task { [weak workspace] in workspace?.scratchRoot = try? await remote.scratchWorkspaceRoot() }
+    }
     shellTask = Task { [weak workspace, weak attention, weak self] in
       guard let server = workspace?.server else { return }
       do {
@@ -602,9 +608,9 @@ import FoxKit
     }
     add("Chat", "Attach Files…", "o") { _, w in w.focused?.pick() }
     add("Chat", "Remove Attachments") { _, w in w.focused?.clearFiles() }
-    add("Chat", "Choose Agent") { _, w in w.focused?.agent.performClick(nil) }
+    add("Chat", "Choose Agent") { _, w in w.focused?.showModelMenu() }
     add("Chat", "Choose Model", "m", [.shift, .command]) { _, w in
-      w.focused?.model.performClick(nil)
+      w.focused?.showModelMenu()
     }
     add("Chat", "Send", "\r") { _, w in w.focused?.submit() }
     add("Chat", "Queue Message") { _, w in w.focused?.submit(queue: true) }

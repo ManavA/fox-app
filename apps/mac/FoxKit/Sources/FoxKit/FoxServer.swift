@@ -56,6 +56,8 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   public var pendingSummary: String?
   public var unread = false
   public var failed: Bool?
+  public var snoozedUntil: Date?
+  public var settledOverride: String?
   package var requestID: String?
   package var resultID: String?
   package var interrupted: Bool?

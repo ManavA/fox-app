@@ -123,7 +123,7 @@ extension Conversation {
       } else if value == "/model" {
         replaceSuggestion("", range: range)
         dismissSuggestions()
-        model.performClick(nil)
+        showModelMenu()
         return
       } else {
         let replacement =
@@ -138,7 +138,7 @@ extension Conversation {
       let commands = (provider?.slashCommands ?? []).map { "/" + $0.name }
       let skills = (provider?.skills ?? []).map { "/" + $0.name }
       var appCommands = working ? [] : ["/clear"]
-      if !model.isHidden && model.isEnabled { appCommands.append("/model") }
+      if !modelControl.isHidden && modelControl.isEnabled { appCommands.append("/model") }
       suggestions.show(
         Array(Set(appCommands + commands + skills)).sorted().filter {
           $0.localizedStandardContains(token)

@@ -291,6 +291,8 @@ extension WireThread {
       unread: status != "cancelled" && status != "interrupted" && lastVisitedAt != nil
         && date(completion ?? "") > date(lastVisitedAt ?? ""),
       failed: status == "failed" && pendingRuntimeRequest == nil ? true : nil,
+      snoozedUntil: snoozedUntil.map(date),
+      settledOverride: settledOverride,
       requestID: pendingRuntimeRequest?.id,
       resultID: latestRunId,
       interrupted: status == "interrupted",

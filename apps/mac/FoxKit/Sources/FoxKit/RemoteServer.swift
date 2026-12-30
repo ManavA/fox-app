@@ -58,6 +58,39 @@ public final class RemoteServer: FoxServer {
 
   public func pairingToken() async throws -> String { try await link.pairingToken() }
 
+  package func scratchWorkspaceRoot() async throws -> String? {
+    struct Config: Decodable, Sendable { let scratchWorkspaceRoot: String? }
+    let config: Config = try await read(Wire.config, [String: String]())
+    return config.scratchWorkspaceRoot
+  }
+
+  package func ensureScratchProject() async throws -> String {
+    struct Result: Decodable, Sendable { let projectId: String }
+    let result: Result = try await read("projects.ensureScratch", [String: String]())
+    return result.projectId
+  }
+
+  package func setChatSettled(_ id: String, settled: Bool) async throws {
+    var payload = ["type": settled ? "thread.settle" : "thread.unsettle",
+      "commandId": UUID().uuidString, "threadId": id]
+    if !settled { payload["reason"] = "user" }
+    try await link.call(Wire.dispatch, payload)
+  }
+
+  package func snoozeChat(_ id: String, until: Date?) async throws {
+    var payload = ["type": until == nil ? "thread.unsnooze" : "thread.snooze",
+      "commandId": UUID().uuidString, "threadId": id]
+    if let until { payload["snoozedUntil"] = until.ISO8601Format() }
+    else { payload["reason"] = "user" }
+    try await link.call(Wire.dispatch, payload)
+  }
+
+  package func testMacComputerControl() async throws -> String? {
+    struct Result: Decodable, Sendable { let title: String? }
+    let result: Result = try await read("computerControl.test", [String: String]())
+    return result.title
+  }
+
   package func phonePairingAddress() async throws -> URL? {
     struct Address: Decodable, Sendable { let state: String; let url: URL? }
     let address: Address = try await read("phoneAlerts.address", [String: String]())
@@ -318,14 +351,14 @@ extension Link {
         WireSend(
           type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
           creationSource: "web", messageId: UUID().uuidString, text: text, attachments: attachments,
-          dispatchMode: mode.wire, freshContext: freshContext))
+          dispatchMode: mode.wire, freshContext: freshContext, manualContinuationOfRunId: nil))
     case .resume(let id, let run):
       try await call(
         Wire.dispatch,
         WireSend(
           type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
           creationSource: "web", messageId: UUID().uuidString, text: "", attachments: [],
-          dispatchMode: Delivery.immediate.wire, manualContinuationOfRunId: run))
+          dispatchMode: Delivery.immediate.wire, freshContext: nil, manualContinuationOfRunId: run))
     case .answer(let id, let request, let answers):
       try await dispatch(
         .respond(id, requestID: request, answers: answers.mapValues(QuestionAnswer.text)))

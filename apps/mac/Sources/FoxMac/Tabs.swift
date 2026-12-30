@@ -82,7 +82,7 @@ struct Tabs: Codable {
   }
   private(set) var recentlyClosed = [Closed]()
   var layout: Layout? { active.flatMap { layouts[$0] } }
-  var sideWidth: CGFloat = 288
+  var sideWidth: CGFloat = 256
   var sidebar = true
 
   init() {}
@@ -96,7 +96,7 @@ struct Tabs: Codable {
     let order = try values.decode([String].self, forKey: .ids)
     let selection = try values.decodeIfPresent(String.self, forKey: .active)
     let trees = try values.decodeIfPresent([String: Layout].self, forKey: .layouts) ?? [:]
-    sideWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sideWidth) ?? 288
+    sideWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sideWidth) ?? 256
     sidebar = try values.decodeIfPresent(Bool.self, forKey: .sidebar) ?? true
     let savedFocus = try values.decodeIfPresent([String: Pane].self, forKey: .focus)
     for previous in order {

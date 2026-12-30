@@ -1,6 +1,7 @@
 import AppKit
 import FoxTerm
 import QuartzCore
+import SwiftUI
 import Testing
 
 @testable import FoxKit
@@ -272,8 +273,8 @@ struct ThemePictures {
           #expect(button.image != nil && button.contentTintColor == workspace.s.text)
           #expect(!button.frame.isEmpty)
         }
-        #expect(workspace.search.icon.image != nil)
-        #expect(workspace.search.icon.contentTintColor == workspace.s.sidebarText)
+        #expect(workspace.sidebarFilter.image != nil)
+        #expect(workspace.sidebarQuery.superview === workspace.rail)
         let id = try #require(workspace.tabs.active)
         let active = try #require(workspace.tabCells[id])
         #expect(active.layer?.borderWidth == 1)
@@ -299,28 +300,14 @@ struct ThemePictures {
         settings.page = .appearance
         settings.render()
 
-        let picker = try #require(workspace.primary?.model)
-        let menu = try #require(picker.menu)
-        #expect(picker.titleOfSelectedItem == "6.2 Sol Low")
-        #expect(menu.items.allSatisfy { $0.image != nil })
-        if !menus {
-          let preview = Surface()
-          let style = workspace.s
-          preview.paint(style.panel, 8, style.tabEdge)
-          let anchor = picker.convert(picker.bounds, to: workspace)
-          let height = CGFloat(menu.items.count * 25 + 12)
-          workspace.put(preview, anchor.minX, anchor.minY - height - 4, 168, height)
-          defer { preview.removeFromSuperview() }
-          for (i, item) in menu.items.enumerated() {
-            let y = CGFloat(i * 25 + 6)
-            if let image = item.image { preview.put(ProviderLogo.view(image), 10, y + 4, 16, 16) }
-            preview.put(style.label(item.title, -2), 32, y, 128, 24)
-          }
-          try await shot("models")
-        } else {
-          try await shot("models", menu: menu, anchor: picker)
-        }
-
+        let conversation = try #require(workspace.primary)
+        let picker = conversation.modelControl
+        #expect(picker.title == "6.2 Sol Low")
+        let preview = NSHostingView(rootView: conversation.modelPicker())
+        let anchor = picker.convert(picker.bounds, to: workspace)
+        workspace.put(preview, max(0, anchor.maxX - 536), max(0, anchor.minY - 368), 536, 364)
+        try await shot("models")
+        preview.removeFromSuperview()
 
         let panel = try #require(workspace.inspector("Changes"))
         panel.render(await fixture.checkout("/sample/trail-atlas"))

@@ -31,6 +31,7 @@
     private var fromSettings = false
     private var firstRun = false
     private var embeddedDisplay: ((NSView) -> Void)?
+    private var embeddedSummary: ((Int, Bool) -> Void)?
 
     init(_ controller: Application, server: RemoteServer, local: Bool) {
       self.controller = controller
@@ -43,17 +44,23 @@
       model.runCommand = { [weak self] command, row in self?.run(command, for: row) }
     }
 
-    func firstRunAgents(show: @escaping (NSView) -> Void) -> NSView {
+    func firstRunAgents(
+      onSummary: ((Int, Bool) -> Void)? = nil, show: @escaping (NSView) -> Void
+    ) -> NSView {
       embeddedDisplay = show
+      if let onSummary { embeddedSummary = onSummary }
       fromSettings = false
       model.style = controller?.workspace.s
-      return NSHostingView(rootView: AgentSetupPage(model: model, embedded: true))
+      return NSHostingView(rootView: AgentSetupPage(model: model, embedded: true, onSummary: embeddedSummary))
     }
 
     func leaveFirstRunAgents() {
       guard embeddedDisplay != nil else { return }
       embeddedDisplay = nil
+      embeddedSummary = nil
+      model.onboardingQueue.removeAll()
       dismissTerminal()
+      model.clear()
     }
 
     private func displayAfterCommand() {

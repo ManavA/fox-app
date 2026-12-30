@@ -1,6 +1,7 @@
 import AppKit
 @testable import FoxKit
 import Testing
+import SwiftUI
 
 @testable import FoxMac
 
@@ -13,6 +14,7 @@ import Testing
   #expect(chat.draft.newChat != nil)
   #expect(chat.draft.newChat?.projectID == nil)
   #expect(chat.catalog.isEmpty)
+  #expect(chat.draft.newChat?.permission == "full-access")
   #expect(!chat.send.isEnabled)
 }
 
@@ -122,22 +124,17 @@ import Testing
     let page = FirstRunPage(app, progress: initial, preview: true)
     try pressSetup("Continue", on: page)
     #expect(page.step == .agents)
-    try pressSetup("Skip this step", on: page)
+    try pressSetup("Grant", on: page)
     #expect(page.step == .permissions)
     let relaunched = FirstRunPage(app, progress: FirstRunProgress(defaults), preview: true)
     #expect(relaunched.step == .permissions)
     let helper = StandInPermissionCard()
     relaunched.permissionHelper = helper
-    relaunched.frame.size = NSSize(width: 1220, height: 800)
-    relaunched.layoutSubtreeIfNeeded()
-    let grant = try #require(allViews(relaunched).compactMap { $0 as? ActionButton }
-      .first { $0.title == "Grant" })
-    grant.performClick(nil)
+    try pressSetup("Allow screen control", on: relaunched)
     #expect(helper.requested == ["accessibility"])
     try pressSetup("Back", on: relaunched)
     #expect(initial.step == .agents)
-    try pressSetup("Continue", on: relaunched)
-    try pressSetup("Continue", on: relaunched)
+    try pressSetup("Skip this step", on: relaunched)
     #expect(initial.step == .work)
     try pressSetup("Start without importing", on: relaunched)
     #expect(initial.isComplete)
@@ -160,20 +157,55 @@ import Testing
   let path = try #require(ProcessInfo.processInfo.environment["FOX_FIRST_PICTURES"])
   let folder = URL(filePath: path)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let real = ProcessInfo.processInfo.environment["FOX_FIRST_REAL"] == "1"
   let server = FixtureServer()
   let providers = await server.providers()
   var feed = server.shell().makeAsyncIterator()
   let fixture = try #require(try await feed.next())
-  let project = try #require(fixture.projects.first)
+  let originalProject = try #require(fixture.projects.first)
+  let project = Project(id: originalProject.id, name: "trail-map", path: originalProject.path)
+  let importable = try JSONDecoder().decode([AgentImportCandidate].self, from: Data(
+    #"[{"path":"/sample/field-notes","title":"field-notes","sources":["claudeAgent"],"threadCount":3,"alreadyImported":false},{"path":"/sample/trail-map","title":"trail-map","sources":["codex"],"threadCount":8,"alreadyImported":false}]"#.utf8))
+  #if !FOX_STORE
+    func setups(ready: Bool) throws -> [SetupAgent] {
+      let agents = [("claudeAgent", "Claude"), ("codex", "Codex"), ("antigravity", "Antigravity"),
+        ("cursor", "Grok Build"), ("openCode", "OpenCode"), ("kiro", "Kiro"), ("githubCopilot", "GitHub Copilot")]
+      let json = agents.enumerated().map { index, agent in
+        let installed = ready && index < 2
+        return ["instanceId": agent.0, "driver": agent.0, "displayName": agent.1,
+          "enabled": index < 4, "installed": installed,
+          "auth": ["status": installed ? "authenticated" : "unauthenticated"]] as [String: Any]
+      }
+      return try JSONDecoder().decode([SetupAgent].self, from: JSONSerialization.data(withJSONObject: json))
+    }
+  #endif
   for mode in [Mode.light, .dark] {
-    func shot(_ name: String, _ app: Application, _ view: NSView) throws {
-      app.main.contentView = view
-      app.main.setContentSize(NSSize(width: 1220, height: 800))
+    func shot(_ name: String, _ app: Application, _ view: NSView) async throws {
+      let window = app.main
+      window.contentView = view
+      let size = NSSize(width: 1440, height: 900)
+      if real {
+        window.setFrame(NSRect(origin: window.frame.origin, size: size), display: false)
+        window.center()
+      } else {
+        window.setContentSize(size)
+        view.frame = NSRect(origin: .zero, size: size)
+      }
       view.layoutSubtreeIfNeeded()
-      let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-      view.cacheDisplay(in: view.bounds, to: bitmap)
+      let bitmap: NSBitmapImageRep
+      if real {
+        bitmap = try await firstRunWindowImage(window)
+      } else {
+        bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil,
+          pixelsWide: 2880, pixelsHigh: 1800, bitsPerSample: 8, samplesPerPixel: 4,
+          hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = size
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+      }
       let data = try #require(bitmap.representation(using: .png, properties: [:]))
-      try data.write(to: folder.appending(path: name + "-" + mode.rawValue.lowercased() + ".png"))
+      let output = folder.appending(path: mode.rawValue.lowercased(), directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+      try data.write(to: output.appending(path: name + ".png"))
     }
     let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
     let app = Application(server: server, live: false)
@@ -184,32 +216,144 @@ import Testing
     app.workspace.apply(prefs)
     app.workspace.providers = providers
     app.workspace.update(ShellState(projects: [project]))
-    try shot("new-chat", app, app.workspace)
+    app.workspace.scratchRoot = "/sample/scratch"
+    if let chat = app.workspace.primary { await chat.draftBranchTask?.value }
+    try await shot("new-chat", app, app.workspace)
+    if let chat = app.workspace.primary {
+      let preview = NSHostingView(rootView: chat.modelPicker())
+      let anchor = chat.modelControl.convert(chat.modelControl.bounds, to: app.workspace)
+      app.workspace.put(preview, max(0, anchor.maxX - 536), max(0, anchor.minY - 374), 536, 364)
+      try await shot("new-chat-agent-model-menu", app, app.workspace)
+      preview.removeFromSuperview()
+    }
+    if let chat = app.workspace.primary {
+      chat.draft.files = [.init(name: "field-notes.txt", text: "Viewport results")]
+      chat.refresh()
+      try await shot("composer-with-attachment", app, app.workspace)
+      chat.draft.files = []
+      chat.refresh()
+    }
     app.workspace.providers = []
     app.workspace.displayTab()
-    try shot("new-chat-no-agent", app, app.workspace)
+    try await shot("new-chat-no-agent", app, app.workspace)
     app.workspace.providers = providers
     app.workspace.update(ShellState())
-    try shot("new-chat-no-project", app, app.workspace)
-    app.workspace.update(ShellState(projects: [project], chats: Array(fixture.chats.prefix(1))))
-    if let existing = fixture.chats.first {
+    app.workspace.closeTabs(app.workspace.tabs.ids)
+    try await shot("main-empty", app, app.workspace)
+    app.workspace.newChat()
+    app.workspace.primary?.draft.newChat?.projectID = "scratch"
+    app.workspace.primary?.draft.newChat?.scratch = true
+    app.workspace.primary?.refresh()
+    try await shot("new-chat-no-project", app, app.workspace)
+    if var existing = fixture.chats.first {
+      app.workspace.closeTabs(app.workspace.tabs.ids)
+      existing.title = "Fix the distance function"
+      existing.status = .done
+      existing.pendingSummary = nil
+      existing.model = providers.first?.models.first.map { .init(instanceId: "devReplay", model: $0.slug) }
+      app.workspace.update(ShellState(projects: [project], chats: [existing]))
       app.workspace.open(existing.id)
       var chat = server.chat(existing.id).makeAsyncIterator()
       if let change = try await chat.next() { app.workspace.primary?.acceptChatUpdate(change) }
-      try shot("one-chat", app, app.workspace)
+      try await shot("main-one-chat", app, app.workspace)
     }
 
     for (step, name) in [
-      (FirstRunProgress.Step.look, "welcome"), (.agents, "agents"), (.permissions, "permissions"),
-      (.look, "look"), (.work, "import"), (.done, "done"),
+      (FirstRunProgress.Step.look, "look"), (.agents, "agents-some-ready"),
+      (.agents, "agents-none"), (.agents, "agents-more-open"), (.permissions, "permission-device-control"),
+      (.work, "work"), (.work, "work-empty"), (.work, "work-found"), (.done, "work-done"),
     ] {
       #if FOX_STORE
         if step == .permissions { continue }
       #endif
-      let page = FirstRunPage(app, progress: FirstRunProgress(defaults), step: step, preview: true)
-      try shot("setup-" + name, app, page)
+      let progress = FirstRunProgress(defaults)
+      let page = FirstRunPage(app, progress: progress, step: step, preview: true)
+      #if !FOX_STORE
+        if step == .agents {
+          page.showAgentPreview(try setups(ready: name == "agents-some-ready"), more: name == "agents-more-open")
+        }
+      #endif
+      if name == "work-empty" { page.showImportPreview([]) }
+      if name == "work-found" { page.showImportPreview(importable) }
+      if name == "work-done" {
+        progress.project = project.id
+        page.showImportPreview([], summary: ["trail-map · 8 chats", "field-notes · 8 chats"])
+      }
+      try await shot("setup-" + name, app, page)
+      #if !FOX_STORE
+        if name == "work" {
+          let route = PhonePairingCard(style: app.workspace.s, tailscaleReady: false)
+          let sample = try #require(URL(string: "https://example.invalid/pair#token=preview"))
+          let image = ProcessInfo.processInfo.environment["FOX_FIRST_QR_FIXTURE"].flatMap {
+            NSImage(contentsOfFile: $0)
+          }
+          let code = PhonePairingCard(style: app.workspace.s, url: sample, previewImage: image)
+          for (name, card) in [
+            ("setup-phone", route),
+            (code.code?.image == nil ? "setup-phone-code-unavailable" : "setup-phone-qr", code),
+          ] {
+            let cover = Surface()
+            cover.paint(app.workspace.s.canvas.withAlphaComponent(0.87))
+            page.put(cover, 0, 0, 1440, 900)
+            card.paint(app.workspace.s.panel, 15, app.workspace.s.line)
+            let size = card.frame.size
+            cover.put(card, (1440 - size.width) / 2, (900 - size.height) / 2, size.width, size.height)
+            try await shot(name, app, page)
+            cover.removeFromSuperview()
+          }
+        }
+      #endif
+      if step == .look {
+        let gallery = try #require(allViews(page).compactMap { $0 as? AppearanceThemeCards }.first)
+        gallery.contentView.scroll(to: NSPoint(x: 0, y: max(0,
+          (gallery.documentView?.bounds.height ?? 0) - gallery.contentSize.height)))
+        gallery.reflectScrolledClipView(gallery.contentView)
+        try await shot("setup-look-gallery-scrolled", app, page)
+      }
+      #if !FOX_STORE
+        if step == .permissions {
+          page.permissionHelper = StandInPermissionCard()
+          for _ in 0..<4 {
+            try pressSetup("Skip", on: page)
+            let suffix = switch progress.permission {
+            case "notifications": "permission-notifications"
+            case "microphone": "permission-microphone"
+            case "screen-recording": "permission-screen-recording"
+            default: "self-test"
+            }
+            try await shot("setup-" + suffix, app, page)
+          }
+        }
+      #endif
     }
   }
+}
+
+
+@MainActor private func firstRunWindowImage(_ window: NSWindow) async throws -> NSBitmapImageRep {
+  let idle = Process()
+  idle.executableURL = URL(filePath: "/usr/sbin/ioreg")
+  idle.arguments = ["-c", "IOHIDSystem"]
+  let output = Pipe()
+  idle.standardOutput = output
+  try idle.run()
+  let bytes = output.fileHandleForReading.readDataToEndOfFile()
+  let text = String(decoding: bytes, as: UTF8.self)
+  let value = text.firstMatch(of: /"HIDIdleTime" = ([0-9]+)/).flatMap { UInt64($0.1) }
+  try #require((value ?? 0) >= 60_000_000_000)
+  try #require(!NSApp.isActive && !window.isKeyWindow)
+  window.orderBack(nil)
+  defer { window.orderOut(nil) }
+  window.display()
+  CATransaction.flush()
+  try await Task.sleep(for: .milliseconds(100))
+  try #require(!NSApp.isActive && !window.isKeyWindow)
+  typealias CopyImage = @convention(c) (CGRect, UInt32, CGWindowID, UInt32) -> Unmanaged<CGImage>?
+  let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"))
+  let copy = unsafeBitCast(symbol, to: CopyImage.self)
+  let image = try #require(copy(.null, CGWindowListOption.optionIncludingWindow.rawValue,
+    CGWindowID(window.windowNumber), CGWindowImageOption.boundsIgnoreFraming.rawValue)?.takeRetainedValue())
+  return NSBitmapImageRep(cgImage: image)
 }
 
 
@@ -302,3 +446,171 @@ private actor DraftServerProbe: FoxServer {
   var saved = fixture.shell().makeAsyncIterator()
   #expect(try await saved.next()?.chats.count == initial.chats.count + 1)
 }
+
+@Test @MainActor func firstRunLookShowsAccessiblePreviewCards() throws {
+  let app = Application(server: FixtureServer(), live: false)
+  let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+  let page = FirstRunPage(app, progress: FirstRunProgress(defaults), preview: true)
+  page.frame.size = NSSize(width: 1440, height: 900)
+  page.layoutSubtreeIfNeeded()
+  let buttons = allViews(page).compactMap { $0 as? NSButton }
+  for mode in Mode.allCases {
+    let card = try #require(buttons.first { $0.accessibilityLabel() == mode.rawValue })
+    #expect(card.subviews.contains { $0 is Surface })
+  }
+  #expect(buttons.contains { $0.accessibilityLabel() == Look.fox.label })
+  #expect(!allViews(page).contains { $0 is NSPopUpButton })
+}
+
+@Test @MainActor func draftUsesOneModelControlAndPlacesSetupInComposer() async throws {
+  let server = FixtureServer()
+  let app = Application(server: server, live: false)
+  app.workspace.providers = await server.providers()
+  app.workspace.newChat()
+  let chat = try #require(app.workspace.primary)
+  chat.frame.size = NSSize(width: 1200, height: 850)
+  chat.layoutSubtreeIfNeeded()
+  #expect(allViews(chat.composer).compactMap { $0 as? NSButton }
+    .contains { $0.accessibilityLabel() == "Model and effort" && !$0.isHidden })
+  app.workspace.providers = []
+  app.workspace.displayTab()
+  let empty = try #require(app.workspace.primary)
+  empty.frame.size = chat.frame.size
+  empty.layoutSubtreeIfNeeded()
+  #expect(allViews(empty.composer).compactMap { $0 as? NSButton }
+    .contains { $0.title == "Set up an agent" && !$0.isHidden })
+}
+
+@Test @MainActor func sidebarSearchKeepsMatchingProjectAndSeparatesWorkingAndSettled() throws {
+  let sidebar = SourceList(Style(Preferences()))
+  let shell = ShellState(
+    projects: [Project(id: "scope", name: "Map", path: "/map")],
+    chats: [
+      Chat(id: "a", projectID: "scope", title: "Trace villages", status: .working, updatedAt: .now),
+      Chat(id: "b", projectID: "scope", title: "Draw coast", status: .done, updatedAt: .now, settledOverride: "settled"),
+    ])
+  sidebar.update(shell, nil)
+  #expect(sidebar.entries.contains { $0.name == "Working" })
+  #expect(sidebar.entries.contains { $0.name == "Settled" })
+  sidebar.setSearch("villages")
+  #expect(sidebar.entries.contains { $0.project?.id == "scope" })
+  #expect(sidebar.entries.contains { $0.chat?.id == "a" })
+  #expect(!sidebar.entries.contains { $0.chat?.id == "b" })
+}
+
+@Test @MainActor func messageCopyDoesNotIncreaseRowHeight() {
+  let style = Style(Preferences())
+  let row = MessageRow()
+  let message = ChatMessage(id: "answer", role: .assistant, text: "A short answer", createdAt: .now)
+  let height = row.bind(message, width: 920, style: style, open: false, answer: nil,
+    agent: "Agent", root: nil, proposal: nil, groupCount: nil, showGroup: false,
+    toggleGroup: {}, failure: nil, toggle: {}, respond: { _ in })
+  let box = row.subviews[0]
+  #expect(height == box.frame.maxY + 8)
+}
+
+#if !FOX_STORE
+  @Test @MainActor func permissionGuideShowsDrawingBeforeOpeningSystemSettings() throws {
+    let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+    let app = Application(server: FixtureServer(), live: false)
+    let progress = FirstRunProgress(defaults)
+    let page = FirstRunPage(app, progress: progress, step: .agents, preview: true)
+    let helper = StandInPermissionCard()
+    page.permissionHelper = helper
+    try pressSetup("Grant", on: page)
+    #expect(page.step == .permissions)
+    #expect(helper.requested.isEmpty)
+    page.layoutSubtreeIfNeeded()
+    #expect(allViews(page).contains { $0.accessibilityLabel() == "System Settings permission illustration" })
+    try pressSetup("Allow screen control", on: page)
+    #expect(helper.requested == ["accessibility"])
+  }
+#endif
+
+#if !FOX_STORE
+  @Test func ghosttyLookImportsOnlyTerminalPaletteValues() throws {
+    let look = try #require(GhosttyLook(config: """
+      background = #111213
+      foreground = #f0f1f2
+      cursor-color = #abcdef
+      palette = 4=#223344
+      palette = 15=#ffffff
+      palette = 16=#000000
+      command = ignored
+      """))
+    #expect(look.background == 0x111213)
+    #expect(look.foreground == 0xf0f1f2)
+    #expect(look.cursor == 0xabcdef)
+    #expect(look.palette == [4: 0x223344, 15: 0xffffff])
+    #expect(GhosttyLook(config: "command = ignored") == nil)
+  }
+#endif
+
+#if !FOX_STORE
+  @Test func dictationReplacesSelectionWithoutChangingSurroundingText() {
+    #expect(ComposerDictation.inserting("a map", in: "Draw it today", at: NSRange(location: 5, length: 2))
+      == "Draw a map today")
+    #expect(ComposerDictation.inserting("map", in: "Draw", at: NSRange(location: 4, length: 0))
+      == "Draw map")
+    #expect(ComposerDictation.inserting("map", in: "Draw today", at: NSRange(location: 5, length: 0))
+      == "Draw map today")
+  }
+#endif
+
+@Test @MainActor func sidebarProjectScopeIncludesOnlyThatProject() {
+  let sidebar = SourceList(Style(Preferences()))
+  let projects = [
+    Project(id: "one", name: "Map", path: "/map"),
+    Project(id: "two", name: "Notes", path: "/notes"),
+  ]
+  let chats = projects.map {
+    Chat(id: $0.id, projectID: $0.id, title: $0.name, status: .idle, updatedAt: .now)
+  }
+  sidebar.update(ShellState(projects: projects, chats: chats), nil)
+  sidebar.scope = .project("two")
+  #expect(sidebar.entries.compactMap(\.project?.id) == ["two"])
+  #expect(sidebar.entries.compactMap(\.chat?.id) == ["two"])
+  sidebar.scope = .all
+  #expect(Set(sidebar.entries.compactMap(\.chat?.id)) == ["one", "two"])
+}
+
+@Test @MainActor func choosingAppearanceCardUpdatesTheVisibleSetupPage() throws {
+  let app = Application(server: FixtureServer(), live: false)
+  let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+  let page = FirstRunPage(app, progress: FirstRunProgress(defaults), preview: true)
+  app.firstRun = page
+  app.main.contentView = page
+  app.main.setContentSize(NSSize(width: 1440, height: 900))
+  page.layoutSubtreeIfNeeded()
+  let dark = try #require(allViews(page).compactMap { $0 as? AppearanceCard }
+    .first { $0.accessibilityLabel() == "Dark" })
+  dark.performClick(nil)
+  #expect(app.workspace.p.mode == .dark)
+  #expect(page.appearance?.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+}
+
+@Test @MainActor func emptyWorkspaceShowsProjectActionsBeforeOpeningDraft() {
+  let app = Application(server: FixtureServer(), live: false)
+  let workspace = app.workspace
+  workspace.update(ShellState())
+  workspace.closeTabs(workspace.tabs.ids)
+  workspace.scratchRoot = "/sample/scratch"
+  workspace.frame.size = NSSize(width: 1440, height: 900)
+  workspace.layoutSubtreeIfNeeded()
+  let controls = allViews(workspace.canvas).compactMap { $0 as? ActionButton }
+  #expect(controls.contains { $0.title == "Add project" && !$0.isHiddenOrHasHiddenAncestor })
+  #expect(controls.contains { $0.title == "Start without a project" && !$0.isHiddenOrHasHiddenAncestor })
+  #expect(workspace.primary == nil)
+}
+
+#if !FOX_STORE
+  @Test @MainActor func phonePairingOffersRoutesAndDrawsAnAccessibleCode() throws {
+    let style = Style(Preferences())
+    let routes = PhonePairingCard(style: style, tailscaleReady: true)
+    #expect(routes.connection?.titleOfSelectedItem == "Tailscale, from anywhere")
+    let url = try #require(URL(string: "https://example.invalid/pair#token=preview"))
+    let code = PhonePairingCard(style: style, url: url)
+    #expect(code.code?.accessibilityLabel() == "Phone pairing QR code")
+    #expect(code.code?.image != nil || code.copyLink?.accessibilityLabel() == "Copy pairing link")
+  }
+#endif
