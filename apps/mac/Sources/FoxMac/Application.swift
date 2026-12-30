@@ -14,6 +14,7 @@ import FoxKit
   var restoredWindows = [SavedWorkspace]()
   var connectJoinNotices = ConnectJoinNotices()
   let workspace: Workspace
+  let quickTerminal = QuickTerminal()
   let main: NSWindow
   var preferences: NSWindow?
   var firstRun: FirstRunPage?
@@ -101,6 +102,7 @@ import FoxKit
   var pairedSessionStore: NativeKeychain?
   var openPairedProject: ((Destination, String) -> Void)?
   var pairedServers: [String: RemoteServer] = [:]
+  var pairedPermissions: [String: Set<String>] = [:]
   private var pairedShellTasks: [Task<Void, Never>] = []
   var disconnect: (() -> Void)?
   #if !FOX_STORE
@@ -295,11 +297,21 @@ import FoxKit
 
   private func monitorPairedProjects() {
     guard let store = pairedSessionStore else { return }
-    for peer in pairedEnvironments where peer.environmentID != destination?.environmentID && !peer.local {
+    for peer in pairedEnvironments where peer.environmentID != destination?.environmentID {
       guard let server = try? RemoteServer(base: peer.base, credential: .stored,
         model: FoxModel(instanceId: "codex", model: "default"), expectedEnvironmentID: peer.environmentID, store: store)
       else { continue }
       pairedServers[peer.environmentID] = server
+      pairedShellTasks.append(Task { [weak self] in
+        for await state in server.connection() {
+          guard let self, !Task.isCancelled else { return }
+          if case .ready(let info) = state { pairedPermissions[peer.environmentID] = info.permissions }
+          else { pairedPermissions[peer.environmentID] = nil }
+          if let settings = preferences?.contentView as? Settings, settings.page == .appearance {
+            settings.refreshAppearanceTerminalHosts()
+          }
+        }
+      })
       pairedShellTasks.append(Task { [weak self] in
         do {
           for try await state in server.shell() {
@@ -313,6 +325,7 @@ import FoxKit
 
   func start(hidden: Bool = false) {
     if parent == nil && workspace.live {
+      _ = quickTerminal.set(workspace.p.quickTerminalShortcut, owner: self)
       connectJoinNotices.attach(self)
       monitorPairedProjects()
       updateDeviceTelemetry()
@@ -449,6 +462,12 @@ import FoxKit
     if case .ready(let info) = state {
       w.connected = true
       w.permissions = info.permissions
+      w.appearanceStage = Self.appearanceStage(info.version)
+      if let remote = w.server as? any AppearanceTerminalHost {
+        Task { [weak w] in
+          if let value = try? await remote.appearanceTerminalSettings() { w?.terminalAppearance = value }
+        }
+      }
       #if FOX_STORE
         machine = info.name
       #else
@@ -488,6 +507,9 @@ import FoxKit
       page.generalHost.phoneTests.removeAll()
       page.generalPhoneDialog?.render()
       page.refreshGeneralHost()
+    }
+    if wasConnected != w.connected, let settings = preferences?.contentView as? Settings, settings.page == .appearance {
+      settings.refreshAppearanceTerminalHosts()
     }
     attention.refresh()
     children.forEach(sync)

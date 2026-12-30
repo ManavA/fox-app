@@ -52,10 +52,23 @@ final class SettingsWindow: NSWindow {
     }
     makeKeyAndOrderFront(nil)
     if settings.page == .general { settings.loadGeneralHost() }
+    if settings.page == .appearance { settings.refreshAppearanceTerminalHosts() }
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, event.keyCode == 53, settings.endAppearancePreview() { return }
+    super.sendEvent(event)
+  }
+
+  override func resignKey() {
+    settings.endAppearancePreview()
+    super.resignKey()
   }
 
   override func close() {
+    settings.endAppearancePreview()
     settings.stopGeneralObservers()
+    settings.appearanceTerminalLoad?.cancel()
     if let sheet = attachedSheet { endSheet(sheet, returnCode: .cancel) }
     let parent = self.parent
     parent?.removeChildWindow(self)

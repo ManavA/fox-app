@@ -4,13 +4,14 @@ typedef struct {
   uint32_t fg, bg, underline;
   uint16_t flags;
   uint8_t width;
-  bool linked, wrapped;
+  bool linked, wrapped, input;
   size_t count;
   uint8_t text[128];
 } FoxCell;
 typedef struct {
   uint32_t background, cursor;
   int x, y, shape;
+  bool blinking;
 } FoxFrame;
 FoxVT *ft_new(uint16_t cols, uint16_t rows);
 void ft_free(FoxVT *);

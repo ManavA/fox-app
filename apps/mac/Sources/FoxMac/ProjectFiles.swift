@@ -43,7 +43,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   private let search = NSSearchField()
   let tree = NSOutlineView()
   private let listing = OverlayScroll()
-  private let detail = OverlayScroll.forText(wrap: false)
+  private lazy var detail = OverlayScroll.forText(wrap: style.wordWrap)
   let image = NSImageView()
   private let status: NSTextField
   private let open: ActionButton
@@ -86,6 +86,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   deinit { load?.cancel(); preview?.cancel(); expansions.values.forEach { $0.cancel() } }
 
   func apply(_ style: Style) {
+    if self.style.wordWrap != style.wordWrap { detail.setWordWrap(style.wordWrap) }
     self.style = style
     tree.backgroundColor = style.panel
     status.textColor = style.muted
@@ -249,6 +250,12 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
 
   private func showSource(_ source: String, language: String) {
     guard let text = detail.documentView as? NSTextView else { return }
+    if ["md", "markdown"].contains(language), selectedLine == nil {
+      let item = ChatMessage.outgoing(id: "markdown-file", text: String(source.prefix(250_000)), attachments: [])
+      text.textStorage?.setAttributedString(style.rich(item, asMarkdown: true))
+      text.scrollToBeginningOfDocument(nil)
+      return
+    }
     text.textStorage?.setAttributedString(Self.numbered(source, style: style, language: language))
     if let line = selectedLine, line > 0 {
       let value = text.string as NSString

@@ -217,39 +217,4 @@
     var run: (() -> Void)?
     @objc func invoke() { run?() }
   }
-  final class InspectorHandle: Surface {
-    var width: CGFloat = 410
-    let resize: (CGFloat) -> Void
-
-    init(_ resize: @escaping (CGFloat) -> Void) {
-      self.resize = resize
-      super.init(frame: .zero)
-      setAccessibilityRole(.slider)
-      setAccessibilityLabel("Right panel width")
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override var acceptsFirstResponder: Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
-    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
-    override func mouseDragged(with event: NSEvent) {
-      guard let parent = superview else { return }
-      resize(parent.bounds.maxX - parent.convert(event.locationInWindow, from: nil).x)
-    }
-    override func keyDown(with event: NSEvent) {
-      switch event.keyCode {
-      case 123: resize(width + 20)
-      case 124: resize(width - 20)
-      default: super.keyDown(with: event)
-      }
-    }
-    override func accessibilityValue() -> Any? { Int(width) }
-    override func accessibilityPerformIncrement() -> Bool {
-      resize(width + 20)
-      return true
-    }
-    override func accessibilityPerformDecrement() -> Bool {
-      resize(width - 20)
-      return true
-    }
-  }
 #endif

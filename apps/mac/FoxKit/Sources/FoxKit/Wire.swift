@@ -153,6 +153,11 @@ struct WireThread: Codable, Sendable {
   let lineage: WireLineage
   let pendingRuntimeRequest: WirePending?
   let worktreePath: String?
+  let branch: String?
+  let linkedPullRequest: SidebarPullRequest?
+  let pullRequests: [SidebarPullRequest]?
+  let branchPullRequest: SidebarPullRequest?
+  let issues: [SidebarIssue]?
   let modelSelection: FoxModel?
   let activeRunId: String?
   let lastVisitedAt: String?

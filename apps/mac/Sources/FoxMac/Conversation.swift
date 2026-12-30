@@ -264,7 +264,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     transcript.answers = draft.answers
     transcript.answer = { [weak self] key, value in self?.answer(key, value) }
-    composer.paint(s.panel, 14, s.line.withAlphaComponent(0.6))
+    composer.paint(s.glassSurface, 14, s.line.withAlphaComponent(0.6))
     editor.isRichText = true
     editor.importsGraphics = true
     editor.mention = { [weak self] chat, path in
@@ -273,7 +273,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       return true
     }
     editor.drawsBackground = false
-    editor.font = s.font()
+    editor.font = s.promptFont()
     editor.textColor = s.text
     editor.insertionPointColor = s.accent
     editor.selectedTextAttributes = [
@@ -294,6 +294,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     screenReaderAnnouncements = p.screenReaderAnnouncements ?? .status
     transcript.openAtLastUserMessage = p.openChatAtLastMessage == true
     transcript.setChatDetail(p.chatDetail ?? .normal)
+    transcript.compactToolSteps = p.terminalLook != false
     transcript.setToolCallVisibility(p.toolCallVisibility ?? .showAll)
     editor.setAccessibilityLabel("Message \(clientName)")
     scroll.drawsBackground = false
@@ -424,11 +425,13 @@ final class Conversation: Surface, NSTextViewDelegate {
     modelControl.isHidden = catalog.isEmpty
     modelControl.isEnabled = online && !changingModel && !draft.sending
       && draft.pendingFirstMessage == nil
-    modelControl.title = if let provider, let currentModel, let selection = draft.selection {
-      [currentModel.triggerName(driver: provider.driver), currentModel.effort(selection)]
+    let effort = draft.selection.flatMap { currentModel?.effort($0) }
+    let effortText = workspace?.p.effortDisplay == "bars" ? effort.map(Style.effortBars) : effort
+    modelControl.title = if let provider, let currentModel, draft.selection != nil {
+      [currentModel.triggerName(driver: provider.driver), effortText]
         .compactMap { $0 }.joined(separator: " ")
     } else { "Choose a model" }
-    if let effort = draft.selection.flatMap({ currentModel?.effort($0) }) {
+    if let effort = effortText {
       let title = NSMutableAttributedString(string: modelControl.title,
         attributes: [.font: s.font(-2, .medium), .foregroundColor: s.text])
       title.addAttributes([.font: s.font(-2), .foregroundColor: s.muted],
@@ -437,8 +440,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     modelControl.image = provider?.icon(s, model: draft.selection?.model).withSymbolConfiguration(
       .init(pointSize: 13, weight: .medium)) ?? provider?.icon(s, model: draft.selection?.model)
-    modelControl.toolTip = modelControl.title
-    modelControl.setAccessibilityValue(modelControl.title)
+    modelControl.toolTip = [currentModel?.name, effort].compactMap { $0 }.joined(separator: " ")
+    modelControl.setAccessibilityValue(modelControl.toolTip)
     #if !FOX_STORE
       microphone.image = NSImage(systemSymbolName: speech.active ? "stop.circle" : "mic",
         accessibilityDescription: nil)

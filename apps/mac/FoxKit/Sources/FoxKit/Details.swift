@@ -257,3 +257,23 @@ enum JSONValue: Codable, Sendable {
     return (try? encoder.encode(self)).flatMap { String(data: $0, encoding: .utf8) }
   }
 }
+
+package struct HtmlRenderReference: Codable, Equatable, Sendable {
+  package let attachmentId: String
+  package let title: String
+  package let height: Int
+
+  static func read(from output: JSONValue?, tool: String?) -> Self? {
+    let name = tool?.lowercased() ?? ""
+    guard name == "execute" || name == "html_render" || name.hasSuffix("__html_render"),
+      case .object(let body) = output else { return nil }
+    if case .bool(true) = body["isError"] { return nil }
+    guard case .object(let render) = body["htmlRender"],
+      case .string(let id) = render["attachmentId"], (1...256).contains(id.count),
+      case .string(let title) = render["title"],
+      case .number(let height) = render["height"], height.isFinite else { return nil }
+    let nameForDisplay = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+    return Self(attachmentId: id, title: nameForDisplay.isEmpty ? "HTML" : nameForDisplay,
+      height: Int(max(80, min(2000, height)).rounded()))
+  }
+}

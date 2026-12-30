@@ -182,9 +182,10 @@ final class Transcript: OverlayScroll {
       refresh(follow: following)
     }
   #endif
+  var compactToolSteps = true
   private var openedGroups = Set<String>()
   private func quiet(_ item: ChatMessage) -> Bool {
-    guard !hidesTool(item) else { return false }
+    guard compactToolSteps, !hidesTool(item) else { return false }
     guard item.role == .tool && item.state == .completed && !item.streaming else { return false }
     switch item.detail {
     case .thinking: return true

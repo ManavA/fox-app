@@ -83,7 +83,7 @@ extension Settings.Page {
   #if !FOX_STORE
     var offersWebSettings: Bool {
       switch self {
-      case .general, .keys, .terminal, .keyboard, .secrets, .snapshots: false
+      case .general, .appearance, .keys, .terminal, .keyboard, .secrets, .snapshots: false
       default: true
       }
     }
@@ -174,7 +174,33 @@ extension Settings {
       .row(.appearance, "Interface font", "typography family system SF Pro"),
       .row(.appearance, "Monospace font", "terminal code diffs typeface"),
       .row(.appearance, "Monospace font size", "terminal code diffs typography"),
-      .row(.appearance, "Text size", "interface typography font size"),
+      .row(.appearance, "Contrast", "colors borders visibility"),
+      .row(.appearance, "Glass opacity", "transparency menus composer"),
+      .row(.appearance, "Shared panel width", "right panel size"),
+      .row(.appearance, "HTML preview width", "match chat wide full"),
+      .row(.appearance, "Sidebar chat rows", "customize sidebar"),
+      .row(.appearance, "Effort display", "reasoning word bars"),
+      .row(.appearance, "Render math", "latex tex equations"),
+      .row(.appearance, "Panel animations", "duration"),
+      .row(.appearance, "Environment identification", "artwork version"),
+      .row(.appearance, "Code colors", "syntax theme"),
+      .row(.appearance, "Word wrap", "long lines"),
+      .row(.appearance, "Separate fonts", "prompt code terminal typography"),
+      .row(.appearance, "Font smoothing", "grayscale"),
+      .row(.appearance, "Prompt font", "composer"),
+      .row(.appearance, "Code font", "monospace"),
+      .row(.appearance, "Terminal font", "monospace"),
+      .row(.appearance, "Terminal colors", "ansi palette"),
+      .row(.appearance, "Readable terminal colors", "contrast"),
+      .row(.appearance, "Terminal cursor", "blink shape"),
+      .row(.appearance, "Compact tool steps", "terminal-like output"),
+      .row(.appearance, "Command marks", "shell integration"),
+      .row(.appearance, "Highlight terminal input", "shell integration"),
+      .row(.appearance, "Terminal history", "scrollback"),
+      .row(.appearance, "Paste confirmation", "terminal risky paste"),
+      .row(.appearance, "Terminal close confirmation", "running program"),
+      .row(.appearance, "Option as Alt", "terminal meta"),
+      .row(.appearance, "Quick terminal", "global shortcut"),
       .row(.chat, "Send shortcut", "enter return command ctrl multiline prompt new line composer"),
       .row(.chat, "Rich text composer", "formatted Markdown bold italic"),
       .row(.chat, "Resize image attachments", "scale original dimensions pixels"),
@@ -198,7 +224,6 @@ extension Settings {
       return common
     #else
       return common + [
-        .row(.appearance, "Terminal colors", "ansi palette theme ghostty iterm"),
         .row(.browser, "Search engine", "browser address search terms"),
         .row(.browser, "Default browser zoom", "browser percent zoom"),
         .row(.browser, "Default browser appearance", "browser theme dark light"),

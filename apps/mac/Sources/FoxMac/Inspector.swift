@@ -13,6 +13,7 @@ extension Workspace {
     let panel = Inspector(title, chat, remote, self)
     inspector = panel
     addSubview(panel)
+    animateAppearancePanel(panel, showing: true)
     needsLayout = true
     return panel
   }
@@ -37,7 +38,8 @@ final class Inspector: Surface {
   private(set) var s: Style
   let titleLabel, status: NSTextField
   let close, refresh: ActionButton
-  let list = OverlayScroll(), detail = OverlayScroll.forText(wrap: false)
+  let list = OverlayScroll()
+  lazy var detail = OverlayScroll.forText(wrap: s.wordWrap)
   let doc = Surface()
   let controls = NSStackView()
   var revision = 0
@@ -65,7 +67,7 @@ final class Inspector: Surface {
   var patchText = ""
   private var syncingDiff = false
   var sideBySide = false
-  let oldDetail = OverlayScroll.forText(wrap: false)
+  lazy var oldDetail = OverlayScroll.forText(wrap: s.wordWrap)
   lazy var scopeControl = Choice("Changes scope", ChangesScope.allCases.map(\.rawValue), changesScope.rawValue) {
     [weak self] value in
     if let scope = ChangesScope(rawValue: value) { self?.setScope(scope) }
@@ -116,7 +118,11 @@ final class Inspector: Surface {
   }
   required init?(coder: NSCoder) { fatalError() }
   func apply(_ style: Style) {
+    let wrapChanged = s.wordWrap != style.wordWrap
     s = style
+    if wrapChanged {
+      for scroll in [detail, oldDetail] { scroll.setWordWrap(style.wordWrap) }
+    }
     paint(s.panel, 0, s.line)
     titleLabel.textColor = s.text
     titleLabel.font = s.font(2, .semibold)
@@ -146,7 +152,8 @@ final class Inspector: Surface {
     previewTask?.cancel()
     forceLoadScope?.cancel()
     loadTask?.cancel()
-    removeFromSuperview()
+    if let workspace { workspace.animateAppearancePanel(self, showing: false) }
+    else { removeFromSuperview() }
     workspace?.inspector = nil
     workspace?.needsLayout = true
   }
@@ -522,4 +529,40 @@ final class Inspector: Surface {
     put(detail, left, y, bounds.width - left - 1, bounds.height - y - 1)
   }
 
+}
+
+final class InspectorHandle: Surface {
+  var width: CGFloat = 410
+  let resize: (CGFloat) -> Void
+
+  init(_ resize: @escaping (CGFloat) -> Void) {
+    self.resize = resize
+    super.init(frame: .zero)
+    setAccessibilityRole(.slider)
+    setAccessibilityLabel("Right panel width")
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var acceptsFirstResponder: Bool { true }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+  override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+  override func mouseDragged(with event: NSEvent) {
+    guard let parent = superview else { return }
+    resize(parent.bounds.maxX - parent.convert(event.locationInWindow, from: nil).x)
+  }
+  override func keyDown(with event: NSEvent) {
+    switch event.keyCode {
+    case 123: resize(width + 20)
+    case 124: resize(width - 20)
+    default: super.keyDown(with: event)
+    }
+  }
+  override func accessibilityValue() -> Any? { Int(width) }
+  override func accessibilityPerformIncrement() -> Bool {
+    resize(width + 20)
+    return true
+  }
+  override func accessibilityPerformDecrement() -> Bool {
+    resize(width - 20)
+    return true
+  }
 }

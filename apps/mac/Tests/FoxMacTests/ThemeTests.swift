@@ -195,8 +195,12 @@ struct NativeThemeTests {
     paper.performClick(nil)
     #expect(workspace.p.look == .paper)
     #expect(try card(Look.paper.label).state == .on)
-    #expect(try card("Light").state == .on)
-    #expect(try !card("Dark").isEnabled)
+    #expect(try card("System").state == .on)
+    #expect(try card("Dark").isEnabled)
+    try card("Dark").performClick(nil)
+    #expect(workspace.p.mode == .dark)
+    #expect(!workspace.s.dark)
+    #expect(try card("Dark").state == .on)
   }
 
 }

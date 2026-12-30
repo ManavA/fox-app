@@ -10,6 +10,9 @@ struct Paint {
 
 struct Viewport {
   var block = false
+  var hideCursor = false
+  var highlightInput = false
+  var markCommands = false
   var caret: Int?
   var panX = 0, panY = 0
   var markedSelection = NSRange(location: 0, length: 0)
@@ -72,14 +75,17 @@ struct Viewport {
       let r = indexInFrame - (extra ? 1 : 0)
       let y = Float(r * 38) + offset
       let (matches, links) = highlights(row)
+      if markCommands, let success = screen.marks.first(where: { $0.row == screen.top + r })?.succeeded {
+        fill(1, y + 15, 5, 8, success ? 0x4baa6b : 0xe36869)
+      }
       for (i, c) in row.enumerated() where c.width > 0 {
         let x = Float(i * 18)
         let w = Float(c.width * 18)
         let index = (screen.top + r) * screen.size.cols + i
         let selected = contains(index, width: c.width, cols: screen.size.cols)
         let cursor: Int32 =
-          caret != nil ? (caret == index ? 3 : -1) : Int(f.x) == i && Int(f.y) == r ? f.shape : -1
-        var fg = c.fg
+          caret != nil ? (caret == index ? 3 : -1) : !hideCursor && Int(f.x) == i && Int(f.y) == r ? f.shape : -1
+        var fg = highlightInput && c.input ? screen.inputColor : c.fg
         var bg = selected ? screen.selection : matches.contains(i) ? 0x82591c : c.bg
         if cursor == 1 {
           fg = bg
@@ -191,10 +197,10 @@ final class Renderer {
   private let queue: MTLCommandQueue?
   private let pipeline: MTLRenderPipelineState?
   private let atlas: GlyphAtlas
-  init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), family: String = "Menlo") throws {
+  init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), family: String = "Menlo", grayscale: Bool = true) throws {
     self.device = device
     queue = device?.makeCommandQueue()
-    atlas = GlyphAtlas(device, family: family)
+    atlas = GlyphAtlas(device, family: family, grayscale: grayscale)
     guard let device else {
       pipeline = nil
       return

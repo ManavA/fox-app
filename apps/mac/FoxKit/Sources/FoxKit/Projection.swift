@@ -159,6 +159,10 @@ extension WireItem {
     case "command_execution":
       row.detail = .tool(input: input?.display, output: output?.display, exitCode: exitCode)
     case "dynamic_tool":
+      if row.state == .completed, let render = HtmlRenderReference.read(from: output, tool: toolName) {
+        return ChatMessage(id: id, role: .assistant, text: "", createdAt: time,
+          runID: runId, state: row.state, htmlRender: render)
+      }
       let name = toolName ?? title ?? "Tool"
       let verb =
         ["read", "read_file", "fileread", "view_file"].contains(name.lowercased())
@@ -299,7 +303,11 @@ extension WireThread {
       resultAt: completion.map(date), namedGroup: group, snoozedAt: snoozedAt.map(date),
       latestUserAuthoredMessageAt: (latestUserAuthoredMessageAt ?? latestUserMessageAt).map(date),
       archivedAt: archivedAt.map(date), createdAt: createdAt.map(date),
-      monitoring: pendingBackgroundTasks?.contains { $0.kind == "monitor" } == true ? true : nil)
+      monitoring: pendingBackgroundTasks?.contains { $0.kind == "monitor" } == true ? true : nil,
+      branch: branch,
+      sidebarPullRequests: pullRequests?.filter { $0.source != "stack-dismissed" }
+        ?? (linkedPullRequest ?? branchPullRequest).map { [$0] },
+      sidebarIssues: issues)
   }
 }
 extension WireProject {

@@ -37,7 +37,7 @@ struct Look: Codable, Equatable {
   }()
 
   static var settingsChoices: [Look] {
-    allCases.flatMap { $0 == .fox ? [$0, .classic] : [$0] }
+    allCases
   }
 
   init(
@@ -152,6 +152,39 @@ struct Preferences: Codable {
   var attentionPanelShortcut: AttentionShortcut?
   var wide: Bool?
   var chatWidth: ChatWidth?
+  var appearanceContrast: Int?
+  var glassOpacity: Int?
+  var sharedPanelWidth: Bool?
+  var savedSharedPanelWidth: CGFloat?
+  var savedChatPanelWidths: [String: CGFloat]?
+  var htmlPreviewWidth: String?
+  var effortDisplay: String?
+  var mathRenderingEnabled: Bool?
+  var panelAnimationDurationMs: Int?
+  var environmentIdentificationMode: String?
+  var sidebarRowLayout: [String: [String]]?
+  var fontFamilySans: String?
+  var fontSizeInterface: Int?
+  var fontFamilyCode: String?
+  var fontSizeCode: Int?
+  var fontFamilyComposer: String?
+  var fontSizePrompt: Int?
+  var fontFamilyTerminal: String?
+  var fontSizeTerminal: Int?
+  var separateFonts: Bool?
+  var fontSmoothing: Bool?
+  var codeTheme: String?
+  var wordWrap: Bool?
+  var terminalThemeID: String?
+  var terminalReadableColors: Bool?
+  var terminalCursorStyle: String?
+  var terminalCursorBlink: Bool?
+  var terminalLook: Bool?
+  var confirmTerminalPaste: Bool?
+  var confirmTerminalClose: Bool?
+  var terminalOptionAsAlt: String?
+  var quickTerminalShortcut: AttentionShortcut?
+
   var interfaceFont: String?
   var size = 15
   var sendReturn = true
@@ -206,6 +239,21 @@ struct Preferences: Codable {
 
   func settingsStyleDiffers(from other: Self) -> Bool {
     look != other.look || appLook != other.appLook || mode != other.mode
+      || appearanceContrast != other.appearanceContrast || glassOpacity != other.glassOpacity
+      || htmlPreviewWidth != other.htmlPreviewWidth || sharedPanelWidth != other.sharedPanelWidth
+      || effortDisplay != other.effortDisplay || mathRenderingEnabled != other.mathRenderingEnabled
+      || panelAnimationDurationMs != other.panelAnimationDurationMs
+      || environmentIdentificationMode != other.environmentIdentificationMode
+      || sidebarRowLayout != other.sidebarRowLayout || fontSmoothing != other.fontSmoothing
+      || fontFamilySans != other.fontFamilySans || fontSizeInterface != other.fontSizeInterface
+      || fontFamilyCode != other.fontFamilyCode || fontSizeCode != other.fontSizeCode
+      || fontFamilyComposer != other.fontFamilyComposer || fontSizePrompt != other.fontSizePrompt
+      || fontFamilyTerminal != other.fontFamilyTerminal || fontSizeTerminal != other.fontSizeTerminal
+      || separateFonts != other.separateFonts || wordWrap != other.wordWrap || codeTheme != other.codeTheme
+      || terminalThemeID != other.terminalThemeID || terminalReadableColors != other.terminalReadableColors
+      || terminalCursorStyle != other.terminalCursorStyle || terminalCursorBlink != other.terminalCursorBlink
+      || terminalLook != other.terminalLook || terminalOptionAsAlt != other.terminalOptionAsAlt
+      || confirmTerminalPaste != other.confirmTerminalPaste
       || chatWidth != other.chatWidth || interfaceFont != other.interfaceFont
       || diffColors != other.diffColors || showTabs != other.showTabs
       || confirmThreadUnpin != other.confirmThreadUnpin
@@ -281,6 +329,14 @@ extension NSColor {
   var approvalCodeSurface: NSColor { panel.mixed(toward: text, amount: 0.06) }
   var approvalCodeInk: NSColor { (code["foreground"] ?? text).readable(on: [approvalCodeSurface]) }
   let terminalTheme: TerminalTheme
+  let glassOpacity: CGFloat
+  let wordWrap, mathRendering: Bool
+  let promptFamily, terminalFamily: String?
+  let terminalSize: CGFloat
+  var sidebarRowLayout: [String: [String]]?
+  let promptSize: CGFloat
+  let fontSmoothing: Bool
+  let htmlPreviewWidth: String
   let column: CGFloat
   let size: CGFloat
   let interfaceFont, monospaceFont: String?
@@ -301,11 +357,22 @@ extension NSColor {
   }
 
   init(_ p: Preferences, offscreen: Bool = false, systemDark: Bool? = nil) {
+    htmlPreviewWidth = p.htmlPreviewWidth ?? "chat"
     column = (p.chatWidth ?? (p.wide == false ? .comfortable : .wide)).column
-    size = CGFloat(p.size)
-    interfaceFont = p.interfaceFont
-    monospaceFont = p.terminalFont
-    monospaceSize = CGFloat(p.terminalFontSize ?? p.size)
+    size = CGFloat(p.fontSizeInterface ?? p.size)
+    interfaceFont = p.fontFamilySans ?? p.interfaceFont
+    monospaceFont = p.fontFamilyCode ?? p.terminalFont
+    monospaceSize = CGFloat(p.fontSizeCode ?? p.terminalFontSize ?? 13)
+    promptFamily = p.separateFonts == true ? p.fontFamilyComposer ?? interfaceFont : interfaceFont
+    promptSize = p.separateFonts == true ? CGFloat(p.fontSizePrompt ?? 14) : size
+    terminalFamily = p.separateFonts == true
+      ? p.fontFamilyTerminal ?? p.terminalFont ?? monospaceFont : monospaceFont
+    terminalSize = p.separateFonts == true ? CGFloat(p.fontSizeTerminal ?? p.terminalFontSize ?? 12) : monospaceSize
+    sidebarRowLayout = p.sidebarRowLayout
+    fontSmoothing = p.fontSmoothing != false
+    glassOpacity = CGFloat(min(100, max(40, p.glassOpacity ?? 80))) / 100
+    wordWrap = p.wordWrap != false
+    mathRendering = p.mathRenderingEnabled != false
     confirmThreadUnpin = p.confirmThreadUnpin == true
     confirmThreadArchive = p.confirmThreadArchive == true
     timestampFormat = p.timestampFormat ?? .locale
@@ -342,8 +409,15 @@ extension NSColor {
     let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, sidebarSelected]
     let contrast = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     text = ink.readable(on: backgrounds)
-    line = contrast ? text : NSColor(rgb: colors.line)
-    muted = contrast ? text : NSColor(rgb: colors.muted).readable(on: backgrounds)
+    let adjustment = CGFloat(min(200, max(50, p.appearanceContrast ?? 100)) - 100) / 100
+    let background = canvas
+    func adjusted(_ color: NSColor) -> NSColor {
+      adjustment >= 0
+        ? color.mixed(toward: ink, amount: adjustment * 0.5)
+        : color.mixed(toward: background, amount: -adjustment * 0.7)
+    }
+    line = contrast ? text : adjusted(NSColor(rgb: colors.line))
+    muted = contrast ? text : adjusted(NSColor(rgb: colors.muted)).readable(on: backgrounds)
     tabEdge = NSColor(rgb: colors.line).readable(on: [sidebar, activeTab], minimum: 3)
     settingsControlAccent = NSColor(rgb: colors.accent)
     accent = settingsControlAccent.readable(on: backgrounds)
@@ -366,7 +440,8 @@ extension NSColor {
     let codeSurface = NSColor(rgb: colors.codeBackground)
     codeBackground = codeSurface
     let codeSurfaces = [codeSurface, canvas, panel]
-    code = colors.code.mapValues { NSColor(rgb: $0).readable(on: codeSurfaces) }
+    let syntax = AppearanceCodeColors.palette(p.codeTheme, dark: dark) ?? colors.code
+    code = syntax.mapValues { NSColor(rgb: $0).readable(on: codeSurfaces) }
     codeMuted = NSColor(rgb: colors.muted).readable(on: [codeSurface, hover, pressed])
     let diffSurfaces = [codeSurface, canvas, panel]
     if p.diffColors == .blueOrange {
@@ -481,6 +556,7 @@ class ActionButton: NSButton {
 class Choice: NSPopUpButton {
   var choose: ((String) -> Void)?
   private var chevron: NSImageView?
+  var shownTitle: String?
   init(
     _ name: String, _ options: [String], _ selected: String, _ choose: @escaping (String) -> Void
   ) {
@@ -520,6 +596,15 @@ class Choice: NSPopUpButton {
     chevron = disclosure
   }
 
+  override func draw(_ dirtyRect: NSRect) {
+    guard let shownTitle, let font else { super.draw(dirtyRect); return }
+    let attrs: [NSAttributedString.Key: Any] = [.font: font,
+      .foregroundColor: itemArray.first?.attributedTitle?.attribute(.foregroundColor, at: 0, effectiveRange: nil)
+        ?? NSColor.labelColor]
+    let height = (shownTitle as NSString).size(withAttributes: attrs).height
+    (shownTitle as NSString).draw(at: NSPoint(x: 10, y: (bounds.height - height) / 2), withAttributes: attrs)
+  }
+
   override func layout() {
     super.layout()
     chevron?.frame = NSRect(x: bounds.width - 17, y: bounds.midY - 4, width: 9, height: 8)
@@ -553,5 +638,32 @@ extension NSWindow {
     backgroundColor = color
     titlebarAppearsTransparent = true
     titlebarSeparatorStyle = .none
+  }
+}
+
+extension Preferences {
+  @MainActor func appearanceTerminalTheme(_ style: Style) -> TerminalTheme {
+    let active = theme(for: style.dark ? .dark : .light)
+    let explicit = terminalThemeID.flatMap { $0 == "match" ? nil : $0 }
+    if explicit == nil && active.group != "Custom themes" {
+      #if !FOX_STORE
+        if terminalThemeID == nil { return (terminalColors ?? .matchTheme).theme(style) }
+      #endif
+      return style.terminalTheme
+    }
+    let id = explicit ?? active.id
+    let custom = customThemes?.first { $0.id == id }
+    guard let look = custom?.look ?? Look(rawValue: id),
+      let colors = (style.dark ? look.dark : look.light) ?? look.dark ?? look.light
+    else { return style.terminalTheme }
+    let background = NSColor(rgb: colors.terminalBackground)
+    let selection = NSColor(rgb: colors.terminalSelection)
+    func ink(_ color: Int, minimum: CGFloat = 4.52) -> UInt32 {
+      if custom != nil && terminalReadableColors != true { return UInt32(color) }
+      return NSColor(rgb: color).readable(on: [background, selection], minimum: minimum).terminalRGB
+    }
+    return TerminalTheme(foreground: ink(colors.terminalText), background: UInt32(colors.terminalBackground),
+      cursor: ink(colors.terminalCursor, minimum: 3), ansi: colors.ansi.map { ink($0) },
+      selection: UInt32(colors.terminalSelection))
   }
 }

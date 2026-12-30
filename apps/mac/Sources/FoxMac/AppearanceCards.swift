@@ -1,8 +1,13 @@
 import AppKit
 
 @MainActor final class AppearanceCard: ActionButton {
+  var previewFocus: ((Bool) -> Void)?
+  private var mouseInside = false
+  private var hoverPreview: Task<Void, Never>?
+
   init(
     label: String, selected: Bool, style: Style, preview: NSImage, previewHeight: CGFloat,
+    selectedHalves: [Mode] = [],
     action: @escaping () -> Void
   ) {
     super.init(frame: .zero)
@@ -17,7 +22,7 @@ import AppKit
     target = self
     self.action = #selector(invoke)
     run = action
-    let picture = AppearanceCardPicture(label, style, preview, previewHeight)
+    let picture = AppearanceCardPicture(label, style, preview, previewHeight, selectedHalves)
     picture.autoresizingMask = [.width, .height]
     addSubview(picture)
     if selected {
@@ -33,7 +38,33 @@ import AppKit
 
   required init?(coder: NSCoder) { fatalError() }
 
+  override func mouseEntered(with event: NSEvent) {
+    super.mouseEntered(with: event)
+    mouseInside = true
+    if previewFocus != nil {
+      hoverPreview = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(120))
+        guard !Task.isCancelled, let self, mouseInside, window?.isKeyWindow == true else { return }
+        previewFocus?(true)
+      }
+    }
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    super.mouseExited(with: event)
+    mouseInside = false
+    hoverPreview?.cancel()
+    previewFocus?(false)
+  }
+
+  override func resignFirstResponder() -> Bool {
+    let resigned = super.resignFirstResponder()
+    if resigned && !mouseInside { previewFocus?(false) }
+    return resigned
+  }
+
   override func keyDown(with event: NSEvent) {
+    hoverPreview?.cancel()
     guard let grid = superview as? AppearanceCardGrid, grid.move(from: self, key: event.keyCode)
     else { super.keyDown(with: event); return }
   }
@@ -44,12 +75,14 @@ import AppKit
   let style: Style
   let preview: NSImage
   let height: CGFloat
+  let selectedHalves: [Mode]
 
-  init(_ label: String, _ style: Style, _ preview: NSImage, _ height: CGFloat) {
+  init(_ label: String, _ style: Style, _ preview: NSImage, _ height: CGFloat, _ modes: [Mode]) {
     self.label = label
     self.style = style
     self.preview = preview
     self.height = height
+    selectedHalves = modes
     super.init(frame: .zero)
     setAccessibilityElement(false)
   }
@@ -66,11 +99,20 @@ import AppKit
     super.draw(dirtyRect)
     preview.draw(in: NSRect(x: 5, y: 5, width: bounds.width - 10, height: height),
       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    for mode in selectedHalves {
+      let x = mode == .light ? bounds.width - 24 : bounds.width - 14
+      let dot = NSBezierPath(ovalIn: NSRect(x: x, y: 12, width: 6, height: 6))
+      (mode == .light ? NSColor.white : NSColor.black).setFill()
+      dot.fill()
+      style.accent.setStroke()
+      dot.stroke()
+    }
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = height > 46 ? .center : .left
-    paragraph.lineBreakMode = .byTruncatingTail
-    (label as NSString).draw(in: NSRect(x: 8, y: height + 9, width: bounds.width - 16, height: 17),
-      withAttributes: [.font: style.font(-2, .medium), .foregroundColor: style.text,
+    paragraph.lineBreakMode = .byWordWrapping
+    let labelWidth = bounds.width - 16
+    (label as NSString).draw(in: NSRect(x: 8, y: height + 9, width: labelWidth, height: max(18, bounds.height - height - 10)),
+      withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: style.text,
         .paragraphStyle: paragraph])
   }
 }
@@ -117,6 +159,7 @@ import AppKit
     guard let target, target.isEnabled else { return false }
     window?.makeFirstResponder(target)
     target.scrollToVisible(target.bounds)
+    target.previewFocus?(true)
     if superview is AppearanceModeCards { target.performClick(nil) }
     return true
   }
@@ -150,10 +193,9 @@ import AppKit
         return true
       }
       let card = AppearanceCard(label: mode.rawValue, selected: mode == preferences.mode,
-        style: style, preview: preview, previewHeight: 56) { choose(mode) }
-      card.isEnabled = preferences.look.hasModes
+        style: style, preview: preview, previewHeight: 142) { choose(mode) }
       return card
-    }, height: 92)
+    }, height: 180)
     super.init(frame: .zero)
     addSubview(grid)
     setAccessibilityLabel("Light or dark")
@@ -163,7 +205,7 @@ import AppKit
   override var intrinsicContentSize: NSSize { grid.intrinsicContentSize }
   override func layout() {
     super.layout()
-    put(grid, 0, 0, bounds.width, 92)
+    put(grid, 0, 0, bounds.width, 180)
   }
 
   private static func windowPreview(_ rect: NSRect, style: Style) {
@@ -177,32 +219,49 @@ import AppKit
     rect.fill()
     shape(0, 0, 34, 56, style.sidebar, radius: 0)
     shape(34, 0, 126, 7, style.raised, radius: 0)
-    shape(3, 4, 25, 6, style.panel)
-    shape(7, 6, 15, 2, style.line)
-    shape(6, 15, 21, 3, style.line)
-    shape(6, 22, 17, 3, style.line)
-    shape(42, 15, 41, 3, style.line)
-    shape(42, 21, 56, 3, style.line)
-    shape(117, 11, 34, 22, style.raised, radius: 7)
-    shape(123, 16, 18, 2, style.line)
-    shape(123, 22, 14, 2, style.line)
-    shape(42, 42, 106, 9, style.raised, radius: 4)
-    shape(45, 45, 35, 2, style.line)
-    shape(141, 44, 5, 5, style.accent, radius: 3)
+    shape(4, 5, 26, 6, style.line, radius: 3)
+    shape(5, 6, 24, 4, style.panel)
+    shape(5, 13, 25, 4, style.line)
+    shape(5, 19, 25, 4, style.line)
+    shape(5, 25, 25, 4, style.line)
+    shape(74, 6, 40, 6, style.line, radius: 3)
+    shape(42, 16, 45, 3, style.line)
+    shape(42, 21, 59, 3, style.line)
+    shape(118, 5, 31, 27, style.line, radius: 6)
+    shape(119, 6, 29, 25, style.raised, radius: 5)
+    for row in 0..<3 {
+      shape(123, 10 + CGFloat(row) * 6, 3, 2, row == 0 ? style.green : style.line)
+      shape(128, 10 + CGFloat(row) * 6, 13, 2, style.line)
+    }
+    shape(42, 42, 99, 8, style.line, radius: 3)
+    shape(43, 43, 97, 6, style.raised)
+    shape(45, 45, 36, 2, style.line)
+    shape(140, 42, 8, 6, style.accent, radius: 3)
   }
 }
 
 @MainActor final class AppearanceThemeCards: NSScrollView {
-  private let columns: Int
+  private let maximumColumns: Int
+  private var columns: Int
+  private var query = ""
+  private var hasCustomMatch = false
   private let preferences: Preferences
+  private let terminalNote: Bool
+  private let owners: [Mode: String]
   private let choose: (Look) -> Void
+  private let previewTheme: ((Look?) -> Void)?
   private let content = NSStackView()
   private var measuredHeight: CGFloat = 0
 
-  init(_ preferences: Preferences, columns: Int = 3, choose: @escaping (Look) -> Void) {
+  init(_ preferences: Preferences, columns: Int = 3, terminalNote: Bool = false, owners: [Mode: String] = [:],
+    previewTheme: ((Look?) -> Void)? = nil, choose: @escaping (Look) -> Void) {
+    self.maximumColumns = columns
     self.columns = columns
     self.preferences = preferences
+    self.terminalNote = terminalNote
+    self.owners = owners
     self.choose = choose
+    self.previewTheme = previewTheme
     super.init(frame: .zero)
     drawsBackground = false
     hasVerticalScroller = false
@@ -210,8 +269,8 @@ import AppKit
     verticalScrollElasticity = .none
     content.orientation = .vertical
     content.alignment = .leading
-    content.spacing = 8
-    content.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+    content.spacing = 7
+    content.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
     let document = Surface()
     document.addSubview(content)
     documentView = document
@@ -219,7 +278,26 @@ import AppKit
     filter("")
   }
 
-  func filter(_ query: String) {
+  func groupOffset(_ title: String) -> CGFloat? {
+    layoutSubtreeIfNeeded()
+    guard let label = content.arrangedSubviews.compactMap({ $0 as? NSTextField }).first(where: {
+      $0.stringValue == title
+    }) else { return nil }
+    return documentView?.convert(label.bounds, from: label).minY
+  }
+
+  func height(for width: CGFloat) -> CGFloat {
+    let count = max(1, min(maximumColumns, Int((width - 6) / 138)))
+    if columns != count {
+      columns = count
+      filter(query, hasCustomMatch: hasCustomMatch)
+    }
+    return measuredHeight
+  }
+
+  func filter(_ query: String, hasCustomMatch: Bool = false) {
+    self.query = query
+    self.hasCustomMatch = hasCustomMatch
     for view in content.arrangedSubviews { view.removeFromSuperview() }
     let style = Style(preferences)
     let names = ["fox": "Fox", "t3-code": "T3 Code", "classics": "Classics",
@@ -255,22 +333,31 @@ import AppKit
             letters.addAttribute(.foregroundColor, value: colors.accent, range: NSRange(location: 1, length: 1))
             letters.draw(at: NSPoint(x: 10, y: 12))
             let palette = colors.terminalTheme.ansi ?? []
-            for (index, entry) in [1, 3, 2, 4, 5].enumerated() where palette.indices.contains(entry) {
+            for (index, entry) in [1, 3, 2, 4, 5, 6].enumerated() where palette.indices.contains(entry) {
               let color = NSColor(rgb: Int(palette[entry]))
               color.setFill()
-              NSBezierPath(ovalIn: NSRect(x: 80 + CGFloat(index) * 12, y: 17, width: 8, height: 8)).fill()
+              NSBezierPath(ovalIn: NSRect(x: 69 + CGFloat(index) * 12, y: 17, width: 8, height: 8)).fill()
             }
             return true
           }
-          return AppearanceCard(label: look.label, selected: preferences.look == look,
-            style: style, preview: preview, previewHeight: 42) { [choose] in choose(look) }
+          let modes: [Mode] = [.light, .dark].filter { owners[$0] == look.id }
+          let card = AppearanceCard(label: look.label, selected: preferences.look == look || !modes.isEmpty,
+            style: style, preview: preview, previewHeight: 42, selectedHalves: modes.count == 2 ? [] : modes) {
+            [choose] in choose(look)
+          }
+          card.previewFocus = { [previewTheme] active in previewTheme?(active ? look : nil) }
+          return card
         }
-        let row = AppearanceCardGrid(cards, height: 72, columns: columns)
+        let row = AppearanceCardGrid(cards, height: 75, columns: columns)
         content.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24).isActive = true
+        row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -16).isActive = true
+      }
+      if id == "terminal" && terminalNote && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let note = "Your terminal: no Ghostty look was found on this computer. You can import an iTerm2 color file instead."
+        content.addArrangedSubview(style.label(note, -3, style.muted))
       }
     }
-    if matches.isEmpty { content.addArrangedSubview(style.label("No matching themes", -2, style.muted)) }
+    if matches.isEmpty && !hasCustomMatch { content.addArrangedSubview(style.label("No theme has that name.", -2, style.muted)) }
     measuredHeight = content.fittingSize.height
     invalidateIntrinsicContentSize()
     contentView.scroll(to: .zero)

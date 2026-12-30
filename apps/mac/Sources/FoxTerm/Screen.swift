@@ -10,6 +10,7 @@ struct Cell {
   var underline: UInt32 = 0
   var flags: UInt16 = 0
   var linked = false
+  var input = false
 
   // Match the web terminal's dimColor contrast floor.
   static func dim(_ fg: UInt32, over bg: UInt32) -> UInt32 {
@@ -52,6 +53,89 @@ final class Screen {
   private(set) var theme = TerminalTheme()
   var reply: ((Data) -> Void)?
   private var receivedSnapshot = false
+  private var cursorSequence = ""
+  private var cursorDefault = GHOSTTY_CURSOR_STYLE_BLOCK
+  private var blinkDefault = true
+  var historyLines = 10_000
+  var markCommands = false { didSet { installPromptCallback() } }
+  var promptRow: Int?
+  var outputStart: Int?
+  var commands: [TerminalCommandMark] = []
+  private var previousHistoryTotal = 0
+
+  private var cursorPosition: Int {
+    var row: UInt16 = 0
+    var column: UInt16 = 0
+    ghostty_terminal_get(ft_terminal(vt), GHOSTTY_TERMINAL_DATA_CURSOR_Y, &row)
+    ghostty_terminal_get(ft_terminal(vt), GHOSTTY_TERMINAL_DATA_CURSOR_X, &column)
+    let bar = scroll(0)
+    return (max(0, Int(bar.total) - size.rows) + Int(row)) * size.cols + Int(column)
+  }
+
+  func installPromptCallback() {
+    let callback: GhosttyTerminalSemanticPromptFn = { _, context, event in
+      guard let context, let value = event?.pointee else { return }
+      Unmanaged<Screen>.fromOpaque(context).takeUnretainedValue().semanticPrompt(value)
+    }
+    ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
+      markCommands ? unsafeBitCast(callback, to: UnsafeRawPointer.self) : nil)
+  }
+
+  func semanticPrompt(_ value: GhosttyTerminalSemanticPrompt) {
+    guard !ft_alternate_screen(vt) else { return }
+    switch value.kind {
+    case GHOSTTY_SEMANTIC_PROMPT_PROMPT_START:
+      if value.prompt_kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY {
+        promptRow = cursorPosition / size.cols
+      }
+    case GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START:
+      outputStart = cursorPosition
+    case GHOSTTY_SEMANTIC_PROMPT_COMMAND_END:
+      guard let start = outputStart else { return }
+      let stop = cursorPosition
+      outputStart = nil
+      if stop >= start {
+        let row = promptRow ?? start / size.cols
+        commands.removeAll { $0.row >= row }
+        commands.append(TerminalCommandMark(row: row, output: start..<stop,
+          succeeded: value.has_exit_code ? value.exit_code == 0 : nil))
+        if commands.count > 512 { commands.removeFirst(commands.count - 512) }
+      }
+    default: break
+    }
+  }
+
+  func configureHistory() {
+    var lines = historyLines + 1_000
+    ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines)
+  }
+
+  func jumpPrompt(_ direction: Int) {
+    var change = GhosttyTerminalScrollViewport()
+    change.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT
+    change.value.delta_prompt = direction
+    ghostty_terminal_scroll_viewport(ft_terminal(vt), change)
+    dirty = true
+  }
+
+  func defaultCursor(style: String, blink: Bool) {
+    let shape = switch style {
+    case "underline": 3
+    case "bar": 5
+    default: 1
+    }
+    cursorDefault = style == "bar" ? GHOSTTY_CURSOR_STYLE_BAR
+      : style == "underline" ? GHOSTTY_CURSOR_STYLE_UNDERLINE : GHOSTTY_CURSOR_STYLE_BLOCK
+    blinkDefault = blink
+    installCursorDefaults()
+    cursorSequence = "\u{1b}[\(shape + (blink ? 0 : 1)) q"
+    feed(Data(cursorSequence.utf8))
+  }
+  private func installCursorDefaults() {
+    ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &cursorDefault)
+    ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blinkDefault)
+  }
+
   init(cols: Int = 80, rows: Int = 24) {
     size = TerminalSize(cols: cols, rows: rows)
     vt = ft_new(UInt16(cols), UInt16(rows))!
@@ -61,6 +145,8 @@ final class Screen {
 
   private func configure() {
     apply(theme)
+    configureHistory()
+    installCursorDefaults()
     cells = Array(repeating: Array(repeating: Cell(), count: size.cols), count: size.rows)
     wrapped = Array(repeating: false, count: size.rows)
     let t = ft_terminal(vt)
@@ -72,6 +158,7 @@ final class Screen {
     }
     ghostty_terminal_set(
       t, GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(write, to: UnsafeRawPointer.self))
+    installPromptCallback()
     dirty = true
   }
   func resize(_ next: TerminalSize) {
@@ -79,10 +166,31 @@ final class Screen {
       ghostty_terminal_resize(ft_terminal(vt), UInt16(next.cols), UInt16(next.rows), 9, 19)
         == GHOSTTY_SUCCESS
     else { return }
+    if size.cols != next.cols {
+      commands.removeAll()
+      promptRow = nil
+      outputStart = nil
+    }
     size = next
     configure()
   }
   func feed(_ data: Data) {
+    if markCommands {
+      let total = Int(scroll(0).total)
+      if total < previousHistoryTotal {
+        let pruned = previousHistoryTotal - total
+        commands = commands.compactMap { mark in
+          guard mark.row >= pruned else { return nil }
+          let cells = pruned * size.cols
+          return TerminalCommandMark(row: mark.row - pruned,
+            output: max(0, mark.output.lowerBound - cells)..<max(0, mark.output.upperBound - cells),
+            succeeded: mark.succeeded)
+        }
+        promptRow = promptRow.map { max(0, $0 - pruned) }
+        outputStart = outputStart.map { max(0, $0 - pruned * size.cols) }
+      }
+      previousHistoryTotal = total
+    }
     data.withUnsafeBytes { raw in
       if let p = raw.bindMemory(to: UInt8.self).baseAddress {
         ghostty_terminal_vt_write(ft_terminal(vt), p, raw.count)
@@ -100,9 +208,14 @@ final class Screen {
   func replace(_ data: Data) {
     let send = reply
     reply = nil
+    commands.removeAll()
+    promptRow = nil
+    outputStart = nil
+    previousHistoryTotal = 0
     ft_free(vt)
     vt = ft_new(UInt16(size.cols), UInt16(size.rows))!
     configure()
+    feed(Data(cursorSequence.utf8))
     feed(data)
     receivedSnapshot = true
     reply = send
@@ -118,7 +231,7 @@ final class Screen {
     frame = ft_frame(vt)
     var changed =
       last.x != frame.x || last.y != frame.y || last.shape != frame.shape
-      || last.cursor != frame.cursor || last.background != frame.background || !images.isEmpty
+      || last.cursor != frame.cursor || last.blinking != frame.blinking || last.background != frame.background || !images.isEmpty
     var y: Int32 = 0
     var raw = FoxCell()
     while ft_row(vt, &y) {
@@ -134,7 +247,7 @@ final class Screen {
         row.append(
           Cell(
             text: text, width: Int(raw.width), fg: raw.fg, bg: raw.bg, underline: raw.underline,
-            flags: raw.flags, linked: raw.linked))
+            flags: raw.flags, linked: raw.linked, input: raw.input))
       }
       if y < 0 {
         above = row

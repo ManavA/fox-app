@@ -167,7 +167,7 @@ extension MessageRow {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY))
           }
         }
-        update(false, text: text, scroll: scroll, button: wrap)
+        update(s.wordWrap, text: text, scroll: scroll, button: wrap)
         wrap.run = { [weak text, weak scroll, weak wrap] in
           guard let text, let scroll, let wrap else { return }
           update(text.isHorizontallyResizable, text: text, scroll: scroll, button: wrap)

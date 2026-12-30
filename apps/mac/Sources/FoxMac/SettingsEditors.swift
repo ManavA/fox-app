@@ -108,6 +108,11 @@ import AppKit
       y += height + 30
     }
 
+    func block(_ control: NSView, height: CGFloat) {
+      fields.put(control, 0, y, 390, height)
+      y += height + 8
+    }
+
     @discardableResult
     func field(_ label: String, value: String = "") -> NSTextField {
       let input = NSTextField(string: value)
@@ -133,15 +138,15 @@ import AppKit
       y += 39
     }
 
-    func present(on window: NSWindow, save: @escaping () -> String?) {
+    func present(on window: NSWindow, onClose: @escaping () -> Void = {}, save: @escaping () -> String?) {
       error.textColor = .systemRed
       fields.put(error, 0, y, 390, 39)
       fields.frame.size = NSSize(width: 390, height: y + 42)
       alert.accessoryView = fields
       alert.beginSheetModal(for: window) { [self] result in
-        guard result == .alertFirstButtonReturn, let problem = save() else { return }
+        guard result == .alertFirstButtonReturn, let problem = save() else { onClose(); return }
         error.stringValue = problem
-        Task { @MainActor in present(on: window, save: save) }
+        Task { @MainActor in present(on: window, onClose: onClose, save: save) }
       }
     }
   }

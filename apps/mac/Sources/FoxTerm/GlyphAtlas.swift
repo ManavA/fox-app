@@ -46,8 +46,9 @@ final class GlyphAtlas {
   }
   private(set) var texture: MTLTexture?
   private let device: MTLDevice?
-  init(_ device: MTLDevice?, family: String = "Menlo") {
+  init(_ device: MTLDevice?, family: String = "Menlo", grayscale: Bool = true) {
     self.device = device
+    bitmap.setShouldSmoothFonts(!grayscale)
     let font = CTFontCreateWithName(family as CFString, 28, nil)
     let bold = CTFontSymbolicTraits.traitBold
     let italic = CTFontSymbolicTraits.traitItalic

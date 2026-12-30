@@ -93,7 +93,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     root = Level(prompt: prompt, commands: commands)
     choices = commands
     super.init(frame: .zero)
-    paint(s.panel, 14, s.line)
+    paint(s.glassSurface, 14, s.line)
     layer?.shadowColor = NSColor.black.cgColor
     layer?.shadowOpacity = 0.24
     layer?.shadowRadius = 20
@@ -222,7 +222,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rowHeight(row) }
   func apply(_ style: Style) {
     s = style
-    paint(s.panel, 14, s.line)
+    paint(s.glassSurface, 14, s.line)
     superview?.needsLayout = true
     field.font = s.font()
     empty.textColor = s.muted

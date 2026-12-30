@@ -486,6 +486,9 @@ import Testing
   var row = try #require(items.first { $0.role == .assistant })
   row.text = "Example\n```swift\nlet a = 3\n```\n$x_i$"
   let app = Application(server: server, live: false)
+  var preferences = app.workspace.p
+  preferences.wordWrap = false
+  app.workspace.apply(preferences)
   var shell = server.shell().makeAsyncIterator()
   app.workspace.update(try #require(try await shell.next()))
   app.workspace.layoutSubtreeIfNeeded()

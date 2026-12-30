@@ -91,18 +91,27 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       updateChrome()
       return
     }
+    let base = prefs.appearanceTerminalTheme(s)
     #if FOX_STORE
-      term.theme = s.terminalTheme
+      term.theme = base
     #else
-      let base = (prefs.terminalColors ?? .matchTheme).theme(s)
-      term.theme = prefs.importedTerminalLook?.apply(to: base) ?? base
+      if prefs.terminalThemeID == nil, let imported = prefs.importedTerminalLook {
+        term.theme = imported.apply(to: base, ensureReadable: prefs.terminalReadableColors != false)
+      } else {
+        term.theme = base
+      }
       term.alternatePrefix = prefs.terminalPrefixSpace == true
       terminalMenu?.contentTintColor = s.muted
     #endif
     updateChrome()
     term.prefixEnabled = prefs.terminalPrefix == true
-    term.optionAsMeta = prefs.optionMeta == true
-    term.setTypography(family: prefs.terminalFont ?? "Menlo", size: prefs.terminalFontSize ?? 14)
+    term.optionAsMeta = prefs.terminalOptionAsAlt == nil && prefs.optionMeta == true
+    term.optionAsAlt = prefs.terminalOptionAsAlt ?? "off"
+    term.confirmPaste = prefs.confirmTerminalPaste != false
+    term.grayscaleFonts = s.fontSmoothing
+    term.cursorStyle = prefs.terminalCursorStyle ?? "block"
+    term.cursorBlink = prefs.terminalCursorBlink != false
+    term.setTypography(family: s.terminalFont().fontName, size: Int(s.terminalSize))
     paint(NSColor(rgb: Int(term.theme.background)))
     hints.font = s.font(-3, .medium, mono: true)
     hints.textColor = s.accent
@@ -463,9 +472,13 @@ extension Workspace {
     focus(value)
   }
   func closePane(_ value: Pane) {
+    closeTerminals(in: [value]) { [weak self] in self?.removePane(value) }
+  }
+
+  private func removePane(_ value: Pane) {
     guard let id = tabs.active, let tree = tabs.layout else { return }
     guard let next = tree.removing(value) else {
-      close(id)
+      removeTabs([id])
       return
     }
     zoomed = nil
@@ -524,6 +537,9 @@ extension Workspace {
           if let number = Int(keyName) { self.selectTabNumber(number) }
         }
       }
+      view.commandMarks = terminalAppearance.terminalCommandMarks != false
+      view.highlightInput = terminalAppearance.terminalInputHighlighting != false
+      view.historyLines = terminalAppearance.terminalHistoryLines ?? 5_000
       if live {
         view.connect(server.terminal(.init(chatID: chat, terminalID: id), size: view.terminalSize))
       }

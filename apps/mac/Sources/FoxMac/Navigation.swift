@@ -301,6 +301,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var opened = Set<String>()
   var shell = ShellState()
   var providers = [String: Provider]()
+  var terminalCounts: [String: Int] = [:]
+  var environmentName: String?
+  var branchNames: [String: String] = [:]
   private(set) var active: String?
   var visibleChats = Set<String>()
   private var selecting = false
@@ -514,7 +517,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
 
   func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-    max(33, s.size + 18) + (entries[row].summary == nil ? 0 : s.size + 3)
+    if let layout = s.sidebarRowLayout, let chat = entries[row].chat {
+      return max(33, customChatLines(chat, layout: layout).reduce(8) { height, line in
+        height + (line.contains { $0 == "title:wrap" } ? 34 : 20)
+      })
+    }
+    return max(33, s.size + 18) + (entries[row].summary == nil ? 0 : s.size + 3)
   }
   func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
     return entries[row].chat != nil
@@ -624,7 +632,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     let y = h - floor((max(33, s.size + 18) + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
     let left = SidebarAction.labelX + indent + (e.underProject ? 6 : 0)
-    if chat.status == .needsYou || chat.status == .working || chat.unread || chat.failed == true {
+    if let layout = s.sidebarRowLayout {
+      placeCustomChat(chat, layout: layout, in: cell, width: w, selected: selected)
+    } else if chat.status == .needsYou || chat.status == .working || chat.unread || chat.failed == true {
       let glyph =
         chat.failed == true ? "exclamationmark.circle.fill"
         : chat.unread && chat.status == .done ? "checkmark.circle.fill" : chat.status.symbol
@@ -641,6 +651,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let icon = ProviderLogo.view(image, standaloneName: name)
       cell.put(icon, SidebarAction.iconX + indent, y + 2, 16, 16)
     }
+    if s.sidebarRowLayout == nil {
     let label = s.label(
       chat.title, -1, s.sidebarText, selected || chat.unread ? .semibold : inLayout ? .medium : .regular)
     label.autoresizingMask = [.width]
@@ -659,6 +670,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     time.autoresizingMask = [.minXMargin]
     cell.time = time
     cell.put(time, w - 54, y + 1, 45, s.size + 2)
+    }
     let pin = pins.contains(chat.id)
     cell.put(cell.actions, w - 80, y - 3, 78, 26)
     cell.actions.autoresizingMask = [.minXMargin]
@@ -683,6 +695,127 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       separator: "\n")
     return cell
   }
+
+  private func customChatLines(_ chat: Chat, layout: [String: [String]]) -> [[String]] {
+    let fallback = AppearanceSidebarRows.defaults
+    let kept = layout["keep"] ?? []
+    return AppearanceSidebarRows.lanes.dropLast().compactMap { lane in
+      let tokens = (layout[lane] ?? fallback[lane] ?? []).filter {
+        let id = AppearanceSidebarRows.id($0)
+        return id == "spacer" || id == "projectIcon" || id == "agents"
+          || customChatText(chat, token: $0) != nil
+      }
+      if lane == "top" || kept.contains(lane) || tokens.contains(where: { $0 != "spacer" }) {
+        return tokens
+      }
+      return nil
+    }
+  }
+
+  private func customChatText(_ chat: Chat, token: String) -> String? {
+    switch AppearanceSidebarRows.id(token) {
+    case "title": chat.title
+    case "projectName": shell.projects.first { $0.id == chat.projectID }?.name
+    case "environment": token.hasSuffix(":compact") && environmentName != nil ? "▣" : environmentName
+    case "branch":
+      (branchNames[chat.id] ?? chat.branch).map { token.hasSuffix(":compact") ? "⑂" : $0 }
+    case "pullRequest": chat.sidebarPullRequests?.first.map {
+      (chat.sidebarPullRequests?.count ?? 1) > 1 ? "\(chat.sidebarPullRequests?.count ?? 0) PRs" : "#\($0.number)"
+    }
+    case "issues": chat.sidebarIssues?.first.map {
+      (chat.sidebarIssues?.count ?? 1) > 1 ? "\(chat.sidebarIssues?.count ?? 0) issues" : $0.displayKey
+    }
+    case "terminals": terminalCounts[chat.id].map { "›_ \($0)" }
+    case "subagents":
+      shell.chats.filter { $0.parentID == chat.id && $0.status == .working }.count.nonzeroText
+    case "time": chat.failed == true ? "Failed" : chat.status == .idle ? Self.age(chat.updatedAt) : chat.status.title
+    default: nil
+    }
+  }
+
+  private func placeCustomChat(
+    _ chat: Chat, layout: [String: [String]], in cell: ChatCell, width: CGFloat, selected: Bool
+  ) {
+    var y: CGFloat = 4
+    let provider = chat.model.flatMap { providers[$0.instanceId] }
+    let project = shell.projects.first { $0.id == chat.projectID }
+    let lines = customChatLines(chat, layout: layout)
+    let showsTime = lines.joined().contains { AppearanceSidebarRows.id($0) == "time" }
+    for (row, line) in lines.enumerated() {
+      let tokens = row == 0 && !showsTime && (chat.failed == true || chat.status != .idle)
+        ? line + ["spacer", "time"] : line
+      let height: CGFloat = line.contains("title:wrap") ? 34 : 20
+      var views: [(NSView, CGFloat)] = []
+      var spacers = 0
+      for token in tokens {
+        let id = AppearanceSidebarRows.id(token)
+        let view: NSView
+        let preferred: CGFloat
+        switch id {
+        case "spacer":
+          spacers += 1
+          views.append((NSView(), 0))
+          continue
+        case "projectIcon":
+          guard let project else { continue }
+          view = NSImageView(image: ProjectMark.image(project.name, style: s))
+          preferred = 15
+        case "agents":
+          guard let provider else { continue }
+          view = ProviderLogo.view(provider.icon(s), standaloneName: provider.title)
+          preferred = 15
+        default:
+          guard let text = customChatText(chat, token: token) else { continue }
+          let field = s.label(text, id == "title" ? -1 : -3,
+            id == "title" ? s.sidebarText : s.sidebarMuted, selected && id == "title" ? .medium : .regular)
+          if token == "title:wrap" {
+            field.maximumNumberOfLines = 2
+            field.lineBreakMode = .byWordWrapping
+          }
+          field.toolTip = text
+          if id == "pullRequest" || id == "issues" {
+            let items = id == "pullRequest"
+              ? chat.sidebarPullRequests?.map { ("#\($0.number)", $0.url) } ?? []
+              : chat.sidebarIssues?.map { ($0.displayKey + " · " + $0.title, $0.url) } ?? []
+            let button = s.button(text) {}
+            button.font = s.font(-3)
+            button.isBordered = false
+            button.run = { [weak button] in
+              guard let button else { return }
+              if items.count == 1, let url = items.first.flatMap({ webAddress($0.1) }) {
+                NSWorkspace.shared.open(url)
+              } else {
+                let menu = NSMenu()
+                for (label, address) in items {
+                  guard let url = webAddress(address) else { continue }
+                  menu.chatAction(label) { NSWorkspace.shared.open(url) }
+                }
+                menu.popUp(positioning: nil, at: .zero, in: button)
+              }
+            }
+            view = button
+            preferred = field.intrinsicContentSize.width + 5
+          } else {
+            view = field
+            preferred = field.intrinsicContentSize.width
+          }
+        }
+        views.append((view, preferred))
+      }
+      let available = max(0, width - 24 - CGFloat(max(0, views.count - 1)) * 6)
+      let total = views.reduce(CGFloat.zero) { $0 + $1.1 }
+      var x: CGFloat = 12
+      for (view, preferred) in views {
+        let space = preferred == 0
+          ? max(0, available - total) / CGFloat(max(1, spacers))
+          : min(preferred, available * preferred / max(1, total))
+        cell.put(view, x, y, space, height)
+        x += space + 6
+      }
+      y += height
+    }
+  }
+
 }
 
 final class DragHandle: Surface {
@@ -1110,4 +1243,8 @@ extension SourceList: NSMenuDelegate {
     return false
   }
 
+}
+
+private extension Int {
+  var nonzeroText: String? { self > 0 ? "⬡ \(self)" : nil }
 }

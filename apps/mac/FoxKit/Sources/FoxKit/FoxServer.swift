@@ -76,7 +76,20 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var archivedAt: Date?
   package var createdAt: Date?
   package var monitoring: Bool?
+  package var branch: String?
+  package var sidebarPullRequests: [SidebarPullRequest]?
+  package var sidebarIssues: [SidebarIssue]?
   public var needsYou: Bool { status == .needsYou }
+}
+
+package struct SidebarPullRequest: Codable, Sendable, Equatable {
+  package let number: Int
+  package let url: String
+  package let source: String?
+}
+
+package struct SidebarIssue: Codable, Sendable, Equatable {
+  package let displayKey, title, url: String
 }
 
 public struct ChatGroup: Codable, Sendable, Identifiable, Equatable {
@@ -117,6 +130,7 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   public var state: RowState = .completed
   public var detail: RowDetail?
   public var attachments: [Attachment] = []
+  package var htmlRender: HtmlRenderReference?
   package var proposedPlan: Bool?
   package var activityVerb: String?
   package var activitySubject: String?

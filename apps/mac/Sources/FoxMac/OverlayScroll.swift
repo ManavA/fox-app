@@ -38,6 +38,23 @@ class OverlayScroll: NSScrollView {
     hasVerticalScroller = vertical && documentView.frame.height > contentSize.height + 0.5
   }
 
+  func setWordWrap(_ wrap: Bool) {
+    guard let text = documentView as? NSTextView, let container = text.textContainer else { return }
+    text.isHorizontallyResizable = !wrap
+    text.autoresizingMask = wrap ? [.width] : []
+    container.widthTracksTextView = wrap
+    container.containerSize.width = wrap ? max(1, contentSize.width - text.textContainerInset.width * 2)
+      : .greatestFiniteMagnitude
+    if let manager = text.layoutManager {
+      manager.ensureLayout(for: container)
+      let used = manager.usedRect(for: container)
+      text.setFrameSize(NSSize(
+        width: wrap ? contentSize.width : max(contentSize.width, used.maxX + text.textContainerInset.width * 2),
+        height: max(contentSize.height, used.maxY + text.textContainerInset.height * 2)))
+    }
+    hasHorizontalScroller = !wrap
+  }
+
   static func forText(wrap: Bool = true) -> OverlayScroll {
     let scroll = OverlayScroll()
     let text = NSTextView()

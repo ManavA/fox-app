@@ -21,6 +21,27 @@ extension Style {
     var gap = false
     while index < lines.count {
       let line = lines[index]
+      if markdown, mathRendering {
+        let opening = line.trimmingCharacters(in: .whitespaces)
+        if opening == "$$" || opening == #"\["# {
+          let closing = opening == "$$" ? "$$" : #"\]"#
+          if let end = lines.dropFirst(index + 1).firstIndex(where: {
+            $0.trimmingCharacters(in: .whitespaces) == closing
+          }) {
+            let expression = lines[(index + 1)..<end].joined(separator: " ")
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.paragraphSpacingBefore = 6
+            paragraph.paragraphSpacing = 6
+            paragraph.alignment = .center
+            let attrs: [NSAttributedString.Key: Any] = [.font: font(), .foregroundColor: text, .paragraphStyle: paragraph]
+            body.append(AppearanceMath.render(expression, font: font(), attributes: attrs))
+            body.append(NSAttributedString(string: "\n", attributes: attrs))
+            index = end + 1
+            gap = true
+            continue
+          }
+        }
+      }
       if markdown, index + 1 < lines.count,
         let header = Self.tableCells(line), let separators = Self.tableCells(lines[index + 1]),
         header.count == separators.count, separators.allSatisfy(Self.isTableSeparator)
@@ -270,11 +291,28 @@ extension Style {
 
   private func appendLine(
     _ line: String, font face: NSFont, paragraph: NSParagraphStyle, markdown: Bool,
-    to body: NSMutableAttributedString
+    to body: NSMutableAttributedString, allowMath: Bool = true
   ) {
     let base: [NSAttributedString.Key: Any] = [
       .font: face, .foregroundColor: text, .paragraphStyle: paragraph,
     ]
+    if markdown, allowMath, mathRendering, line.contains("$") || line.contains("\\[") || line.contains("\\(") {
+      let segments = AppearanceMath.segments(line)
+      if segments.contains(where: \.equation) {
+        for segment in segments {
+          if segment.equation {
+            body.append(AppearanceMath.render(segment.text, font: face, attributes: base))
+          } else {
+            let prose = NSMutableAttributedString()
+            appendLine(segment.text, font: face, paragraph: paragraph, markdown: true, to: prose, allowMath: false)
+            if prose.length > 0 { prose.deleteCharacters(in: NSRange(location: prose.length - 1, length: 1)) }
+            body.append(prose)
+          }
+        }
+        body.append(NSAttributedString(string: "\n", attributes: base))
+        return
+      }
+    }
     if markdown, line.contains(where: { "*_[]`~".contains($0) }),
       let parsed = try? AttributedString(
         markdown: line, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
@@ -696,7 +734,23 @@ final class MessageRow: Surface {
     } else {
       body.isHidden = true
     }
+    if let render = item.htmlRender {
+      body.isHidden = true
+      let width = s.htmlAttachmentWidth(available: width, chat: w - 2 * inset)
+      let file = FoxKit.Attachment(type: .file, id: render.attachmentId, name: render.title,
+        mimeType: "text/html", sizeBytes: 0)
+      let preview = AppearanceHTMLView(file, source: remote, style: s)
+      box.put(preview, (w - width) / 2, y, width, CGFloat(render.height))
+      y += CGFloat(render.height) + 10
+    }
     for file in item.attachments {
+      if item.role == .assistant && file.mimeType.lowercased().hasPrefix("text/html") {
+        let previewWidth = s.htmlAttachmentWidth(available: width, chat: w - 2 * inset)
+        let preview = AppearanceHTMLView(file, source: remote, style: s)
+        box.put(preview, (w - previewWidth) / 2, y, previewWidth, 304)
+        y += 314
+        continue
+      }
       let button = PreviewButton(file.name, style: s)
       let h: CGFloat = file.type == .image ? 120 : 34
       box.put(button, inset, y, w - 2 * inset, h)

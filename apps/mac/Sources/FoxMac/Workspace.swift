@@ -112,6 +112,7 @@ final class Workspace: Surface {
   }
   let notice = NSTextField(labelWithString: "")
   lazy var sidebarName = s.label(clientName, -1, s.sidebarText, .medium)
+  var terminalAppearance = AppearanceTerminalSettings.defaults
   var terminals = [TerminalInfo]() {
     didSet {
       guard terminals != oldValue else { return }
@@ -188,6 +189,39 @@ final class Workspace: Surface {
   var status: NSTextField
   var settings, newTab: ActionButton
   private let sidebarMaterial = NSVisualEffectView()
+  let environmentBadge = NSTextField(labelWithString: "")
+  let environmentArtwork = SidebarEnvironmentArtwork()
+  var appearanceStage = "" { didSet { needsLayout = true } }
+  var inspectorWidth: CGFloat {
+    get {
+      let p = owner?.root.workspace.p ?? self.p
+      if p.sharedPanelWidth == true { return p.savedSharedPanelWidth ?? 410 }
+      guard let chat = contextChat?.id else { return 410 }
+      return p.savedChatPanelWidths?[inspectorWidthKey(chat)] ?? p.savedChatPanelWidths?[chat] ?? 410
+    }
+    set {
+      let root = owner?.root
+      let preferences = root?.workspace ?? self
+      if preferences.p.sharedPanelWidth == true {
+        preferences.p.savedSharedPanelWidth = newValue
+        root?.children.forEach { $0.workspace.needsLayout = true }
+        preferences.needsLayout = true
+      } else if let chat = contextChat?.id {
+        preferences.p.savedChatPanelWidths = preferences.p.savedChatPanelWidths ?? [:]
+        preferences.p.savedChatPanelWidths?[inspectorWidthKey(chat)] = newValue
+      }
+      owner?.scheduleSave()
+    }
+  }
+
+  private func inspectorWidthKey(_ chat: String) -> String {
+    owner?.destination.map { $0.environmentID + ":" + chat } ?? chat
+  }
+  lazy var inspectorHandle = InspectorHandle { [weak self] width in
+    guard let self else { return }
+    inspectorWidth = min(640, max(330, width))
+    needsLayout = true
+  }
   lazy var footerButtons = NavigationEntry.allCases.map { entry in
     s.button(entry.title, entry.symbol) { [weak self] in self?.openNavigationEntry(entry) }
   }
@@ -211,12 +245,6 @@ final class Workspace: Surface {
       return button
     }()
     var workLibrary: NSWindow?
-    var inspectorWidth: CGFloat = 410
-    lazy var inspectorHandle = InspectorHandle { [weak self] width in
-      guard let self else { return }
-      inspectorWidth = min(640, max(330, width))
-      needsLayout = true
-    }
   #endif
   var palette: Palette?
   var commands = [Command]() { didSet { sidebarShortcuts() } }
@@ -352,6 +380,11 @@ final class Workspace: Surface {
     sidebar.s = s
     sidebar.stopGroup = { [weak self] in self?.stopGroup($0.id) }
     sidebar.markUnread = { [weak self] in self?.markUnread($0.id) }
+    sidebar.environmentName = owner?.destination?.base.host
+    sidebar.terminalCounts = Dictionary(grouping: terminals, by: \.threadId).mapValues(\.count)
+    if let chat = contextChat?.id, let title = focused?.branch.title, !title.isEmpty {
+      sidebar.branchNames[chat] = title
+    }
     sidebar.rename = { [weak self] in self?.rename($0) }
     sidebar.archive = { [weak self] in self?.archive($0) }
     sidebar.popOut = { [weak self] chat in
@@ -432,10 +465,10 @@ final class Workspace: Surface {
       button.toolTip = shortcut.isEmpty ? label : "\(label) (\(shortcut))"
     }
   }
-  func apply(_ value: Preferences, refreshSettings: Bool = true) {
+  func apply(_ value: Preferences, refreshSettings: Bool = true, appearancePreview: Preferences? = nil) {
     p = value
     if live { NativeStrings.choice = value.language }
-    s = Style(value)
+    s = Style(appearancePreview ?? value)
     configure()
     owner?.applyChromeAppearance(refreshSettings: refreshSettings)
     palette?.apply(s)
@@ -448,7 +481,7 @@ final class Workspace: Surface {
         panel.contentView = view
       }
     #endif
-    for host in Array(panes.values) + Array(parked.values) { host.configure(s, p) }
+    for host in Array(panes.values) + Array(parked.values) { host.configure(s, appearancePreview ?? p) }
     for (key, host) in panes where host.content is Conversation {
       host.removeFromSuperview()
       panes[key] = nil
@@ -591,6 +624,12 @@ final class Workspace: Surface {
     changed?()
   }
   func closeTabs(_ ids: [String]) {
+    closeTerminals(in: ids.flatMap { tabs.layouts[$0]?.leaves ?? [] }) { [weak self] in
+      self?.removeTabs(ids)
+    }
+  }
+
+  func removeTabs(_ ids: [String]) {
     guard !ids.isEmpty else { return }
     let previous = tabs.active
     holdTabWidths()
@@ -835,29 +874,20 @@ final class Workspace: Surface {
     notice.isHidden = warning.isEmpty
     put(notice, sw + 10, 44, room - 20, 22)
     let top: CGFloat = warning.isEmpty ? 42 : 70
-    #if FOX_STORE
-      let reserved = inspector != nil && room >= 920 ? 500 : 0
-      put(canvas, sw, top, room - CGFloat(reserved), h - top)
-      layoutPanes()
-      if let inspector {
-        let width = min(500, room)
-        put(inspector, w - width, top, width, h - top)
-      }
-    #else
-      let preferred = inspector?.sideBySide == true || inspector?.files != nil
-        ? max(510, inspectorWidth) : inspectorWidth
-      let width = inspector == nil ? 0 : min(preferred, max(330, room - 470), room)
-      let docked = room - width >= 470
-      put(canvas, sw, top, room - (docked ? width : 0), h - top)
-      layoutPanes()
-      if let inspector {
-        put(inspector, w - width, top, width, h - top)
-        inspectorHandle.width = width
-        put(inspectorHandle, w - width - 3, top, 7, h - top)
-      } else if inspectorHandle.superview === self {
-        inspectorHandle.removeFromSuperview()
-      }
-    #endif
+    let preferred = inspector?.sideBySide == true || inspector?.files != nil
+      ? max(510, inspectorWidth) : inspectorWidth
+    let width = inspector == nil ? 0 : min(preferred, max(330, room - 470), room)
+    let docked = room - width >= 470
+    put(canvas, sw, top, room - (docked ? width : 0), h - top)
+    layoutPanes()
+    if let inspector {
+      put(inspector, w - width, top, width, h - top)
+      inspectorHandle.width = width
+      put(inspectorHandle, w - width - 3, top, 7, h - top)
+    } else if inspectorHandle.superview === self {
+      inspectorHandle.removeFromSuperview()
+    }
+    updateEnvironmentBadge(sidebarWidth: sw, above: sidebarMaterial)
     let ready = hasShell && leaves.isEmpty && connected
     let empty = ready && !shell.projects.contains { $0.path != scratchRoot }
     start.isHidden = !ready || empty
