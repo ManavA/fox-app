@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import FoxKit
 import UniformTypeIdentifiers
 
@@ -267,6 +268,16 @@ extension Settings {
     guard let window, let host = member.environment.host else { return }
     let sheet = ProjectSettingsSheet("Choose project icon", member.project.name, style: workspace.s)
     let search = sheet.field("Search image files…")
+    let status = sheet.note("")
+    let results = ProjectPickerList(height: 288)
+    sheet.block(results)
+    let picker = ProjectImageSearch(member: member, host: host, style: workspace.s, list: results, status: status)
+    search.pickerChange = { [weak picker] in picker?.search($0) }
+    search.pickerMove = { [weak picker] in picker?.move($0) }
+    picker.choose = { [weak sheet] path in
+      sheet?.dismiss()
+      save(.null, .string(path))
+    }
     let local = member.environment.id == (workspace.owner?.destination?.environmentID ?? "current")
       && workspace.owner?.destination?.base.host.map { ["localhost", "127.0.0.1", "::1"].contains($0) } == true
     if local {
@@ -281,25 +292,12 @@ extension Settings {
         }
       }
     }
-    sheet.present(on: window, submit: "Search") { [weak self] in
-      let query = search.stringValue
-      self?.projectOperation("Could not search image files") {
-        let result = try await host.projectSettingsRequest("projects.searchEntries", [
-          "cwd": .string(member.project.path), "query": .string(query), "limit": .number(50),
-          "kind": .string("file"), "imageOnly": .bool(true),
-        ])
-        let paths = result.fields["entries"]?.elements.compactMap { $0.fields["path"]?.string } ?? []
-        guard let self else { return }
-        let picker = ProjectSettingsSheet("Choose project icon", member.project.name, style: self.workspace.s)
-        if paths.isEmpty { picker.note("No images found.") }
-        let choice = paths.isEmpty ? nil : picker.choice("Image file", paths, paths[0])
-        picker.present(on: window, submit: "Select icon") {
-          if let path = choice?.titleOfSelectedItem { save(.null, .string(path)) }
-          return nil
-        }
-      }
+    sheet.present(on: window, submit: "Select icon") {
+      guard let path = picker.selectedPath else { return picker.status.stringValue }
+      save(.null, .string(path))
       return nil
     }
+    picker.search("")
   }
 
   private func updateProjectFolder(_ member: ProjectSettingsState.Member, fields: [String: JSONValue], failure: String) {
@@ -486,7 +484,8 @@ extension Settings {
         controls: [projectButton("Refresh") { [weak self] in self?.loadProjectSettings() }])
       guard !data.isEmpty else { continue }
       for (title, value, hint) in Self.projectDiagnosticRows(data) {
-        rows.item(title, [value, hint].compactMap { $0 }.joined(separator: "\n"))
+        let pair = ProjectDiagnosticEntry(workspace.s, title: title, value: value, hint: hint)
+        rows.block(pair, target: title)
       }
     }
     var environments: Set<String> = []
@@ -538,4 +537,126 @@ extension Settings {
     ]
   }
 
+}
+
+
+@MainActor
+final class ProjectImageSearch {
+  private let member: ProjectSettingsState.Member
+  private let host: any ProjectSettingsHost
+  private let style: Style
+  private let list: ProjectPickerList
+  let status: NSTextField
+  var choose: ((String) -> Void)?
+  private(set) var loading: Task<Void, Never>?
+  private(set) var thumbnailLoad: Task<Void, Never>?
+  private var requestedThumbnails: Set<String> = []
+  private let rowHeight: CGFloat = 38
+  private(set) var paths: [String] = []
+  private(set) var thumbnails: [String: NSImage] = [:]
+  private var selected = 0
+
+  init(member: ProjectSettingsState.Member, host: any ProjectSettingsHost, style: Style,
+    list: ProjectPickerList, status: NSTextField
+  ) {
+    self.member = member
+    self.host = host
+    self.style = style
+    self.list = list
+    self.status = status
+    list.didScroll = { [weak self] in self?.loadThumbnails() }
+  }
+
+  deinit {
+    loading?.cancel()
+    thumbnailLoad?.cancel()
+  }
+
+  var selectedPath: String? { paths.indices.contains(selected) ? paths[selected] : nil }
+
+  func move(_ distance: Int) {
+    guard !paths.isEmpty else { return }
+    selected = max(0, min(paths.count - 1, selected + distance))
+    render()
+  }
+
+  func search(_ text: String) {
+    loading?.cancel()
+    thumbnailLoad?.cancel()
+    thumbnailLoad = nil
+    requestedThumbnails.removeAll()
+    paths = []
+    selected = 0
+    list.show([])
+    let query = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256))
+    status.stringValue = query.isEmpty ? "Indexing project files…" : "Searching project files…"
+    let cwd = member.project.path
+    loading = Task { [weak self, host] in
+      do {
+        if !query.isEmpty { try await Task.sleep(for: .milliseconds(120)) }
+        let result = try await host.projectSettingsRequest("projects.searchEntries", [
+          "cwd": .string(cwd), "query": .string(query), "limit": .number(200),
+          "kind": .string("file"), "imageOnly": .bool(true),
+        ])
+        guard !Task.isCancelled, self != nil else { return }
+        let paths = result.fields["entries"]?.elements.compactMap { $0.fields["path"]?.string } ?? []
+        self?.paths = paths
+        let resultPaths = Set(paths)
+        self?.thumbnails = self?.thumbnails.filter { resultPaths.contains($0.key) } ?? [:]
+        self?.requestedThumbnails = Set(self?.thumbnails.keys.map { $0 } ?? [])
+        self?.status.stringValue = paths.isEmpty
+          ? (query.isEmpty ? "No image files found." : "No matching image files.")
+          : ""
+        self?.render()
+        self?.loadThumbnails()
+      } catch {
+        if !Task.isCancelled { self?.status.stringValue = error.localizedDescription }
+      }
+    }
+  }
+
+  private func loadThumbnails() {
+    guard thumbnailLoad == nil, !paths.isEmpty else { return }
+    let visible = list.contentView.bounds
+    let first = min(paths.count, max(0, Int(visible.minY / rowHeight)))
+    let count = max(8, Int(ceil(visible.height / rowHeight)) + 2)
+    let missing = paths.dropFirst(first).prefix(count).filter { !requestedThumbnails.contains($0) }
+    guard !missing.isEmpty else { return }
+    let cwd = member.project.path
+    requestedThumbnails.formUnion(missing)
+    thumbnailLoad = Task { [weak self, host] in
+      for path in missing {
+        guard !Task.isCancelled, self != nil else { return }
+        let data = try? await host.projectSettingsAsset(["_tag": "draft-workspace-file", "cwd": cwd, "path": path])
+        guard !Task.isCancelled else { return }
+        if let data, data.count <= 4 * 1024 * 1024, let image = Self.thumbnail(data) {
+          self?.thumbnails[path] = image
+          self?.render(revealSelection: false)
+        }
+      }
+      self?.thumbnailLoad = nil
+      self?.loadThumbnails()
+    }
+  }
+
+  private static func thumbnail(_ data: Data) -> NSImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 64,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+      ] as CFDictionary)
+    else { return nil }
+    return NSImage(cgImage: image, size: .zero)
+  }
+
+  private func render(revealSelection: Bool = true) {
+    let fallback = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)
+    let rows = paths.enumerated().map { index, path in
+      let title = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
+      return ProjectPickerResult(style: style, title: title, detail: path, image: thumbnails[path] ?? fallback,
+        highlighted: index == selected) { [weak self] in self?.choose?(path) }
+    }
+    list.show(rows, resetScroll: false, rowHeight: rowHeight)
+    if revealSelection { list.reveal(selected, rowHeight: rowHeight) }
+  }
 }

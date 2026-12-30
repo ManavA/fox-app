@@ -520,6 +520,61 @@ extension NSColor {
   }
 }
 class ActionButton: NSButton {
+  private var settingsGlyph: NSImageView?
+  var settingsImageInsets = false {
+    didSet {
+      settingsGlyph?.removeFromSuperview()
+      settingsGlyph = nil
+      if settingsImageInsets, let image {
+        let glyph = SettingsButtonGlyph(image: image)
+        glyph.imageScaling = .scaleProportionallyUpOrDown
+        glyph.contentTintColor = contentTintColor
+        glyph.setAccessibilityElement(false)
+        addSubview(glyph)
+        settingsGlyph = glyph
+      }
+      invalidateIntrinsicContentSize()
+      needsLayout = true
+      needsDisplay = true
+    }
+  }
+
+  override var intrinsicContentSize: NSSize {
+    guard settingsImageInsets, let image else { return super.intrinsicContentSize }
+    let title = measuredSettingsTitle
+    return NSSize(width: ceil(title.size().width) + min(image.size.width, 14) + 20, height: 28)
+  }
+
+  private var measuredSettingsTitle: NSAttributedString {
+    let value = attributedTitle.mutableCopy() as? NSMutableAttributedString ?? NSMutableAttributedString(string: title)
+    if value.length > 0 {
+      let range = NSRange(location: 0, length: value.length)
+      value.addAttribute(.font, value: font ?? NSFont.systemFont(ofSize: 13), range: range)
+      value.addAttribute(.foregroundColor, value: contentTintColor ?? NSColor.labelColor, range: range)
+    }
+    return value
+  }
+
+  override func layout() {
+    super.layout()
+    guard let settingsGlyph, let image else { return }
+    let titleWidth = measuredSettingsTitle.size().width
+    let iconWidth = min(image.size.width, 14)
+    let x = max(8, round((bounds.width - iconWidth - 4 - titleWidth) / 2))
+    settingsGlyph.frame = NSRect(x: x, y: round((bounds.height - 14) / 2), width: iconWidth, height: 14)
+    settingsGlyph.contentTintColor = contentTintColor
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard let settingsGlyph else { super.draw(dirtyRect); return }
+    let title = measuredSettingsTitle
+    let titleHeight = title.size().height
+    let x = settingsGlyph.frame.maxX + 4
+    title.draw(with: NSRect(x: x, y: round((bounds.height - titleHeight) / 2),
+      width: max(0, bounds.width - x - 8), height: titleHeight),
+      options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin])
+  }
+
   var interaction: ((Bool, Bool) -> Void)? {
     didSet { updateTrackingAreas() }
   }
@@ -553,6 +608,10 @@ class ActionButton: NSButton {
   var run: (() -> Void)?
   @objc func invoke() { run?() }
 }
+private final class SettingsButtonGlyph: NSImageView {
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 class Choice: NSPopUpButton {
   var choose: ((String) -> Void)?
   private var chevron: NSImageView?
@@ -590,7 +649,7 @@ class Choice: NSPopUpButton {
     paint(fill, 8, style.muted.withAlphaComponent(isEnabled ? 0.75 : 0.45))
     let disclosure = ChoiceChevron()
     disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
-    disclosure.contentTintColor = style.muted
+    disclosure.contentTintColor = style.muted.mixed(toward: style.text, amount: 0.22)
     disclosure.setAccessibilityElement(false)
     addSubview(disclosure)
     chevron = disclosure
@@ -602,7 +661,11 @@ class Choice: NSPopUpButton {
       .foregroundColor: itemArray.first?.attributedTitle?.attribute(.foregroundColor, at: 0, effectiveRange: nil)
         ?? NSColor.labelColor]
     let height = (shownTitle as NSString).size(withAttributes: attrs).height
-    (shownTitle as NSString).draw(at: NSPoint(x: 10, y: (bounds.height - height) / 2), withAttributes: attrs)
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineBreakMode = .byTruncatingTail
+    let title = NSAttributedString(string: shownTitle, attributes: attrs.merging([.paragraphStyle: paragraph]) { first, _ in first })
+    title.draw(with: NSRect(x: 10, y: (bounds.height - height) / 2, width: max(0, bounds.width - 32), height: height),
+      options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
   }
 
   override func layout() {

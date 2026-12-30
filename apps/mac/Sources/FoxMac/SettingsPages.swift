@@ -111,6 +111,9 @@ import FoxKit
     }
 
     func scrollOffset(for title: String) -> CGFloat? {
+      if let section = sections.first(where: { $0.title.stringValue == title }), !section.title.isHidden {
+        return section.title.frame.minY
+      }
       guard let row = sections.lazy.flatMap(\.items).first(where: { $0.label == title }) else { return nil }
       return body.convert(row.bounds, from: row).minY
     }
@@ -328,6 +331,7 @@ import FoxKit
         let contentHeight = (block.view as? AppearanceThemeCards)?.height(for: contentWidth)
           ?? (block.view as? AppearanceTerminalScopeBar)?.height(for: contentWidth)
           ?? (block.view as? ProjectScopeBar)?.height(for: contentWidth)
+          ?? (block.view as? ProjectDiagnosticEntry)?.height(for: contentWidth)
           ?? block.view.intrinsicContentSize.height
         let height = max(0, block.height ?? contentHeight)
         put(block.view, inset, compact || projectsPage ? 0 : 6, contentWidth, height)
@@ -347,6 +351,7 @@ import FoxKit
         let intrinsic = control.intrinsicContentSize.width
         let choiceWidth: CGFloat
         switch (control as? Choice)?.accessibilityLabel() {
+        case let label? where label.hasPrefix("Grouping rule for "): choiceWidth = 224
         case "Navigation entries": choiceWidth = 229
         case "Project order": choiceWidth = 176
         case "Terminal colors": choiceWidth = 192
@@ -360,6 +365,7 @@ import FoxKit
         else if control is NSTextField { preferredWidth = projectsPage ? 256 : general ? 64 : 220 }
         else if general, control is GeneralClock { preferredWidth = max(70, intrinsic + 6) }
         else if general, (control as? ActionButton)?.toolTip == "Set up Phone" { preferredWidth = max(63, intrinsic + 6) }
+        else if (control as? ActionButton)?.settingsImageInsets == true { preferredWidth = intrinsic }
         else { preferredWidth = intrinsic + (projectsPage ? 14 : 6) }
         let controlWidth = min(max(control is ProjectSettingsMark ? 24 : 36, preferredWidth), max(36, floor(width * 0.40)))
         right -= controlWidth
@@ -422,7 +428,9 @@ import FoxKit
         if stacked, controls.count == 1 {
           put(control, left, y + 10, control is Choice ? labelWidth : controlWidth, height)
         } else {
-          put(control, x, stacked ? y + 10 : round((rowHeight - height) / 2), controlWidth, height)
+          let centeredHeight = (control as? NSTextField)?.isEditable == false
+            ? min(height, max(1, control.intrinsicContentSize.height)) : height
+          put(control, x, stacked ? y + 10 : round((rowHeight - centeredHeight) / 2), controlWidth, centeredHeight)
         }
       }
       y = rowHeight - top

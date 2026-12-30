@@ -9,6 +9,7 @@ final class ProjectSettingsState {
     let host: (any ProjectSettingsHost)?
     let server: (any FoxServer)?
     let permissions: Set<String>
+    var address: String? = nil
   }
 
   struct Member {
@@ -30,6 +31,8 @@ final class ProjectSettingsState {
   var keybindings: [String: SettingsKeybindings] = [:]
   var foxAgents: [String: JSONValue] = [:]
   var images: [String: NSImage] = [:]
+  var imageChecks: [String: (signature: String, at: Date)] = [:]
+  var imageLoad: Task<Void, Never>?
   var details: [String: [String: JSONValue]] = [:]
   var failures: [String: String] = [:]
   var loaded = false
@@ -49,13 +52,15 @@ extension Settings {
     let local = ProjectSettingsState.Target(id: id,
       label: current == nil ? (workspace.live ? "Connected environment" : "Studio Mac") : owner?.machine == "Server" ? current?.base.host ?? "Environment" : owner?.machine ?? "Environment",
       shell: workspace.shell, host: workspace.connected ? workspace.server as? any ProjectSettingsHost : nil,
-      server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions)
+      server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions,
+      address: current?.base.absoluteString)
     var known = [local]
     if let root, let destination = root.destination, destination.environmentID != id {
       let workspace = root.workspace
       known.append(.init(id: destination.environmentID, label: root.machine, shell: workspace.shell,
         host: workspace.connected ? workspace.server as? any ProjectSettingsHost : nil,
-        server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions))
+        server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions,
+        address: destination.base.absoluteString))
     }
     let included = Set(known.map(\.id))
     return known + (root?.pairedEnvironments ?? []).filter { !included.contains($0.environmentID) }.map { peer in
@@ -64,7 +69,7 @@ extension Settings {
       let server = permissions == nil ? nil : root?.pairedServers[id]
       return .init(id: id, label: peer.base.host ?? "Paired environment",
         shell: root?.workspace.pairedProjectShells[id]?.1 ?? ShellState(),
-        host: server, server: server, permissions: permissions ?? [])
+        host: server, server: server, permissions: permissions ?? [], address: peer.base.absoluteString)
     }
   }
 
@@ -159,6 +164,7 @@ extension Settings {
       }
       guard let self, !Task.isCancelled else { return }
       projectSettings.loaded = true
+      loadProjectImages()
       redrawProjectSettings()
       for target in targets where !selected.isEmpty && target.permissions.contains("terminal:operate") {
         guard let host = target.host else { continue }
@@ -173,15 +179,6 @@ extension Settings {
       }
       for member in selected {
         guard let host = member.environment.host else { continue }
-        if let reader = member.environment.server as? any ProjectReader,
-          let path = member.project.faviconPath,
-          let data = try? await reader.asset(["_tag": "project-favicon", "cwd": member.project.path, "path": path]),
-          !Task.isCancelled, data.count <= 4 * 1024 * 1024, let image = NSImage(data: data) {
-          projectSettings.images[member.key] = image
-          if targets.first?.id == member.environment.id { workspace.projectImages[member.project.id] = image }
-        } else {
-          projectSettings.images[member.key] = nil
-        }
         let activeEnvironment = workspace.owner?.destination?.environmentID ?? "current"
         let thread = workspace.contextChat
         let diagnostics = Self.projectDiagnosticsInput(member, activeEnvironment: activeEnvironment, thread: thread)
@@ -223,6 +220,52 @@ extension Settings {
     }
   }
 
+  func loadProjectImages() {
+    projectSettings.imageLoad?.cancel()
+    let members = projectGroups.flatMap { $0 }
+    let keys = Set(members.map(\.key))
+    projectSettings.images = projectSettings.images.filter { keys.contains($0.key) }
+    projectSettings.imageChecks = projectSettings.imageChecks.filter { keys.contains($0.key) }
+    projectSettings.imageLoad = Task { [weak self] in
+      for member in members {
+        guard let self, !Task.isCancelled else { return }
+        let project = member.project
+        let signature = project.path + "\n" + (project.faviconPath ?? "")
+        if let checked = projectSettings.imageChecks[member.key], checked.signature == signature,
+          Date().timeIntervalSince(checked.at) < 60, project.projectIcon == nil || project.projectIcon == .null { continue }
+        guard !member.scratch, project.projectIcon == nil || project.projectIcon == .null else {
+          projectSettings.images[member.key] = nil
+          projectSettings.imageChecks[member.key] = nil
+          continue
+        }
+        guard let host = member.environment.host else { continue }
+        if projectSettings.imageChecks[member.key]?.signature != signature {
+          projectSettings.images[member.key] = nil
+        }
+        var input = ["_tag": "project-favicon", "cwd": project.path]
+        input["path"] = project.faviconPath
+        let data = try? await host.projectSettingsAsset(input)
+        guard !Task.isCancelled else { return }
+        let image = data.flatMap { $0.count <= 4 * 1024 * 1024 ? NSImage(data: $0) : nil }
+        projectSettings.images[member.key] = image
+        projectSettings.imageChecks[member.key] = (signature, Date())
+        if member.environment.id == (workspace.owner?.destination?.environmentID ?? "current") {
+          workspace.projectImages[project.id] = image
+        }
+      }
+      guard let self, !Task.isCancelled, !(window?.firstResponder is NSTextView) else { return }
+      redrawProjectSettings()
+    }
+  }
+
+  static func projectScopeEnvironments(_ targets: [ProjectSettingsState.Target], members: [ProjectSettingsState.Member]?)
+    -> [ProjectSettingsState.Target]
+  {
+    guard let members else { return targets }
+    let ids = Set(members.map { $0.environment.id })
+    return targets.filter { ids.contains($0.id) }
+  }
+
   func showProjectSettings() {
     let s = workspace.s
     let rows = SettingsRows(s, general: true, projectsPage: true)
@@ -247,21 +290,30 @@ extension Settings {
       redrawProjectSettings(at: .zero)
       if workspace.live { loadProjectSettings() }
     }
-    let projectNames = ["All projects"] + distinctDisplayNames(visibleGroups.map { $0[0].project.name })
-    let projectIndex = visibleGroups.firstIndex { grouping($0[0]) == state.group }
-    let environmentNames = ["All environments"] + distinctDisplayNames(targets.map(\.label))
-    let environmentIndex = targets.firstIndex { $0.id == state.environment }
-    let project = Choice("Project", projectNames, projectNames[projectIndex.map { $0 + 1 } ?? 0]) { [weak self] value in
-      guard let self, let index = projectNames.firstIndex(of: value) else { return }
+    let nameCounts = Dictionary(grouping: visibleGroups, by: { $0[0].project.name }).mapValues(\.count)
+    let projectOptions = [ProjectScopeChoice.Option(title: "All projects")] + visibleGroups.map { group in
+      let member = group[0]
+      return ProjectScopeChoice.Option(title: member.project.name,
+        detail: Self.projectListDescription(group, includeMachines: true),
+        offline: group.allSatisfy { $0.environment.host == nil })
+    }
+    let projectIndex = visibleGroups.firstIndex { grouping($0[0]) == state.group }.map { $0 + 1 } ?? 0
+    let scopeTargets = Self.projectScopeEnvironments(targets, members: state.group == nil || group.isEmpty ? nil : group)
+    let environmentOptions = [ProjectScopeChoice.Option(title: "All environments")] + scopeTargets.map { target in
+      ProjectScopeChoice.Option(title: target.label, detail: target.address ?? "", offline: target.host == nil)
+    }
+    let environmentIndex = scopeTargets.firstIndex { $0.id == state.environment }.map { $0 + 1 } ?? 0
+    let project = ProjectScopeChoice("Project", options: projectOptions, selected: projectIndex, style: s) {
+      [weak self] index in
+      guard let self else { return }
       select {
         state.group = index == 0 ? nil : self.grouping(visibleGroups[index - 1][0])
         state.checkout = nil
       }
     }
-    let environment = Choice("Environment", environmentNames, environmentNames[environmentIndex.map { $0 + 1 } ?? 0]) { value in
-      guard let index = environmentNames.firstIndex(of: value) else { return }
+    let environment = ProjectScopeChoice("Environment", options: environmentOptions, selected: environmentIndex, style: s) { index in
       select {
-        state.environment = index == 0 ? nil : targets[index - 1].id
+        state.environment = index == 0 ? nil : scopeTargets[index - 1].id
         state.checkout = nil
       }
     }
@@ -271,10 +323,11 @@ extension Settings {
     let checkouts = group.filter { member in chosenTargets.contains { $0.id == member.environment.id } }
     if checkouts.count > 1, let machine = checkouts.first?.environment.id,
       checkouts.allSatisfy({ $0.environment.id == machine }) {
-      let names = ["All checkouts"] + distinctDisplayNames(checkouts.map { $0.project.path })
-      let active = checkouts.firstIndex { $0.key == state.checkout }
-      let choice = Choice("Checkout", names, names[active.map { $0 + 1 } ?? 0]) { value in
-        guard let index = names.firstIndex(of: value) else { return }
+      let options = [ProjectScopeChoice.Option(title: "All checkouts")] + checkouts.map {
+        ProjectScopeChoice.Option(title: $0.project.path, detail: $0.environment.label, offline: $0.environment.host == nil)
+      }
+      let active = checkouts.firstIndex { $0.key == state.checkout }.map { $0 + 1 } ?? 0
+      let choice = ProjectScopeChoice("Checkout", options: options, selected: active, style: s) { index in
         select {
           state.checkout = index == 0 ? nil : checkouts[index - 1].key
           if index > 0 { state.environment = checkouts[index - 1].environment.id }
@@ -288,7 +341,7 @@ extension Settings {
       let image = if member.scratch && (member.project.projectIcon ?? .null) == .null && state.images[member.key] == nil {
         ProjectLucideArtwork.image("message-square-dashed", size: 13) ?? NSImage()
       } else {
-        ProjectMark.image(member.project, style: s, fileImage: state.images[member.key])
+        ProjectMark.image(member.project, style: s, fileImage: group.lazy.compactMap { state.images[$0.key] }.first)
       }
       image.size = NSSize(width: 13, height: 13)
       item.image = image
@@ -334,7 +387,8 @@ extension Settings {
           let open = projectButton(member.project.name) {
             select { state.group = key; state.checkout = nil }
           }
-          rows.block(ProjectListEntry(s, member: member, image: state.images[member.key], open: open,
+          rows.block(ProjectListEntry(s, member: member, image: group.lazy.compactMap { state.images[$0.key] }.first,
+            detail: Self.projectListDescription(group, includeMachines: nameCounts[member.project.name, default: 0] > 1), open: open,
             remove: projectCanEdit(group) ? projectButton("Remove " + member.project.name, icon: "trash", destructive: true) {
               [weak self] in
               guard let self else { return }
@@ -345,6 +399,16 @@ extension Settings {
       projectActions(rows, targets: chosenTargets.map { ($0, nil) })
     }
     revealSearchTarget(in: rows)
+  }
+
+  static func projectListDescription(_ group: [ProjectSettingsState.Member], includeMachines: Bool) -> String {
+    guard let first = group.first else { return "" }
+    var parts = group.allSatisfy { $0.project.archivedAt != nil } ? ["Archived"] : []
+    if includeMachines {
+      for label in group.map({ $0.environment.label }) where !parts.contains(label) { parts.append(label) }
+    }
+    parts.append(first.project.path)
+    return parts.joined(separator: " · ")
   }
 
   func projectButton(
@@ -359,7 +423,7 @@ extension Settings {
           .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
     }
     if icon != nil && !title.isEmpty { button.imagePosition = .imageLeading }
-    button.imageHugsTitle = true
+    button.settingsImageInsets = icon != nil && !title.isEmpty
     button.font = s.font(-1)
     button.contentTintColor = destructive ? s.red : s.text
     button.attributedTitle = NSAttributedString(string: title, attributes: [
@@ -372,12 +436,19 @@ extension Settings {
   }
 
   private func projectCanEdit(_ members: [ProjectSettingsState.Member]) -> Bool {
-    !projectSettings.saving && members.allSatisfy {
-      $0.environment.host != nil && $0.environment.permissions.contains("orchestration:operate")
+    !projectSettings.saving && projectMembersWritable(members)
+  }
+
+  private func projectMembersWritable(_ members: [ProjectSettingsState.Member]) -> Bool {
+    let current = projectTargets
+    return members.allSatisfy { member in
+      current.contains {
+        $0.id == member.environment.id && $0.host != nil && $0.permissions.contains("orchestration:operate")
+      }
     }
   }
 
-  func projectOperation(_ failure: String, run: @escaping () async throws -> Void) {
+  func projectOperation(_ failure: String, completion: ((String?) -> Void)? = nil, run: @escaping () async throws -> Void) {
     guard !projectSettings.saving else { return }
     projectSettings.saving = true
     projectSettings.error = nil
@@ -387,6 +458,7 @@ extension Settings {
       guard let self else { return }
       projectSettings.saving = false
       projectSettings.operation = nil
+      completion?(projectSettings.error)
       redrawProjectSettings()
       if workspace.live { loadProjectSettings() }
     }
@@ -452,10 +524,16 @@ extension Settings {
       }
     } : nil
     let chooseIcon = projectButton("Choose icon", enabled: editable) { [weak self] in self?.chooseProjectIcon(project, save: saveIcon) }
-    let chooseFile = projectButton("Choose file", enabled: editable) { [weak self] in self?.chooseProjectIconFile(member, save: saveIcon) }
+    let fileCheckout = members.first {
+      $0.environment.host != nil && $0.environment.permissions.contains("filesystem:read")
+    }
+    let chooseFile = projectButton("Choose file", enabled: editable && fileCheckout != nil) { [weak self] in
+      guard let fileCheckout else { return }
+      self?.chooseProjectIconFile(fileCheckout, save: saveIcon)
+    }
     rows.item("Project icon", description.isEmpty ? project.faviconPath ?? "Automatic" : description,
       controls: [ProjectSettingsMark(project, scratch: member.scratch, style: workspace.s, size: 24,
-        image: projectSettings.images[member.key]), chooseIcon, chooseFile], reset: resetIcon)
+        image: members.lazy.compactMap { self.projectSettings.images[$0.key] }.first), chooseIcon, chooseFile], reset: resetIcon)
     if !all.allSatisfy(\.scratch) && all.allSatisfy({ $0.environment.permissions.contains("orchestration:operate") }) {
       rows.item("Pin", "Pinned projects come first in project pickers.", controls: [
         SettingsSwitch("Pin project", on: all.contains { $0.project.pinnedAt != nil }, enabled: projectCanEdit(all)) {
@@ -500,7 +578,11 @@ extension Settings {
 
   private func projectCheckouts(_ rows: SettingsRows, members: [ProjectSettingsState.Member], all: [ProjectSettingsState.Member]) {
     rows.section("Checkouts", gapAfter: 25)
-    rows.item("", "Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.")
+    let groupingHelp = NSTextField(wrappingLabelWithString:
+      "Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.")
+    groupingHelp.font = workspace.s.font(-2.5)
+    groupingHelp.textColor = workspace.s.muted
+    rows.block(ProjectInsetLabel(groupingHelp), height: 52, target: "Checkout grouping")
     let rules = ["inherit", "repository", "repository_path", "separate"]
     let names = ["Use global default", "Group by repository", "Group by repository path", "Keep separate"]
     for member in members {
@@ -537,27 +619,69 @@ extension Settings {
     }
   }
 
-  private func confirmProjectRemoval(_ members: [ProjectSettingsState.Member], all: [ProjectSettingsState.Member]) {
-    guard let window, projectCanEdit(members), let first = members.first else { return }
-    let removals = members.map { member in
-      (member, member.environment.shell.chats.filter { $0.projectID == member.project.id }.map(\.id))
+  struct ProjectRemovalPlan {
+    let removals: [(ProjectSettingsState.Member, [String])]
+    let sequences: [String: Int]
+    let title: String
+    let message: String
+    let partial: Bool
+  }
+
+  static func projectRemovalPlan(_ members: [ProjectSettingsState.Member], all: [ProjectSettingsState.Member])
+    async throws -> ProjectRemovalPlan
+  {
+    var snapshots: [String: ProjectRemovalSnapshot] = [:]
+    for member in members where snapshots[member.environment.id] == nil {
+      guard let host = member.environment.host else { throw FoxClientError.disconnected }
+      snapshots[member.environment.id] = try await host.projectRemovalSnapshot()
     }
-    let count = removals.reduce(0) { $0 + $1.1.count }
+    guard let first = members.first else { throw FoxClientError.rejected("No checkout selected.") }
+    var count = 0
+    let removals = members.map { member in
+      let chats = snapshots[member.environment.id]?.threads.filter { $0.projectId == member.project.id } ?? []
+      count += chats.filter(\.listed).count
+      return (member, chats.map(\.id))
+    }
     let partial = members.count < all.count
-    let alert = NSAlert()
-    alert.messageText = partial ? "Remove checkout?" : "Remove \(first.project.name)?"
-    alert.informativeText = "This removes \(count) chats from Fox. Files on disk are kept."
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: partial ? "Remove checkout" : "Remove project").hasDestructiveAction = true
-    alert.beginSheetModal(for: window) { response in
-      guard response == .alertSecondButtonReturn, self.projectCanEdit(members) else { return }
-      self.projectOperation("Failed to remove project") {
-        try await self.removeProjectCheckouts(removals, all: all)
-        if !partial { self.projectSettings.group = nil }
-        self.projectSettings.checkout = nil
+    let kind = partial ? "checkout" : "project"
+    let chatText = count == 1 ? "chat" : "chats"
+    let deletion = count > 0 ? " and delete its \(count) \(chatText)" : ""
+    let title = "Remove \(kind) \"\(first.project.name)\"\(deletion)?"
+    let location = members.count == 1
+      ? "Path: \(first.project.path)\nEnvironment: \(first.environment.label)"
+      : "This removes \(members.count) grouped project entries."
+    let archived = count > 0 ? "Those chats and any archived chats are deleted from Fox."
+      : "Any archived chats are deleted from Fox."
+    let scope = partial ? "Other entries in this grouped project are unaffected."
+      : "This removes only the project entries, not the files on disk."
+    let message = [location, archived + " Provider sessions are kept.", scope, "This action cannot be undone."]
+      .joined(separator: "\n")
+    return ProjectRemovalPlan(removals: removals, sequences: snapshots.mapValues(\.snapshotSequence),
+      title: title, message: message, partial: partial)
+  }
+
+  private func confirmProjectRemoval(_ members: [ProjectSettingsState.Member], all: [ProjectSettingsState.Member]) {
+    guard let window, projectCanEdit(members) else { return }
+    projectOperation("Failed to read project chats") {
+      let plan = try await Self.projectRemovalPlan(members, all: all)
+      let alert = NSAlert()
+      alert.messageText = plan.title
+      alert.informativeText = plan.message
+      alert.addButton(withTitle: "Cancel")
+      alert.addButton(withTitle: plan.partial ? "Remove checkout" : "Remove project").hasDestructiveAction = true
+      let response = await alert.beginSheetModal(for: window)
+      guard response == .alertSecondButtonReturn, self.projectMembersWritable(members) else { return }
+      do {
+        try await self.removeProjectCheckouts(plan.removals, all: all, sequences: plan.sequences)
+      } catch {
+        self.projectSettings.error = "Failed to remove project: " + error.localizedDescription
+        return
       }
+      if !plan.partial { self.projectSettings.group = nil }
+      self.projectSettings.checkout = nil
     }
   }
+
   static func projectDiagnosticsInput(_ member: ProjectSettingsState.Member, activeEnvironment: String,
     thread: Chat?
   ) -> [String: JSONValue] {
@@ -569,7 +693,7 @@ extension Settings {
   }
 
   func removeProjectCheckouts(_ removals: [(ProjectSettingsState.Member, [String])],
-    all: [ProjectSettingsState.Member]
+    all: [ProjectSettingsState.Member], sequences: [String: Int] = [:]
   ) async throws {
     var removed: [(ProjectSettingsState.Member, [String])] = []
     var failure: Error?
@@ -577,7 +701,7 @@ extension Settings {
       do {
         guard let host = member.environment.host else { throw FoxClientError.rejected("Disconnected") }
         try await host.changeProject(ProjectSettingsValues.removal(project: member.project.id, chats: chats,
-          sequence: member.environment.shell.snapshotSequence))
+          sequence: sequences[member.environment.id] ?? member.environment.shell.snapshotSequence))
         removed.append((member, chats))
       } catch {
         failure = error

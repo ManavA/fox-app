@@ -4,15 +4,24 @@ import FoxKit
 extension Settings {
   typealias ProjectSettingTarget = (environment: ProjectSettingsState.Target, project: Project?)
 
+  private func connectedProjectSettingTargets(_ targets: [ProjectSettingTarget]) -> [ProjectSettingTarget] {
+    targets.filter {
+      $0.environment.host != nil && projectSettings.failures[$0.environment.id] == nil
+    }
+  }
+
   private func projectSettingStatus(_ key: String, targets: [ProjectSettingTarget]) -> String? {
     if !projectSettings.loaded { return "Loading…" }
-    if targets.isEmpty { return "No available environment." }
-    for (environment, _) in targets {
+    let connected = connectedProjectSettingTargets(targets)
+    if connected.isEmpty {
+      if targets.isEmpty { return "No available environment." }
+      if let failure = targets.compactMap({ projectSettings.failures[$0.environment.id] })
+        .first(where: { $0 != "Disconnected" }) { return failure }
+      return "Reconnect the selected environment to change this setting."
+    }
+    for (environment, _) in connected {
       if let policy = projectSettings.policy[environment.id], policy.locks(key) {
         return "Managed by \(policy.organization)."
-      }
-      if let failure = projectSettings.failures[environment.id] {
-        return failure == "Disconnected" ? "Reconnect the selected environment to change this setting." : failure
       }
       if !environment.permissions.contains("settings:write") {
         return "This connection cannot change environment settings."
@@ -24,16 +33,22 @@ extension Settings {
   private func saveProjectSetting(_ key: String, targets: [ProjectSettingTarget],
     value: @escaping (ProjectSettingTarget, [String: JSONValue]) -> JSONValue?,
     warning: String? = nil,
-    afterSave: ((ProjectSettingTarget, any ProjectSettingsHost) async throws -> Void)? = nil
+    afterSave: ((ProjectSettingTarget, any ProjectSettingsHost) async throws -> Void)? = nil,
+    completion: ((String?) -> Void)? = nil
   ) {
-    guard !projectSettings.saving else { return }
+    guard !projectSettings.saving else {
+      completion?("Another settings change is being saved.")
+      return
+    }
     projectSettings.warning = warning
-    guard projectSettingStatus(key, targets: targets) == nil else {
+    if let status = projectSettingStatus(key, targets: targets) {
+      completion?(status)
       redrawProjectSettings()
       return
     }
-    projectOperation("Could not save settings") {
-      for target in targets {
+    let connected = connectedProjectSettingTargets(targets)
+    projectOperation("Could not save settings", completion: completion) {
+      for target in connected {
         guard let host = target.environment.host else { continue }
         let current = try await host.projectSettingsRequest("server.getSettings", [:]).fields
         let patch = ProjectSettingsValues.patch(key, value: value(target, current), project: target.project?.id, in: current)
@@ -55,30 +70,47 @@ extension Settings {
     }
   }
 
-  private func projectModel(_ target: ProjectSettingTarget, in settings: [String: JSONValue]) -> FoxModel? {
+  private func projectProviderRoster(_ target: ProjectSettingTarget) -> [Provider] {
+    let active = workspace.owner?.destination?.environmentID ?? "current"
+    return projectSettings.providers[target.environment.id] ?? (target.environment.id == active ? workspace.providers : [])
+  }
+
+  func projectModel(_ target: ProjectSettingTarget, in settings: [String: JSONValue]) -> FoxModel? {
     let key = "defaultModelSelection"
     let override = target.project.flatMap { ProjectSettingsValues.overrides($0.id, in: settings)[key] }
     let legacy = settings["projectSettingsFolded"] != .bool(true) ? target.project?.defaultModelSelection : nil
-    if let override { return override.decode(FoxModel.self) ?? workspace.defaultModel }
-    return legacy ?? settings[key]?.decode(FoxModel.self) ?? workspace.defaultModel
+    let configured = override?.decode(FoxModel.self) ?? (override == nil ? legacy ?? settings[key]?.decode(FoxModel.self) : nil)
+    let providers = projectProviderRoster(target)
+    let choices = ProjectSettingsValues.models(providers: providers, settings: settings)
+    if let configured, choices.contains(where: { $0.provider.instanceId == configured.instanceId && $0.model.slug == configured.model }) {
+      return configured
+    }
+    let active = workspace.owner?.destination?.environmentID ?? "current"
+    if target.environment.id == active, let model = workspace.defaultModel,
+      choices.contains(where: { $0.provider.instanceId == model.instanceId && $0.model.slug == model.model }) {
+      return model
+    }
+    return choices.first.map { FoxModel(instanceId: $0.provider.instanceId, model: $0.model.slug) }
   }
 
   func saveProjectModel(_ selection: FoxModel, driver: String?, targets: [ProjectSettingTarget],
-    option: ModelSetting? = nil
+    option: ModelSetting? = nil, copySelection: Bool = false
   ) {
-    let available = targets.filter { target in
-      guard let roster = projectSettings.providers[target.environment.id] else { return true }
-      return roster.contains { provider in
-        provider.instanceId == selection.instanceId && (driver == nil || provider.driver == driver)
-          && provider.acceptsMessages && provider.models.contains { $0.slug == selection.model }
-      }
+    let connected = connectedProjectSettingTargets(targets)
+    let available = connected.filter { target in
+      ProjectSettingsValues.models(providers: projectProviderRoster(target),
+        settings: projectSettings.settings[target.environment.id] ?? [:]).contains { provider, model in
+          provider.instanceId == selection.instanceId && (driver == nil || provider.driver == driver)
+            && model.slug == selection.model
+        }
     }
-    let skipped = targets.filter { target in
-      !available.contains { $0.environment.id == target.environment.id }
+    let skipped = connected.filter { target in
+      !available.contains { $0.environment.id == target.environment.id && $0.project?.id == target.project?.id }
     }.map { $0.environment.label }
     let names = skipped.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
     let warning = names.isEmpty ? nil : "Model unavailable on \(names.joined(separator: ", ")). Kept the existing selection there."
     saveProjectSetting("defaultModelSelection", targets: available, value: { target, settings in
+      if copySelection { return try? JSONValue.encoded(selection) }
       let previous = self.projectModel(target, in: settings)
       var options = previous?.instanceId == selection.instanceId && previous?.model == selection.model
         ? previous?.options : nil
@@ -89,47 +121,124 @@ extension Settings {
     }, warning: warning)
   }
 
-  private func inheritedProjectSetting(_ key: String, targets: [ProjectSettingTarget]) -> Bool {
-    targets.contains {
-      guard let id = $0.project?.id else { return false }
-      return ProjectSettingsValues.overrides(id, in: projectSettings.settings[$0.environment.id] ?? [:])[key] != nil
+  private func projectFile(_ target: ProjectSettingTarget) -> [String: JSONValue]? {
+    guard let project = target.project else { return nil }
+    let member = ProjectSettingsState.Member(environment: target.environment, project: project)
+    return projectSettings.details[member.key]?["t3.json"]?.fields
+  }
+
+  private func projectSettingLayer(_ key: String, target: ProjectSettingTarget) -> (source: String, value: JSONValue?) {
+    let settings = projectSettings.settings[target.environment.id] ?? [:]
+    if let project = target.project {
+      if let value = ProjectSettingsValues.overrides(project.id, in: settings)[key] { return ("Project override", value) }
+      if settings["projectSettingsFolded"] != .bool(true) {
+        let legacy: JSONValue?
+        switch key {
+        case "defaultModelSelection": legacy = project.defaultModelSelection.flatMap { try? JSONValue.encoded($0) }
+        case "defaultThreadEnvMode": legacy = project.defaultThreadEnvMode.map(JSONValue.string)
+        case "defaultProjectScripts": legacy = project.scripts.flatMap { $0.isEmpty ? nil : .array($0) }
+        default: legacy = nil
+        }
+        if let legacy { return ("Project override", legacy) }
+      }
+    }
+    if let value = settings[key], value != .null { return ("Environment default", value) }
+    if key == "defaultThreadEnvMode", let value = projectFile(target)?[key] { return ("t3.json", value) }
+    return ("Built-in default", nil)
+  }
+
+  private func settingReset(_ title: String, _ key: String, targets: [ProjectSettingTarget]) -> ActionButton? {
+    let connected = connectedProjectSettingTargets(targets)
+    guard connected.contains(where: { projectSettingLayer(key, target: $0).source == "Project override" }),
+      projectSettingStatus(key, targets: targets) == nil else { return nil }
+    return projectReset("Reset \(title) to default", enabled: !projectSettings.saving) { [weak self] in
+      self?.saveProjectSetting(key, targets: targets, value: { _, _ in nil })
     }
   }
 
   private func settingSource(_ title: String, _ key: String, targets: [ProjectSettingTarget]) -> ActionButton {
-    let overridden = inheritedProjectSetting(key, targets: targets)
+    let connected = connectedProjectSettingTargets(targets)
+    let layers = connected.map { projectSettingLayer(key, target: $0) }
+    let first = layers.first
+    let mixed = layers.dropFirst().contains { $0.source != first?.source || $0.value != first?.value }
+    let source = mixed ? "Different across checkouts" : first?.source ?? "Setting source unavailable"
     let button = workspace.s.button("", "square.3.layers.3d") {}
-    button.setAccessibilityLabel(title + (overridden ? " — Project override" : " — Inherited from environment"))
-    button.toolTip = overridden ? "Project override" : "Inherited from environment"
-    button.run = { [weak button] in
-      guard let button else { return }
+    button.setAccessibilityLabel(title + " — " + source)
+    button.toolTip = source
+    button.run = { [weak self, weak button] in
+      guard let self, let button else { return }
       let menu = NSMenu()
-      let source = NSMenuItem(title: overridden ? "Project override" : "Inherited from environment", action: nil, keyEquivalent: "")
-      menu.addItem(source)
-      menu.addItem(.separator())
-      menu.chatAction("Inherit from environment") {
-        self.saveProjectSetting(key, targets: targets, value: { _, _ in nil })
+      menu.appearance = workspace.appearance
+      menu.addItem(withTitle: source, action: nil, keyEquivalent: "")
+      if let target = connected.first {
+        let settings = self.projectSettings.settings[target.environment.id] ?? [:]
+        let environmentValue = settings[key]
+        let fileValue = key == "defaultThreadEnvMode" ? self.projectFile(target)?[key] : nil
+        let lines: [(String, JSONValue?)] = [
+          ("Project override", first?.source == "Project override" ? first?.value : nil),
+          ("Environment default", environmentValue == .null ? nil : environmentValue),
+          ("t3.json", fileValue),
+        ]
+        for (layer, value) in lines {
+          guard let value else { continue }
+          let item = NSMenuItem(title: layer + " · " + self.projectSettingValueLabel(key, value), action: nil, keyEquivalent: "")
+          item.state = first?.source == layer ? .on : .off
+          menu.addItem(item)
+        }
       }
-      menu.items.last?.isEnabled = overridden && self.projectSettingStatus(key, targets: targets) == nil
-      menu.autoenablesItems = false
+      if mixed {
+        for (target, layer) in zip(connected, layers) {
+          let label = target.project.map { "\($0.path) · \(target.environment.label)" } ?? target.environment.label
+          let value = self.projectSettingValueLabel(key, layer.value)
+          menu.addItem(withTitle: [label, layer.source, value].joined(separator: " · "),
+            action: nil, keyEquivalent: "")
+        }
+        if key != "defaultProjectScripts", first?.source == "Project override", let value = first?.value,
+          self.projectSettingStatus(key, targets: targets) == nil {
+          menu.addItem(.separator())
+          menu.chatAction("Apply to all") { [weak self] in
+            guard let self else { return }
+            if key == "defaultModelSelection", let model = value.decode(FoxModel.self) {
+              self.saveProjectModel(model, driver: connected.first.flatMap { target in
+                self.projectProviderRoster(target).first { $0.instanceId == model.instanceId }?.driver
+              }, targets: connected, copySelection: true)
+            } else {
+              self.saveProjectSetting(key, targets: connected, value: { _, _ in value })
+            }
+          }
+        }
+      }
       menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height), in: button)
     }
     return button
   }
 
+  private func projectSettingValueLabel(_ key: String, _ value: JSONValue?) -> String {
+    switch key {
+    case "defaultModelSelection": value?.fields["model"]?.string ?? "Automatic"
+    case "defaultThreadEnvMode": value?.string == "worktree" ? "New worktree" : "Current checkout"
+    case "defaultProjectScripts":
+      value?.elements.isEmpty == false
+        ? value?.elements.compactMap { $0.fields["name"]?.string }.joined(separator: ", ") ?? ""
+        : "No actions configured."
+    default: ""
+    }
+  }
+
   func projectChatDefaults(_ rows: SettingsRows, members: [ProjectSettingsState.Member]) {
     rows.section("New chats", gapAfter: 28)
     let targets: [ProjectSettingTarget] = members.map { ($0.environment, $0.project) }
-    guard let target = targets.first else { return }
-    let roster = projectSettings.providers[target.environment.id] ?? workspace.providers
-    let models = roster.flatMap { agent in agent.models.map { (agent, $0) } }
+    let connected = connectedProjectSettingTargets(targets)
+    guard let target = connected.first ?? targets.first else { return }
+    let roster = projectProviderRoster(target)
+    let models = ProjectSettingsValues.models(providers: roster, settings: projectSettings.settings[target.environment.id] ?? [:])
     func model(_ target: ProjectSettingTarget) -> FoxModel? {
       projectModel(target, in: projectSettings.settings[target.environment.id] ?? [:])
     }
     let selection = model(target)
       ?? models.first.map { FoxModel(instanceId: $0.0.instanceId, model: $0.1.slug) }
     let selected = models.first { $0.0.instanceId == selection?.instanceId && $0.1.slug == selection?.model }
-    let mixed = targets.dropFirst().contains { model($0) != model(target) }
+    let mixed = connected.dropFirst().contains { model($0) != model(target) }
     let key = "defaultModelSelection"
     let lock = projectSettingStatus(key, targets: targets)
     let enabled = lock == nil && !projectSettings.saving
@@ -150,13 +259,13 @@ extension Settings {
         guard let self, let picker else { return }
         let menu = NSMenu()
         menu.appearance = workspace.appearance
-        for provider in roster {
+        for provider in roster where models.contains(where: { $0.provider.instanceId == provider.instanceId }) {
           let agent = NSMenuItem(title: provider.title, action: nil, keyEquivalent: "")
           agent.image = provider.icon(workspace.s)
           let options = NSMenu()
           options.addItem(withTitle: provider.title, action: nil, keyEquivalent: "")
           options.addItem(.separator())
-          for model in provider.models {
+          for (owner, model) in models where owner.instanceId == provider.instanceId {
             options.chatAction(model.name) { [weak self] in
               guard let self else { return }
               let value = FoxModel(instanceId: provider.instanceId, model: model.slug)
@@ -206,27 +315,31 @@ extension Settings {
         modelControls.append(traits)
       }
     }
+    if let reset = settingReset("Model", key, targets: targets) { modelControls.append(reset) }
     rows.item("Model", "Model for new chats in this project.", controls: modelControls,
       status: lock ?? (mixed ? "Defaults differ. Select one environment or choose a shared model to edit model options."
         : selection == nil ? "No providers available" : nil),
       reset: settingSource("Model", key, targets: targets))
     let workspaceKey = "defaultThreadEnvMode"
     let workspaceLock = projectSettingStatus(workspaceKey, targets: targets)
-    let modes = Set(members.map { member in
-      ProjectSettingsValues.workspaceMode(for: member.project,
-        in: projectSettings.settings[member.environment.id] ?? [:],
-        file: projectSettings.details[member.key]?["t3.json"]?.fields)
+    let modes = Set((connected.isEmpty ? targets : connected).map { candidate in
+      ProjectSettingsValues.workspaceMode(for: candidate.project,
+        in: projectSettings.settings[candidate.environment.id] ?? [:],
+        file: projectFile(candidate))
     })
     let mode = modes.count > 1 ? "Mixed" : modes.first == "worktree" ? "New worktree" : "Current checkout"
-    let workspacePicker = Choice("Default workspace", ["Current checkout", "New worktree"] + (modes.count > 1 ? ["Mixed"] : []), mode) {
+    let workspacePicker = Choice("Default workspace", ["Current checkout", "New worktree"], mode) {
       [weak self] value in
-      guard value != "Mixed" else { return }
       self?.saveProjectSetting(workspaceKey, targets: targets, value: { _, _ in
         .string(value == "New worktree" ? "worktree" : "local")
       })
     }
+    if connected.isEmpty { workspacePicker.shownTitle = "Unavailable" }
+    else if modes.count > 1 { workspacePicker.shownTitle = "Mixed" }
     workspacePicker.isEnabled = workspaceLock == nil && !projectSettings.saving
-    rows.item("Workspace", "Where new chats in this project start.", controls: [workspacePicker],
+    var workspaceControls: [NSView] = [workspacePicker]
+    if let reset = settingReset("Workspace", workspaceKey, targets: targets) { workspaceControls.append(reset) }
+    rows.item("Workspace", "Where new chats in this project start.", controls: workspaceControls,
       status: workspaceLock, reset: settingSource("Workspace", workspaceKey, targets: targets))
   }
 
@@ -235,7 +348,8 @@ extension Settings {
     let key = "defaultProjectScripts"
     rows.section(environmentWide ? "Default actions" : "Actions", gapAfter: environmentWide ? 48 : 25,
       subtitle: environmentWide ? "Inherited by every project on this environment unless overridden." : nil)
-    let lists = targets.map { ProjectSettingsValues.scripts(for: $0.project, in: projectSettings.settings[$0.environment.id] ?? [:]) }
+    let connected = connectedProjectSettingTargets(targets)
+    let lists = connected.map { ProjectSettingsValues.scripts(for: $0.project, in: projectSettings.settings[$0.environment.id] ?? [:]) }
     let scripts = lists.first ?? []
     let mixed = lists.dropFirst().contains { $0 != scripts }
     let lock = projectSettingStatus(key, targets: targets)
@@ -250,16 +364,19 @@ extension Settings {
       for script in scripts {
         let action = script.fields
         let name = action["name"]?.string ?? "Action"
-        rows.item(name, action["command"]?.string ?? "", controls: [
-          projectButton("Edit", enabled: enabled) { [weak self] in self?.editProjectAction(script, targets: targets) },
-        ])
+        let binding = connected.first.flatMap { target in
+          action["id"]?.string.flatMap { projectActionBinding($0, environmentID: target.environment.id)?.key }
+        }
+        rows.block(ProjectActionEntry(workspace.s, action: action, shortcut: binding, enabled: enabled) { [weak self] in
+          self?.editProjectAction(script, targets: connected)
+        }, height: 57, target: name)
       }
     }
     let add = projectButton("Add", icon: "plus", enabled: enabled) { [weak self] in
-      self?.editProjectAction(nil, targets: targets)
+      self?.editProjectAction(nil, targets: connected)
     }
     var controls: [NSView] = [add]
-    if let target = targets.first, let project = target.project {
+    if let target = connected.first, let project = target.project {
       let member = ProjectSettingsState.Member(environment: target.environment, project: project)
       let t3 = projectSettings.details[member.key]?["t3.json"]
       let imports = (t3?.fields["scripts"]?.elements ?? []).filter { file in
@@ -282,6 +399,7 @@ extension Settings {
           "A t3.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.")
       }
     }
+    if !environmentWide, let reset = settingReset("Actions", key, targets: targets) { controls.append(reset) }
     rows.item("Add action", environmentWide ? "Runs in each project's checkout or worktree, with an optional shortcut."
       : "Runs in this checkout or its worktree, with an optional shortcut.", image: ProjectLucideArtwork.image("plus", size: 13), controls: controls,
       status: lock, reset: environmentWide ? nil : settingSource("Actions", key, targets: targets))
@@ -289,7 +407,9 @@ extension Settings {
 
   private func projectActionBinding(_ id: String, environmentID: String) -> SettingsKeybindings.Target? {
     let command = "script.\(id).run"
-    let rules = projectSettings.keybindings[environmentID]?.keybindings ?? workspace.sharedKeybindings?.keybindings ?? []
+    let active = workspace.owner?.destination?.environmentID ?? "current"
+    let rules = projectSettings.keybindings[environmentID]?.keybindings
+      ?? (environmentID == active ? workspace.sharedKeybindings?.keybindings : nil) ?? []
     return rules.last { $0.command == command && $0.whenAst == nil }?.target
   }
 
@@ -327,16 +447,17 @@ extension Settings {
     })
   }
 
-  func deleteProjectAction(_ id: String, targets: [ProjectSettingTarget]) {
+  func deleteProjectAction(_ id: String, targets: [ProjectSettingTarget], completion: ((String?) -> Void)? = nil) {
     saveProjectSetting("defaultProjectScripts", targets: targets, value: { target, settings in
       .array(ProjectSettingsValues.scripts(for: target.project, in: settings).filter { $0.fields["id"]?.string != id })
-    })
+    }, completion: completion)
   }
 
   private func editProjectAction(_ script: JSONValue?, targets: [ProjectSettingTarget]) {
     guard let window else { return }
     let previous = script?.fields ?? [:]
     let id = previous["id"]?.string
+    var createdID: String?
     let sheet = ProjectSettingsSheet(id == nil ? "Add Action" : "Edit Action",
       "Actions are project-scoped commands you can run from the top bar or keybindings.", style: workspace.s)
     let name = sheet.field("Name", previous["name"]?.string ?? "")
@@ -353,14 +474,11 @@ extension Settings {
     shortcut.isBordered = false
     shortcut.paint(workspace.s.panel, 8, workspace.s.muted.withAlphaComponent(0.7))
     shortcut.heightAnchor.constraint(equalToConstant: 28).isActive = true
-    shortcut.record = { [weak shortcut] value in
-      if let value {
-        let flags = NSEvent.ModifierFlags(rawValue: value.flags)
-        let names: [(NSEvent.ModifierFlags, String)] = [
-          (.command, "mod"), (.control, "ctrl"), (.option, "alt"), (.shift, "shift"),
-        ]
-        let key = value.key == " " ? "space" : value.key
-        binding = (names.compactMap { flags.contains($0.0) ? $0.1 : nil } + [key]).joined(separator: "+")
+    shortcut.captureActionShortcut = true
+    shortcut.recordEvent = { [weak shortcut] event in
+      if let event {
+        guard let captured = ProjectActionShortcut.capture(event) else { return false }
+        binding = captured
       } else {
         binding = ""
       }
@@ -368,24 +486,38 @@ extension Settings {
       return true
     }
     sheet.add("Keybinding", shortcut)
+    sheet.note("Press a shortcut. Use Backspace to clear. Shortcuts are environment-wide. Projects using the same action share its shortcut.")
     let command = sheet.field("Command", previous["command"]?.string ?? "")
+    command.placeholderString = "bun test"
     let previewURL = sheet.field("Preview URL (optional)", previous["previewUrl"]?.string ?? "")
+    previewURL.placeholderString = "http://localhost:5173"
+    sheet.note("Open this URL in the in-app preview when this action runs.")
     let setup = sheet.check("Run automatically on worktree creation", previous["runOnWorktreeCreate"] == .bool(true))
     let wait = sheet.check("Wait for it to finish before the agent starts", previous["async"] == .bool(false))
     let settle = sheet.check("Run in the chat's worktree when the chat settles", previous["runOnSettle"] == .bool(true))
     let stop = sheet.check("Stop this action when the chat settles", previous["stopOnSettle"] == .bool(true))
     let preview = sheet.check("Open preview automatically when this action runs", previous["autoOpenPreview"] == .bool(true))
+    wait.isEnabled = setup.state == .on
+    setup.target = setup
+    setup.action = #selector(ActionButton.invoke)
+    setup.run = { [weak setup, weak wait] in wait?.isEnabled = setup?.state == .on }
+    preview.isEnabled = !previewURL.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    previewURL.pickerChange = { [weak preview] text in
+      preview?.isEnabled = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
     if let id {
       sheet.action("Delete action", destructive: true) { [weak self, weak sheet] in
         guard let self, let sheet else { return }
-        sheet.confirm("Delete action?", "This action cannot be undone.") {
-          sheet.dismiss()
-          self.deleteProjectAction(id, targets: targets)
+        sheet.confirm("Delete action \"\(previous["name"]?.string ?? "Action")\"?", "This action cannot be undone.") {
+          guard !sheet.isSaving else { return }
+          sheet.beginSave()
+          self.deleteProjectAction(id, targets: targets) { [weak sheet] error in sheet?.finishSave(error) }
         }
       }
     }
-    sheet.present(on: window, submit: id == nil ? "Save action" : "Save changes") { [weak self] in
-      guard let self else { return nil }
+    sheet.present(on: window, submit: id == nil ? "Save action" : "Save changes", dismissOnSave: false) {
+      [weak self, weak sheet] in
+      guard let self, let sheet else { return nil }
       let nameValue = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let commandValue = command.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !nameValue.isEmpty else { return "Name is required." }
@@ -397,7 +529,10 @@ extension Settings {
         ProjectSettingsValues.actionIDs(projects: $0.environment.shell.projects,
           in: self.projectSettings.settings[$0.environment.id] ?? [:])
       }
-      let scriptID = id ?? ProjectSettingsValues.actionID(nameValue, used: Set(used))
+      let scriptID = id ?? createdID ?? ProjectSettingsValues.actionID(nameValue, used: Set(used))
+      createdID = scriptID
+      let submittedBinding = id == nil || binding != existingBind ?? "" ? binding : nil
+      sheet.beginSave()
       var saved: [String: JSONValue] = [
         "id": .string(scriptID), "name": .string(nameValue), "command": .string(commandValue),
         "icon": .string(icon.titleOfSelectedItem?.lowercased() ?? "play"),
@@ -405,27 +540,48 @@ extension Settings {
         "runOnSettle": .bool(settle.state == .on), "stopOnSettle": .bool(stop.state == .on),
       ]
       if setup.state == .on { saved["async"] = .bool(wait.state != .on) }
-      if !previewURL.stringValue.isEmpty {
-        saved["previewUrl"] = .string(previewURL.stringValue)
+      let url = previewURL.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !url.isEmpty {
+        saved["previewUrl"] = .string(url)
         saved["autoOpenPreview"] = .bool(preview.state == .on)
       }
-      self.saveProjectSetting("defaultProjectScripts", targets: targets, value: { target, settings in
-        let current = ProjectSettingsValues.scripts(for: target.project, in: settings)
-        return .array(ProjectSettingsValues.savingAction(saved, in: current))
-      }, afterSave: { target, host in
-        let command = "script.\(scriptID).run"
-        let old = self.projectActionBinding(scriptID, environmentID: target.environment.id)
-        if binding.isEmpty, let old {
-          _ = try await host.projectSettingsRequest("server.removeKeybinding", try JSONValue.encoded(old).fields)
-        } else if !binding.isEmpty, old?.key != binding {
-          var input: [String: JSONValue] = ["key": .string(binding), "command": .string(command)]
-          if let old { input["replace"] = try JSONValue.encoded(old) }
-          _ = try await host.projectSettingsRequest("server.upsertKeybinding", input)
-        }
-      })
+      self.saveProjectAction(saved, binding: submittedBinding, targets: targets) { [weak sheet] error in
+        sheet?.finishSave(error)
+      }
       return nil
     }
   }
+
+  func saveProjectAction(_ script: [String: JSONValue], binding: String?, targets: [ProjectSettingTarget],
+    completion: @escaping (String?) -> Void
+  ) {
+    guard let scriptID = script["id"]?.string else { completion("Action ID is required."); return }
+    saveProjectSetting("defaultProjectScripts", targets: targets, value: { target, settings in
+      let current = ProjectSettingsValues.scripts(for: target.project, in: settings)
+      return .array(ProjectSettingsValues.savingAction(script, in: current))
+    }, afterSave: { target, host in
+      guard let binding else { return }
+      let command = "script.\(scriptID).run"
+      let old = self.projectActionBinding(scriptID, environmentID: target.environment.id)
+      let response: JSONValue
+      if binding.isEmpty, let old {
+        response = try await host.projectSettingsRequest("server.removeKeybinding", try JSONValue.encoded(old).fields)
+      } else if !binding.isEmpty, old?.key != binding {
+        var input: [String: JSONValue] = ["key": .string(binding), "command": .string(command)]
+        if let old { input["replace"] = try JSONValue.encoded(old) }
+        response = try await host.projectSettingsRequest("server.upsertKeybinding", input)
+      } else {
+        return
+      }
+      if let config = response.decode(SettingsKeybindings.self) {
+        self.projectSettings.keybindings[target.environment.id] = config
+        if target.environment.id == (self.workspace.owner?.destination?.environmentID ?? "current") {
+          self.workspace.sharedKeybindings = config.fillingMetadata(from: self.workspace.sharedKeybindings)
+        }
+      }
+    }, completion: completion)
+  }
+
 }
 
 final class ProjectInsetLabel: Surface {
@@ -434,7 +590,10 @@ final class ProjectInsetLabel: Surface {
   required init?(coder: NSCoder) { fatalError() }
   override func layout() {
     super.layout()
-    put(label, 16, max(0, (bounds.height - 21) / 2), bounds.width - 32, 21)
+    let width = max(1, bounds.width - 32)
+    let size = label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 500)) ?? .zero
+    let height = max(21, ceil(size.height))
+    put(label, 16, max(0, (bounds.height - height) / 2), width, height)
   }
 }
 
@@ -448,12 +607,11 @@ extension Workspace {
     } : nil) ?? inheritedModel
     let mode = ProjectSettingsValues.workspaceMode(for: project, in: projectDefaults,
       file: project.flatMap { projectFiles[$0.id] })
-    let model = selected?.decode(FoxModel.self)
-    let valid = model.flatMap { candidate in
-      providers.contains { $0.instanceId == candidate.instanceId && $0.models.contains { $0.slug == candidate.model } }
-        ? candidate : nil
-    }
-    return (valid ?? defaultModel, mode == "worktree")
+    let models = ProjectSettingsValues.models(providers: providers, settings: projectDefaults)
+    let model = [selected?.decode(FoxModel.self), defaultModel].compactMap { $0 }.first { candidate in
+      models.contains { $0.provider.instanceId == candidate.instanceId && $0.model.slug == candidate.model }
+    } ?? models.first.map { FoxModel(instanceId: $0.provider.instanceId, model: $0.model.slug) }
+    return (model, mode == "worktree")
   }
 
   func loadWorkspaceDefault(for draft: Draft, project: Project?) {

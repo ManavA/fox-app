@@ -12,8 +12,61 @@ struct Binding: Codable {
   }
 }
 
+enum ProjectActionShortcut {
+  static let specialKeys: [String: String] = [
+    "enter": "\r", "escape": "\u{1b}", "space": " ", "backspace": "\u{7f}",
+    "delete": String(UnicodeScalar(NSDeleteFunctionKey)!),
+    "arrowup": String(UnicodeScalar(NSUpArrowFunctionKey)!),
+    "arrowdown": String(UnicodeScalar(NSDownArrowFunctionKey)!),
+    "arrowleft": String(UnicodeScalar(NSLeftArrowFunctionKey)!),
+    "arrowright": String(UnicodeScalar(NSRightArrowFunctionKey)!),
+    "home": String(UnicodeScalar(NSHomeFunctionKey)!),
+    "end": String(UnicodeScalar(NSEndFunctionKey)!),
+    "pageup": String(UnicodeScalar(NSPageUpFunctionKey)!),
+    "pagedown": String(UnicodeScalar(NSPageDownFunctionKey)!),
+    "insert": String(UnicodeScalar(NSInsertFunctionKey)!),
+  ]
+
+  static func capture(_ event: NSEvent) -> String? {
+    guard let key = event.charactersIgnoringModifiers?.lowercased(), !key.isEmpty else { return nil }
+    let modifiers: [(NSEvent.ModifierFlags, String)] = [
+      (.command, "mod"), (.control, "ctrl"), (.option, "alt"), (.shift, "shift"),
+    ]
+    let names = modifiers.compactMap { event.modifierFlags.contains($0.0) ? $0.1 : nil }
+    let token: String
+    switch event.keyCode {
+    case 36, 76: token = "enter"
+    case 51: token = "backspace"
+    case 53: token = "esc"
+    case 117: token = "delete"
+    default:
+      if let special = specialKeys.first(where: { $0.value == key }) { token = special.key }
+      else if let value = key.unicodeScalars.first?.value, (UInt32(NSF1FunctionKey)...UInt32(NSF20FunctionKey)).contains(value) {
+        token = "f\(Int(value) - NSF1FunctionKey + 1)"
+      } else {
+        guard key.count == 1, key.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        token = key
+      }
+    }
+    return (names + [token]).joined(separator: "+")
+  }
+
+  static func label(_ source: String) -> String {
+    let labels = ["mod": "⌘", "cmd": "⌘", "ctrl": "⌃", "alt": "⌥", "shift": "⇧",
+      "delete": "⌦", "backspace": "⌫", "enter": "↩", "esc": "⎋", "escape": "⎋",
+      "arrowup": "↑", "arrowdown": "↓", "arrowleft": "←", "arrowright": "→", "space": "Space"]
+    return source.split(separator: "+").map { labels[String($0)] ?? $0.uppercased() }.joined()
+  }
+
+  static func clears(_ event: NSEvent) -> Bool {
+    [51, 117].contains(event.keyCode) &&
+      event.modifierFlags.intersection([.control, .command, .option, .shift]).isEmpty
+  }
+}
+
 final class ShortcutButton: NSButton {
   var record: ((Binding?) -> Bool)?
+  var captureActionShortcut = false
   var recordEvent: ((NSEvent?) -> Bool)?
   var recordStatus: ((String?) -> Void)?
   private(set) var isRecording = false
@@ -61,7 +114,7 @@ final class ShortcutButton: NSButton {
 
   override func flagsChanged(with event: NSEvent) {
     let flags = event.modifierFlags.intersection([.control, .command, .option, .shift])
-    if isRecording && recordEvent != nil && flags.rawValue.nonzeroBitCount >= 2 {
+    if isRecording && recordEvent != nil && !captureActionShortcut && flags.rawValue.nonzeroBitCount >= 2 {
       recordStatus?("Try a shortcut such as Ctrl+Shift+2.")
     }
     super.flagsChanged(with: event)
@@ -78,12 +131,16 @@ final class ShortcutButton: NSButton {
       return
     }
     let flags = event.modifierFlags.intersection([.control, .command, .option, .shift])
-    if event.keyCode == 53 {
+    if event.keyCode == 53 && (!captureActionShortcut || flags.isEmpty) {
       if recordEvent != nil { stopRecording() }
       else { window?.makeFirstResponder(nil) }
       return
     }
     if let recordEvent {
+      if captureActionShortcut {
+        if recordEvent(ProjectActionShortcut.clears(event) ? nil : event) { stopRecording() }
+        return
+      }
       if event.keyCode != 51, AttentionShortcut(event) == nil {
         recordStatus?("Try a shortcut such as Ctrl+Shift+2.")
         return

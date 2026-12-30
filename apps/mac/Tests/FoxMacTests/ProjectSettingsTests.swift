@@ -38,6 +38,139 @@ struct ProjectSettingsTests {
     #expect(removal["expectedThreadIds"] == .array([.string("distance")]))
   }
 
+  @MainActor @Test func checkoutConfirmationCountsChatsOutsideLocalShelfAndCarriesSequence() async throws {
+    let snapshot = try JSONDecoder().decode(JSONValue.self, from: Data("""
+      {"snapshotSequence":84,"threads":[
+        {"id":"distance","projectId":"trail-map","lineage":{}},
+        {"id":"older-route","projectId":"trail-map","lineage":{}},
+        {"id":"distance-worker","projectId":"trail-map","lineage":{"relationshipToParent":"subagent"}},
+        {"id":"note","projectId":"field-notes","lineage":{}}
+      ]}
+      """.utf8))
+    let host = ProjectSettingsTestHost(configuration: ["removalSnapshot": snapshot])
+    let settings = try page(host)
+    let target = try #require(settings.projectTargets.first)
+    let project = try #require(target.shell.projects.first)
+    let checkout = ProjectSettingsState.Member(environment: target, project: project)
+    let remote = ProjectSettingsState.Target(id: "laptop", label: "Field laptop", shell: target.shell,
+      host: nil, server: nil, permissions: [])
+    let other = ProjectSettingsState.Member(environment: remote, project: project)
+    let plan = try await Settings.projectRemovalPlan([checkout], all: [checkout, other])
+    #expect(plan.title == #"Remove checkout "trail-map" and delete its 2 chats?"#)
+    #expect(plan.message.contains("/sample/trail-map"))
+    #expect(plan.message.contains(target.label))
+    #expect(plan.message.contains("archived chats"))
+    #expect(plan.sequences[target.id] == 84)
+    try await settings.removeProjectCheckouts(plan.removals, all: [checkout, other], sequences: plan.sequences)
+    let mutation = await host.requests("projects.mutate").last
+    #expect(mutation?["snapshotSequence"] == .number(84))
+    #expect(mutation?["expectedThreadIds"] == .array([.string("distance"), .string("distance-worker"), .string("older-route")]))
+  }
+
+  @Test func modelChoicesUseProviderInstanceCustomConfigurationAndVisibility() throws {
+    let providers = try JSONDecoder().decode([Provider].self, from: Data("""
+      [{"instanceId":"codex","driver":"codex","models":[
+        {"slug":"gpt-5.4","name":"GPT-5.4"},{"slug":"gpt-5.3","name":"GPT-5.3"},
+        {"slug":"unconfigured","name":"Unconfigured","isCustom":true}
+      ]},{"instanceId":"claude","driver":"claudeAgent","models":[{"slug":"sonnet","name":"Claude Sonnet"}]}]
+      """.utf8))
+    let settings = try JSONDecoder().decode(JSONValue.self, from: Data("""
+      {"providerInstances":{"codex":{"config":{"customModels":[{"slug":"trail-model","name":"Trail model"}]}}},
+      "providerModelPreferences":{"codex":{"hiddenModels":["gpt-5.3"],"modelOrder":["trail-model","gpt-5.4"]}}}
+      """.utf8)).fields
+    let choices = ProjectSettingsValues.models(providers: providers, settings: settings)
+    #expect(choices.map(\.model.name) == ["Trail model", "GPT-5.4", "Claude Sonnet"])
+    #expect(choices.map(\.provider.instanceId) == ["codex", "codex", "claude"])
+  }
+
+  @MainActor @Test func actionShortcutAcceptsModifiedDeleteAndClearsEitherBareDelete() throws {
+    func event(_ code: UInt16, _ flags: NSEvent.ModifierFlags, _ character: String) throws -> NSEvent {
+      try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+        windowNumber: 0, context: nil, characters: character, charactersIgnoringModifiers: character,
+        isARepeat: false, keyCode: code))
+    }
+    let forward = try event(117, [], "\u{f728}")
+    let backward = try event(51, [], "\u{7f}")
+    let modified = try event(117, .option, "\u{f728}")
+    #expect(ProjectActionShortcut.capture(modified) == "alt+delete")
+    #expect(!ProjectActionShortcut.clears(modified))
+    #expect(ProjectActionShortcut.clears(forward))
+    #expect(ProjectActionShortcut.clears(backward))
+    #expect(ProjectActionShortcut.label("alt+delete") == "⌥⌦")
+  }
+
+  @MainActor @Test(arguments: ["server.updateSettings", "server.upsertKeybinding"])
+  func actionSaveCanRetryWithSameIDAfterEitherWriteFails(method: String) async throws {
+    let host = ProjectSettingsTestHost()
+    let settings = try page(host)
+    settings.loadProjectSettings()
+    await settings.projectSettings.load?.value
+    let target = try #require(settings.projectTargets.first)
+    let project = try #require(target.shell.projects.first)
+    await host.failNext(method)
+    var feedback: String?
+    let draft: [String: JSONValue] = [
+      "id": .string("check-route"), "name": .string("Check route"), "command": .string("swift test"),
+      "icon": .string("test"), "runOnSettle": .bool(true), "runOnWorktreeCreate": .bool(false),
+    ]
+    settings.saveProjectAction(draft, binding: "alt+delete", targets: [(target, project)]) { feedback = $0 }
+    await settings.projectSettings.operation?.value
+    #expect(feedback?.contains("Could not save settings") == true)
+    settings.saveProjectAction(draft, binding: "alt+delete", targets: [(target, project)]) { feedback = $0 }
+    await settings.projectSettings.operation?.value
+    #expect(feedback == nil)
+    let persisted = try await host.projectSettingsRequest("server.getSettings", [:])
+    #expect(ProjectSettingsValues.scripts(for: project, in: persisted.fields) == [.object(draft)])
+    #expect(await host.requests("server.upsertKeybinding").last == [
+      "command": .string("script.check-route.run"), "key": .string("alt+delete"),
+    ])
+  }
+
+  @MainActor @Test func overviewLoadsAutomaticAndExplicitImagesWithoutOpeningDetails() async throws {
+    let host = ProjectSettingsTestHost()
+    let workspace = Workspace(host, Preferences(), Tabs(), live: false)
+    workspace.shell.projects = try JSONDecoder().decode([Project].self, from: Data("""
+      [{"id":"trail-map","name":"trail-map","path":"/sample/trail-map"},
+       {"id":"field-notes","name":"field-notes","path":"/sample/field-notes","faviconPath":"images/icon.png"}]
+      """.utf8))
+    let settings = Settings(workspace)
+    settings.select(.projects)
+    settings.loadProjectImages()
+    await settings.projectSettings.imageLoad?.value
+    #expect(settings.projectSettings.images["current:trail-map"] != nil)
+    #expect(settings.projectSettings.images["current:field-notes"] != nil)
+    let resources = await host.requests("assets.createUrl")
+    #expect(resources.contains(["_tag": .string("project-favicon"), "cwd": .string("/sample/trail-map")]))
+    #expect(resources.contains(["_tag": .string("project-favicon"), "cwd": .string("/sample/field-notes"),
+      "path": .string("images/icon.png")]))
+  }
+
+  @MainActor @Test func projectImageSearchQueriesTheChosenCheckoutAndTracksKeyboardSelection() async throws {
+    let host = ProjectSettingsTestHost(configuration: [
+      "images": .object(["entries": .array([
+        .object(["path": .string("images/ridge.png")]), .object(["path": .string("images/loop.png")]),
+      ])]),
+    ])
+    let settings = try page(host)
+    let target = try #require(settings.projectTargets.first)
+    let project = try #require(target.shell.projects.first)
+    let member = ProjectSettingsState.Member(environment: target, project: project)
+    let picker = ProjectImageSearch(member: member, host: host, style: settings.workspace.s,
+      list: ProjectPickerList(height: 288), status: NSTextField(labelWithString: ""))
+    picker.search("route")
+    await picker.loading?.value
+    await picker.thumbnailLoad?.value
+    #expect(await host.requests("projects.searchEntries").last == [
+      "cwd": .string("/sample/trail-map"), "query": .string("route"), "limit": .number(200),
+      "kind": .string("file"), "imageOnly": .bool(true),
+    ])
+    #expect(picker.thumbnails["images/ridge.png"] != nil)
+    #expect(picker.thumbnails["images/loop.png"] != nil)
+    #expect(picker.selectedPath == "images/ridge.png")
+    picker.move(1)
+    #expect(picker.selectedPath == "images/loop.png")
+  }
+
   @Test func groupingUsesRepositoryIdentityAndKeepsSeparateCheckoutsDistinct() throws {
     let project = try JSONDecoder().decode(Project.self, from: Data(
       #"{"id":"trail-map","name":"trail-map","path":"/sample/trail-map","repositoryKey":"example/trail-map"}"#.utf8))
@@ -61,7 +194,7 @@ struct ProjectSettingsTests {
     field.stringValue = "field-notes"
     field.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: field))
     await settings.projectSettings.operation?.value
-    #expect(await host.requests("dispatch").last?["title"] == .string("field-notes"))
+    #expect(await host.requests("projects.mutate").last?["title"] == .string("field-notes"))
   }
 
   @MainActor @Test func workspaceRowUsesTheSameFileDefaultAsNewChat() async throws {
@@ -92,15 +225,21 @@ struct ProjectSettingsTests {
       ])]),
     ])
     #expect(settings.workspace.newProjectChatDefaults(settings.workspace.shell.projects[0]).worktree)
+    let resetWorkspace = try #require(control(ActionButton.self, "Reset Workspace to default", in: settings))
+    resetWorkspace.invoke()
+    await settings.projectSettings.operation?.value
+    #expect(!settings.workspace.newProjectChatDefaults(settings.workspace.shell.projects[0]).worktree)
+    #expect(await host.requests("server.updateSettings").last?["patch"]?.fields["projectSettingsOverrides"]?
+      .fields["trail-map"] == .null)
     let archive = try #require(control(ActionButton.self, "Archive", in: settings))
     archive.invoke()
     await settings.projectSettings.operation?.value
-    #expect(await host.requests("dispatch").last?["archived"] == .bool(true))
+    #expect(await host.requests("projects.mutate").last?["archived"] == .bool(true))
     let icon = try #require(control(ActionButton.self, "Reset project icon to default", in: settings))
     icon.invoke()
     await settings.projectSettings.operation?.value
-    #expect(await host.requests("dispatch").last?["projectIcon"] == .null)
-    #expect(await host.requests("dispatch").last?["faviconPath"] == .null)
+    #expect(await host.requests("projects.mutate").last?["projectIcon"] == .null)
+    #expect(await host.requests("projects.mutate").last?["faviconPath"] == .null)
   }
 
   @MainActor @Test func permissionManagedAndDisconnectedStatesLockWrites() async throws {
@@ -186,6 +325,12 @@ struct ProjectSettingsTests {
     let settings = Settings(app.workspace)
     settings.select(.projects)
     let project = try #require(control(Choice.self, "Project", in: settings))
+    project.selectItem(withTitle: "trail-map")
+    project.change()
+    #expect(control(Choice.self, "Environment", in: settings)?.itemTitles == ["All environments", "Studio Mac"])
+    let selectedProject = try #require(control(Choice.self, "Project", in: settings))
+    selectedProject.selectItem(withTitle: "All projects")
+    selectedProject.change()
     #expect(project.itemTitles == ["All projects", "field-notes", "trail-map"])
     let environment = try #require(control(Choice.self, "Environment", in: settings))
     environment.selectItem(withTitle: "laptop.example")
@@ -197,6 +342,39 @@ struct ProjectSettingsTests {
     await settings.projectSettings.load?.value
     #expect(settings.projectSettings.failures["laptop"] == "Disconnected")
     #expect(control(Choice.self, "Default workspace", in: settings)?.isEnabled == false)
+  }
+
+  @MainActor @Test func offlineCheckoutDoesNotBlockConnectedProjectDefaults() async throws {
+    let host = ProjectSettingsTestHost()
+    let settings = try page(host)
+    settings.loadProjectSettings()
+    await settings.projectSettings.load?.value
+    let local = try #require(settings.projectTargets.first)
+    let offline = ProjectSettingsState.Target(id: "laptop", label: "Field laptop", shell: local.shell,
+      host: nil, server: nil, permissions: [])
+    settings.projectSettings.failures["laptop"] = "Disconnected"
+    let model = FoxModel(instanceId: "codex", model: "gpt-5.4")
+    settings.projectSettings.providers["current"] = try JSONDecoder().decode([Provider].self, from: Data(
+      #"[{"instanceId":"codex","driver":"codex","models":[{"slug":"gpt-5.4","name":"GPT-5.4"}]}]"#.utf8))
+    let project = try #require(local.shell.projects.first)
+    settings.saveProjectModel(model, driver: "codex", targets: [(offline, project), (local, project)])
+    await settings.projectSettings.operation?.value
+    #expect(await host.requests("server.updateSettings").count == 1)
+  }
+
+  @MainActor @Test func pairedAutomaticModelUsesOnlyThePairedRoster() throws {
+    let host = ProjectSettingsTestHost()
+    let settings = try page(host)
+    let local = try #require(settings.projectTargets.first)
+    let remote = ProjectSettingsState.Target(id: "laptop", label: "Field laptop", shell: local.shell,
+      host: host, server: host, permissions: local.permissions)
+    let project = try #require(local.shell.projects.first)
+    settings.workspace.providers = try JSONDecoder().decode([Provider].self, from: Data(
+      #"[{"instanceId":"codex","driver":"codex","models":[{"slug":"gpt-5.4","name":"GPT-5.4"}]}]"#.utf8))
+    settings.projectSettings.providers["laptop"] = try JSONDecoder().decode([Provider].self, from: Data(
+      #"[{"instanceId":"claude","driver":"claudeAgent","models":[{"slug":"sonnet","name":"Claude Sonnet"}]}]"#.utf8))
+    #expect(settings.projectModel((remote, project), in: [:]) == FoxModel(instanceId: "claude", model: "sonnet"))
+    #expect(settings.projectModel((local, project), in: [:]) == FoxModel(instanceId: "codex", model: "gpt-5.4"))
   }
 
   @MainActor @Test func scopedModelSkipsUnavailableHostAndPreservesExistingTraits() async throws {
@@ -291,7 +469,7 @@ struct ProjectSettingsTests {
     #expect(saved.drafts["ordinary"] == nil && saved.tabs.containing(.chat("ordinary")) == nil)
     #expect(saved.drafts["group"] != nil && saved.tabs.containing(.chat("group")) != nil)
     try await settings.removeProjectCheckouts([(members[0], ["distance"])], all: members)
-    #expect(await host.requests("dispatch").last?["projectId"] == .string(removed.id))
+    #expect(await host.requests("projects.mutate").last?["projectId"] == .string(removed.id))
     for id in ["ordinary", "group"] {
       let draft = try #require(workspace.drafts[id])
       #expect(draft.newChat?.projectID == survivor.id)
@@ -321,7 +499,7 @@ struct ProjectSettingsTests {
     let reset = try #require(control(ActionButton.self, "Reset project icon to default", in: settings))
     reset.invoke()
     await settings.projectSettings.operation?.value
-    #expect(await host.requests("dispatch").last?["projectIcon"] == ProjectSettingsValues.scratchIcon)
+    #expect(await host.requests("projects.mutate").last?["projectIcon"] == ProjectSettingsValues.scratchIcon)
   }
 
   @MainActor @Test func folderBrowserUsesHostListingsAndDiagnosticsUseMatchingChat() async throws {
@@ -370,6 +548,7 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
   private nonisolated let fixture = FixtureServer()
   private var settings: [String: JSONValue]
   private var calls: [(String, [String: JSONValue])] = []
+  private var failMethod: String?
   private let configuration: [String: JSONValue]
 
   init(settings: [String: JSONValue] = [:], configuration: [String: JSONValue] = [:]) {
@@ -388,7 +567,12 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
 
   func projectSettingsRequest(_ method: String, _ input: [String: JSONValue]) async throws -> JSONValue {
     calls.append((method, input))
+    if failMethod == method {
+      failMethod = nil
+      throw FoxClientError.rejected("Write failed")
+    }
     switch method {
+    case "projects.searchEntries": return configuration["images"] ?? .object(["entries": .array([])])
     case "server.getSettings": return .object(settings)
     case "server.getConfig": return .object(configuration)
     case "filesystem.browse": return configuration["browse"] ?? .object([:])
@@ -409,6 +593,22 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
     }
   }
 
-  func changeProject(_ command: [String: JSONValue]) async throws { calls.append(("dispatch", command)) }
+  func projectSettingsAsset(_ resource: [String: String]) async throws -> Data {
+    calls.append(("assets.createUrl", resource.mapValues(JSONValue.string)))
+    guard let data = Data(base64Encoded:
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=")
+    else { throw FoxClientError.rejected("Missing sample image") }
+    return data
+  }
+
+  func projectRemovalSnapshot() async throws -> ProjectRemovalSnapshot {
+    let snapshot = configuration["removalSnapshot"] ?? .object(["snapshotSequence": .number(42), "threads": .array([])])
+    guard let value = snapshot.decode(ProjectRemovalSnapshot.self) else {
+      throw FoxClientError.rejected("Invalid removal snapshot")
+    }
+    return value
+  }
+  func failNext(_ method: String) { failMethod = method }
+
   func requests(_ method: String) -> [[String: JSONValue]] { calls.filter { $0.0 == method }.map(\.1) }
 }

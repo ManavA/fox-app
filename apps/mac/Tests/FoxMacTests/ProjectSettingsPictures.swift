@@ -38,7 +38,7 @@ struct ProjectSettingsPictures {
       #"[{"instanceId":"codex","displayName":"Codex","driver":"codex","models":[{"slug":"gpt-5.4","name":"GPT-5.4","capabilities":{"optionDescriptors":[{"id":"reasoningEffort","label":"Reasoning","type":"enum","role":"effort","currentValue":"medium","options":[{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"}]}]}}]},{"instanceId":"claude","displayName":"Claude","driver":"claudeAgent","models":[{"slug":"claude-sonnet","name":"Claude Sonnet"}]}]"#.utf8))
     let shell = try decoder.decode(ShellState.self, from: Data(
       """
-      {"projects":[{"id":"trail-map","name":"trail-map","path":"/sample/trail-map"},
+      {"projects":[{"id":"trail-map","name":"trail-map","path":"/sample/trail-map","repositoryKey":"sample/trail-map"},
       {"id":"field-notes","name":"field-notes","path":"/sample/field-notes"},
       {"id":"scratch","name":"No project","path":"/sample/home/scratch"}],
       "chats":[{"id":"distance","projectID":"trail-map","title":"Fix the distance function",
@@ -46,6 +46,15 @@ struct ProjectSettingsPictures {
       {"id":"write","projectID":"field-notes","title":"Summarize the field notes",
       "status":"idle","updatedAt":-120,"unread":false,"model":{"instanceId":"claude","model":"claude-sonnet"}}],
       "groups":[],"stale":false}
+      """.utf8))
+    let projectCheckouts = try decoder.decode([Project].self, from: Data("""
+      [{"id":"trail-map","name":"trail-map","path":"/sample/projects/field-notes/workspaces/trail-map","repositoryKey":"sample/trail-map"},
+       {"id":"trail-map-checkout","name":"trail-map","path":"/sample/projects/field-notes/workspaces/second/route-checkout/integration/changes/trail-map","repositoryKey":"sample/trail-map"}]
+      """.utf8))
+    let diagnostic = try decoder.decode(JSONValue.self, from: Data("""
+      {"version":{"state":"ok","path":"/sample/.foxdb/bin/fox","version":"0.5.0"},
+      "daemon":"stopped","projectIndex":"unindexed","claudeMcp":"automatic","codexMcp":"automatic",
+      "foxDev":"enabled","codexFoxDev":"not-installed"}
       """.utf8))
     workspace.update(shell)
     workspace.connected = true
@@ -107,10 +116,20 @@ struct ProjectSettingsPictures {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       for (name, offset, detail): (String, CGFloat, Bool) in [
         ("settings-projects", 0, false), ("settings-projects-2", 43, false), ("project-settings", 0, true),
+        ("project-settings-checkouts", 0, true),
       ] {
+        let checkouts = name == "project-settings-checkouts"
+        workspace.shell.projects = checkouts ? shell.projects.filter { $0.id != "trail-map" } + projectCheckouts : shell.projects
+        workspace.permissions = ["settings:write", "orchestration:operate", "filesystem:read"]
+        if checkouts { workspace.permissions.insert("terminal:operate") }
         let settings = Settings(workspace)
         settings.projectSettings.settings = ["current": [:]]
         settings.projectSettings.loaded = true
+        if checkouts {
+          for id in ["trail-map", "trail-map-checkout"] {
+            settings.projectSettings.details["current:" + id] = ["foxdb.diagnostics": diagnostic]
+          }
+        }
         border.subviews = []
         border.put(settings, 1, 1, 1078, 758)
         settings.advancedExpanded = !detail
@@ -122,7 +141,8 @@ struct ProjectSettingsPictures {
         settings.navigation.contentView.scroll(to: NSPoint(x: 0, y: sidebarOffset))
         settings.navigation.reflectScrolledClipView(settings.navigation.contentView)
         let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
-        rows.contentView.scroll(to: NSPoint(x: 0, y: offset))
+        let scroll = checkouts ? (rows.scrollOffset(for: "Checkouts") ?? 0) - (mode == .dark ? 4 : -8) : offset
+        rows.contentView.scroll(to: NSPoint(x: 0, y: scroll))
         rows.reflectScrolledClipView(rows.contentView)
         scene.layoutSubtreeIfNeeded()
         scene.displayIfNeeded()

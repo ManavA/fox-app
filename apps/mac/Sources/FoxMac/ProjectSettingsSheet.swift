@@ -8,6 +8,9 @@ final class ProjectSettingsSheet: NSObject {
   private let stack = NSStackView()
   private let feedback = NSTextField(wrappingLabelWithString: "")
   private var parent: NSWindow?
+  var isSaving = false
+  private var disabledDuringSave: [NSControl] = []
+  private weak var cancelButton: ActionButton?
 
   init(_ title: String, _ description: String, style: Style) {
     self.style = style
@@ -34,7 +37,8 @@ final class ProjectSettingsSheet: NSObject {
   }
 
   func field(_ label: String, _ value: String = "") -> ProjectPickerField {
-    let field = ProjectPickerField(string: value)
+    let field = ProjectPickerField(frame: .zero)
+    field.stringValue = value
     field.delegate = field
     field.setAccessibilityLabel(label)
     field.font = style.font(-1)
@@ -69,8 +73,9 @@ final class ProjectSettingsSheet: NSObject {
     return control
   }
 
-  func check(_ label: String, _ checked: Bool) -> NSButton {
-    let button = NSButton(checkboxWithTitle: label, target: nil, action: nil)
+  func check(_ label: String, _ checked: Bool) -> ActionButton {
+    let button = ActionButton(title: label, target: nil, action: nil)
+    button.setButtonType(.switch)
     button.state = checked ? .on : .off
     stack.addArrangedSubview(button)
     return button
@@ -113,17 +118,22 @@ final class ProjectSettingsSheet: NSObject {
     return button
   }
 
-  func present(on window: NSWindow, submit: String, showsCancel: Bool = true, save: @escaping () -> String?) {
+  func present(on window: NSWindow, submit: String, showsCancel: Bool = true, dismissOnSave: Bool = true, save: @escaping () -> String?) {
     feedback.textColor = style.red
     feedback.font = style.font(-1)
     feedback.preferredMaxLayoutWidth = 462
+    if !dismissOnSave {
+      feedback.widthAnchor.constraint(equalToConstant: 462).isActive = true
+      feedback.heightAnchor.constraint(equalToConstant: 34).isActive = true
+    }
     stack.addArrangedSubview(feedback)
     let cancel = button("Cancel") { [weak self] in self?.dismiss() }
     cancel.keyEquivalent = "\u{1b}"
+    cancelButton = cancel
     let done = button(submit) { [weak self] in
-      guard let self else { return }
+      guard let self, !isSaving else { return }
       if let error = save() { feedback.stringValue = error }
-      else { dismiss() }
+      else if dismissOnSave { dismiss() }
     }
     done.keyEquivalent = "\r"
     let footer = NSStackView(views: showsCancel ? [NSView(), cancel, done] : [NSView(), done])
@@ -158,12 +168,50 @@ final class ProjectSettingsSheet: NSObject {
     alert.beginSheetModal(for: panel) { if $0 == .alertSecondButtonReturn { run() } }
   }
 
+  func beginSave() {
+    isSaving = true
+    feedback.stringValue = ""
+    func controls(in view: NSView) -> [NSControl] {
+      if let control = view as? NSControl { return [control] }
+      return view.subviews.flatMap(controls(in:))
+    }
+    disabledDuringSave = controls(in: stack).filter { $0 !== cancelButton && $0.isEnabled }
+    disabledDuringSave.forEach { $0.isEnabled = false }
+  }
+
+  func finishSave(_ error: String?) {
+    isSaving = false
+    disabledDuringSave.forEach { $0.isEnabled = true }
+    disabledDuringSave.removeAll()
+    feedback.stringValue = error ?? ""
+    if error == nil { dismiss() }
+  }
+
   func dismiss() { parent?.endSheet(panel) }
 }
 
 
 final class ProjectPickerField: NSTextField, NSTextFieldDelegate {
   var pickerChange: ((String) -> Void)?
+  var pickerMove: ((Int) -> Void)?
+  var pickerSubmit: (() -> Void)?
+
+  override init(frame frameRect: NSRect = .zero) {
+    super.init(frame: frameRect)
+    cell = ProjectNameCell(textCell: "")
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+    switch commandSelector {
+    case #selector(NSResponder.moveUp(_:)) where pickerMove != nil: pickerMove?(-1)
+    case #selector(NSResponder.moveDown(_:)) where pickerMove != nil: pickerMove?(1)
+    case #selector(NSResponder.insertNewline(_:)) where pickerSubmit != nil: pickerSubmit?()
+    default: return false
+    }
+    return true
+  }
 
   func controlTextDidChange(_ notification: Notification) { pickerChange?(stringValue) }
 
@@ -175,6 +223,8 @@ final class ProjectPickerField: NSTextField, NSTextFieldDelegate {
 }
 
 final class ProjectPickerList: NSScrollView {
+  var didScroll: (() -> Void)?
+
   init(height: CGFloat) {
     super.init(frame: .zero)
     drawsBackground = false
@@ -184,12 +234,21 @@ final class ProjectPickerList: NSScrollView {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ rows: [NSView], resetScroll: Bool = true) {
-    let body = Surface(frame: NSRect(x: 0, y: 0, width: 452, height: CGFloat(rows.count) * 30))
-    for (index, row) in rows.enumerated() { body.put(row, 0, CGFloat(index) * 30, 452, 28) }
+  func show(_ rows: [NSView], resetScroll: Bool = true, rowHeight: CGFloat = 30) {
+    let body = Surface(frame: NSRect(x: 0, y: 0, width: 452, height: CGFloat(rows.count) * rowHeight))
+    for (index, row) in rows.enumerated() { body.put(row, 0, CGFloat(index) * rowHeight, 452, rowHeight - 2) }
     let origin = contentView.bounds.origin
     documentView = body
     contentView.scroll(to: resetScroll ? .zero : origin)
     reflectScrolledClipView(contentView)
+  }
+
+  override func reflectScrolledClipView(_ clipView: NSClipView) {
+    super.reflectScrolledClipView(clipView)
+    didScroll?()
+  }
+
+  func reveal(_ index: Int, rowHeight: CGFloat) {
+    documentView?.scrollToVisible(NSRect(x: 0, y: CGFloat(index) * rowHeight, width: 1, height: rowHeight))
   }
 }

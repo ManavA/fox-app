@@ -2,10 +2,39 @@ import Foundation
 
 package protocol ProjectSettingsHost: Sendable {
   func projectSettingsRequest(_ method: String, _ input: [String: JSONValue]) async throws -> JSONValue
-  func changeProject(_ command: [String: JSONValue]) async throws
+  func projectSettingsAsset(_ resource: [String: String]) async throws -> Data
+  func projectRemovalSnapshot() async throws -> ProjectRemovalSnapshot
+}
+
+extension ProjectSettingsHost {
+  package func changeProject(_ command: [String: JSONValue]) async throws {
+    _ = try await projectSettingsRequest(Wire.mutate, command)
+  }
+}
+
+package struct ProjectRemovalSnapshot: Decodable, Sendable {
+  package struct Thread: Decodable, Sendable {
+    struct Lineage: Decodable, Sendable {
+      let relationshipToParent: String?
+      let sideChat, workflowStep: Bool?
+    }
+    package let id, projectId: String
+    let lineage: Lineage
+
+    package var listed: Bool {
+      lineage.relationshipToParent != "subagent" && lineage.sideChat != true && lineage.workflowStep != true
+    }
+  }
+
+  package let snapshotSequence: Int
+  package let threads: [Thread]
 }
 
 extension RemoteServer: ProjectSettingsHost {
+  package func projectSettingsAsset(_ resource: [String: String]) async throws -> Data {
+    try await asset(resource)
+  }
+
   package func projectSettingsRequest(_ method: String, _ input: [String: JSONValue]) async throws -> JSONValue {
     try await read(method, input)
   }
@@ -16,8 +45,24 @@ extension RemoteServer: ProjectSettingsHost {
     }
   }
 
-  package func changeProject(_ command: [String: JSONValue]) async throws {
-    try await link.call(Wire.dispatch, command)
+  package func projectRemovalSnapshot() async throws -> ProjectRemovalSnapshot {
+    struct Item: Decodable { let snapshot: ProjectRemovalSnapshot? }
+    let stream = decodedStream(Wire.shell, [String: String](), reconnect: false) { data in
+      try JSONDecoder().decode(Chunk<Item>.self, from: data).values.compactMap(\.snapshot)
+    }
+    return try await withThrowingTaskGroup(of: ProjectRemovalSnapshot.self) { group in
+      group.addTask {
+        for try await snapshot in stream { return snapshot }
+        throw FoxClientError.disconnected
+      }
+      group.addTask {
+        try await Task.sleep(for: .seconds(30))
+        throw FoxClientError.rejected("Timed out reading the project chats.")
+      }
+      defer { group.cancelAll() }
+      guard let snapshot = try await group.next() else { throw FoxClientError.disconnected }
+      return snapshot
+    }
   }
 }
 
@@ -111,6 +156,35 @@ package enum ProjectSettingsValues {
   ])
 
   package static func defaultIcon(scratch: Bool) -> JSONValue { scratch ? scratchIcon : .null }
+
+  package static func models(providers: [Provider], settings: [String: JSONValue])
+    -> [(provider: Provider, model: Provider.Model)]
+  {
+    providers.filter {
+      $0.enabled != false && $0.auth?.status != "unauthenticated" && $0.status != "disabled" && $0.status != "error"
+    }.flatMap { provider in
+      let preferences = settings["providerModelPreferences"]?.fields[provider.instanceId]?.fields
+      let hidden = Set(preferences?["hiddenModels"]?.elements.compactMap(\.string) ?? [])
+      let order = preferences?["modelOrder"]?.elements.compactMap(\.string) ?? []
+      let builtIn = provider.models.filter { $0.isCustom != true }
+      var seen = Set(builtIn.map(\.slug))
+      let configured = settings["providerInstances"]?.fields[provider.instanceId]?.fields["config"]?
+        .fields["customModels"]?.elements ?? []
+      let custom: [Provider.Model] = provider.driver == "antigravity" ? [] : configured.compactMap { value in
+        guard let slug = value.string ?? value.fields["slug"]?.string,
+          !slug.isEmpty, slug.count <= 256, seen.insert(slug).inserted else { return nil }
+        let model = provider.models.first { $0.slug == slug }
+        return Provider.Model(isCustom: true, slug: slug, name: value.fields["name"]?.string ?? model?.name ?? slug,
+          capabilities: model?.capabilities)
+      }
+      let choices = builtIn.filter { !hidden.contains($0.slug) } + custom
+      return choices.enumerated().sorted { left, right in
+        let lhs = order.firstIndex(of: left.element.slug) ?? Int.max
+        let rhs = order.firstIndex(of: right.element.slug) ?? Int.max
+        return lhs == rhs ? left.offset < right.offset : lhs < rhs
+      }.map { (provider, $0.element) }
+    }
+  }
 
   package static func actionIDs(projects: [Project], in settings: [String: JSONValue]) -> [String] {
     let defaults = scripts(for: nil, in: settings)

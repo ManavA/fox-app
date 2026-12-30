@@ -745,9 +745,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
     searchHint.font = s.font(-3)
     searchHint.paint(s.sidebarSelected, 4)
     addSubview(searchHint)
-    if page == .general {
-      generalSidebarLine.paint(s.line)
+    if [.general, .appearance, .projects].contains(page) {
+      generalSidebarLine.paint(s.line.withAlphaComponent(0.75))
       addSubview(generalSidebarLine)
+    }
+    if page == .general {
       clearGeneralSearch.isBordered = false
       clearGeneralSearch.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
       clearGeneralSearch.imagePosition = .imageOnly

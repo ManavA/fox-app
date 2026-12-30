@@ -157,6 +157,7 @@ public struct Provider: Decodable, Sendable {
   public struct Model: Decodable, Sendable, Equatable {
     public var shortName: String? = nil
     public var subProvider: String? = nil
+    package var isCustom: Bool? = nil
     public let slug, name: String
     public let capabilities: Capabilities?
     public var options: [Option] { capabilities?.optionDescriptors ?? [] }
