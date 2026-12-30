@@ -13,18 +13,19 @@ struct TranscriptFileLink {
     self.path = suffix.map { String(source[..<$0.range.lowerBound]) } ?? source
   }
 
-  var label: String {
-    let ext = (path as NSString).pathExtension.lowercased()
-    let mark: String
-    switch ext {
-    case "ts": mark = "TS"
-    case "js": mark = "JS"
-    case "swift": mark = "SW"
-    case "md": mark = "MD"
-    case "json": mark = "{}"
-    default: mark = "▤"
+  var badge: String {
+    switch (path as NSString).pathExtension.lowercased() {
+    case "ts", "tsx": "TS"
+    case "js", "jsx": "JS"
+    case "swift": "SW"
+    case "md": "MD"
+    case "json": "{}"
+    default: "▤"
     }
-    return mark + " " + (path as NSString).lastPathComponent + (line.map { " · L\($0)" } ?? "")
+  }
+
+  var label: String {
+    (path as NSString).lastPathComponent + (line.map { " · L\($0)" } ?? "")
   }
 
   var url: URL? {
@@ -119,10 +120,10 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
       let visibleRun = NSIntersectionRange(run, glyphs)
       guard visibleRun.length > 0 else { return }
       layoutManager.enumerateLineFragments(forGlyphRange: visibleRun) {
-        _, _, _, line, _ in
+        fragment, _, _, line, _ in
         let segment = NSIntersectionRange(run, line)
         let box = layoutManager.boundingRect(forGlyphRange: segment, in: textContainer)
-        let baseline = box.minY + layoutManager.location(forGlyphAt: segment.location).y
+        let baseline = fragment.minY + layoutManager.location(forGlyphAt: segment.location).y
         let vertical = font.pointSize * Measures.inlineCodeVerticalPadding
         let chip = NSRect(
           x: origin.x + box.minX, y: origin.y + baseline - font.ascender - vertical,

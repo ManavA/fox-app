@@ -65,10 +65,21 @@ extension ChatMessage {
     default: break
     }
     return (
-      exit, duration.flatMap { $0 >= 1 ? String(format: "%.1f s", $0) : nil },
+      exit, duration.flatMap(Self.activityTime),
       plus.map { "+\($0)" }, minus.map { "−\($0)" }
     )
   }
+  private static func activityTime(_ seconds: Double) -> String? {
+    guard seconds >= 1, let whole = Int(exactly: seconds.rounded(.down)) else { return nil }
+    if whole < 60 { return "\(whole)s" }
+    let hours = whole / 3600
+    let minutes = whole / 60 % 60
+    let remainder = whole % 60
+    if hours == 0 { return "\(minutes)m \(remainder)s" }
+    if minutes > 0 { return "\(hours)h \(minutes)m \(remainder)s" }
+    return remainder > 0 ? "\(hours)h \(remainder)s" : "\(hours)h"
+  }
+
   var responses: [String] {
     if case .approval = detail, let responseCapability, responseCapability != "live" { return [] }
     if [.completed, .cancelled, .interrupted, .failed].contains(state), requestID != nil {

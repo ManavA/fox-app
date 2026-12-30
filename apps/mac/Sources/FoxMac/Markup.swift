@@ -75,7 +75,12 @@ extension Style {
         paragraph.paragraphSpacing = 4
         content = bullet + "\t" + input.substring(from: NSMaxRange(list.range))
       }
+      let firstCharacter = body.length
       appendLine(content, font: face, paragraph: paragraph, markdown: true, to: body)
+      if content.hasPrefix("•\t") {
+        body.addAttribute(.font, value: face.withSize(face.pointSize + Measures.bulletTypeIncrease),
+          range: NSRange(location: firstCharacter, length: 1))
+      }
     }
     if body.length > 0 { body.deleteCharacters(in: NSRange(location: body.length - 1, length: 1)) }
     if message.streaming {
@@ -268,6 +273,33 @@ extension Style {
       && !path.contains(where: { "&',!%".contains($0) })
   }
 
+  private func appendFile(
+    _ file: TranscriptFileLink, font: NSFont, attributes: [NSAttributedString.Key: Any],
+    to body: NSMutableAttributedString
+  ) {
+    let size = Measures.codeBadgeSize
+    let fill = canvas.mixed(toward: blue, amount: 0.18)
+    let ink = blue.readable(on: [fill])
+    let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { bounds in
+      fill.setFill()
+      NSBezierPath(roundedRect: bounds, xRadius: Measures.fileBadgeRadius, yRadius: Measures.fileBadgeRadius).fill()
+      let face = NSFont.systemFont(ofSize: Measures.codeBadgeType, weight: .medium)
+      let attributes: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink]
+      let mark = file.badge as NSString
+      let markSize = mark.size(withAttributes: attributes)
+      mark.draw(at: NSPoint(x: (size - markSize.width) / 2, y: (size - markSize.height) / 2),
+        withAttributes: attributes)
+      return true
+    }
+    let attachment = NSTextAttachment()
+    attachment.image = image
+    attachment.bounds = NSRect(x: 0, y: (font.xHeight - size) / 2, width: size, height: size)
+    let tile = NSMutableAttributedString(attachment: attachment)
+    tile.addAttributes(attributes, range: NSRange(location: 0, length: tile.length))
+    body.append(tile)
+    body.append(NSAttributedString(string: "\u{202F}" + file.label, attributes: attributes))
+  }
+
   private func appendLine(
     _ line: String, font face: NSFont, paragraph: NSParagraphStyle, markdown: Bool,
     to body: NSMutableAttributedString
@@ -281,7 +313,7 @@ extension Style {
     {
       for run in parsed.runs {
         var attrs = base
-        var value = String(parsed[run.range].characters)
+        let value = String(parsed[run.range].characters)
         let intent = run.inlinePresentationIntent
         if intent?.contains(.stronglyEmphasized) == true {
           attrs[.font] = font(face.pointSize - size, .semibold)
@@ -297,11 +329,10 @@ extension Style {
           if webAddress(link.absoluteString) != nil { attrs[.link] = link }
           else if Self.isInlinePath(link.absoluteString), let file = TranscriptFileLink(link.absoluteString) {
             attrs[.link] = file.url
-            attrs[.foregroundColor] = blue.readable(on: [inlineCodeSurface])
-            attrs[.backgroundColor] = inlineCodeSurface
-            attrs[.transcriptChip] = inlineCodeSurface
+            attrs[.foregroundColor] = blue
             attrs[.underlineStyle] = nil
-            value = "\u{202F}" + file.label + "\u{202F}\u{2060}"
+            appendFile(file, font: face, attributes: attrs, to: body)
+            continue
           }
         }
         if isCode {
@@ -317,7 +348,8 @@ extension Style {
             attrs[.foregroundColor] = blue
             attrs[.backgroundColor] = nil
             attrs[.transcriptChip] = nil
-            value = file.label
+            appendFile(file, font: face, attributes: attrs, to: body)
+            continue
           } else {
             let chipFont = attrs[.font] as? NSFont ?? face
             let space = "\u{200A}"
@@ -387,7 +419,7 @@ final class ActivityRow: ActionButton {
     let font = style.font(-2)
     let mono = style.font(-2, mono: true)
     subject.font = mono.withSize(mono.pointSize * font.xHeight / mono.xHeight)
-    subject.lineBreakMode = .byTruncatingMiddle
+    subject.lineBreakMode = .byTruncatingTail
     subject.stringValue = String((value ?? "").prefix { !$0.isNewline })
     subject.textColor = style.text
     if command {
@@ -408,9 +440,18 @@ final class ActivityRow: ActionButton {
       label.lineBreakMode = .byClipping
       label.isHidden = text == nil
     }
-    chevron.image = NSImage(
-      systemSymbolName: open ? "chevron.down" : "chevron.right", accessibilityDescription: nil
-    )?.withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+    chevron.image = style.symbol(open ? "chevron.down" : "chevron.right", size: Measures.foldSymbol)
+    chevron.isHidden = command
+    if command {
+      let shaded = NSMutableAttributedString(attributedString: subject.attributedStringValue)
+      let range = NSRange(location: 0, length: shaded.length)
+      subject.attributedStringValue.enumerateAttribute(.foregroundColor, in: range) { color, token, _ in
+        if let color = color as? NSColor {
+          shaded.addAttribute(.foregroundColor, value: color.mixed(toward: style.muted, amount: 0.25), range: token)
+        }
+      }
+      subject.attributedStringValue = shaded
+    }
     chevron.contentTintColor = style.muted
     let fullTitle =
       ([verb.stringValue, value, running ? "In progress" : nil]
@@ -444,7 +485,7 @@ final class ActivityRow: ActionButton {
       place(label, x: right, width: natural)
       right -= 8
     }
-    let left = Self.iconColumn
+    let left = command ? 0 : Self.iconColumn
     let verbTextWidth = ceil(verb.intrinsicContentSize.width)
     let subjectX = min(right, left + verbTextWidth + 6)
     place(verb, x: left, width: subjectX - left)
@@ -737,7 +778,7 @@ final class MessageRow: Surface {
       }
     }
     disclosureButton.isHidden = !disclosure
-    let activityInset: CGFloat = insideGroup ? 12 : 0
+    let activityInset: CGFloat = insideGroup ? Measures.codeBottomPadding : 0
     if disclosure {
       let (verb, subject) = item.activityTitle
       let relative = subject.map { name in
@@ -1053,12 +1094,17 @@ final class MessageRow: Surface {
         y += 20
       }
       if let toggleDetails {
-        let details = s.button("Chat details", detailsOpened ? "chevron.down" : "chevron.right", toggleDetails)
+        let details = s.button("Chat details", nil, toggleDetails)
+        details.image = s.symbol(detailsOpened ? "chevron.down" : "chevron.right",
+          size: Measures.foldSymbol)
         details.imagePosition = .imageLeading
         details.alignment = .left
         details.contentTintColor = s.muted
-        box.put(details, 0, y, 108, 24)
-        y += 24 + Measures.detailsBottomGap
+        details.setAccessibilityRole(.disclosureTriangle)
+        details.setAccessibilityExpanded(detailsOpened)
+        details.setChromeFocus(s.accent)
+        box.put(details, Measures.proofInset, y, Measures.chatDetailsWidth, Measures.chatDetailsHeight)
+        y += Measures.chatDetailsHeight + Measures.detailsBottomGap
         if detailsOpened {
           let date = item.createdAt.formatted(date: .abbreviated, time: .shortened)
           let metadata = s.label(agent + " · " + date, -2, s.muted)

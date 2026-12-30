@@ -591,7 +591,7 @@ import Testing
       let index = try #require(sidebar.entries.firstIndex { $0.name == name })
       let header = sidebar.entries[index]
       #expect(header.count == ids.count)
-      #expect(header.countLabel == (ids.isEmpty ? nil : String(ids.count)))
+      #expect(header.countLabel == (header.project != nil || ids.isEmpty ? nil : String(ids.count)))
       if name == "Settled" { #expect(header.accessibilityName == "Settled, 1 chat") }
       let rows = sidebar.entries.dropFirst(index + 1).prefix { $0.chat != nil }
       #expect(rows.filter { $0.depth == 0 }.compactMap { $0.chat?.id } == ids)
@@ -675,7 +675,7 @@ import Testing
     #expect(view.verb.frame.width > view.verb.intrinsicContentSize.width)
     #expect(view.verb.stringValue == "Ran")
     #expect(view.subject.stringValue == command)
-    #expect(view.subject.lineBreakMode == .byTruncatingMiddle)
+    #expect(view.subject.lineBreakMode == .byTruncatingTail)
     #expect(view.subject.frame.width < view.subject.intrinsicContentSize.width)
     let baseline = view.verb.frame.minY + view.verb.firstBaselineOffsetFromTop
     #expect(abs((view.subject.font?.xHeight ?? 0) - (view.verb.font?.xHeight ?? 0)) < 0.25)
@@ -699,6 +699,10 @@ import Testing
     let edit = item.activityMetadata
     #expect(edit.duration == nil && edit.additions == "+1" && edit.deletions == "−1")
     item.detail = .tool(input: "git diff --check", output: nil, exitCode: 0)
+    item.duration = 2.9
+    #expect(item.activityMetadata.duration == "2s")
+    item.duration = 65
+    #expect(item.activityMetadata.duration == "1m 5s")
     #expect(item.activityMetadata.exit == "exit 0")
     item.isCommand = true
     item.state = .failed

@@ -59,7 +59,7 @@ private final class ChatCell: NSTableCellView {
 final class SidebarSurface: Surface {
   static let grainOpacity = Measures.sidebarGrainOpacity
   private static let grain = makeGrain(size: 256, alpha: UInt8(grainOpacity * 255))
-  private static let t3ChatGrain = makeGrain(size: 128, alpha: UInt8(grainOpacity * 0.8 * 255))
+  private static let t3ChatGrain = makeGrain(size: 128, alpha: UInt8(Measures.t3ChatGrainOpacity * 255))
   var t3Chat = false {
     didSet { if oldValue != t3Chat { needsDisplay = true } }
   }
@@ -68,8 +68,8 @@ final class SidebarSurface: Surface {
     var seed: UInt32 = 1
     let pixels = (0..<(size * size)).flatMap { _ -> [UInt8] in
       seed = 1_664_525 &* seed &+ 1_013_904_223
-      let tonalRange = UInt32(2 + alpha / 3)
-      let gray = alpha / 3 + UInt8(((seed >> 24) + (seed >> 16 & 255)) * tonalRange / 510)
+      let average = ((seed >> 24) + (seed >> 16 & 255) + (seed >> 8 & 255)) / 3
+      let gray = UInt8((average * UInt32(alpha) + 127) / 255)
       return [gray, gray, gray, alpha]
     }
     guard let provider = CGDataProvider(data: Data(pixels) as CFData),
@@ -176,7 +176,8 @@ final class SidebarAction: ActionButton {
   override func layout() {
     super.layout()
     let height = ceil(label.fittingSize.height)
-    put(icon, leadingIconX, floor((bounds.height - 16) / 2), 16, 16)
+    let iconSize = Measures.standardSymbol
+    put(icon, leadingIconX, floor((bounds.height - iconSize) / 2), iconSize, iconSize)
     put(
       label, leadingLabelX, floor((bounds.height - height) / 2),
       bounds.width - leadingLabelX - trailingInset,
@@ -216,15 +217,16 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var depth: Int?
     var underProject = false
     var count: Int?
+    var hiddenProjectChats: Int?
     var isEmptyNotice: Bool {
       chat == nil && project == nil && ["No projects yet", "No chats yet", "No matching chats"].contains(name)
     }
     var countLabel: String? {
-      guard let count, count > 0 else { return nil }
+      guard let count = hiddenProjectChats ?? count, count > 0 else { return nil }
       return String(count)
     }
     var accessibilityName: String {
-      guard let count, count > 0 else { return name }
+      guard let count = hiddenProjectChats ?? count, count > 0 else { return name }
       return "\(name), \(count) \(count == 1 ? "chat" : "chats")"
     }
   }
@@ -491,15 +493,16 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let key = project.map { "project:" + $0.id } ?? name
       let disclosure = project == nil && (folder || shelf)
       let filtering = filter != .all || !query.isEmpty
-      let open = filtering || !foldedFolders.contains(key)
-      entries.append(Entry(name: name, project: project, disclosure: disclosure ? open : nil, count: rows.count))
-      if disclosure && !open {
+      let open = filtering || (project.map { opened.contains($0.id) } ?? !foldedFolders.contains(key))
+      let hiddenProjectChats = project.map { _ in open ? 0 : rows.count(where: { !keptOpen.contains($0.id) }) }
+      entries.append(Entry(name: name, project: project, disclosure: disclosure ? open : nil,
+        count: rows.count, hiddenProjectChats: hiddenProjectChats))
+      if (disclosure || project != nil) && !open {
         for chat in rows where keptOpen.contains(chat.id) {
           appendChat(chat, underProject: folder)
         }
         return
       }
-      if let project, !opened.contains(project.id), !filtering { return }
       var shown = rows
       if rows.count > 6 && !expanded.contains(key) && query.isEmpty {
         shown = Array(rows.prefix(6))
@@ -686,9 +689,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       badge.setAccessibilityElement(false)
       b.put(badge, SidebarAction.iconX, floor((h - 14) / 2), 16, 14)
       let chevron = NSImageView()
-      chevron.image = NSImage(
-        systemSymbolName: open ? "chevron.down" : "chevron.right",
-        accessibilityDescription: nil)
+      chevron.image = s.symbol(open ? "chevron.down" : "chevron.right", size: Measures.disclosureSymbol)
       chevron.contentTintColor = s.sidebarMuted
       chevron.autoresizingMask = [.minXMargin]
       b.put(chevron, w - 21, floor((h - 12) / 2), 12, 12)
@@ -719,7 +720,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let activeChat = active == chat.id
       let selected = table.selectedRowIndexes.contains(row)
       let focused = tableFocused && selected
-      let edge = focused ? style.accent : activeChat ? style.tabEdge : nil
+      let edge = focused ? style.accent : activeChat ? style.sidebarSelectionEdge : nil
       let fill = activeChat ? style.sidebarSelected
         : selected ? style.sidebarAdditionalSelection
         : style.chromeFill(selected: false, hovering: hovering)

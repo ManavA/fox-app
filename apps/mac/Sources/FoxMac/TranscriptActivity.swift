@@ -88,7 +88,8 @@ extension MessageRow {
     status: String? = nil
   ) -> Surface {
     let card = Surface()
-    card.paintChrome(s.panel, radius: Measures.controlRadius, edge: s.windowLine)
+    let surface = s.canvas.mixed(toward: s.text, amount: s.dark ? 0.055 : 0.045)
+    card.paintChrome(surface, radius: Measures.controlRadius, edge: s.windowLine)
     let copy = s.button("Copy") {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(output, forType: .string)
@@ -129,7 +130,7 @@ extension MessageRow {
     let scroll = OverlayScroll.forText()
     let text = scroll.documentView as! NSTextView
     text.isEditable = false
-    text.backgroundColor = s.panel
+    text.backgroundColor = surface
     text.textContainerInset = NSSize(width: 7, height: 4)
     text.textContainer?.widthTracksTextView = true
     let attributes: [NSAttributedString.Key: Any] = [
@@ -142,7 +143,11 @@ extension MessageRow {
           : s.highlight(shown, language: "text"), in: text, style: s))
     let face = s.font(-2, mono: true)
     let lineHeight = ceil(face.ascender - face.descender + face.leading)
-    let defaultHeight = min(380, max(40, CGFloat(clipped ? 20 : lines.count) * lineHeight + 12))
+    if let container = text.textContainer { text.layoutManager?.ensureLayout(for: container) }
+    let renderedHeight = text.textContainer.map { text.layoutManager?.usedRect(for: $0).height ?? 0 } ?? 0
+    let defaultHeight = min(380, max(40,
+      max(renderedHeight, CGFloat(clipped ? 20 : lines.count) * lineHeight)
+        + 2 * text.textContainerInset.height))
     let height = state.height ?? defaultHeight
     card.put(scroll, 6, y, width - 12, height)
     scroll.contentView.drawsBackground = false
@@ -162,6 +167,7 @@ extension MessageRow {
       card.put(label, 10, y + 2, width - 20, 18)
       y += 22
     }
+    y += Measures.outputBottomPadding
     let grip = TranscriptOutputGrip()
     grip.setAccessibilityLabel("Resize command output")
     let mark = Surface()
@@ -268,7 +274,7 @@ struct TranscriptProof {
   func view(style s: Style, width: CGFloat, expanded: Bool, toggle: @escaping () -> Void) -> Surface
   {
     let card = Surface()
-    card.paintChrome(s.canvas, radius: Measures.rowRadius, edge: s.codeLine)
+    card.paintChrome(s.canvas, radius: Measures.rowRadius, edge: s.proofLine)
     let header = ProofSummary(frame: .zero)
     header.isBordered = false
     header.target = header
@@ -286,7 +292,7 @@ struct TranscriptProof {
     header.setAccessibilityLabel("Proof, " + state + ", " + count + totals)
     header.setInteraction(hover: s.hover, pressed: s.pressed)
     header.setChromeFocus(s.accent)
-    let headerHeight: CGFloat = 32
+    let headerHeight = Measures.proofHeaderHeight
     card.put(header, 0, 0, width, headerHeight)
     let chevron = NSImageView(image: s.symbol(expanded ? "chevron.down" : "chevron.right",
       size: Measures.disclosureSymbol) ?? NSImage())
@@ -296,30 +302,48 @@ struct TranscriptProof {
     let changed = s.label(count + totals, -3, s.muted)
     changed.alignment = .right
     for view in [chevron, label, summary, changed] { view.setAccessibilityElement(false) }
-    header.put(chevron, 8, 10, 12, 12)
-    let labelWidth = ceil(label.fittingSize.width) + Measures.highlightRadius
-    header.put(label, 26, 8, labelWidth, 16)
-    header.put(summary, 26 + labelWidth + Measures.highlightRadius, 8, width - 195, 16)
-    header.put(changed, width - 126, 8, 118, 16)
+    let inset = Measures.proofInset
+    let icon = Measures.disclosureSymbol
+    let gap = Measures.proofIconGap
+    let labelHeight = Measures.proofLabelHeight
+    let labelY = (headerHeight - labelHeight) / 2
+    let labelX = inset + icon + gap
+    let labelWidth = ceil(label.fittingSize.width)
+    let summaryX = labelX + labelWidth + gap
+    let countWidth = min(ceil(changed.fittingSize.width), max(0, (width - summaryX) / 2))
+    let countX = width - inset - countWidth
+    header.put(chevron, inset, (headerHeight - icon) / 2, icon, icon)
+    header.put(label, labelX, labelY, labelWidth, labelHeight)
+    header.put(summary, summaryX, labelY, countX - summaryX - gap, labelHeight)
+    header.put(changed, countX, labelY, countWidth, labelHeight)
     var height = headerHeight
     if expanded {
       let edge = Measures.hairline(in: card.window)
       let line = Surface()
-      line.paint(s.windowLine)
-      card.put(line, 8, height, width - 16, edge)
-      height += 8
+      line.paint(s.proofLine)
+      let evidenceWidth = max(1, width - 2 * inset)
+      card.put(line, inset, height, evidenceWidth, edge)
+      height += inset
+      func appendEvidence(_ text: String) {
+        let entry = NSTextField(wrappingLabelWithString: text)
+        entry.font = s.font(-2)
+        entry.textColor = s.muted
+        entry.isSelectable = true
+        entry.lineBreakMode = .byCharWrapping
+        let available = NSRect(x: 0, y: 0, width: evidenceWidth, height: .greatestFiniteMagnitude)
+        let rowHeight = ceil(entry.cell?.cellSize(forBounds: available).height ?? labelHeight)
+        card.put(entry, inset, height, evidenceWidth, rowHeight)
+        height += rowHeight + Measures.proofEvidenceGap
+      }
       for command in checkOrder {
         guard let exit = checks[command] else { continue }
-        let entry = s.label("Exit code \(exit)  " + command, -2, s.muted)
-        card.put(entry, 8, height, width - 16, 20)
-        height += 20
+        appendEvidence("Exit code \(exit)  " + command)
       }
       for path in files.sorted() {
         let changes = fileCounts[path].map { "  +\($0.0) −\($0.1)" } ?? ""
-        card.put(s.label(path + changes, -2, s.muted), 8, height, width - 16, 20)
-        height += 20
+        appendEvidence(path + changes)
       }
-      height += 8
+      height += inset
     }
     card.frame.size = NSSize(width: width, height: height)
     return card

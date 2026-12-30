@@ -138,6 +138,7 @@ final class Workspace: Surface {
     needsLayout = true
   }
   lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
+  let projectChevron = NSImageView()
   lazy var projectMenu = s.button("Project") { [weak self] in self?.openProjectMenu() }
   lazy var undoClose = s.button("Reopen Closed Tab", "arrow.uturn.backward") { [weak self] in
     self?.reopenClosedTab()
@@ -181,7 +182,14 @@ final class Workspace: Surface {
     return bounds.width < 800
   }
   let notice = NSTextField(labelWithString: "")
-  lazy var sidebarName = s.label(clientName, -1, s.sidebarText, .medium)
+  lazy var sidebarName: ActionButton = {
+    let home = s.button("Fox") { [weak self] in self?.openHome() }
+    home.setAccessibilityRole(.link)
+    home.setAccessibilityLabel("Fox home")
+    home.toolTip = "Fox home"
+    home.alignment = .left
+    return home
+  }()
   var terminals = [TerminalInfo]() {
     didSet {
       guard terminals != oldValue else { return }
@@ -213,7 +221,7 @@ final class Workspace: Surface {
         options: p.settingOptions(agent: agent.instanceId, model: model.slug))
     #endif
   }
-  lazy var add = SidebarAction("Add project", "folder.badge.plus", s) { [weak self] in
+  lazy var add = SidebarAction("Add project", nil, s) { [weak self] in
     self?.addProject()
   }
   lazy var start = s.button("New Chat", "square.and.pencil") { [weak self] in self?.newChat() }
@@ -255,7 +263,6 @@ final class Workspace: Surface {
   let divider = DragHandle()
   var status: NSTextField
   var settings, newTab: ActionButton
-  private let sidebarMaterial = NSVisualEffectView()
   var reportWindows = [WorkspaceReport: NSWindow]()
   lazy var footerButtons = [
     s.button("Pull requests") { [weak self] in self?.openReport(.pulls) },
@@ -469,30 +476,15 @@ final class Workspace: Surface {
     window?.appearance = appearance
     divider.rule = s.windowLine
     paint(s.canvas)
-    let materialOpacity = Measures.sidebarMaterialOpacity
-    let material = p.theme(for: s.dark ? .dark : .light) == .fox
-      && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-      && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-      && [0, 0xffffff].allSatisfy { sample in
-        let backdrop = s.sidebar.mixed(toward: NSColor(rgb: sample), amount: materialOpacity)
-        return s.sidebarText.contrast(with: backdrop) >= 4.5
-          && s.sidebarMuted.contrast(with: backdrop) >= 4.5
-      }
     rail.paint(s.sidebar)
-    sidebarMaterial.isHidden = !material
-    sidebarMaterial.material = .sidebar
-    sidebarMaterial.blendingMode = .withinWindow
-    sidebarMaterial.state = .followsWindowActiveState
-    sidebarMaterial.alphaValue = materialOpacity
-    if sidebarMaterial.superview == nil { rail.addSubview(sidebarMaterial, positioned: .below, relativeTo: nil) }
-    rail.t3Chat = p.look.id == "t3-chat"
-    header.paint(s.sidebar)
-    headerRule.paint(s.codeLine)
+    rail.t3Chat = p.theme(for: s.dark ? .dark : .light).id == "t3-chat"
+    header.paint(s.titlebarSurface)
+    headerRule.paint(s.titlebarLine)
     sidebar.pinned = { [weak self] in self?.changed?() }
     sidebar.settledVisibilityChanged = { [weak self] in self?.needsLayout = true }
     notice.textColor = s.amber
     notice.font = s.font(-2)
-    strip.paint(s.sidebar)
+    strip.paint(s.titlebarSurface)
     refreshSidebarListStyle()
     sidebar.stopGroup = { [weak self] in self?.stopGroup($0.id) }
     sidebar.markUnread = { [weak self] in self?.markUnread($0.id) }
@@ -563,10 +555,14 @@ final class Workspace: Surface {
     split.label.font = s.font(-2)
     split.icon.contentTintColor = s.muted
     projectMenu.imagePosition = .imageLeading
+    projectChevron.image = s.symbol("chevron.down", size: Measures.foldSymbol)
+    projectChevron.contentTintColor = s.muted
+    projectChevron.setAccessibilityElement(false)
     (sidebarQuery.cell as? NSSearchFieldCell)?.searchButtonCell?.image = NSImage(systemSymbolName: "magnifyingglass",
       accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     refreshSidebarHistory()
     sidebarQuery.font = s.font(-1)
+    (sidebarQuery.cell as? NSSearchFieldCell)?.searchButtonCell?.image = ChromeGlyph.search(s.sidebarMuted)
     sidebarQuery.placeholderAttributedString = NSAttributedString(
       string: "Search", attributes: [.foregroundColor: s.sidebarMuted, .font: s.font(-1)])
     let chrome = [toggle, split, settings, newTab, undoClose, back, forward, sidebarFilter, foxMenu,
@@ -587,6 +583,7 @@ final class Workspace: Surface {
     footerButtons[0].imagePosition = .imageOnly
     footerButtons[2].image = Self.footerSymbol(pullRequest: false)
     footerButtons[2].imagePosition = .imageOnly
+    add.icon.image = ChromeGlyph.addFolder
     for button in [newChatAction, add] { button.apply(s) }
     sidebarShortcuts()
     settings.run = { [weak self] in self?.performCommand("Settings…") }
@@ -617,7 +614,12 @@ final class Workspace: Surface {
   }
 
   static func footerSymbol(pullRequest: Bool) -> NSImage {
-    let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
+    let size = Measures.utilitySymbol
+    let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
+      NSGraphicsContext.saveGraphicsState()
+      defer { NSGraphicsContext.restoreGraphicsState() }
+      let scale = rect.width / Measures.standardSymbol
+      NSGraphicsContext.current?.cgContext.scaleBy(x: scale, y: scale)
       NSColor.black.setStroke()
       let path = NSBezierPath()
       path.lineWidth = Measures.thinStroke
@@ -653,8 +655,8 @@ final class Workspace: Surface {
     let byState = sidebar.s.sidebarAgentsByState
     let folders = p.boringSidebarEnabled == true
     let label = !byState ? "List agents by state" : folders ? "Show project folders" : "Show the plain chat list"
-    let symbol = !byState ? "dot.circle" : "list.bullet.indent"
-    sidebarListSwitch.image = s.symbol(symbol, label: label)
+    sidebarListSwitch.image = byState && folders ? ChromeGlyph.folderTree : s.symbol(
+      byState ? "list.bullet.indent" : "dot.circle", label: label)
     sidebarListSwitch.setAccessibilityLabel(label)
     sidebarListSwitch.toolTip = label
     sidebarListSwitch.contentTintColor = s.sidebarMuted
@@ -834,6 +836,25 @@ final class Workspace: Surface {
     }
     changed?()
   }
+  private func openHome() {
+    let projects = shell.projects.filter { $0.path != scratchRoot }
+    let projectIDs = Set(projects.map(\.id))
+    let recent = shell.chats.filter { projectIDs.contains($0.projectID) }.max { $0.updatedAt < $1.updatedAt }
+    let project = recent?.projectID ?? projects.first?.id
+    func isHomeDraft(_ draft: Draft?) -> Bool {
+      guard let draft, let choices = draft.newChat, choices.projectID == project else { return false }
+      return draft.text.isEmpty && draft.files.isEmpty && !draft.sending && draft.pendingFirstMessage == nil
+    }
+    if isHomeDraft(focused?.draft) { return }
+    if let id = tabs.ids.lazy.flatMap({ self.tabs.layouts[$0]?.leaves ?? [] }).compactMap(\.chatID)
+      .first(where: { isHomeDraft(drafts[$0]) })
+    {
+      open(id)
+    } else {
+      newChat(project)
+    }
+  }
+
   func newChat(_ project: String? = nil, group: NamedChatGroup? = nil) {
     let id = UUID().uuidString
     let draft = Draft(p)
@@ -1172,7 +1193,6 @@ final class Workspace: Surface {
     rail.isHidden = rw == 0
     divider.isHidden = rw == 0
     put(rail, 0, 0, rw, h)
-    sidebarMaterial.frame = rail.bounds
     let lights = window?.styleMask.contains(.titled) == true ? Measures.sidebarTitleOffset : Measures.sidebarInset
     put(toggle, lights, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
     let searchControl = Measures.sidebarFilterWidth
@@ -1215,29 +1235,32 @@ final class Workspace: Surface {
     }
     let footerSize = Measures.sidebarFooterButton
     for (index, button) in ([settings] + footerButtons).enumerated() {
-      rail.put(button, Measures.sidebarInset - 2 + CGFloat(index) * footerSize,
-        h - footerSize - 6, footerSize, footerSize)
+      rail.put(button, Measures.sidebarFooterInset + CGFloat(index) * footerSize,
+        h - footerSize - Measures.sidebarFooterInset, footerSize, footerSize)
     }
-    let statusLeft = 47 + CGFloat(footerButtons.count) * 30
-    rail.put(status, statusLeft, h - 31, rw - statusLeft - 8, 22)
-    put(divider, rw - 3, 0, 6, h)
+    let statusLeft = Measures.sidebarFooterStatusLeading
+      + CGFloat(footerButtons.count) * Measures.sidebarFooterStatusPitch
+    rail.put(status, statusLeft, h - Measures.sidebarFooterStatusBottom,
+      rw - statusLeft - Measures.sidebarInset, Measures.sidebarFooterStatusHeight)
+    put(divider, rw - Measures.sidebarResizeWidth / 2, 0, Measures.sidebarResizeWidth, h)
     let room = w - sw
-    let nav = sw > 0 ? sw + Measures.tabInset : lights + 38
+    let nav = sw > 0 ? sw + Measures.tabInset : lights + Measures.windowControlsGap
     let left = nav
     let scratch = focused?.isScratchChat == true
     let projectName = scratch ? "No project" : chromeProject?.name ?? focused?.draft.newChat?.folder.map {
       ($0 as NSString).lastPathComponent
     }
-    projectMenu.title = projectName.map { $0 + "  ⌄" } ?? "Project"
+    projectMenu.title = projectName ?? "Project"
+    projectMenu.alignment = .left
     projectMenu.setAccessibilityLabel(projectName.map { "Project menu for \($0)" } ?? "Project menu")
     projectMenu.image = scratch ? NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil)
       : projectName.map { ProjectMark.image($0, style: s) }
     projectMenu.isHidden = projectName == nil
     updateChromeChanges(for: current?.id)
     rightPanel.title = chromeChangesCount.map { "Changes \($0)" } ?? "Changes"
-    let projectWidth = projectName == nil ? 0 : min(180, projectMenu.intrinsicContentSize.width + 14)
+    let projectWidth = projectName == nil ? 0 : min(Measures.toolbarProjectMaximum, projectMenu.intrinsicContentSize.width + (focused?.isHero == true ? 0 : Measures.toolbarProjectInset))
     let showChanges = canReadWorkspaceFiles && (chromeChangesCount ?? 0) > 0 && inspector?.showingChanges != true
-    let changesWidth = showChanges ? rightPanel.intrinsicContentSize.width + 10 : 0
+    let changesWidth = showChanges ? rightPanel.intrinsicContentSize.width + Measures.toolbarChangesInset : 0
     let detailsWidth = current == nil ? 0 : Measures.chromeControl
     let hasWorkspaceTab = !tabs.ids.isEmpty
     foxMenu.setAccessibilityRole(.checkBox)
@@ -1253,17 +1276,20 @@ final class Workspace: Surface {
     details.toolTip = detailLabel
     let controls: [(ActionButton, CGFloat)] = [
       (projectMenu, projectWidth), (foxMenu, hasWorkspaceTab && !scratch && canReadWorkspaceFiles && chromeProject != nil ? Measures.chromeControl : 0), (details, detailsWidth),
-      (rightPanel, changesWidth + (changesWidth > 0 ? 12 : 0)),
+      (rightPanel, changesWidth),
       (split, hasWorkspaceTab ? Measures.splitControlWidth : 0),
     ]
     let toolbarLeft = w - Measures.toolbarTrailingInset - controls.reduce(0) { $0 + $1.1 }
     let rule = Measures.hairline(in: window)
     put(header, sw, 0, room, Measures.toolbarHeight)
     header.put(headerRule, 0, Measures.toolbarHeight - rule, room, rule)
-    sidebarName.textColor = s.sidebarText
-    sidebarName.isHidden = rw < 180
-    let sidebarNameHeight = ceil(sidebarName.fittingSize.height)
-    rail.put(sidebarName, lights + 36, floor((40 - sidebarNameHeight) / 2), rw - lights - 40, sidebarNameHeight)
+    sidebarName.contentTintColor = s.sidebarText
+    sidebarName.font = s.font(-1, .medium)
+    sidebarName.setChromeFocus(s.accent)
+    sidebarName.isHidden = rw < Measures.sidebarBrandMinimumWidth
+    let sidebarNameWidth = ceil(sidebarName.intrinsicContentSize.width)
+    rail.put(sidebarName, lights + Measures.sidebarBrandGap,
+      (Measures.toolbarHeight - Measures.chromeControl) / 2, sidebarNameWidth, Measures.chromeControl)
     back.isEnabled = backStack.contains { tabs.layouts[$0] != nil }
     forward.isEnabled = forwardStack.contains { tabs.layouts[$0] != nil }
     back.isHidden = true
@@ -1274,11 +1300,17 @@ final class Workspace: Surface {
       put(button, x, Measures.tabInset, width, Measures.tabHeight)
       x += width
     }
+    projectChevron.isHidden = projectMenu.isHidden || focused?.isHero == true
+    let disclosure = Measures.disclosureSymbol
+    put(projectChevron, projectMenu.frame.maxX - Measures.toolbarProjectInset,
+      projectMenu.frame.midY - disclosure / 2, disclosure, disclosure)
     undoClose.isHidden = tabs.recentlyClosed.isEmpty
-    layoutTabs(left: left, available: max(0, toolbarLeft - left - (undoClose.isHidden ? 28 : 56)))
-    put(undoClose, newTab.frame.maxX, 6, 28, 28)
+    let reservedTabs = Measures.chromeControl * (undoClose.isHidden ? 1 : 2)
+    layoutTabs(left: left, available: max(0, toolbarLeft - left - reservedTabs))
+    put(undoClose, newTab.frame.maxX, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
     notice.isHidden = warning.isEmpty
-    put(notice, sw + 10, 44, room - 20, 22)
+    let warningInset = Measures.toolbarWarningInset
+    put(notice, sw + warningInset, Measures.toolbarHeight, room - 2 * warningInset, Measures.toolbarWarningHeight)
     let top: CGFloat = warning.isEmpty ? Measures.toolbarHeight : Measures.toolbarHeight + Measures.tabHeight
     #if FOX_STORE
       let maximized = inspector?.maximized == true
@@ -1313,7 +1345,7 @@ final class Workspace: Surface {
     start.title = NativeStrings.text("New chat")
     start.setAccessibilityLabel(start.title)
     start.imagePosition = .noImage
-    start.paint(s.panel, Measures.controlRadius, s.windowLine)
+    start.paintHairline(s.panel, radius: Measures.controlRadius, edge: s.windowLine)
     emptyProjectActions.isHidden = !empty
     if empty {
       let width = min(520, canvas.bounds.width - 24)
@@ -1333,7 +1365,8 @@ final class Workspace: Surface {
       var x = max(0, (width - sizes.reduce(0, +) - CGFloat(sizes.count - 1) * 8) / 2)
       for (button, size) in zip(available, sizes) {
         button.contentTintColor = button === emptyAdd ? s.onAccent : s.text
-        button.paint(button === emptyAdd ? s.accent : s.panel, 7, button === emptyAdd ? nil : s.windowLine)
+        button.paintHairline(button === emptyAdd ? s.accent : s.panel,
+          radius: Measures.controlRadius, edge: button === emptyAdd ? nil : s.windowLine)
         emptyProjectActions.put(button, x, 46, size, 29)
         x += size + 8
       }
@@ -1348,17 +1381,20 @@ final class Workspace: Surface {
     let reopenShortcut = commands.first { $0.title == "Reopen Closed Tab" }?.shortcut ?? ""
     reopenHint.title = [NativeStrings.text("Reopen tab"), reopenShortcut].filter { !$0.isEmpty }.joined(separator: "  ")
     reopenHint.contentTintColor = s.text
-    reopenHint.paint(s.panel, Measures.controlRadius, s.windowLine)
+    reopenHint.paintHairline(s.panel, radius: Measures.controlRadius, edge: s.windowLine)
     reopenHint.isHidden = start.isHidden || !canReopen
     let hintWidth = ceil(startHint.intrinsicContentSize.width)
     let reopenWidth = canReopen ? ceil(reopenHint.intrinsicContentSize.width) + 14 : 0
-    let actionWidth: CGFloat = 106
-    let total = actionWidth + hintWidth + (hintWidth > 0 ? 8 : 0) + (canReopen ? reopenWidth + 12 : 0)
+    let actionWidth = Measures.emptyWorkspaceActionWidth
+    let hintInset = Measures.emptyWorkspaceHintInset
+    let total = actionWidth + hintWidth + (hintWidth > 0 ? hintInset : 0)
+      + (canReopen ? reopenWidth + Measures.emptyWorkspaceReopenGap : 0)
     let hintX = floor(canvas.bounds.midX - total / 2)
-    let actionY = floor(canvas.bounds.midY - 14)
-    canvas.put(start, hintX, actionY, actionWidth, 28)
-    canvas.put(startHint, hintX + actionWidth + 8, actionY + 3, hintWidth, 23)
-    canvas.put(reopenHint, hintX + total - reopenWidth, actionY, reopenWidth, 28)
+    let actionY = floor(canvas.bounds.midY - Measures.chromeControl / 2)
+    canvas.put(start, hintX, actionY, actionWidth, Measures.chromeControl)
+    canvas.put(startHint, hintX + actionWidth + hintInset, actionY + Measures.emptyWorkspaceHintOffset,
+      hintWidth, Measures.emptyWorkspaceHintHeight)
+    canvas.put(reopenHint, hintX + total - reopenWidth, actionY, reopenWidth, Measures.chromeControl)
     if let palette {
       let width = min(w - 24, palette.centered ? 576 : 560)
       let x = min(w - width - 12, max(12, canvas.frame.midX - width / 2))

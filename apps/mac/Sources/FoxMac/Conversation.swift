@@ -153,7 +153,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     return button
   }()
   lazy var branch: ActionButton = {
-    let button = s.button("Branch", "arrow.triangle.branch") { [weak self] in self?.showDraftBranches() }
+    let button = s.button("Branch") { [weak self] in self?.showDraftBranches() }
+    button.image = ChromeGlyph.branch
     button.imagePosition = .imageLeading
     button.contentTintColor = s.muted
     button.font = s.font(-3)
@@ -334,6 +335,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     transcript.answers = draft.answers
     transcript.answer = { [weak self] key, value in self?.answer(key, value) }
     composer.paintChrome(s.composerSurface, radius: Measures.composerRadius, edge: s.composerLine)
+    composer.setSurfaceGradient(from: s.composerSurface, to: s.composerBottom)
+    composer.setInsetHighlight(s.composerHighlight)
     editor.isRichText = true
     editor.importsGraphics = true
     editor.mention = { [weak self] chat, path in
@@ -747,8 +750,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     super.layout()
     let column = isHero ? Measures.column : s.column
     let w = max(0, min(column, bounds.width - 2 * Measures.chatInset(for: bounds.width)))
-    let queueHeight: CGFloat = queueControl.isHidden ? 0 : 26
-    let sessionHeight: CGFloat = (draft.freshContext ? 25 : 0) + queueHeight
+    let queueHeight: CGFloat = queueControl.isHidden ? 0 : Measures.composerQueueHeight
+    let sessionHeight: CGFloat = (draft.freshContext ? Measures.composerSessionHeight : 0) + queueHeight
     let textWidth = ceil((draft.text as NSString).size(withAttributes: [.font: s.font()]).width)
     let canInlineFile = draft.files.count == 1 && draft.failedUploads.isEmpty && draft.files[0].previewKind == .file
       && !draft.text.isEmpty && !draft.text.contains(where: \.isNewline) && textWidth + 220 < w
@@ -759,12 +762,12 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     let warnsImage = isHero && workspace?.owner?.workspaceKey == nil && draft.files.contains { $0.mime.hasPrefix("image/") }
     attachmentPersistence.isHidden = !warnsImage
-    let warningHeight: CGFloat = warnsImage ? 18 : 0
-    let attachmentHeight: CGFloat = draft.files.isEmpty || canInlineFile ? 0 : 56
-    let h: CGFloat = warningHeight + sessionHeight + attachmentHeight + (bounds.height < 355 ? Measures.compactComposerHeight : Measures.composerHeight)
-    let statusHeight: CGFloat = isHero ? 0 : 29
+    let warningHeight: CGFloat = warnsImage ? Measures.composerWarningHeight : 0
+    let attachmentHeight: CGFloat = draft.files.isEmpty || canInlineFile ? 0 : Measures.composerAttachmentHeight
+    let h: CGFloat = warningHeight + sessionHeight + attachmentHeight + (bounds.height < Measures.composerCompactThreshold ? Measures.compactComposerHeight : Measures.composerHeight)
+    let statusHeight: CGFloat = isHero ? 0 : Measures.composerStatusHeight
     let awayHeight = isHero && bounds.height >= 470 ? awayRows.height : 0
-    let base = isHero ? max(118 + awayHeight, floor(bounds.midY - 80 + awayHeight / 2)) : bounds.height - h - 19 - statusHeight
+    let base = isHero ? max(118 + awayHeight, floor(bounds.midY - 80 + awayHeight / 2)) : bounds.height - h - Measures.composerBottomInset - statusHeight
     transcript.isHidden = isHero
     if isHero {
       let triage = draft.newChat?.triage != nil
@@ -834,15 +837,15 @@ final class Conversation: Surface, NSTextViewDelegate {
     draftFolder.isEnabled = !draft.sending && draft.pendingFirstMessage == nil && (draft.newChat != nil || online)
     if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden {
       let x = floor((bounds.width - w) / 2)
-      let rowY = base + h + 4
+      let rowY = base + h + Measures.composerContextGap
       let choiceWidth = min(135, max(102, w / 4))
       let folderWidth: CGFloat = draftFolder.isHidden ? 0 : 30
       let branchWidth = min(125, branch.intrinsicContentSize.width + 6)
       branch.alignment = .left
-      put(checkout, x + 7, rowY, choiceWidth, 26)
-      put(draftFolder, x + w - folderWidth - 8, rowY, folderWidth, 26)
-      put(permission, x + w - folderWidth - choiceWidth - 12, rowY, choiceWidth, 26)
-      put(branch, isHero ? permission.frame.minX - branchWidth - 5 : x + 7, rowY, branchWidth, 26)
+      put(checkout, x + 7, rowY, choiceWidth, Measures.composerContextHeight)
+      put(draftFolder, x + w - folderWidth - 8, rowY, folderWidth, Measures.composerContextHeight)
+      put(permission, x + w - folderWidth - choiceWidth - 12, rowY, choiceWidth, Measures.composerContextHeight)
+      put(branch, isHero ? permission.frame.minX - branchWidth - 5 : x + 7, rowY, branchWidth, Measures.composerContextHeight)
       let tree = checkoutStatus?.workingTree
       let totals = tree?.files.reduce(into: (0, 0)) { result, file in
         result.0 += file.insertions
@@ -886,34 +889,37 @@ final class Conversation: Surface, NSTextViewDelegate {
     composer.put(freshSessionButton, 10, 4 + queueHeight, 156, 23)
     if !canInlineFile { composer.put(files, 12, 5 + sessionHeight, w - 24, 51) }
     if warnsImage { composer.put(attachmentPersistence, 13, 55 + sessionHeight, w - 26, 17) }
-    let top: CGFloat = warningHeight + sessionHeight + (attachmentHeight == 0 ? 12 : 62)
+    let textY = warningHeight + sessionHeight
+      + (attachmentHeight == 0 ? Measures.composerTextTop : Measures.composerAttachmentTextTop)
     let textInset = Measures.composerTextInset
-    composer.put(hint, textInset, top + 4, w - 2 * textInset, s.size + 6)
-    composer.put(scroll, textInset - 5, top + 4, w - 2 * (textInset - 5), h - top - 41)
+    let editorInset = Measures.composerEditorInset
+    composer.put(hint, textInset, textY, w - 2 * textInset, s.size + 6)
+    composer.put(scroll, editorInset, textY, w - 2 * editorInset, h - textY - Measures.composerEditorBottom)
     if canInlineFile {
-      composer.put(files, textWidth + 22, top, 182, 24)
+      composer.put(files, textWidth + 22, textY - Measures.composerContextGap, 182, 24)
       composer.addSubview(files, positioned: .above, relativeTo: scroll)
     }
     let y = h - Measures.composerActionBaseline
     let actionHeight = Measures.composerActionHeight
     let activeSend = working && !send.isHidden
-    let extra: CGFloat = activeSend || canResume ? 25 : 0
+    let extra: CGFloat = activeSend || canResume ? Measures.composerAlternateSendSlot : 0
     composer.put(attach, Measures.composerActionInset, y, actionHeight, actionHeight)
-    let right = w - (question ? 163 : activeSend ? 123 : 47) - extra
+    let right = w - (question ? Measures.composerQuestionSlot
+      : activeSend ? Measures.composerSendWorkingSlot : Measures.composerSendRestingSlot) - extra
     #if !FOX_STORE
-      composer.put(microphone, right - 25, y, 24, actionHeight)
+      composer.put(microphone, right - Measures.composerMicrophoneSlot, y, Measures.composerMicrophoneWidth, actionHeight)
       composer.put(voiceStatus, 43, y + 5, 119, 19)
       composer.put(cancelVoiceDownload, 166, y, 113, actionHeight)
-      let trailing = right - 53
+      let trailing = right - Measures.composerOverflowSlot - Measures.composerMicrophoneSlot
     #else
-      let trailing = right - 28
+      let trailing = right - Measures.composerOverflowSlot
     #endif
-    composer.put(composerOverflow, trailing + 1, y, 26, actionHeight)
+    composer.put(composerOverflow, trailing + 1, y, Measures.composerOverflowWidth, actionHeight)
     composer.put(sendingStatus, 41, y + 5, max(0, trailing - 180), 19)
     composer.put(contextLabel, 43, y + 5, 120, 19)
     if !sendingStatus.isHidden { contextLabel.isHidden = true }
     let choice = catalog.isEmpty ? chooseAgent : modelControl
-    let choiceWidth = max(0, min(trailing - 39, choice.intrinsicContentSize.width + 15))
+    let choiceWidth = max(0, min(trailing - Measures.composerModelLeadingClearance, choice.intrinsicContentSize.width + Measures.composerModelPadding))
     composer.put(chooseAgent, trailing - choiceWidth, y, choiceWidth, actionHeight)
     composer.put(modelControl, trailing - choiceWidth, y, choiceWidth, actionHeight)
     composer.put(stop, w - (activeSend ? 72 + extra : 39), y, 28, actionHeight)
@@ -923,7 +929,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     composer.put(resumeButton, w - 87, y, 78, actionHeight)
     if question {
       let answerWidth: CGFloat = composerRequest.next.title == "Next" ? 77 : 137
-      composer.put(composerRequest.answerField, 14, top + 1, w - 28, 27)
+      composer.put(composerRequest.answerField, 14, textY - 3, w - 28, 27)
       composer.put(composerRequest.next, w - answerWidth - 8, y, answerWidth, 28)
       composer.put(composerRequest.previous, w - answerWidth - 43, y, 30, 28)
     } else {

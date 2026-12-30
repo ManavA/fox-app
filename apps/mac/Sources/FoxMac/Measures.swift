@@ -16,6 +16,27 @@ import AppKit
   static let sidebarEmptyRowHeight: CGFloat = 52
   static let sidebarMetaHeight: CGFloat = 18
   static let sidebarFilterWidth: CGFloat = 28
+  static let sidebarFooterInset: CGFloat = 6
+  static let sidebarFooterStatusLeading: CGFloat = 47
+  static let sidebarFooterStatusPitch: CGFloat = 30
+  static let sidebarFooterStatusBottom: CGFloat = 31
+  static let sidebarFooterStatusHeight: CGFloat = 22
+  static let sidebarResizeWidth: CGFloat = 6
+  static let windowControlsGap: CGFloat = 38
+  static let sidebarBrandGap: CGFloat = 36
+  static let sidebarBrandHeight: CGFloat = 40
+  static let sidebarBrandMinimumWidth: CGFloat = 180
+  static let sidebarCountWidth: CGFloat = 24
+  static let toolbarWarningInset: CGFloat = 10
+  static let toolbarWarningHeight: CGFloat = 22
+  static let toolbarProjectMaximum: CGFloat = 180
+  static let toolbarProjectInset: CGFloat = 14
+  static let toolbarChangesInset: CGFloat = 22
+  static let emptyWorkspaceActionWidth: CGFloat = 106
+  static let emptyWorkspaceHintInset: CGFloat = 8
+  static let emptyWorkspaceReopenGap: CGFloat = 12
+  static let emptyWorkspaceHintHeight: CGFloat = 23
+  static let emptyWorkspaceHintOffset: CGFloat = 3
   static let tabInset: CGFloat = 8
   static let tabHeight: CGFloat = 28
   static let chromeControl: CGFloat = 28
@@ -46,6 +67,37 @@ import AppKit
   static let composerActionInset: CGFloat = 8
   static let sendSize: CGFloat = 32
 
+  static let composerCompactThreshold: CGFloat = 355
+  static let composerQueueHeight: CGFloat = 26
+  static let composerSessionHeight: CGFloat = 25
+  static let composerWarningHeight: CGFloat = 18
+  static let composerAttachmentHeight: CGFloat = 56
+  static let composerBottomInset: CGFloat = 19
+  static let composerStatusHeight: CGFloat = 29
+  static let composerTextTop: CGFloat = 16
+  static let composerAttachmentTextTop: CGFloat = 66
+  static let composerEditorInset: CGFloat = 11
+  static let composerEditorBottom: CGFloat = 45
+  static let composerSendRestingSlot: CGFloat = 47
+  static let composerSendWorkingSlot: CGFloat = 123
+  static let composerQuestionSlot: CGFloat = 163
+  static let composerAlternateSendSlot: CGFloat = 25
+  static let composerOverflowWidth: CGFloat = 26
+  static let composerOverflowSlot: CGFloat = 28
+  static let composerMicrophoneWidth: CGFloat = 24
+  static let composerMicrophoneSlot: CGFloat = 25
+  static let composerModelPadding: CGFloat = 15
+  static let composerModelLeadingClearance: CGFloat = 39
+  static let composerContextGap: CGFloat = 4
+  static let composerContextHeight: CGFloat = 26
+  static let chatDetailsWidth: CGFloat = 108
+  static let chatDetailsHeight: CGFloat = 24
+  static let proofInset: CGFloat = 8
+  static let proofIconGap: CGFloat = 6
+  static let proofLabelHeight: CGFloat = 18
+  static let proofHeaderHeight: CGFloat = 34
+  static let proofEvidenceGap: CGFloat = 4
+
   static let highlightRadius: CGFloat = 4
   static let rowRadius: CGFloat = 6
   static let controlRadius: CGFloat = 8
@@ -67,6 +119,10 @@ import AppKit
   static let detailsBottomGap: CGFloat = 12
   static let tablePadding: CGFloat = 8
 
+  static let bulletTypeIncrease: CGFloat = 2
+  static let fileBadgeRadius: CGFloat = 2
+  static let foldSymbol: CGFloat = 9
+  static let outputBottomPadding: CGFloat = 8
   static let disclosureSymbol: CGFloat = 12
   static let sidebarTitleOffset: CGFloat = 90
   static let compactSymbol: CGFloat = 14
@@ -74,8 +130,8 @@ import AppKit
   static let utilitySymbol: CGFloat = 20
   static let thinStroke: CGFloat = 1.25
   static let focusWidth: CGFloat = 2
-  static let sidebarGrainOpacity: CGFloat = 0.018
-  static let sidebarMaterialOpacity: CGFloat = 0.05
+  static let sidebarGrainOpacity: CGFloat = 0.035
+  static let t3ChatGrainOpacity: CGFloat = 7 / 255
   static let symbolWeight: NSFont.Weight = .light
 
   static func chatInset(for width: CGFloat) -> CGFloat {

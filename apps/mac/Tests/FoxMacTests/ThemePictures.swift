@@ -97,7 +97,7 @@ struct ThemePictures {
           Node.js v26.15.1
           """, exitCode: 1)),
       .init(id: "edit", role: .diff, text: "trail-map/distance.ts",
-        createdAt: start.addingTimeInterval(2), additions: 1, deletions: 1, runID: run,
+        createdAt: start.addingTimeInterval(2), runID: run,
         detail: .diff(path: "trail-map/distance.ts", patch: "-return a - b\n+return Math.abs(a - b)")),
       .init(id: "diff", role: .tool, text: "git diff", createdAt: start.addingTimeInterval(3),
         isCommand: true, runID: run, detail: .tool(input: "git diff", output: "", exitCode: 0)),
@@ -144,7 +144,7 @@ struct ThemePictures {
       preferences.mode = mode
       preferences.agent = "codex"
       preferences.model = "gpt-5.4"
-      preferences.boringSidebarEnabled = false
+      preferences.boringSidebarEnabled = true
       preferences.sidebarAgentsByState = true
       workspace.apply(preferences)
       workspace.update(.init(projects: [trail]))
@@ -184,7 +184,7 @@ struct ThemePictures {
       try await shot("main-one-chat")
 
       preferences.look = .oled
-      preferences.boringSidebarEnabled = false
+      preferences.boringSidebarEnabled = true
       preferences.sidebarAgentsByState = true
       workspace.apply(preferences)
       if !workspace.sidebar.s.sidebarAgentsByState {
@@ -204,7 +204,7 @@ struct ThemePictures {
       alternate.toggle("failed")
       alternate.scrollToMessage("failed")
       let offset = alternate.contentView.bounds.minY
-      alternate.contentView.scroll(to: NSPoint(x: 0, y: offset + 232))
+      alternate.contentView.scroll(to: NSPoint(x: 0, y: offset + 253))
       alternate.reflectScrolledClipView(alternate.contentView)
       try await shot("conversation-table-and-code")
     }

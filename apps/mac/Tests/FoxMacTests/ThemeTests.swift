@@ -13,15 +13,26 @@ struct NativeThemeTests {
     preferences.mode = mode
     let style = Style(preferences, offscreen: true)
     #expect(style.activeTab != style.pressed)
-    #expect(style.sidebarSelected == style.activeTab)
+    #expect(style.sidebarSelected != style.activeTab)
+    #expect(style.windowLine != style.codeLine)
+    #expect(style.composerLine.contrast(with: style.composerSurface) > 1.1)
     #expect(style.sidebarAdditionalSelection != style.sidebarSelected)
     #expect(style.tabEdge.contrast(with: style.activeTab) < 1.5)
     #expect(style.windowLine.contrast(with: style.canvas) < style.line.contrast(with: style.canvas))
     let conversation = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
     #expect(conversation.composer.layer?.cornerRadius == Measures.composerRadius)
     #expect(conversation.composer.layer?.borderColor == style.composerLine.cgColor)
-    if mode == .light { #expect(style.composerLine == style.line) }
-    else { #expect(style.composerLine != style.windowLine) }
+    let highlights = conversation.composer.layer?.sublayers?.compactMap { $0 as? CAShapeLayer } ?? []
+    let gradients = conversation.composer.layer?.sublayers?.compactMap { $0 as? CAGradientLayer } ?? []
+    if mode == .light {
+      #expect(style.composerLine == style.line)
+      #expect(highlights.isEmpty && gradients.isEmpty)
+    } else {
+      #expect(style.composerLine != style.windowLine)
+      #expect(highlights.first?.strokeColor == style.composerHighlight?.cgColor)
+      #expect(gradients.first?.colors?.count == 2)
+      #expect(style.composerBottom != style.composerSurface)
+    }
     #expect(conversation.composer.layer?.borderWidth == Measures.hairline(in: nil))
     #expect(Measures.hairline(scale: 2) == 0.5)
     #expect(Measures.hairline(scale: 1) == 1)
@@ -29,6 +40,47 @@ struct NativeThemeTests {
     #expect(style.chromeFill(selected: false, hovering: true) == style.hover)
     #expect(style.chromeFill(selected: false, hovering: false) == .clear)
     #expect(style.chromeFill(selected: true, hovering: true, pressing: true) == style.pressed)
+  }
+
+  @Test func workspaceWordmarkOpensHomeWithoutDuplicatingTheDraft() throws {
+    let app = Application(server: FixtureServer(), live: false)
+    defer { app.main.close() }
+    let workspace = app.workspace
+    workspace.update(.init(
+      projects: [.init(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+      chats: [.init(id: "distance", projectID: "trail", title: "Fix the distance function",
+        status: .idle, updatedAt: .distantPast)]))
+    workspace.open("distance")
+    let home = workspace.sidebarName
+    #expect(home.title == "Fox")
+    #expect(home.accessibilityRole() == .link)
+    #expect(home.becomeFirstResponder())
+    home.performClick(nil)
+    let draft = try #require(workspace.focused)
+    #expect(draft.isHero)
+    #expect(draft.draft.newChat?.projectID == "trail")
+    home.performClick(nil)
+    #expect(workspace.focused === draft)
+  }
+
+  @Test func collapsedProjectCountOnlyIncludesHiddenChats() {
+    var preferences = Preferences()
+    preferences.boringSidebarEnabled = true
+    let sidebar = SourceList(Style(preferences))
+    let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+    sidebar.opened = [trail.id]
+    let chats = [
+      Chat(id: "distance", projectID: trail.id, title: "Fix the distance function",
+        status: .idle, updatedAt: .distantPast),
+      Chat(id: "tests", projectID: trail.id, title: "Check both argument orders",
+        status: .idle, updatedAt: .distantPast),
+    ]
+    sidebar.update(.init(projects: [trail], chats: chats), "distance")
+    #expect(sidebar.entries.first { $0.project?.id == trail.id }?.countLabel == nil)
+    sidebar.toggleProject(trail.id)
+    #expect(sidebar.entries.first { $0.project?.id == trail.id }?.countLabel == "1")
+    #expect(sidebar.entries.contains { $0.chat?.id == "distance" })
+    #expect(!sidebar.entries.contains { $0.chat?.id == "tests" })
   }
 
   @Test func sidebarListSwitchChangesTheCurrentWindowWithoutSavingPreferences() throws {
@@ -275,16 +327,16 @@ extension NativeThemeTests {
       check("choose agent", chooserInk, composerColor)
       check("composer hint", hintInk, composerColor)
       check("active tab", s.text, s.activeTab)
-      check("inactive tab", s.muted, s.sidebar)
+      check("inactive tab", s.muted, s.titlebarSurface)
       check("focus indicator", s.accent, s.sidebar, 3)
-      check("header icon", s.muted, s.sidebar, 3)
+      check("header icon", s.muted, s.titlebarSurface, 3)
       for background in [s.hover, s.pressed] {
         check("interactive tab", s.muted, background)
         check("interactive icon", s.text, background, 3)
       }
       for grain in [0, 0xffffff] {
         let renderedSidebar = s.sidebar.mixed(
-          toward: NSColor(rgb: grain), amount: SidebarSurface.grainOpacity)
+          toward: NSColor(rgb: grain), amount: s.sidebarGrainOpacity)
         check("sidebar title", s.sidebarText, renderedSidebar)
         check("sidebar muted text", s.sidebarMuted, renderedSidebar)
         check("sidebar icon", s.sidebarMuted, renderedSidebar, 3)
@@ -485,7 +537,7 @@ extension NativeThemeTests {
       try ink("'clean'")
         == style.code["string"]?.readable(on: [style.inlineCodeSurface]))
     #expect(try ink("42") == style.code["number"]?.readable(on: [style.inlineCodeSurface]))
-    #expect(try ink("SW file.swift") == style.blue)
+    #expect(try ink("file.swift") == style.blue)
     let rendered = TranscriptText()
     _ = rendered.bind(value, width: 420)
     let chip = (value.string as NSString).range(of: "Math.abs(a - b)").location
@@ -499,7 +551,7 @@ extension NativeThemeTests {
       if let url = link as? URL, let file = TranscriptFileLink(url: url) { paths.append(file.path) }
     }
     #expect(paths == ["Sources/file.swift", "/sample/My Docs/file.swift"])
-    #expect(style.inlineCode != style.text)
+    #expect(value.attribute(.attachment, at: (value.string as NSString).range(of: "\u{FFFC}").location, effectiveRange: nil) is NSTextAttachment)
     for value in ["Math.abs(a - b)", "origin/main", "z-ai/glm-5.3", "patches/subdir/"] {
       #expect(try ink(value) == style.inlineCode)
     }

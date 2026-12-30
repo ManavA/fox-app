@@ -219,6 +219,9 @@ extension NSColor {
     red, amber, green, blue, sidebarText, sidebarMuted, tabEdge, hover, pressed,
     codeBackground, codeHeader, sidebarSelected, sidebarAdditionalSelection, activeTab, codeMuted, codeAdded, codeRemoved,
     inlineCode, inlineLink, inlineCodeSurface, windowLine, codeLine, composerSurface, composerLine: NSColor
+  let sidebarSelectionEdge, titlebarSurface, titlebarLine, proofLine: NSColor
+  let composerHighlight, composerBottom: NSColor?
+  let sidebarGrainOpacity: CGFloat
   let code: [String: NSColor]
   var sendHover: NSColor { accent.mixed(toward: canvas, amount: 0.12).readable(on: [onAccent]) }
   var keyword: NSColor { code["keyword"] ?? text }
@@ -264,6 +267,8 @@ extension NSColor {
       preconditionFailure("A built-in theme must have an appearance")
     }
     canvas = NSColor(rgb: colors.canvas)
+    let grainOpacity = look.id == "t3-chat" ? Measures.t3ChatGrainOpacity : Measures.sidebarGrainOpacity
+    sidebarGrainOpacity = grainOpacity
     let sidebarBase = NSColor(rgb: colors.sidebar)
     sidebar = sidebarBase
     panel = NSColor(rgb: colors.panel)
@@ -275,20 +280,29 @@ extension NSColor {
     let selectionFill = NSColor(rgb: colors.selected)
     let raisedSelection = look == .fox || dark && look == .oled
       ? selectionFill.mixed(toward: raised, amount: 0.12) : raised
-    activeTab = raisedSelection
     sidebarSelected = raisedSelection
-    sidebarAdditionalSelection = hover.mixed(toward: raisedSelection, amount: 0.45)
-    composerSurface = dark ? raised : panel
-    let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, activeTab]
+    activeTab = raisedSelection.mixed(toward: sidebar, amount: dark ? 0.12 : 0.10)
+    sidebarAdditionalSelection = hover.mixed(toward: sidebarSelected, amount: 0.45)
+    composerSurface = dark ? raised.mixed(toward: canvas, amount: 0.12) : panel
+    titlebarSurface = dark && look == .oled ? panel : sidebar
+    let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, activeTab, composerSurface, titlebarSurface]
     let contrast = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     text = ink.readable(on: backgrounds)
     line = contrast ? text : NSColor(rgb: colors.line)
     muted = contrast ? text : NSColor(rgb: colors.muted).readable(on: backgrounds)
     windowLine = contrast ? text : canvas.mixed(toward: line, amount: 0.52)
-    codeLine = contrast ? text : canvas.mixed(toward: line, amount: 0.82)
-    tabEdge = contrast ? text : activeTab.mixed(toward: line, amount: 0.3)
+    codeLine = contrast ? text : canvas.mixed(toward: line, amount: 0.92)
     let input = NSColor(rgb: colors.line).mixed(toward: ink, amount: 0.14)
-    composerLine = contrast ? text : dark ? canvas.mixed(toward: input, amount: 0.30) : line
+    titlebarLine = contrast ? text : look == .oled && dark ? ink.withAlphaComponent(0.3) : input
+    proofLine = contrast ? text : line
+    tabEdge = contrast ? text : activeTab.mixed(toward: dark ? sidebar : line, amount: 0.26)
+    sidebarSelectionEdge = contrast ? text : dark ? .clear : sidebarSelected.mixed(toward: line, amount: 0.55)
+    composerLine = contrast ? text : dark ? composerSurface.mixed(toward: input, amount: 0.30) : line
+    composerHighlight = dark && !contrast
+      ? composerSurface.mixed(toward: look == .oled ? ink : input, amount: look == .oled ? 0.06 : 0.12)
+      : nil
+    composerBottom = dark && !contrast
+      ? composerSurface.mixed(toward: canvas, amount: look == .oled ? 0.18 : 0.08) : nil
     accent = NSColor(rgb: colors.accent).readable(on: backgrounds)
     onAccent = NSColor(rgb: colors.onAccent).readable(on: [accent])
     red = NSColor(rgb: colors.red).readable(on: backgrounds)
@@ -297,7 +311,7 @@ extension NSColor {
     blue = NSColor(rgb: colors.infoForeground).readable(on: backgrounds)
     let sidebarSurfaces = [sidebar, hover, pressed, sidebarSelected, sidebarAdditionalSelection]
       + [0, 0xffffff].map {
-        sidebarBase.mixed(toward: NSColor(rgb: $0), amount: SidebarSurface.grainOpacity)
+        sidebarBase.mixed(toward: NSColor(rgb: $0), amount: grainOpacity)
       }
     sidebarText = NSColor(rgb: colors.sidebarText).readable(on: sidebarSurfaces)
     sidebarMuted =
@@ -313,10 +327,12 @@ extension NSColor {
     codeMuted = NSColor(rgb: colors.muted).readable(on: [codeSurface, header, hover, pressed])
     codeAdded = NSColor(rgb: colors.addedForeground).readable(on: [codeSurface, canvas, panel])
     codeRemoved = NSColor(rgb: colors.removedForeground).readable(on: [codeSurface, canvas, panel])
-    let chip = canvas.mixed(toward: text, amount: 0.08)
+    let chip = !dark && look.id == "t3-chat" ? message : canvas.mixed(toward: text, amount: 0.08)
     inlineCodeSurface = chip
     inlineLink = accent.readable(on: [chip])
-    inlineCode = NSColor(rgb: dark ? 0xffb59b : 0xa8350c).readable(on: [chip])
+    let chipInk = look == .oled || (dark && look == .fox)
+      ? NSColor(rgb: dark ? 0xffb59b : 0xa8350c) : ink
+    inlineCode = chipInk.readable(on: [chip])
 
     let terminalBackground = NSColor(rgb: colors.terminalBackground)
     let selection = NSColor(rgb: colors.terminalSelection)
@@ -481,6 +497,42 @@ final class Choice: NSPopUpButton {
 }
 class Surface: NSView {
   private var drawsHairline = false
+  private var insetHighlight: CAShapeLayer?
+  private var surfaceGradient: CAGradientLayer?
+
+  func setSurfaceGradient(from top: NSColor, to bottom: NSColor?) {
+    guard let bottom, let layer else {
+      surfaceGradient?.removeFromSuperlayer()
+      surfaceGradient = nil
+      return
+    }
+    let gradient = surfaceGradient ?? CAGradientLayer()
+    gradient.colors = [top.cgColor, bottom.cgColor]
+    gradient.startPoint = CGPoint(x: 0.5, y: layer.isGeometryFlipped ? 0 : 1)
+    gradient.endPoint = CGPoint(x: 0.5, y: layer.isGeometryFlipped ? 1 : 0)
+    if surfaceGradient == nil { layer.insertSublayer(gradient, at: 0) }
+    surfaceGradient = gradient
+    updateHairline()
+  }
+
+  func setInsetHighlight(_ color: NSColor?) {
+    guard let color, let layer else {
+      insetHighlight?.removeFromSuperlayer()
+      insetHighlight = nil
+      return
+    }
+    let highlight = insetHighlight ?? CAShapeLayer()
+    highlight.strokeColor = color.cgColor
+    highlight.fillColor = nil
+    if insetHighlight == nil { layer.addSublayer(highlight) }
+    insetHighlight = highlight
+    updateHairline()
+  }
+
+  override func layout() {
+    super.layout()
+    updateHairline()
+  }
   override var isFlipped: Bool { true }
 
   func paintChrome(_ color: NSColor, radius: CGFloat, edge: NSColor?) {
@@ -500,9 +552,25 @@ class Surface: NSView {
   }
 
   private func updateHairline() {
-    if drawsHairline && layer?.borderColor != nil {
-      layer?.borderWidth = Measures.hairline(in: window)
+    let weight = Measures.hairline(in: window)
+    if drawsHairline && layer?.borderColor != nil { layer?.borderWidth = weight }
+    guard let layer, bounds.width > 0, bounds.height > 0,
+      surfaceGradient != nil || insetHighlight != nil else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    if let surfaceGradient {
+      surfaceGradient.frame = layer.bounds.insetBy(dx: weight, dy: weight)
+      surfaceGradient.cornerRadius = max(0, layer.cornerRadius - weight)
     }
+    if let insetHighlight {
+      let inset = weight * 1.5
+      let radius = max(0, layer.cornerRadius - inset)
+      insetHighlight.frame = layer.bounds
+      insetHighlight.lineWidth = weight
+      insetHighlight.path = CGPath(roundedRect: layer.bounds.insetBy(dx: inset, dy: inset),
+        cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+    CATransaction.commit()
   }
 }
 extension NSView {
@@ -512,6 +580,10 @@ extension NSView {
     layer?.cornerRadius = radius
     layer?.borderWidth = border == nil ? 0 : 1
     layer?.borderColor = border?.cgColor
+  }
+  func paintHairline(_ color: NSColor, radius: CGFloat, edge: NSColor?) {
+    paint(color, radius, edge)
+    if edge != nil { layer?.borderWidth = Measures.hairline(in: window) }
   }
   func put(_ v: NSView, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
     if v.superview !== self { addSubview(v) }
