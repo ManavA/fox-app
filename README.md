@@ -47,7 +47,7 @@ _Recording at about three times normal speed. A script checks each move._
 
 ![Illustration of the paths from parseInvoice to the billing and printing functions and their tests](./docs/images/scene-impact.gif)
 
-Agents share one **memory** across chats, models and months. Codex saves a decision and its reason. Claude finds it days later in a new chat. The handoff board keeps unfinished steps for the next agent.
+The **memory** is a file on your computer. Agents save decisions with the reason and the date. Any agent in the same project can search it from a new chat. Notes that you replace stay in the history. Unfinished steps go on a handoff board.
 
 > Why do we keep sessions in Postgres? Find the saved decision and check it against the code.
 
