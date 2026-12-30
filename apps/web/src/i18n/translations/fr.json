@@ -14880,5 +14880,7 @@
     ],
     " pour cent"
   ],
-  "6d1433c7ab71db75": "Incertitude, aucun changement"
+  "6d1433c7ab71db75": "Incertitude, aucun changement",
+  "d3f14bae0a5b1fab": [["free"], " sur ", ["total"], " Go de mémoire graphique libres"],
+  "ab08aafbad377d0b": [["size"], " Go à télécharger, moteur d’exécution compris"]
 }

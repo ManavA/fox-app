@@ -11,7 +11,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { localModelSupervisorArguments } from "./modelSupervisor.ts";
 import type { DecisionRequest, DecisionStatus } from "@t3tools/contracts/decisionEngine";
 import { askSystemOne } from "./systemOne.ts";
-import { installedLocalModelRunner } from "./runnerInstaller.ts";
+import { installedLocalModelRunner, type LocalModelRunnerBackend } from "./runnerInstaller.ts";
 import type { LocalModelLease } from "./modelDownloads.ts";
 
 export class IdleModel {
@@ -40,24 +40,41 @@ export class IdleModel {
   }
 }
 
-export async function findLocalModelProgram(configured: string | null, dataDir?: string) {
+export async function findLocalModelProgram(
+  configured: string | null,
+  dataDir?: string,
+  backend?: LocalModelRunnerBackend,
+) {
   const name = "llama-server";
+  const installed = dataDir
+    ? await installedLocalModelRunner(dataDir, undefined, undefined, backend)
+    : null;
   const locations = [
-    NodePath.join(NodePath.dirname(process.execPath), name),
-    NodePath.join(NodePath.dirname(process.execPath), "resources", "bin", name),
-    NodePath.join(NodePath.dirname(process.execPath), "..", "Resources", "bin", name),
+    ...(backend === "cuda"
+      ? []
+      : [
+          NodePath.join(NodePath.dirname(process.execPath), name),
+          NodePath.join(NodePath.dirname(process.execPath), "resources", "bin", name),
+          NodePath.join(NodePath.dirname(process.execPath), "..", "Resources", "bin", name),
+        ]),
     ...(configured && NodePath.isAbsolute(configured) ? [configured] : []),
-    ...(dataDir ? [await installedLocalModelRunner(dataDir)].filter((path) => path !== null) : []),
-    ...(process.env.PATH ?? "")
-      .split(NodePath.delimiter)
-      .filter(NodePath.isAbsolute)
-      .map((path) => NodePath.join(path, name)),
+    ...(installed ? [installed.program] : []),
+    ...(backend === "cuda"
+      ? []
+      : (process.env.PATH ?? "")
+          .split(NodePath.delimiter)
+          .filter(NodePath.isAbsolute)
+          .map((path) => NodePath.join(path, name))),
   ];
   for (const location of locations) {
     try {
       if (!(await NodeFSP.stat(location)).isFile()) continue;
       await NodeFSP.access(location, NodeFS.constants.X_OK);
-      return await NodeFSP.realpath(location);
+      const program = await NodeFSP.realpath(location);
+      return {
+        program,
+        libraryPath: program === installed?.program ? installed.libraryPath : undefined,
+      };
     } catch {
       // Continue to the next candidate.
     }
@@ -96,9 +113,10 @@ async function programIdentity(path: string, signal?: AbortSignal) {
 export async function resolveLocalModelProgramIdentity(
   configured: string | null,
   dataDir?: string,
+  backend?: LocalModelRunnerBackend,
 ) {
-  const program = await findLocalModelProgram(configured, dataDir);
-  return program ? programIdentity(program) : undefined;
+  const runner = await findLocalModelProgram(configured, dataDir, backend);
+  return runner ? programIdentity(runner.program) : undefined;
 }
 
 interface TextPrompt {
@@ -157,6 +175,7 @@ interface ModelStart {
   readonly mode?: "text" | "decision";
   readonly deviceArgs?: ReadonlyArray<string>;
   readonly deviceEnv?: NodeJS.ProcessEnv;
+  readonly runnerBackend?: LocalModelRunnerBackend;
   readonly acquire: (signal: AbortSignal) => Promise<LocalModelLease>;
 }
 
@@ -210,11 +229,16 @@ export class LocalModelRunner {
     let release: (() => void) | undefined;
     let keyDir: string | undefined;
     try {
-      const program = await findLocalModelProgram(input.programPath, input.dataDir);
-      if (!program) {
+      const runner = await findLocalModelProgram(
+        input.programPath,
+        input.dataDir,
+        input.runnerBackend,
+      );
+      if (!runner) {
         this.state = "missing";
         return false;
       }
+      const { program, libraryPath } = runner;
       this.#programIdentity = await programIdentity(program, signal);
       const lease = await input.acquire(signal);
       release = lease.release;
@@ -267,7 +291,12 @@ export class LocalModelRunner {
         {
           detached: true,
           stdio: ["pipe", "ignore", "ignore", "ignore", ...fds],
-          env: { PATH: process.env.PATH, ELECTRON_RUN_AS_NODE: "1", ...input.deviceEnv },
+          env: {
+            PATH: process.env.PATH,
+            ELECTRON_RUN_AS_NODE: "1",
+            ...input.deviceEnv,
+            ...(libraryPath ? { LD_LIBRARY_PATH: libraryPath } : {}),
+          },
           windowsHide: true,
         },
       );

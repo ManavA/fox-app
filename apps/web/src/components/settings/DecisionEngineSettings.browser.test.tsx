@@ -226,3 +226,36 @@ it("can download the runner again when model files are already present", async (
   await screen.getByRole("button", { name: "Download Local example" }).click();
   expect(actions).toEqual([{ action: "download", modelId: "local" }]);
 });
+
+it("shows the selected graphics card and includes the missing runner in the download size", async () => {
+  await using screen = await render(
+    <LocalModelsSettings
+      status={{
+        ...status,
+        hardware: {
+          platform: "linux-graphics",
+          chip: null,
+          gpuName: "NVIDIA GeForce RTX 4070 Ti SUPER",
+          memoryBytes: 16_000_000_000,
+          freeMemoryBytes: 12_000_000_000,
+          diskBytes: null,
+        },
+        runner: "missing",
+        runnerDownloadBytes: 672_880_591,
+        models: [
+          {
+            ...model,
+            download: { ...model.download, totalBytes: 3_816_314_208 },
+          },
+        ],
+      }}
+      onAction={() => {}}
+    />,
+  );
+
+  await expect.element(screen.getByText(/NVIDIA GeForce RTX 4070 Ti SUPER/)).toBeVisible();
+  await expect.element(screen.getByText(/4.5 GB to download, including the runner/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Download Local example" }))
+    .toBeEnabled();
+});

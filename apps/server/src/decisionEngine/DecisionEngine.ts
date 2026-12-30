@@ -22,6 +22,7 @@ import { getLocalModel, localModelCatalog } from "./catalog.ts";
 import { DecisionEngineCore, shouldEnable } from "./engine.ts";
 import { createLocalModelDownloads } from "./modelDownloads.ts";
 import { assessLocalModelFit, resolveLocalModelExecution } from "./modelFit.ts";
+import { localModelRunnerDownloadBytes } from "./runnerInstaller.ts";
 import {
   findLocalModelProgram,
   LocalModelRunner,
@@ -103,8 +104,8 @@ const make = Effect.gen(function* () {
   let textActive = false;
   let hardware: { at: number; value: ReturnType<typeof detectExecution> } | undefined;
 
-  const readHardware = () => {
-    if (!hardware || now() - hardware.at > 15_000) {
+  const readHardware = (force = false) => {
+    if (force || !hardware || now() - hardware.at > 15_000) {
       hardware = { at: now(), value: detectExecution() };
     }
     return hardware.value;
@@ -135,11 +136,13 @@ const make = Effect.gen(function* () {
   };
   const fitFor = async (modelId: string, force = false) => {
     const [detected, download] = await Promise.all([
-      force ? detectExecution() : readHardware(),
+      readHardware(force),
       downloads.status(modelId),
     ]);
+    const { freeMemoryBytes, ...hardware } = detected.hardware;
     const fit = assessLocalModelFit(getLocalModel(modelId), {
-      ...detected.hardware,
+      ...hardware,
+      ...(freeMemoryBytes !== undefined && !runner.ready(modelId) ? { freeMemoryBytes } : {}),
       diskBytes:
         detected.hardware.diskBytes === null
           ? null
@@ -148,16 +151,10 @@ const make = Effect.gen(function* () {
     return { fit, download, execution: detected };
   };
   const startModel = async (modelId: string, allowed: () => boolean) => {
-    const model = getLocalModel(modelId);
-    const { fit, download, execution } = await fitFor(modelId);
-    if (
-      shutDown ||
-      !allowed() ||
-      !model.ready ||
-      fit.rating === "does-not-fit" ||
-      download.state !== "installed"
-    )
-      return false;
+    if (shutDown || !allowed() || !getLocalModel(modelId).ready) return false;
+    if (runner.ready(modelId)) return true;
+    const { fit, download, execution } = await fitFor(modelId, true);
+    if (shutDown || !allowed() || !fit.compatible || download.state !== "installed") return false;
     return runner.start({
       id: modelId,
       dataDir: stateDir,
@@ -166,6 +163,7 @@ const make = Effect.gen(function* () {
       memoryBytes: fit.requiredMemoryBytes,
       freeMemory: execution.freeMemory,
       deviceArgs: execution.deviceArgs,
+      ...(execution.runnerBackend ? { runnerBackend: execution.runnerBackend } : {}),
       ...(execution.deviceEnv ? { deviceEnv: execution.deviceEnv } : {}),
       acquire: (signal) => downloads.acquire(modelId, signal),
     });
@@ -274,7 +272,7 @@ const make = Effect.gen(function* () {
   };
 
   const status = async (canManage: boolean): Promise<DecisionStatus> => {
-    const { hardware: detected } = await readHardware();
+    const { hardware: detected, runnerBackend } = await readHardware();
     const models = await Promise.all(
       localModelCatalog
         .filter((model) => model.ready)
@@ -283,15 +281,20 @@ const make = Effect.gen(function* () {
           return { entry, fit, download };
         }),
     );
+    const program = await findLocalModelProgram(settings.programPath, stateDir, runnerBackend);
     const runnerState =
-      runner.state === "stopped" && !(await findLocalModelProgram(settings.programPath, stateDir))
-        ? "missing"
+      runner.state === "stopped" || runner.state === "missing"
+        ? program
+          ? "stopped"
+          : "missing"
         : runner.state;
     const identity =
-      trials.length > 0
-        ? await resolveLocalModelProgramIdentity(settings.programPath, stateDir).catch(
-            () => undefined,
-          )
+      trials.length > 0 && program
+        ? await resolveLocalModelProgramIdentity(
+            settings.programPath,
+            stateDir,
+            runnerBackend,
+          ).catch(() => undefined)
         : undefined;
     return {
       canManage,
@@ -299,6 +302,9 @@ const make = Effect.gen(function* () {
       hardware: detected,
       models,
       runner: runnerState,
+      runnerDownloadBytes: program
+        ? 0
+        : localModelRunnerDownloadBytes(platform, architecture, runnerBackend),
       settings: canManage ? settings : { ...settings, programPath: null },
       trialRunning: activeTrial !== undefined,
       trials: trials.filter(
@@ -345,10 +351,10 @@ const make = Effect.gen(function* () {
     if (!model) throw new DecisionSettingsError({ message: "This model is unavailable in Fox." });
     switch (action.action) {
       case "download": {
-        const { fit } = await fitFor(modelId, true);
+        const { execution, fit } = await fitFor(modelId, true);
         if (fit.rating === "does-not-fit")
           throw new DecisionSettingsError({ message: fit.reason ?? "This model does not fit." });
-        await downloads.start(modelId, settings.programPath);
+        await downloads.start(modelId, settings.programPath, execution.runnerBackend);
         return;
       }
       case "model-off":

@@ -15719,5 +15719,7 @@
     ],
     " procent pewności"
   ],
-  "6d1433c7ab71db75": "Brak pewności, bez zmian"
+  "6d1433c7ab71db75": "Brak pewności, bez zmian",
+  "d3f14bae0a5b1fab": [["free"], " z ", ["total"], " GB wolnej pamięci graficznej"],
+  "ab08aafbad377d0b": [["size"], " GB do pobrania, łącznie z programem uruchamiającym"]
 }
