@@ -44,7 +44,7 @@
       guard ready else { throw EngineCheckError.failed("Automatic local pairing failed.") }
       print("Engine ready in \(began.duration(to: clock.now))")
       fflush(nil)
-      try await checkSetupSession(server, base: host.base)
+      try await checkSetupSession(server)
       let second = Engine()
       let joined = try await second.start(expectedID: host.environmentID)
       guard joined.pid == host.pid, !second.ownsRunningHost else {
@@ -135,21 +135,19 @@
     }
   }
 
-  private func checkSetupSession(_ server: RemoteServer, base: URL) async throws {
-    let cookies = try await EngineSetup.browserCookies(server: server, base: base)
-    let config = URLSessionConfiguration.ephemeral
-    config.httpShouldSetCookies = false
-    config.urlCredentialStorage = nil
-    let session = URLSession(configuration: config)
-    defer { session.invalidateAndCancel() }
-    var request = URLRequest(url: base.appending(path: "api/auth/session"), timeoutInterval: 3)
-    request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: cookies)
-    let (body, response) = try await session.data(for: request)
-    struct BrowserSession: Decodable { let authenticated: Bool }
-    guard (response as? HTTPURLResponse)?.statusCode == 200,
-      try JSONDecoder().decode(BrowserSession.self, from: body).authenticated
-    else { throw EngineCheckError.failed("The local setup browser session wasn’t authenticated.") }
-    print("Verified the authenticated agent setup browser session.")
+  private func checkSetupSession(_ server: RemoteServer) async throws {
+    for try await providers in server.setupAgents() {
+      guard providers.contains(where: { $0.id == "engineFake" }) else {
+        throw EngineCheckError.failed("The native Agents page did not list the fake agent.")
+      }
+      guard try await server.githubSetup()?.version?.value?.contains("2.90.0") == true else {
+        throw EngineCheckError.failed("GitHub discovery did not find the fake CLI.")
+      }
+      try await server.refreshSetupAgent("engineFake")
+      print("Verified native Agents catalog, refresh and GitHub discovery.")
+      return
+    }
+    throw EngineCheckError.failed("The native Agents catalog closed before its snapshot.")
   }
 
   private func ensureExited(_ pid: Int32) throws {

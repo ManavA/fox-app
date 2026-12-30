@@ -19,7 +19,7 @@
       events?.cancel()
       events = Task { [weak self] in
         guard let self else { return }
-        let answers = await read(helper)
+        let answers = await Self.check(helper)
         let center = UNUserNotificationCenter.current()
         let notifications = await center.notificationSettings().authorizationStatus
         let mic = AVCaptureDevice.authorizationStatus(for: .audio)
@@ -136,13 +136,17 @@
       let event: String
       let id: String?
     }
-    private struct Answers: Decodable { let accessibility, screen, disk: Bool }
+    struct Answers: Decodable, Sendable {
+      let accessibility, screen, disk: Bool
+      var allowsControl: Bool { accessibility && screen }
+    }
 
-    private func read(_ helper: URL) async -> Answers? {
+    static func check(_ helper: URL, environment: [String: String]? = nil) async -> Answers? {
       let child = Process()
       let output = Pipe()
       child.executableURL = helper
       child.arguments = ["--permissions"]
+      child.environment = environment
       child.standardOutput = output
       child.standardError = FileHandle.nullDevice
       do { try child.run() } catch { return nil }

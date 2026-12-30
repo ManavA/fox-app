@@ -2,138 +2,174 @@
   import AppKit
   import FoxKit
   import FoxTerm
-  import UserNotifications
-  import WebKit
+  import SwiftUI
 
-  @MainActor final class EngineSetup: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate
-  {
+  extension Notification.Name {
+    static let nativeGitHubStatusNeedsRefresh = Self("fox.native.github-status-refresh")
+  }
+
+  @MainActor final class EngineSetup: NSObject, NSWindowDelegate {
     private weak var controller: Application?
     private let server: RemoteServer
-    private let base: URL
-    private let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 980, height: 760),
-      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-    private let browser: WKWebView
-    private var navigation: Task<Void, Never>?
-    private let permissions = EnginePermissions()
-    private var terminal: TerminalRef?
-    private var terminalView: TerminalView?
-    private var launchingTerminal = false
-
-    init(_ controller: Application, server: RemoteServer, base: URL) {
-      self.controller = controller
-      self.server = server
-      self.base = base
-      let config = WKWebViewConfiguration()
-      config.websiteDataStore = .nonPersistent()
-      browser = WKWebView(frame: .zero, configuration: config)
-      super.init()
-      browser.navigationDelegate = self
-      browser.uiDelegate = self
+    private let model: AgentSetupModel
+    private lazy var window: NSWindow = {
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
+        styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
       window.isReleasedWhenClosed = false
       window.delegate = self
-      window.minSize = NSSize(width: 670, height: 510)
+      window.contentMinSize = NSSize(width: 460, height: 390)
+      window.center()
+      return window
+    }()
+    let permissions = EnginePermissions()
+    var hasComputerChannel = false
+    private var terminal: TerminalRef?
+    private var terminalView: TerminalView?
+    private var terminalWatch: Task<Void, Never>?
+    private var terminalRow: SetupRow?
+    private var fromSettings = false
+    private var firstRun = false
+
+    init(_ controller: Application, server: RemoteServer, local: Bool) {
+      self.controller = controller
+      self.server = server
+      model = AgentSetupModel(server: server, local: local)
+      super.init()
+      model.runCommand = { [weak self] command, row in self?.run(command, for: row) }
     }
 
-    func start() {
-      guard let controller else { return }
-      let card = NSAlert()
-      card.messageText = "Set up Fox"
-      card.informativeText =
-        "Connect an agent, sign in to GitHub, or open a project folder. These options are also in Settings → Agents."
-      card.addButton(withTitle: "Set up agents")
-      card.addButton(withTitle: "Open project")
-      card.addButton(withTitle: "Skip")
-      card.beginSheetModal(for: controller.main) { [weak self] answer in
-        if answer == .alertFirstButtonReturn { self?.agents(firstRun: true) }
-        if answer == .alertSecondButtonReturn { self?.openProject() }
-      }
-    }
+    func start() { agents(firstRun: true) }
 
     func agents(firstRun: Bool = false) {
-      if firstRun, let id = controller?.destination?.environmentID {
-        var url = URLComponents(
-          url: base.appending(path: "welcome"), resolvingAgainstBaseURL: false)
-        url?.fragment = "agents:" + id
-        if let target = url?.url { load(target, title: "Set up agents") }
-      } else {
-        load(base.appending(path: "settings/providers"), title: "Agents")
-      }
-    }
-
-    func github() {
-      navigation?.cancel()
-      dismissTerminal()
-      let view = Surface()
-      let style = controller?.workspace.s ?? Style(Preferences())
-      let root = NSStackView()
-      root.orientation = .vertical
-      root.alignment = .leading
-      root.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-      root.addArrangedSubview(style.label("Sign in with GitHub CLI", 4))
-      let command = "gh auth login"
-      root.addArrangedSubview(style.label(command, 0))
-      root.addArrangedSubview(
-        style.button("Open Sign-in Terminal") { [weak self] in
-          self?.githubTerminal(command)
-        })
-      root.addArrangedSubview(
-        style.button("Source Control Settings") { [weak self] in
-          guard let self else { return }
-          load(base.appending(path: "settings/source-control"), title: "GitHub & Source Control")
-        })
-      root.addArrangedSubview(style.button("Back to Agents") { [weak self] in self?.agents() })
-      root.translatesAutoresizingMaskIntoConstraints = false
-      view.addSubview(root)
-      NSLayoutConstraint.activate([
-        root.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-        root.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor),
-        root.topAnchor.constraint(equalTo: view.topAnchor),
-      ])
-      window.contentView = view
-      window.title = "GitHub"
+      fromSettings = false
+      self.firstRun = firstRun
+      displayPage()
       window.makeKeyAndOrderFront(nil)
     }
 
-    private func githubTerminal(_ command: String) {
-      guard !launchingTerminal else { return }
-      launchingTerminal = true
+    func settingsAgents() -> NSView {
+      let settings = AgentSetupModel(server: server, local: model.local)
+      settings.runCommand = { [weak self] command, row in
+        self?.fromSettings = true
+        self?.run(command, for: row)
+      }
+      let view = NSHostingView(rootView: AgentSetupPage(model: settings, embedded: true))
+      view.identifier = NSUserInterfaceItemIdentifier("native-agents")
+      return view
+    }
+
+    private func displayPage() {
+      window.title = firstRun ? "Set Up Fox" : "Agents"
+      window.contentView = NSHostingView(
+        rootView: AgentSetupPage(
+          model: model, firstRun: firstRun,
+          done: { [weak self] in self?.window.close() },
+          openProject: firstRun
+            ? { [weak self] in
+              self?.window.close()
+              self?.openProject()
+            } : nil))
+    }
+
+    private func run(_ command: SetupCommand, for row: SetupRow) {
+      guard model.local, terminal == nil else { return }
       let ref = TerminalRef(
-        chatID: "onboarding-agent-setup", terminalID: "onboarding-gh-" + UUID().uuidString)
+        chatID: "onboarding-agent-setup", terminalID: "onboarding-" + UUID().uuidString.lowercased()
+      )
       let view = TerminalView(frame: .zero)
       terminal = ref
+      terminalRow = row
       terminalView = view
-      window.contentView = view
+      let style = controller?.workspace.s ?? Style(Preferences())
+      let stack = SetupTerminalContent(style: style, command: command.text, terminal: view) {
+        [weak self] in
+        guard let self else { return }
+        if fromSettings {
+          window.close()
+        } else {
+          dismissTerminal()
+          displayPage()
+        }
+      }
+      window.title = row.title + " Setup Terminal"
+      window.contentView = stack
+      window.makeKeyAndOrderFront(nil)
       window.makeFirstResponder(view)
-      let session = server.terminal(ref, size: view.terminalSize)
-      Task {
-        defer { launchingTerminal = false }
+      let size = view.terminalSize
+      let session = server.terminal(ref, size: size)
+
+      Task { [weak self, server] in
         do {
-          try await server.send(.openTerminal(ref, cwd: NSHomeDirectory(), size: view.terminalSize))
-          guard terminal == ref else {
-            try await server.send(.closeTerminal(ref))
+          try await server.openSetupTerminal(
+            ref, cwd: NSHomeDirectory(), size: size,
+            instanceID: row.driver == "github" ? nil : row.id)
+          guard self?.terminal == ref, !Task.isCancelled else {
+            try await server.closeSetupTerminal(ref)
             return
           }
+          self?.watchTerminal(ref, row: row)
           view.connect(session)
-          // Put exactly the reviewed command at the prompt. Return runs it.
-          try await session.write(Data(command.utf8))
-        } catch {
-          controller?.workspace.report("Couldn’t open the GitHub sign-in terminal.")
-          github()
-        }
+          try await session.write(Data((command.text + "\r").utf8))
+        } catch  where !Task.isCancelled {
+          guard let self, terminal == ref else { return }
+          dismissTerminal()
+          if fromSettings {
+            window.close()
+            controller?.workspace.report("Couldn’t run the command in Fox.")
+          } else {
+            model.failure = "Couldn’t run the command in Fox."
+            displayPage()
+          }
+        } catch {}
       }
     }
 
     func windowWillClose(_ notification: Notification) {
       dismissTerminal()
+      model.clear()
+      window.contentView = nil
     }
+
+    func close() { window.close() }
 
     private func dismissTerminal() {
       guard let ref = terminal else { return }
       terminal = nil
       terminalView?.disconnect()
       terminalView = nil
-      Task { [server] in try? await server.send(.closeTerminal(ref)) }
+      terminalWatch?.cancel()
+      terminalWatch = nil
+      let row = terminalRow
+      terminalRow = nil
+      Task { [server] in
+        try? await server.closeSetupTerminal(ref)
+        if let row, row.driver == "github" {
+          NotificationCenter.default.post(name: .nativeGitHubStatusNeedsRefresh, object: nil)
+        } else if let row {
+          try? await server.refreshSetupAgent(row.id)
+        }
+      }
+    }
+
+    private func watchTerminal(_ ref: TerminalRef, row: SetupRow) {
+      terminalWatch = Task { [server, weak self] in
+        do {
+          var wasRunning = false
+          for try await terminals in server.terminals() {
+            guard let self, !Task.isCancelled, terminal == ref else { return }
+            let running = terminals.first(where: { $0.ref == ref })?.hasRunningSubprocess == true
+            if wasRunning && !running {
+              if row.driver == "github" {
+                NotificationCenter.default.post(name: .nativeGitHubStatusNeedsRefresh, object: nil)
+              } else {
+                try? await server.refreshSetupAgent(row.id)
+              }
+            }
+            wasRunning = running
+          }
+        } catch {}
+      }
     }
 
     func openProject() {
@@ -158,116 +194,85 @@
       }
     }
 
-    func permissionCard() { permissions.open() }
-
-    private func load(_ url: URL, title: String) {
-      navigation?.cancel()
-      dismissTerminal()
-      window.title = title
-      let header = NSStackView()
-      header.orientation = .horizontal
-      header.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
-      let style = controller?.workspace.s ?? Style(Preferences())
-      header.addArrangedSubview(style.button("Agents") { [weak self] in self?.agents() })
-      header.addArrangedSubview(style.button("GitHub") { [weak self] in self?.github() })
-      header.addArrangedSubview(
-        style.button("Mac Permissions") { [weak self] in self?.permissionCard() })
-      header.addArrangedSubview(
-        style.button("Open Project…") { [weak self] in
-          self?.window.orderOut(nil)
-          self?.openProject()
-        })
-      header.addArrangedSubview(style.button("Done") { [weak self] in self?.window.orderOut(nil) })
-      let stack = NSStackView(views: [header, browser])
-      stack.orientation = .vertical
-      stack.alignment = .leading
-      stack.spacing = 0
-      browser.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-      stack.setClippingResistancePriority(.defaultLow, for: .vertical)
-      window.contentView = stack
-      window.center()
-      window.makeKeyAndOrderFront(nil)
-      navigation = Task { [weak self] in
+    func allowComputerControl() {
+      guard hasComputerChannel else {
+        controller?.workspace.report(
+          "To enable computer control, quit Fox, choose Stop everything, then reopen Fox.")
+        return
+      }
+      Task { [weak self] in
         guard let self else { return }
         do {
-          try await authorizeBrowser()
-          try Task.checkCancellation()
-          browser.load(URLRequest(url: url))
-        } catch is CancellationError {
+          if try await !server.turnOnMacComputerControl() {
+            controller?.workspace.report("Computer control is off.")
+          }
         } catch {
-          browser.loadHTMLString(
-            "<p>Fox couldn’t open the setup page. Choose Agents above to retry.</p>", baseURL: nil)
+          controller?.workspace.report("Couldn’t enable computer control.")
         }
       }
     }
 
-    private func authorizeBrowser() async throws {
-      let jar = browser.configuration.websiteDataStore.httpCookieStore
-      if (await jar.allCookies()).contains(where: { $0.expiresDate.map { $0 > Date() } ?? true }) {
-        return
-      }
-      for cookie in try await Self.browserCookies(server: server, base: base) {
-        await jar.setCookie(cookie)
+    func disableComputerControl() {
+      Task { [weak self] in
+        guard let self else { return }
+        do { try await server.turnOffMacComputerControl() } catch {
+          controller?.workspace.report("Couldn’t turn off computer control.")
+        }
       }
     }
 
-    static func browserCookies(server: RemoteServer, base: URL) async throws -> [HTTPCookie] {
-      guard base.scheme == "http", base.host == "127.0.0.1" else {
-        throw FoxClientError.invalidEndpoint
+    func stopComputerControl() {
+      Task { [weak self] in
+        guard let self else { return }
+        do { try await server.stopMacComputerControl() } catch {
+          controller?.workspace.report("Couldn’t reach computer control.")
+        }
       }
-      let credential = try await server.pairingToken()
-      let target = base.appending(path: "api/auth/browser-session")
-      var request = URLRequest(url: target, timeoutInterval: 10)
-      request.httpMethod = "POST"
-      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      request.httpBody = try JSONEncoder().encode(["credential": credential])
-      let config = URLSessionConfiguration.ephemeral
-      config.httpShouldSetCookies = false
-      config.urlCredentialStorage = nil
-      config.connectionProxyDictionary = [:]
-      let session = URLSession(
-        configuration: config, delegate: NoSetupRedirect(), delegateQueue: nil)
-      defer { session.invalidateAndCancel() }
-      let (_, response) = try await session.data(for: request)
-      guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-        let fields = http.allHeaderFields as? [String: String]
-      else { throw FoxClientError.needsPairing }
-      let cookies = HTTPCookie.cookies(withResponseHeaderFields: fields, for: target)
-      guard !cookies.isEmpty else { throw FoxClientError.needsPairing }
-      return cookies
     }
 
-    private func sameOrigin(_ url: URL) -> Bool {
-      url.scheme == base.scheme && url.host == base.host && url.port == base.port
-        && url.user == nil && url.password == nil
+    static func missingPermissionsPrompt() -> NSAlert {
+      let prompt = NSAlert()
+      prompt.messageText = "Allow Fox in System Settings"
+      prompt.informativeText =
+        "Computer control needs Accessibility and Screen Recording on this Mac."
+      prompt.addButton(withTitle: "Open Mac Permissions")
+      prompt.addButton(withTitle: "Not Now")
+      return prompt
     }
 
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async
-      -> WKNavigationActionPolicy
-    {
-      guard let url = action.request.url else { return .cancel }
-      if sameOrigin(url) || url.absoluteString == "about:blank" { return .allow }
-      if action.navigationType == .linkActivated, ["https", "http"].contains(url.scheme) {
-        NSWorkspace.shared.open(url)
+    func explainComputerPermissions() {
+      guard let main = controller?.main, main.isVisible, main.attachedSheet == nil else { return }
+      Self.missingPermissionsPrompt().beginSheetModal(for: main) { [weak self] result in
+        if result == .alertFirstButtonReturn { self?.permissionCard() }
       }
-      return .cancel
     }
 
-    func webView(
-      _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-      for action: WKNavigationAction, windowFeatures: WKWindowFeatures
-    ) -> WKWebView? {
-      guard let url = action.request.url, ["https", "http"].contains(url.scheme) else { return nil }
-      if sameOrigin(url) { webView.load(action.request) } else { NSWorkspace.shared.open(url) }
-      return nil
-    }
+    func permissionCard() { permissions.open() }
+
   }
 
-  private final class NoSetupRedirect: NSObject, URLSessionTaskDelegate {
-    func urlSession(
-      _ session: URLSession, task: URLSessionTask,
-      willPerformHTTPRedirection response: HTTPURLResponse,
-      newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) { completionHandler(nil) }
+  final class SetupTerminalContent: NSStackView {
+    init(style: Style, command: String, terminal: NSView, goBack: @escaping () -> Void) {
+      let back = style.button("Back to Agents", "chevron.left", goBack)
+      back.imagePosition = .imageLeading
+      back.setContentHuggingPriority(.required, for: .horizontal)
+      back.setContentCompressionResistancePriority(.required, for: .horizontal)
+      let commandLabel = NSTextField(wrappingLabelWithString: command)
+      commandLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+      let header = NSStackView(views: [back, commandLabel])
+      header.spacing = 12
+      header.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+      super.init(frame: .zero)
+      orientation = .vertical
+      alignment = .leading
+      spacing = 0
+      paint(style.panel)
+      addArrangedSubview(header)
+      addArrangedSubview(terminal)
+      header.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+      terminal.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    }
+
+    required init(coder: NSCoder) { fatalError() }
   }
 #endif

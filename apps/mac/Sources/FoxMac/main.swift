@@ -28,12 +28,12 @@ if let index = CommandLine.arguments.firstIndex(of: "--engine-picture"),
   }
   let welcome = Welcome(Style(preferences, offscreen: true), iconFile: icon)
   if CommandLine.arguments.contains("--engine-error") {
-    welcome.note.stringValue = "The Fox engine didn’t become ready in time."
-    welcome.local.title = "Retry Engine"
+    welcome.note.stringValue = "Fox didn’t start in time."
+    welcome.local.title = "Try again"
     welcome.showLog = true
   } else {
     welcome.starting = true
-    welcome.note.stringValue = "Getting your workspace ready."
+    welcome.showProgress = true
   }
   welcome.frame = NSRect(x: 0, y: 0, width: 620, height: 510)
   welcome.layout()

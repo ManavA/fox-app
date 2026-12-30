@@ -132,6 +132,18 @@ public enum NativeAgent: String, Sendable, CaseIterable {
 }
 public struct TerminalInfo: Decodable, Sendable {
   public let threadId, terminalId, cwd, label, status: String
+  package let hasRunningSubprocess: Bool?
+  init(
+    threadId: String, terminalId: String, cwd: String, label: String, status: String,
+    hasRunningSubprocess: Bool? = nil
+  ) {
+    self.threadId = threadId
+    self.terminalId = terminalId
+    self.cwd = cwd
+    self.label = label
+    self.status = status
+    self.hasRunningSubprocess = hasRunningSubprocess
+  }
   public var ref: TerminalRef { .init(chatID: threadId, terminalID: terminalId) }
   public var agent: NativeAgent? { ref.agent }
 }

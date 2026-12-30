@@ -1,0 +1,294 @@
+import Foundation
+
+package struct SetupAgent: Decodable, Sendable, Identifiable {
+  package struct Auth: Decodable, Sendable { package let status: String }
+  package struct Capabilities: Decodable, Sendable {
+    package let canAuthenticate: Bool
+    package let documentationUrl: URL?
+  }
+  package let instanceId, driver: String
+  package let displayName, version, installedVersion: String?
+  package let enabled, installed: Bool
+  package let auth: Auth
+  package let setup: Capabilities?
+  package var id: String { instanceId }
+}
+
+package struct AgentSignIn: Decodable, Sendable {
+  package struct Method: Decodable, Sendable, Identifiable {
+    package let id, name: String
+  }
+  package struct Interaction: Decodable, Sendable {
+    package struct Field: Decodable, Sendable {
+      package let name, label: String
+      package let secret: Bool
+    }
+    package let id, type: String
+    package let url: String?
+    package let userCode, output, callbackKind: String?
+    package let outputOffset: Int?
+    package let requiresConsent, acceptsCallback: Bool?
+    package let fields: [Field]?
+  }
+  package let phase: String
+  package let flowId: String?
+  package let methods: [Method]?
+  package let interaction: Interaction?
+  package var running: Bool { ["starting", "waiting", "verifying"].contains(phase) }
+}
+
+package struct GitHubSetup: Decodable, Sendable {
+  package struct Version: Decodable, Sendable { package let value: String? }
+  package let kind, status: String
+  package let version: Version?
+  package let appSignIn: Bool?
+  package let auth: SetupAgent.Auth
+}
+
+package struct GitHubSignIn: Decodable, Sendable {
+  package let userCode, verificationUri: String
+  package let expiresAt: Double
+}
+
+struct SetupInput: Encodable, Sendable {
+  var instanceId: String?
+  var omitKeybindings: Bool?
+  var workspaceSnapshotsOnDemand: Bool?
+  var providerCatalogsOnDemand: Bool?
+}
+
+package struct AgentSignInReply: Encodable, Sendable {
+  let type: String
+  var values: [String: String]?
+  var data: String?
+  var binary: Bool?
+  struct Size: Encodable, Sendable { let cols, rows: Int }
+  var size: Size?
+  var action: String?
+  var allow: Bool?
+
+  package static func credentials(_ values: [String: String]) -> Self {
+    Self(type: "credentials", values: values)
+  }
+  package static func terminal(_ data: Data) -> Self {
+    let units = data.map(UInt16.init)
+    return Self(type: "terminal", data: String(decoding: units, as: UTF16.self), binary: true)
+  }
+  package static func terminalSize(_ size: TerminalSize) -> Self {
+    Self(type: "terminal", data: "", size: Size(cols: size.cols, rows: size.rows))
+  }
+  package static func browser(_ allow: Bool) -> Self {
+    Self(type: "browser", action: allow ? "accept" : "decline")
+  }
+  package static func plaintext(_ allow: Bool) -> Self {
+    Self(type: "plaintextStorage", allow: allow)
+  }
+}
+
+extension RemoteServer {
+  private func setupStream<T: Decodable & Sendable>(
+    _ tag: String, _ input: SetupInput, unpack: @escaping @Sendable (Data) throws -> [T]
+  ) -> AsyncThrowingStream<T, Error> {
+    AsyncThrowingStream { sink in
+      let frames = AsyncThrowingStream<Data, Error>.makeStream()
+      let task = Task { [link] in
+        await link.subscribe(.setup(tag, input, frames.continuation))
+        do {
+          for try await frame in frames.stream {
+            for value in try unpack(frame) { sink.yield(value) }
+          }
+          sink.finish()
+        } catch { sink.finish(throwing: error) }
+      }
+      sink.onTermination = { _ in
+        frames.continuation.finish()
+        task.cancel()
+      }
+    }
+  }
+
+  package func setupAgents() -> AsyncThrowingStream<[SetupAgent], Error> {
+    struct Payload: Decodable { let providers: [SetupAgent] }
+    struct Event: Decodable {
+      let config, payload: Payload?
+      enum CodingKeys: String, CodingKey { case type, config, payload }
+      init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try fields.decode(String.self, forKey: .type)
+        config = type == "snapshot" ? try fields.decode(Payload.self, forKey: .config) : nil
+        payload =
+          type == "providerStatuses" ? try fields.decode(Payload.self, forKey: .payload) : nil
+      }
+    }
+    return setupStream(
+      "subscribeServerConfig",
+      SetupInput(
+        omitKeybindings: true, workspaceSnapshotsOnDemand: true, providerCatalogsOnDemand: true)
+    ) { frame in
+      try JSONDecoder().decode(Chunk<Event>.self, from: frame).values.compactMap {
+        $0.config?.providers ?? $0.payload?.providers
+      }
+    }
+  }
+
+  package func refreshSetupAgent(_ instanceId: String? = nil) async throws {
+    struct Input: Encodable {
+      let instanceId: String?
+      let fresh = true
+      let workspaceSnapshotsOnDemand = true
+      let providerCatalogsOnDemand = true
+    }
+    try await link.call("server.refreshProviders", Input(instanceId: instanceId))
+  }
+
+  private func updateSetupInstance(
+    _ instanceId: String, driver: String,
+    update: (inout [String: JSONValue]) -> Void
+  ) async throws {
+    struct Settings: Decodable { let providerInstances: [String: [String: JSONValue]] }
+    struct Input: Encodable {
+      let patch: [String: String] = [:]
+      let providerInstanceMutation: Mutation
+      struct Mutation: Encodable {
+        let operation = "upsert"
+        let instanceId: String
+        let instance: [String: JSONValue]
+      }
+    }
+    let settings: Settings = try await read("server.getSettings", [String: String]())
+    var instance = settings.providerInstances[instanceId] ?? ["driver": .string(driver)]
+    update(&instance)
+    try await link.call(
+      "server.updateSettings",
+      Input(
+        providerInstanceMutation: .init(instanceId: instanceId, instance: instance)))
+  }
+
+  package func enableSetupAgent(_ instanceId: String, driver: String) async throws {
+    try await updateSetupInstance(instanceId, driver: driver) { $0["enabled"] = .bool(true) }
+  }
+
+  package static func setupKeyName(_ driver: String) -> String? {
+    switch driver {
+    case "cursor": "CURSOR_API_KEY"
+    case "kiro": "KIRO_API_KEY"
+    case "githubCopilot": "COPILOT_GITHUB_TOKEN"
+    default: nil
+    }
+  }
+
+  package func saveSetupKey(_ instanceId: String, driver: String, value: String) async throws {
+    guard let name = Self.setupKeyName(driver), !value.isEmpty else {
+      throw FoxClientError.invalidFrame
+    }
+    try await updateSetupInstance(instanceId, driver: driver) { instance in
+      var variables: [JSONValue] = []
+      if case .array(let current) = instance["environment"] {
+        variables = current.filter { entry in
+          guard case .object(let fields) = entry, case .string(let key) = fields["name"] else {
+            return true
+          }
+          return name != key
+        }
+      }
+      variables.append(
+        .object(["name": .string(name), "value": .string(value), "sensitive": .bool(true)]))
+      instance["environment"] = .array(variables)
+    }
+  }
+
+  package func agentSignInStates(_ id: String) -> AsyncThrowingStream<AgentSignIn, Error> {
+    setupStream("provider.auth.subscribe", SetupInput(instanceId: id)) { frame in
+      try JSONDecoder().decode(Chunk<AgentSignIn>.self, from: frame).values
+    }
+  }
+
+  package func startAgentSignIn(_ id: String, method: String?) async throws -> AgentSignIn {
+    struct Input: Encodable {
+      let instanceId: String
+      let methodId: String?
+      let callbackMode = "server"
+    }
+    return try await read("provider.auth.start", Input(instanceId: id, methodId: method))
+  }
+
+  package func respondToAgentSignIn(
+    _ id: String, flow: String, interaction: String, reply: AgentSignInReply
+  ) async throws {
+    struct Input: Encodable {
+      let instanceId, flowId, interactionId: String
+      let response: AgentSignInReply
+    }
+    try await link.call(
+      "provider.auth.respond",
+      Input(instanceId: id, flowId: flow, interactionId: interaction, response: reply))
+  }
+
+  package func completeAgentSignIn(_ id: String, flow: String, callback: String) async throws {
+    try await link.call(
+      "provider.auth.complete", ["instanceId": id, "flowId": flow, "callbackUrl": callback])
+  }
+
+  package func cancelAgentSignIn(_ id: String, flow: String) async throws {
+    try await link.call("provider.auth.cancel", ["instanceId": id, "flowId": flow])
+  }
+
+  package func githubSetup() async throws -> GitHubSetup? {
+    struct Discovery: Decodable { let sourceControlProviders: [GitHubSetup] }
+    let result: Discovery = try await read("server.discoverSourceControl", [String: String]())
+    return result.sourceControlProviders.first { $0.kind == "github" }
+  }
+
+  package func startGitHubSignIn() async throws -> GitHubSignIn {
+    try await read("sourceControl.signInStart", Self.githubInput)
+  }
+  package func waitForGitHubSignIn() async throws {
+    try await link.call("sourceControl.signInWait", Self.githubInput)
+  }
+  package func cancelGitHubSignIn() async throws {
+    try await link.call("sourceControl.signInCancel", Self.githubInput)
+  }
+  package func saveGitHubSetupToken(_ value: String) async throws {
+    let hosts = ["github": ["tokens": ["github.com": value]]]
+    try await link.call("server.updateSettings", ["patch": ["sourceControlHosts": hosts]])
+  }
+
+  package func openSetupTerminal(
+    _ ref: TerminalRef, cwd: String, size: TerminalSize, instanceID: String?
+  ) async throws {
+    struct Input: Encodable {
+      let threadId, terminalId, cwd: String
+      let cols, rows: Int
+      let providerInstanceId: String?
+    }
+    try await link.call(
+      Wire.open,
+      Input(
+        threadId: ref.chatID, terminalId: ref.terminalID, cwd: cwd, cols: size.cols,
+        rows: size.rows,
+        providerInstanceId: instanceID))
+  }
+
+  package func closeSetupTerminal(_ ref: TerminalRef) async throws {
+    struct Input: Encodable {
+      let threadId, terminalId: String
+      let deleteHistory = true
+    }
+    try await link.call(Wire.close, Input(threadId: ref.chatID, terminalId: ref.terminalID))
+  }
+
+  package func turnOffMacComputerControl() async throws {
+    try await link.call("server.updateSettings", ["patch": ["enableComputerControl": false]])
+  }
+
+  package func turnOnMacComputerControl() async throws -> Bool {
+    struct Status: Decodable { let approved: Bool }
+    let status: Status = try await read("computerControl.turnOn", [String: String]())
+    return status.approved
+  }
+  package func stopMacComputerControl() async throws {
+    try await link.call("computerControl.stop", [String: String]())
+  }
+
+  private static let githubInput = ["provider": "github", "host": "github.com"]
+}

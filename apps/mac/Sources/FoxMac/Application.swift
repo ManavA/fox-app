@@ -328,6 +328,11 @@ import FoxKit
         } catch { w.report(error.localizedDescription) }
       }
     }
+    #if !FOX_STORE
+      add("Chat", "Allow Computer Control…") { a, _ in a.root.localSetup?.allowComputerControl() }
+      add("Chat", "Turn Off Computer Control") { a, _ in a.root.localSetup?.disableComputerControl() }
+      add("Chat", "Stop Computer Control") { a, _ in a.root.localSetup?.stopComputerControl() }
+    #endif
     add("File", "Quick Entry…") { a, _ in
       a.root.quick.app = a.root
       a.root.quick.show(a.workspace.selected?.chatID)

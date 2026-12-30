@@ -188,10 +188,7 @@ final class Settings: Surface {
     case .agents:
       #if !FOX_STORE
         if let setup = workspace.owner?.root.localSetup {
-          row("Agent setup", s.button("Manage Agents…") { setup.agents() })
-          row("GitHub CLI", s.button("GitHub Settings…") { setup.github() })
-          row("Project folder", s.button("Open Project…") { setup.openProject() })
-          note("Install and sign in to agents on this Mac. Agent and API-key settings are managed by the Fox engine.")
+          addSubview(setup.settingsAgents())
           break
         }
       #endif
@@ -337,7 +334,7 @@ final class Settings: Surface {
     put(subviews[1], 173, 16, w - 198, 32)
     var y: CGFloat = 61
     for v in subviews.dropFirst(2) {
-      if v is NSScrollView || v is Browser {
+      if v is NSScrollView || v is Browser || v.identifier?.rawValue == "native-agents" {
         put(v, 172, y, w - 193, bounds.height - y - 16)
       } else if v is NSButton {
         put(v, w - 180, y, 148, 30)

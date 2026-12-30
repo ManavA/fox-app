@@ -1,4 +1,5 @@
 #if !FOX_STORE
+  import AppKit
   import CryptoKit
   import Darwin
   import Foundation
@@ -12,10 +13,10 @@
       switch self {
       case .unsafeHome: "Fox can’t verify its data folder. Check the drive and folder ownership."
       case .occupied: "Fox found a server using this data folder but couldn’t connect to it."
-      case .missingBundle: "The Fox engine is missing. Install a complete copy of Fox."
-      case .timeout: "The Fox engine didn’t become ready in time."
-      case .exited(let code): "The Fox engine stopped (exit \(code))."
-      case .stopping: "Fox couldn’t stop its engine. See the engine log and try again."
+      case .missingBundle: "Fox is missing files. Install a complete copy of Fox."
+      case .timeout: "Fox didn’t start in time."
+      case .exited(let code): "Fox stopped (exit \(code))."
+      case .stopping: "Fox couldn’t shut down the local server. Show the log and try again."
       }
     }
   }
@@ -45,6 +46,11 @@
     private var starts: [ContinuousClock.Instant] = []
     private var stopping = false
     var onExit: (() -> Void)?
+    var computerWindow: (() -> NSWindow?)?
+    var computerPermissions: (() -> Void)?
+    private var computerChannel: EngineComputerChannel?
+    var allowsComputerControl: Bool { computerChannel != nil }
+
 
     init(
       resources: URL = Bundle.main.resourceURL!,
@@ -167,6 +173,8 @@
             process.terminationHandler = { [weak self] stopped in
               Task { @MainActor in
                 guard let self, self.child === stopped, !self.stopping else { return }
+                self.computerChannel?.close()
+                self.computerChannel = nil
                 self.child = nil
                 self.bootstrap = nil
                 self.onExit?()
@@ -249,7 +257,8 @@
       let usual = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
       env["PATH"] =
         resources.appending(path: "engine/bin").path + ":"
-        + (env["PATH"].map { $0 + ":" } ?? "") + usual
+        + (env["PATH"].map { $0 + ":" } ?? "")
+        + home.appending(path: ".local/bin").path + ":" + usual
       env["T3CODE_HOME"] = directory.deletingLastPathComponent().path
       env["T3CODE_NO_BROWSER"] = "1"
       env["T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD"] = "0"
@@ -292,7 +301,7 @@
       process.currentDirectoryURL = home
       process.environment = childEnvironment(directory)
       let input = Pipe()
-      let envelope: [String: Any] = [
+      var envelope: [String: Any] = [
         "mode": "desktop", "noBrowser": true, "port": port, "host": "127.0.0.1",
         "t3Home": directory.deletingLastPathComponent().path,
         "desktopBootstrapToken": Self.token(secret), "desktopBootstrapSecret": secret,
@@ -303,14 +312,28 @@
         "resourceMonitorPath": resources.appending(path: "resource-monitor/t3-resource-monitor")
           .path,
       ]
+      let helper = resources.appending(path: "computer-control/t3-computer-control")
+      var computer: EngineComputerChannel?
+      if environment["FOX_ENGINE_TEST"] != "1", let channel = EngineComputerChannel(helper: helper) {
+        computer = channel
+        channel.window = computerWindow
+        channel.openPermissions = computerPermissions
+        channel.configure(process)
+        envelope["desktopComputerFd"] = 8
+        envelope["desktopComputerControlFd"] = 9
+        envelope["computerControlPath"] = helper.path
+      }
       // Write before spawn so a failed exec cannot cause SIGPIPE while transferring the envelope.
       try input.fileHandleForWriting.write(
         contentsOf: JSONSerialization.data(withJSONObject: envelope) + Data([10]))
       try input.fileHandleForWriting.close()
       process.standardInput = input
-      process.standardOutput = log
+      if computer == nil { process.standardOutput = log }
       process.standardError = log
       try process.run()
+      computerChannel?.close()
+      computerChannel = computer
+      computer?.start()
       child = process
       bootstrap = secret
       return process
@@ -361,6 +384,8 @@
       guard let process, process.isRunning, process.processIdentifier > 1 else { return }
       try markTerminalsForShutdown()
       // Only this Process instance can be signaled. A background host stops itself.
+      computerChannel?.close()
+      computerChannel = nil
       process.terminate()
       await Task { @MainActor in
         for _ in 0..<100 where process.isRunning {
@@ -380,7 +405,11 @@
       }
     }
 
-    func detach() { child?.terminationHandler = nil }
+    func detach() {
+      computerChannel?.close()
+      computerChannel = nil
+      child?.terminationHandler = nil
+    }
     func resetRetryLimit() { starts.removeAll() }
     private nonisolated static func mac(_ secret: String, _ message: String) -> String {
       HMAC<SHA256>.authenticationCode(

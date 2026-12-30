@@ -18,6 +18,16 @@ This is a migration checklist against `ee446501aa` (web and desktop 2.0.0-beta.3
 
 FoxMac owns AppKit windows and commands, FoxKit owns Foundation-only connection and state, and FoxTerm owns Metal rendering and the existing libghostty-vt integration. Keep provider behavior on the Node server and test the UI against the capabilities each adapter advertises. No additional package is proposed. Keep the existing web and phone clients working throughout.
 
+## Developer ID update handoff
+
+Publish the first native Fox as a higher beta on the existing Fox GitHub feed. Put the notarized, stapled `Fox.app` in the arm64 ZIP at the root and publish the matching size and SHA-512 in `beta-mac.yml`. Generate its blockmap or verify that beta 5 falls back to a full download. Beta 5 reads that metadata through `FoxReleaseProvider` and hands the ZIP to Squirrel.Mac for replacement and relaunch. Publish metadata after the ZIP is available. Keep the Electron artifact for Intel Macs and verify that arm64 and Intel each pick their compatible ZIP. The App Store build continues through App Store updates.
+
+Build the handoff with the shipping Electron identity `com.foxapp.desktop`, the same Developer ID team, and a designated requirement that the signed beta 5 app accepts. The current native staging identity is for parallel testing. Use the existing Fox data-home resolver and stop or hand off the Electron-owned server before the replacement takes ownership. Keep a backup of the profile before applying a forward-only database migration. Retain independently paired devices, provider configuration and the app's approved credential access through the existing server. If the handoff requires browser session state that only Electron can use, reconnect using Fox’s normal pairing flow.
+
+Rehearse with a signed beta 5 install and throwaway profiles on Apple silicon with macOS 14 and the current macOS. Verify the real feed, signature checks, Gatekeeper, replacement at the existing path, relaunch, history, settings, active terminal and job handling, and local and remote reconnect. Exercise Accessibility, Screen Recording, notifications, microphone and Full Disk Access individually. macOS can require a fresh grant even when the bundle identifier matches, so verify the app and bundled helper identities and exercise the permission page if macOS asks again. Test corrupt downloads, interrupted installation, a running service, unavailable storage and rollback against a restored compatible profile.
+
+The native release uses the same channel metadata for subsequent updates. Verify the package signature and prepare the handoff before stopping the app. A separately signed installer swaps the app at the existing path, relaunches and falls back to the previous bundle if replacement fails before data migration. Keep the updater and its privilege boundary out of this implementation round.
+
 ## One home, one server
 
 **Share the environment by protocol.** Only the current Node host opens the application database for writing. Native is a separately paired client even on localhost. Never make a second instance of the desktop backend just to obtain its bootstrap credentials.

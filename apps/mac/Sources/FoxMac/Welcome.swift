@@ -4,7 +4,7 @@ import FoxKit
 final class Welcome: Surface {
   lazy var field: NSSecureTextField = {
     let field = NSSecureTextField()
-    field.placeholderString = "Pairing link"
+    field.placeholderString = "Paste a pairing link"
     field.setAccessibilityLabel("Pairing link")
     field.target = submit
     field.action = #selector(ActionButton.invoke)
@@ -12,7 +12,7 @@ final class Welcome: Surface {
     return field
   }()
   static let introduction =
-    "Review code, answer agents and run terminals side by side.\nFox starts its engine on this Mac. To use another computer, paste a link from its Fox Settings → Sharing & access."
+    "Work with coding agents, review changes and run terminals side by side."
   let note = NSTextField(wrappingLabelWithString: Welcome.introduction)
   let local, pair, submit, back: ActionButton
   let heading: NSTextField
@@ -25,25 +25,39 @@ final class Welcome: Surface {
   }
   var starting = false {
     didSet {
-      local.isEnabled = !starting
-      if starting { local.title = "Starting Engine…" }
-      needsLayout = true
+      progressTask?.cancel()
+      showProgress = false
+      guard starting else { return }
+      progressTask = Task { [weak self] in
+        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+        self?.showProgress = true
+      }
     }
   }
+  private var progressTask: Task<Void, Never>?
+  var showProgress = false {
+    didSet { needsLayout = true }
+  }
+  let progress = NSTextField(labelWithString: "Starting Fox…")
   let logo = NSImageView()
   var pairing = false { didSet { needsLayout = true } }
   init(_ s: Style, iconFile: String? = nil) {
     local = s.button("Use Fox on this Mac") {}
-    pair = s.button("Paste a pairing link") {}
+    pair = s.button("Connect to another computer") {}
     submit = s.button("Connect") {}
     back = s.button("Back") {}
     heading = s.label("Fox", 11, nil, .semibold)
-    log = s.button("Engine Log…") {}
+    log = s.button("Show log") {}
     super.init(frame: .zero)
     paint(s.canvas)
     let path = iconFile ?? Bundle.main.resourceURL?.appending(path: "AppIcon.icns").path
     logo.image = path.flatMap(NSImage.init(contentsOfFile:)) ?? NSApp?.applicationIconImage
     heading.alignment = .center
+    progress.font = s.font(-1)
+    progress.alignment = .center
+    progress.textColor = s.text
+    progress.setAccessibilityLabel("Starting Fox")
+
     note.font = s.font(-1)
     note.alignment = .center
     note.textColor = s.text
@@ -60,19 +74,21 @@ final class Welcome: Surface {
     let y = floor(bounds.midY - 170)
     put(logo, bounds.midX - 45, y - 8, 90, 90)
     put(heading, x, y + 81, 300, 36)
-    put(note, x - 80, y + 122, 460, 72)
-    local.isHidden = pairing
+    put(note, x - 80, y + 122, 460, 55)
+    local.isHidden = pairing || starting
+    progress.isHidden = pairing || !showProgress
+    put(progress, x, y + 187, 300, 34)
     pair.isHidden = pairing
     if pairing { field.isHidden = false }
     submit.isHidden = !pairing
     back.isHidden = !pairing
-    put(local, x, y + 204, 300, 40)
-    put(pair, x, y + 254, showLog ? 154 : 300, 40)
+    put(local, x, y + 184, 300, 40)
+    put(pair, x, y + 234, 300, 40)
     log.isHidden = !showLog || pairing
-    put(log, x + 164, y + 254, 136, 40)
-    if pairing { put(field, x, y + 204, 300, 36) }
-    put(back, x, y + 252, 99, 38)
-    put(submit, x + 108, y + 252, 192, 38)
+    put(log, x + 90, y + 282, 120, 32)
+    if pairing { put(field, x, y + 184, 300, 36) }
+    put(back, x, y + 232, 99, 38)
+    put(submit, x + 108, y + 232, 192, 38)
   }
 }
 
@@ -101,6 +117,8 @@ final class Welcome: Surface {
     showWelcome()
     main.makeKeyAndOrderFront(nil)
     engine.onExit = { [weak self] in self?.restartEngine() }
+    engine.computerWindow = { [weak self] in self?.app?.main }
+    engine.computerPermissions = { [weak self] in self?.app?.localSetup?.explainComputerPermissions() }
     welcome.local.run = { [weak self] in
       guard let self else { return }
       engine.resetRetryLimit()
@@ -108,7 +126,7 @@ final class Welcome: Surface {
       connect(local: true, previous: saved?.local == true ? saved : nil)
     }
     welcome.log.run = { [weak self] in
-      if let url = self?.engine.logURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+      if let url = self?.engine.logURL { NSWorkspace.shared.open(url) }
     }
     welcome.pair.run = { [weak self] in self?.askForLink() }
     welcome.submit.run = { [weak self] in
@@ -132,6 +150,7 @@ final class Welcome: Surface {
     app?.attention.stop()
     app?.shellTask?.cancel()
     app?.preferences?.close()
+    app?.localSetup?.close()
     app = nil
     localHost = nil
     welcome.showLog = false
@@ -180,7 +199,7 @@ final class Welcome: Surface {
     task?.cancel()
     welcome.showLog = false
     welcome.starting = local
-    welcome.note.stringValue = local ? "Getting your workspace ready." : "Connecting…"
+    welcome.note.stringValue = local ? Welcome.introduction : "Connecting…"
     task = Task { [self] in
       do {
         if delay > 0 { try await Task.sleep(for: .milliseconds(delay)) }
@@ -217,7 +236,11 @@ final class Welcome: Surface {
               server: server, window: main, destination: destination, workspaceKey: key)
             controller.disconnect = { [weak self] in self?.showWelcome() }
             app = controller
-            if local { controller.localSetup = EngineSetup(controller, server: server, base: base) }
+            welcome.starting = false
+            if local {
+              controller.localSetup = EngineSetup(controller, server: server, local: true)
+              controller.localSetup?.hasComputerChannel = engine.allowsComputerControl
+            }
             controller.start()
             if local, !UserDefaults.standard.bool(forKey: "nativeSetupOffered") {
               UserDefaults.standard.set(true, forKey: "nativeSetupOffered")
@@ -230,7 +253,7 @@ final class Welcome: Surface {
           }
           switch state {
           case .needsPairing:
-            if local { showEngineError("Fox couldn’t open its local session. Try the engine again.") }
+            if local { showEngineError("Fox couldn’t open its local session. Try again.") }
             else {
               askForLink()
               if link != nil { welcome.note.stringValue = "That link couldn’t be used. Create a fresh pairing link." }
@@ -253,7 +276,7 @@ final class Welcome: Surface {
   func showEngineError(_ message: String) {
     welcome.starting = false
     welcome.note.stringValue = message
-    welcome.local.title = "Retry Engine"
+    welcome.local.title = "Try again"
     welcome.showLog = true
   }
   func restartEngine() {
@@ -267,7 +290,7 @@ final class Welcome: Surface {
     guard engine.mayStopHost else { return .terminateNow }
     let alert = NSAlert()
     alert.messageText = "Quit Fox?"
-    alert.informativeText = "Keep agents and terminals running in the background, or end local work and stop the engine."
+    alert.informativeText = "Keep agents and terminals running in the background, or end local work and shut down the local server."
     alert.addButton(withTitle: "Keep working")
     alert.addButton(withTitle: "Stop everything")
     alert.addButton(withTitle: "Cancel")
@@ -300,6 +323,7 @@ final class Welcome: Surface {
     return true
   }
   func applicationWillTerminate(_ notification: Notification) {
+    engine.detach()
     app?.save()
     task?.cancel()
   }

@@ -44,6 +44,7 @@ const make = Effect.gen(function* () {
     Effect.sync(() => new NodeNet.Socket({ fd: inputFd, readable: true, writable: false })),
     (stream) => Effect.sync(() => stream.destroy()),
   );
+  let attached = true;
   yield* NodeStream.fromReadable<Uint8Array, Error>({
     evaluate: () => readable,
     closeOnDone: true,
@@ -63,13 +64,21 @@ const make = Effect.gen(function* () {
       ),
     ),
     Effect.catchCause((cause) => Effect.logWarning("desktop computer channel stopped", { cause })),
+    Effect.ensuring(
+      Effect.sync(() => {
+        attached = false;
+      }).pipe(Effect.andThen(PubSub.publish(events, { type: "stop" }))),
+    ),
     Effect.forkScoped,
   );
   const lock = yield* Semaphore.make(1);
   return DesktopComputerChannel.of({
-    available: true,
+    get available() {
+      return attached;
+    },
     events,
     send: Effect.fn("DesktopComputerChannel.send")(function* (command) {
+      if (!attached) return;
       yield* encodeCommand(command).pipe(
         Effect.flatMap((line) => writeAllToFileDescriptor(controlFd, Buffer.from(`${line}\n`))),
         Effect.catchCause((cause) =>

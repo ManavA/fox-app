@@ -2,15 +2,17 @@ import AppKit
 import FoxKit
 
 extension Provider {
-  @MainActor var icon: NSImage? {
+  @MainActor var icon: NSImage? { providerIcon(driver: driver, title: title) }
+}
+
+@MainActor func providerIcon(driver: String, title: String, resources: URL? = Bundle.main.resourceURL) -> NSImage? {
     let allowed = [
       "codex", "claudeAgent", "cursor", "fx", "githubCopilot", "kiro", "muse", "opencode", "pi",
       "antigravity", "grok",
     ]
     let key = driver == "claude" ? "claudeAgent" : driver == "xai" ? "grok" : driver
     if allowed.contains(key),
-      let url = Bundle.main.url(
-        forResource: "provider-" + key, withExtension: key == "grok" ? "svg" : "png"),
+      let url = resources?.appending(path: "provider-" + key + (key == "grok" ? ".svg" : ".png")),
       let image = NSImage(contentsOf: url)
     {
       image.isTemplate = key == "grok"
@@ -20,7 +22,6 @@ extension Provider {
     return NSImage(
       systemSymbolName: driver == "devReplay" ? "play.circle" : "cpu",
       accessibilityDescription: title)
-  }
 }
 
 @MainActor final class NewChat {

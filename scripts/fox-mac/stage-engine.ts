@@ -37,6 +37,41 @@ function resolveInstalled(from: string, name: string): string | undefined {
   return undefined;
 }
 
+const documentation = /^(?:licen[sc]e|copying|copyright|notice|third[-_ ]party)/i;
+const development = /^(?:__tests__|test|tests|typings|\.github|\.vscode)$/;
+const foreign = /^(?:linux|win32|android|freebsd|openbsd|sunos)(?:[-_]|$)|^darwin[-_]x64$|^x64$/;
+
+function runtimeFile(path: string): boolean {
+  const part = NodePath.basename(path);
+  return (
+    documentation.test(part) ||
+    (!development.test(part) &&
+      !foreign.test(part) &&
+      !/\.(?:map|d\.[cm]?ts|test\.[cm]?[jt]s|spec\.[cm]?[jt]s)$/.test(part))
+  );
+}
+
+function preserveNotices(source: string, destination: string, excludeModules = true) {
+  for (const entry of NodeFS.readdirSync(source, { withFileTypes: true })) {
+    if (excludeModules && entry.name === "node_modules") continue;
+    const from = NodePath.join(source, entry.name);
+    const to = NodePath.join(destination, entry.name);
+    if (entry.isDirectory()) {
+      preserveNotices(from, to, excludeModules);
+    } else if (entry.isFile() && documentation.test(entry.name) && !NodeFS.existsSync(to)) {
+      NodeFS.mkdirSync(destination, { recursive: true });
+      NodeFS.copyFileSync(from, to);
+    }
+  }
+}
+
+const npm = process.argv[3];
+if (npm !== undefined) {
+  const destination = NodePath.join(stage, "lib/node_modules/npm");
+  NodeFS.cpSync(npm, destination, { recursive: true, verbatimSymlinks: true, filter: runtimeFile });
+  preserveNotices(npm, destination, false);
+}
+
 function linkDependency(name: string, from: string, target: string, optional: boolean) {
   const source = resolveInstalled(from, name);
   if (source === undefined) {
@@ -57,14 +92,19 @@ function linkDependency(name: string, from: string, target: string, optional: bo
       recursive: true,
       verbatimSymlinks: true,
       filter: (path) => {
-        const part = NodePath.basename(path);
-        return (
-          part !== "node_modules" &&
-          !part.endsWith(".map") &&
-          !/(?:linux|win32|android|freebsd|darwin-x64|darwin_x64)(?:[-_]|$)/.test(part)
-        );
+        const relative = NodePath.relative(source, path);
+        if (NodePath.basename(path) === "node_modules" || !runtimeFile(path)) return false;
+        if (name === "@cursor/sdk" && relative === "dist/bundled") return false;
+        if (name === "zod" && relative === "src") return false;
+        if (
+          name === "node-pty" &&
+          ["src", "scripts", "binding.gyp", "third_party"].includes(relative)
+        )
+          return false;
+        return true;
       },
     });
+    preserveNotices(source, destination);
     const parentModules = NodePath.dirname(
       source.includes(`${NodePath.sep}node_modules${NodePath.sep}@`)
         ? NodePath.dirname(destination)
@@ -87,12 +127,28 @@ function linkDependency(name: string, from: string, target: string, optional: bo
 const required = selectCliRuntimeExternalDependencies(manifest(server).dependencies ?? {});
 for (const name of Object.keys(required))
   linkDependency(name, server, NodePath.join(modules, name), false);
-for (const name of ["@napi-rs/keyring", "@clerk/electron-passkeys"]) {
-  linkDependency(name, NodePath.join(repo, "apps/desktop"), NodePath.join(modules, name), false);
+// npm expands ONNX’s install-name alias into a second copy of the same Mach-O.
+const onnx = NodePath.join(modules, "onnxruntime-node/bin/napi-v6/darwin/arm64");
+if (NodeFS.existsSync(onnx)) {
+  const entries = NodeFS.readdirSync(onnx);
+  const alias = NodePath.join(onnx, "libonnxruntime.1.dylib");
+  const versioned = entries.find((name) => /^libonnxruntime\.1\.\d+\.\d+\.dylib$/.test(name));
+  if (
+    versioned !== undefined &&
+    NodeFS.existsSync(alias) &&
+    !NodeFS.lstatSync(alias).isSymbolicLink()
+  ) {
+    const library = NodePath.join(onnx, versioned);
+    if (NodeFS.readFileSync(alias).equals(NodeFS.readFileSync(library))) {
+      NodeFS.unlinkSync(alias);
+      NodeFS.symlinkSync(versioned, alias);
+    }
+  }
 }
+
 if (!NodeFS.existsSync(NodePath.join(server, "dist/client/index.html")))
   throw new Error("Build the production web client first");
 NodeFS.cpSync(NodePath.join(server, "dist"), NodePath.join(stage, "server"), {
   recursive: true,
-  filter: (path) => !path.endsWith(".map"),
+  filter: runtimeFile,
 });
