@@ -273,8 +273,8 @@ actor Link {
   func call<T: Encodable & Sendable>(_ tag: String, _ payload: T) async throws {
     _ = try await response(tag, payload)
   }
-  func response<T: Encodable & Sendable>(_ tag: String, _ payload: T) async throws -> Data {
-    try await requestResponse(tag, payload, snapshot: false)
+  func response<T: Encodable & Sendable>(_ tag: String, _ payload: T, timeout: Duration = .seconds(30)) async throws -> Data {
+    try await requestResponse(tag, payload, snapshot: false, timeout: timeout)
   }
   func snapshot(_ tag: String) async throws -> Data {
     try await snapshot(tag, [String: String]())
@@ -283,14 +283,14 @@ actor Link {
     try await requestResponse(tag, payload, snapshot: true)
   }
   private func requestResponse<T: Encodable & Sendable>(
-    _ tag: String, _ payload: T, snapshot: Bool
+    _ tag: String, _ payload: T, snapshot: Bool, timeout: Duration = .seconds(30)
   ) async throws -> Data {
     guard let socket else { throw stopped ?? FoxClientError.disconnected }
     try Task.checkCancellation()
     let id = next()
     let frame = try request(id, tag, payload)
     let deadline = Task {
-      try await Task.sleep(for: .seconds(30))
+      try await Task.sleep(for: timeout)
       if snapshot { await interrupt(id, socket) } else { fail(id) }
     }
     defer { deadline.cancel() }

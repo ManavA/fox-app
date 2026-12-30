@@ -203,6 +203,7 @@ struct Preferences: Codable {
   var diffColors: DiffColors?
   var diffIgnoreWhitespace: Bool?
   var diffLayout: DiffLayoutPreference?
+  var lastPullRequestMergeMethod: String?
   var restore = true
   #if !FOX_STORE
     var terminalColors: TerminalColors?
@@ -560,7 +561,7 @@ class ActionButton: NSButton {
     guard let settingsGlyph, let image else { return }
     let titleWidth = measuredSettingsTitle.size().width
     let iconWidth = min(image.size.width, 14)
-    let x = max(8, round((bounds.width - iconWidth - 4 - titleWidth) / 2))
+    let x = alignment == .left ? 8 : max(8, round((bounds.width - iconWidth - 4 - titleWidth) / 2))
     settingsGlyph.frame = NSRect(x: x, y: round((bounds.height - 14) / 2), width: iconWidth, height: 14)
     settingsGlyph.contentTintColor = contentTintColor
   }
@@ -608,6 +609,24 @@ class ActionButton: NSButton {
   var run: (() -> Void)?
   @objc func invoke() { run?() }
 }
+final class SettingsSearchField: NSSearchField {
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    cell = CenteredSearchCell(textCell: "")
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+}
+
+private final class CenteredSearchCell: NSSearchFieldCell {
+  override func searchTextRect(forBounds rect: NSRect) -> NSRect {
+    let text = super.searchTextRect(forBounds: rect)
+    let iconEnd = searchButtonCell == nil ? rect.minX : searchButtonRect(forBounds: rect).maxX
+    let start = min(text.maxX, max(rect.minX + 10, iconEnd + 6))
+    return NSRect(x: start, y: rect.midY - text.height / 2, width: text.maxX - start, height: text.height)
+  }
+}
+
 private final class SettingsButtonGlyph: NSImageView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
@@ -649,7 +668,7 @@ class Choice: NSPopUpButton {
     paint(fill, 8, style.muted.withAlphaComponent(isEnabled ? 0.75 : 0.45))
     let disclosure = ChoiceChevron()
     disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
-    disclosure.contentTintColor = style.muted.mixed(toward: style.text, amount: 0.22)
+    disclosure.contentTintColor = style.muted.mixed(toward: style.text, amount: 0.36)
     disclosure.setAccessibilityElement(false)
     addSubview(disclosure)
     chevron = disclosure

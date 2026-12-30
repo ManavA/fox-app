@@ -4,7 +4,7 @@ import FoxKit
 extension Settings {
   #if !FOX_STORE
     var scopedProject: Project? {
-      guard [.threads, .sourceControl, .worktrees, .tools].contains(page) else { return nil }
+      guard [.threads, .worktrees, .tools].contains(page) else { return nil }
       return workspace.shell.projects.first { $0.id == scopeProjectID }
     }
 
@@ -25,7 +25,7 @@ extension Settings {
   func configureSettingsScope() {
     var scopePages: [Page] = [.voice, .agents, .keyboard]
     #if !FOX_STORE
-      scopePages += [.threads, .sourceControl, .worktrees, .tools, .learning, .permissions]
+      scopePages += [.threads, .worktrees, .tools, .learning, .permissions]
     #endif
     guard scopePages.contains(page) else { return }
     let style = workspace.s
@@ -35,7 +35,7 @@ extension Settings {
       singleEnvironment = page == .agents
     #else
       singleEnvironment = [.agents, .tools].contains(page)
-      if [.threads, .sourceControl, .worktrees, .tools].contains(page) {
+      if [.threads, .worktrees, .tools].contains(page) {
         configureProjectSettingsScope(device)
         return
       }

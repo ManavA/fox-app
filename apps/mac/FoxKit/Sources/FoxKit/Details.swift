@@ -148,6 +148,9 @@ public struct Provider: Decodable, Sendable {
   }
   public var auth: Auth?
   public var enabled: Bool?
+  package var supportsTextGeneration: Bool?
+  package var investigatesCheckout: Bool?
+  package var availability: String?
 
   package var acceptsMessages: Bool {
     !models.isEmpty && enabled != false && auth?.status != "unauthenticated"

@@ -83,7 +83,7 @@ extension Settings.Page {
   #if !FOX_STORE
     var offersWebSettings: Bool {
       switch self {
-      case .general, .appearance, .keys, .terminal, .keyboard, .secrets, .snapshots, .projects: false
+      case .general, .appearance, .keys, .terminal, .keyboard, .secrets, .snapshots, .projects, .sourceControl: false
       default: true
       }
     }
@@ -219,6 +219,16 @@ extension Settings {
       .row(.keyboard, "Search keybindings", "find shortcuts commands"),
       .row(.voice, "Cleanup model", "voice speech dictation model"),
       .row(.voice, "Microphone", "voice sound audio input"),
+      .row(.sourceControl, "Automatically pull", "source control repositories updates"),
+      .row(.sourceControl, "Remove agent credits when merging", "coauthors pull requests"),
+      .row(.sourceControl, "Default merge method", "squash rebase merge"),
+      .row(.sourceControl, "GitHub", "account sign in source control"),
+      .row(.sourceControl, "Linear", "issue trackers API key"),
+      .row(.sourceControl, "Jira", "issue trackers API token"),
+      .row(.sourceControl, "Commit and pull request writing", "templates conventional commit instructions"),
+      .row(.sourceControl, "Review guides (beta)", "review guide model instructions"),
+      .row(.sourceControl, "Follow pull request templates", "advanced commits pull requests"),
+      .row(.sourceControl, "Source control writer model", "advanced commit messages branch name"),
     ]
     #if FOX_STORE
       return common
@@ -246,7 +256,6 @@ extension Settings {
         .row(.agents, "Launch settings", "provider command config account folder arguments"),
         .row(.agents, "Account", "provider sign in manage"),
         .row(.agents, "Model", "provider models capability"),
-        .row(.sourceControl, "GitHub", "account sign in source control"),
         .row(.maintenance, "Continue chats after restarts", "updates resume interrupted"),
         .row(
           .maintenance, "Keep awake while agents work",

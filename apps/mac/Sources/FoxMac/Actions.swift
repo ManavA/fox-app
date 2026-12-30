@@ -37,6 +37,15 @@ extension Workspace {
   }
   func addProject() {
     guard connected else { return }
+    if let remote = server as? RemoteServer, live, let window {
+      showSourceProjectAdd(remote, on: window)
+    } else {
+      addProjectFolder()
+    }
+  }
+
+  func addProjectFolder() {
+    guard connected else { return }
     if let remote = server as? RemoteServer, live {
       Task { [weak self] in
         let preferences = try? await remote.hostPreferences()

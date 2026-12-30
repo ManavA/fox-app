@@ -771,7 +771,11 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
     switch method {
     case "projects.searchEntries": return configuration["images"] ?? .object(["entries": .array([])])
     case "server.getSettings": return .object(settings)
-    case "server.getConfig": return .object(configuration)
+    case "server.getConfig":
+      if configuration["server.discoverSourceControl"] != nil {
+        return .object(configuration.merging(["settings": .object(settings)]) { _, current in current })
+      }
+      return .object(configuration)
     case "filesystem.browse": return configuration["browse"] ?? .object([:])
     case "projects.readFile": return .object(["contents": configuration["file"] ?? .null])
     case "server.updateSettings":
@@ -786,7 +790,7 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
         }
       }
       return .object(settings)
-    default: return .object([:])
+    default: return configuration[method] ?? .object([:])
     }
   }
 

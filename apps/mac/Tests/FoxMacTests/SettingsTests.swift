@@ -245,11 +245,13 @@ struct NativeSettingsTests {
             case .worktrees:
               settings.worktreePreferences(rows, remote, prefs: prefs)
             case .sourceControl:
-              rows.clear()
-              settings.githubCard(rows, github: try decode(
-                #"{"kind":"github","status":"available","appSignIn":true,"auth":{"status":"unauthenticated"}}"#
-              ), available: true)
-              settings.sourcePreferences(rows, remote, prefs: prefs)
+              let fixture = try SourceSettingsFixture()
+              let discovery = try await fixture.host.projectSettingsRequest("server.discoverSourceControl", [:])
+              let trackers = try await fixture.host.projectSettingsRequest("issueTrackers.list", [:])
+              let target = ProjectSettingsState.Target(id: "current", label: "Studio Mac",
+                shell: fixture.shell, host: fixture.host, server: fixture.host, permissions: ["settings:write"])
+              settings.renderSourceControl(rows, targets: [target], configurations: ["current": .init(settings: [:], managedPolicy: nil)],
+                discovery: .success(discovery), issues: .success(trackers))
             case .diagnostics:
               settings.diagnostics(
                 rows,

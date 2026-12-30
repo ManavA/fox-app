@@ -5,6 +5,7 @@ import UserNotifications
 final class SettingsSwitch: NSSwitch {
   var change: (() -> Void)?
   private let themeTrack = SettingsThemeSwitchTrack()
+  var reportsAvailability = false
   func useTheme(_ style: Style, general: Bool = false) {
     themeTrack.accent = general ? style.settingsControlAccent : style.accent
     themeTrack.thumb = general ? style.canvas : style.onAccent
@@ -51,8 +52,8 @@ final class SettingsSwitch: NSSwitch {
   private func updateThemeTrack() {
     themeTrack.isHidden = themeTrack.accent == nil
     themeTrack.on = state == .on
-    themeTrack.enabled = isEnabled
-    themeTrack.alphaValue = isEnabled || themeTrack.background != nil ? 1 : 0.6
+    themeTrack.enabled = isEnabled || reportsAvailability
+    themeTrack.alphaValue = reportsAvailability ? 0.66 : isEnabled || themeTrack.background != nil ? 1 : 0.6
     themeTrack.needsDisplay = true
   }
   @objc private func invoke() { change?() }
@@ -135,7 +136,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var page: Page = .general
   let workspace: Workspace
   let selection = Surface()
-  let shortcutSearch = NSSearchField()
+  let shortcutSearch = SettingsSearchField()
   var keybindingsError: String?
   private var addKeybinding: ActionButton?
   private var openKeybindingsFile: ActionButton?
@@ -158,8 +159,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var appearanceTerminalPending = false
   var appearanceTerminalError: String?
   var appearanceTerminalLoaded = false
-  let themeSearch = NSSearchField()
-  let search = NSSearchField()
+  let themeSearch = SettingsSearchField()
+  let search = SettingsSearchField()
   let navigation = NSScrollView()
   let sidebarHead = Surface()
   let header = SettingsDragRegion()
@@ -176,6 +177,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   private var activeResult = 0
   var scopeBar: NSView?
   var projectSettings = ProjectSettingsState()
+  let sourceControl = SourceControlPageState()
   var scopeProjectID: String?
   var scopeCheckoutID: String?
   #if !FOX_STORE
@@ -227,7 +229,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
   }
   @objc private func projectNavigationChanged() {
-    guard page == .projects else { return }
+    guard page == .projects || page == .sourceControl else { return }
     let scrolled = navigation.contentView.bounds.minY > 60
     search.isHidden = scrolled
     searchHint.isHidden = scrolled
@@ -249,6 +251,12 @@ final class Settings: Surface, NSSearchFieldDelegate {
     } else {
       appearanceTerminalLoad?.cancel()
       appearanceTerminalLoad = nil
+    }
+    if item == .sourceControl {
+      sourceControl.position = 0
+      if ["Follow pull request templates", "Source control writer model"].contains(target ?? "") {
+        sourceControl.advanced = true
+      }
     }
     if item != .general { stopGeneralObservers() }
     if item == .projects && workspace.live { loadProjectSettings() }
@@ -342,10 +350,17 @@ final class Settings: Surface, NSSearchFieldDelegate {
         self, selector: #selector(refreshGitHub), name: .nativeGitHubStatusNeedsRefresh, object: nil
       )
     #endif
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshSourceOnActivation),
+      name: NSApplication.didBecomeActiveNotification, object: nil)
     shortcutSearch.placeholderString = NativeStrings.text("Search keybindings")
     shortcutSearch.setAccessibilityLabel(NativeStrings.text("Search keybindings"))
     shortcutSearch.delegate = self
     render()
+  }
+  @objc private func refreshSourceOnActivation() {
+    guard page == .sourceControl, window?.isVisible == true, window?.attachedSheet == nil,
+      let rows = subviews.compactMap({ $0 as? SettingsRows }).first, !rows.isHidden else { return }
+    reloadSourceControl(rows.contentView.bounds.minY)
   }
   required init?(coder: NSCoder) { fatalError() }
   override func viewDidMoveToWindow() {
@@ -421,7 +436,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     if page == .general { NativeStrings.choice = workspace.p.language }
     defer { NativeStrings.choice = priorLanguage }
     let s = workspace.s
-    let compact = [.general, .appearance, .projects].contains(page)
+    let compact = [.general, .appearance, .projects, .sourceControl].contains(page)
     let searching = !search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     search.isHidden = false
     searchHint.isHidden = page == .general && searching
@@ -430,7 +445,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     selection.paint(s.sidebar)
     selection.setAccessibilityLabel("Settings sections")
     let width = Self.sidebarWidth
-    var y: CGFloat = page == .projects ? 48 : compact ? 0 : 3
+    var y: CGFloat = [.projects, .sourceControl].contains(page) ? 48 : compact ? 0 : 3
     var selectedButton: NSView?
     func addItem(
       _ title: String, icon: String, selected: Bool, subtitle: String? = nil,
@@ -456,7 +471,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
       image.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
       image.contentTintColor = selected ? s.text : s.muted
       image.setAccessibilityElement(false)
-      let label = s.label(title, -1, selected ? s.text : s.muted, selected ? (compact ? .medium : .semibold) : .regular)
+      let selectedWeight: NSFont.Weight = page == .sourceControl ? .regular : compact ? .medium : .semibold
+      let label = s.label(title, -1, selected ? s.text : s.muted, selected ? selectedWeight : .regular)
       label.lineBreakMode = .byTruncatingTail
       label.setAccessibilityElement(false)
       button.put(image, 10, subtitle == nil ? 8 : 12, 16, 16)
@@ -467,7 +483,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         button.put(detail, 34, 23, width - 54, 16)
       }
       let height: CGFloat = subtitle == nil ? 36 : 44
-      selection.put(button, 8, y, width - 16, height - (page == .general || page == .projects ? 4 : 2))
+      selection.put(button, 8, y, width - 16, height - (page == .general || [.projects, .sourceControl].contains(page) ? 4 : 2))
       y += height
     }
 
@@ -485,7 +501,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
           if !advancedExpanded { continue }
         } else if let heading = group.heading {
           selection.put(s.label(page == .general ? NativeStrings.text(heading) : heading, -3, s.muted, .medium), 16, y + 2, width - 32, 19)
-          y += page == .general || page == .projects ? 21 : 23
+          y += page == .general || page == .projects || page == .sourceControl ? 21 : 23
         }
         for item in group.pages where pageIsAvailable(item) {
           addItem(item.rawValue, icon: item.icon, selected: item == page.sidebarPage) {
@@ -526,6 +542,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     openKeybindingsFile = nil
     hostTask?.cancel()
     hostGeneration += 1
+    sourceControl.redraw = nil
     scopeBar = nil
     #if !FOX_STORE
       providerRoster = nil
@@ -538,21 +555,21 @@ final class Settings: Surface, NSSearchFieldDelegate {
     window?.tintTitleBar(s.canvas)
     renderSelection()
     navigation.paint(s.sidebar)
-    navigation.drawsBackground = page == .projects
+    navigation.drawsBackground = page == .projects || page == .sourceControl
     navigation.backgroundColor = s.sidebar
-    if page == .projects { navigation.contentInsets = NSEdgeInsets() }
+    if [.projects, .sourceControl].contains(page) { navigation.contentInsets = NSEdgeInsets() }
     addSubview(navigation)
     title.font = s.font(0, .semibold)
     title.textColor = s.text
-    if [.general, .appearance, .projects].contains(page) {
+    if [.general, .appearance, .projects, .sourceControl].contains(page) {
       let breadcrumb = NSMutableAttributedString(string: NativeStrings.text("Settings") + " / ", attributes: [
         .font: s.font(-1, .medium), .foregroundColor: s.muted,
       ])
       breadcrumb.append(NSAttributedString(string: NativeStrings.text(page.rawValue), attributes: [
-        .font: s.font(-1, .medium), .foregroundColor: s.text,
+        .font: s.font(-1, page == .sourceControl ? .regular : .medium), .foregroundColor: s.text,
       ]))
       if let space = breadcrumb.string.range(of: " / ") {
-        breadcrumb.addAttribute(.kern, value: 2.5, range: NSRange(space, in: breadcrumb.string))
+        breadcrumb.addAttribute(.kern, value: page == .sourceControl ? 5.5 : 2.5, range: NSRange(space, in: breadcrumb.string))
       }
       title.attributedStringValue = breadcrumb
     } else {
@@ -563,7 +580,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     (search.cell as? NSSearchFieldCell)?.cancelButtonCell = page == .general ? nil : cancelCell
     search.placeholderString = page == .general ? NativeStrings.text("Search") : "Search"
     search.setAccessibilityLabel(page == .general ? NativeStrings.text("Search Settings") : "Search Settings")
-    search.isBezeled = ![.general, .appearance, .projects].contains(page)
+    search.isBezeled = ![.general, .appearance, .projects, .sourceControl].contains(page)
     search.drawsBackground = ![.general, .projects].contains(page)
     navigation.automaticallyAdjustsContentInsets = page != .projects
     search.focusRingType = page == .general ? .none : .default
@@ -590,11 +607,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
 
     let nativeRows = SettingsRows(s, general: [.general, .appearance].contains(page), appearancePage: page == .appearance)
     switch page {
-    case .access, .archived, .about, .voice, .browser, .secrets, .labs, .projects:
+    case .access, .archived, .about, .voice, .browser, .secrets, .labs, .projects, .sourceControl:
       break
     #if !FOX_STORE
       case .agents, .maintenance, .learning, .computers, .tools, .scheduling, .worktrees,
-        .sourceControl, .diagnostics, .threads, .snapshots, .licenses, .permissions:
+        .diagnostics, .threads, .snapshots, .licenses, .permissions:
         break
     #endif
     default:
@@ -694,14 +711,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
       showShortcuts(row: row)
       loadSharedKeybindings()
     #if !FOX_STORE
-      case .maintenance, .learning, .computers, .tools, .scheduling, .worktrees,
-        .sourceControl, .diagnostics:
+      case .maintenance, .learning, .computers, .tools, .scheduling, .worktrees, .diagnostics:
         showHostPage()
       case .threads, .snapshots, .licenses:
         showAdditionalPage()
     #endif
     #if FOX_STORE
-      case .threads, .learning, .computers, .tools, .sourceControl:
+      case .threads, .learning, .computers, .tools:
         nativeRows.section(page.rawValue)
         if let base = workspace.owner?.destination?.base {
           let url = scopedProjectSettingsURL(base: base, route: page.route)
@@ -712,6 +728,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
           nativeRows.text("Connect to your Fox environment first.")
         }
     #endif
+    case .sourceControl:
+      showSourceControl(SettingsRows(s, general: true, sourcePage: true))
     case .projects:
       showProjectSettings()
     case .voice, .browser, .secrets, .labs, .access, .archived:
@@ -738,15 +756,15 @@ final class Settings: Surface, NSSearchFieldDelegate {
       #endif
     }
     sidebarHead.paint(s.sidebar)
-    if page != .projects { addSubview(sidebarHead) }
+    if ![.projects, .sourceControl].contains(page) { addSubview(sidebarHead) }
     addSubview(search)
     searchHint.textColor = s.muted
     searchHint.alignment = .center
     searchHint.font = s.font(-3)
     searchHint.paint(s.sidebarSelected, 4)
     addSubview(searchHint)
-    if [.general, .appearance, .projects].contains(page) {
-      generalSidebarLine.paint(s.line.withAlphaComponent(0.75))
+    if [.general, .appearance, .projects, .sourceControl].contains(page) {
+      generalSidebarLine.paint(s.line.withAlphaComponent(0.60))
       addSubview(generalSidebarLine)
     }
     if page == .general {
@@ -990,8 +1008,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let w = bounds.width
     let sidebar = Self.sidebarWidth
     let top: CGFloat = 48
-    if page != .projects { put(sidebarHead, 0, 0, sidebar, top) }
-    if page == .projects {
+    let scrollsAtTop = [.projects, .sourceControl].contains(page)
+    if !scrollsAtTop { put(sidebarHead, 0, 0, sidebar, top) }
+    if scrollsAtTop {
       put(search, 12, 11, sidebar - 50, 26)
       put(searchHint, sidebar - 36, 14, 20, 20)
       projectNavigationChanged()
@@ -1000,15 +1019,15 @@ final class Settings: Surface, NSSearchFieldDelegate {
       put(searchHint, sidebar - 31, 16, 20, 20)
     }
     if page == .general { put(clearGeneralSearch, sidebar - 31, 16, 20, 20) }
-    put(navigation, 0, page == .projects ? 0 : top, sidebar, bounds.height - (page == .projects ? 0 : top))
+    put(navigation, 0, scrollsAtTop ? 0 : top, sidebar, bounds.height - (scrollsAtTop ? 0 : top))
     put(header, sidebar, 0, w - sidebar, top)
-    header.put(title, 20, [.general, .appearance, .projects].contains(page) ? 15 : 10, max(0, w - sidebar - 234), 27)
+    header.put(title, 20, [.general, .appearance, .projects, .sourceControl].contains(page) ? 15 : 10, max(0, w - sidebar - 234), 27)
     header.put(restore, w - sidebar - 211, 10, 171, 27)
     header.put(closeButton, w - sidebar - 36, 10, 27, 27)
     put(headerLine, sidebar, top - 1, w - sidebar, 1)
     selection.frame.size.height = max(navigation.contentSize.height, selection.frame.height)
     if let rows = subviews.compactMap({ $0 as? SettingsRows }).first {
-      if [.general, .appearance, .projects].contains(page) {
+      if [.general, .appearance, .projects, .sourceControl].contains(page) {
         put(rows, sidebar, top, w - sidebar, bounds.height - top)
         put(generalSidebarLine, sidebar - 0.5, 0, 0.5, bounds.height)
         revealSearchTarget(in: rows)

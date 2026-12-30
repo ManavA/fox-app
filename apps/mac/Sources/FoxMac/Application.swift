@@ -310,6 +310,7 @@ import FoxKit
           if let settings = (preferences as? SettingsWindow)?.settings {
             if settings.page == .appearance { settings.refreshAppearanceTerminalHosts() }
             if settings.page == .projects { settings.loadProjectSettings() }
+            if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }
           }
         }
       })
@@ -318,8 +319,9 @@ import FoxKit
           for try await state in server.shell() {
             guard let self, !Task.isCancelled else { return }
             workspace.pairedProjectShells[peer.environmentID] = (peer, state)
-            if let settings = (preferences as? SettingsWindow)?.settings, settings.page == .projects {
-              settings.redrawProjectSettings()
+            if let settings = (preferences as? SettingsWindow)?.settings {
+              if settings.page == .projects { settings.redrawProjectSettings() }
+              if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }
             }
           }
         } catch {}
@@ -690,6 +692,7 @@ import FoxKit
       if w.inspector?.showingChanges == true { w.inspector?.setSideBySide(true) }
     }
     add("View", "Files") { _, w in w.inspectFiles() }
+    add("View", "Project Issues…") { _, w in w.openSourceProjectIssues() }
     add("File", "Open Inspected File in Editor") { _, w in w.openInspectedFile() }
     add("File", "Find File…", "p") { _, w in if w.terminal == nil { w.findProjectFile() } }
     add("View", "Search Project…", "f", [.command, .shift]) { _, w in
@@ -697,11 +700,11 @@ import FoxKit
     }
     add("View", "FoxDB") { _, w in w.inspectDatabase() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
+    add(clientName, "Source Control & Issues Settings…") { a, _ in a.root.openSettings(.sourceControl) }
     #if FOX_STORE
       add(clientName, "Access Settings…") { a, _ in a.root.openSettings(.permissions) }
     #else
       add("Window", "Needs you") { _, w in w.openWorkLibrary(.needs) }
-      add(clientName, "Source Control & Issues Settings…") { a, _ in a.root.openSettings(.sourceControl) }
       add(clientName, "Diagnostics…") { a, _ in a.root.openSettings(.diagnostics) }
     #endif
     add("Window", "Reopen tabs and panes at launch") { a, w in

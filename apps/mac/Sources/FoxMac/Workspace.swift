@@ -27,7 +27,7 @@ final class Workspace: Surface {
   lazy var back = s.button("Back", "chevron.left") { [weak self] in self?.navigateHistory(-1) }
   lazy var forward = s.button("Forward", "chevron.right") { [weak self] in self?.navigateHistory(1) }
   lazy var sidebarQuery: NSSearchField = {
-    let field = NSSearchField()
+    let field = SettingsSearchField()
     field.placeholderString = "Search"
     field.setAccessibilityLabel("Search chats and projects")
     field.target = self

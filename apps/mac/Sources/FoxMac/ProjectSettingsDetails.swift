@@ -13,7 +13,7 @@ extension Settings {
       guard let self else { return }
       if target.id == (workspace.owner?.destination?.environmentID ?? "current") {
         self.window?.close()
-        workspace.addProject()
+        workspace.addProjectFolder()
       } else {
         showRemoteProjectFolder(target)
       }
@@ -31,14 +31,15 @@ extension Settings {
       }
       sheet.action("Git URL") { [weak self, weak sheet] in
         sheet?.dismiss()
-        self?.chooseProjectClone(target, server: server)
+        guard let self, let window = self.window else { return }
+        workspace.chooseSourceProjectClone(server, on: window, environment: target.label, permissions: target.permissions)
       }
-      let offered = projectSettings.settings[target.id]?["offeredSourceControlProviders"]?.fields ?? [:]
-      for (kind, label) in [("github", "GitHub"), ("gitlab", "GitLab"), ("bitbucket", "Bitbucket"), ("azure-devops", "Azure DevOps")] {
-        guard offered[kind] == .bool(true) || (offered[kind] == nil && kind == "github") else { continue }
+      for (kind, label) in SourceControlSettingsValues.offeredHosts(in: projectSettings.settings[target.id] ?? [:]) {
         sheet.action(label + " repository") { [weak self, weak sheet] in
           sheet?.dismiss()
-          self?.chooseProjectClone(target, server: server, provider: kind, label: label)
+          guard let self, let window = self.window else { return }
+          workspace.chooseSourceProjectClone(server, on: window, environment: target.label, permissions: target.permissions,
+            provider: kind, label: label)
         }
       }
     }
@@ -47,50 +48,6 @@ extension Settings {
       self?.showProjectImport(target)
     }
     sheet.present(on: window, submit: "Close") { nil }
-  }
-
-  private func chooseProjectClone(_ target: ProjectSettingsState.Target, server: RemoteServer,
-    provider: String? = nil, label: String = "Git URL"
-  ) {
-    guard let window else { return }
-    let sheet = ProjectSettingsSheet(provider == nil ? label : label + " repository",
-      provider == nil ? "Clone from a remote URL" : "Clone a repository from " + label, style: workspace.s)
-    let input = sheet.field(provider == nil ? "Git URL" : "Repository")
-    input.placeholderString = provider == nil ? "https://example.com/owner/trail-map.git" : "owner/trail-map"
-    sheet.present(on: window, submit: "Continue") { [weak self] in
-      guard let self else { return nil }
-      let query = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !query.isEmpty else { return provider == nil ? "Enter a Git URL." : "Enter a repository name." }
-      self.projectOperation("Repository lookup failed") {
-        let repository = if let provider {
-          try await server.projectSettingsRequest("sourceControl.lookupRepository", [
-            "provider": .string(provider), "repository": .string(query),
-          ]).fields
-        } else { [String: JSONValue]() }
-        guard let url = provider == nil ? query : repository["url"]?.string else { throw FoxClientError.invalidFrame }
-        let ssh = repository["sshUrl"]?.string
-        let preferences = try? await server.hostPreferences()
-        let path = Workspace.suggestedClonePath(url, base: preferences?.addProjectBaseDirectory,
-          grouped: preferences?.ghqCloneLayout == true)
-        guard let window = self.window else { return }
-        let confirm = ProjectSettingsSheet("Clone repository", "Choose a destination folder on " + target.label, style: self.workspace.s)
-        let protocolPicker = ssh == nil ? nil : confirm.choice("Protocol", ["HTTPS", "SSH"], "HTTPS")
-        let folder = confirm.field("Destination folder", path)
-        confirm.present(on: window, submit: "Clone") {
-          let destination = folder.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-          guard !destination.isEmpty else { return "Choose a destination folder." }
-          if !target.permissions.contains("source-control:write") || !target.permissions.contains("orchestration:operate") {
-            return "This connection needs permission to write source control and add projects."
-          }
-          self.projectOperation("Failed to clone repository") {
-            _ = try await server.clonePaletteProject(remoteURL: protocolPicker?.titleOfSelectedItem == "SSH" ? ssh ?? url : url,
-              to: destination)
-          }
-          return nil
-        }
-      }
-      return nil
-    }
   }
 
   private func showRemoteProjectFolder(_ target: ProjectSettingsState.Target) {
