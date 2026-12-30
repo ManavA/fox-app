@@ -105,8 +105,8 @@
     @objc func change() {
       address.isHidden = method.selectedSegment == 0
       instructions.stringValue = address.isHidden
-        ? "In Fox, open Settings → Access and select your server. Choose Create pairing link, then paste it here."
-        : "Enter your Fox server address and the one-time code from Settings → Access on that server."
+        ? "In Fox, open Settings → Sharing & access and select your server. Choose Create pairing link, then paste it here."
+        : "Enter your Fox server address and the one-time code from Settings → Sharing & access on that server."
       address.stringValue = ""
       secret.stringValue = ""
       let prompt = address.isHidden ? "Paste pairing link" : "Pairing code"

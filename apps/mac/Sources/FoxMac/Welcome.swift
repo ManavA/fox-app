@@ -12,7 +12,7 @@ final class Welcome: Surface {
     return field
   }()
   static let introduction =
-    "Review code, answer agents and run terminals side by side.\nOpen Fox on this Mac to connect locally. For another computer, copy a link from its Fox Settings → Access."
+    "Review code, answer agents and run terminals side by side.\nOpen Fox on this Mac to connect locally. For another computer, copy a link from its Fox Settings → Sharing & access."
   let note = NSTextField(wrappingLabelWithString: Welcome.introduction)
   let local, pair, submit, back: ActionButton
   let heading: NSTextField
@@ -143,7 +143,7 @@ final class Welcome: Surface {
     welcome.pairing = true
     welcome.note.stringValue =
       owner == nil
-      ? "Paste a fresh link from Fox Settings → Access."
+      ? "Paste a fresh link from Fox Settings → Sharing & access."
       : "Fox is running on this Mac. Paste a link from its Access settings to pair this app."
     welcome.layoutSubtreeIfNeeded()
     main.makeFirstResponder(welcome.field)
