@@ -50,7 +50,11 @@ final class Workspace: Surface {
   var pinnedDraftMachines = Set<String>()
   var restoredTabs = false
   var drafts = [String: Draft]()
-  var composerStash = [StashedPrompt]()
+  var composerStash: [StashedPrompt] {
+    get { (owner?.root.workspace ?? self).environmentComposerStash }
+    set { (owner?.root.workspace ?? self).environmentComposerStash = newValue }
+  }
+  private var environmentComposerStash = [StashedPrompt]()
   var recentDraftFolders = [String]()
   var scratchRoot: String? {
     didSet {

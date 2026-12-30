@@ -20,6 +20,7 @@ import UniformTypeIdentifiers
   var heldAttachmentSend: (queue: Bool, delivery: Delivery?)?
   var keepFullHistory = false
   var queueEdit: QueuedPromptEdit?
+  var pendingQueueEdit: QueuedPromptEdit?
   weak var visible: Conversation?
   init(_ p: Preferences) {
 
@@ -143,7 +144,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     label.textColor = s.muted
     return label
   }()
-  lazy var draftRetry = s.button("Try again", "arrow.clockwise") { [weak self] in self?.retryDraft?() }
+  lazy var draftRetry = s.button("Try again", "arrow.clockwise") { [weak self] in
+    guard let self else { return }
+    if draft.pendingFirstMessage != nil { submit() } else { retryDraft?() }
+  }
   lazy var draftGroupLabel = s.label("", -2, s.muted)
   lazy var awayRows = AwayChatRows(s)
   lazy var triageMachine: NSTextField = {
@@ -532,6 +536,20 @@ final class Conversation: Surface, NSTextViewDelegate {
         $0.proposedPlan == true && !$0.streaming ? $0 : nil
       }
       queuedComposerItems = rows.filter { $0.state == .queued && $0.role == .user && $0.runID != nil }
+      if let edit = draft.pendingQueueEdit {
+        if let queued = queuedComposerItems.first(where: { $0.runID == edit.run }) {
+          draft.pendingQueueEdit = nil
+          draft.queueEdit = QueuedPromptEdit(run: edit.run, previousText: draft.text, text: queued.text)
+          replaceComposerPrompt(edit.text)
+        } else if let workspace {
+          draft.pendingQueueEdit = nil
+          if !edit.text.isEmpty {
+            workspace.composerStash.insert(.init(text: edit.text, files: [], fresh: false), at: 0)
+            report?("The queued run has changed. Its unsent edit is in your stash.")
+          }
+          workspace.changed?()
+        }
+      }
     case .upsert(let row):
       if let index = pendingComposerRequests.firstIndex(where: { $0.id == row.id }) {
         if isRequest(row) { pendingComposerRequests[index] = row } else { pendingComposerRequests.remove(at: index) }
@@ -630,7 +648,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     send.isEnabled =
       online && !changingModel && !draft.sending && !draft.sendHeld && draft.heldAttachmentSend == nil
       && (draft.newChat == nil || draft.pendingFirstMessage != nil || (canLaunchDraft && currentModel != nil))
-      && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && (draft.pendingFirstMessage != nil || !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty || draft.loadingFiles > 0)
     if case .approval = composerRequest.message?.detail {
       hint.stringValue = "Send feedback to decline this request"
@@ -659,12 +677,15 @@ final class Conversation: Surface, NSTextViewDelegate {
     let status = composerAvailability?.title
     sendingStatus.stringValue = status ?? ""
     sendingStatus.isHidden = status == nil
-    send.setAccessibilityLabel(status ?? (draft.queueEdit != nil ? "Update queued message" : working ? "Queue message" : "Submit message"))
-    send.toolTip = send.accessibilityLabel()
+    let action = draft.pendingFirstMessage != nil ? "Retry first message"
+      : draft.queueEdit != nil ? "Update queued message" : working ? "Queue message" : "Submit message"
+    send.setAccessibilityLabel(status ?? action)
+    send.toolTip = draft.pendingFirstMessage == nil ? send.accessibilityLabel() : draftRetry.toolTip
     #if !FOX_STORE
       chatActions.isHidden = true
     #endif
-    editor.isEditable = draft.newChat == nil || (!draft.sending && draft.pendingFirstMessage == nil)
+    editor.isEditable = (draft.queueEdit == nil && draft.newChat == nil)
+      || (!draft.sending && draft.pendingFirstMessage == nil)
     attach.isEnabled = !draft.sending && draft.pendingFirstMessage == nil
     send.refreshInteraction()
     previews()
@@ -744,11 +765,14 @@ final class Conversation: Surface, NSTextViewDelegate {
     let text = hasClear ? String(trimmed.dropFirst(6)).trimmingCharacters(in: .whitespacesAndNewlines) : raw
     let clear = freshContext || hasClear
     if clear, working { report?("Wait for this run to finish before starting a fresh session."); return }
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.files.isEmpty else {
+    let pending = draft.pendingFirstMessage?.initialMessage
+    guard pending != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.files.isEmpty else {
       if clear { draft.freshContext = true; editor.string = ""; editor.didChangeText() }
       return
     }
     let urls = draft.files
+    let retriesCurrentFiles = pending?.attachments == urls.indices.compactMap { draft.uploadedFiles[$0] }
+      && draft.uploadedFiles.count == urls.count
     let choices = draft.newChat
     dismissSuggestions()
     let mode = delivery ?? (queue ? .queue : working
@@ -784,13 +808,13 @@ final class Conversation: Surface, NSTextViewDelegate {
         }
         // A newly queued run can arrive without a run.updated event. Refresh its queue position from the snapshot.
         if enqueue, let view = draft.visible, view.stream != nil { view.listen() }
-        if draft.files == urls {
+        if (pending == nil || retriesCurrentFiles), draft.files == urls {
           draft.files = []
           draft.uploadedFiles.removeAll()
           draft.failedUploads.removeAll()
         }
-        if clear { draft.freshContext = false }
-        if draft.text == raw {
+        if clear, pending == nil || pending?.text == text { draft.freshContext = false }
+        if (pending == nil || pending?.text == text), draft.text == raw {
           draft.text = ""
           draft.visible?.editor.string = ""
           draft.visible?.editor.edits.removeAllActions()

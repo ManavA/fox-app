@@ -271,8 +271,12 @@ final class Welcome: Surface {
   func showWelcome() {
     restoreTask?.cancel()
     task?.cancel()
-    app?.save()
+    app?.saveOpenWorkspaces()
     for child in app?.children ?? [] { child.main.close() }
+    for peer in app?.composerPeers.values.map({ $0 }) ?? [] {
+      peer.main.close()
+      for child in peer.children { child.main.close() }
+    }
     app?.closeQuickEntry()
     app?.attention.stop()
     app?.shellTask?.cancel()
@@ -369,16 +373,18 @@ final class Welcome: Surface {
             let defaults = UserDefaults.standard
             let importKey = "nativeDesktopDraftsImported:" + info.environmentID
             var storage: [String: String]?
+            var clientSettings: Data?
             if Bundle.main.bundleIdentifier == "com.foxapp.desktop", !defaults.bool(forKey: importKey) {
               let environment = ProcessInfo.processInfo.environment
               let resources = Bundle.main.resourceURL
-              storage = await Task.detached(priority: .utility) {
-                DesktopHandoff.loadStorage(environment, resources: resources)
+              (clientSettings, storage) = await Task.detached(priority: .utility) {
+                (DesktopHandoff.loadClientSettings(environment),
+                  DesktopHandoff.loadStorage(environment, resources: resources))
               }.value
             }
             try Task.checkCancellation()
-            let handoff = DesktopHandoff(settings: handoffSettings, storage: storage)
-            if storage != nil, defaults.data(forKey: "appearance") == nil {
+            let handoff = DesktopHandoff(settings: handoffSettings, storage: storage, clientSettings: clientSettings)
+            if storage != nil || clientSettings != nil, defaults.data(forKey: "appearance") == nil {
               defaults.set(try? JSONEncoder().encode(handoff.preferences(Preferences())), forKey: "appearance")
             }
             let controller = Application(
@@ -397,15 +403,18 @@ final class Welcome: Surface {
             if storage != nil {
               let drafts = handoff.drafts(for: info.environmentID)
               controller.workspace.recoveredDrafts.append(contentsOf: drafts.unsent)
-              for (id, message) in drafts.threads
-                where controller.workspace.drafts[id] == nil {
+              for (id, message) in drafts.threads {
+                guard controller.workspace.drafts[id] == nil else {
+                  controller.workspace.recoveredDrafts.append(message)
+                  continue
+                }
                 let draft = Draft(controller.workspace.p)
                 draft.text = message.text
                 draft.files = message.files
                 controller.workspace.drafts[id] = draft
               }
-              controller.persistImportedDrafts = {
-                defaults.set(true, forKey: importKey)
+              if drafts.complete {
+                controller.persistImportedDrafts = { defaults.set(true, forKey: importKey) }
               }
             }
             controller.workspace.pendingDraftLink = pendingPromptLink
@@ -574,7 +583,7 @@ final class Welcome: Surface {
       throw error
     }
     // Persist drafts synchronously before restarting. A connected external host keeps its work.
-    app.save()
+    app.saveOpenWorkspaces()
     updatePipe = pipe
     updateWorker = child
     armed = true
@@ -645,7 +654,7 @@ final class Welcome: Surface {
   }
   func applicationWillTerminate(_ notification: Notification) {
     engine.detach()
-    app?.save()
+    app?.saveOpenWorkspaces()
     task?.cancel()
     if permissionRestart, Bundle.main.bundleURL.pathExtension == "app" {
       let pipe = Pipe()

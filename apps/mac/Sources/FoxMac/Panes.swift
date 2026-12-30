@@ -539,19 +539,25 @@ extension Workspace {
     focus(value)
   }
   func closePane(_ value: Pane) {
-    closeTerminals(in: [value]) { [weak self] in self?.removePane(value) }
+    guard let id = tabs.containing(value) else { return }
+    closeTerminals(in: [value]) { [weak self] in self?.removePane(value, in: id) }
   }
 
-  private func removePane(_ value: Pane) {
-    guard let id = tabs.active, let tree = tabs.layout else { return }
+  private func removePane(_ value: Pane, in id: String) {
+    guard let tree = tabs.layouts[id], tree.leaves.contains(value) else { return }
     guard let next = tree.removing(value) else {
       removeTabs([id])
       return
     }
-    zoomed = nil
     tabs.replace(id, with: next)
-    displayTab()
-    focus(selected)
+    if tabs.active == id {
+      zoomed = nil
+      displayTab()
+      focus(selected)
+    } else {
+      rebuildStrip()
+      changed?()
+    }
   }
   func makePane(_ key: Pane) -> PaneView {
     let host: PaneView
@@ -607,6 +613,7 @@ extension Workspace {
           if let number = Int(keyName) { self.selectTabNumber(number) }
         }
       }
+      let terminalAppearance = owner?.root.workspace.terminalAppearance ?? self.terminalAppearance
       view.commandMarks = terminalAppearance.terminalCommandMarks != false
       view.highlightInput = terminalAppearance.terminalInputHighlighting != false
       view.historyLines = terminalAppearance.terminalHistoryLines ?? 5_000

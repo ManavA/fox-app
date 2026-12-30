@@ -1,5 +1,40 @@
 import Foundation
 
+struct WireChatPlans: Decodable {
+  private struct Item: Decodable {
+    let id: String?
+    let planId: String?
+  }
+  private struct Snapshot: Decodable { let turnItems: [Item] }
+  private struct Event: Decodable {
+    let type: String
+    let item: Item?
+    enum CodingKeys: String, CodingKey { case type, payload }
+
+    init(from decoder: Decoder) throws {
+      let values = try decoder.container(keyedBy: CodingKeys.self)
+      type = try values.decode(String.self, forKey: .type)
+      item = type == "turn-item.updated" ? try values.decode(Item.self, forKey: .payload) : nil
+    }
+  }
+
+  private enum CodingKeys: String, CodingKey { case projection, event }
+  let chat: WireChat
+  let planIDs: [String: String]
+
+  init(from decoder: Decoder) throws {
+    chat = try WireChat(from: decoder)
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    let items = try values.decodeIfPresent(Snapshot.self, forKey: .projection)?.turnItems
+      ?? values.decodeIfPresent(Event.self, forKey: .event)?.item.map { [$0] } ?? []
+    var ids: [String: String] = [:]
+    for item in items {
+      if let id = item.id, let plan = item.planId { ids[id] = plan }
+    }
+    planIDs = ids
+  }
+}
+
 struct WireEvent: Codable, Sendable {
   enum Keys: CodingKey { case type, payload }
   let type: String
@@ -446,10 +481,15 @@ struct ShellProjection {
 }
 
 extension Cursor {
-  mutating func changes(_ item: WireChat, emit: (ChatUpdate) -> Void) {
-    if let change = apply(item, remove: emit) { emit(change) }
+  mutating func changes(_ item: WireChat, planIDs: [String: String] = [:], emit: (ChatUpdate) -> Void) {
+    if let change = apply(item, planIDs: planIDs, remove: emit) { emit(change) }
   }
-  mutating func apply(_ item: WireChat, remove: (ChatUpdate) -> Void = { _ in }) -> ChatUpdate? {
+  mutating func apply(_ item: WireChat, planIDs: [String: String] = [:], remove: (ChatUpdate) -> Void = { _ in }) -> ChatUpdate? {
+    func withPlan(_ projected: ChatMessage?) -> ChatMessage? {
+      guard var row = projected, row.proposedPlan == true else { return projected }
+      row.planID = planIDs[row.id]
+      return row
+    }
     if item.kind == "synchronized" {
       if let id = item.eventLogId { log = id }
       return nil
@@ -477,7 +517,7 @@ extension Cursor {
       let messages = p.messages.filter { !withdrawn.contains($0.id) }.compactMap {
         visible(project($0))
       }
-      let rows = messages + p.turnItems.compactMap { visible(project($0)) }
+      let rows = messages + p.turnItems.compactMap { visible(withPlan(project($0))) }
       return .snapshot(rows.sorted { $0.createdAt < $1.createdAt })
     }
     guard advance(item.sequence), let event = item.event else { return nil }
@@ -554,7 +594,7 @@ extension Cursor {
         replyItems[id] = item
         return replies[id].flatMap { visible($0) }.map(ChatUpdate.upsert)
       }
-      if let row = visible(project(item, remove: remove)) { return .upsert(row) }
+      if let row = visible(withPlan(project(item, remove: remove))) { return .upsert(row) }
       if let id = item.id, let run = item.runId, rowIDs[run]?.remove(id) != nil {
         return .remove(id)
       }

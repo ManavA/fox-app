@@ -4,9 +4,15 @@ import FoxKit
 import UniformTypeIdentifiers
 
 struct Attachment: Codable, Sendable, Equatable {
+  struct LegacyFile: Codable, Sendable, Equatable {
+    let upload: FoxKit.Attachment?
+    let environmentID: String?
+  }
+
   let name: String
   var text = ""
   var bytes: Data?
+  var legacyFile: LegacyFile? = nil
   var data: Data { bytes ?? Data(text.utf8) }
   enum PreviewKind { case image, audio, file }
   var previewKind: PreviewKind {
@@ -15,6 +21,7 @@ struct Attachment: Codable, Sendable, Equatable {
     return .file
   }
   var mime: String {
+    if let upload = legacyFile?.upload { return upload.mimeType }
     if let source = CGImageSourceCreateWithData(data as CFData, nil),
       let type = CGImageSourceGetType(source)
     {
@@ -324,7 +331,16 @@ extension Conversation {
     guard draft.files.indices.contains(index) else { throw FoxClientError.invalidFrame }
     let file = draft.files[index]
     do {
-      let result = try await upload(file)
+      let result: FoxKit.Attachment
+      if let legacy = file.legacyFile {
+        let environment = workspace?.owner?.root.destination?.environmentID ?? workspace?.serverInfo?.environmentID
+        guard let environment, let reference = legacy.upload, legacy.environmentID == environment else {
+          throw FoxClientError.rejected("Reattach \(file.name) to send it from this environment.")
+        }
+        result = reference
+      } else {
+        result = try await upload(file)
+      }
       if draft.files.indices.contains(index), draft.files[index] == file {
         draft.uploadedFiles[index] = result
         draft.failedUploads.remove(index)

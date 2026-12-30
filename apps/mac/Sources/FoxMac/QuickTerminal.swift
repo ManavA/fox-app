@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import FoxKit
+import FoxTerm
 
 @MainActor
 final class QuickTerminal {
@@ -10,7 +11,7 @@ final class QuickTerminal {
   private var handler: EventHandlerRef?
   private var binding: AttentionShortcut?
   private var panel: NSPanel?
-  private var pane: PaneView?
+  private(set) var pane: PaneView?
   private var target: TerminalRef?
   private var opening = false
   private(set) var registrationMessage: String?
@@ -100,21 +101,34 @@ final class QuickTerminal {
     }
     opening = true
     Task { [weak self, weak workspace] in
-      guard let self, let workspace else { return }
+      guard let self else { return }
+      defer { opening = false }
+      guard let workspace else { return }
       do {
         if workspace.live {
           try await workspace.server.send(.openTerminal(ref, cwd: project.path, size: .init(cols: 100, rows: 24)))
         }
-        opening = false
         guard binding != nil else { return }
         let pane = workspace.makePane(.terminal(ref.chatID, ref.terminalID))
         pane.folder = project.name
-        self.pane = pane
-        target = ref
+        cache(pane, target: ref)
         present(pane, workspace: workspace)
       } catch {
-        opening = false
         workspace.report(error.localizedDescription)
+      }
+    }
+  }
+
+  func cache(_ pane: PaneView, target: TerminalRef) {
+    self.pane = pane
+    self.target = target
+    if let view = pane.content as? TerminalView {
+      let titleExit = view.onExit
+      view.onExit = { [weak self, weak pane] code in
+        titleExit?(code)
+        guard let self, let pane, self.pane === pane else { return }
+        self.pane = nil
+        self.target = nil
       }
     }
   }

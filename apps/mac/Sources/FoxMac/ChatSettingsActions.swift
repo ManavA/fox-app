@@ -125,7 +125,7 @@ extension Workspace {
   func openChatLink(_ target: ChatLink, in chat: String, alternate: Bool = false) {
     switch target {
     case .chat(let id, let environment):
-      if let environment, let current = owner?.destination?.environmentID, environment != current {
+      if let environment, let current = owner?.root.destination?.environmentID, environment != current {
         openPairedChat(id, environment: environment, source: chat, alternate: alternate)
       } else if shell.chats.contains(where: { $0.id == id }) {
         openSideThread(id, alternate: alternate)
@@ -151,33 +151,47 @@ extension Workspace {
   }
 
   private func openPairedChat(_ id: String, environment: String, source: String, alternate: Bool) {
-    guard let root = owner?.root else { return }
+    guard let application = owner?.root else { return }
+    let root = application.composerHome ?? application
     let isRoot = root.destination?.environmentID == environment
+    let opensInPanel = (p.sideThreadOpenTarget ?? .panel).opensInPanel(alternate: alternate)
+    if !opensInPanel, let existing = isRoot ? root : root.composerPeers[environment] {
+      existing.openLinkedChat(id)
+      return
+    }
     let server: (any FoxServer)? = isRoot
       ? (root.workspace.connected ? root.workspace.server : nil)
       : root.pairedServers[environment]
     let peer = isRoot ? root.destination : root.pairedEnvironments.first { $0.environmentID == environment }
     let permissions = isRoot ? root.workspace.permissions : root.pairedPermissions[environment]
-    guard let server, let peer, let permissions else {
+    guard let server, let peer, permissions != nil else {
       report("Connect the linked environment to open this chat.")
       return
     }
-    guard (p.sideThreadOpenTarget ?? .panel).opensInPanel(alternate: alternate) else {
-      for app in [root] + root.children where app.destination?.environmentID == environment {
-        app.workspace.open(id)
-        app.main.makeKeyAndOrderFront(nil)
+    guard opensInPanel else {
+      guard let store = root.pairedSessionStore else {
+        report("Connect the linked environment to open this chat.")
         return
       }
-      let app = Application(server: server, live: live, destination: peer)
-      app.workspace.pendingChats.insert(id)
-      app.workspace.open(id)
-      app.workspace.connected = true
-      app.workspace.permissions = permissions
-      if let shell = root.workspace.pairedProjectShells[environment]?.1 { app.workspace.update(shell) }
-      root.retainLinkedChatWindow(app)
-      if live {
-        app.main.center()
-        app.main.makeKeyAndOrderFront(nil)
+      let live = live
+      Task { [weak self, weak root] in
+        guard let root else { return }
+        do {
+          let key = try await store.workspaceKey(peer)
+          if let existing = root.composerPeers[environment] {
+            existing.openLinkedChat(id)
+            return
+          }
+          guard let permissions = root.pairedPermissions[environment] else { throw FoxClientError.disconnected }
+          let app = Application(server: server, live: live, destination: peer, workspaceKey: key, defaults: root.workspaceDefaults)
+          app.composerHome = root
+          app.workspace.connected = true
+          app.workspace.permissions = permissions
+          if let shell = root.workspace.pairedProjectShells[environment]?.1 { app.applyPairedShell(shell) }
+          root.composerPeers[environment] = app
+          app.openLinkedChat(id)
+          app.refreshProviders()
+        } catch { self?.report(error.localizedDescription) }
       }
       return
     }
@@ -536,5 +550,17 @@ extension Inspector {
       }
       needsLayout = true
     }
+  }
+}
+
+extension Application {
+  fileprivate func openLinkedChat(_ id: String) {
+    let windows = [self] + children
+    let app = windows.first { $0.workspace.tabs.containing(.chat(id)) != nil } ?? self
+    if !app.workspace.shell.chats.contains(where: { $0.id == id }) {
+      app.workspace.pendingChats.insert(id)
+    }
+    app.workspace.open(id)
+    if app.workspace.live { app.main.makeKeyAndOrderFront(nil) }
   }
 }

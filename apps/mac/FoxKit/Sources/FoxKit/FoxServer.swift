@@ -144,6 +144,7 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   public var attachments: [Attachment] = []
   package var htmlRender: HtmlRenderReference?
   package var proposedPlan: Bool?
+  package var planID: String?
   package var activityVerb: String?
   package var activitySubject: String?
   package var scheduledTaskID: String?
@@ -242,6 +243,7 @@ public enum FoxCommand: Sendable {
   case changeQueued(ChatID, runID: String, action: QueuedRunAction)
   case newChat(projectID: ProjectID, id: ChatID, title: String)
   case message(ChatID, text: String)
+  case implementPlan(ChatID, planID: String, markdown: String)
   case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate, freshContext: Bool? = nil)
   case resume(ChatID, runID: String)
   case editQueued(ChatID, runID: String, text: String)

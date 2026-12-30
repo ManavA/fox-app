@@ -66,3 +66,35 @@ import Testing
   }
   #expect(reply.id == "answer" && reply.contextTokens == 125)
 }
+
+@Test func proposedPlanKeepsContractIdentityInSnapshotDeltaAndDispatch() throws {
+  let decoder = JSONDecoder()
+  let initial = try decoder.decode(WireChatPlans.self, from: Data("""
+    {"kind":"snapshot","snapshotSequence":20,"projection":{"messages":[],"turnItems":[
+      {"id":"item-one","type":"proposed_plan","planId":"plan-one","markdown":"First plan","streaming":false},
+      {"id":"item-two","type":"proposed_plan","planId":"plan-two","markdown":"Second plan","streaming":false}]}}
+    """.utf8))
+  var cursor = Cursor(sequence: 0)
+  guard case .snapshot(let rows) = cursor.apply(initial.chat, planIDs: initial.planIDs) else {
+    Issue.record("Expected a plan snapshot")
+    return
+  }
+  #expect(rows.first { $0.id == "item-one" }?.planID == "plan-one")
+  #expect(rows.first { $0.id == "item-two" }?.planID == "plan-two")
+  let delta = try decoder.decode(WireChatPlans.self, from: Data("""
+    {"kind":"event","sequence":21,"event":{"type":"turn-item.updated","payload":
+      {"id":"item-two","type":"proposed_plan","planId":"plan-two","markdown":"Revised second plan","streaming":false}}}
+    """.utf8))
+  guard case .upsert(let revised) = cursor.apply(delta.chat, planIDs: delta.planIDs) else {
+    Issue.record("Expected a plan update")
+    return
+  }
+  let message = WireSend(type: Wire.messageDispatch, commandId: "command", threadId: "chat", createdBy: "user",
+    creationSource: "web", messageId: "message", text: revised.text, attachments: [],
+    dispatchMode: Delivery.immediate.wire, freshContext: nil, manualContinuationOfRunId: nil)
+  let data = try JSONEncoder().encode(PlanImplementationMessage(message: message, planId: try #require(revised.planID)))
+  let command = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  #expect(command["type"] as? String == "message.dispatch")
+  #expect(command["sourcePlanRef"] as? [String: String] == ["threadId": "chat", "planId": "plan-two"])
+  #expect((command["text"] as? String)?.contains("Revised second plan") == true)
+}

@@ -447,10 +447,7 @@ extension Application: NSWindowDelegate {
     root.attention.refresh()
   }
   func windowWillClose(_ notification: Notification) {
-    if let composerHome, let id = destination?.environmentID {
-      save()
-      composerHome.composerPeers[id] = nil
-    }
+    if composerHome != nil { save() }
     guard let parent else { return }
     parent.workspace.drafts.merge(workspace.drafts) { original, _ in original }
     parent.workspace.tabs.includeClosed(workspace.tabs)

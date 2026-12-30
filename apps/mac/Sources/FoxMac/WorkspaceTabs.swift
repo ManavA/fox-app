@@ -582,38 +582,48 @@ extension Workspace {
     defer { closingOtherTabs = false }
     let project = tabProjectScope(target)
     let others = otherTabsInProject(target).compactMap { id in tabs.layouts[id].map { (id, $0) } }
-    let canOperate = connected && (!live || permissions.contains("terminal:operate"))
-    let terminals = others.compactMap { id, _ -> (String, TerminalRef, Bool)? in
-      guard canOperate, let ref = standaloneTerminal(in: id) else { return nil }
-      let state = terminalStatus(ref)
-      return state == .idle || state == .busy ? (id, ref, state == .busy) : nil
-    }
-    let busy = terminals.filter { $0.2 }
+    func canOperate() -> Bool { connected && (!live || permissions.contains("terminal:operate")) }
+    let operate = canOperate()
+    let busy = operate ? others.compactMap { standaloneTerminal(in: $0.0) }.filter {
+      terminalStatus($0) == .busy
+    } : []
     if !busy.isEmpty {
       var labels: [String] = []
-      for (_, ref, _) in busy {
+      for ref in busy {
         let info = try? await sidebarTerminalInspect?(ref, false)
         labels.append(info?.title ?? "Terminal")
       }
       guard await confirmSidebarTerminalClose(labels) else { return }
     }
-    guard tabs.layouts[target] != nil, tabProjectScope(target) == project else { return }
-    let approved = Set(busy.map { $0.0 })
-    let closing = others.compactMap { id, layout -> String? in
-      guard tabs.layouts[id] == layout, tabProjectScope(id) == project else { return nil }
-      if canOperate, let ref = standaloneTerminal(in: id), terminalStatus(ref) == .busy, !approved.contains(id) {
-        return nil
+    let approved = Set(busy)
+    var closed = Set<TerminalRef>()
+    var failed = Set<TerminalRef>()
+    var closing = [(String, Layout)]()
+    for (id, layout) in others {
+      guard tabs.layouts[target] != nil, tabProjectScope(target) == project else { break }
+      guard tabs.layouts[id] == layout, tabProjectScope(id) == project else { continue }
+      if operate, let ref = standaloneTerminal(in: id) {
+        let state = terminalStatus(ref)
+        if state == .busy || state == .idle {
+          guard canOperate(), state != .busy || approved.contains(ref), !failed.contains(ref) else { continue }
+          if !closed.contains(ref) {
+            do {
+              if let close = sidebarTerminalClose { try await close(ref) }
+              else if live { try await server.send(.closeTerminal(ref)) }
+              closed.insert(ref)
+            } catch {
+              failed.insert(ref)
+              report(error.localizedDescription)
+              continue
+            }
+          }
+        }
       }
-      return id
+      closing.append((id, layout))
     }
-    guard !closing.isEmpty else { return }
-    if let active = tabs.active, closing.contains(active) { selectTab(target) }
-    closeTabs(closing)
-    guard connected, !live || permissions.contains("terminal:operate"), let close = sidebarTerminalClose else { return }
-    for (id, ref, _) in terminals where closing.contains(id) && terminalStatus(ref) != .unknown {
-      do { try await close(ref) }
-      catch { report(error.localizedDescription) }
-    }
+    let approvedTabs = closing.compactMap { id, layout in tabs.layouts[id] == layout ? id : nil }
+    if let active = tabs.active, approvedTabs.contains(active), tabs.layouts[target] != nil { selectTab(target) }
+    removeTabs(approvedTabs)
   }
 
   private func confirmSidebarTerminalClose(_ labels: [String]) async -> Bool {

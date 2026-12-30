@@ -240,12 +240,20 @@ extension Conversation {
     let new = draft.newChat != nil
     draftGroupLabel.stringValue = draft.newChat?.group.map { "In group \($0.name)" } ?? ""
     draftGroupLabel.isHidden = !empty || draftGroupLabel.stringValue.isEmpty
-    draftFeedbackHeading.stringValue = draftFeedback?.heading ?? ""
+    let pending = draft.pendingFirstMessage?.initialMessage
+    let frozenPrompt = pending.map { message in
+      let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+      let files = message.attachments.map(\.name).joined(separator: ", ")
+      return [text, files].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+    draftFeedbackHeading.stringValue = pending == nil ? draftFeedback?.heading ?? "" : "First message awaiting confirmation"
     draftFeedbackHeading.isHidden = !empty || draftFeedbackHeading.stringValue.isEmpty
-    draftFeedbackDetail.stringValue = draftFeedback?.detail ?? ""
+    draftFeedbackDetail.stringValue = [frozenPrompt, draftFeedback?.detail].compactMap { $0 }.joined(separator: "\n")
     draftFeedbackDetail.isHidden = !empty || draftFeedbackDetail.stringValue.isEmpty
-    draftRetry.title = draftFeedback?.action ?? "Try again"
-    draftRetry.isHidden = !empty || retryDraft == nil
+    draftRetry.title = pending == nil ? draftFeedback?.action ?? "Try again" : "Retry first message"
+    draftRetry.toolTip = frozenPrompt
+    draftRetry.isEnabled = online && !draft.sending
+    draftRetry.isHidden = !empty || (pending == nil && retryDraft == nil)
     draftRetry.imagePosition = .imageLeading
     permission.isHidden = !new && !empty
     checkout.isHidden = isScratchChat || !new && !empty
@@ -437,7 +445,9 @@ extension Conversation {
   func sendFirstMessage(
     _ choices: NewChatChoices, text: String, attachments: [FoxKit.Attachment]
   ) async throws {
-    guard let workspace, let model = draft.selection, let project = choices.projectID else {
+    let pending = draft.pendingFirstMessage
+    guard let workspace, let model = pending?.modelSelection ?? draft.selection,
+      let project = pending?.projectId ?? choices.projectID else {
       throw FoxClientError.rejected("Choose a project and set up an agent to send a message.")
     }
     if let folder = choices.folder, !workspace.shell.projects.contains(where: { $0.id == project }),

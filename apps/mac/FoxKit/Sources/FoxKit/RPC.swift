@@ -82,13 +82,13 @@ private final class Subscription {
         if shell.apply(item) { for c in observers.values { c.yield(shell.state) } }
       }
     case .timeline(_, let c):
-      for item in try decoder.decode(Chunk<WireChat>.self, from: data).values {
-        cursor.changes(item) { c.yield(.change($0)) }
-        if item.kind == "synchronized" { c.yield(.stale(false)) }
+      for item in try decoder.decode(Chunk<WireChatPlans>.self, from: data).values {
+        cursor.changes(item.chat, planIDs: item.planIDs) { c.yield(.change($0)) }
+        if item.chat.kind == "synchronized" { c.yield(.stale(false)) }
       }
     case .chat(_, let c):
-      for item in try decoder.decode(Chunk<WireChat>.self, from: data).values {
-        cursor.changes(item) { c.yield($0) }
+      for item in try decoder.decode(Chunk<WireChatPlans>.self, from: data).values {
+        cursor.changes(item.chat, planIDs: item.planIDs) { c.yield($0) }
       }
     case .terminal(_, _, let c):
       for item in try decoder.decode(Chunk<WireTerminal>.self, from: data).values {

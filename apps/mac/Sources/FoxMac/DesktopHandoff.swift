@@ -43,16 +43,28 @@
       struct Message: Decodable {
         let prompt: String
         let attachments: [Image]?
+        let files: [File]?
       }
       struct Image: Decodable {
         let name: String
         let dataUrl: String
+      }
+      struct File: Decodable {
+        struct Source: Decodable {
+          let dataUrl: String?
+          let text: String?
+        }
+        let name, mimeType: String
+        let sizeBytes: Int
+        let attachmentId, environmentId, dataUrl: String?
+        let source: Source?
       }
       let state: State
     }
 
     let settings: Settings?
     let storage: [String: String]?
+    var clientSettings: Data? = nil
 
     static func loadSettings(_ environment: [String: String]) -> Settings? {
       let home = URL(
@@ -63,6 +75,23 @@
         let data = try? Data(contentsOf: state.appending(path: "desktop-settings.json"))
       else { return nil }
       return try? JSONDecoder().decode(Settings.self, from: data)
+    }
+
+    static func loadClientSettings(_ environment: [String: String]) -> Data? {
+      let home = URL(filePath: environment["HOME"] ?? NSHomeDirectory(), directoryHint: .isDirectory)
+      guard let state = try? LocalOwner.stateDirectory(home: home, override: environment["T3CODE_HOME"]),
+        let data = try? Data(contentsOf: state.appending(path: "client-settings.json")),
+        let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      else { return nil }
+      let settings = document["settings"] ?? document
+      guard let values = settings as? [String: Any] else { return nil }
+      return try? JSONSerialization.data(withJSONObject: values)
+    }
+
+    private var savedClientSettings: [String: Any]? {
+      let data = clientSettings ?? storage?["t3code:client-settings:v1"].map { Data($0.utf8) }
+      guard let data else { return nil }
+      return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 
     static func loadStorage(_ environment: [String: String], resources: URL?) -> [String: String]? {
@@ -142,10 +171,7 @@
       {
         result.hiddenNavigationEntries = entries.isEmpty ? nil : entries
       }
-      if let value = storage?["t3code:client-settings:v1"],
-        let settings = try? JSONSerialization
-          .jsonObject(with: Data(value.utf8)) as? [String: Any]
-      {
+      if let settings = savedClientSettings {
         result.needsYouAlert = (settings["needsYouAlert"] as? String).flatMap(AlertMode.init)
         result.doneAlert = (settings["doneAlert"] as? String).flatMap(AlertMode.init)
         result.failedAlert = (settings["failedAlert"] as? String).flatMap(AlertMode.init)
@@ -244,19 +270,16 @@
     }
 
     var completedOnboarding: Bool {
-      guard let value = storage?["t3code:client-settings:v1"],
-        let settings = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any]
-      else { return false }
-      return settings["onboardingCompletedAt"] is String
+      savedClientSettings?["onboardingCompletedAt"] is String
     }
 
     func drafts(for environment: String)
-      -> (threads: [String: SavedWorkspace.Message], unsent: [SavedWorkspace.Message])
+      -> (threads: [String: SavedWorkspace.Message], unsent: [SavedWorkspace.Message], complete: Bool)
     {
 
-      guard let value = storage?["t3code:composer-drafts:v1"],
-        let state = try? JSONDecoder().decode(Drafts.self, from: Data(value.utf8)).state
-      else { return ([:], []) }
+      guard let value = storage?["t3code:composer-drafts:v1"] else { return ([:], [], storage != nil) }
+      guard let state = try? JSONDecoder().decode(Drafts.self, from: Data(value.utf8)).state
+      else { return ([:], [], false) }
       let prefix = environment + ":"
       var result = [String: SavedWorkspace.Message]()
       var unsent = [SavedWorkspace.Message]()
@@ -265,27 +288,40 @@
         guard
           localDraft?.environmentId == environment || (localDraft == nil && key.hasPrefix(prefix))
         else { continue }
-        let files = (message.attachments ?? []).compactMap { image -> Attachment? in
-          let url = storage?[image.dataUrl] ?? image.dataUrl
-          guard url.hasPrefix("data:image/"), let comma = url.firstIndex(of: ","),
-            url[..<comma].hasSuffix(";base64"),
-            let bytes = Data(base64Encoded: String(url[url.index(after: comma)...]))
-          else { return nil }
-          return Attachment(name: image.name, bytes: bytes)
+        func dataURL(_ value: String) -> Data? {
+          let url = storage?[value] ?? value
+          guard url.hasPrefix("data:"), let comma = url.firstIndex(of: ","),
+            url[..<comma].hasSuffix(";base64") else { return nil }
+          return Data(base64Encoded: String(url[url.index(after: comma)...]))
+        }
+        let images = (message.attachments ?? []).map { image in
+          if let bytes = dataURL(image.dataUrl) { return Attachment(name: image.name, bytes: bytes) }
+          return Attachment(name: image.name, legacyFile: .init(upload: nil, environmentID: nil))
+        }
+        let files = images + (message.files ?? []).map { file in
+          if let bytes = (file.dataUrl ?? file.source?.dataUrl).flatMap(dataURL) {
+            return Attachment(name: file.name, bytes: bytes)
+          }
+          if let text = file.source?.text { return Attachment(name: file.name, text: text) }
+          let reference = file.attachmentId.map {
+            FoxKit.Attachment(type: .file, id: $0, name: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes)
+          }
+          return Attachment(name: file.name, legacyFile: .init(upload: reference, environmentID: file.environmentId))
         }
         guard !message.prompt.isEmpty || !files.isEmpty else { continue }
         let draft = SavedWorkspace.Message(text: message.prompt, files: files)
-        if let localDraft {
-          if let promotion = localDraft.promotedTo, promotion.environmentId == environment {
-            if result[promotion.threadId] == nil { result[promotion.threadId] = draft }
-          } else {
-            unsent.append(draft)
-          }
+        let thread = if let localDraft {
+          localDraft.promotedTo.flatMap { $0.environmentId == environment ? $0.threadId : nil }
         } else {
-          result[String(key.dropFirst(prefix.count))] = draft
+          String(key.dropFirst(prefix.count))
+        }
+        if let thread, result[thread] == nil {
+          result[thread] = draft
+        } else {
+          unsent.append(draft)
         }
       }
-      return (result, unsent)
+      return (result, unsent, true)
     }
   }
 #endif

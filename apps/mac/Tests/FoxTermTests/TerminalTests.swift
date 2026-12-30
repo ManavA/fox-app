@@ -227,3 +227,23 @@ private final class ClearingTerminal: TerminalHistorySession {
   screen.update()
   #expect(screen.frame.shape == 0 && screen.frame.blinking)
 }
+
+@Test @MainActor func terminalFocusTransitionsInvalidateAnIdleCursor() {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 360),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  let view = TerminalView(frame: window.contentView!.bounds)
+  window.contentView?.addSubview(view)
+  view.needsDisplay = false
+  #expect(view.becomeFirstResponder())
+  #expect(view.needsDisplay)
+  view.needsDisplay = false
+  #expect(view.resignFirstResponder())
+  #expect(view.needsDisplay)
+  for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+    view.needsDisplay = false
+    NotificationCenter.default.post(name: name, object: window)
+    #expect(view.needsDisplay)
+  }
+}
