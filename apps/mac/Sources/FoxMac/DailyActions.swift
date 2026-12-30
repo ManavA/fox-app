@@ -130,14 +130,19 @@ extension Workspace {
 }
 
 extension Workspace {
-  func findProjectFile(contents: Bool = false) {
+  func findProjectFile(contents: Bool = false, fromCommands: Bool = false) {
     guard let chat = contextChat?.id, let remote = server as? RemoteServer, connected else {
       report("Connect and open a chat first.")
       return
     }
     overlay = false
     palette?.removeFromSuperview()
-    let view = Palette(s, [], contents ? "Search project contents" : "Find a file")
+    let view = Palette(s, [], contents ? "Search project contents…" : "Search files…")
+    view.appearance = appearance
+    if fromCommands {
+      view.centered = true
+      view.returnToParent = { [weak self] in self?.showCommandPalette() }
+    }
     view.dismiss = { [weak self] in self?.hidePalette() }
     view.search = { [weak self, weak view] query in
       guard let view else { return }
@@ -156,18 +161,18 @@ extension Workspace {
             results = hits.map { hit in
               let location = "\(hit.path):\(hit.lineNumber)"
               let preview = hit.lineContent.trimmingCharacters(in: .whitespaces)
-              return Command("Match", location + "  " + preview) {
+              return Command("Matches", location, icon: "doc.text", subtitle: preview) {
                 [weak self] in self?.previewProjectFile(hit.path, chat: chat, line: hit.lineNumber)
               }
             }
           } else {
             let paths = try await remote.chatFileNames(query, chat: chat)
             results = paths.map { path in
-              Command("Files", path) { [weak self] in self?.previewProjectFile(path, chat: chat) }
+              Command("Files", path, icon: "doc") { [weak self] in self?.previewProjectFile(path, chat: chat) }
             }
           }
           guard !Task.isCancelled else { return }
-          view?.showResults(results)
+          view?.showResults(results, empty: contents ? "No matching lines." : "No matching files.")
         } catch {
           guard !Task.isCancelled else { return }
           view?.showResults([], empty: error.localizedDescription)

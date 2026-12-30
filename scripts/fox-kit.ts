@@ -181,7 +181,17 @@ export const generate = Effect.gen(function* () {
         { anyOf: ["thread.stop", "thread.archive", "thread.unarchive"].map(commandShape) },
         "type commandId threadId",
       ),
-      record("Project", shapes.Project, "id title workspaceRoot"),
+      record(
+        "Project",
+        {
+          ...shapes.Project,
+          required: shapes.Project.required?.filter((key) => key !== "createdAt") ?? [],
+        },
+        "id title workspaceRoot createdAt pinnedAt repositoryIdentity",
+        {
+          repositoryIdentity: "WireRepositoryIdentity",
+        },
+      ),
       record(
         "Lineage",
         document(o.OrchestrationV2AppThreadLineage),

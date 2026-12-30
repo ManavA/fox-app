@@ -12,30 +12,33 @@ struct NativeSettingsTests {
   @Test func settingsNavigation() {
     let settings = makeSettings()
     #if FOX_STORE
-      #expect(settings.idealSize.width == 570)
-      #expect(settings.selection.subviews.count == 7)
+      #expect(settings.subviews.contains { $0 is NSSearchField })
+      #expect(settings.visiblePages == Settings.mainPages)
+      settings.search.stringValue = "terminal prefix"
+      #expect(settings.visiblePages == [.keyboard])
+      settings.openSearchResult()
+      #expect(settings.page == .keyboard)
+      settings.search.stringValue = "worktrees"
+      #expect(settings.visiblePages.isEmpty)
     #else
       #expect(settings.subviews.contains { $0 is NSSearchField })
-      #expect(
-        settings.visiblePages.map(\.rawValue) == [
-          "General", "Agents", "Appearance", "Keyboard shortcuts", "Chat", "Learning",
-          "Computers", "Permissions", "About",
-        ])
+      #expect(settings.visiblePages == Settings.mainPages)
       settings.search.stringValue = "GitHub"
       #expect(settings.visiblePages == [.sourceControl])
       #expect(!settings.advancedExpanded)
       settings.openSearchResult()
       #expect(settings.page == .sourceControl)
-      #expect(settings.advancedExpanded)
+      #expect(settings.targetRow == "GitHub")
       settings.search.stringValue = "Sharing & access"
-      #expect(settings.visiblePages == [.computers])
-      settings.search.stringValue = "FoxDB sync"
+      #expect(settings.visiblePages == [.access])
+      settings.search.stringValue = "keep awake"
       settings.openSearchResult()
-      #expect(settings.page == .computers)
+      #expect(settings.page == .maintenance)
+      #expect(settings.advancedExpanded)
       settings.search.stringValue = "missing setting"
       settings.openSearchResult()
       #expect(settings.visiblePages.isEmpty)
-      #expect(settings.page == .computers)
+      #expect(settings.page == .maintenance)
     #endif
   }
 
@@ -238,7 +241,7 @@ struct NativeSettingsTests {
                 discovered: try decode(
                   #"[{"name":"work-tracker","sources":[{"agent":"Preview"}]}]"#))
             case .chat:
-              settings.chatPreferences(rows, remote, prefs: prefs)
+              settings.composerSettings(rows)
             case .worktrees:
               settings.worktreePreferences(rows, remote, prefs: prefs)
             case .sourceControl:

@@ -5,6 +5,7 @@ package struct SavedChat: Decodable, Sendable {
 }
 package struct ChatSearchMatch: Decodable, Sendable {
   package let threadId, snippet: String
+  package let messageId: String?
 }
 package struct AgentImportCandidate: Decodable, Sendable {
   package let path, title: String

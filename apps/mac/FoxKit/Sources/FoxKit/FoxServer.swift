@@ -46,6 +46,9 @@ public enum ChatStatus: String, Codable, Sendable, CaseIterable {
 public struct Project: Codable, Sendable, Identifiable, Equatable {
   public let id: ProjectID
   public let name, path: String
+  package var createdAt: Date?
+  package var pinnedAt: Date?
+  package var repositoryKey: String?
 }
 
 public struct Chat: Codable, Sendable, Identifiable, Equatable {

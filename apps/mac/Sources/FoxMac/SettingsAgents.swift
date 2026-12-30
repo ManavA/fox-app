@@ -13,9 +13,19 @@
       agentCards(rows, setupRows: nil)
       hostTask = Task { [weak self, weak rows] in
         do {
+          async let prefs = try? server.hostPreferences()
+          let preferences = await prefs
           for try await snapshot in server.setupAgents() {
             guard let self, let rows, !Task.isCancelled else { return }
-            agentCards(rows, setupRows: snapshot.map(SetupRow.init))
+            agentCards(rows, setupRows: snapshot.map(SetupRow.init), statuses: snapshot)
+            if let preferences {
+              rows.section("Advanced")
+              flag(rows, server, prefs: preferences, .autoUpdateProviders,
+                "Automatically update provider CLIs",
+                "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
+                icon: "arrow.clockwise")
+            }
+            revealSearchTarget(in: rows)
           }
         } catch {
           guard let self, let rows, !Task.isCancelled else { return }
@@ -39,21 +49,58 @@
     }
 
     func agentCards(
-      _ rows: SettingsRows, setupRows: [SetupRow]?
+      _ rows: SettingsRows, setupRows: [SetupRow]?, statuses: [SetupAgent] = []
     ) {
       rows.clear()
       let providers = workspace.providers
-      rows.section("Sign-in")
+      rows.section("Providers")
       if let setupRows {
+        if let server = workspace.server as? RemoteServer {
+          let add = rows.action("Add provider", for: "this environment") { [weak self, weak rows] in
+            guard let self, let rows else { return }
+            addProviderInstance(rows, server, drivers: Array(Set(statuses.map(\.driver))).sorted())
+          }
+          add.isEnabled = canWriteHostSettings("providers:manage") && !statuses.isEmpty
+          rows.item("Provider instances", icon: "plus.circle", controls: [add])
+        }
         for agent in setupRows {
           let action = rows.action(agent.actionTitle, for: agent.title) { [weak self] in
             self?.manageSetup(agent)
+          }
+          var actions: [NSView] = [action]
+          if let server = workspace.server as? RemoteServer,
+            let status = statuses.first(where: { $0.id == agent.id }) {
+            let toggle = SettingsSwitch("Enable " + agent.title, on: status.enabled,
+              enabled: canWriteHostSettings("providers:manage")) { [weak self, weak rows] enabled in
+              guard let self, let rows else { return }
+              hostAction(rows) {
+                try await server.configureSettingsProvider(agent.id, driver: agent.driver, enabled: enabled)
+              }
+            }
+            actions.append(toggle)
+            if status.versionAdvisory?.canUpdate == true {
+              let update = rows.action("Update", for: agent.title) { [weak self, weak rows] in
+                guard let self, let rows else { return }
+                hostAction(rows) { try await server.updateSettingsProvider(status) }
+              }
+              update.isEnabled = canWriteHostSettings("providers:manage")
+              actions.insert(update, at: 0)
+            }
+            let fields = launchFields(for: agent.driver)
+            if !fields.isEmpty {
+              let edit = rows.action("Launch settings", for: agent.title) { [weak self, weak rows] in
+                guard let self, let rows else { return }
+                editProviderLaunchFields(rows, server, agent: agent, fields: fields)
+              }
+              edit.isEnabled = canWriteHostSettings("providers:manage")
+              actions.insert(edit, at: 0)
+            }
           }
           rows.item(
             agent.title, agent.status, icon: agent.symbol,
             image: providers.first { $0.instanceId == agent.id }?.icon(workspace.s)
               ?? workspace.s.providerIcon(driver: agent.driver, name: agent.title),
-            controls: [action])
+            controls: actions)
         }
       } else {
         for provider in providers {
@@ -72,7 +119,7 @@
             } catch { workspace.report("Couldn’t refresh agents.") }
           }
         }
-        rows.item("Agent health", "Check the current status of agents.", icon: "heart.text.square",
+        rows.item("Refresh provider status", icon: "heart.text.square",
           controls: [refresh])
       }
       guard
@@ -139,6 +186,61 @@
               p.agentOptions = byAgent
             }
           })
+      }
+    }
+
+    private func launchFields(for driver: String) -> [(key: String, title: String)] {
+      switch driver {
+      case "codex":
+        [("binaryPath", "Command"), ("homePath", "Config folder"),
+          ("shadowHomePath", "Account folder"), ("launchArgs", "Launch arguments")]
+      case "claudeAgent":
+        [("binaryPath", "Command"), ("homePath", "Config folder"), ("launchArgs", "Launch arguments")]
+      case "pi":
+        [("binaryPath", "Command"), ("launchArgs", "Launch arguments")]
+      case "opencode", "muse":
+        [("binaryPath", "Command")]
+      default: []
+      }
+    }
+
+    private func editProviderLaunchFields(
+      _ rows: SettingsRows, _ server: RemoteServer, agent: SetupRow, fields: [(key: String, title: String)]
+    ) {
+      guard let window else { return }
+      let generation = hostGeneration
+      Task { [weak self, weak rows] in
+        do {
+          let values = try await server.providerLaunchFields(agent.id)
+          guard let self, let rows, generation == hostGeneration, window.isVisible else { return }
+          let form = SettingsForm(title: agent.title + " launch settings")
+          let inputs = fields.map { ($0.key, form.field($0.title, value: values[$0.key] ?? "")) }
+          form.note("Leave a field empty to use the provider’s default.")
+          form.present(on: window) { [weak self, weak rows] in
+            guard let self, let rows else { return nil }
+            let values = Dictionary(uniqueKeysWithValues: inputs.map {
+              ($0.0, $0.1.stringValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            })
+            hostAction(rows) { try await server.updateProviderLaunchFields(agent.id, driver: agent.driver, values: values) }
+            return nil
+          }
+        } catch { self?.workspace.report("Couldn’t load launch settings.") }
+      }
+    }
+
+    private func addProviderInstance(_ rows: SettingsRows, _ server: RemoteServer, drivers: [String]) {
+      guard let window, let first = drivers.first else { return }
+      let form = SettingsForm(title: "Add provider", verb: "Add")
+      let driver = Choice("Provider", drivers, first) { _ in }
+      form.add("Provider", driver, height: 26)
+      let name = form.field("Name")
+      form.present(on: window) { [weak self, weak rows] in
+        guard let self, let rows, let kind = driver.titleOfSelectedItem else { return nil }
+        let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...100).contains(title.count) else { return "Enter a name of up to 100 characters." }
+        let id = "provider-" + UUID().uuidString.lowercased()
+        hostAction(rows) { try await server.createSettingsProvider(id, driver: kind, name: title) }
+        return nil
       }
     }
   }

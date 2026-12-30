@@ -1,5 +1,6 @@
+import AppKit
+
 #if !FOX_STORE
-  import AppKit
   import FoxKit
 
   extension Settings {
@@ -84,6 +85,8 @@
     }
   }
 
+  #endif
+
   @MainActor
   final class SettingsForm {
     private let alert = NSAlert()
@@ -142,4 +145,3 @@
       }
     }
   }
-#endif

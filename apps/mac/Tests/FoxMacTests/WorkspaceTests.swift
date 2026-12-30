@@ -547,7 +547,9 @@ import Testing
 }
 
 @Test @MainActor func sidebarCountsMatchOpenSections() throws {
-  let sidebar = SourceList(Style(Preferences()))
+  var preferences = Preferences()
+  preferences.sidebarAgentsByState = true
+  let sidebar = SourceList(Style(preferences))
   let snapshot = Data(
     #"""
     {"kind":"snapshot","snapshot":{"snapshotSequence":1,"projects":[

@@ -587,8 +587,11 @@ import Testing
     panel.setContentSize(settings.idealSize)
     try snap(settings, "shortcuts")
     w.p.origin = try Destination.origin(link).absoluteString
-    settings.origin.stringValue = w.p.origin
-    settings.page = .more
+    #if FOX_STORE
+      settings.page = .permissions
+    #else
+      settings.page = .browser
+    #endif
     settings.render()
     panel.setContentSize(settings.idealSize)
     try snap(settings, "more")

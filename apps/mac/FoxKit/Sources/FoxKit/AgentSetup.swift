@@ -4,6 +4,7 @@ package struct SetupAgent: Decodable, Sendable, Identifiable {
   package struct Auth: Decodable, Sendable { package let status: String }
   package struct Capabilities: Decodable, Sendable {
     package let canAuthenticate: Bool
+    package let canInstall: Bool?
     package let documentationUrl: URL?
   }
   package let instanceId, driver: String
@@ -11,6 +12,11 @@ package struct SetupAgent: Decodable, Sendable, Identifiable {
   package let enabled, installed: Bool
   package let auth: Auth
   package let setup: Capabilities?
+  package struct VersionAdvisory: Decodable, Sendable {
+    package let canUpdate: Bool
+    package let latestVersion: String?
+  }
+  package let versionAdvisory: VersionAdvisory?
   package var id: String { instanceId }
 }
 
@@ -142,7 +148,7 @@ extension RemoteServer {
   }
 
   private func updateSetupInstance(
-    _ instanceId: String, driver: String,
+    _ instanceId: String, driver: String, operation: String = "upsert",
     update: (inout [String: JSONValue]) -> Void
   ) async throws {
     struct Settings: Decodable { let providerInstances: [String: [String: JSONValue]] }
@@ -150,7 +156,7 @@ extension RemoteServer {
       let patch: [String: String] = [:]
       let providerInstanceMutation: Mutation
       struct Mutation: Encodable {
-        let operation = "upsert"
+        let operation: String
         let instanceId: String
         let instance: [String: JSONValue]
       }
@@ -161,11 +167,44 @@ extension RemoteServer {
     try await link.call(
       "server.updateSettings",
       Input(
-        providerInstanceMutation: .init(instanceId: instanceId, instance: instance)))
+        providerInstanceMutation: .init(operation: operation, instanceId: instanceId, instance: instance)))
   }
 
   package func enableSetupAgent(_ instanceId: String, driver: String) async throws {
     try await updateSetupInstance(instanceId, driver: driver) { $0["enabled"] = .bool(true) }
+  }
+
+  package func configureSettingsProvider(_ instanceId: String, driver: String, enabled: Bool) async throws {
+    try await updateSetupInstance(instanceId, driver: driver) { $0["enabled"] = .bool(enabled) }
+  }
+
+  package func createSettingsProvider(_ instanceId: String, driver: String, name: String) async throws {
+    try await updateSetupInstance(instanceId, driver: driver, operation: "create") {
+      $0["displayName"] = .string(name)
+    }
+  }
+
+  package func providerLaunchFields(_ id: String) async throws -> [String: String] {
+    struct Settings: Decodable, Sendable { let providerInstances: [String: [String: JSONValue]] }
+    let settings: Settings = try await read("server.getSettings", [String: String]())
+    guard case .object(let fields) = settings.providerInstances[id]?["config"] else { return [:] }
+    return fields.compactMapValues { if case .string(let value) = $0 { value } else { nil } }
+  }
+
+  package func updateProviderLaunchFields(_ id: String, driver: String, values: [String: String]) async throws {
+    try await updateSetupInstance(id, driver: driver) { instance in
+      var config: [String: JSONValue] = [:]
+      if case .object(let saved) = instance["config"] { config = saved }
+      for (key, value) in values { config[key] = value.isEmpty ? nil : .string(value) }
+      instance["config"] = .object(config)
+    }
+  }
+
+  package func updateSettingsProvider(_ agent: SetupAgent) async throws {
+    struct Result: Decodable, Sendable { let providers: [Provider] }
+    var input = ["provider": agent.driver, "instanceId": agent.instanceId]
+    input["targetVersion"] = agent.versionAdvisory?.latestVersion
+    let _: Result = try await read("server.updateProvider", input)
   }
 
   package static func setupKeyName(_ driver: String) -> String? {

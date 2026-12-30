@@ -18,7 +18,7 @@ struct DailyPartTwoTests {
     } as? NSSwitch)
     #expect(alert.state == .off)
     #expect(alert.isEnabled)
-    for name in ["Requests", "Finished runs", "Failed runs", "Notification sound"] {
+    for name in AttentionKind.allCases.map(\.title) {
       let control = try #require(controls(in: settings).first { $0.accessibilityLabel() == name })
       #expect(!control.isEnabled)
     }

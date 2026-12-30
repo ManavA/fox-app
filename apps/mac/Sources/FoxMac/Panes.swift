@@ -315,7 +315,7 @@ extension Workspace {
       })
     sidebar.providers = Dictionary(providers.map { ($0.instanceId, $0) }, uniquingKeysWith: { first, _ in first })
     sidebar.visibleChats = chats
-    sidebar.projectOrder = tabs.projectOrder
+    sidebar.projectOrder = orderedSettingsProjects.map(\.id)
     sidebar.update(shell, current?.id)
   }
 

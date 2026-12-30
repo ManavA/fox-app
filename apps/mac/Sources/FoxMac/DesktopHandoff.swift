@@ -129,10 +129,26 @@
       } else if let storedMode {
         result.mode = storedMode
       }
+      if let halves = storage?["t3code:theme-halves:v1"],
+        let values = try? JSONDecoder().decode([String: String].self, from: Data(halves.utf8))
+      {
+        result.lightTheme = values["light"].flatMap(Look.init(rawValue:)).flatMap { $0.light != nil ? $0.id : nil }
+        result.darkTheme = values["dark"].flatMap(Look.init(rawValue:)).flatMap { $0.dark != nil ? $0.id : nil }
+      }
       if let value = storage?["t3code:client-settings:v1"],
         let settings = try? JSONSerialization
           .jsonObject(with: Data(value.utf8)) as? [String: Any]
       {
+        result.needsYouAlert = (settings["needsYouAlert"] as? String).flatMap(AlertMode.init)
+        result.doneAlert = (settings["doneAlert"] as? String).flatMap(AlertMode.init)
+        result.failedAlert = (settings["failedAlert"] as? String).flatMap(AlertMode.init)
+        result.confirmThreadDelete = settings["confirmThreadDelete"] as? Bool
+        result.confirmThreadUnpin = settings["confirmThreadUnpin"] as? Bool
+        result.confirmThreadArchive = settings["confirmThreadArchive"] as? Bool
+        result.sidebarProjectSortOrder = (settings["sidebarProjectSortOrder"] as? String).flatMap(ProjectSortOrder.init)
+        result.timestampFormat = (settings["timestampFormat"] as? String).flatMap(TimestampFormat.init)
+        result.attentionPanelEnabled = settings["attentionPanelEnabled"] as? Bool
+        result.diffLayout = (settings["diffLayout"] as? String).flatMap(DiffLayoutPreference.init)
         if let key = settings["sendShortcut"] as? String,
           ["enter", "mod-enter", "mod-enter-multiline"].contains(key)
         {

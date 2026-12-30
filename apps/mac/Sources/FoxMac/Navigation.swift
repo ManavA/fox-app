@@ -211,7 +211,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
   }
 
-  func togglePin(_ chat: Chat) {
+  func togglePin(_ chat: Chat, confirmed: Bool = false) {
+    if !confirmed && pins.contains(chat.id) && s.confirmThreadUnpin && confirmSettingsUnpin(chat) { return }
     pins.formSymmetricDifference([chat.id])
     update(shell, active)
     pinned?()
@@ -300,14 +301,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       $0.namedGroup != nil && !setAside.contains($0.id)
     }, by: { $0.namedGroup?.id ?? "" })
     let ordinary = rootChats.filter { $0.namedGroup == nil && !setAside.contains($0.id) }
-    for state in ChatStatus.allCases {
-      if state == .done {
-        section("Pinned", ordinary.filter { !$0.needsYou && pins.contains($0.id) })
-      }
-      section(
-        state.title,
-        ordinary.filter { $0.status == state && ($0.needsYou || !pins.contains($0.id)) })
-    }
+    settingsInboxSections(ordinary).forEach { section($0.title, $0.chats) }
     for (_, members) in groups.sorted(by: {
       ($0.value.first?.namedGroup?.name ?? "").localizedStandardCompare($1.value.first?.namedGroup?.name ?? "") == .orderedAscending
     }) {
@@ -518,7 +512,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         s.button(pin ? "Unpin" : "Pin", pin ? "pin.slash" : "pin") { [weak self] in
           self?.togglePin(chat)
         },
-        s.button("Archive", "archivebox") { [weak self] in self?.archive?(chat) },
+        settingsArchiveButton(s, chat) { [weak self] in self?.archive?(chat) },
         s.button("More", "ellipsis") { [weak self, weak cell] in
           guard let self, let cell else { return }
           let menu = NSMenu()
@@ -529,7 +523,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       for (i, b) in buttons.enumerated() { cell.actions.put(b, CGFloat(i * 25), 0, 25, 26) }
     }
     cell.hover(false)
-    cell.toolTip = [chat.title, e.summary, chat.updatedAt.formatted()].compactMap { $0 }.joined(
+    cell.toolTip = [chat.title, e.summary, s.timestampFormat.display(chat.updatedAt)].compactMap { $0 }.joined(
       separator: "\n")
     return cell
   }
@@ -715,7 +709,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
   required init?(coder: NSCoder) { fatalError() }
   @objc func loadPage() {
     #if !FOX_STORE
-      guard let url = webAddress(address.stringValue) else {
+      guard let url = webAddress(address.stringValue) ?? previewStyle?.browserSearchURL(address.stringValue) else {
         empty.stringValue = "Use an HTTP or HTTPS address"
         empty.isHidden = false
         page?.isHidden = true
@@ -734,6 +728,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
         } else {
           page = WKWebView()
         }
+        applyBrowserDefaults()
         needsLayout = true
       }
       empty.isHidden = true

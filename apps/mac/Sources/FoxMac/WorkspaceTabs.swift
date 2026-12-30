@@ -261,7 +261,7 @@ enum TabAttention: Int, Comparable {
 extension Workspace {
   func paneTitle(_ pane: Pane) -> String {
     switch pane {
-    case .chat(let id): shell.chats.first { $0.id == id }?.title ?? "New chat"
+    case .chat(let id): shell.chats.first { $0.id == id }?.title ?? owner?.root.archivedPaletteChats[id] ?? "New chat"
     case .terminal(let chat, let id):
       (panes[pane] ?? parked[pane])?.program
         ?? terminals.first { $0.threadId == chat && $0.terminalId == id }?.label

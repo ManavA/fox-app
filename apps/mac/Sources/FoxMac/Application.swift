@@ -15,6 +15,8 @@ import FoxKit
   let workspace: Workspace
   let main: NSWindow
   var preferences: NSWindow?
+  var recentPaletteChats: [String: Date] = [:]
+  var archivedPaletteChats: [String: String] = [:]
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
   deinit {
@@ -27,6 +29,8 @@ import FoxKit
   let destination: Destination?
   var disconnect: (() -> Void)?
   #if !FOX_STORE
+    let paletteForwards = PalettePortForwards()
+    let snapshots = NativeSnapshots()
     var localSetup: EngineSetup?
     private var hasTerminalList = false
     var persistImportedDrafts: (() -> Void)?
@@ -260,6 +264,7 @@ import FoxKit
       w.connected = false
       #if !FOX_STORE
         hasTerminalList = false
+        paletteForwards.stopAll()
       #endif
       w.permissions.removeAll()
       w.status.stringValue = machine + " (Offline)"
@@ -314,7 +319,7 @@ import FoxKit
   }
   func showSettings() { openSettings() }
 
-  func openSettings(_ page: Settings.Page? = nil) {
+  func openSettings(_ page: Settings.Page? = nil, target: String? = nil, project: String? = nil) {
     if preferences == nil {
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 570, height: 275),
@@ -325,15 +330,23 @@ import FoxKit
       window.center()
       preferences = window
     }
-    let settings = Settings(workspace)
-    #if !FOX_STORE
-      if let page { settings.select(page) }
-    #endif
-    preferences?.contentView = settings
+    let settings = preferences?.contentView as? Settings ?? Settings(workspace)
+    if let page {
+      #if !FOX_STORE
+        if let project { settings.projectSelection = project }
+      #endif
+      settings.select(page, target: target)
+    } else if preferences?.contentView === settings, preferences?.isVisible == false {
+      settings.render()
+    }
+    if preferences?.contentView !== settings { preferences?.contentView = settings }
     preferences?.makeKeyAndOrderFront(nil)
   }
   @objc func command(_ item: NSMenuItem) { workspace.commands[item.tag].run() }
   func installMenus() {
+    #if !FOX_STORE
+      root.snapshots.configure(root)
+    #endif
     let bar = NSMenu()
     func menu(_ title: String) -> NSMenu {
       let displayedTitle = NativeStrings.text(title)

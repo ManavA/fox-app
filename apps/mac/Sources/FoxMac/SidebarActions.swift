@@ -17,6 +17,7 @@ extension Workspace {
     guard let index = order.firstIndex(of: destination) else { return }
     order.insert(source, at: index)
     tabs.projectOrder = order
+    p.sidebarProjectSortOrder = .manual
     updateSidebar()
     changed?()
   }
@@ -85,6 +86,10 @@ extension Workspace {
     case "Unsettle":
       mutateSidebar("thread.unsettle", chats: chats)
     case "Delete…":
+      if p.confirmThreadDelete == false {
+        mutateSidebar("thread.delete", chats: chats)
+        return
+      }
       guard let window else { return }
       let alert = NSAlert()
       alert.alertStyle = .warning

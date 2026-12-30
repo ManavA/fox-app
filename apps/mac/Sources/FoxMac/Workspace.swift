@@ -236,13 +236,14 @@ final class Workspace: Surface {
   #if !FOX_STORE
     func applySettings(_ value: Preferences, refreshSettings: Bool = true) {
       let previous = p
-      if previous.look != value.look || previous.mode != value.mode
+      if previous.settingsStyleDiffers(from: value)
         || previous.wide != value.wide || previous.size != value.size || previous.language != value.language
       {
         apply(value, refreshSettings: refreshSettings)
         return
       }
       p = value
+      if previous.sidebarProjectSortOrder != value.sidebarProjectSortOrder { updateSidebar() }
       for host in Array(panes.values) + Array(parked.values) {
         (host.content as? Conversation)?.editor.sendReturn = value.sendReturn
         if previous.terminalColors != value.terminalColors
@@ -266,7 +267,7 @@ final class Workspace: Surface {
     for id in tabs.ids {
       var tree = tabs.layouts[id]
       for pane in tree?.leaves ?? [] {
-        if let chat = pane.chatID, !ids.contains(chat), !pendingChats.contains(chat) {
+        if let chat = pane.chatID, !ids.contains(chat), !pendingChats.contains(chat), owner?.root.archivedPaletteChats[chat] == nil {
           tree = tree?.removing(pane)
         }
       }
@@ -283,6 +284,7 @@ final class Workspace: Surface {
     displayTab()
   }
   func open(_ id: String) {
+    rememberRecentPaletteChat(id)
     overlay = false
     zoomed = nil
     if live, let root = owner?.root,
@@ -427,6 +429,7 @@ final class Workspace: Surface {
     needsLayout = true
   }
   func showPalette(panes: Bool = false) {
+    guard panes else { return showCommandPalette() }
     overlay = false
     palette?.removeFromSuperview()
     var options = shell.chats.filter { !panes || !leaves.contains(.chat($0.id)) }.map { chat in
@@ -610,9 +613,9 @@ final class Workspace: Surface {
     canvas.put(startHint, hintX, start.frame.maxY + 5, hintWidth, 23)
     canvas.put(reopenHint, hintX + hintWidth, start.frame.maxY + 5, reopenWidth, 23)
     if let palette {
-      let width = min(w - 24, 560)
+      let width = min(w - 24, palette.centered ? 576 : 560)
       let x = min(w - width - 12, max(12, canvas.frame.midX - width / 2))
-      put(palette, floor(x), 52, width, palette.height(fitting: h - 64))
+      palette.place(in: self, width: width, leading: x)
     }
   }
 }

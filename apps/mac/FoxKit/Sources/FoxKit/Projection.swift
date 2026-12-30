@@ -299,7 +299,17 @@ extension WireThread {
   }
 }
 extension WireProject {
-  var row: Project { Project(id: id, name: title, path: workspaceRoot) }
+  var row: Project {
+    Project(id: id, name: title, path: workspaceRoot, createdAt: createdAt.map(date),
+      pinnedAt: pinnedAt.map(date),
+      repositoryKey: repositoryIdentity?.origin?.canonicalKey ?? repositoryIdentity?.canonicalKey)
+  }
+}
+
+struct WireRepositoryIdentity: Codable, Sendable {
+  struct Origin: Codable, Sendable { let canonicalKey: String }
+  let canonicalKey: String
+  let origin: Origin?
 }
 
 struct Cursor {

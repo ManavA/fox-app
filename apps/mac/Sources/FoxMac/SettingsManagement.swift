@@ -3,68 +3,137 @@
   import FoxKit
 
   extension Settings {
-    private func flag(
+    func flag(
       _ rows: SettingsRows, _ server: RemoteServer, prefs: HostPreferences,
       _ flag: HostPreferences.Flag, _ title: String, _ state: String, icon: String
     ) {
-      guard let on = prefs.value(flag) else { return }
-      rows.toggle(title, state: state, icon: icon, on: on) { [weak self, weak rows] value in
+      let projects = scopedProjectIDs
+      guard projects.isEmpty || flag.projectScoped, let defaultValue = prefs.value(flag) else { return }
+      let overrides = projects.map { prefs.overrideValue(flag, project: $0) }
+      let values = Set(overrides.map { $0 ?? defaultValue })
+      let on = values == [true] || (values.isEmpty && defaultValue)
+      let scope = flag == .autoUpdateProviders ? "providers:manage" : "settings:write"
+      if !projects.isEmpty {
+        let toggle = SettingsSwitch(title, on: on, enabled: canWriteHostSettings(scope)) {
+          [weak self, weak rows] value in
+          guard let self, let rows else { return }
+          hostAction(rows) { try await server.projectFlag(flag, on: value, projects: projects) }
+        }
+        let reset = rows.action("Reset", for: title) { [weak self, weak rows] in
+          guard let self, let rows else { return }
+          hostAction(rows) { try await server.projectFlag(flag, on: nil, projects: projects) }
+        }
+        let hasOverride = overrides.contains { $0 != nil }
+        reset.isEnabled = hasOverride && canWriteHostSettings(scope)
+        let status = values.count > 1 ? "Varies by checkout" : hasOverride ? "Project override" : "Inherited from the environment"
+        rows.item(title, state, icon: icon, details: [status],
+          controls: [reset, toggle])
+        return
+      }
+      rows.toggle(title, state: state, icon: icon, on: on,
+        enabled: canWriteHostSettings(scope)) { [weak self, weak rows] value in
         guard let self, let rows else { return }
         hostAction(rows) { try await server.hostFlag(flag, on: value) }
       }
     }
 
+    func showAutoSettle(_ rows: SettingsRows, _ server: RemoteServer, prefs: HostPreferences) {
+      guard prefs.sidebarAutoSettleOnMerge != nil else { return }
+      let enabled = canWriteHostSettings()
+      rows.section("Auto-settle")
+      flag(rows, server, prefs: prefs, .sidebarAutoSettleOnMerge, "Auto-settle merged chats",
+        "Settle a chat when its pull request merges. Closed pull requests still settle automatically.",
+        icon: "checkmark.circle")
+      if scopedProject != nil {
+        flag(rows, server, prefs: prefs, .sidebarAutoSettleKeepPullRequests, "Keep chats with a PR",
+          "Inactivity does not settle chats with a pull request. Merge and close still do.",
+          icon: "arrow.triangle.branch")
+        return
+      }
+      let days = prefs.sidebarAutoSettleAfterDays
+      rows.toggle("Auto-settle inactive chats",
+        state: "Sidebar chats with no activity for this long settle automatically.",
+        icon: "clock", on: days != nil, enabled: enabled) { [weak self, weak rows] on in
+          guard let self, let rows else { return }
+          hostAction(rows) { try await server.hostAutoSettle(days: on ? 7 : nil) }
+        }
+      guard let days else { return }
+      let field = AutoSettleField(days: days) { [weak self, weak rows] days in
+        guard let self, let rows else { return }
+        hostAction(rows) { try await server.hostAutoSettle(days: days) }
+      }
+      field.isEnabled = enabled
+      rows.item("Days of inactivity before auto-settle", "Any new activity un-settles a chat automatically.",
+        icon: "calendar", controls: [field])
+      flag(rows, server, prefs: prefs, .sidebarAutoSettleKeepPullRequests, "Keep chats with a PR",
+        "Inactivity does not settle chats with a pull request. Merge and close still do.",
+        icon: "arrow.triangle.branch")
+    }
+
+    func showResponseStreaming(_ rows: SettingsRows, _ server: RemoteServer, prefs: HostPreferences) {
+      guard scopedProject == nil else { return }
+      guard let value = prefs.responseStreamingMode else { return }
+      rows.section("Response streaming")
+      let full = "Wait for the full response"
+      let paragraphs = "Show finished paragraphs"
+      let picker = Choice("Response streaming", [full, paragraphs], value == .turn ? full : paragraphs) {
+        [weak self, weak rows] label in
+        guard let self, let rows else { return }
+        hostAction(rows) { try await server.hostResponseStreaming(label == full ? .turn : .paragraph) }
+      }
+      picker.isEnabled = canWriteHostSettings()
+      rows.picker("Response streaming", picker, state: value == .turn
+        ? "Text appears once the agent finishes its turn."
+        : "Each paragraph or code block appears as soon as it is complete.",
+        icon: "text.bubble")
+    }
+
     func restartPreferences(_ rows: SettingsRows, _ server: RemoteServer, prefs: HostPreferences) {
-      rows.section("Server restart")
+      rows.section("Updates")
+      flag(
+        rows, server, prefs: prefs, .enableProviderUpdateChecks,
+        "Check provider versions",
+        "Check installed provider CLIs for newer available versions and fetch model catalog updates. When off, new models may not appear.",
+        icon: "arrow.clockwise")
       flag(
         rows, server, prefs: prefs, .continueThreadsAfterServerUpdate,
-        "Resume chats", "Continue active chats after a server update.", icon: "arrow.clockwise")
+        "Continue chats after restarts",
+        "Automatically resume interrupted chats after an update, crash, or machine restart on the selected environments.", icon: "arrow.clockwise")
       flag(
         rows, server, prefs: prefs, .terminalHost,
-        "Keep terminals alive", "New terminals can survive a server restart.", icon: "terminal")
-      rows.section("Power")
+        "Keep terminals running when Fox restarts", "New terminals can survive a server restart.", icon: "terminal")
+      rows.section("Background activity")
       flag(
         rows, server, prefs: prefs, .keepAwakeWhileAgentsWork,
-        "Keep computer awake", "Stay awake while an agent is working.", icon: "bolt")
+        "Keep awake while agents work",
+        "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.", icon: "bolt")
     }
 
-    func chatPreferences(_ rows: SettingsRows, _ server: RemoteServer, prefs: HostPreferences) {
-      rows.clear()
-      composerSettings(rows, server: server, prefs: prefs)
-    }
-
-    func composerSettings(
-      _ rows: SettingsRows, server: RemoteServer? = nil, prefs: HostPreferences? = nil
-    ) {
+    func composerSettings(_ rows: SettingsRows) {
       rows.section("Composer")
       let sendKey = Choice(
-        "Send message with", ["Return", "⌘ Return"], workspace.p.sendReturn ? "Return" : "⌘ Return"
+        "Send shortcut", ["Return", "⌘ Return"], workspace.p.sendReturn ? "Return" : "⌘ Return"
       ) {
         [weak self] choice in self?.change { $0.sendReturn = choice == "Return" }
       }
       rows.picker(
-        "Send message with", sendKey, state: "Shift-Return adds a new line.", icon: "return")
-      if let server, let prefs {
-        flag(
-          rows, server, prefs: prefs, .promptSuggestionsEnabled,
-          "Prompt suggestions", "Ask supported agents to suggest a next message.",
-          icon: "text.bubble")
+        "Send shortcut", sendKey, state: "Choose when Enter sends a prompt or inserts a new line.", icon: "return")
+      rows.section("Diffs")
+      let layout = Choice("Diff layout", DiffLayoutPreference.allCases.map(\.title),
+        (workspace.p.diffLayout ?? .stacked).title) { [weak self] label in
+        guard let value = DiffLayoutPreference.allCases.first(where: { $0.title == label }) else { return }
+        self?.change { $0.diffLayout = value }
       }
-      rows.section("New threads")
-      let modes = Self.permissionModes
-      let selected = modes.first { $0.1 == workspace.p.threadPermissions }?.0 ?? modes[0].0
-      rows.picker(
-        "Default permissions",
-        Choice("Default permissions", modes.map { $0.0 }, selected) { [weak self] name in
-          self?.change { $0.threadPermissions = modes.first { $0.0 == name }?.1 }
-        },
-        icon: "lock.shield")
-      showThreadDefaults(row: { name, control in
-        rows.item(name, icon: name == "Default agent" ? "person.crop.circle" : "cpu",
-          controls: [control])
-      }, note: { [weak self] text in
-        if self?.workspace.defaultModel == nil { rows.text(text) }
-      })
+      rows.picker("Diff layout", layout,
+        state: "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.",
+        icon: "rectangle.split.2x1")
+    }
+
+    func showPromptSuggestions(_ rows: SettingsRows, _ server: RemoteServer, prefs: HostPreferences) {
+      flag(
+        rows, server, prefs: prefs, .promptSuggestionsEnabled, "Suggest next prompt",
+        "Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open chats may need a restart to pick up a change.",
+        icon: "text.bubble")
     }
 
     func githubCard(_ rows: SettingsRows, github: GitHubSetup?, available: Bool) {
@@ -90,6 +159,7 @@
         rows, server, prefs: prefs, .removeAgentCreditsOnMerge,
         "Remove agent credits", "Remove agent credits from pull request merge messages.",
         icon: "person.crop.circle")
+      guard scopedProject == nil else { return }
       let methods = [
         "Server default": "", "Merge": "merge", "Squash": "squash", "Rebase": "rebase",
         "Fast-forward": "fast-forward",
@@ -110,7 +180,12 @@
 
     func worktreePreferences(_ rows: SettingsRows, _ server: RemoteServer, prefs: HostPreferences) {
       rows.clear()
-      rows.section("Checkout location")
+      rows.section("Creation")
+      if scopedProject != nil {
+        flag(rows, server, prefs: prefs, .newWorktreesStartFromOrigin, "Start from remote",
+          "Use the latest commit on the base branch’s tracked remote branch.", icon: "arrow.triangle.branch")
+        return
+      }
       let directory = prefs.worktreesDirectory ?? ""
       let edit = rows.action("Edit", for: "worktrees folder") { [weak self, weak rows] in
         guard let self, let rows, let window, workspace.live else { return }
@@ -127,6 +202,10 @@
       rows.item(
         "Worktrees folder", directory.isEmpty ? "Default location" : directory, icon: "folder",
         controls: [edit])
+      flag(rows, server, prefs: prefs, .newWorktreesStartFromOrigin,
+        "Start new worktrees from remote by default",
+        "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
+        icon: "arrow.triangle.branch")
       rows.section("Cleanup")
       if let cleanup = prefs.storageCleanup {
         for (key, title, on) in [
@@ -305,6 +384,41 @@
         }
         return nil
       }
+    }
+  }
+
+  private final class AutoSettleField: NSTextField, NSTextFieldDelegate {
+    private let days: Int
+    private let change: (Int) -> Void
+
+    init(days: Int, change: @escaping (Int) -> Void) {
+      self.days = days
+      self.change = change
+      super.init(frame: .zero)
+      stringValue = String(days)
+      isEditable = true
+      isSelectable = true
+      isBezeled = true
+      setAccessibilityLabel("Days of inactivity before auto-settle")
+      delegate = self
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+      guard let value = Int(stringValue), (1...90).contains(value) else {
+        stringValue = String(days)
+        return
+      }
+      if value != days { change(value) }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+      if selector == #selector(cancelOperation(_:)) {
+        textView.string = String(days)
+        return true
+      }
+      return false
     }
   }
 #endif

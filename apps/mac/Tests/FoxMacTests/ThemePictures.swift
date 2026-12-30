@@ -601,7 +601,7 @@ struct ThemePictures {
 
   private func captureTabs(
     in w: Workspace, fixture: FixtureServer,
-    shot: (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
+    shot: @MainActor (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
   ) async throws {
     let window = try #require(w.window)
     let saved = w.tabs
@@ -697,7 +697,7 @@ struct ThemePictures {
 
   private func captureRealRun(
     in workspace: Workspace,
-    shot: (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
+    shot: @MainActor (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
   ) async throws {
     let transcript = try #require(workspace.primary?.transcript)
     var cursor = Cursor()

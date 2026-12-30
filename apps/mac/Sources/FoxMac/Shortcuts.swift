@@ -17,7 +17,10 @@ final class ShortcutButton: NSButton {
   override var acceptsFirstResponder: Bool { true }
   override func mouseDown(with event: NSEvent) {
     window?.makeFirstResponder(self)
+  }
+  override func becomeFirstResponder() -> Bool {
     title = "Press keys…"
+    return true
   }
   override func resignFirstResponder() -> Bool {
     title = toolTip ?? "Set…"
@@ -35,7 +38,7 @@ final class ShortcutButton: NSButton {
       return
     }
     if event.keyCode == 51 {
-      if record?(nil) != true { title = "In use" }
+      if record?(nil) != true { title = "Conflict" }
       return
     }
     guard let key = event.charactersIgnoringModifiers?.lowercased(), key.count == 1,
@@ -44,7 +47,7 @@ final class ShortcutButton: NSButton {
       title = "Use ⌘ or ⌃"
       return
     }
-    if record?(Binding(key: key, flags: flags.rawValue)) != true { title = "In use" }
+    if record?(Binding(key: key, flags: flags.rawValue)) != true { title = "Conflict" }
   }
 }
 

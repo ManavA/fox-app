@@ -1,10 +1,21 @@
 import Foundation
 
 package struct HostPreferences: Decodable, Sendable {
-  package enum Flag: String, Encodable, Sendable {
+  package enum Flag: String, CaseIterable, Encodable, Sendable {
     case continueThreadsAfterServerUpdate, keepAwakeWhileAgentsWork, terminalHost
     case enableProviderUpdateChecks, autoUpdateProviders, promptSuggestionsEnabled
-    case defaultAutoPull, removeAgentCreditsOnMerge
+    case defaultAutoPull, removeAgentCreditsOnMerge, newWorktreesStartFromOrigin
+    case sidebarAutoSettleOnMerge, sidebarAutoSettleKeepPullRequests
+
+    package var projectScoped: Bool {
+      switch self {
+      case .continueThreadsAfterServerUpdate, .defaultAutoPull, .removeAgentCreditsOnMerge,
+        .newWorktreesStartFromOrigin, .sidebarAutoSettleOnMerge, .sidebarAutoSettleKeepPullRequests:
+        true
+      default:
+        false
+      }
+    }
   }
 
   package struct Cleanup: Decodable, Sendable {
@@ -14,9 +25,32 @@ package struct HostPreferences: Decodable, Sendable {
 
   package let continueThreadsAfterServerUpdate, keepAwakeWhileAgentsWork, terminalHost: Bool?
   package let enableProviderUpdateChecks, autoUpdateProviders, promptSuggestionsEnabled: Bool?
-  package let defaultAutoPull, removeAgentCreditsOnMerge: Bool?
+  package let defaultAutoPull, removeAgentCreditsOnMerge, newWorktreesStartFromOrigin: Bool?
   package let worktreesDirectory, pullRequestMergeMethod: String?
   package let storageCleanup: Cleanup?
+  package let sidebarAutoSettleAfterDays: Int?
+  package let sidebarAutoSettleOnMerge, sidebarAutoSettleKeepPullRequests: Bool?
+  package let responseStreamingMode: ResponseStreamingMode?
+  private let projectSettingsOverrides: [String: [String: JSONValue]]?
+
+  package enum ResponseStreamingMode: String, Decodable, CaseIterable, Sendable {
+    case turn, paragraph
+  }
+
+  package struct FlagUpdate: Encodable, Sendable {
+    package let patch: [String: Bool]
+
+    package init(_ flag: Flag, on: Bool) { patch = [flag.rawValue: on] }
+  }
+
+  package struct AutoSettleUpdate: Encodable, Sendable {
+    package let patch: [String: Int?]
+
+    package init(days: Int?) throws {
+      guard days.map({ (1...90).contains($0) }) ?? true else { throw FoxClientError.invalidFrame }
+      patch = ["sidebarAutoSettleAfterDays": days]
+    }
+  }
 
   package func value(_ flag: Flag) -> Bool? {
     switch flag {
@@ -26,9 +60,17 @@ package struct HostPreferences: Decodable, Sendable {
     case .enableProviderUpdateChecks: enableProviderUpdateChecks
     case .autoUpdateProviders: autoUpdateProviders
     case .promptSuggestionsEnabled: promptSuggestionsEnabled
+    case .sidebarAutoSettleOnMerge: sidebarAutoSettleOnMerge
+    case .sidebarAutoSettleKeepPullRequests: sidebarAutoSettleKeepPullRequests
+    case .newWorktreesStartFromOrigin: newWorktreesStartFromOrigin
     case .defaultAutoPull: defaultAutoPull
     case .removeAgentCreditsOnMerge: removeAgentCreditsOnMerge
     }
+  }
+
+  package func overrideValue(_ flag: Flag, project: String) -> Bool? {
+    if case .bool(let value) = projectSettingsOverrides?[project]?[flag.rawValue] { return value }
+    return nil
   }
 }
 
@@ -77,8 +119,35 @@ extension RemoteServer {
   }
 
   package func hostFlag(_ flag: HostPreferences.Flag, on: Bool) async throws {
-    struct Input: Encodable { let patch: [String: Bool] }
-    try await link.call("server.updateSettings", Input(patch: [flag.rawValue: on]))
+    try await link.call("server.updateSettings", HostPreferences.FlagUpdate(flag, on: on))
+  }
+
+  package func projectFlag(_ flag: HostPreferences.Flag, on: Bool?, projects: [String]) async throws {
+    guard flag.projectScoped, !projects.isEmpty else { throw FoxClientError.invalidFrame }
+    struct Settings: Decodable, Sendable {
+      let projectSettingsOverrides: [String: [String: JSONValue]]
+    }
+    struct Input: Encodable, Sendable {
+      let patch: [String: [String: [String: JSONValue]?]]
+    }
+    let settings: Settings = try await read("server.getSettings", [String: String]())
+    let overrides = Dictionary(uniqueKeysWithValues: Set(projects).map { project in
+      var override = settings.projectSettingsOverrides[project] ?? [:]
+      override[flag.rawValue] = on.map(JSONValue.bool)
+      return (project, override.isEmpty ? nil : override)
+    })
+    try await link.call("server.updateSettings", Input(patch: [
+      "projectSettingsOverrides": overrides,
+    ]))
+  }
+
+  package func hostAutoSettle(days: Int?) async throws {
+    try await link.call("server.updateSettings", HostPreferences.AutoSettleUpdate(days: days))
+  }
+
+  package func hostResponseStreaming(_ mode: HostPreferences.ResponseStreamingMode) async throws {
+    struct Input: Encodable { let patch: [String: String] }
+    try await link.call("server.updateSettings", Input(patch: ["responseStreamingMode": mode.rawValue]))
   }
 
   package func mergeMethod(_ method: String?) async throws {

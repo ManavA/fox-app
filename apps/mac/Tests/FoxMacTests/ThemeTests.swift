@@ -94,18 +94,20 @@ struct NativeThemeTests {
         }))
     workspace.showPalette()
     let palette = try #require(workspace.palette)
+    palette.field.stringValue = "Chat"
+    palette.search?("Chat")
     for size in [NSSize(width: 1440, height: 900), NSSize(width: 700, height: 530)] {
       workspace.setFrameSize(size)
       workspace.layoutSubtreeIfNeeded()
-      #expect(palette.frame.width == 560)
-      #expect(abs(palette.frame.midX - workspace.canvas.frame.midX) <= 1)
+      #expect(palette.frame.width == 576)
+      #expect(abs(palette.frame.midX - workspace.bounds.midX) <= 1)
       let visible = palette.table.visibleRect
       let rows = palette.table.rows(in: visible)
       #expect((8...10).contains(rows.length))
       #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
       #expect(palette.table.selectedRow == 0)
       let first = try #require(palette.table.view(atColumn: 0, row: 0, makeIfNecessary: true))
-      #expect(first.layer?.backgroundColor == workspace.s.sidebarSelected.cgColor)
+      #expect(first.subviews.last?.layer?.backgroundColor == workspace.s.sidebarSelected.cgColor)
     }
   }
 
@@ -170,23 +172,19 @@ struct NativeThemeTests {
     func controls(_ view: NSView) -> [NSView] {
       [view] + view.subviews.flatMap(controls)
     }
-    let picker = try #require(controls(settings).compactMap { $0 as? ThemePicker }.first)
-    #expect(picker.selectedItem?.representedObject as? String == Look.fox.id)
-    #expect(picker.itemArray.filter { $0.image != nil }.count == Look.allCases.count)
-    let paper = try #require(
-      picker.itemArray.first { $0.representedObject as? String == Look.paper.id })
-    picker.menu?.update()
-    #expect(paper.isEnabled)
-    picker.select(paper)
-    _ = picker.sendAction(picker.action, to: picker.target)
-    #expect(workspace.p.look == .paper)
-    let mode = try #require(
-      controls(settings).compactMap { $0 as? Choice }.first {
-        $0.accessibilityLabel() == "Mode"
+    func card(_ name: String) throws -> AppearanceCard {
+      try #require(controls(settings).compactMap { $0 as? AppearanceCard }.first {
+        $0.accessibilityLabel() == name
       })
-    #expect(!mode.isEnabled)
-    #expect(mode.titleOfSelectedItem == "Light")
-    #expect(mode.toolTip == "This theme is always light.")
+    }
+    #expect(try card(Look.fox.label).state == .on)
+    let paper = try card(Look.paper.label)
+    #expect(paper.isEnabled)
+    paper.performClick(nil)
+    #expect(workspace.p.look == .paper)
+    #expect(try card(Look.paper.label).state == .on)
+    #expect(try card("Light").state == .on)
+    #expect(try !card("Dark").isEnabled)
   }
 
 }

@@ -124,6 +124,9 @@ struct WireProject: Codable, Sendable {
   let id: String
   let title: String
   let workspaceRoot: String
+  let createdAt: String?
+  let pinnedAt: String?
+  let repositoryIdentity: WireRepositoryIdentity?
 }
 
 struct WireLineage: Codable, Sendable {

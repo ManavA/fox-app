@@ -50,15 +50,15 @@ struct Look: Codable, Equatable {
   }
 }
 
-struct ThemeColors {
-  let canvas, sidebar, panel, raised, line, text, muted, sidebarText, sidebarMuted: Int
-  let accent, onAccent, message, red, amber, codeBackground: Int
-  let hover, active, selected: Int
-  let success, successForeground, info, infoForeground, added, addedForeground,
+struct ThemeColors: Codable, Equatable {
+  var canvas, sidebar, panel, raised, line, text, muted, sidebarText, sidebarMuted: Int
+  var accent, onAccent, message, red, amber, codeBackground: Int
+  var hover, active, selected: Int
+  var success, successForeground, info, infoForeground, added, addedForeground,
     removed, removedForeground: Int
-  let code: [String: Int]
-  let terminalBackground, terminalText, terminalCursor, terminalSelection: Int
-  let ansi: [Int]
+  var code: [String: Int]
+  var terminalBackground, terminalText, terminalCursor, terminalSelection: Int
+  var ansi: [Int]
 }
 
 enum Mode: String, CaseIterable, Codable {
@@ -66,8 +66,16 @@ enum Mode: String, CaseIterable, Codable {
   case light = "Light"
   case dark = "Dark"
 }
+enum DiffLayoutPreference: String, CaseIterable, Codable {
+  case stacked, split
+
+  var title: String { self == .stacked ? "Stacked" : "Side by side" }
+}
 struct Preferences: Codable {
   var look = Look.fox
+  var lightTheme: String?
+  var darkTheme: String?
+  var customThemes: [CustomTheme]?
   var mode = Mode.system
   var language: String?
   var shortcuts: [String: Binding]?
@@ -75,9 +83,33 @@ struct Preferences: Codable {
   var alerts: Bool?
   var alertKinds: [String: Bool]?
   var alertSound: String?
+  var needsYouAlert: AlertMode?
+  var doneAlert: AlertMode?
+  var failedAlert: AlertMode?
+  var confirmThreadDelete: Bool?
+  var confirmThreadUnpin: Bool?
+  var confirmThreadArchive: Bool?
+  var sidebarProjectSortOrder: ProjectSortOrder?
+  var sidebarAgentsByState: Bool?
+  var sidebarWorkingShelfEnabled: Bool?
+  var boringSidebarEnabled: Bool?
+  var mutedChats: Set<String>?
+  var timestampFormat: TimestampFormat?
+  var browserDefaultZoomFactor: Double?
+  var browserDefaultAppearance: String?
+  var browserSearchEngine: BrowserSearchEngine?
+  var browserCustomSearchUrl: String?
+  var snapShotEnabled: Bool?
+  var snapShotIncludeAccessibility: Bool?
+  var snapShotPlaySound: Bool?
+  var snapShotSound: String?
+  var snapShotFlash: Bool?
+  var snapShotAnimations: Bool?
+  var attentionPanelEnabled: Bool?
   var wide: Bool?
   var size = 15
   var sendReturn = true
+  var diffLayout: DiffLayoutPreference?
   var restore = true
   #if !FOX_STORE
     var terminalColors: TerminalColors?
@@ -98,6 +130,17 @@ struct Preferences: Codable {
   var origin = ""
   var agent = "codex"
   var model = ""
+
+  func settingsStyleDiffers(from other: Self) -> Bool {
+    look != other.look || mode != other.mode || confirmThreadUnpin != other.confirmThreadUnpin
+      || confirmThreadArchive != other.confirmThreadArchive || timestampFormat != other.timestampFormat
+      || lightTheme != other.lightTheme || darkTheme != other.darkTheme || customThemes != other.customThemes
+      || browserDefaultZoomFactor != other.browserDefaultZoomFactor
+      || browserDefaultAppearance != other.browserDefaultAppearance
+      || browserSearchEngine != other.browserSearchEngine || browserCustomSearchUrl != other.browserCustomSearchUrl
+      || sidebarAgentsByState != other.sidebarAgentsByState
+      || sidebarWorkingShelfEnabled != other.sidebarWorkingShelfEnabled || boringSidebarEnabled != other.boringSidebarEnabled
+  }
 }
 
 extension NSColor {
@@ -161,6 +204,13 @@ extension NSColor {
   let column: CGFloat
   let size: CGFloat
   let terminal, dark: Bool
+  let confirmThreadUnpin, confirmThreadArchive: Bool
+  let timestampFormat: TimestampFormat
+  let sidebarAgentsByState, sidebarWorkingShelfEnabled, sidebarGroupChatsByProject: Bool
+  let browserZoom: Double
+  let browserAppearance: String?
+  let browserSearchEngine: BrowserSearchEngine
+  let browserCustomSearchUrl: String?
   var appearance: NSAppearance? { NSAppearance(named: dark ? .darkAqua : .aqua) }
 
   static var systemDark: Bool {
@@ -175,10 +225,21 @@ extension NSColor {
       column = p.wide == false ? 780 : 1100
     #endif
     size = CGFloat(p.size)
-    terminal = p.look == .terminal || p.look.group == "terminal" && p.look != .paper
+    confirmThreadUnpin = p.confirmThreadUnpin == true
+    confirmThreadArchive = p.confirmThreadArchive == true
+    timestampFormat = p.timestampFormat ?? .locale
+    sidebarAgentsByState = p.sidebarAgentsByState == true
+    sidebarWorkingShelfEnabled = p.sidebarWorkingShelfEnabled != false
+    sidebarGroupChatsByProject = p.boringSidebarEnabled == true
+    browserZoom = p.browserDefaultZoomFactor ?? 1
+    browserAppearance = p.browserDefaultAppearance
+    browserSearchEngine = p.browserSearchEngine ?? .duckduckgo
+    browserCustomSearchUrl = p.browserCustomSearchUrl
     let night = p.mode == .dark || p.mode == .system && (systemDark ?? Self.systemDark)
-    dark = p.look.light == nil || (p.look.dark != nil && night)
-    guard let colors = dark ? p.look.dark : p.look.light else {
+    let look = p.theme(for: night ? .dark : .light)
+    terminal = look == .terminal || look.group == "terminal" && look != .paper
+    dark = look.light == nil || (look.dark != nil && night)
+    guard let colors = dark ? look.dark : look.light else {
       preconditionFailure("A built-in theme must have an appearance")
     }
     canvas = NSColor(rgb: colors.canvas)

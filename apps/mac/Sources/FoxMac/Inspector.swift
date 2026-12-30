@@ -16,6 +16,14 @@ extension Workspace {
     needsLayout = true
     return panel
   }
+  func saveDiffLayout(_ layout: DiffLayoutPreference) {
+    let root = owner?.root
+    let rootWorkspace = root?.workspace ?? self
+    guard (rootWorkspace.p.diffLayout ?? .stacked) != layout else { return }
+    let settings = root?.preferences?.contentView as? Settings ?? Settings(rootWorkspace)
+    settings.change { $0.diffLayout = layout }
+  }
+
   func inspectChanges() {
     guard let panel = inspector("Changes") else { return }
     panel.showingChanges = true
@@ -62,16 +70,17 @@ final class Inspector: Surface {
     [weak self] value in
     if let scope = ChangesScope(rawValue: value) { self?.setScope(scope) }
   }
-  lazy var layoutControl = Choice("Diff layout", ["Unified", "Side by Side"], "Unified") { [weak self] value in
-    guard let self else { return }
-    setSideBySide(value == "Side by Side")
-  }
+  lazy var layoutControl = Choice("Diff layout", ["Unified", "Side by Side"],
+    sideBySide ? "Side by Side" : "Unified") { [weak self] value in
+      self?.setSideBySide(value == "Side by Side")
+    }
 
   var files: ProjectFilesView?
   init(_ title: String, _ chat: String, _ server: any ProjectReader, _ workspace: Workspace) {
     self.chat = chat
     remote = server
     self.workspace = workspace
+    sideBySide = workspace.p.diffLayout == .split
     let s = workspace.s
     self.s = s
     let name = workspace.shell.chats.first { $0.id == chat }?.title ?? ""
@@ -173,12 +182,14 @@ final class Inspector: Surface {
       scroll.reflectScrolledClipView(scroll.contentView)
     }
   }
-  func setSideBySide(_ split: Bool) {
+  func setSideBySide(_ split: Bool, save: Bool = true) {
+    let layout: DiffLayoutPreference = split ? .split : .stacked
     sideBySide = split
     layoutControl.selectItem(withTitle: split ? "Side by Side" : "Unified")
     workspace?.needsLayout = true
     show(patchText)
     needsLayout = true
+    if save { workspace?.saveDiffLayout(layout) }
   }
 
   func reset() {
