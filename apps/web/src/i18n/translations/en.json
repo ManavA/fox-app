@@ -14242,5 +14242,7 @@
     ],
     " percent sure"
   ],
-  "6d1433c7ab71db75": "Unsure, left as it was"
+  "6d1433c7ab71db75": "Unsure, left as it was",
+  "d3f14bae0a5b1fab": [["free"], " of ", ["total"], " GB graphics memory free"],
+  "ab08aafbad377d0b": [["size"], " GB to download, including the runner"]
 }

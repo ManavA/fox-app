@@ -10,4 +10,6 @@ Fox always runs its rules. The model gets a chance when the rules have no answer
 
 Choose **Try on this Mac** or **Try on this computer** in [Local models](local-models.md) to compare a model with the rules. The result includes a separate set of examples held back for the trial. For a choice to switch on automatically, the model must improve accuracy by at least ten percentage points on each set, make no harmful mistakes, and have a median model-call time under one second. A passing result is repeated before activation. You can also set each choice to follow the trial, turn it on, or turn it off.
 
+The catalog includes Perplexity PPLX Decider Flash (4B) under Apache 2.0. On an RTX 4070 Ti SUPER, this file used 4 GB of graphics memory and answered in about 40 ms.
+
 **Recent decisions** shows whether the rules were enough, the model made a choice, or Fox kept the existing result. It keeps recent decision details in memory. It leaves the contents of your chats, lessons, and checks out of that list.

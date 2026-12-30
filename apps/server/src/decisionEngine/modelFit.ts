@@ -1,9 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Hardware probes use statfs, DRM files, and the system GPU utility.
 import type { LocalModel, LocalModelFit, LocalModelHardware } from "@t3tools/contracts/localModels";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as NodeUtil from "node:util";
+
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const GB = 1_000_000_000;
 
 export function assessLocalModelFit(
@@ -19,13 +23,16 @@ export function assessLocalModelFit(
   const memoryBudgetBytes =
     hardware.memoryBytes === null || hardware.platform === "unsupported"
       ? null
-      : Math.floor(hardware.memoryBytes * 0.75);
+      : Math.min(
+          Math.floor(hardware.memoryBytes * 0.75),
+          hardware.freeMemoryBytes ?? Number.POSITIVE_INFINITY,
+        );
 
   let reason: string | null = null;
   if (hardware.platform === "unsupported" || !model.platforms.includes(hardware.platform)) {
     reason = "This model requires Apple Silicon or supported Linux graphics.";
   } else if (memoryBudgetBytes === null) {
-    reason = "Fox could not read the memory available for local models.";
+    reason = hardware.gpuDiagnostic ?? "Fox could not read the memory available for local models.";
   } else if (memoryBudgetBytes < requiredMemoryBytes) {
     reason =
       hardware.platform === "apple-silicon"
@@ -75,15 +82,16 @@ interface LocalModelExecution {
   freeMemory: () => Promise<number>;
   deviceArgs: ReadonlyArray<string>;
   deviceEnv?: NodeJS.ProcessEnv;
+  runnerBackend?: "cuda";
 }
 
-async function linuxGraphics() {
-  const cards = await NodeFSP.readdir("/sys/class/drm").catch(() => []);
+async function amdGraphics(drmDirectory: string) {
+  const cards = await NodeFSP.readdir(drmDirectory).catch(() => []);
   const adapters = await Promise.all(
     cards
       .filter((card) => /^card\d+$/.test(card))
       .map(async (card) => {
-        const directory = `/sys/class/drm/${card}/device`;
+        const directory = NodePath.join(drmDirectory, card, "device");
         const [path, memory, vendor] = await Promise.all([
           NodeFSP.realpath(directory).catch(() => ""),
           NodeFSP.readFile(`${directory}/mem_info_vram_total`, "utf8").catch(() => ""),
@@ -116,15 +124,104 @@ async function linuxGraphics() {
         };
       }),
   );
-  return adapters
-    .filter((adapter) => adapter !== null)
-    .sort((left, right) => right.memoryBytes - left.memoryBytes)[0];
+  return adapters.filter((adapter) => adapter !== null);
+}
+
+async function queryNvidiaCards() {
+  const result = await execFile(
+    "nvidia-smi",
+    [
+      "--query-gpu=index,uuid,name,driver_version,memory.total,memory.free",
+      "--format=csv,noheader,nounits",
+    ],
+    { timeout: 3_000 },
+  );
+  return result.stdout;
+}
+
+async function nvidiaCards(query: () => Promise<string>) {
+  return (await query().catch(() => "")).split("\n").flatMap((line) => {
+    const [index, uuid, gpuName, driverVersion, total, free] = line
+      .split(",")
+      .map((part) => part.trim());
+    const deviceId = uuid?.startsWith("GPU-") ? uuid : index;
+    const memoryBytes = Number(total) * 2 ** 20;
+    const freeMemoryBytes = Number(free) * 2 ** 20;
+    const major = Number(driverVersion?.split(".")[0]);
+    if (
+      !deviceId ||
+      (deviceId === index && !/^\d+$/.test(index)) ||
+      !gpuName ||
+      !Number.isInteger(major) ||
+      !total ||
+      !free ||
+      !Number.isSafeInteger(memoryBytes) ||
+      memoryBytes <= 0 ||
+      !Number.isSafeInteger(freeMemoryBytes) ||
+      freeMemoryBytes < 0 ||
+      freeMemoryBytes > memoryBytes
+    ) {
+      return [];
+    }
+    return [{ deviceId, gpuName, major, memoryBytes, freeMemoryBytes }];
+  });
+}
+
+interface LinuxGraphics {
+  memoryBytes: number;
+  freeMemoryBytes?: number;
+  gpuName?: string;
+  runnerBackend?: "cuda";
+  freeMemory: () => Promise<number>;
+  deviceEnv: NodeJS.ProcessEnv;
+}
+
+interface LinuxGraphicsProbe {
+  drmDirectory?: string;
+  queryNvidia?: () => Promise<string>;
+}
+
+async function linuxGraphics({
+  drmDirectory = "/sys/class/drm",
+  queryNvidia = queryNvidiaCards,
+}: LinuxGraphicsProbe = {}): Promise<{ adapter?: LinuxGraphics; gpuDiagnostic?: string }> {
+  const [amd, nvidia] = await Promise.all([amdGraphics(drmDirectory), nvidiaCards(queryNvidia)]);
+  const cuda = nvidia.filter((card) => card.major >= 580);
+  if (cuda.length === 0) {
+    const adapter = amd.sort((left, right) => right.memoryBytes - left.memoryBytes)[0];
+    if (adapter) return { adapter };
+    return nvidia.length > 0
+      ? { gpuDiagnostic: "Local models require NVIDIA driver version 580 or newer." }
+      : {};
+  }
+
+  const adapters = await Promise.all(
+    amd.map(async (adapter) => ({ ...adapter, freeMemoryBytes: await adapter.freeMemory() })),
+  );
+  const nvidiaAdapters = cuda.map((card) => ({
+    gpuName: card.gpuName,
+    memoryBytes: card.memoryBytes,
+    freeMemoryBytes: card.freeMemoryBytes,
+    runnerBackend: "cuda" as const,
+    freeMemory: async () =>
+      (await nvidiaCards(queryNvidia)).find((candidate) => candidate.deviceId === card.deviceId)
+        ?.freeMemoryBytes ?? 0,
+    deviceEnv: {
+      CUDA_DEVICE_ORDER: "PCI_BUS_ID",
+      CUDA_VISIBLE_DEVICES: card.deviceId,
+    },
+  }));
+  const adapter = [...nvidiaAdapters, ...adapters].sort(
+    (left, right) => right.freeMemoryBytes - left.freeMemoryBytes,
+  )[0];
+  return adapter ? { adapter } : {};
 }
 
 export async function resolveLocalModelExecution(
   dataDir: string,
   os: NodeJS.Platform,
   arch: NodeJS.Architecture,
+  linuxProbe?: LinuxGraphicsProbe,
 ): Promise<LocalModelExecution> {
   const disk = freeDiskBytes(dataDir);
   const deviceArgs = ["--n-gpu-layers", "999"];
@@ -141,17 +238,27 @@ export async function resolveLocalModelExecution(
     };
   }
   if (os === "linux" && arch === "x64") {
-    const adapter = await linuxGraphics();
+    const { adapter, gpuDiagnostic } = await linuxGraphics(linuxProbe);
     return {
       hardware: {
         platform: "linux-graphics",
         chip: NodeOS.cpus()[0]?.model ?? null,
         memoryBytes: adapter?.memoryBytes ?? null,
         systemMemoryBytes: NodeOS.totalmem(),
+        ...(adapter?.freeMemoryBytes !== undefined
+          ? { freeMemoryBytes: adapter.freeMemoryBytes }
+          : {}),
+        ...(adapter?.gpuName ? { gpuName: adapter.gpuName } : {}),
+        ...(gpuDiagnostic ? { gpuDiagnostic } : {}),
         diskBytes: await disk,
       },
       freeMemory: adapter?.freeMemory ?? (async () => 0),
-      deviceArgs: [...deviceArgs, "--device", "Vulkan0"],
+      deviceArgs: [
+        ...deviceArgs,
+        "--device",
+        adapter?.runnerBackend === "cuda" ? "CUDA0" : "Vulkan0",
+      ],
+      ...(adapter?.runnerBackend ? { runnerBackend: adapter.runnerBackend } : {}),
       ...(adapter ? { deviceEnv: adapter.deviceEnv } : {}),
     };
   }
@@ -177,5 +284,5 @@ export async function detectLocalModelHardware(
 
 export async function freeLocalModelMemory(os: NodeJS.Platform) {
   if (os !== "linux") return NodeOS.freemem();
-  return (await linuxGraphics())?.freeMemory() ?? 0;
+  return (await linuxGraphics()).adapter?.freeMemory() ?? 0;
 }

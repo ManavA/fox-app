@@ -21,10 +21,53 @@ const validPath = (path: string) =>
     .split("/")
     .every((part) => /^[a-zA-Z0-9_.+-]+$/.test(part) && part !== "." && part !== "..");
 
-function assetFor(platform: NodeJS.Platform, arch: NodeJS.Architecture) {
+export type LocalModelRunnerBackend = "cuda";
+
+interface RunnerArchive {
+  name: string;
+  bytes: number;
+  sha256: string;
+  url: string;
+}
+
+interface RunnerRelease {
+  tag: string;
+  archives: ReadonlyArray<RunnerArchive>;
+  libraryDirectory?: string;
+}
+
+function releaseFor(
+  platform: NodeJS.Platform,
+  arch: NodeJS.Architecture,
+  backend?: LocalModelRunnerBackend,
+): RunnerRelease | undefined {
   if (platform === "darwin" && arch === "arm64") return assets["darwin-arm64"];
-  if (platform === "linux" && arch === "x64") return assets["linux-x64"];
+  if (platform === "linux" && arch === "x64") {
+    return backend === "cuda" ? assets["linux-x64-cuda"] : assets["linux-x64"];
+  }
   return undefined;
+}
+
+export function localModelRunnerDownloadBytes(
+  platform: NodeJS.Platform,
+  arch: NodeJS.Architecture,
+  backend?: LocalModelRunnerBackend,
+) {
+  return (
+    releaseFor(platform, arch, backend)?.archives.reduce(
+      (sum, archive) => sum + archive.bytes,
+      0,
+    ) ?? 0
+  );
+}
+
+async function runnerLibraryPath(directory: string, release: RunnerRelease) {
+  if (!release.libraryDirectory) return undefined;
+  const path = NodePath.join(directory, release.libraryDirectory);
+  if (!(await NodeFSP.lstat(path)).isDirectory() || (await NodeFSP.realpath(path)) !== path) {
+    throw new Error("The local model runner library directory is invalid.");
+  }
+  return path;
 }
 
 async function runnerRoot(dataDir: string, create = false) {
@@ -53,11 +96,13 @@ export async function installedLocalModelRunner(
   dataDir: string,
   platform = HostProcess.Platform.defaultValue(),
   arch = HostProcess.Architecture.defaultValue(),
+  backend?: LocalModelRunnerBackend,
 ) {
-  const asset = assetFor(platform, arch);
-  if (!asset) return null;
+  const release = releaseFor(platform, arch, backend);
+  const archive = release?.archives[0];
+  if (!release || !archive) return null;
   try {
-    const directory = NodePath.join(await runnerRoot(dataDir), asset.name);
+    const directory = NodePath.join(await runnerRoot(dataDir), archive.name);
     if (!(await NodeFSP.lstat(directory)).isDirectory()) return null;
     const marker = NodePath.join(directory, "executable");
     await using file = await NodeFSP.open(
@@ -71,7 +116,7 @@ export async function installedLocalModelRunner(
     if (!(await NodeFSP.lstat(program)).isFile()) return null;
     if ((await NodeFSP.realpath(program)) !== program) return null;
     await NodeFSP.access(program, NodeFS.constants.X_OK);
-    return program;
+    return { program, libraryPath: await runnerLibraryPath(directory, release) };
   } catch {
     return null;
   }
@@ -102,12 +147,19 @@ async function fetchRelease(url: URL, request: typeof fetch, signal: AbortSignal
   throw new Error("The local model runner download exceeded the redirect limit.");
 }
 
-export async function extractRunnerArchive(archive: string, directory: string) {
+export async function extractRunnerArchive(
+  archive: string,
+  directory: string,
+  expectExecutable = true,
+) {
+  const root = await NodeFSP.realpath(directory);
+  const links: Array<{ path: string; target: string }> = [];
   let invalid = false;
   let executable = "";
+  let extractedBytes = 0;
   await extract({
     file: archive,
-    cwd: directory,
+    cwd: root,
     strict: true,
     filter: (rawPath, entry) => {
       const path = rawPath.startsWith("./") ? rawPath.slice(2) : rawPath;
@@ -117,12 +169,21 @@ export async function extractRunnerArchive(archive: string, directory: string) {
         return false;
       }
       const regular = entry.type === "File" || entry.type === "OldFile";
-      const localLink =
-        entry.type === "SymbolicLink" &&
-        typeof entry.linkpath === "string" &&
-        validPath(entry.linkpath) &&
-        NodePath.basename(entry.linkpath) === entry.linkpath;
-      if (!regular && entry.type !== "Directory" && !localLink) {
+      if (entry.type === "SymbolicLink") {
+        const target = entry.linkpath;
+        if (!target || !validPath(target) || NodePath.basename(target) !== target) {
+          invalid = true;
+        } else {
+          links.push({ path, target });
+        }
+        return false;
+      }
+      if (!regular && entry.type !== "Directory") {
+        invalid = true;
+        return false;
+      }
+      extractedBytes += entry.size ?? 0;
+      if (extractedBytes > 2 * 1024 ** 3) {
         invalid = true;
         return false;
       }
@@ -133,9 +194,18 @@ export async function extractRunnerArchive(archive: string, directory: string) {
       return !invalid;
     },
   });
-  if (invalid || !executable)
+  if (invalid || Boolean(executable) !== expectExecutable)
     throw new Error("The local model runner archive has an unexpected layout.");
-  const program = NodePath.join(directory, executable);
+  for (const link of links) {
+    const path = NodePath.join(root, link.path);
+    const parent = NodePath.dirname(path);
+    if ((await NodeFSP.realpath(parent)) !== parent) {
+      throw new Error("The local model runner archive has an unexpected layout.");
+    }
+    await NodeFSP.symlink(link.target, path);
+  }
+  if (!executable) return "";
+  const program = NodePath.join(root, executable);
   if (!(await NodeFSP.lstat(program)).isFile() || (await NodeFSP.realpath(program)) !== program) {
     throw new Error("The local model runner executable is invalid.");
   }
@@ -171,46 +241,37 @@ export async function installLocalModelRunner(
   request: typeof fetch = fetch,
   platform = HostProcess.Platform.defaultValue(),
   arch = HostProcess.Architecture.defaultValue(),
+  backend?: LocalModelRunnerBackend,
 ) {
-  const asset = assetFor(platform, arch);
-  if (!asset || (await installedLocalModelRunner(dataDir, platform, arch))) return;
+  const release = releaseFor(platform, arch, backend);
+  if (!release || (await installedLocalModelRunner(dataDir, platform, arch, backend))) return;
+  await installRunnerRelease(dataDir, release, platform, signal, request);
+}
+
+export async function installRunnerRelease(
+  dataDir: string,
+  release: RunnerRelease,
+  platform: NodeJS.Platform,
+  signal: AbortSignal,
+  request: typeof fetch,
+) {
+  const [main, ...dependencies] = release.archives;
+  if (!main) throw new Error("The local model runner release has no executable archive.");
   const root = await runnerRoot(dataDir, true);
   const staging = await NodeFSP.mkdtemp(NodePath.join(root, ".install-"));
   try {
-    const archive = NodePath.join(staging, asset.name);
-    const response = await fetchRelease(new URL(asset.url), request, signal);
-    try {
-      if (!response.ok || !response.body) {
-        throw new Error(`The local model runner download returned HTTP ${response.status}.`);
-      }
-      await using output = await NodeFSP.open(archive, "wx", 0o600);
-      const hash = NodeCrypto.createHash("sha256");
-      const reader = response.body.getReader();
-      let received = 0;
-      try {
-        for (;;) {
-          signal.throwIfAborted();
-          const { done, value } = await reader.read();
-          if (done) break;
-          received += value.byteLength;
-          if (received > asset.bytes)
-            throw new Error("The local model runner download is larger than expected.");
-          hash.update(value);
-          await output.writeFile(value);
-        }
-      } finally {
-        reader.releaseLock();
-      }
-      if (received !== asset.bytes || hash.digest("hex") !== asset.sha256) {
-        throw new Error("SHA-256 verification failed for the local model runner.");
-      }
-    } finally {
-      await response.body?.cancel().catch(() => undefined);
+    for (const asset of release.archives) {
+      signal.throwIfAborted();
+      await downloadArchive(asset, staging, signal, request);
     }
-    signal.throwIfAborted();
     const payload = NodePath.join(staging, "payload");
     await NodeFSP.mkdir(payload, { mode: 0o700 });
-    const executable = await extractRunnerArchive(archive, payload);
+    const executable = await extractRunnerArchive(NodePath.join(staging, main.name), payload);
+    for (const asset of dependencies) {
+      signal.throwIfAborted();
+      await extractRunnerArchive(NodePath.join(staging, asset.name), payload, false);
+    }
+    const libraryPath = await runnerLibraryPath(payload, release);
     const program = NodePath.join(payload, executable);
     if (platform === "darwin") {
       await execFile("/usr/sbin/spctl", ["--assess", "--type", "execute", program], {
@@ -226,9 +287,9 @@ export async function installLocalModelRunner(
     const { stdout, stderr } = await execFile(program, ["--version"], {
       signal,
       timeout: 10_000,
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, ...(libraryPath ? { LD_LIBRARY_PATH: libraryPath } : {}) },
     });
-    if (!new RegExp(`\\b${asset.tag.slice(1)}\\b`).test(`${stdout}\n${stderr}`)) {
+    if (!new RegExp(`\\b${release.tag.slice(1)}\\b`).test(`${stdout}\n${stderr}`)) {
       throw new Error("The local model runner reported an unexpected version.");
     }
     await NodeFSP.writeFile(
@@ -241,8 +302,46 @@ export async function installLocalModelRunner(
       mode: 0o600,
     });
     signal.throwIfAborted();
-    await NodeFSP.rename(payload, NodePath.join(root, asset.name));
+    await NodeFSP.rename(payload, NodePath.join(root, main.name));
   } finally {
-    await NodeFSP.rm(staging, { recursive: true, force: true });
+    await NodeFSP.rm(staging, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+async function downloadArchive(
+  asset: RunnerArchive,
+  staging: string,
+  signal: AbortSignal,
+  request: typeof fetch,
+) {
+  const archive = NodePath.join(staging, asset.name);
+  const response = await fetchRelease(new URL(asset.url), request, signal);
+  try {
+    if (!response.ok || !response.body) {
+      throw new Error(`The local model runner download returned HTTP ${response.status}.`);
+    }
+    await using output = await NodeFSP.open(archive, "wx", 0o600);
+    const hash = NodeCrypto.createHash("sha256");
+    const reader = response.body.getReader();
+    let received = 0;
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        if (received > asset.bytes)
+          throw new Error("The local model runner download is larger than expected.");
+        hash.update(value);
+        await output.writeFile(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (received !== asset.bytes || hash.digest("hex") !== asset.sha256) {
+      throw new Error("SHA-256 verification failed for the local model runner.");
+    }
+  } finally {
+    await response.body?.cancel().catch(() => undefined);
   }
 }

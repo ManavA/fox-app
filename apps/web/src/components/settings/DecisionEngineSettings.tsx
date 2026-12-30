@@ -108,10 +108,15 @@ function formatGB(bytes: number) {
 export function LocalModelsSettings({ status, onAction, pending, environmentId }: SettingsProps) {
   const gt = useGT();
   const disabled = pending || !status.canManage;
-  const { chip, diskBytes, memoryBytes, systemMemoryBytes, platform } = status.hardware;
+  const { chip, diskBytes, memoryBytes, systemMemoryBytes, gpuName, freeMemoryBytes, platform } =
+    status.hardware;
   const displayedMemory = systemMemoryBytes ?? memoryBytes;
   const hardware = [
     chip ?? (platform === "apple-silicon" ? gt`Apple silicon` : undefined),
+    gpuName,
+    freeMemoryBytes == null || memoryBytes === null
+      ? undefined
+      : gt`${{ free: formatGB(freeMemoryBytes) }} of ${{ total: formatGB(memoryBytes) }} GB graphics memory free`,
     displayedMemory === null ? undefined : gt`${{ memory: formatGB(displayedMemory) }} GB memory`,
     diskBytes === null ? undefined : gt`${{ free: formatGB(diskBytes) }} GB free`,
   ]
@@ -202,6 +207,8 @@ function ModelRow({
   const checking = download.state === "checking";
   const partial = download.downloadedBytes > 0 && !installed;
   const resumable = download.state === "paused" || (download.state === "failed" && partial);
+  const runnerBytes = status.runnerDownloadBytes ?? 0;
+  const remainingBytes = Math.max(0, download.totalBytes - download.downloadedBytes);
   const textModel = entry.id === textModelId;
   const selected = status.settings.modelId === entry.id;
   const trials = status.trials.filter((trial) => trial.modelId === entry.id);
@@ -233,6 +240,11 @@ function ModelRow({
           <h3 className="text-sm font-medium">{name}</h3>
           <p className="text-sm text-muted-foreground">{purpose}</p>
           <p className="text-xs text-muted-foreground">{gt`${{ size }} GB, ${{ license }}`}</p>
+          {runnerBytes > 0 && fit.compatible && !downloading && !checking ? (
+            <p className="text-xs text-muted-foreground">
+              {gt`${{ size: formatGB(remainingBytes + runnerBytes) }} GB to download, including the runner`}
+            </p>
+          ) : null}
           {fit.reason ? <p className="text-xs text-muted-foreground">{fit.reason}</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">

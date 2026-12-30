@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, test, vi } from "vite-plus/test";
 import { IdleModel } from "./modelRunner.ts";
 
@@ -27,13 +28,17 @@ test("an idle model stops and a busy model stays alive", () => {
 test("a cold start after the idle deadline authenticates and releases its lease when stopped", async ({
   onTestFinished,
 }) => {
-  const [{ mkdtemp, open, rm, unlink, writeFile }, { tmpdir }, { join }, { LocalModelRunner }] =
-    await Promise.all([
-      import("node:fs/promises"),
-      import("node:os"),
-      import("node:path"),
-      import("./modelRunner.ts"),
-    ]);
+  const [
+    { mkdir, mkdtemp, open, rm, unlink, writeFile },
+    { tmpdir },
+    { join },
+    { LocalModelRunner },
+  ] = await Promise.all([
+    import("node:fs/promises"),
+    import("node:os"),
+    import("node:path"),
+    import("./modelRunner.ts"),
+  ]);
   const directory = await mkdtemp(join(tmpdir(), "fox-runner-"));
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
   const runner = new LocalModelRunner();
@@ -42,7 +47,18 @@ test("a cold start after the idle deadline authenticates and releases its lease 
     vi.useRealTimers();
     await rm(directory, { recursive: true, force: true });
   });
-  const fake = join(directory, "fake-llama");
+  const executableDir = "llama-b13842";
+  const libraryDir = "cudart-llama-b13842-bin-ubuntu-cuda-13.5-x64";
+  const releaseDir = join(
+    directory,
+    "model-runners",
+    "llama-b13842-bin-ubuntu-cuda-13.5-x64.tar.gz",
+  );
+  const libraryPath = join(releaseDir, libraryDir);
+  await mkdir(join(releaseDir, executableDir), { recursive: true });
+  await mkdir(libraryPath);
+  await writeFile(join(releaseDir, "executable"), `${executableDir}/llama-server`);
+  const fake = join(releaseDir, executableDir, "llama-server");
   await writeFile(
     fake,
     `#!${process.execPath}
@@ -52,6 +68,10 @@ const fs = require("node:fs");
 const keyPath = arg("--api-key-file");
 const key = fs.readFileSync(keyPath, "utf8").trim();
 if (fs.statSync(keyPath).mode & 0o077) process.exit(1);
+if (process.env.CUDA_DEVICE_ORDER !== "PCI_BUS_ID" ||
+    process.env.CUDA_VISIBLE_DEVICES !== "GPU-selected" ||
+    process.env.LD_LIBRARY_PATH !== ${JSON.stringify(libraryPath)} ||
+    arg("--device") !== "CUDA0") process.exit(1);
 if (fs.readFileSync(arg("--model"), "utf8") !== "verified weights") process.exit(1);
 createServer(async (request, response) => {
   if (request.headers.authorization !== "Bearer " + key ||
@@ -84,9 +104,20 @@ createServer(async (request, response) => {
   await unlink(weights);
   let leases = 0;
   vi.advanceTimersByTime(595_000);
+  const managed =
+    HostProcess.Platform.defaultValue() === "linux" &&
+    HostProcess.Architecture.defaultValue() === "x64";
   const launch = {
     id: "fake",
-    programPath: fake,
+    programPath: managed ? null : fake,
+    dataDir: directory,
+    runnerBackend: "cuda" as const,
+    deviceArgs: ["--n-gpu-layers", "999", "--device", "CUDA0"],
+    deviceEnv: {
+      CUDA_DEVICE_ORDER: "PCI_BUS_ID",
+      CUDA_VISIBLE_DEVICES: "GPU-selected",
+      ...(managed ? {} : { LD_LIBRARY_PATH: libraryPath }),
+    },
     memoryBytes: 1,
     freeMemory: async () => {
       expect(leases).toBe(1);
@@ -104,8 +135,10 @@ createServer(async (request, response) => {
       };
     },
   };
+  const parentEnv = { ...process.env };
   const starting = runner.start(launch);
   expect(await starting).toBe(true);
+  expect(process.env).toEqual(parentEnv);
   expect(
     await runner.ask(
       "fake",

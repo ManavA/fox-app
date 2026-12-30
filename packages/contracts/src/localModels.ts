@@ -36,6 +36,9 @@ export const LocalModelHardware = Schema.Struct({
   chip: Schema.NullOr(Schema.String),
   memoryBytes: Schema.NullOr(NonNegativeInt),
   systemMemoryBytes: Schema.optionalKey(NonNegativeInt),
+  freeMemoryBytes: Schema.optionalKey(NonNegativeInt),
+  gpuName: Schema.optionalKey(Schema.String),
+  gpuDiagnostic: Schema.optionalKey(Schema.String),
   diskBytes: Schema.NullOr(NonNegativeInt),
 });
 export type LocalModelHardware = typeof LocalModelHardware.Type;

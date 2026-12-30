@@ -12,7 +12,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { getLocalModel } from "./catalog.ts";
 import { findLocalModelProgram } from "./modelRunner.ts";
-import { installLocalModelRunner } from "./runnerInstaller.ts";
+import { installLocalModelRunner, type LocalModelRunnerBackend } from "./runnerInstaller.ts";
 
 const downloadHosts = new Set([
   "huggingface.co",
@@ -35,7 +35,11 @@ interface LocalModelDownloadsOptions {
   dataDir: string;
   getModel?: (modelId: string) => LocalModel;
   fetch?: typeof fetch;
-  ensureRunner?: (signal: AbortSignal, configured?: string | null) => Promise<void>;
+  ensureRunner?: (
+    signal: AbortSignal,
+    configured?: string | null,
+    backend?: LocalModelRunnerBackend,
+  ) => Promise<void>;
 }
 
 export interface LocalModelLease {
@@ -148,7 +152,11 @@ export class LocalModelDownloads {
     return { modelId, state, downloadedBytes, totalBytes, error, inUse: this.#leases.has(modelId) };
   }
 
-  async start(modelId: string, programPath?: string | null): Promise<LocalModelDownloadStatus> {
+  async start(
+    modelId: string,
+    programPath?: string | null,
+    backend?: LocalModelRunnerBackend,
+  ): Promise<LocalModelDownloadStatus> {
     const model = this.#getModel(modelId);
     if (!model.ready) throw new Error(model.unavailableReason ?? "This model has no Fox consumer.");
     if (this.#closed) throw new Error("Local model downloads are shutting down.");
@@ -160,7 +168,7 @@ export class LocalModelDownloads {
       const controller = new AbortController();
       this.#errors.delete(modelId);
       const done = Promise.resolve()
-        .then(() => this.#ensureRunner?.(controller.signal, programPath))
+        .then(() => this.#ensureRunner?.(controller.signal, programPath, backend))
         .then(() => this.#download(model, controller.signal))
         .catch((error: unknown) => {
           if (!controller.signal.aborted) {
@@ -474,9 +482,9 @@ export function createLocalModelDownloads(
 ) {
   return new LocalModelDownloads({
     dataDir,
-    ensureRunner: async (signal, configured) => {
-      if (!(await findLocalModelProgram(configured ?? null, dataDir))) {
-        await installLocalModelRunner(dataDir, signal, fetch, platform, arch);
+    ensureRunner: async (signal, configured, backend) => {
+      if (!(await findLocalModelProgram(configured ?? null, dataDir, backend))) {
+        await installLocalModelRunner(dataDir, signal, fetch, platform, arch, backend);
       }
     },
   });

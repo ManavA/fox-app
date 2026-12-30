@@ -14807,5 +14807,7 @@
     ],
     " por ciento de confianza"
   ],
-  "6d1433c7ab71db75": "Sin certeza, se dejó como estaba"
+  "6d1433c7ab71db75": "Sin certeza, se dejó como estaba",
+  "d3f14bae0a5b1fab": [["free"], " de ", ["total"], " GB de memoria gráfica libres"],
+  "ab08aafbad377d0b": [["size"], " GB de descarga, incluido el ejecutable"]
 }

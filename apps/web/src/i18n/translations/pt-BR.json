@@ -14808,5 +14808,7 @@
     ],
     " por cento de confiança"
   ],
-  "6d1433c7ab71db75": "Sem certeza, ficou como estava"
+  "6d1433c7ab71db75": "Sem certeza, ficou como estava",
+  "d3f14bae0a5b1fab": [["free"], " de ", ["total"], " GB de memória gráfica livres"],
+  "ab08aafbad377d0b": [["size"], " GB para baixar, incluindo o programa de execução"]
 }

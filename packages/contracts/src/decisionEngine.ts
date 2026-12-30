@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { NonNegativeInt } from "./baseSchemas.ts";
 import {
   LocalModel,
   LocalModelDownloadStatus,
@@ -55,6 +56,7 @@ export const DecisionStatus = Schema.Struct({
     }),
   ),
   runner: Schema.Literals(["missing", "stopped", "starting", "running", "low-memory", "failed"]),
+  runnerDownloadBytes: Schema.optionalKey(NonNegativeInt),
   trialRunning: Schema.Boolean,
   trials: Schema.Array(DecisionTrial),
   recent: Schema.Array(Schema.Struct({ kind: DecisionKind, by, confidence, at: Schema.Int })),
