@@ -180,6 +180,7 @@
     "./state/presentation": "./src/state/presentation.ts",
     "./state/device": "./src/state/device.ts",
     "./state/computerControl": "./src/state/computerControl.ts",
+    "./state/decisionEngine": "./src/state/decisionEngine.ts",
     "./state/phone-alerts": "./src/state/phoneAlerts.ts",
     "./state/saved-skills": "./src/state/savedSkills.ts",
     "./state/deviceHubAccess": "./src/state/deviceHubAccess.ts",

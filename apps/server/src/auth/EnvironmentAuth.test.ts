@@ -1,3 +1,9 @@
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as DecisionEngine from "../decisionEngine/DecisionEngine.ts";
+import { DecisionWsRpcGroup, layerDecisionWsRpc } from "../ws.ts";
+import { makeRpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import * as RpcAuthorization from "./RpcAuthorization.ts";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -99,6 +105,41 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           makeBearerRequest(app.access_token),
         );
         expect(EnvironmentAuth.isPersonsClient(session)).toBe(true);
+        expect(session.scopes).toContain(AuthSettingsWriteScope);
+        expect(EnvironmentAuth.mayManageLocalModels(session)).toBe(false);
+        const modelService = DecisionEngine.layer.pipe(Layer.provide(layerServerConfig()));
+        const client = yield* RpcTest.makeClient(DecisionWsRpcGroup).pipe(
+          Effect.provide(
+            layerDecisionWsRpc(session).pipe(
+              Layer.provide(modelService),
+              Layer.merge(RpcAuthorization.layer(session.scopes)),
+              Layer.merge(
+                makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
+              ),
+            ),
+          ),
+        );
+        const refused = yield* Effect.flip(
+          client[WS_METHODS.decisionAction]({
+            action: "download",
+            modelId: "clef-flash",
+          }),
+        );
+        expect(refused).toMatchObject({
+          _tag: "DecisionSettingsError",
+          message: "Manage local models from the host’s desktop app or startup link.",
+        });
+        const startup = yield* serverAuth.issueStartupPairingCredential();
+        const host = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+          startup.credential,
+          undefined,
+          requestMetadata,
+        );
+        const owner = yield* serverAuth.authenticateHttpRequest(
+          makeBearerRequest(host.access_token),
+        );
+        expect(EnvironmentAuth.mayManageLocalModels(owner)).toBe(true);
+        expect(EnvironmentAuth.mayManageLocalModels({ ...owner, scopes: [] })).toBe(false);
         const origin = { sessionId: "pair", label: "Laptop" };
         expect(EnvironmentAuth.isPersonsClient({ ...session, origin })).toBe(false);
         expect(EnvironmentAuth.isPersonsClient({ ...session, deviceType: "bot" })).toBe(false);

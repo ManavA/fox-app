@@ -14078,5 +14078,169 @@
   "6756d30d1612e335": "Submodules were not rewound",
   "36dcbdfecc0d78f1": ["These still have their changes: ", ["names"], ". Check them yourself."],
   "f98f2bbd187874ad": ["These still have their changes: ", ["names"], ". To undo them, first stop every agent in this folder, then run this in a terminal. Files added since then stay."],
-  "4546893ce077a93f": ["Fox did not run the commit hooks: ", ["hooks"]]
+  "4546893ce077a93f": ["Fox did not run the commit hooks: ", ["hooks"]],
+  "b447d6cc43e835b5": "On",
+  "080bfd8ab68f8753": ["Resume download of ", ["name"]],
+  "61a3d1ef248832b0": ["Download ", ["name"]],
+  "c2a488045eec8479": "Runner stopped",
+  "de96cc6fbc338c32": "Runner starting",
+  "19d94b4e3e88878c": "Runner running",
+  "f3d9a0cce375b85d": "Runner stopped due to low memory",
+  "8b4db583d77c6f90": "Runner failed",
+  "82fe21373a47c6d4": "Path to llama-server on this environment",
+  "aef2746f31c9e8dd": "Worker questions",
+  "ec0ae6cb84726832": "Lesson relevance",
+  "6f8daf6beea4fade": "Check focus",
+  "273622efb0e3f3f7": ["Turn off ", ["name"]],
+  "45cb3e35e8555473": ["Turn on ", ["name"]],
+  "abb8511262e82967": "download model weights runner llama-server",
+  "57ae503cbfec1210": "trial rules decisions worker questions lesson relevance check focus",
+  "de8cbd37f5925139": ["Pause download of ", ["name"]],
+  "03352e2b7cf40fc2": ["Reconnect ", ["label"], " to manage these settings."],
+  "e4023c8d12b78021": "Connect an environment to manage these settings.",
+  "66687fdbd48e08ad": "Could not load decision engine settings.",
+  "9585523d5f445cd4": "Local models",
+  "b98fdda42706325c": "Trial running…",
+  "201d23b39a70d0df": "Resume",
+  "f6787af5ba4d63dc": "Decision engine",
+  "bdba05d639fa6e2f": "Use local model decisions",
+  "213de9b6d1465ad6": "No trials yet.",
+  "05d5a0a146c495af": "Decision kinds",
+  "d65273cff3b1ce41": "Recent decisions",
+  "814b2b1f76713514": "No decisions yet.",
+  "343fa1dc6bd9f620": ["Use trial result for ", ["kind"]],
+  "19258413196059b0": "Use trial result",
+  "f39d879d3d5ea5b9": "On this computer",
+  "ce0558b3d242cb2c": "Update this environment to use its built-in text generator.",
+  "fa26305507cc6941": "Apple silicon",
+  "0addddbe685982af": [
+    [
+      "memory"
+    ],
+    " GB memory"
+  ],
+  "ac5c0699f2bf9135": [
+    [
+      "free"
+    ],
+    " GB free"
+  ],
+  "185a03928db1db14": [
+    "This computer: ",
+    [
+      "hardware"
+    ]
+  ],
+  "762d4363369e82da": "This computer: hardware details unavailable",
+  "02b06b6febd20125": "Small choices",
+  "ee0a00dc1e620f5e": "Titles and commit messages",
+  "e82067a461de0090": "Needs a larger computer",
+  "f266ab1b05b6bb80": "Try on this Mac",
+  "cee55f65dad23097": "Try on this computer",
+  "990bfca747769ae2": "Writes chat titles, commit messages, and pull request text on this computer.",
+  "ad0c2496f53ad505": "Helps spot worker questions, match saved lessons, and prioritize caller checks.",
+  "c9208c87980a3e8f": [
+    [
+      "size"
+    ],
+    " GB, ",
+    [
+      "license"
+    ]
+  ],
+  "2cbf081562042e0c": [
+    [
+      "tryLabel"
+    ],
+    ": ",
+    [
+      "name"
+    ]
+  ],
+  "263a68303cccdf1c": [
+    "Actions for ",
+    [
+      "name"
+    ]
+  ],
+  "0296cd31e7e43dfc": [
+    [
+      "progress"
+    ],
+    " percent"
+  ],
+  "114b17de5d4b8a92": "Checking the file",
+  "11fbf275fa170b96": "Choose On this computer under Settings → Providers for each text job you want it to handle.",
+  "c0c04933e2aa4ab4": "Better than the rules on this computer",
+  "47771db4092b22c6": "Not better, turned on manually",
+  "427a4bec79d391c0": "Not better, left off",
+  "e0a9260c1efeb5b6": "The program that runs local models is missing",
+  "f7fa329011e13dd6": "A worker that asks something indirectly shows up under Needs you.",
+  "67c38c6964043315": "A saved lesson that fits a task can be offered to the agent when a chat starts.",
+  "e2defbdf3150c84b": "Checks for the callers most likely to matter appear first.",
+  "15dca4b4f0a4f51e": [
+    [
+      "wrong"
+    ],
+    " wrong, ",
+    [
+      "unsure"
+    ],
+    " unsure, ",
+    [
+      "harmful"
+    ],
+    " harmful"
+  ],
+  "c8671ca8f057c183": [
+    [
+      "calls"
+    ],
+    " model calls, ",
+    [
+      "median"
+    ],
+    " ms median"
+  ],
+  "e8f853ea51321f6c": "the model",
+  "ce1ed92f705dc093": "Turned on by the trial",
+  "9d1287db888f6bcb": "Left off by the trial",
+  "e75d06659574f1b5": [
+    "With rules: ",
+    [
+      "right"
+    ],
+    " of ",
+    [
+      "total"
+    ],
+    "."
+  ],
+  "975a55ff9e4a0abc": [
+    "With ",
+    [
+      "model"
+    ],
+    ": ",
+    [
+      "right"
+    ],
+    " of ",
+    [
+      "total"
+    ],
+    "."
+  ],
+  "be6d19e415f0572e": "Trial details",
+  "1df1e192a1af0cd3": "First set",
+  "42c31bba1d3d79aa": "Independent set",
+  "8ecb3d65dd6a4bb5": "Rules were enough",
+  "b188f740991dcfb2": [
+    "Model, ",
+    [
+      "confidence"
+    ],
+    " percent sure"
+  ],
+  "6d1433c7ab71db75": "Unsure, left as it was"
 }

@@ -8589,5 +8589,7 @@
   "18c5dacff2dfe02b": ["Hooks de commit não executados: ", ["hooks"]],
   "125e23451a487f44": "Sem assinatura",
   "4f1819c14a3f6d80": "Precisa de você",
-  "0484217642b48861": "Computador inacessível"
+  "0484217642b48861": "Computador inacessível",
+  "f39d879d3d5ea5b9": "Neste computador",
+  "ce0558b3d242cb2c": "Atualize este ambiente para usar o gerador de texto integrado."
 }

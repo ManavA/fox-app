@@ -40,6 +40,7 @@ import { Route as ChatSettingsProvidersRouteImport } from './routes/_chat.settin
 import { Route as ChatSettingsProjectsRouteImport } from './routes/_chat.settings.projects'
 import { Route as ChatSettingsOpenSourceLicensesRouteImport } from './routes/_chat.settings.open-source-licenses'
 import { Route as ChatSettingsMaintenanceRouteImport } from './routes/_chat.settings.maintenance'
+import { Route as ChatSettingsLocalModelsRouteImport } from './routes/_chat.settings.local-models'
 import { Route as ChatSettingsLearningRouteImport } from './routes/_chat.settings.learning'
 import { Route as ChatSettingsLabsRouteImport } from './routes/_chat.settings.labs'
 import { Route as ChatSettingsKeybindingsRouteImport } from './routes/_chat.settings.keybindings'
@@ -48,6 +49,7 @@ import { Route as ChatSettingsGeneralRouteImport } from './routes/_chat.settings
 import { Route as ChatSettingsDiffsRouteImport } from './routes/_chat.settings.diffs'
 import { Route as ChatSettingsDiagnosticsRouteImport } from './routes/_chat.settings.diagnostics'
 import { Route as ChatSettingsDevicesRouteImport } from './routes/_chat.settings.devices'
+import { Route as ChatSettingsDecisionEngineRouteImport } from './routes/_chat.settings.decision-engine'
 import { Route as ChatSettingsConnectionsRouteImport } from './routes/_chat.settings.connections'
 import { Route as ChatSettingsComputerControlRouteImport } from './routes/_chat.settings.computer-control'
 import { Route as ChatSettingsChatRouteImport } from './routes/_chat.settings.chat'
@@ -219,6 +221,11 @@ const ChatSettingsMaintenanceRoute = ChatSettingsMaintenanceRouteImport.update({
   path: '/maintenance',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatSettingsLocalModelsRoute = ChatSettingsLocalModelsRouteImport.update({
+  id: '/local-models',
+  path: '/local-models',
+  getParentRoute: () => ChatSettingsRoute,
+} as any)
 const ChatSettingsLearningRoute = ChatSettingsLearningRouteImport.update({
   id: '/learning',
   path: '/learning',
@@ -260,6 +267,12 @@ const ChatSettingsDevicesRoute = ChatSettingsDevicesRouteImport.update({
   path: '/devices',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatSettingsDecisionEngineRoute =
+  ChatSettingsDecisionEngineRouteImport.update({
+    id: '/decision-engine',
+    path: '/decision-engine',
+    getParentRoute: () => ChatSettingsRoute,
+  } as any)
 const ChatSettingsConnectionsRoute = ChatSettingsConnectionsRouteImport.update({
   id: '/connections',
   path: '/connections',
@@ -354,6 +367,7 @@ export interface FileRoutesByFullPath {
   '/settings/chat': typeof ChatSettingsChatRoute
   '/settings/computer-control': typeof ChatSettingsComputerControlRoute
   '/settings/connections': typeof ChatSettingsConnectionsRoute
+  '/settings/decision-engine': typeof ChatSettingsDecisionEngineRoute
   '/settings/devices': typeof ChatSettingsDevicesRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/diffs': typeof ChatSettingsDiffsRoute
@@ -362,6 +376,7 @@ export interface FileRoutesByFullPath {
   '/settings/keybindings': typeof ChatSettingsKeybindingsRoute
   '/settings/labs': typeof ChatSettingsLabsRoute
   '/settings/learning': typeof ChatSettingsLearningRoute
+  '/settings/local-models': typeof ChatSettingsLocalModelsRoute
   '/settings/maintenance': typeof ChatSettingsMaintenanceRoute
   '/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
   '/settings/projects': typeof ChatSettingsProjectsRoute
@@ -406,6 +421,7 @@ export interface FileRoutesByTo {
   '/settings/chat': typeof ChatSettingsChatRoute
   '/settings/computer-control': typeof ChatSettingsComputerControlRoute
   '/settings/connections': typeof ChatSettingsConnectionsRoute
+  '/settings/decision-engine': typeof ChatSettingsDecisionEngineRoute
   '/settings/devices': typeof ChatSettingsDevicesRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/diffs': typeof ChatSettingsDiffsRoute
@@ -414,6 +430,7 @@ export interface FileRoutesByTo {
   '/settings/keybindings': typeof ChatSettingsKeybindingsRoute
   '/settings/labs': typeof ChatSettingsLabsRoute
   '/settings/learning': typeof ChatSettingsLearningRoute
+  '/settings/local-models': typeof ChatSettingsLocalModelsRoute
   '/settings/maintenance': typeof ChatSettingsMaintenanceRoute
   '/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
   '/settings/projects': typeof ChatSettingsProjectsRoute
@@ -460,6 +477,7 @@ export interface FileRoutesById {
   '/_chat/settings/chat': typeof ChatSettingsChatRoute
   '/_chat/settings/computer-control': typeof ChatSettingsComputerControlRoute
   '/_chat/settings/connections': typeof ChatSettingsConnectionsRoute
+  '/_chat/settings/decision-engine': typeof ChatSettingsDecisionEngineRoute
   '/_chat/settings/devices': typeof ChatSettingsDevicesRoute
   '/_chat/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/_chat/settings/diffs': typeof ChatSettingsDiffsRoute
@@ -468,6 +486,7 @@ export interface FileRoutesById {
   '/_chat/settings/keybindings': typeof ChatSettingsKeybindingsRoute
   '/_chat/settings/labs': typeof ChatSettingsLabsRoute
   '/_chat/settings/learning': typeof ChatSettingsLearningRoute
+  '/_chat/settings/local-models': typeof ChatSettingsLocalModelsRoute
   '/_chat/settings/maintenance': typeof ChatSettingsMaintenanceRoute
   '/_chat/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
   '/_chat/settings/projects': typeof ChatSettingsProjectsRoute
@@ -514,6 +533,7 @@ export interface FileRouteTypes {
     | '/settings/chat'
     | '/settings/computer-control'
     | '/settings/connections'
+    | '/settings/decision-engine'
     | '/settings/devices'
     | '/settings/diagnostics'
     | '/settings/diffs'
@@ -522,6 +542,7 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/labs'
     | '/settings/learning'
+    | '/settings/local-models'
     | '/settings/maintenance'
     | '/settings/open-source-licenses'
     | '/settings/projects'
@@ -566,6 +587,7 @@ export interface FileRouteTypes {
     | '/settings/chat'
     | '/settings/computer-control'
     | '/settings/connections'
+    | '/settings/decision-engine'
     | '/settings/devices'
     | '/settings/diagnostics'
     | '/settings/diffs'
@@ -574,6 +596,7 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/labs'
     | '/settings/learning'
+    | '/settings/local-models'
     | '/settings/maintenance'
     | '/settings/open-source-licenses'
     | '/settings/projects'
@@ -619,6 +642,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/chat'
     | '/_chat/settings/computer-control'
     | '/_chat/settings/connections'
+    | '/_chat/settings/decision-engine'
     | '/_chat/settings/devices'
     | '/_chat/settings/diagnostics'
     | '/_chat/settings/diffs'
@@ -627,6 +651,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/keybindings'
     | '/_chat/settings/labs'
     | '/_chat/settings/learning'
+    | '/_chat/settings/local-models'
     | '/_chat/settings/maintenance'
     | '/_chat/settings/open-source-licenses'
     | '/_chat/settings/projects'
@@ -877,6 +902,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsMaintenanceRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
+    '/_chat/settings/local-models': {
+      id: '/_chat/settings/local-models'
+      path: '/local-models'
+      fullPath: '/settings/local-models'
+      preLoaderRoute: typeof ChatSettingsLocalModelsRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
     '/_chat/settings/learning': {
       id: '/_chat/settings/learning'
       path: '/learning'
@@ -931,6 +963,13 @@ declare module '@tanstack/react-router' {
       path: '/devices'
       fullPath: '/settings/devices'
       preLoaderRoute: typeof ChatSettingsDevicesRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
+    '/_chat/settings/decision-engine': {
+      id: '/_chat/settings/decision-engine'
+      path: '/decision-engine'
+      fullPath: '/settings/decision-engine'
+      preLoaderRoute: typeof ChatSettingsDecisionEngineRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
     '/_chat/settings/connections': {
@@ -1030,6 +1069,7 @@ interface ChatSettingsRouteChildren {
   ChatSettingsChatRoute: typeof ChatSettingsChatRoute
   ChatSettingsComputerControlRoute: typeof ChatSettingsComputerControlRoute
   ChatSettingsConnectionsRoute: typeof ChatSettingsConnectionsRoute
+  ChatSettingsDecisionEngineRoute: typeof ChatSettingsDecisionEngineRoute
   ChatSettingsDevicesRoute: typeof ChatSettingsDevicesRoute
   ChatSettingsDiagnosticsRoute: typeof ChatSettingsDiagnosticsRoute
   ChatSettingsDiffsRoute: typeof ChatSettingsDiffsRoute
@@ -1038,6 +1078,7 @@ interface ChatSettingsRouteChildren {
   ChatSettingsKeybindingsRoute: typeof ChatSettingsKeybindingsRoute
   ChatSettingsLabsRoute: typeof ChatSettingsLabsRoute
   ChatSettingsLearningRoute: typeof ChatSettingsLearningRoute
+  ChatSettingsLocalModelsRoute: typeof ChatSettingsLocalModelsRoute
   ChatSettingsMaintenanceRoute: typeof ChatSettingsMaintenanceRoute
   ChatSettingsOpenSourceLicensesRoute: typeof ChatSettingsOpenSourceLicensesRoute
   ChatSettingsProjectsRoute: typeof ChatSettingsProjectsRoute
@@ -1063,6 +1104,7 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsChatRoute: ChatSettingsChatRoute,
   ChatSettingsComputerControlRoute: ChatSettingsComputerControlRoute,
   ChatSettingsConnectionsRoute: ChatSettingsConnectionsRoute,
+  ChatSettingsDecisionEngineRoute: ChatSettingsDecisionEngineRoute,
   ChatSettingsDevicesRoute: ChatSettingsDevicesRoute,
   ChatSettingsDiagnosticsRoute: ChatSettingsDiagnosticsRoute,
   ChatSettingsDiffsRoute: ChatSettingsDiffsRoute,
@@ -1071,6 +1113,7 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsKeybindingsRoute: ChatSettingsKeybindingsRoute,
   ChatSettingsLabsRoute: ChatSettingsLabsRoute,
   ChatSettingsLearningRoute: ChatSettingsLearningRoute,
+  ChatSettingsLocalModelsRoute: ChatSettingsLocalModelsRoute,
   ChatSettingsMaintenanceRoute: ChatSettingsMaintenanceRoute,
   ChatSettingsOpenSourceLicensesRoute: ChatSettingsOpenSourceLicensesRoute,
   ChatSettingsProjectsRoute: ChatSettingsProjectsRoute,

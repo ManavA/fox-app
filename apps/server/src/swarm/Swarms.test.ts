@@ -1,3 +1,4 @@
+import { DecisionEngine } from "../decisionEngine/DecisionEngine.ts";
 import type { AgentProgram } from "@t3tools/contracts/agentPrograms";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
@@ -217,6 +218,7 @@ const makeMachine = Effect.fnUntraced(function* (
   checkout?: string,
   beforeRaceResolve: Effect.Effect<void> = Effect.void,
   checkoutStarting: (path: string) => boolean = () => false,
+  decisionEngine?: DecisionEngine["Service"],
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -377,6 +379,7 @@ const makeMachine = Effect.fnUntraced(function* (
   /** A server on this machine; the next one finds what the last one left. */
   const runtimeLayer = () =>
     Swarms.layer.pipe(
+      Layer.provide(decisionEngine ? Layer.succeed(DecisionEngine, decisionEngine) : Layer.empty),
       Layer.provide(
         Layer.effect(
           FileSystem.FileSystem,
@@ -559,6 +562,7 @@ const onMachine = <E, R>(
   guard?: CollisionGuard.CollisionGuardService["Service"],
   beforeRaceResolve?: Effect.Effect<void>,
   checkoutStarting?: (path: string) => boolean,
+  decisionEngine?: DecisionEngine["Service"],
 ) =>
   Effect.gen(function* () {
     const machine = yield* makeMachine(
@@ -568,6 +572,7 @@ const onMachine = <E, R>(
       undefined,
       beforeRaceResolve,
       checkoutStarting,
+      decisionEngine,
     );
     const server = machine.serverLayer();
     yield* test(machine).pipe(
@@ -2191,39 +2196,117 @@ it.live("counts changed files relative to the task folder across nested reposito
   ),
 );
 
-it.live("a worker that changed nothing and asks back is not done", () =>
-  onMachine((machine) =>
-    Effect.gen(function* () {
-      yield* (yield* ProjectService.ProjectService).create({
-        commandId: CommandId.make("create-project"),
-        projectId: ProjectId.make("project:swarm"),
-        title: "Swarm",
-        workspaceRoot: machine.cwd,
-      });
-      yield* openLead(machine);
-      const service = yield* swarms;
-      const { workers } = yield* service.start(scopeOf(lead), {
-        leadThreadId: lead,
-        tasks: [{ task: "Ask" }, { task: "Look" }, { task: "Write" }],
-      });
-      const [ask, look, write] = workers.map(({ threadId }) => threadId!);
-      for (const threadId of [ask!, look!, write!]) yield* working(machine, threadId);
-      const written = yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(write!);
-      const path = yield* Path.Path;
-      yield* (yield* FileSystem.FileSystem).writeFileString(
-        path.join(written!.worktreePath!, "new.txt"),
-        "New.\n",
-      );
-      const question = "Another agent sent this message. I'll need your authorization.";
-      yield* machine.end(ask!, "completed", `I looked at it.\n\n${question}`);
-      yield* machine.end(look!, "completed", "Nothing is wrong here.");
-      yield* machine.end(write!, "completed", "Written. Do you want more?");
-      yield* eventually(statesOf(lead), (states) => states === "blocked done done");
-      const waited = yield* service.wait(scopeOf(lead), { until: "all" });
-      expect(waited.swarm.workers[0]?.reason).toBe(question);
-      expect(waited.results).toHaveLength(3);
-    }),
+it.live("workers that ask for a reply stay blocked even with work to review", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        yield* (yield* ProjectService.ProjectService).create({
+          commandId: CommandId.make("create-project"),
+          projectId: ProjectId.make("project:swarm"),
+          title: "Swarm",
+          workspaceRoot: machine.cwd,
+        });
+        yield* openLead(machine);
+        const service = yield* swarms;
+        const { workers } = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [{ task: "Ask" }, { task: "Look" }, { task: "Write" }],
+        });
+        const [ask, look, write] = workers.map(({ threadId }) => threadId!);
+        for (const threadId of [ask!, look!, write!]) yield* working(machine, threadId);
+        const written = yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(write!);
+        const path = yield* Path.Path;
+        yield* (yield* FileSystem.FileSystem).writeFileString(
+          path.join(written!.worktreePath!, "new.txt"),
+          "New.\n",
+        );
+        const question = "Another agent sent this message. I'll need your authorization.";
+        yield* machine.end(
+          ask!,
+          "completed",
+          `I looked at it.\n\n${question}\n\nThe draft is in notes.md.`,
+        );
+        yield* machine.end(look!, "completed", "Nothing is wrong here.");
+        yield* machine.end(write!, "completed", "Written. Do you want more?");
+        yield* eventually(statesOf(lead), (states) => states === "blocked done blocked");
+        const waited = yield* service.wait(scopeOf(lead), { until: "all" });
+        expect(waited.swarm.workers[0]?.reason).toBe(question);
+        expect(waited.swarm.workers[2]?.reason).toContain("Do you want more?");
+        expect(waited.results).toHaveLength(3);
+      }),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      revision: Effect.succeed(0),
+      generateText: async () => {
+        throw new Error("unexpected inference");
+      },
+      decide: () => Effect.succeed({ choice: "report", confidence: 0.99, by: "model" }),
+      status: () => Effect.die("unexpected status request"),
+      act: () => Effect.die("unexpected settings request"),
+    },
   ),
+);
+
+it.live("swarm lists return while the model checks an indirect question", () =>
+  Effect.gen(function* () {
+    const asked = yield* Deferred.make<string>();
+    const response = yield* Deferred.make<void>();
+    yield* onMachine(
+      (machine) =>
+        Effect.gen(function* () {
+          yield* (yield* ProjectService.ProjectService).create({
+            commandId: CommandId.make("create-project"),
+            projectId: ProjectId.make("project:swarm"),
+            title: "Swarm",
+            workspaceRoot: machine.cwd,
+          });
+          yield* openLead(machine);
+          const swarm = yield* swarms;
+          const {
+            workers: [worker],
+          } = yield* swarm.start(scopeOf(lead), {
+            leadThreadId: lead,
+            tasks: [{ task: "Prepare the migration" }],
+          });
+          const threadId = worker!.threadId!;
+          yield* working(machine, threadId);
+          const first = "There are two compatible layouts for this release.";
+          const closing = "The working draft is in notes.md.";
+          yield* machine.end(threadId, "completed", `${first}\n\n${closing}`);
+          yield* eventually(statesOf(lead), (states) => states === "done");
+          expect(yield* Deferred.await(asked)).toEqual(`${first}\n\n${closing}`);
+          expect(yield* statesOf(lead)).toBe("done");
+          yield* Deferred.succeed(response, undefined);
+          const group = yield* eventually(
+            groupOf(lead),
+            (group) => group.workers[0]?.state === "blocked",
+          );
+          expect(group.workers[0]?.reason).toContain(first);
+        }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        revision: Effect.succeed(0),
+        generateText: async () => {
+          throw new Error("unexpected inference");
+        },
+        decide: (request) =>
+          Deferred.succeed(asked, request.state.text ?? "").pipe(
+            Effect.andThen(Deferred.await(response)),
+            Effect.as({ choice: "question", confidence: 0.99, by: "model" }),
+          ),
+        status: () => Effect.die("unexpected status request"),
+        act: () => Effect.die("unexpected settings request"),
+      },
+    );
+  }),
 );
 
 it.live("a worker that changes files gets its own worktree and branch", () =>

@@ -125,8 +125,17 @@ export function TextGeneratorSheet(props: {
   const [form, setForm] = useState(() => textGeneratorForm(environments, editing));
   const [closed, setClosed] = useState(false);
   const scroll = useRef<SheetFormHandle | null>(null);
-  const { targets, secretSources, problems, asksBaseUrl, needsKey, storedKey, keyNote, generator } =
-    textGeneratorView(form, environments, m);
+  const {
+    targets,
+    secretSources,
+    problems,
+    asksBaseUrl,
+    usesKey,
+    needsKey,
+    storedKey,
+    keyNote,
+    generator,
+  } = textGeneratorView(form, environments, m);
   const { fixed } = targets;
   const saving = form.choice.saving.size > 0;
   // A save whose reply was lost completes when its environment reconnects and reports it.
@@ -207,14 +216,21 @@ export function TextGeneratorSheet(props: {
         ) : null}
         {editing === null ? (
           <ListSection title={gt`Service`} separated>
-            {TEXT_GENERATOR_PRESETS.map((preset) => (
+            {TEXT_GENERATOR_PRESETS.filter(
+              (preset) =>
+                preset.kind !== "local" ||
+                environments.some(
+                  (environment) =>
+                    environment.config?.environment.capabilities.localTextGenerator === true,
+                ),
+            ).map((preset) => (
               <ListChoiceRow
                 key={preset.id}
                 leading={<TextGeneratorIcon config={preset} />}
                 label={preset.id === "custom" ? gt`Custom` : m(preset.label)}
                 selected={form.preset === preset.id}
                 disabled={fixed}
-                onPress={() => change({ preset: preset.id })}
+                onPress={() => change({ preset: preset.id, baseUrl: preset.baseUrl })}
               />
             ))}
           </ListSection>
@@ -240,21 +256,23 @@ export function TextGeneratorSheet(props: {
             onChangeText={(label) => change({ label })}
           />
         </ListSection>
-        <SecretValueSections
-          title={keyLabel}
-          setting={{
-            label: keyLabel,
-            description: keyNote ?? gt`Stored on the environment and never returned to the app.`,
-            placeholder: undefined,
-            secret: true,
-            stored: storedKey,
-          }}
-          draft={form.key}
-          sources={secretSources}
-          problem={form.attempted ? problems.get("key") : undefined}
-          saving={fixed}
-          onChange={(key) => change({ key })}
-        />
+        {usesKey ? (
+          <SecretValueSections
+            title={keyLabel}
+            setting={{
+              label: keyLabel,
+              description: keyNote ?? gt`Stored on the environment and never returned to the app.`,
+              placeholder: undefined,
+              secret: true,
+              stored: storedKey,
+            }}
+            draft={form.key}
+            sources={secretSources}
+            problem={form.attempted ? problems.get("key") : undefined}
+            saving={fixed}
+            onChange={(key) => change({ key })}
+          />
+        ) : null}
       </SheetFormScrollView>
     </Sheet>
   );

@@ -309,6 +309,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.savedSkillsDraft]: AuthOrchestrationOperateScope,
   [WS_METHODS.savedSkillsSave]: AuthOrchestrationOperateScope,
   [WS_METHODS.savedSkillsRemove]: AuthOrchestrationOperateScope,
+  [WS_METHODS.decisionStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.decisionAction]: AuthSettingsWriteScope,
   [WS_METHODS.computerControlStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.computerControlRequestPermission]: AuthSettingsWriteScope,
   [WS_METHODS.computerControlStop]: AuthOrchestrationOperateScope,

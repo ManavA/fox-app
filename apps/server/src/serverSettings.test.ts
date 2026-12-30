@@ -49,6 +49,32 @@ const decodePreHttpUsageLimitSources = Schema.decodeUnknownSync(
   ),
 );
 
+it("omits the built-in text generator only from settings sent to older clients", () => {
+  const local = ProviderInstanceId.make("local");
+  const external = ProviderInstanceId.make("external");
+  const settings: ServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    textGenerators: {
+      [local]: { kind: "local", baseUrl: "", apiKey: "", enabled: true },
+      [external]: {
+        kind: "openaiCompatible",
+        baseUrl: "https://example.test/v1",
+        apiKey: "",
+        enabled: true,
+      },
+    },
+  };
+  const legacy = ServerSettingsModule.redactServerSettingsForClient(settings, {
+    secretReferences: true,
+  });
+  assert.deepEqual(Object.keys(legacy.textGenerators), [external]);
+  const current = ServerSettingsModule.redactServerSettingsForClient(settings, {
+    secretReferences: true,
+    localTextGenerator: true,
+  });
+  assert.deepEqual(current.textGenerators, settings.textGenerators);
+});
+
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
 const decodeServerSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings));
 const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch);

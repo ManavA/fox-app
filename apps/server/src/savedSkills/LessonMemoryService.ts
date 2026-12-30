@@ -1,3 +1,4 @@
+import { lessonRelevanceRequest } from "../decisionEngine/requests.ts";
 import type { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { SavedSkillError, type SkillImprovementEvidence } from "@t3tools/contracts/savedSkills";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -7,6 +8,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Option from "effect/Option";
+import * as DecisionEngine from "../decisionEngine/DecisionEngine.ts";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -91,6 +94,9 @@ export const layer = Layer.effect(
   LessonMemoryService,
   Effect.gen(function* () {
     const { stateDir } = yield* ServerConfig.ServerConfig;
+    const engine = Option.getOrUndefined(
+      yield* Effect.serviceOption(DecisionEngine.DecisionEngine),
+    );
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const env = yield* HostProcess.Environment;
@@ -99,6 +105,7 @@ export const layer = Layer.effect(
     const changes = yield* Semaphore.make(1);
     const syncSlot = yield* Semaphore.make(1);
     let enabled = false;
+    let settingsRevision = 0;
     let ledger = emptyLedger();
     let loaded = false;
     const offers = new Map<RunId, ReadonlyArray<LessonOffer>>();
@@ -145,6 +152,7 @@ export const layer = Layer.effect(
     return LessonMemoryService.of({
       enable: Effect.fn("LessonMemoryService.enable")((value) =>
         Effect.sync(() => {
+          if (enabled !== value) settingsRevision++;
           enabled = value;
           if (!value) offers.clear();
         }),
@@ -173,8 +181,22 @@ export const layer = Layer.effect(
         yield* loadOnce;
         const now = yield* Clock.currentTimeMillis;
         if (!enabled) return [];
-        const selected =
-          offers.get(runId) ?? offerLessons(ledger, projectId, prompt.slice(0, 8_000), now);
+        const revision = settingsRevision;
+        const task = prompt.slice(0, 8_000);
+        const previous = offers.get(runId);
+        let selected = previous ?? offerLessons(ledger, projectId, task, now);
+        if (engine && !previous) {
+          const exact = selected[0];
+          const candidate =
+            exact ?? offerLessons(ledger, projectId, task, now, Math.random, "unmatched")[0];
+          if (candidate) {
+            const answer = yield* engine.decide(
+              lessonRelevanceRequest(task, candidate.lesson.text, exact !== undefined),
+            );
+            if (!enabled || settingsRevision !== revision) return [];
+            if (!exact && answer.choice === "relevant") selected = [candidate];
+          }
+        }
         if (selected.length === 0) return [];
         if (offers.size >= 200) {
           const oldest = offers.keys().next();

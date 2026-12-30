@@ -95,6 +95,11 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("requires settings write access to change local models", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.decisionStatus)).toBe(AuthOrchestrationReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.decisionAction)).toBe(AuthSettingsWriteScope);
+  });
+
   it("still lets readers load settings the way installed Swift clients ask", () => {
     expect(requiredScopeForRpcMethod("server.getSettings")).toBe(AuthOrchestrationReadScope);
   });

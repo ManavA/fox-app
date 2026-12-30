@@ -3,6 +3,18 @@
     {
       "bundles": ["desktop", "web"],
       "license": "MIT",
+      "name": "llama.cpp (optional local model runner)",
+      "sourceUrl": "https://github.com/ggml-org/llama.cpp",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2023 The ggml authors"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
       "name": "Catppuccin color theme",
       "sourceUrl": "https://github.com/catppuccin/palette",
       "generatedNotices": [
