@@ -56,15 +56,23 @@ def check_renderer(archive):
 
 def check(app, entitlements):
     archive = app / "Contents/Resources/app.asar"
-    try:
-        main = read_asar_file(archive, MAIN)
-    except (OSError, ValueError, KeyError, struct.error) as error:
-        raise ValueError(f"cannot read {MAIN} in app.asar: {error}") from error
-    for marker in (b"--permission-card", b"permission-card-open", b"notNow"):
-        if marker not in main:
-            raise ValueError(f"permission card in {MAIN} is missing {marker.decode()}")
-
-    check_renderer(archive)
+    if archive.is_file():
+        try:
+            main = read_asar_file(archive, MAIN)
+        except (OSError, ValueError, KeyError, struct.error) as error:
+            raise ValueError(f"cannot read {MAIN} in app.asar: {error}") from error
+        for marker in (b"--permission-card", b"permission-card-open", b"notNow"):
+            if marker not in main:
+                raise ValueError(f"permission card in {MAIN} is missing {marker.decode()}")
+        check_renderer(archive)
+    else:
+        main = app / "Contents/MacOS/FoxMac"
+        if not main.is_file() or not os.access(main, os.X_OK):
+            raise ValueError("expected app.asar or an executable FoxMac")
+        executable = main.read_bytes()
+        for marker in (b"--permission-card", b"permission-card-open", b"notNow"):
+            if marker not in executable:
+                raise ValueError(f"permission card in FoxMac is missing {marker.decode()}")
 
     helper = app / HELPER
     if not helper.is_file() or not os.access(helper, os.X_OK):

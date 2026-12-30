@@ -37,6 +37,9 @@ extension Workspace {
   }
   func addProject() {
     guard connected else { return }
+    #if !FOX_STORE
+      if let setup = owner?.root.localSetup { setup.openProject(); return }
+    #endif
     prompt("Add Project", "Enter an existing folder on the connected server.", "~/", submit: "Add")
     { [weak self] value in
       guard let self else { return }

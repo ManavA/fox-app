@@ -186,6 +186,15 @@ final class Settings: Surface {
           : "These defaults apply to new chats. Change the model for an existing chat in its composer."
       )
     case .agents:
+      #if !FOX_STORE
+        if let setup = workspace.owner?.root.localSetup {
+          row("Agent setup", s.button("Manage Agents…") { setup.agents() })
+          row("GitHub CLI", s.button("GitHub Settings…") { setup.github() })
+          row("Project folder", s.button("Open Project…") { setup.openProject() })
+          note("Install and sign in to agents on this Mac. Agent and API-key settings are managed by the Fox engine.")
+          break
+        }
+      #endif
       if workspace.providers.isEmpty {
         note("No agents reported. Check the connection and server settings.")
         break
@@ -254,6 +263,13 @@ final class Settings: Surface {
       list.drawsBackground = false
       addSubview(list)
     case .permissions:
+      #if !FOX_STORE
+        if let setup = workspace.owner?.root.localSetup {
+          row("Mac permissions", s.button("Open Permission Card…") { setup.permissionCard() })
+          note("Review Accessibility, Screen Recording, Full Disk Access and notifications. Super agent mode is off by default.")
+          break
+        }
+      #endif
       let list = NSScrollView()
       let doc = Surface()
       let scopes = workspace.permissions.sorted()

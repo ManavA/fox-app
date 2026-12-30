@@ -2,6 +2,50 @@ import AppKit
 import FoxKit
 
 let began = DispatchTime.now().uptimeNanoseconds
+#if !FOX_STORE
+if CommandLine.arguments.contains("--check-engine") {
+  let clock = ContinuousClock()
+  let start = clock.now
+  let coordinator = Task { @MainActor in
+    do { try await checkEngine(start); exit(0) }
+    catch { print(error.localizedDescription); exit(1) }
+  }
+  Task { @MainActor in
+    try? await Task.sleep(for: .seconds(70))
+    coordinator.cancel()
+  }
+  dispatchMain()
+}
+#endif
+#if !FOX_STORE
+if let index = CommandLine.arguments.firstIndex(of: "--engine-picture"),
+  CommandLine.arguments.indices.contains(index + 1)
+{
+  var preferences = Preferences()
+  preferences.mode = .light
+  let icon = CommandLine.arguments.firstIndex(of: "--engine-icon").flatMap { position in
+    CommandLine.arguments.indices.contains(position + 1) ? CommandLine.arguments[position + 1] : nil
+  }
+  let welcome = Welcome(Style(preferences, offscreen: true), iconFile: icon)
+  if CommandLine.arguments.contains("--engine-error") {
+    welcome.note.stringValue = "The Fox engine didn’t become ready in time."
+    welcome.local.title = "Retry Engine"
+    welcome.showLog = true
+  } else {
+    welcome.starting = true
+    welcome.note.stringValue = "Getting your workspace ready."
+  }
+  welcome.frame = NSRect(x: 0, y: 0, width: 620, height: 510)
+  welcome.layout()
+  guard let image = welcome.bitmapImageRepForCachingDisplay(in: welcome.bounds) else { exit(1) }
+  welcome.cacheDisplay(in: welcome.bounds, to: image)
+  let rendered = DispatchTime.now().uptimeNanoseconds
+  guard let png = image.representation(using: .png, properties: [:]) else { exit(1) }
+  do { try png.write(to: URL(filePath: CommandLine.arguments[index + 1])) } catch { exit(1) }
+  print(String(format: "First offscreen content %.1f ms", Double(rendered - began) / 1e6))
+  exit(0)
+}
+#endif
 let app = NSApplication.shared
 #if FOX_STORE
 if CommandLine.arguments.contains("--hidden-self-test") {

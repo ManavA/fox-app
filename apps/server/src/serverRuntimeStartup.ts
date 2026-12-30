@@ -756,7 +756,10 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           }),
           Effect.ignoreCause({ log: true }),
         );
-        if (serverConfig.startupPresentation === "headless") {
+        if (
+          serverConfig.startupPresentation === "headless" &&
+          serverConfig.desktopKeepWorking !== true
+        ) {
           yield* Effect.logDebug("startup phase: headless access info");
           const output = yield* headlessServeOutput({
             serviceManaged: launcher.managed,
@@ -765,7 +768,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
               : {}),
           });
           yield* runStartupPhase("headless.output", Console.log(output));
-        } else {
+        } else if (serverConfig.startupPresentation !== "headless") {
           yield* Effect.logDebug("startup phase: browser open check");
           yield* openStartupBrowser;
         }

@@ -23,6 +23,8 @@ export const DesktopBackendBootstrap = Schema.Struct({
   desktopBootstrapSecret: Schema.optionalKey(Schema.String),
   // Fresh per launch. A backend without a control channel proves it holds this before it counts as ready; see @t3tools/shared/desktopReadinessProof.
   desktopReadinessSecret: Schema.optionalKey(Schema.String),
+  // Native owns an explicit Stop everything action and keeps the same backend across GUI quits.
+  desktopKeepWorking: Schema.optionalKey(Schema.Boolean),
   // Absent means the backend must hydrate PATH, as WSL and older desktops require.
   shellEnvironmentPrepared: Schema.optionalKey(Schema.Boolean),
   tailscaleServeEnabled: Schema.Boolean,
@@ -54,6 +56,8 @@ export const DESKTOP_UPDATE_IN_PROGRESS_TTL_MS = 60_000;
 export const TERMINAL_HOST_DIRECTORY = "terminal-host";
 /** The desktop app leaves it there before it stops its server for good: the terminals end too. */
 export const END_TERMINALS_FILE = "end-terminals";
+/** A local native launcher can ask its verified background engine to stop by runtime owner ID. */
+export const NATIVE_ENGINE_STOP_FILE = "native-engine-stop";
 
 /** In the server's `secrets` directory. The desktop app signs in to the background service with it. */
 export const DESKTOP_SERVICE_SECRET_FILE = "desktop-service";

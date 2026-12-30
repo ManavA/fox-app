@@ -13,7 +13,7 @@ import {
   type diffFenceLines,
   type DiffFenceLine,
   type StepDiffLine,
-} from "./diffFence";
+} from "./diffFenceLines";
 import { guessFenceLanguage } from "./MarkdownCodeBlock.logic";
 
 const LINE_CLASS_NAMES = {

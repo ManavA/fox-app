@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { diffFenceFile, diffFenceLines, stepDiffLines } from "./diffFence";
+import { diffFenceFile, diffFenceLines, stepDiffLines } from "./diffFenceLines";
 
 const marked = (code: string) =>
   diffFenceLines(code)?.map(({ kind, text, marks }) => [

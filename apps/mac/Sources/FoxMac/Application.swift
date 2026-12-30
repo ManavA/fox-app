@@ -25,6 +25,9 @@ import FoxKit
   let workspaceKey: SymmetricKey?
   let destination: Destination?
   var disconnect: (() -> Void)?
+  #if !FOX_STORE
+    var localSetup: EngineSetup?
+  #endif
   #if FOX_STORE
     var signedOut: (() -> Void)?
   #endif

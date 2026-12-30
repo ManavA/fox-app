@@ -1,28 +1,21 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/../../apps/mac"
+scripts=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$scripts/../.." && pwd)
+cd "$repo/apps/mac"
 out="$PWD/.build/release"
 if [[ ! -f Vendor/Ghostty/libghostty-vt.a ]]; then
   echo "Run scripts/fox-mac/build-ghostty-vt.sh first." >&2
   exit 1
 fi
-if [[ "${FOX_DIRECT_BUILD:-0}" == 1 ]]; then
-  obj="$PWD/.build/native-objects"
-  mkdir -p "$obj" "$out"
-  export TMPDIR="$obj" CLANG_MODULE_CACHE_PATH="$obj/cache"
-  flags=(-Xfrontend -disable-sandbox -target arm64-apple-macosx14 -swift-version 6 -package-name Fox -O -whole-module-optimization -I "$obj" -I Sources/CGhostty/include)
-  clang -target arm64-apple-macosx14 -O2 -I Sources/CGhostty/include -c Sources/CGhostty/bridge.c -o "$obj/bridge.o"
-  swiftc "${flags[@]}" -emit-module -emit-object -module-name FoxKit FoxKit/Sources/FoxKit/*.swift -o "$obj/FoxKit.o"
-  swiftc "${flags[@]}" -emit-module -emit-object -module-name FoxTerm Sources/FoxTerm/*.swift -o "$obj/FoxTerm.o"
-  swiftc "${flags[@]}" -module-name FoxMac Sources/FoxMac/*.swift "$obj"/{bridge,FoxKit,FoxTerm}.o -LVendor/Ghostty -lghostty-vt -lz -o "$obj/FoxMac"
-  binary="$obj/FoxMac"
-else
-  flags=(--disable-sandbox --build-system native --scratch-path "${TMPDIR:-/tmp}/fox-mac-bundle" -c release)
-  swift build "${flags[@]}" --product FoxMac
-  binary="$(swift build "${flags[@]}" --show-bin-path)/FoxMac"
-fi
-bundle="$out/Fox Native.app"
-contents="$bundle/Contents"
+flags=(--disable-sandbox --build-system native --scratch-path "${FOX_MAC_SWIFT_SCRATCH:-${TMPDIR:-/tmp}/fox-mac-bundle}" -c release)
+swift build "${flags[@]}" --product FoxMac
+binary="$(swift build "${flags[@]}" --show-bin-path)/FoxMac"
+mkdir -p "$out"
+bundle="$out/Fox.app"
+staging=$(mktemp -d "$out/.fox-app.XXXXXX")
+trap 'if [[ -n "${staging:-}" ]]; then python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$staging"; fi' EXIT
+contents="$staging/Fox.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 install -m755 "$binary" "$contents/MacOS/FoxMac"
 cp ../../assets/fox/macos/AppIcon.icns "$contents/Resources/"
@@ -35,19 +28,43 @@ cat >"$contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.foxapp.native</string>
-<key>CFBundleName</key><string>Fox Native</string>
+<key>CFBundleName</key><string>Fox</string>
 <key>CFBundleExecutable</key><string>FoxMac</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundleVersion</key><string>2</string>
 <key>CFBundleShortVersionString</key><string>0.2</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSScreenCaptureUsageDescription</key><string>Fox uses screen capture when an authorized agent needs to see an app.</string>
+<key>NSMicrophoneUsageDescription</key><string>Fox uses the microphone for dictation.</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
 plutil -lint "$contents/Info.plist"
-codesign --force --sign - "$bundle"
-codesign --verify --strict "$bundle"
+(
+  cd "$repo"
+  node_modules/.bin/vp run --filter t3 build
+)
+bash "$scripts/stage-engine.sh" "$contents/Resources" "${FOX_ENGINE_BUILD_DIR:-$PWD/.build/engine-helpers}"
+"$scripts/sign.sh" "$staging/Fox.app"
+python3 "$scripts/check-permissions.py" "$staging/Fox.app" "$scripts/entitlements.plist"
+python3 - "$staging/Fox.app" "$bundle" <<'PYTHON'
+from pathlib import Path
+import sys
+
+staged, target = map(Path, sys.argv[1:])
+old = staged.parent / "previous.app"
+if target.is_symlink():
+    raise SystemExit("Refusing to replace a symlinked app bundle")
+if target.exists():
+    target.rename(old)
+try:
+    staged.rename(target)
+except OSError:
+    if old.exists():
+        old.rename(target)
+    raise
+PYTHON
 echo "$bundle"

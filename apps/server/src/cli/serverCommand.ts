@@ -1,8 +1,12 @@
-import { SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE } from "@t3tools/contracts/desktopBootstrap";
+import {
+  NATIVE_ENGINE_STOP_FILE,
+  SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE,
+} from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
@@ -14,6 +18,7 @@ import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { runServer } from "../serverStartup.ts";
 import * as AutomaticPort from "./automaticPort.ts";
 import {
@@ -35,6 +40,29 @@ class IncompatibleDatabaseError extends Schema.TaggedError<IncompatibleDatabaseE
     return "This build cannot use the database's migration history.";
   }
 }
+
+// The file belongs to the same OS user as the home. An old request can never stop a new owner.
+const awaitNativeStop = Effect.fn("server.awaitNativeStop")(function* (
+  config: ServerConfig.ServerConfig["Service"],
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  let request: string | undefined;
+  while (true) {
+    yield* Effect.sleep("1 second");
+    if (request === undefined) {
+      const state = yield* readPersistedServerRuntimeState(config.serverRuntimeStatePath).pipe(
+        Effect.orElseSucceed(() => Option.none()),
+      );
+      if (Option.isNone(state) || state.value.pid !== process.pid || !state.value.ownerId) continue;
+      request = path.join(config.stateDir, `${NATIVE_ENGINE_STOP_FILE}-${state.value.ownerId}`);
+    }
+    if (yield* fs.exists(request).pipe(Effect.orElseSucceed(() => false))) {
+      yield* fs.remove(request, { force: true }).pipe(Effect.ignore);
+      return;
+    }
+  }
+});
 
 // Untraced: a span that lasts the whole process would parent everything the server does.
 const runServerCommand = Effect.fnUntraced(
@@ -76,7 +104,10 @@ const runServerCommand = Effect.fnUntraced(
       awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
     );
     if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
-    return yield* stopOnLauncherLoss(run).pipe(
+    const supervised = config.desktopKeepWorking
+      ? Effect.raceFirst(run, awaitNativeStop(config).pipe(Effect.andThen(Effect.interrupt)))
+      : stopOnLauncherLoss(run);
+    return yield* supervised.pipe(
       Effect.catchTags({
         MigrationError: (cause) =>
           Effect.fail(cause.kind === "BadState" ? new IncompatibleDatabaseError({ cause }) : cause),

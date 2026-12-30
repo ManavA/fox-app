@@ -29,7 +29,7 @@ import { FileReadStepPreview } from "./FileReadStepPreview";
 import { useCommandOutputStreaming } from "./CommandOutputPanel";
 import type { OpenChatDetail } from "./MessagesTimeline.logic";
 import { StepDiff } from "./DiffFence";
-import { stepDiffLines } from "./diffFence";
+import { stepDiffLines } from "./diffFenceLines";
 import { outputExcerpt, outputTail } from "./TimelineStepRow.logic";
 import {
   TerminalLookContext,

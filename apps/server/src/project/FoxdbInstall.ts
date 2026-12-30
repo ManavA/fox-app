@@ -103,8 +103,11 @@ export const bundledDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const resources = /^(.*)[\\/]app\.asar[\\/]/.exec(import.meta.dirname)?.[1];
-  if (resources === undefined) return undefined;
-  const directory = path.join(resources, "foxdb");
+  const environment = yield* HostProcess.Environment;
+  const directory =
+    environment.T3CODE_BUNDLED_FOXDB_DIR ??
+    (resources === undefined ? undefined : path.join(resources, "foxdb"));
+  if (directory === undefined || !path.isAbsolute(directory)) return undefined;
   return (yield* fs.exists(path.join(directory, "fox"))) ? directory : undefined;
 }).pipe(Effect.orElseSucceed(() => undefined));
 

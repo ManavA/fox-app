@@ -1,0 +1,448 @@
+#if !FOX_STORE
+  import CryptoKit
+  import Darwin
+  import Foundation
+  import FoxKit
+
+  enum EngineError: LocalizedError {
+    case unsafeHome, occupied, missingBundle, timeout
+    case exited(Int32)
+    case stopping
+    var errorDescription: String? {
+      switch self {
+      case .unsafeHome: "Fox can’t verify its data folder. Check the drive and folder ownership."
+      case .occupied: "Fox found a server using this data folder but couldn’t connect to it."
+      case .missingBundle: "The Fox engine is missing. Install a complete copy of Fox."
+      case .timeout: "The Fox engine didn’t become ready in time."
+      case .exited(let code): "The Fox engine stopped (exit \(code))."
+      case .stopping: "Fox couldn’t stop its engine. See the engine log and try again."
+      }
+    }
+  }
+
+  private final class EngineNoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+      _ session: URLSession, task: URLSessionTask,
+      willPerformHTTPRedirection response: HTTPURLResponse,
+      newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) { completionHandler(nil) }
+  }
+
+  @MainActor final class Engine {
+    struct Host {
+      let base: URL
+      let environmentID: String
+      let pid: Int32
+      let credential: FoxCredential
+    }
+
+    private let resources: URL
+    private let environment: [String: String]
+    private let session: URLSession
+    private(set) var child: Process?
+    private var bootstrap: String?
+    private var backgroundOwner: LocalOwner?
+    private var starts: [ContinuousClock.Instant] = []
+    private var stopping = false
+    var onExit: (() -> Void)?
+
+    init(
+      resources: URL = Bundle.main.resourceURL!,
+      environment: [String: String] = ProcessInfo.processInfo.environment
+    ) {
+      self.resources = resources
+      self.environment = environment
+      let config = URLSessionConfiguration.ephemeral
+      config.httpShouldSetCookies = false
+      config.urlCredentialStorage = nil
+      config.connectionProxyDictionary = [:]
+      session = URLSession(configuration: config, delegate: EngineNoRedirect(), delegateQueue: nil)
+    }
+
+    private var node: URL { resources.appending(path: "engine/bin/node") }
+    private var entry: URL { resources.appending(path: "engine/server/bin.mjs") }
+    private var home: URL {
+      URL(filePath: environment["HOME"] ?? NSHomeDirectory(), directoryHint: .isDirectory)
+        .resolvingSymlinksInPath().standardizedFileURL
+    }
+    private var override: String? { environment["T3CODE_HOME"] }
+    private var data: URL {
+      get throws {
+        try LocalOwner.stateDirectory(home: home, override: override).standardizedFileURL
+      }
+    }
+    var logURL: URL? { try? data.appending(path: "logs/native-engine.log") }
+    var ownsRunningHost: Bool { child?.isRunning == true }
+    var mayStopHost: Bool { ownsRunningHost || backgroundOwner != nil }
+
+    private func validate(_ directory: URL) throws {
+      var info = stat()
+      if lstat(directory.path, &info) == 0 {
+        guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(),
+          directory.resolvingSymlinksInPath().path == directory.path
+        else { throw EngineError.unsafeHome }
+      } else {
+        guard errno == ENOENT, directory.deletingLastPathComponent().path == home.path else {
+          throw EngineError.unsafeHome
+        }
+        try FileManager.default.createDirectory(
+          at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      }
+    }
+
+    private func prepare() throws -> URL {
+      let directory = try data
+      guard directory.path.hasPrefix("/"),
+        directory.deletingLastPathComponent().path != "/"
+      else { throw EngineError.unsafeHome }
+      try validate(directory.deletingLastPathComponent())
+      try validateChild(directory)
+      return directory
+    }
+
+    private func validateChild(_ directory: URL) throws {
+      var info = stat()
+      if lstat(directory.path, &info) == 0 {
+        guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(),
+          directory.resolvingSymlinksInPath().path == directory.path
+        else { throw EngineError.unsafeHome }
+        return
+      }
+      guard errno == ENOENT else { throw EngineError.unsafeHome }
+      try FileManager.default.createDirectory(
+        at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    }
+
+    private func ownerLockIsBusy(_ directory: URL) throws -> Bool {
+      let url = directory.appending(path: "server-owner.sqlite")
+      let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+      if fd < 0 {
+        if errno == ENOENT { return false }
+        throw EngineError.unsafeHome
+      }
+      defer { close(fd) }
+      var info = stat()
+      var query = flock(
+        l_start: 0x4000_0002, l_len: 510, l_pid: 0,
+        l_type: Int16(F_RDLCK), l_whence: Int16(SEEK_SET))
+      guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
+        fcntl(fd, F_GETLK, &query) == 0
+      else { throw EngineError.unsafeHome }
+      return query.l_type != F_UNLCK
+    }
+
+    private func discover(_ expectedID: String?) async throws -> LocalOwner? {
+      do {
+        return try await LocalOwner.discover(
+          home: home, override: data.deletingLastPathComponent().path, expectedID: expectedID)
+      } catch FoxClientError.invalidEndpoint { return nil }
+    }
+
+    func start(expectedID: String? = nil) async throws -> Host {
+      let directory = try prepare()
+      if try ownsRunningHost || ownerLockIsBusy(directory) {
+        return try await join(expectedID: expectedID)
+      }
+      // Only the server can reserve the directory. Exit 78 means another launcher won.
+      let clock = ContinuousClock()
+      starts.removeAll { $0.duration(to: clock.now) > .seconds(120) }
+      guard starts.count < 4 else { throw EngineError.exited(1) }
+      starts.append(clock.now)
+      let port = try availablePort()
+      let secret = UUID().uuidString + UUID().uuidString
+      let readiness = UUID().uuidString + UUID().uuidString
+      let process = try launch(directory, port, secret: secret, readiness: readiness)
+      let cutoff = clock.now + .seconds(35)
+      do {
+        let base = URL(string: "http://127.0.0.1:\(port)")!
+        while clock.now < cutoff {
+          try Task.checkCancellation()
+          if !process.isRunning {
+            if process.terminationStatus == 78 { return try await join(expectedID: expectedID) }
+            throw EngineError.exited(process.terminationStatus)
+          }
+          if await provesReady(base, secret: readiness),
+            let id = try await descriptorID(base, expectedID: expectedID), process.isRunning
+          {
+            process.terminationHandler = { [weak self] stopped in
+              Task { @MainActor in
+                guard let self, self.child === stopped, !self.stopping else { return }
+                self.child = nil
+                self.bootstrap = nil
+                self.onExit?()
+              }
+            }
+            return Host(
+              base: base, environmentID: id, pid: process.processIdentifier,
+              credential: .desktopBootstrap { Self.token(secret) })
+          }
+          try await Task.sleep(for: .milliseconds(160))
+        }
+        throw EngineError.timeout
+      } catch {
+        if process.isRunning {
+          try await stop()
+        }
+        throw error
+      }
+    }
+
+    private func join(expectedID: String?) async throws -> Host {
+      guard let owner = try await discover(expectedID) else { throw EngineError.occupied }
+      if child?.processIdentifier == owner.pid, let bootstrap {
+        return Host(
+          base: owner.base, environmentID: owner.environmentID, pid: owner.pid,
+          credential: .desktopBootstrap { Self.token(bootstrap) })
+      }
+      let credential = try await pairingCredential(owner)
+      backgroundOwner = (try? nativeOwnerID(owner)) != nil ? owner : nil
+      return Host(
+        base: owner.base, environmentID: owner.environmentID, pid: owner.pid,
+        credential: .pairing(credential))
+    }
+
+    private func pairingCredential(_ owner: LocalOwner) async throws -> String {
+      let directory = try data
+      let pair = Process()
+      pair.executableURL = node
+      pair.arguments = [
+        entry.path, "pair", "--base-dir", directory.deletingLastPathComponent().path,
+        "--label", "Fox for Mac",
+      ]
+      pair.currentDirectoryURL = home
+      pair.environment = childEnvironment(directory)
+      let output = Pipe()
+      pair.standardOutput = output
+      pair.standardError = FileHandle.nullDevice
+      try pair.run()
+      let capture = Task.detached { output.fileHandleForReading.readDataToEndOfFile() }
+      defer {
+        if pair.isRunning, pair.processIdentifier > 1 { pair.terminate() }
+        capture.cancel()
+      }
+      for _ in 0..<50 {
+        if !pair.isRunning { break }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      guard !pair.isRunning, pair.terminationStatus == 0,
+        let line = String(data: await capture.value, encoding: .utf8)?
+          .split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("Pairing URL: ") }),
+        let link = URLComponents(string: String(line.dropFirst("Pairing URL: ".count))),
+        link.port == owner.base.port,
+        let fragment = link.percentEncodedFragment,
+        let credential = URLComponents(string: "?" + fragment)?.queryItems?.first(where: {
+          $0.name == "token"
+        })?.value, !credential.isEmpty,
+        try await discover(owner.environmentID) == owner
+      else { throw EngineError.occupied }
+      return credential
+    }
+
+    private func childEnvironment(_ directory: URL) -> [String: String] {
+      var env = environment
+      for key in [
+        "NODE_OPTIONS", "NODE_PATH", "ELECTRON_RUN_AS_NODE", "VITE_DEV_SERVER_URL",
+        "T3CODE_BOOTSTRAP_FD", "T3CODE_MODE", "T3CODE_PORT", "T3CODE_HOST",
+      ] {
+        env.removeValue(forKey: key)
+      }
+      let usual = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+      env["PATH"] =
+        resources.appending(path: "engine/bin").path + ":"
+        + (env["PATH"].map { $0 + ":" } ?? "") + usual
+      env["T3CODE_HOME"] = directory.deletingLastPathComponent().path
+      env["T3CODE_NO_BROWSER"] = "1"
+      env["T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD"] = "0"
+      env["T3CODE_BUNDLED_FOXDB_DIR"] = resources.appending(path: "foxdb").path
+      env["FOX_TERMINAL_HOST_PATH"] =
+        resources.appending(path: "terminal-host/fox-terminal-host").path
+      return env
+    }
+
+    private func launch(_ directory: URL, _ port: Int, secret: String, readiness: String) throws
+      -> Process
+    {
+      guard FileManager.default.isExecutableFile(atPath: node.path),
+        FileManager.default.isReadableFile(atPath: entry.path)
+      else { throw EngineError.missingBundle }
+      let logs = directory.appending(path: "logs", directoryHint: .isDirectory)
+      try validateChild(logs)
+      let logPath = logs.appending(path: "native-engine.log").path
+      let fd = open(
+        logPath, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
+      guard fd >= 0 else { throw EngineError.unsafeHome }
+      let log = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      var info = stat()
+      guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode & S_IFMT == S_IFREG,
+        info.st_nlink == 1
+      else { throw EngineError.unsafeHome }
+      if info.st_size > 4 * 1024 * 1024 { _ = ftruncate(fd, 0) }
+
+      var limits = rlimit()
+      if getrlimit(RLIMIT_NOFILE, &limits) == 0, limits.rlim_cur < 8192 {
+        limits.rlim_cur = min(limits.rlim_max, 8192)
+        _ = setrlimit(RLIMIT_NOFILE, &limits)
+      }
+      let process = Process()
+      process.executableURL = node
+      process.arguments = [
+        entry.path, "serve", "--bootstrap-fd", "0", "--no-browser",
+        "--host", "127.0.0.1", "--port", String(port),
+      ]
+      process.currentDirectoryURL = home
+      process.environment = childEnvironment(directory)
+      let input = Pipe()
+      let envelope: [String: Any] = [
+        "mode": "desktop", "noBrowser": true, "port": port, "host": "127.0.0.1",
+        "t3Home": directory.deletingLastPathComponent().path,
+        "desktopBootstrapToken": Self.token(secret), "desktopBootstrapSecret": secret,
+        "desktopReadinessSecret": readiness, "tailscaleServeEnabled": false,
+        "desktopKeepWorking": true,
+        "shellEnvironmentPrepared": environment["FOX_ENGINE_TEST"] == "1",
+        "tailscaleServePort": port,
+        "resourceMonitorPath": resources.appending(path: "resource-monitor/t3-resource-monitor")
+          .path,
+      ]
+      // Write before spawn so a failed exec cannot cause SIGPIPE while transferring the envelope.
+      try input.fileHandleForWriting.write(
+        contentsOf: JSONSerialization.data(withJSONObject: envelope) + Data([10]))
+      try input.fileHandleForWriting.close()
+      process.standardInput = input
+      process.standardOutput = log
+      process.standardError = log
+      try process.run()
+      child = process
+      bootstrap = secret
+      return process
+    }
+
+    private func nativeOwnerID(_ owner: LocalOwner) throws -> String {
+      struct Runtime: Decodable {
+        let pid: Int32
+        let nativeEngine: Bool
+        let ownerId: String
+      }
+      let path = try data.appending(path: "server-runtime.json")
+      let fd = open(path.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+      guard fd >= 0 else { throw EngineError.occupied }
+      let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      var info = stat()
+      guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode & S_IFMT == S_IFREG,
+        info.st_size > 0, info.st_size <= 65536,
+        let json = try file.read(upToCount: 65536),
+        let runtime = try? JSONDecoder().decode(Runtime.self, from: json),
+        runtime.pid == owner.pid, runtime.nativeEngine, UUID(uuidString: runtime.ownerId) != nil
+      else { throw EngineError.occupied }
+      return runtime.ownerId
+    }
+
+    func stop() async throws {
+      let process = child
+      let detached = backgroundOwner
+      guard process?.isRunning == true || detached != nil else { return }
+      stopping = true
+      defer { stopping = false }
+      if let detached {
+        guard try await discover(detached.environmentID) == detached else {
+          throw EngineError.occupied
+        }
+        let id = try nativeOwnerID(detached)
+        try markTerminalsForShutdown()
+        try Data().write(to: data.appending(path: "native-engine-stop-\(id)"), options: .atomic)
+        for _ in 0..<100 {
+          if try !ownerLockIsBusy(data) {
+            backgroundOwner = nil
+            return
+          }
+          try? await Task.sleep(for: .milliseconds(100))
+        }
+        throw EngineError.stopping
+      }
+      guard let process, process.isRunning, process.processIdentifier > 1 else { return }
+      try markTerminalsForShutdown()
+      // Only this Process instance can be signaled. A background host stops itself.
+      process.terminate()
+      await Task { @MainActor in
+        for _ in 0..<100 where process.isRunning {
+          try? await Task.sleep(for: .milliseconds(100))
+        }
+      }.value
+      guard !process.isRunning else { throw EngineError.stopping }
+      child = nil
+      bootstrap = nil
+    }
+
+    private func markTerminalsForShutdown() throws {
+      let terminalHost = try data.appending(path: "terminal-host")
+      if FileManager.default.fileExists(atPath: terminalHost.path) {
+        try validateChild(terminalHost)
+        try Data().write(to: terminalHost.appending(path: "end-terminals"), options: .atomic)
+      }
+    }
+
+    func detach() { child?.terminationHandler = nil }
+    func resetRetryLimit() { starts.removeAll() }
+    private nonisolated static func mac(_ secret: String, _ message: String) -> String {
+      HMAC<SHA256>.authenticationCode(
+        for: Data(message.utf8), using: SymmetricKey(data: Data(secret.utf8))
+      )
+      .map { String(format: "%02x", $0) }.joined()
+    }
+
+    private nonisolated static func token(_ secret: String) -> String {
+      let window = Int(floor(Date().timeIntervalSince1970 / (12 * 60 * 60)))
+      return mac(secret, "t3-desktop-bootstrap:\(window)")
+    }
+
+    private func provesReady(_ base: URL, secret: String) async -> Bool {
+      let challenge = UUID().uuidString
+      let url = base.appending(path: ".well-known/t3/desktop-readiness")
+        .appending(queryItems: [URLQueryItem(name: "challenge", value: challenge)])
+      guard
+        let (body, response) = try? await session.data(
+          for: URLRequest(url: url, timeoutInterval: 1)),
+        (response as? HTTPURLResponse)?.statusCode == 200
+      else { return false }
+      return body == Data(Self.mac(secret, "t3-desktop-readiness:\(challenge)").utf8)
+    }
+
+    private func descriptorID(_ base: URL, expectedID: String?) async throws -> String? {
+      struct Descriptor: Decodable {
+        let environmentId: String
+      }
+      let url = base.appending(path: ".well-known/t3/environment")
+      guard
+        let (body, response) = try? await session.data(
+          for: URLRequest(url: url, timeoutInterval: 1)),
+        (response as? HTTPURLResponse)?.statusCode == 200,
+        let descriptor = try? JSONDecoder().decode(Descriptor.self, from: body),
+        !descriptor.environmentId.isEmpty
+      else { return nil }
+      guard expectedID == nil || expectedID == descriptor.environmentId else {
+        throw FoxClientError.environmentChanged
+      }
+      return descriptor.environmentId
+    }
+
+    private func availablePort() throws -> Int {
+      let first = environment["FOX_ENGINE_TEST"] == "1" ? 15301 : 3773
+      for port in first..<(first + 200) {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw EngineError.occupied }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(port).bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let bound = withUnsafePointer(to: &address) {
+          $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+          }
+        }
+        close(fd)
+        if bound { return port }
+      }
+      throw EngineError.occupied
+    }
+  }
+#endif

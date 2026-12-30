@@ -41,14 +41,14 @@ extension NSColor {
   let column: CGFloat
   let size: CGFloat
   let terminal, dark: Bool
-  init(_ p: Preferences) {
+  init(_ p: Preferences, offscreen: Bool = false) {
     column = p.wide == false ? 780 : 1120
     size = CGFloat(p.size)
     terminal = p.look == .terminal
     let night =
       p.mode == .dark
       || (p.mode == .system
-        && NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+        && NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
     dark = terminal || (p.look != .paper && night)
     // packages/shared/src/themes/basic.ts and terminal.ts
     let colors: [Int]
@@ -84,7 +84,7 @@ extension NSColor {
     sidebar = c[1]
     panel = c[2]
     raised = c[3]
-    let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    let contrast = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     line = contrast ? c[5] : c[4]
     text = c[5]
     muted = contrast ? c[5] : c[6]
