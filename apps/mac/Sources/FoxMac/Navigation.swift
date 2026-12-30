@@ -345,7 +345,10 @@ final class Browser: Surface, NSTextFieldDelegate {
     var consoleOpen = false
     var consoleView: NSScrollView?
     var consoleButton: ActionButton?
+    let toolbarRule = Surface()
+    let drawerRule = Surface()
     var sendButton: ActionButton?
+    var paneActions: [ActionButton] = []
     var sendToAgent: ((String) -> Void)?
     private var previewObserver: PreviewObserver?
     var usesPreviewControls = true
@@ -369,6 +372,8 @@ final class Browser: Surface, NSTextFieldDelegate {
     back.run = { [weak self] in self?.page?.goBack() }
     #if !FOX_STORE
       previewStyle = s
+      toolbarRule.paint(s.line.withAlphaComponent(0.3))
+      drawerRule.paint(s.line.withAlphaComponent(0.3))
       let log = NSTextView.scrollableTextView()
       if let text = log.documentView as? NSTextView {
         text.isEditable = false
@@ -385,7 +390,8 @@ final class Browser: Surface, NSTextFieldDelegate {
         refreshConsole()
         needsLayout = true
       }
-      sendButton = s.button("Send to agent…") { [weak self] in self?.sendPreview() }
+      sendButton = s.button("Send to Agent", "paperplane") { [weak self] in self?.sendPreview() }
+      refreshConsole()
     #endif
     if !initial.isEmpty { loadPage() }
   }
@@ -421,35 +427,56 @@ final class Browser: Surface, NSTextFieldDelegate {
   }
   override func layout() {
     super.layout()
+    let width = bounds.width
+    let height = bounds.height
     put(back, 6, 7, 26, 26)
     put(reload, 35, 7, 26, 26)
-    put(address, 65, 8, bounds.width - 101, 24)
-    put(go, bounds.width - 32, 7, 26, 26)
-    put(empty, 10, bounds.midY, bounds.width - 20, 24)
-    #if FOX_STORE
-      if let page { put(page, 0, 40, bounds.width, bounds.height - 40) }
-    #else
-      let header: CGFloat = usesPreviewControls ? 68 : 40
-      let logHeight = usesPreviewControls && consoleOpen ? min(145, bounds.height / 3) : 0
+    let header: CGFloat = 40
+    #if !FOX_STORE
       if usesPreviewControls {
+        let logHeight = consoleOpen ? min(145, floor(height / 3)) : 0
+        let reserved = CGFloat(paneActions.count) * 27
+        let consoleWidth: CGFloat = width - reserved < 365 ? 54 : 100
+        let toolbarRight = width - reserved
+        back.isEnabled = page?.canGoBack == true
+        for (index, action) in paneActions.enumerated() {
+          put(action, toolbarRight + CGFloat(index) * 27 - 1, 7, 26, 26)
+        }
         if let consoleButton, let style = previewStyle {
           consoleButton.paint(consoleOpen ? style.raised : .clear, 6)
           consoleButton.setAccessibilitySelected(consoleOpen)
-          put(consoleButton, 10, 37, 116, 26)
+          consoleButton.title =
+            width - reserved < 365
+            ? String(console.entries.count) : "Console (\(console.entries.count))"
+          put(consoleButton, toolbarRight - consoleWidth - 39, 7, consoleWidth, 26)
         }
         if let sendButton {
           sendButton.isEnabled = page?.url != nil
-          sendButton.contentTintColor = sendButton.isEnabled ? previewStyle?.text : previewStyle?.muted
-          put(sendButton, bounds.width - 132, 37, 122, 26)
+          sendButton.contentTintColor =
+            sendButton.isEnabled ? previewStyle?.text : previewStyle?.muted
+          put(sendButton, toolbarRight - 34, 7, 26, 26)
         }
-        put(empty, 10, (header + bounds.height - logHeight) / 2 - 12, bounds.width - 20, 24)
-      }
-      if let page { put(page, 0, header, bounds.width, bounds.height - header - logHeight) }
-      if let consoleView {
-        consoleView.isHidden = logHeight == 0
-        if logHeight > 0 { put(consoleView, 0, bounds.height - logHeight, bounds.width, logHeight) }
+        go.isHidden = true
+        put(address, 65, 8, toolbarRight - 110 - consoleWidth, 24)
+        put(empty, 10, (header + height - logHeight) / 2 - 12, width - 20, 24)
+        if let page { put(page, 0, header, width, height - header - logHeight) }
+        put(toolbarRule, 0, header - 1, width, 1)
+        if let consoleView {
+          consoleView.isHidden = logHeight == 0
+          drawerRule.isHidden = logHeight == 0
+          if logHeight > 0 {
+            put(consoleView, 0, height - logHeight, width, logHeight)
+            put(drawerRule, 0, height - logHeight, width, 1)
+          }
+        }
+        return
       }
     #endif
+    put(address, 65, 8, width - 101, 24)
+    put(go, width - 32, 7, 26, 26)
+    put(empty, 10, bounds.midY, width - 20, 24)
+    if let page { put(page, 0, header, width, height - header) }
+
   }
 }
 

@@ -85,18 +85,18 @@
   }
 
   @MainActor
-  private final class SettingsForm {
+  final class SettingsForm {
     private let alert = NSAlert()
     private let fields = Surface()
     private var y: CGFloat = 0
     private let error = NSTextField(wrappingLabelWithString: "")
 
-    init(title: String) {
+    init(title: String, verb: String = "Save") {
       alert.messageText = title
-      alert.addButton(withTitle: "Save")
-      alert.addButton(withTitle: "Cancel")
+      alert.addButton(withTitle: verb)
+      if verb != "Done" { alert.addButton(withTitle: "Cancel") }
       alert.buttons[0].keyEquivalent = ""
-      alert.buttons[1].keyEquivalent = "\u{1b}"
+      if alert.buttons.count > 1 { alert.buttons[1].keyEquivalent = "\u{1b}" }
     }
 
     func add(_ label: String, _ control: NSView, height: CGFloat) {
@@ -105,6 +105,7 @@
       y += height + 30
     }
 
+    @discardableResult
     func field(_ label: String, value: String = "") -> NSTextField {
       let input = NSTextField(string: value)
       input.setAccessibilityLabel(label)

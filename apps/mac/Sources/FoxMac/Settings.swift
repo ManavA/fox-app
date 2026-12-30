@@ -19,9 +19,15 @@ final class Settings: Surface, NSSearchFieldDelegate {
       case sharing = "Sharing & access"
       case environments = "Environments"
       case tools = "Tools"
+      case scheduling = "Scheduling"
+      case worktrees = "Worktrees"
+      case sourceControl = "Source control"
+      case diagnostics = "Diagnostics"
       case about = "About"
+      case more = "Web settings"
+    #else
+      case more = "More"
     #endif
-    case more = "More"
   }
   var page: Page = .general
   let workspace: Workspace
@@ -30,6 +36,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
   let selection = Surface()
   #if !FOX_STORE
     let search = NSSearchField()
+    let navigation = NSScrollView()
+    let sidebarHead = Surface()
     let matches = NSTextField(labelWithString: "")
     var hostTask: Task<Void, Never>?
     var hostGeneration = 0
@@ -40,8 +48,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
       ("Automatic", "auto"),
     ]
     static let pages: [Page] = [
-      .general, .agents, .appearance, .keyboard, .threads, .maintenance, .learning,
-      .sharing, .environments, .tools, .about,
+      .general, .agents, .appearance, .keyboard, .threads, .chat, .maintenance, .learning,
+      .sharing, .environments, .tools, .scheduling, .worktrees, .sourceControl, .diagnostics,
+      .about, .more,
     ]
     static func matches(_ query: String, in page: Page) -> Bool {
       let keywords: String
@@ -52,12 +61,18 @@ final class Settings: Surface, NSSearchFieldDelegate {
         keywords = "theme color colour dark light oled text size chat width terminal"
       case .keyboard: keywords = "shortcuts keybindings terminal prefix option meta quick entry"
       case .threads: keywords = "default agent model permissions"
+      case .chat: keywords = "prompt suggestions composer"
+      case .scheduling: keywords = "jobs tasks timer"
+      case .worktrees: keywords = "checkout cleanup storage branch"
+      case .sourceControl: keywords = "git pull merge"
+      case .diagnostics: keywords = "processes memory cpu health"
       case .maintenance: keywords = "storage cleanup database"
       case .learning: keywords = "skills rules use undo changed"
       case .sharing: keywords = "access clients permissions sessions"
       case .environments: keywords = "pair computers projects foxdb memory sync"
       case .tools: keywords = "MCP servers"
       case .about: keywords = "version licenses"
+      case .more: keywords = "fallback browser web"
       default: keywords = ""
       }
       let index = page.rawValue + " " + keywords
@@ -113,13 +128,27 @@ final class Settings: Surface, NSSearchFieldDelegate {
       search.action = #selector(openSearchResult)
       search.sendsSearchStringImmediately = false
       search.sendsWholeSearchString = true
+      navigation.drawsBackground = false
+      navigation.hasVerticalScroller = true
+      navigation.autohidesScrollers = true
+      navigation.documentView = selection
     #endif
     render()
   }
   required init?(coder: NSCoder) { fatalError() }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    window?.setContentSize(idealSize)
+    #if FOX_STORE
+      window?.setContentSize(idealSize)
+    #else
+      if workspace.live, let window, window.contentView?.bounds.height == 275 {
+        window.setContentSize(idealSize)
+      }
+      if workspace.live, let window {
+        window.styleMask.insert(.resizable)
+        window.contentMinSize = NSSize(width: 620, height: 500)
+      }
+    #endif
   }
   func change(_ mutation: (inout Preferences) -> Void) {
     var p = workspace.p
@@ -157,8 +186,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
       let items = Page.allCases.filter { $0 != .more }
       let inset: CGFloat = 16
     #else
-      let items = page == .more ? [.more] : visiblePages
-      let inset: CGFloat = 54
+      let items = visiblePages
+      let inset: CGFloat = 1
+      selection.frame.size = NSSize(width: 188, height: CGFloat(max(1, items.count)) * 35 + 8)
       matches.stringValue = items.isEmpty ? "No matching settings" : ""
       matches.textColor = s.muted
       if items.isEmpty { selection.put(matches, 12, inset, 164, 30) }
@@ -182,14 +212,41 @@ final class Settings: Surface, NSSearchFieldDelegate {
         case .sharing: icon = "lock.shield"
         case .environments: icon = "desktopcomputer"
         case .tools: icon = "wrench.and.screwdriver"
+        case .scheduling: icon = "clock"
+        case .worktrees: icon = "arrow.triangle.branch"
+        case .sourceControl: icon = "point.3.connected.trianglepath.dotted"
+        case .diagnostics: icon = "waveform.path.ecg"
         case .about: icon = "info.circle"
       #endif
       }
-      let b = s.button("  " + item.rawValue, icon) { [weak self] in
-        self?.page = item
-        self?.web = nil
-        self?.render()
-      }
+      #if FOX_STORE
+        let b = s.button("  " + item.rawValue, icon) { [weak self] in
+          self?.page = item
+          self?.web = nil
+          self?.render()
+        }
+      #else
+        let b = SettingsSidebarButton(title: "", target: nil, action: nil)
+        b.isBordered = false
+        b.setAccessibilityLabel(item.rawValue)
+        b.target = b
+        b.action = #selector(ActionButton.invoke)
+        b.run = { [weak self] in self?.select(item) }
+        let label = s.label(
+          item.rawValue, -2, item == page ? s.accent : s.text,
+          item == page ? .semibold : .regular)
+        label.setAccessibilityElement(false)
+        let image = NSImageView()
+        image.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+        image.imageScaling = .scaleProportionallyDown
+        image.contentTintColor = item == page ? s.accent : s.muted
+        image.setAccessibilityElement(false)
+        b.addSubview(label)
+        b.addSubview(image)
+        image.frame = NSRect(x: 9, y: 8, width: 18, height: 16)
+        label.frame = NSRect(x: 35, y: 6, width: 130, height: 20)
+      #endif
+
       b.alignment = .left
       b.imagePosition = .imageLeading
       b.font = s.font(-2, item == page ? .semibold : .regular)
@@ -221,15 +278,57 @@ final class Settings: Surface, NSSearchFieldDelegate {
     appearance = workspace.appearance
     paint(s.canvas)
     renderSelection()
-    addSubview(selection)
+    #if FOX_STORE
+      addSubview(selection)
+    #else
+      navigation.paint(s.sidebar)
+      addSubview(navigation)
+    #endif
     addSubview(s.label(page.rawValue, 5, nil, .semibold))
+    #if !FOX_STORE
+      let nativeRows: SettingsRows?
+      switch page {
+      case .general, .appearance, .threads, .keys, .keyboard, .terminal, .more:
+        let rows = SettingsRows(s)
+        addSubview(rows)
+        nativeRows = rows
+      default: nativeRows = nil
+      }
+    #endif
     func row(_ name: String, _ control: NSView) {
+      #if !FOX_STORE
+        if let nativeRows {
+          let icons = [
+            "Background alerts": "bell", "Chat width": "text.alignleft",
+            "Reopen tabs and panes": "macwindow.on.rectangle", "Send message with": "return",
+            "Theme": "paintpalette", "Appearance": "circle.lefthalf.filled",
+            "Text size": "textformat.size", "Terminal colors": "terminal",
+            "Default permissions": "lock.shield", "Agent": "person.crop.circle",
+            "Model": "cpu", "Option as Meta": "option",
+          ]
+          let states = [
+            "Background alerts": "Get notified when an agent needs you or finishes.",
+            "Reopen tabs and panes": "Restore your workspace when Fox starts.",
+            "Send message with": "Shift-Return adds a new line.",
+            "Default permissions": "Used when a new chat starts.",
+          ]
+          nativeRows.item(
+            name, states[name] ?? "", icon: icons[name] ?? "keyboard", controls: [control])
+          return
+        }
+      #endif
       let container = Surface()
       container.paint(s.panel, s.terminal ? 0 : 8)
       container.subviews = [s.label(name, -1), control]
       addSubview(container)
     }
     func note(_ text: String) {
+      #if !FOX_STORE
+        if let nativeRows {
+          nativeRows.text(text)
+          return
+        }
+      #endif
       let v = NSTextField(wrappingLabelWithString: text)
       v.font = s.font(-2)
       v.textColor = s.text
@@ -237,6 +336,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
     switch page {
     case .general:
+      #if !FOX_STORE
+        nativeRows?.section("Notifications")
+      #endif
       row(
         "Background alerts",
         Choice("Background alerts", ["On", "Off"], p.alerts == true ? "On" : "Off") {
@@ -250,6 +352,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
             self?.change { $0.alerts = allowed == true }
           }
         })
+      #if !FOX_STORE
+        nativeRows?.section("Workspace")
+      #endif
       row(
         "Chat width",
         Choice("Chat width", ["Wide", "Standard"], p.wide == false ? "Standard" : "Wide") {
@@ -267,10 +372,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
         })
       #if FOX_STORE
         note("Shift-Return always adds a line.")
-      #else
-        note("Shift-Return always adds a line.")
       #endif
     case .appearance:
+      #if !FOX_STORE
+        nativeRows?.section("Theme")
+      #endif
       row(
         "Theme",
         Choice("Theme", Look.allCases.map(\.rawValue), p.look.rawValue) { [weak self] choice in
@@ -299,10 +405,15 @@ final class Settings: Surface, NSSearchFieldDelegate {
           ) { [weak self] choice in
             self?.change { $0.terminalColors = TerminalColors(rawValue: choice) }
           })
-        addSubview(SettingsPreview(style: s, colors: p.terminalColors ?? .matchTheme))
+        nativeRows?.section("Preview")
+        nativeRows?.preview(SettingsPreview(style: s, colors: p.terminalColors ?? .matchTheme))
       #endif
     case .chat:
-      showThreadDefaults(row: row, note: note)
+      #if FOX_STORE
+        showThreadDefaults(row: row, note: note)
+      #else
+        showHostPage()
+      #endif
     #if !FOX_STORE
       case .threads:
         let modes = Self.permissionModes
@@ -380,7 +491,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
             [weak self] value in self?.change { $0.optionMeta = value == "Yes" }
           })
         showShortcuts(row: row)
-      case .maintenance, .learning, .sharing, .environments, .tools, .about:
+      case .maintenance, .learning, .sharing, .environments, .tools, .scheduling, .worktrees,
+        .sourceControl, .diagnostics, .about:
         showHostPage()
     #endif
     case .permissions:
@@ -411,28 +523,51 @@ final class Settings: Surface, NSSearchFieldDelegate {
         "providers", "scheduled-tasks", "secrets", "snap-shot", "source-control", "storage",
         "threads", "tools", "voice", "worktrees", "about",
       ]
-      let choose = Choice("Web settings page", routes, routeName) { [weak self] route in
-        self?.navigate(route)
-      }
-      row("Fox web server", origin)
-      row("Open settings for", choose)
-      let button = s.button("Open Web Settings") { [weak self] in
-        self?.navigate(choose.titleOfSelectedItem ?? "general")
-      }
-      button.isBordered = true
-      addSubview(button)
-      if let web {
-        addSubview(web)
-      } else {
-        note(
-          "Use your Fox web address. Choose Providers to connect an agent, Devices to review access or Scheduled Tasks to manage automations."
-        )
-      }
+      #if FOX_STORE
+        let choose = Choice("Web settings page", routes, routeName) { [weak self] route in
+          self?.navigate(route)
+        }
+        row("Fox web server", origin)
+        row("Open settings for", choose)
+        let button = s.button("Open Web Settings") { [weak self] in
+          self?.navigate(choose.titleOfSelectedItem ?? "general")
+        }
+        button.isBordered = true
+        addSubview(button)
+        if let web {
+          addSubview(web)
+        } else {
+          note(
+            "Use your Fox web address. Choose Providers to connect an agent, Devices to review access or Scheduled Tasks to manage automations."
+          )
+        }
+      #else
+        let choose = Choice("Web settings page", routes, routeName) { [weak self] route in
+          self?.routeName = route
+        }
+        if let nativeRows {
+          nativeRows.section("Fox web client")
+          nativeRows.item(
+            "Server address", "Use a paired Fox web origin.", icon: "globe", controls: [origin])
+          let open = nativeRows.action("Open", for: "web settings") { [weak self] in
+            self?.navigate(choose.titleOfSelectedItem ?? "general")
+          }
+          nativeRows.item(
+            "Settings page", "Open additional settings in the web client.", icon: "gearshape",
+            controls: [choose, open])
+        }
+        if let web { addSubview(web) }
+      #endif
+
     }
     #if !FOX_STORE
-      if page != .more { addSubview(search) }
+      sidebarHead.paint(s.sidebar)
+      addSubview(sidebarHead)
+      addSubview(search)
     #endif
-    window?.setContentSize(idealSize)
+    #if FOX_STORE
+      window?.setContentSize(idealSize)
+    #endif
     window?.recalculateKeyViewLoop()
     needsLayout = true
   }
@@ -440,27 +575,40 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let catalog = workspace.providers.filter { !$0.models.isEmpty }
     let selected = workspace.defaultModel
     let provider = catalog.first { $0.instanceId == selected?.instanceId }
-    let picker = Choice("Default agent", catalog.map(\.instanceId), selected?.instanceId ?? "") {
-      [weak self] id in
+    #if FOX_STORE
+      let agentTitles = catalog.map(\.instanceId)
+      let modelTitles = provider?.models.map(\.slug) ?? []
+    #else
+      let agentTitles = distinctDisplayNames(catalog.map(\.settingsName))
+      let modelTitles = distinctDisplayNames(provider?.models.map(\.settingsName) ?? [])
+    #endif
+    let agentIndex = catalog.firstIndex { $0.instanceId == selected?.instanceId }
+    let modelIndex = provider?.models.firstIndex { $0.slug == selected?.model }
+    let picker = Choice("Default agent", agentTitles, agentIndex.map { agentTitles[$0] } ?? "") {
+      [weak self] label in
+      guard let index = agentTitles.firstIndex(of: label) else { return }
+      let agent = catalog[index]
       self?.change {
-        $0.agent = id
+        $0.agent = agent.instanceId
         #if FOX_STORE
-          $0.model = catalog.first { $0.instanceId == id }?.models.first?.slug ?? ""
+          $0.model = agent.models.first?.slug ?? ""
         #else
-          $0.model =
-            $0.agentModels?[id] ?? catalog.first { $0.instanceId == id }?.models.first?.slug ?? ""
+          $0.model = $0.agentModels?[agent.instanceId] ?? agent.models.first?.slug ?? ""
         #endif
       }
     }
     row("Default agent", picker)
     row(
       "Default model",
-      Choice("Default model", provider?.models.map(\.slug) ?? [], selected?.model ?? "") {
-        [weak self] slug in
+      Choice("Default model", modelTitles, modelIndex.map { modelTitles[$0] } ?? "") {
+        [weak self] label in
+        guard let index = modelTitles.firstIndex(of: label), let model = provider?.models[index]
+        else { return }
         self?.change {
-          $0.model = slug
+          $0.model = model.slug
           #if !FOX_STORE
-            $0.agentModels = ($0.agentModels ?? [:]).merging([$0.agent: slug]) { _, new in new }
+            $0.agentModels = ($0.agentModels ?? [:]).merging([$0.agent: model.slug]) { _, new in new
+            }
           #endif
         }
       })
@@ -485,15 +633,32 @@ final class Settings: Surface, NSSearchFieldDelegate {
         let on = $0 == "Quick Entry"
         self?.change { $0.quick = on }
       })
+    #if !FOX_STORE
+      if let rows = subviews.compactMap({ $0 as? SettingsRows }).first {
+        let filtered = commandMatches
+        let shortcuts = (filtered.isEmpty ? workspace.commands : filtered)
+          .sorted { !$0.key.isEmpty && $1.key.isEmpty }
+        rows.section("Commands")
+        if shortcuts.isEmpty {
+          rows.item("Commands", "Keyboard shortcuts appear here.", icon: "keyboard")
+        }
+        for command in shortcuts {
+          let button = ShortcutButton()
+          button.title = command.shortcut.isEmpty ? "Set…" : command.shortcut
+          button.toolTip = button.title
+          button.setAccessibilityLabel(command.title + " shortcut. Delete resets.")
+          button.isBordered = false
+          button.alignment = .right
+          button.contentTintColor = s.accent
+          button.record = { [weak self] in self?.assign($0, to: command) ?? false }
+          rows.item(command.title, icon: "keyboard", controls: [button])
+        }
+        return
+      }
+    #endif
     let list = NSScrollView()
     let doc = Surface()
-    #if FOX_STORE
-      let shortcuts = workspace.commands.sorted { !$0.key.isEmpty && $1.key.isEmpty }
-    #else
-      let filtered = commandMatches
-      let shortcuts = (filtered.isEmpty ? workspace.commands : filtered)
-        .sorted { !$0.key.isEmpty && $1.key.isEmpty }
-    #endif
+    let shortcuts = workspace.commands.sorted { !$0.key.isEmpty && $1.key.isEmpty }
     doc.frame = NSRect(x: 0, y: 0, width: 365, height: CGFloat(shortcuts.count) * 32)
     doc.autoresizingMask = [.width]
     for (i, command) in shortcuts.enumerated() {
@@ -544,14 +709,32 @@ final class Settings: Surface, NSSearchFieldDelegate {
       let sidebar: CGFloat = 188
       let left = sidebar + 22
       let titleX = left
+      let top: CGFloat = search.superview === self ? 54 : 14
+      put(sidebarHead, 0, 0, sidebar, top)
       if search.superview === self { put(search, 12, 16, 164, 26) }
+      put(navigation, 0, top, sidebar, bounds.height - top)
+      selection.frame.size.height = max(navigation.contentSize.height, selection.frame.height)
+      if let rows = subviews.compactMap({ $0 as? SettingsRows }).first {
+        let width = min(744, max(0, w - sidebar - 28))
+        let x = sidebar + floor((w - sidebar - width) / 2)
+        put(subviews[1], x + 14, 17, width - 28, 32)
+        if let web {
+          put(rows, x, 62, width, 166)
+          put(web, x + 6, 229, width - 12, bounds.height - 245)
+        } else {
+          put(rows, x, 62, width, bounds.height - 69)
+        }
+        return
+      }
     #endif
-    put(selection, 0, 0, sidebar, bounds.height)
+    #if FOX_STORE
+      put(selection, 0, 0, sidebar, bounds.height)
+    #endif
     put(subviews[1], titleX, 16, w - titleX - 25, 32)
     var y: CGFloat = 61
     for v in subviews.dropFirst(2) {
       #if !FOX_STORE
-        if v === search { continue }
+        if v === search || v === sidebarHead { continue }
         if v is SettingsPreview {
           put(v, left, y + 8, w - left - 20, 164)
           continue
@@ -574,3 +757,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
   }
 }
+
+#if !FOX_STORE
+  private final class SettingsSidebarButton: ActionButton {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+      super.hitTest(point) == nil ? nil : self
+    }
+  }
+#endif

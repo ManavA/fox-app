@@ -25,6 +25,7 @@ package struct WorkGroups: Decodable, Sendable {
       package struct Changes: Decodable, Sendable { package let count: Int }
       package let workerId, title, environmentId, state: String
       package let threadId, model: String?
+      package let provider, startedAt, endedAt: String?
       package let pendingRequest: Request?
       package let changedFiles: Changes?
     }
@@ -183,5 +184,22 @@ extension RemoteServer {
           programsAnswer: programs.map {
             Answer(stop: $0.map { .init(pid: $0.pid, startedAt: $0.startedAt) })
           })))
+  }
+}
+
+package struct PairedAttentionSource: Decodable, Sendable {
+  package struct Thread: Decodable, Sendable {
+    package let threadId, title: String
+    package let failed: Bool?
+  }
+  package let environmentId, label, status: String
+  package let threads: [Thread]
+}
+
+extension RemoteServer {
+  package func pairedAttention() async throws -> [PairedAttentionSource] {
+    struct Result: Decodable { let sources: [PairedAttentionSource] }
+    let result: Result = try await read("peerLinks.attention", [String: String]())
+    return result.sources
   }
 }

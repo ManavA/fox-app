@@ -5,11 +5,19 @@
   extension Inspector {
     func refreshIndex(_ checkout: Checkout) async {
       localIndex = nil
-      guard workspace?.owner?.root.destination?.local == true, checkout.isRepo,
-        let root = checkout.workingTree.rootPath, root.hasPrefix("/"),
+      serverIndex = nil
+      guard checkout.isRepo, let root = checkout.workingTree.rootPath,
         let branch = checkout.refName,
         workspace?.permissions.contains("source-control:write") == true
       else { return }
+      if let server = remote as? RemoteServer,
+        let paths = try? await server.stagedPaths(in: root, branch: branch)
+      {
+        serverIndex = (server, root, branch)
+        staged = paths
+      }
+      // Local hunk staging also works with hosts that predate the index RPC.
+      guard workspace?.owner?.root.destination?.local == true, root.hasPrefix("/") else { return }
       let index = LocalGitIndex(root: URL(filePath: root), branch: branch)
       guard let files = try? await Task.detached(operation: { try index.stagedPaths() }).value
       else { return }
@@ -187,7 +195,7 @@
       }
     }
 
-    private func refreshChanges(_ root: String) async {
+    func refreshChanges(_ root: String) async {
       do {
         let checkout = try await remote.checkout(root)
         await refreshIndex(checkout)

@@ -115,6 +115,30 @@ export const VcsStatusInput = Schema.Struct({
 });
 export type VcsStatusInput = typeof VcsStatusInput.Type;
 
+export const GitIndexInput = Schema.Struct({
+  ...VcsStatusInput.fields,
+  expectedBranch: GitRefName,
+});
+export type GitIndexInput = typeof GitIndexInput.Type;
+
+export const GitIndexEditInput = Schema.Struct({
+  ...GitIndexInput.fields,
+  path: NonBlankString,
+  staged: Schema.Boolean,
+});
+export type GitIndexEditInput = typeof GitIndexEditInput.Type;
+
+export const GitIndexCommitInput = Schema.Struct({
+  ...GitIndexInput.fields,
+  paths: Schema.Array(NonBlankString),
+  message: NonBlankString,
+});
+export type GitIndexCommitInput = typeof GitIndexCommitInput.Type;
+
+export const GitIndexState = Schema.Struct({
+  paths: Schema.Array(Schema.String),
+});
+
 export const VcsBranchStatus = Schema.Struct({
   refName: Schema.NullOr(Schema.String),
   /** Absent from older servers, where a removed checkout looks like a detached HEAD. */

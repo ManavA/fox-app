@@ -38,6 +38,13 @@
       browser.recordConsole("TypeError: preview data is unavailable", from: url, page: url)
       #expect(browser.consoleButton?.title == "Console (1)")
       #expect(browser.reload.isEnabled == false)
+      let pane = PaneView(browser, "Preview", Style(Preferences()))
+      pane.frame = NSRect(x: 0, y: 0, width: 520, height: 570)
+      pane.layoutSubtreeIfNeeded()
+      #expect(browser.frame == pane.bounds)
+      #expect(pane.label.isHidden)
+      #expect(browser.sendButton?.frame.minY == pane.close.frame.minY)
+      #expect(browser.consoleView?.isHidden == false)
       if let location = ProcessInfo.processInfo.environment["FOX_PREVIEW_PICTURES"] {
         let folder = URL(filePath: location)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

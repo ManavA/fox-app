@@ -32,6 +32,8 @@ final class Inspector: Surface {
   var staged = Set<String>()
   #if !FOX_STORE
     var localIndex: LocalGitIndex?
+    var serverIndex: (server: RemoteServer, root: String, branch: String)?
+    var hasIndex: Bool { localIndex != nil || serverIndex != nil }
     var selectedPath: String?
     var showStaged = false
     var localPatch: LocalGitIndex.Patch?
@@ -140,9 +142,11 @@ final class Inspector: Surface {
       let files = value.workingTree.files
       staged.formIntersection(files.map(\.path))
     #else
-      var files = value.workingTree.files.map { (path: $0.path, insertions: $0.insertions, deletions: $0.deletions) }
+      var files = value.workingTree.files.map {
+        (path: $0.path, insertions: $0.insertions, deletions: $0.deletions)
+      }
       let shown = Set(files.map(\.path))
-      if localIndex != nil {
+      if hasIndex {
         files += staged.subtracting(shown).sorted().map { ($0, 0, 0) }
       } else {
         staged.formIntersection(shown)
@@ -160,7 +164,8 @@ final class Inspector: Surface {
       guard let self, !busy, !staged.isEmpty else { return }
       let paths = staged.sorted()
       #if FOX_STORE
-        prompt("Commit to " + branch, cwd + "\n" + paths.joined(separator: "\n"), submit: "Commit") {
+        prompt("Commit to " + branch, cwd + "\n" + paths.joined(separator: "\n"), submit: "Commit")
+        {
           [weak self] message in self?.performGit(branch, message, paths)
         }
       #else
@@ -170,6 +175,13 @@ final class Inspector: Surface {
           guard let self else { return }
           if let index = localIndex {
             changeIndex { try index.commit(message, paths: Set(paths)) }
+          } else if let index = serverIndex {
+            run { [self] in
+              status.stringValue = "Committing…"
+              try await index.server.commitIndex(
+                index.root, branch: index.branch, paths: paths, message: message)
+              await refreshChanges(cwd)
+            }
           } else {
             performGit(branch, message, paths)
           }
@@ -177,7 +189,7 @@ final class Inspector: Surface {
       #endif
     }
     #if !FOX_STORE
-      if localIndex != nil { commit.title = "Commit staged…" }
+      if hasIndex { commit.title = "Commit staged…" }
     #endif
     commit.isBordered = true
     commit.isEnabled = canWrite && !staged.isEmpty
@@ -191,7 +203,7 @@ final class Inspector: Surface {
       check.isEnabled = canWrite
       #if !FOX_STORE
         check.isHidden = !canWrite
-        if localIndex != nil {
+        if hasIndex {
           check.toolTip = "Stage or unstage this file in Git"
           check.setAccessibilityLabel("Staged changes in " + file.path)
         }
@@ -270,6 +282,18 @@ final class Inspector: Surface {
         let stage = check.state == .on
         check.state = staged.contains(path) ? .on : .off
         changeIndex { try index.stageFile(path, staged: stage) }
+        return
+      }
+      if let index = serverIndex {
+        let stage = check.state == .on
+        check.state = staged.contains(path) ? .on : .off
+        guard workspace?.connected == true else { return }
+        run { [self] in
+          status.stringValue = "Updating Git…"
+          try await index.server.stagePath(
+            path, in: index.root, branch: index.branch, staged: stage)
+          await refreshChanges(cwd)
+        }
         return
       }
     #endif

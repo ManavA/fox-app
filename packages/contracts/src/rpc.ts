@@ -212,6 +212,10 @@ import {
   VcsSwitchRefInput,
   VcsSwitchRefResult,
   GitCommandError,
+  GitIndexCommitInput,
+  GitIndexEditInput,
+  GitIndexInput,
+  GitIndexState,
   VcsCreateRefInput,
   VcsCreateRefResult,
   VcsCreateWorktreeInput,
@@ -745,6 +749,9 @@ export const WS_METHODS = {
   vcsSwitchRef: "vcs.switchRef",
   vcsInit: "vcs.init",
 
+  gitIndexState: "git.indexState",
+  gitEditIndex: "git.editIndex",
+  gitCommitIndex: "git.commitIndex",
   gitRunStackedAction: "git.runStackedAction",
   gitResolvePullRequest: "git.resolvePullRequest",
   gitPreparePullRequestThread: "git.preparePullRequestThread",
@@ -830,6 +837,7 @@ export const WS_METHODS = {
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
+  peerLinksAttention: "peerLinks.attention",
   threadHandoffOptions: "threadHandoff.options",
   threadHandoffStart: "threadHandoff.start",
   threadHandoffCancel: "threadHandoff.cancel",
@@ -1320,6 +1328,23 @@ const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
 });
 
 /** The unexpired links' names, readable with thread read access. */
+const WsPeerLinksAttentionRpc = Rpc.make(WS_METHODS.peerLinksAttention, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({
+    sources: Schema.Array(
+      Schema.Struct({
+        environmentId: Schema.String,
+        label: Schema.String,
+        status: Schema.Literals(["ready", "limited", "unavailable", "partial"]),
+        threads: Schema.Array(
+          Schema.Struct({ threadId: Schema.String, title: Schema.String, failed: Schema.Boolean }),
+        ),
+      }),
+    ),
+  }),
+  error: EnvironmentAuthorizationError,
+});
+
 const WsPeerLinksNamesRpc = Rpc.make(WS_METHODS.peerLinksNames, {
   payload: Schema.Struct({}),
   success: Schema.Struct({ links: Schema.Array(PeerLinkName) }),
@@ -2569,6 +2594,24 @@ const WsWorktreeSetupCancelRpc = Rpc.make(WS_METHODS.worktreeSetupCancel, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsGitIndexStateRpc = Rpc.make(WS_METHODS.gitIndexState, {
+  payload: GitIndexInput,
+  success: GitIndexState,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitEditIndexRpc = Rpc.make(WS_METHODS.gitEditIndex, {
+  payload: GitIndexEditInput,
+  success: Schema.Void,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitCommitIndexRpc = Rpc.make(WS_METHODS.gitCommitIndex, {
+  payload: GitIndexCommitInput,
+  success: Schema.Void,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   payload: GitRunStackedActionInput,
   success: GitActionProgressEvent,
@@ -3578,6 +3621,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
+  WsPeerLinksAttentionRpc,
   WsThreadHandoffOptionsRpc,
   WsThreadHandoffStartRpc,
   WsThreadHandoffCancelRpc,
@@ -3771,6 +3815,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorktreeSetupCancelRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,
+  WsGitIndexStateRpc,
+  WsGitEditIndexRpc,
+  WsGitCommitIndexRpc,
   WsGitRunStackedActionRpc,
   WsGitResolvePullRequestRpc,
   WsGitPreparePullRequestThreadRpc,

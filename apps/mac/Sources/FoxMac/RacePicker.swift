@@ -25,10 +25,15 @@
       alert.buttons[0].keyEquivalent = ""
       let view = Surface(frame: NSRect(x: 0, y: 0, width: 440, height: 164))
       var pickers = [(Choice, Choice)]()
+      let initial = providers.indices.flatMap { agent in
+        providers[agent].models.indices.map { (agent, $0) }
+      }
+      let defaults = providers.count > 1 ? [(0, 0), (1, 0)] : Array(initial.prefix(2))
       for index in 0..<4 {
-        let names = ["None"] + providers.map(\.title)
+        let selection = defaults.indices.contains(index) ? defaults[index] : nil
+        let names = ["None"] + distinctDisplayNames(providers.map(\.settingsName))
         let agent = Choice(
-          "Agent \(index + 1)", names, names[index < 2 && index < providers.count ? index + 1 : 0]
+          "Agent \(index + 1)", names, names[selection.map { $0.0 + 1 } ?? 0]
         ) { _ in }
         let model = Choice("Model \(index + 1)", [], "") { _ in }
         func reload() {
@@ -36,7 +41,7 @@
           model.removeAllItems()
           if providers.indices.contains(index) {
             for item in providers[index].models {
-              model.menu?.addItem(withTitle: item.name, action: nil, keyEquivalent: "")
+              model.menu?.addItem(withTitle: item.settingsName, action: nil, keyEquivalent: "")
             }
             model.selectItem(at: 0)
           }
@@ -44,6 +49,7 @@
         }
         agent.choose = { _ in reload() }
         reload()
+        if let selection { model.selectItem(at: selection.1) }
         view.put(agent, 0, CGFloat(index) * 38, 168, 28)
         view.put(model, 178, CGFloat(index) * 38, 260, 28)
         pickers.append((agent, model))

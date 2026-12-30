@@ -104,6 +104,7 @@
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
       if let url = webView.url { browser?.address.stringValue = url.absoluteString }
       browser?.previewError(nil)
+      browser?.needsLayout = true
     }
     func webView(
       _ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error
@@ -137,8 +138,13 @@
     }
 
     func refreshConsole() {
-      consoleButton?.title =
-        console.entries.isEmpty ? "Console" : "Console (\(console.entries.count))"
+      let count = console.entries.count
+      consoleButton?.setAccessibilityLabel("Console, \(count) errors")
+      consoleButton?.title = "Console (\(count))"
+      consoleButton?.toolTip = "Console (\(count))"
+      consoleButton?.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: nil)
+      consoleButton?.imagePosition = .imageLeading
+      needsLayout = true
       guard consoleOpen, let log = consoleView?.documentView as? NSTextView else { return }
       log.string =
         console.entries.isEmpty ? "No console errors." : console.entries.joined(separator: "\n")

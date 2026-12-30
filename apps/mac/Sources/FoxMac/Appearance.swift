@@ -55,7 +55,11 @@ extension NSColor {
   let size: CGFloat
   let terminal, dark: Bool
   init(_ p: Preferences) {
-    column = p.wide == false ? 780 : 1120
+    #if FOX_STORE
+      column = p.wide == false ? 780 : 1120
+    #else
+      column = p.wide == false ? 780 : 1100
+    #endif
     size = CGFloat(p.size)
     terminal = p.look == .terminal
     let night =
@@ -144,7 +148,7 @@ extension NSColor {
     return b
   }
 }
-final class ActionButton: NSButton {
+class ActionButton: NSButton {
   var run: (() -> Void)?
   @objc func invoke() { run?() }
 }

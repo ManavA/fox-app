@@ -5,8 +5,13 @@ package struct SettingsLearning: Decodable, Sendable {
     package let id, name, projectId, status: String
     package let summary, removed, added: String?
     package let writer: Bool?
+    package let baseline, candidate, total: Double?
   }
   package struct Lesson: Decodable, Sendable {
+    package struct Uses: Decodable, Sendable {
+      package let given, givenFailures, heldOut, heldOutFailures: Int
+    }
+    package let uses: Uses?
     package let id, project, text: String
     package let disabled: Bool
     package let on: Bool?

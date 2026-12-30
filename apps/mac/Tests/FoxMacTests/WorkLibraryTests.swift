@@ -30,12 +30,16 @@
       let library = WorkLibrary(workspace, .groups)
       library.rows.clear()
       library.showGroups(groups, remote: remote)
-      func contains(_ root: NSView, title: String) -> Bool {
-        if (root as? NSButton)?.title == title { return true }
-        return root.subviews.contains { contains($0, title: title) }
+      func contains(_ root: NSView, title: String, label: String) -> Bool {
+        if let button = root as? NSButton, button.title == title,
+          button.accessibilityLabel() == label
+        {
+          return true
+        }
+        return root.subviews.contains { contains($0, title: title, label: label) }
       }
-      #expect(contains(library, title: "Keep this result…"))
-      #expect(!contains(library, title: "Open Camera bounds"))
+      #expect(contains(library, title: "Keep", label: "Keep Camera transform"))
+      #expect(!contains(library, title: "Open", label: "Open Camera bounds"))
       let pictureFolder = ProcessInfo.processInfo.environment["FOX_LIBRARY_PICTURES"]
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
@@ -59,7 +63,7 @@
           #"[{"path":"/sample/trail-atlas","title":"Trail Atlas","sources":["codex","claudeAgent"],"threadCount":7,"alreadyImported":false}]"#
             .utf8))
       importer.showCandidates(candidates, server: remote)
-      #expect(contains(importer, title: "Import Trail Atlas…"))
+      #expect(contains(importer, title: "Import", label: "Import Trail Atlas"))
       try capture(importer, "import-chats")
     }
   }

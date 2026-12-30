@@ -9,6 +9,13 @@
   @Suite(.serialized)
   @MainActor
   struct NativeTerminalTests {
+    @Test func terminalPanelFitsWindow() {
+      #expect(Workspace.terminalPanelWidth(window: 859, room: 859, proposed: 400) == 0)
+      #expect(Workspace.terminalPanelWidth(window: 860, room: 860, proposed: 430) == 344)
+      #expect(Workspace.terminalPanelWidth(window: 900, room: 900, proposed: 450) == 360)
+      #expect(Workspace.terminalPanelWidth(window: 2560, room: 2310, proposed: 1155) == 480)
+    }
+
     @Test func savedLayoutKeepsTheCurrentPanes() throws {
       let old = Layout.pane(.chat("old")).adding(
         .terminal("old", "one"), beside: .chat("old"), down: true)

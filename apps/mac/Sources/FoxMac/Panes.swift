@@ -39,7 +39,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     palette = s
     #if FOX_STORE
       term.theme = TerminalTheme(
-        foreground: s.text.terminalRGB, background: s.canvas.terminalRGB, cursor: s.accent.terminalRGB
+        foreground: s.text.terminalRGB, background: s.canvas.terminalRGB,
+        cursor: s.accent.terminalRGB
       )
     #else
       term.theme = (prefs.terminalColors ?? .matchTheme).theme(s)
@@ -47,7 +48,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     #endif
     term.prefixEnabled = prefs.terminalPrefix == true
     term.optionAsMeta = prefs.optionMeta == true
-    paint(s.canvas, 0, s.muted.withAlphaComponent(0.65))
+    #if FOX_STORE
+      paint(s.canvas, 0, s.muted.withAlphaComponent(0.65))
+    #else
+      paint(s.canvas)
+    #endif
     label.textColor = s.text
     label.font = s.font(0, .semibold)
     label.lineBreakMode = .byTruncatingMiddle
@@ -138,6 +143,16 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   override func layout() {
     super.layout()
     let w = bounds.width
+    #if !FOX_STORE
+      if let browser = content as? Browser, browser.usesPreviewControls {
+        label.isHidden = true
+        close.isHidden = false
+        zoom.isHidden = false
+        browser.paneActions = [zoom, close]
+        put(browser, 0, 0, w, bounds.height)
+        return
+      }
+    #endif
     for v in [label, close, zoom] as [NSView] { v.isHidden = standalone }
     let top: CGFloat = standalone ? 0 : 28
     put(label, 12, 4, w - 78, 20)
@@ -180,7 +195,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
         : "Copy mode   ↑↓ move   V select   Y copy   Esc exit"
       #if !FOX_STORE
         if prefix, (content as? TerminalView)?.alternatePrefix == true {
-          hints.stringValue = hints.stringValue.replacingOccurrences(of: "⌃B send", with: "⌃Space send")
+          hints.stringValue = hints.stringValue.replacingOccurrences(
+            of: "⌃B send", with: "⌃Space send")
         }
       #endif
       let height =
@@ -196,7 +212,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
         put(hints, 10, 7, w - 106, 23)
       }
     }
-    put(content, 12, start, w - 24, bounds.height - start - 10)
+    #if FOX_STORE
+      put(content, 12, start, w - 24, bounds.height - start - 10)
+    #else
+      put(content, 10, start, w - 20, bounds.height - start - 10)
+    #endif
   }
 }
 
@@ -218,6 +238,9 @@ extension Workspace {
   var current: Chat? { shell.chats.first { $0.id == tabs.layout?.leaves.first?.chatID } }
   func focus(_ pane: Pane?) {
     guard let pane, let host = panes[pane] else { return }
+    #if !FOX_STORE
+      if host.isHidden && zoomed == nil { return }
+    #endif
     if zoomed != nil {
       zoomed = pane
       needsLayout = true
@@ -240,7 +263,12 @@ extension Workspace {
       let chat = shell.chats.first(where: { $0.id == (selected?.chatID ?? current?.id) }),
       let folder = shell.projects.first(where: { $0.id == chat.projectID })
     else { return }
-    guard tab || leaves.count < 4 else {
+    #if FOX_STORE
+      let openInTab = tab
+    #else
+      let openInTab = tab || (!down && bounds.width < 860)
+    #endif
+    guard openInTab || leaves.count < 4 else {
       report("Close a pane before adding another.")
       return
     }
@@ -251,7 +279,12 @@ extension Workspace {
     let mount = { [weak self] in
       guard let self else { return }
       let pane = Pane.terminal(chat.id, ref.terminalID)
-      if !tab && self.tabs.active == origin && self.leaves.count < 4 {
+      #if !FOX_STORE
+        let fits = down || self.bounds.width >= 860
+      #else
+        let fits = true
+      #endif
+      if !openInTab && fits && self.tabs.active == origin && self.leaves.count < 4 {
         self.showPanel(pane, down: down)
       } else {
         self.tabs.layouts[ref.terminalID] = .pane(pane)
@@ -430,14 +463,46 @@ extension Workspace {
     needsLayout = true
     changed?()
   }
+  #if !FOX_STORE
+    static func terminalPanelWidth(window: CGFloat, room: CGFloat, proposed: CGFloat) -> CGFloat {
+      guard window >= 860 else { return 0 }
+      let cap = min(480, floor(room * 0.4))
+      return min(cap, max(min(260, cap), proposed))
+    }
+  #endif
+
   func layoutPanes() {
-    for (key, host) in panes { host.isHidden = zoomed != nil && key != zoomed }
+    var visible = Set<Pane>()
     var used = Set<UUID>()
     func place(_ tree: Layout, _ rect: NSRect) {
       switch tree {
       case .pane(let key):
-        if let host = panes[key] { host.frame = rect }
+        if let host = panes[key] {
+          visible.insert(key)
+          host.frame = rect
+        }
       case .split(let key, let down, let ratio, let a, let b):
+        #if !FOX_STORE
+          let terminalPanel =
+            !down
+            && a.leaves.contains {
+              if case .chat = $0 { return true }
+              return false
+            }
+            && b.leaves.allSatisfy {
+              if case .terminal = $0 { return true }
+              return false
+            }
+          let panel =
+            terminalPanel
+            ? Self.terminalPanelWidth(
+              window: bounds.width, room: rect.width, proposed: floor(rect.width * (1 - ratio)))
+            : nil
+          if panel == 0 {
+            place(a, rect)
+            return
+          }
+        #endif
         used.insert(key)
         let stacked =
           down
@@ -446,27 +511,49 @@ extension Workspace {
               if case .chat = $0 { return true }
               return false
             }))
-        let length = stacked ? rect.height : rect.width
+        #if FOX_STORE
+          let axisIsDown = stacked
+        #else
+          let axisIsDown = stacked && panel == nil
+        #endif
+        let length = axisIsDown ? rect.height : rect.width
         let minimum = min(length / 2, stacked ? 190 : 320)
-        let offset = max(minimum, min(length - minimum, floor(length * ratio)))
-        let (left, right) = rect.divided(atDistance: offset, from: stacked ? .minYEdge : .minXEdge)
+        let split = max(minimum, min(length - minimum, floor(length * ratio)))
+        #if FOX_STORE
+          let offset = split
+        #else
+          let offset = panel.map { length - $0 } ?? split
+        #endif
+        let (left, right) = rect.divided(
+          atDistance: offset, from: axisIsDown ? .minYEdge : .minXEdge)
         place(a, left)
         place(b, right)
         let d = handles[key] ?? DragHandle()
         handles[key] = d
-        d.vertical = !stacked
+        d.vertical = !axisIsDown
         d.drag = { [weak self] point in
           guard let self, let id = tabs.active else { return }
           tabs.layouts[id] = tabs.layout?.resized(
-            key, (point - (stacked ? rect.minY : rect.minX)) / max(1, length))
+            key, (point - (axisIsDown ? rect.minY : rect.minX)) / max(1, length))
           needsLayout = true
         }
         canvas.put(
-          d, stacked ? rect.minX : right.minX - 3, stacked ? right.minY - 3 : rect.minY,
-          stacked ? rect.width : 6, stacked ? 6 : rect.height)
+          d, axisIsDown ? rect.minX : right.minX - 3, axisIsDown ? right.minY - 3 : rect.minY,
+          axisIsDown ? rect.width : 6, axisIsDown ? 6 : rect.height)
       }
     }
     if let tree = zoomed.map(Layout.pane) ?? tabs.layout { place(tree, canvas.bounds) }
+    #if !FOX_STORE
+      let focused = selected
+    #endif
+    for (key, host) in panes { host.isHidden = !visible.contains(key) }
+    #if !FOX_STORE
+      if let focused, !visible.contains(focused), zoomed == nil,
+        let first = leaves.first(where: { visible.contains($0) }), let host = panes[first]
+      {
+        window?.makeFirstResponder(host.responder)
+      }
+    #endif
     for (key, handle) in handles where !used.contains(key) {
       handle.removeFromSuperview()
       handles[key] = nil

@@ -5,8 +5,19 @@
   @MainActor
   final class SettingsRows: NSScrollView {
     private let body = Surface()
-    private let stack = NSStackView()
     private let style: Style
+    private var sections: [Section] = []
+    private var current: Section {
+      if let section = sections.last { return section }
+      self.section("")
+      return sections[0]
+    }
+
+    private struct Section {
+      let title: NSTextField
+      let card: Surface
+      var items: [SettingsItem] = []
+    }
 
     init(_ style: Style) {
       self.style = style
@@ -15,83 +26,209 @@
       hasVerticalScroller = true
       autohidesScrollers = true
       documentView = body
-      stack.orientation = .vertical
-      stack.alignment = .leading
-      stack.spacing = 9
-      stack.translatesAutoresizingMaskIntoConstraints = false
-      body.addSubview(stack)
-      NSLayoutConstraint.activate([
-        stack.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 2),
-        stack.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -6),
-        stack.topAnchor.constraint(equalTo: body.topAnchor, constant: 3),
-      ])
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override func layout() {
       super.layout()
-      fit()
-    }
-
-    private func fit() {
-      let width = contentSize.width
-      body.setFrameSize(NSSize(width: width, height: body.frame.height))
-      body.layoutSubtreeIfNeeded()
-      body.setFrameSize(NSSize(width: width, height: stack.fittingSize.height + 8))
+      let width = max(0, min(720, contentSize.width - 12))
+      let left = floor((contentSize.width - width) / 2)
+      var y: CGFloat = 4
+      for section in sections where !section.items.isEmpty {
+        if !section.title.stringValue.isEmpty {
+          body.put(section.title, left + 8, y, width - 16, 19)
+          y += 25
+        }
+        var rowY: CGFloat = 0
+        for (index, item) in section.items.enumerated() {
+          let height = item.place(width: width, separated: index > 0)
+          section.card.put(item, 0, rowY, width, height)
+          rowY += height
+        }
+        body.put(section.card, left, y, width, rowY)
+        y += rowY + 21
+      }
+      body.setFrameSize(NSSize(width: contentSize.width, height: max(y, contentSize.height)))
     }
 
     func clear() {
-      for view in stack.arrangedSubviews {
-        stack.removeArrangedSubview(view)
-        view.removeFromSuperview()
-      }
-    }
-
-    func text(_ value: String, heading: Bool = false) {
-      let field = NSTextField(wrappingLabelWithString: value)
-      field.font = style.font(heading ? 0 : -1, heading ? .semibold : .regular)
-      field.textColor = heading ? style.text : style.muted
-      field.maximumNumberOfLines = 0
-      field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-      field.isSelectable = true
-      if heading, let previous = stack.arrangedSubviews.last {
-        stack.setCustomSpacing(17, after: previous)
-      }
-      control(field)
-    }
-
-    func control(_ view: NSView) {
-      stack.addArrangedSubview(view)
-      view.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor).isActive = true
+      sections.removeAll()
+      body.subviews = []
+      contentView.scroll(to: .zero)
+      reflectScrolledClipView(contentView)
       needsLayout = true
     }
 
-    func picker(_ title: String, _ choice: Choice) {
-      let row = NSStackView(views: [style.label(title, -1), choice])
-      row.spacing = 12
-      row.distribution = .fill
-      choice.widthAnchor.constraint(equalToConstant: 232).isActive = true
-      control(row)
-      row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    func section(_ title: String) {
+      let card = Surface()
+      card.paint(style.panel, style.terminal ? 0 : 10, style.line.withAlphaComponent(0.19))
+      let label = style.label(title, -2, style.muted, .semibold)
+      if !title.isEmpty { body.addSubview(label) }
+      body.addSubview(card)
+      sections.append(Section(title: label, card: card))
     }
 
-    func button(_ title: String, _ run: @escaping () -> Void) {
-      let button = style.button(title, nil, run)
-      button.isBordered = true
-      control(button)
+    func item(
+      _ title: String, _ state: String = "", icon: String = "gearshape", image: NSImage? = nil,
+      details: [String] = [], controls: [NSView] = [], multilineTitle: Bool = false
+    ) {
+      let section = current
+      let item = SettingsItem(
+        style, title, state, icon: icon, image: image, details: details, controls: controls,
+        multilineTitle: multilineTitle)
+      section.card.addSubview(item)
+      sections[sections.count - 1].items.append(item)
+      needsLayout = true
     }
 
-    func toggle(_ title: String, on: Bool, change: @escaping (Bool) -> Void) {
-      let button = ActionButton(checkboxWithTitle: title, target: nil, action: nil)
-      button.state = on ? .on : .off
-      button.target = button
-      button.action = #selector(ActionButton.invoke)
-      button.run = { [weak button] in
-        guard let button else { return }
-        change(button.state == .on)
-        button.state = on ? .on : .off
+    func text(_ value: String, heading: Bool = false) {
+      if heading { section(value) } else { item(value, icon: "info.circle", multilineTitle: true) }
+    }
+
+    func action(
+      _ verb: String, for object: String, destructive: Bool = false,
+      _ run: @escaping () -> Void
+    ) -> ActionButton {
+      let button = style.button(verb, nil, run)
+      button.setAccessibilityLabel(verb + " " + object)
+      button.toolTip = verb + " " + object
+      button.isBordered = !destructive
+      if destructive {
+        button.attributedTitle = NSAttributedString(
+          string: verb, attributes: [.foregroundColor: style.red, .font: style.font(-2, .medium)])
       }
-      control(button)
+      return button
+    }
+
+    func picker(
+      _ title: String, _ choice: Choice, state: String = "", icon: String = "slider.horizontal.3"
+    ) {
+      item(title, state, icon: icon, controls: [choice])
+    }
+
+    func toggle(
+      _ title: String, state: String, icon: String = "externaldrive", on: Bool,
+      change: @escaping (Bool) -> Void
+    ) {
+      let control = SettingsSwitch()
+      control.setAccessibilityLabel(title)
+      control.state = on ? .on : .off
+      control.change = { [weak control] in
+        guard let control else { return }
+        change(control.state == .on)
+        control.state = on ? .on : .off
+      }
+      item(title, state, icon: icon, controls: [control])
+    }
+
+    func preview(_ view: SettingsPreview) {
+      let section = current
+      let row = SettingsItem(
+        style, "", "", icon: "", image: nil, details: [], controls: [],
+        multilineTitle: false)
+      row.preview = view
+      row.addSubview(view)
+      section.card.addSubview(row)
+      sections[sections.count - 1].items.append(row)
+      needsLayout = true
+    }
+  }
+
+  @MainActor
+  private final class SettingsSwitch: NSSwitch {
+    var change: (() -> Void)?
+    init() {
+      super.init(frame: .zero)
+      target = self
+      action = #selector(invoke)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func invoke() { change?() }
+  }
+
+  @MainActor
+  private final class SettingsItem: Surface {
+    private let icon = NSImageView()
+    private let title: NSTextField
+    private let state: NSTextField
+    private let details: [NSTextField]
+    private let controls: [NSView]
+    private let separator = Surface()
+    var preview: SettingsPreview?
+
+    init(
+      _ style: Style, _ name: String, _ subtitle: String, icon symbol: String, image: NSImage?,
+      details: [String], controls: [NSView], multilineTitle: Bool
+    ) {
+      title = multilineTitle ? NSTextField(wrappingLabelWithString: name) : style.label(name, -1)
+      title.font = style.font(-1)
+      title.textColor = style.text
+      title.toolTip = name
+      state = style.label(subtitle, -2, style.muted)
+      state.toolTip = subtitle.isEmpty ? nil : subtitle
+      self.details = details.map { value in
+        let field = NSTextField(wrappingLabelWithString: value)
+        field.font = style.font(-2)
+        field.textColor = style.muted
+        field.isSelectable = true
+        return field
+      }
+      self.controls = controls
+      super.init(frame: .zero)
+      icon.image = image ?? NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+      icon.imageScaling = .scaleProportionallyDown
+      icon.contentTintColor = style.accent
+      icon.setAccessibilityElement(false)
+      separator.paint(style.line.withAlphaComponent(0.23))
+      subviews = [separator, icon, title, state] + controls + self.details
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func place(width: CGFloat, separated: Bool) -> CGFloat {
+      if let preview {
+        put(preview, 7, 5, width - 14, 136)
+        return 147
+      }
+      let left: CGFloat = 43
+      let hasState = !state.stringValue.isEmpty
+      let titleHeight = ceil(title.font?.boundingRectForFont.height ?? 16) + 2
+      let stateHeight = ceil(state.font?.boundingRectForFont.height ?? 15) + 2
+      let top: CGFloat = 10
+      var right = width - 12
+      separator.isHidden = !separated
+      put(separator, left, 0, width - left - 12, 1)
+      put(icon, 13, 11, 19, 19)
+      let controlHeight: CGFloat = 25
+      for control in controls.reversed() {
+        let intrinsic = control is NSTextField ? 220 : control.intrinsicContentSize.width
+        let controlWidth = min(max(36, intrinsic + 6), max(36, floor(width * 0.40)))
+        right -= controlWidth
+        let center = hasState ? top + titleHeight / 2 + 1 : 22
+        let height = control is NSSwitch ? control.intrinsicContentSize.height : controlHeight
+        let inset = control is NSSwitch ? 6.0 : 0.0
+        put(control, right + inset, floor(center - height / 2), controlWidth - inset, height)
+        right -= 7
+      }
+      let labelWidth = max(1, right - left)
+      let lines = title.cell?.cellSize(
+        forBounds: NSRect(x: 0, y: 0, width: labelWidth, height: 2000))
+      let titleSize = max(titleHeight, ceil(lines?.height ?? 0))
+      put(title, left, top, labelWidth, titleSize)
+      var y = top + titleSize
+      if hasState {
+        put(state, left, y, width - left - 12, stateHeight)
+        y += stateHeight
+      }
+      for detail in details {
+        let detailWidth = max(1, width - left - 16)
+        let size = detail.cell?.cellSize(
+          forBounds: NSRect(x: 0, y: 0, width: detailWidth, height: 10_000))
+        let detailHeight = max(stateHeight, ceil(size?.height ?? 0))
+        y += 7
+        put(detail, left, y, detailWidth, detailHeight)
+        y += detailHeight
+      }
+      return max(44, y + 10)
     }
   }
 
@@ -102,11 +239,41 @@
       if page == .about {
         let version =
           Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        rows.text(version.map { "Fox \($0)" } ?? "Fox development build", heading: true)
-        if workspace.connected, let server = workspace.status.toolTip { rows.text(server) }
-        if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
-          rows.text("Build " + build)
+        rows.section("Application")
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        let versionLabel = [version, build.map { "Build " + $0 }].compactMap { $0 }
+        rows.item(
+          "Fox", versionLabel.isEmpty ? "Development build" : versionLabel.joined(separator: " · "),
+          icon: "app.fill", image: NSApp.applicationIconImage)
+        rows.item(
+          "Updates", "Manual updates through foxapp.us", icon: "arrow.down.circle",
+          controls: [
+            rows.action("Visit", for: "Fox website") {
+              NSWorkspace.shared.open(URL(string: "https://foxapp.us")!)
+            }
+          ])
+        rows.section("Resources")
+        rows.item(
+          "foxapp.us", "News, downloads and help", icon: "globe",
+          controls: [
+            rows.action("Visit", for: "foxapp.us") {
+              NSWorkspace.shared.open(URL(string: "https://foxapp.us")!)
+            }
+          ])
+        let licence = rows.action("View", for: "open-source licences") { [weak self] in
+          guard let self, let window, workspace.live else { return }
+          let form = SettingsForm(title: "Open-source licences", verb: "Done")
+          for (title, file) in [("Fox", "Fox-LICENSE"), ("Ghostty", "Ghostty-LICENSE")] {
+            if let url = Bundle.main.url(forResource: file, withExtension: nil),
+              let text = try? String(contentsOf: url, encoding: .utf8)
+            {
+              form.multiline(title, value: text).isEditable = false
+            }
+          }
+          form.present(on: window) { nil }
         }
+        rows.item(
+          "Open-source licences", "Fox and Ghostty · MIT", icon: "doc.text", controls: [licence])
         return
       }
       if page == .sharing {
@@ -116,7 +283,12 @@
             ? "No permissions reported." : workspace.permissions.sorted().joined(separator: ", "))
       }
       guard workspace.connected, let server = workspace.server as? RemoteServer else {
-        rows.text("Connect to an environment to view these settings.")
+        if page == .chat { composerSettings(rows) }
+        rows.section("Environment")
+        rows.item(
+          "Connection required", "Connect to an environment to load these settings.",
+          icon: "wifi.slash",
+          controls: [rows.action("Retry", for: "connection") { [weak self] in self?.render() }])
         return
       }
       rows.text("Loading…")
@@ -127,11 +299,15 @@
         do {
           switch section {
           case .maintenance:
+            async let prefs = try? server.hostPreferences()
             async let database = server.settingsDatabase()
             async let report = server.settingsCleanupReport()
-            let data = try await (database, report)
+            let data = try await (database, report, prefs)
             try Task.checkCancellation()
             maintenance(rows, server, database: data.0, report: data.1)
+            if let prefs = data.2 {
+              restartPreferences(rows, server, prefs: prefs)
+            }
           case .learning:
             async let learning = server.settingsLearning()
             async let skills = server.settingsSkills()
@@ -155,13 +331,30 @@
             let agents = try? await discovered
             try Task.checkCancellation()
             toolsPage(rows, server, configured: configured, discovered: agents)
+          case .chat, .worktrees, .sourceControl:
+            let prefs = try await server.hostPreferences()
+            try Task.checkCancellation()
+            switch section {
+            case .chat: chatPreferences(rows, server, prefs: prefs)
+            case .worktrees: worktreePreferences(rows, server, prefs: prefs)
+            default: sourcePreferences(rows, server, prefs: prefs)
+            }
+          case .scheduling:
+            let schedules = try await server.schedules()
+            try Task.checkCancellation()
+            scheduling(rows, server, schedules: schedules)
+          case .diagnostics:
+            let data = try await server.hostDiagnostics()
+            try Task.checkCancellation()
+            diagnostics(rows, data: data)
           default: break
           }
         } catch {
           guard !Task.isCancelled, hostGeneration == generation else { return }
           rows.clear()
-          rows.text("Fox could not load these settings. Check your connection and access.")
-          rows.button("Retry") { [weak self] in self?.render() }
+          rows.item(
+            "Settings unavailable", "Check the connection and your access.", icon: "wifi.slash",
+            controls: [rows.action("Retry", for: "settings") { [weak self] in self?.render() }])
         }
       }
     }
@@ -171,50 +364,58 @@
       configured: SettingsTools, discovered: [SettingsAgentTool]?
     ) {
       rows.clear()
-      rows.text("MCP servers", heading: true)
-      rows.button("Add HTTP server…") { [weak self, weak rows] in
-        guard let self, let rows else { return }
-        editTool(rows, server, http: true)
-      }
-      rows.button("Add command server…") { [weak self, weak rows] in
-        guard let self, let rows else { return }
-        editTool(rows, server, http: false)
-      }
-      if configured.mcpServers.isEmpty { rows.text("No configured MCP servers.") }
-      for tool in configured.mcpServers {
-        rows.text(tool.name + (tool.enabled ? " · On" : " · Off"))
-        if tool.definedBy == "settings" {
-          rows.button("Remove \(tool.name)…") { [weak self, weak rows] in
-            guard let self, let rows else { return }
-            confirm(
-              "Remove \(tool.name)?",
-              message: "New agent sessions will stop using this MCP server.", action: "Remove"
-            ) {
-              self.hostAction(rows) { try await server.settingsRemoveTool(tool.name) }
+      rows.section("MCP servers")
+      for (name, state, http) in [
+        ("HTTP server", "Connect to a tool server by URL.", true),
+        ("Command server", "Run a tool server on this computer.", false),
+      ] {
+        rows.item(
+          name, state, icon: "plus.circle",
+          controls: [
+            rows.action("Add", for: name) { [weak self, weak rows] in
+              guard let self, let rows else { return }
+              editTool(rows, server, http: http)
             }
-          }
-        }
+          ])
       }
-      rows.text("Agent MCP servers", heading: true)
-      if let discovered {
-        if discovered.isEmpty { rows.text("No MCP servers found in agent configurations.") }
-        for tool in discovered {
-          let status =
-            tool.unsupported != nil
-            ? " · Unsupported transport"
-            : tool.sources.allSatisfy({ $0.disabled == true }) ? " · Off" : ""
-          rows.text(tool.name + status)
+      for tool in configured.mcpServers {
+        var controls: [NSView] = []
+        if tool.definedBy == "settings" {
+          controls.append(
+            rows.action("Remove", for: tool.name, destructive: true) {
+              [weak self, weak rows] in
+              guard let self, let rows else { return }
+              confirm(
+                "Remove \(tool.name)?",
+                message: "New agent sessions will stop using this MCP server.", action: "Remove"
+              ) {
+                self.hostAction(rows) { try await server.settingsRemoveTool(tool.name) }
+              }
+            })
         }
-      } else {
-        rows.text("Agent configurations are unavailable on this connection.")
+        rows.item(tool.name, tool.enabled ? "On" : "Off", icon: "server.rack", controls: controls)
       }
-      rows.text("Skills", heading: true)
-      if configured.skills.isEmpty { rows.text("No skills available.") }
+      rows.section("Agent MCP servers")
+      for tool in discovered ?? [] {
+        let state =
+          tool.unsupported != nil
+          ? "Unsupported transport"
+          : tool.sources.allSatisfy({ $0.disabled == true }) ? "Off" : "Available"
+        rows.item(tool.name, state, icon: "server.rack")
+      }
+      if discovered?.isEmpty != false {
+        rows.item(
+          "Agent configurations",
+          discovered == nil ? "Unavailable on this connection." : "No MCP servers found.",
+          icon: "server.rack",
+          controls: [
+            rows.action("Refresh", for: "agent configurations") { [weak self] in self?.render() }
+          ])
+      }
+      rows.section("Skills")
       for skill in configured.skills {
-        rows.text(skill.name + (skill.enabled ? " · On" : " · Off"))
-        if let description = skill.description { rows.text(description) }
+        rows.item(skill.name, skill.description ?? (skill.enabled ? "On" : "Off"), icon: "book")
       }
-      rows.button("Refresh") { [weak self] in self?.render() }
     }
 
     func maintenance(
@@ -222,24 +423,20 @@
       report: SettingsCleanup?
     ) {
       rows.clear()
+      rows.section("Storage")
       if let database {
-        rows.text("Database", heading: true)
-        rows.text(
-          bytes(database.databaseBytes) + " used. " + bytes(database.reclaimableBytes)
-            + " reclaimable.")
+        rows.item(
+          "Database",
+          bytes(database.databaseBytes) + " used · " + bytes(database.reclaimableBytes)
+            + " reclaimable",
+          icon: "internaldrive")
       }
-      rows.text("Storage cleanup", heading: true)
-      if let report {
-        rows.text(
-          "Last cleanup removed \(report.counts.removed) items and freed \(bytes(report.bytesFreed))."
-        )
-        if report.counts.failed > 0 {
-          rows.text("\(report.counts.failed) items could not be cleaned up.")
-        }
-      } else {
-        rows.text("No cleanup recorded.")
-      }
-      rows.button("Clean up now…") { [weak self, weak rows] in
+      let state =
+        report.map {
+          "\($0.counts.removed) removed · \(bytes($0.bytesFreed)) freed · \($0.counts.failed) failed"
+        } ?? "No cleanup recorded yet."
+      let clean = rows.action("Clean Up", for: "storage", destructive: true) {
+        [weak self, weak rows] in
         guard let self, let rows else { return }
         confirm(
           "Clean up storage?", message: "Fox applies the retention rules on this environment.",
@@ -248,6 +445,7 @@
           self.hostAction(rows) { _ = try await server.settingsRunCleanup() }
         }
       }
+      rows.item("Storage cleanup", state, icon: "trash", controls: [clean])
     }
 
     private func bytes(_ count: Int64) -> String {
@@ -259,62 +457,85 @@
       skills: [SettingsSkill]
     ) {
       rows.clear()
+      rows.section("Preferences")
       let modes = [("Off", "off"), ("Ask first", "ask"), ("Automatic", "automatic")]
       let selection = modes.first { $0.1 == learning.mode }?.0 ?? ""
+      let mode = Choice("Improve skills", modes.map { $0.0 }, selection) {
+        [weak self, weak rows] label in
+        guard let self, let rows, let value = modes.first(where: { $0.0 == label })?.1 else {
+          return
+        }
+        hostAction(rows) { try await server.settingsLearningMode(value) }
+      }
       rows.picker(
-        "Improve skills",
-        Choice("Improve skills", modes.map { $0.0 }, selection) { [weak self, weak rows] label in
-          guard let self, let rows, let mode = modes.first(where: { $0.0 == label })?.1 else {
-            return
-          }
-          hostAction(rows) { try await server.settingsLearningMode(mode) }
-        })
-      rows.text("Rule changes", heading: true)
+        "Improve skills", mode, state: "Review improvements learned from past work.", icon: "book")
+      rows.section("Rule changes")
       let entries = learning.entries.filter { $0.status != "dismissed" }
-      if entries.isEmpty { rows.text("No rule changes yet.") }
+      if entries.isEmpty {
+        rows.item(
+          "No rule changes", "Proposed and applied changes appear here.",
+          icon: "list.bullet.rectangle")
+      }
       var seen = [String: Set<String>]()
       for entry in entries {
-        rows.text(
-          entry.name + " · " + entry.status.replacingOccurrences(of: "-", with: " ").capitalized)
-        if let summary = entry.summary { rows.text(summary) }
-        if let removed = entry.removed { rows.text("Before: " + removed) }
-        if let added = entry.added { rows.text("After: " + added) }
+        let title = entry.summary ?? "Rule change"
+        var controls: [NSView] = []
         switch entry.status {
         case "ready", "waiting":
-          ruleButton("Use it", "keep", entry.id, rows, server)
+          controls.append(ruleButton("Use", title, "keep", entry.id, rows, server))
         case "kept":
           if seen[entry.projectId, default: []].insert(entry.name).inserted {
-            ruleButton("Undo", "undo", entry.id, rows, server)
+            controls.append(ruleButton("Undo", title, "undo", entry.id, rows, server))
           }
         default: break
         }
+        var details = [entry.removed.map { "Before  " + $0 }, entry.added.map { "After  " + $0 }]
+          .compactMap { $0 }
+        if let baseline = entry.baseline, let candidate = entry.candidate {
+          let total = entry.total.map { " of " + String($0.formatted()) } ?? ""
+          details.append(
+            "Results  \(baseline.formatted())\(total) before · \(candidate.formatted())\(total) after"
+          )
+        }
+        rows.item(
+          title, entry.status.replacingOccurrences(of: "-", with: " ").capitalized,
+          icon: "text.badge.checkmark", details: details, controls: controls,
+          multilineTitle: true)
       }
       if let lessons = learning.lessons, !lessons.isEmpty {
-        rows.text("Learned rules", heading: true)
+        rows.section("Learned rules")
         for lesson in lessons {
-          rows.text(lesson.project)
-          rows.text(lesson.text)
-          if lesson.on == true && !lesson.disabled {
-            ruleButton("Turn off", "disable-lesson", lesson.id, rows, server)
-          } else {
-            ruleButton("Use rule", "use-lesson", lesson.id, rows, server)
+          let active = lesson.on == true && !lesson.disabled
+          var details: [String] = []
+          if let uses = lesson.uses {
+            details.append("With rule  \(uses.given - uses.givenFailures)/\(uses.given) passed")
+            details.append(
+              "Without rule  \(uses.heldOut - uses.heldOutFailures)/\(uses.heldOut) passed")
           }
+          let control = ruleButton(
+            active ? "Undo" : "Use", lesson.text,
+            active ? "disable-lesson" : "use-lesson", lesson.id, rows, server)
+          rows.item(
+            lesson.text, lesson.project + (active ? " · Active" : " · Off"),
+            icon: "book", details: details, controls: [control], multilineTitle: true)
         }
       }
-      rows.text("Saved skills", heading: true)
-      rows.button("New skill…") { [weak self, weak rows] in
-        guard let self, let rows else { return }
-        editSkill(rows, server, skill: nil)
-      }
-      if skills.isEmpty { rows.text("No saved skills.") }
+      rows.section("Saved skills")
+      rows.item(
+        "New skill", "Save instructions an agent can reuse.", icon: "plus.circle",
+        controls: [
+          rows.action("Add", for: "skill") { [weak self, weak rows] in
+            guard let self, let rows else { return }
+            editSkill(rows, server, skill: nil)
+          }
+        ])
       for skill in skills {
-        rows.text(skill.name, heading: true)
-        rows.text(skill.description)
-        rows.button("Edit \(skill.name)…") { [weak self, weak rows] in
+        let edit = rows.action("Edit", for: skill.name) { [weak self, weak rows] in
           guard let self, let rows else { return }
           editSkill(rows, server, skill: skill)
         }
-        rows.button("Remove \(skill.name)…") { [weak self, weak rows] in
+        let remove = rows.action("Remove", for: skill.name, destructive: true) {
+          [weak self, weak rows] in
           guard let self, let rows else { return }
           confirm(
             "Remove \(skill.name)?", message: "The skill will be removed from this environment.",
@@ -323,15 +544,23 @@
             self.hostAction(rows) { try await server.settingsRemoveSkill(skill) }
           }
         }
+        rows.item(skill.name, skill.description, icon: "book", controls: [edit, remove])
       }
     }
 
     private func ruleButton(
-      _ title: String, _ action: String, _ id: String, _ rows: SettingsRows, _ server: RemoteServer
-    ) {
-      rows.button(title) { [weak self, weak rows] in
+      _ verb: String, _ name: String, _ action: String, _ id: String, _ rows: SettingsRows,
+      _ server: RemoteServer
+    ) -> ActionButton {
+      rows.action(verb, for: name, destructive: verb == "Undo") { [weak self, weak rows] in
         guard let self, let rows else { return }
-        hostAction(rows) { try await server.settingsLearningAction(action, id: id) }
+        if verb == "Undo" {
+          confirm("Undo rule change?", message: name, action: "Undo") {
+            self.hostAction(rows) { try await server.settingsLearningAction(action, id: id) }
+          }
+        } else {
+          hostAction(rows) { try await server.settingsLearningAction(action, id: id) }
+        }
       }
     }
 
@@ -340,49 +569,61 @@
       clients: [SettingsClient], chats: [SettingsSharedChat]?
     ) {
       rows.clear()
-      rows.text("Session permissions", heading: true)
-      rows.text(workspace.permissions.sorted().joined(separator: ", "))
-      rows.text("Authorized clients", heading: true)
-      if clients.isEmpty { rows.text("No authorized clients shown.") }
-      for client in clients where client.pairedComputer != true {
+      rows.section("Authorized clients")
+      let devices = clients.filter { $0.pairedComputer != true }
+      if devices.isEmpty {
+        rows.item(
+          "No authorized clients", "Devices appear here after pairing.", icon: "desktopcomputer")
+      }
+      for client in devices {
         let name = client.client.label ?? client.client.os ?? client.client.deviceType.capitalized
-        rows.text(
-          name
-            + (client.current
-              ? " · This session" : client.connected ? " · Connected" : " · Offline"))
-        guard !client.current else { continue }
-        rows.button("Revoke \(name)…") { [weak self, weak rows] in
-          guard let self, let rows else { return }
-          confirm(
-            "Revoke access for \(name)?", message: "The client will need to pair again.",
-            action: "Revoke"
-          ) {
-            self.hostAction(rows) { try await server.revoke(sessionID: client.sessionId) }
-          }
+        let status = client.current ? "This session" : client.connected ? "Connected" : "Offline"
+        var controls: [NSView] = []
+        if !client.current {
+          controls.append(
+            rows.action("Revoke", for: name, destructive: true) { [weak self, weak rows] in
+              guard let self, let rows else { return }
+              confirm(
+                "Revoke access for \(name)?", message: "The client will need to pair again.",
+                action: "Revoke"
+              ) {
+                self.hostAction(rows) { try await server.revoke(sessionID: client.sessionId) }
+              }
+            })
         }
+        rows.item(
+          name, status, icon: client.client.deviceType == "mobile" ? "iphone" : "desktopcomputer",
+          controls: controls)
       }
-      rows.text("Shared chats", heading: true)
-      guard let chats else {
-        rows.text("Shared chats are unavailable on this connection.")
-        return
+      rows.section("Shared chats")
+      if chats?.isEmpty != false {
+        rows.item(
+          "Guest links", chats == nil ? "Unavailable on this connection." : "No active links.",
+          icon: "link")
       }
-      if chats.isEmpty { rows.text("No active guest links.") }
-      for chat in chats {
-        rows.button(chat.title) { [weak self] in
+      for chat in chats ?? [] {
+        let open = rows.action("Open", for: chat.title) { [weak self] in
           self?.workspace.open(chat.threadId)
           self?.window?.close()
         }
-        if let guest = chat.guestName { rows.text(guest + " is a guest.") }
-        rows.button("Stop sharing…") { [weak self, weak rows] in
+        let stop = rows.action("Revoke", for: chat.title, destructive: true) {
+          [weak self, weak rows] in
           guard let self, let rows else { return }
           confirm(
-            "Stop sharing this chat?", message: "The guest link will stop working.",
-            action: "Stop Sharing"
+            "Revoke access to \(chat.title)?", message: "The guest link will stop working.",
+            action: "Revoke"
           ) {
             self.hostAction(rows) { try await server.settingsStopSharing(chat) }
           }
         }
+        rows.item(
+          chat.title, chat.guestName ?? "Active link", icon: "link", controls: [open, stop])
       }
+      rows.section("This session")
+      let scopes = workspace.permissions.sorted()
+      rows.item(
+        "Permissions", scopes.isEmpty ? "No permissions reported." : "\(scopes.count) granted",
+        icon: "lock.shield", details: scopes.isEmpty ? [] : [scopes.joined(separator: ", ")])
     }
 
     func environments(
@@ -390,22 +631,17 @@
       memory: SettingsMemory?
     ) {
       rows.clear()
-      rows.text("Paired computers", heading: true)
-      if computers.computers.isEmpty { rows.text("No paired computers.") }
+      rows.section("Paired computers")
       for computer in computers.computers {
         let access = [("Memory", "memory"), ("Workers", "workers"), ("Full access", "full-access")]
-        rows.text(
-          [computer.label, computer.status?.capitalized].compactMap { $0 }.joined(separator: " · "))
+        var controls: [NSView] = []
         if let selected = access.first(where: { $0.1 == computer.access })?.0 {
-          rows.picker(
-            "Access for " + computer.label,
-            Choice(
-              "Access for " + computer.label, access.map { $0.0 }, selected
-            ) { [weak self, weak rows] label in
-              guard let self, let rows, let value = access.first(where: { $0.0 == label })?.1 else {
-                return
-              }
-              if label == selected { return }
+          controls.append(
+            Choice("Access for " + computer.label, access.map { $0.0 }, selected) {
+              [weak self, weak rows] label in
+              guard let self, let rows, let value = access.first(where: { $0.0 == label })?.1,
+                label != selected
+              else { return }
               confirm(
                 "Change access for \(computer.label)?",
                 message: "Allow \(label.lowercased()) access to this computer.",
@@ -417,150 +653,160 @@
               }
             })
         }
-        rows.button("Remove \(computer.label)…") { [weak self, weak rows] in
-          guard let self, let rows else { return }
-          confirm(
-            "Remove \(computer.label)?",
-            message: "Work and memory will stop syncing with this computer.", action: "Remove"
-          ) {
-            self.hostAction(rows) {
-              try await server.settingsRemoveComputer(computer.environmentId)
+        controls.append(
+          rows.action("Remove", for: computer.label, destructive: true) {
+            [weak self, weak rows] in
+            guard let self, let rows else { return }
+            confirm(
+              "Remove \(computer.label)?",
+              message: "Work and memory will stop syncing with this computer.", action: "Remove"
+            ) {
+              self.hostAction(rows) {
+                try await server.settingsRemoveComputer(computer.environmentId)
+              }
             }
-          }
-        }
+          })
+        let status =
+          computer.status == "on" ? "Connected" : computer.status?.capitalized ?? "Paired"
+        rows.item(computer.label, status, icon: "desktopcomputer", controls: controls)
       }
       pairing(rows, server, step: computers.step)
-      rows.text("FoxDB memory sync", heading: true)
-      guard let memory else {
-        rows.text("Memory sync is unavailable on this connection.")
+      rows.section("FoxDB memory sync")
+      guard let memory, memory.problem == nil else {
+        rows.item("Project memory", "Unavailable on this connection.", icon: "externaldrive")
         return
       }
-      if memory.problem != nil {
-        rows.text("This environment cannot share memory right now.")
-        return
+      if memory.projects.isEmpty {
+        rows.item(
+          "Project memory", "Add a project to share its notes across computers.",
+          icon: "externaldrive")
       }
-      rows.text("Paired computers with sharing enabled can change and delete shared project notes.")
-      if memory.projects.isEmpty { rows.text("There are no projects on this computer.") }
       for project in memory.projects {
-        rows.toggle(project.title, on: project.on) { [weak self, weak rows] enabled in
+        let state =
+          project.heldBack > 0
+          ? "\(project.heldBack) private notes stay on this computer."
+          : project.on ? "Shared computers can edit these notes." : "Notes stay on this computer."
+        rows.toggle(project.title, state: state, on: project.on) { [weak self, weak rows] enabled in
           guard let self, let rows else { return }
           hostAction(rows) {
             try await server.settingsSetMemory(project.projectId, enabled: enabled)
           }
-        }
-        if project.heldBack > 0 {
-          rows.text("\(project.heldBack) private notes stay on this computer.")
         }
       }
       for computer in memory.computers {
         let label =
           computers.computers.first { $0.environmentId == computer.environmentId }?.label
           ?? "Paired computer"
-        if computer.syncing {
-          rows.text("\(label) is syncing.")
-        } else {
-          if computer.problem != nil { rows.text("Could not sync with \(label).") }
-          rows.button("Sync with \(label)") { [weak self, weak rows] in
-            guard let self, let rows else { return }
-            hostAction(rows) { try await server.settingsSyncMemory(computer.environmentId) }
-          }
+        var actions: [NSView] = []
+        if !computer.syncing {
+          actions.append(
+            rows.action("Sync", for: label) { [weak self, weak rows] in
+              guard let self, let rows else { return }
+              hostAction(rows) { try await server.settingsSyncMemory(computer.environmentId) }
+            })
         }
+        let state =
+          computer.syncing ? "Syncing" : computer.problem != nil ? "Sync failed" : "Available"
+        rows.item(label, state, icon: "arrow.triangle.2.circlepath", controls: actions)
         for offer in computer.offers {
           let projects = memory.projects.map { ($0.title, $0.projectId) }
-          rows.text("\(label) shares \(offer.label).")
           let choice = Choice(
-            "Match \(offer.label) to a project", ["Choose project…"] + projects.map { $0.0 },
-            "Choose project…"
+            "Match \(offer.label) to a project",
+            ["Choose project…"] + projects.map { $0.0 }, "Choose project…"
           ) {
             [weak self, weak rows] title in
             let matches = projects.filter { $0.0 == title }
             guard let self, let rows, matches.count == 1, let id = matches.first?.1 else { return }
             hostAction(rows) { try await server.settingsConnectMemory(offer.key, to: id) }
           }
-          rows.control(choice)
+          rows.item(offer.label, "Shared by " + label, icon: "folder", controls: [choice])
         }
       }
     }
 
     private func pairing(_ rows: SettingsRows, _ server: RemoteServer, step: SettingsComputers.Step)
     {
+      let refresh = rows.action("Refresh", for: "pairing") { [weak self] in self?.render() }
+      let cancel = rows.action("Cancel", for: "pairing") { [weak self, weak rows] in
+        guard let self, let rows else { return }
+        hostAction(rows) { try await server.settingsCancelPairing() }
+      }
       switch step.step {
       case "code":
-        if let code = step.code { rows.text("Pairing code: \(code)", heading: true) }
-        rows.text("Enter this code and the address on the other computer.")
-        for address in step.addresses ?? [] { rows.text(address) }
+        rows.item(
+          step.code.map { "Pairing code  " + $0 } ?? "Pairing code",
+          "Enter this code and the address on the other computer.", icon: "link",
+          details: step.addresses ?? [], controls: [refresh, cancel])
       case "confirm":
-        if let other = step.other, let digits = step.digits {
-          rows.text("Check the code on \(other.label): \(digits)", heading: true)
-        }
+        let title = step.other?.label ?? "Other computer"
+        let waiting = step.confirmed == true || (step.showedCode == true && step.asked == nil)
+        let state =
+          waiting ? "Waiting for the other computer." : "Check the code on both computers."
+        var actions: [NSView] = [refresh, cancel]
+        var details = step.digits.map { ["Code  " + $0] } ?? []
         if step.replaces == true || step.linked == true {
-          rows.text("This computer already has a connection with that identity.")
+          details.append("This computer already has a connection with that identity.")
         }
-        if step.confirmed == true || (step.showedCode == true && step.asked == nil) {
-          rows.text("Waiting for the other computer.")
-        } else {
-          let labels = ["Memory", "Workers", "Full access"]
-          let values = ["memory", "workers", "full-access"]
-          let selected = step.asked.flatMap { values.firstIndex(of: $0) } ?? 0
-          let access = Choice("Access for the other computer", labels, labels[selected]) { _ in }
-          rows.control(access)
-          rows.button("Confirm pairing…") { [weak self, weak rows, weak access] in
-            guard let self, let rows, let access,
-              values.indices.contains(access.indexOfSelectedItem)
-            else { return }
-            let index = access.indexOfSelectedItem
-            confirm(
-              "Pair with \(step.other?.label ?? "this computer")?",
-              message:
-                "Confirm the displayed code matches and grant \(labels[index].lowercased()) access.",
-              action: "Pair"
-            ) {
-              self.hostAction(rows) {
-                try await server.settingsConfirmPairing(access: values[index])
+        if !waiting {
+          actions.append(
+            rows.action("Confirm", for: title) { [weak self, weak rows] in
+              guard let self, let rows, let window, workspace.live else { return }
+              let labels = ["Memory", "Workers", "Full access"]
+              let values = ["memory", "workers", "full-access"]
+              let selected = step.asked.flatMap { values.firstIndex(of: $0) } ?? 0
+              let access = Choice("Access", labels, labels[selected]) { _ in }
+              let form = SettingsForm(title: "Pair with \(title)?", verb: "Pair")
+              if let digits = step.digits {
+                form.note("Check that \(digits) appears on both computers.")
               }
-            }
-          }
+              form.add("Access for the other computer", access, height: 26)
+              form.present(on: window) { [weak self, weak rows] in
+                guard let self, let rows, values.indices.contains(access.indexOfSelectedItem) else {
+                  return nil
+                }
+                let value = values[access.indexOfSelectedItem]
+                hostAction(rows) { try await server.settingsConfirmPairing(access: value) }
+                return nil
+              }
+            })
         }
+        rows.item(title, state, icon: "link", details: details, controls: actions)
       default:
-        rows.text("Pair another computer", heading: true)
-        if step.step == "failed" {
-          rows.text("Pairing failed. Check both computers and try again.")
-        }
-        if step.step == "paired" { rows.text("Computer paired.") }
-        rows.button("Show pairing code") { [weak self, weak rows] in
+        let state =
+          step.step == "failed"
+          ? "Pairing failed. Check both computers and try again."
+          : step.step == "paired"
+            ? "Computer paired." : "Share work and memory with another computer."
+        let show = rows.action("Show Code", for: "pairing") { [weak self, weak rows] in
           guard let self, let rows else { return }
           hostAction(rows) { try await server.settingsShowPairingCode() }
         }
-        let address = NSTextField()
-        address.placeholderString = "Computer address"
-        address.setAccessibilityLabel("Computer address")
-        rows.control(address)
-        let code = NSSecureTextField()
-        code.placeholderString = "Pairing code"
-        code.setAccessibilityLabel("Pairing code")
-        rows.control(code)
-        rows.button("Join computer") { [weak self, weak rows, weak address, weak code] in
-          guard let self, let rows, let address, let code else { return }
-          let endpoint = address.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-          let value = code.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-          guard (1...64).contains(endpoint.count), (1...64).contains(value.count) else {
-            rows.text("Enter a computer address and pairing code.")
-            return
+        let join = rows.action("Join", for: "computer") { [weak self, weak rows] in
+          guard let self, let rows, let window, workspace.live else { return }
+          let form = SettingsForm(title: "Join computer", verb: "Join")
+          let address = form.field("Computer address")
+          let code = NSSecureTextField()
+          code.setAccessibilityLabel("Pairing code")
+          form.add("Pairing code", code, height: 24)
+          form.present(on: window) { [weak self, weak rows] in
+            guard let self, let rows else { return nil }
+            let endpoint = address.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = code.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard (1...64).contains(endpoint.count), (1...64).contains(value.count) else {
+              return "Enter a computer address and pairing code."
+            }
+            code.stringValue = ""
+            hostAction(rows) {
+              try await server.settingsJoinComputer(address: endpoint, code: value)
+            }
+            return nil
           }
-          code.stringValue = ""
-          hostAction(rows) { try await server.settingsJoinComputer(address: endpoint, code: value) }
         }
+        rows.item("Pair a computer", state, icon: "link", controls: [show, join])
       }
-      if step.step == "confirm" || step.step == "code" {
-        rows.button("Cancel pairing") { [weak self, weak rows] in
-          guard let self, let rows else { return }
-          hostAction(rows) { try await server.settingsCancelPairing() }
-        }
-      }
-      rows.button("Refresh computers") { [weak self] in self?.render() }
     }
 
-    private func confirm(
+    func confirm(
       _ title: String, message: String, action: String, perform: @escaping () -> Void = {}
     ) {
       guard let window, workspace.live else { return }
@@ -590,8 +836,9 @@
         } catch {
           guard let self, let rows, hostGeneration == generation else { return }
           rows.clear()
-          rows.text("Fox could not confirm the change. Refresh to check the current settings.")
-          rows.button("Refresh") { [weak self] in self?.render() }
+          rows.item(
+            "Change unconfirmed", "Refresh before trying again.", icon: "exclamationmark.circle",
+            controls: [rows.action("Refresh", for: "settings") { [weak self] in self?.render() }])
         }
       }
     }

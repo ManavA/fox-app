@@ -7,22 +7,35 @@
       let rows = SettingsRows(workspace.s)
       addSubview(rows)
       let providers = workspace.providers
+      rows.section("Installed agents")
+      let refresh = (workspace.server as? RemoteServer).map { server in
+        rows.action("Refresh", for: "agents") { [weak self, weak rows] in
+          guard let self, let rows else { return }
+          hostAction(rows) {
+            self.workspace.providers = try await server.settingsRefreshAgents()
+          }
+        }
+      }
       guard
         let agent = providers.first(where: { $0.instanceId == selectedAgent }) ?? providers.first
       else {
-        rows.text("No agents reported. Check the environment connection.")
+        rows.item(
+          "No agents reported", "Connect to an environment to see its agents.",
+          icon: "person.crop.circle", controls: refresh.map { [$0] } ?? [])
         return
       }
-      rows.text("Installed agents", heading: true)
       for provider in providers {
         let status = provider.status?.capitalized ?? "Unknown"
-        rows.text(provider.title + " · " + status)
+        rows.item(provider.settingsName, status, icon: "person.crop.circle", image: provider.icon)
+      }
+      if let refresh {
+        rows.item(
+          "Agent health", "Check the current status of installed agents.",
+          icon: "heart.text.square",
+          controls: [refresh])
       }
 
-      let agentTitles = providers.map { provider in
-        providers.filter { $0.title == provider.title }.count == 1
-          ? provider.title : provider.title + " (" + provider.instanceId + ")"
-      }
+      let agentTitles = distinctDisplayNames(providers.map(\.settingsName))
       let agentIndex = providers.firstIndex { $0.instanceId == agent.instanceId } ?? 0
       rows.text("Model options", heading: true)
       rows.picker(
@@ -39,10 +52,7 @@
         rows.text("This agent has no models available.")
         return
       }
-      let modelTitles = models.map { item in
-        models.filter { $0.name == item.name }.count == 1
-          ? item.name : item.name + " (" + item.slug + ")"
-      }
+      let modelTitles = distinctDisplayNames(models.map(\.settingsName))
       let modelIndex = models.firstIndex { $0.slug == model.slug } ?? 0
       rows.picker(
         "Model",
@@ -78,14 +88,30 @@
             }
           })
       }
-      if let server = workspace.server as? RemoteServer {
-        rows.button("Refresh agents") { [weak self, weak rows] in
-          guard let self, let rows else { return }
-          hostAction(rows) {
-            self.workspace.providers = try await server.settingsRefreshAgents()
-          }
-        }
+    }
+  }
+
+  func distinctDisplayNames(_ names: [String]) -> [String] {
+    var used = Set<String>()
+    return names.map { name in
+      var title = name
+      var index = 2
+      while !used.insert(title).inserted {
+        title = "\(name) (\(index))"
+        index += 1
       }
+      return title
+    }
+  }
+
+  extension Provider.Model {
+    var settingsName: String { name == "multi-turn" ? "Multi turn" : name }
+  }
+
+  extension Provider {
+    var settingsName: String {
+      instanceId == "devReplay" && (displayName == nil || displayName == instanceId)
+        ? "Replay" : title
     }
   }
 #endif
