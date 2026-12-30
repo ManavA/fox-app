@@ -1,4 +1,5 @@
 import AppKit
+import FoxKit
 import FoxTerm
 import UniformTypeIdentifiers
 
@@ -6,6 +7,7 @@ struct CustomTheme: Codable, Equatable, Identifiable {
   let id, name: String
   var light, dark: ThemeColors?
   var css: String? = nil
+  var collectionName: String? = nil
 
   var look: Look {
     Look(
@@ -84,6 +86,36 @@ struct CustomTheme: Codable, Equatable, Identifiable {
     return name.isEmpty ? "Imported theme" : name
   }
 
+  private static func fileRGB(_ raw: String) throws -> Int {
+    if raw.first == "#", raw.count == 7, let value = Int(raw.dropFirst(), radix: 16) {
+      return value
+    }
+    guard raw.hasPrefix("oklch("), raw.hasSuffix(")") else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    let terms = raw.dropFirst(6).dropLast().split(whereSeparator: \.isWhitespace)
+    guard terms.count >= 3, let lightness = Double(terms[0]), let chroma = Double(terms[1]),
+      let hue = Double(terms[2]), (0...1).contains(lightness), (0...1).contains(chroma),
+      hue.isFinite
+    else { throw CocoaError(.fileReadCorruptFile) }
+    let angle = hue.truncatingRemainder(dividingBy: 360) * .pi / 180
+    let a = chroma * cos(angle)
+    let b = chroma * sin(angle)
+    func cube(_ x: Double) -> Double { x * x * x }
+    let l = cube(lightness + 0.3963377774 * a + 0.2158037573 * b)
+    let m = cube(lightness - 0.1055613458 * a - 0.0638541728 * b)
+    let s = cube(lightness - 0.0894841775 * a - 1.2914855480 * b)
+    func channel(_ linear: Double) -> Int {
+      let value = min(1, max(0, linear))
+      let srgb = value <= 0.0031308 ? 12.92 * value : 1.055 * pow(value, 1 / 2.4) - 0.055
+      return Int(round(srgb * 255))
+    }
+    let red = channel(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)
+    let green = channel(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)
+    let blue = channel(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
+    return red << 16 | green << 8 | blue
+  }
+
   static func importFoxFile(_ data: Data) throws -> Self {
     struct File: Decodable {
       let version: Int
@@ -100,53 +132,24 @@ struct CustomTheme: Codable, Equatable, Identifiable {
     guard file.version == 1, (1...100).contains(label.count),
       ["light", "dark"].contains(file.appearance), (file.css?.utf16.count ?? 0) <= 100_000
     else { throw CocoaError(.fileReadCorruptFile) }
-    func rgb(_ raw: String) throws -> Int {
-      if raw.first == "#", raw.count == 7, let value = Int(raw.dropFirst(), radix: 16) {
-        return value
-      }
-      guard raw.hasPrefix("oklch("), raw.hasSuffix(")") else {
-        throw CocoaError(.fileReadCorruptFile)
-      }
-      let terms = raw.dropFirst(6).dropLast().split(whereSeparator: \.isWhitespace)
-      guard terms.count >= 3, let lightness = Double(terms[0]), let chroma = Double(terms[1]),
-        let hue = Double(terms[2]), (0...1).contains(lightness), (0...1).contains(chroma),
-        hue.isFinite
-      else { throw CocoaError(.fileReadCorruptFile) }
-      let angle = hue.truncatingRemainder(dividingBy: 360) * .pi / 180
-      let a = chroma * cos(angle)
-      let b = chroma * sin(angle)
-      func cube(_ x: Double) -> Double { x * x * x }
-      let l = cube(lightness + 0.3963377774 * a + 0.2158037573 * b)
-      let m = cube(lightness - 0.1055613458 * a - 0.0638541728 * b)
-      let s = cube(lightness - 0.0894841775 * a - 1.2914855480 * b)
-      func channel(_ linear: Double) -> Int {
-        let value = min(1, max(0, linear))
-        let srgb = value <= 0.0031308 ? 12.92 * value : 1.055 * pow(value, 1 / 2.4) - 0.055
-        return Int(round(srgb * 255))
-      }
-      let red = channel(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)
-      let green = channel(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)
-      let blue = channel(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
-      return red << 16 | green << 8 | blue
-    }
     func palette(for mode: String, base: ThemeColors) throws -> ThemeColors? {
       guard let raw = mode == file.appearance ? file.colors : file.variants?[mode] else {
         return nil
       }
       var colors = base
       for (role, key) in roles {
-        if let value = raw[role] { colors[keyPath: key] = try rgb(value) }
+        if let value = raw[role] { colors[keyPath: key] = try fileRGB(value) }
       }
       for (role, key) in states {
-        if let value = file.states?[mode]?[role] { colors[keyPath: key] = try rgb(value) }
+        if let value = file.states?[mode]?[role] { colors[keyPath: key] = try fileRGB(value) }
       }
       if let code = file.syntax?[mode] {
         for name in colors.code.keys {
-          if let value = code[name]?.color { colors.code[name] = try rgb(value) }
+          if let value = code[name]?.color { colors.code[name] = try fileRGB(value) }
         }
       }
       if let ansi = file.terminalPalette?[mode], ansi.count == 16 {
-        colors.ansi = try ansi.map(rgb)
+        colors.ansi = try ansi.map(fileRGB)
       }
       return colors
     }
@@ -154,6 +157,67 @@ struct CustomTheme: Codable, Equatable, Identifiable {
       id: "native-" + UUID().uuidString.lowercased(), name: label,
       light: try palette(for: "light", base: Look.fox.light!),
       dark: try palette(for: "dark", base: Look.fox.dark!), css: file.css)
+  }
+}
+
+extension CustomTheme {
+  init?(published theme: PublishedAppearanceTheme) {
+    guard ["light", "dark"].contains(theme.appearance),
+      theme.id.range(of: "^[a-z0-9][a-z0-9-]{0,47}$", options: .regularExpression) != nil,
+      !["system", "light", "dark"].contains(theme.id), Look(rawValue: theme.id) == nil
+    else { return nil }
+    let seeds = theme.canvas.flatMap(Self.rgb).flatMap { canvas in
+      theme.accent.flatMap(Self.rgb).map { (canvas, $0) }
+    }
+    func palette(_ mode: String, base: ThemeColors) -> ThemeColors? {
+      var colors = base
+      var found = false
+      if mode == theme.appearance, let (canvas, accent) = seeds {
+        colors.canvas = canvas
+        colors.accent = accent
+        let background = NSColor(rgb: canvas)
+        let tint = NSColor(rgb: accent)
+        let ink = NSColor(rgb: base.text).readable(on: [background])
+        colors.text = Int(ink.terminalRGB)
+        colors.sidebarText = colors.text
+        colors.muted = Int(ink.mixed(toward: background, amount: 0.27).terminalRGB)
+        colors.sidebarMuted = colors.muted
+        colors.sidebar = Int(background.mixed(toward: tint, amount: 0.07).terminalRGB)
+        colors.panel = Int(background.mixed(toward: tint, amount: 0.04).terminalRGB)
+        colors.raised = Int(background.mixed(toward: tint, amount: 0.10).terminalRGB)
+        colors.line = Int(background.mixed(toward: ink, amount: 0.16).terminalRGB)
+        colors.message = Int(background.mixed(toward: tint, amount: 0.15).terminalRGB)
+        colors.codeBackground = colors.panel
+        colors.terminalBackground = canvas
+        colors.terminalText = colors.text
+        found = true
+      }
+      let roles = Self.roles.merging(Self.states) { role, _ in role }
+      let overrides = (mode == theme.appearance ? theme.colors : theme.variants?[mode]) ?? [:]
+      for (name, value) in overrides {
+        guard let key = roles[name], let color = Self.rgb(value) ?? (try? Self.fileRGB(value)) else { continue }
+        colors[keyPath: key] = color
+        found = true
+      }
+      return found || mode == theme.appearance ? colors : nil
+    }
+    let light = palette("light", base: Look.fox.light!)
+    let dark = palette("dark", base: Look.fox.dark!)
+    let roles = Set(Self.roles.keys).union(Self.states.keys)
+    let hasOverrides = [theme.colors, theme.variants?[theme.appearance == "light" ? "dark" : "light"]].contains { colors in
+      colors?.contains { roles.contains($0.key) && (Self.rgb($0.value) != nil || (try? Self.fileRGB($0.value)) != nil) } == true
+    }
+    guard seeds != nil || hasOverrides else { return nil }
+    self.init(id: theme.id, name: theme.name, light: light, dark: dark, css: theme.css)
+  }
+
+  private static func rgb(_ value: String) -> Int? {
+    guard value.first == "#", let color = Int(value.dropFirst(), radix: 16) else { return nil }
+    switch value.count {
+    case 4: return (color >> 8) * 0x110000 + ((color >> 4) & 0xf) * 0x1100 + (color & 0xf) * 0x11
+    case 7: return color
+    default: return nil
+    }
   }
 }
 
@@ -184,7 +248,10 @@ extension Preferences {
       ? ((mode == .light ? look.light : look.dark) != nil ? look : .fox)
       : look
     guard let selected else { return fallback }
-    return Look(rawValue: selected) ?? customThemes?.first { $0.id == selected }?.look ?? fallback
+    return Look(rawValue: selected)
+      ?? customThemes?.first { $0.id == selected }?.look
+      ?? environmentAppearanceThemes?.first { $0.id == selected }?.look
+      ?? fallback
   }
 
   mutating func chooseTheme(_ look: Look, for mode: Mode) {
@@ -217,6 +284,48 @@ extension Settings {
     workspace.apply(workspace.p, refreshSettings: false, appearancePreview: preferences)
   }
 
+  func updateAppearanceContrast(from old: Style, to next: Style) {
+    func recolor(_ value: NSColor?) -> NSColor? {
+      guard let value, let rgb = value.usingColorSpace(.sRGB) else { return nil }
+      let opaque = rgb.withAlphaComponent(1).terminalRGB
+      if opaque == old.line.terminalRGB { return next.line.withAlphaComponent(rgb.alphaComponent) }
+      if opaque == old.muted.terminalRGB { return next.muted.withAlphaComponent(rgb.alphaComponent) }
+      return nil
+    }
+    func recoloredTitle(_ original: NSAttributedString) -> NSAttributedString? {
+      let updated = NSMutableAttributedString(attributedString: original)
+      var changed = false
+      original.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: original.length)) { color, range, _ in
+        guard let color = recolor(color as? NSColor) else { return }
+        updated.addAttribute(.foregroundColor, value: color, range: range)
+        changed = true
+      }
+      return changed ? updated : nil
+    }
+    func refresh(_ view: NSView) {
+      if let field = view as? NSTextField {
+        let title = recoloredTitle(field.attributedStringValue)
+        if let color = recolor(field.textColor) { field.textColor = color }
+        if let title { field.attributedStringValue = title }
+      } else if let button = view as? NSButton {
+        if let color = recolor(button.contentTintColor) { button.contentTintColor = color }
+        if let title = recoloredTitle(button.attributedTitle) { button.attributedTitle = title }
+      } else if let icon = view as? NSImageView, let color = recolor(icon.contentTintColor) {
+        icon.contentTintColor = color
+      }
+      if let layer = view.layer {
+        if let color = layer.borderColor.flatMap(NSColor.init(cgColor:)), let updated = recolor(color) {
+          layer.borderColor = updated.cgColor
+        }
+        if let color = layer.backgroundColor.flatMap(NSColor.init(cgColor:)), let updated = recolor(color) {
+          layer.backgroundColor = updated.cgColor
+        }
+      }
+      for child in view.subviews { refresh(child) }
+    }
+    refresh(self)
+  }
+
   @discardableResult
   func endAppearancePreview() -> Bool {
     guard appearancePreviewActive else { return false }
@@ -233,11 +342,9 @@ extension Settings {
       SettingsLookCards(style: style, selection: preferences.appLook ?? (style.terminal ? .terminal : .standard)) {
         [weak self] look in self?.change { $0.appLook = look }
       }, target: "Look")
-    var modePreview = preferences
-    if preferences.lightTheme != nil || preferences.darkTheme != nil { modePreview.look = .fox }
     rows.section("Color scheme", framed: false)
     rows.block(
-      AppearanceModeCards(modePreview) { [weak self] mode in self?.change { $0.mode = mode } },
+      AppearanceModeCards(preferences) { [weak self] mode in self?.change { $0.mode = mode } },
       target: "Color scheme")
 
     rows.section("", framed: false)
@@ -263,11 +370,12 @@ extension Settings {
     themeSearch.stringValue = themeQuery
     themeSearch.delegate = self
     themeSearch.controlSize = .regular
+    (themeSearch.cell as? NSSearchFieldCell)?.searchButtonCell = nil
     themeSearch.isBordered = false
     themeSearch.paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.panel,
       8, style.muted.withAlphaComponent(0.6))
     rows.block(AppearanceThemeToolbar(style: style, search: themeSearch, segment: slot,
-      actions: [create, add]), height: 70, target: "Search themes")
+      actions: [create, add]), height: 64, target: "Search themes")
     var gallery = preferences
     if themeGallerySlot != .system {
       gallery.look = preferences.theme(for: themeGallerySlot)
@@ -291,54 +399,76 @@ extension Settings {
       ])
     }
     rows.block(cards, target: "Themes")
-    if let themes = preferences.customThemes, !themes.isEmpty {
-      rows.section("Your themes", framed: false)
-      for theme in themes {
-        let use = rows.action("Use", for: theme.name) { [weak self] in
-          self?.useGalleryTheme(theme.look)
-        }
-        let edit = rows.action("Edit", for: theme.name) { [weak self] in
-          self?.editNativeTheme(theme)
-        }
-        let remove = rows.action("Remove", for: theme.name, destructive: true) { [weak self] in
-          self?.removeNativeTheme(theme)
-        }
-        let color = (style.dark ? theme.dark : theme.light) ?? theme.light ?? theme.dark
-        let swatch = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
-          NSColor(rgb: color?.accent ?? 0).setFill()
-          NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
-          return true
-        }
-        let more = rows.action("More", for: theme.name) { }
-        more.run = { [weak self, weak more] in
-          guard let self, let more else { return }
-          let menu = NSMenu()
-          menu.appearance = style.appearance
-          for (mode, label) in [(Mode.system, "Use for both"), (.light, "Use for light"), (.dark, "Use for dark")] {
-            menu.chatAction(label, enabled: mode == .system || (mode == .light ? theme.light != nil : theme.dark != nil)) {
-              [weak self] in self?.change { $0.chooseTheme(theme.look, for: mode) }
+    showAppearanceLibrary(in: rows, preferences: preferences)
+    filterAppearanceThemes(in: rows, gallery: cards)
+  }
+
+  private func showAppearanceLibrary(in rows: SettingsRows, preferences: Preferences) {
+    let library = AppearanceLibraryGroup.groups(in: preferences)
+    guard !library.isEmpty else { return }
+    rows.section("Your themes", framed: false)
+    let style = workspace.s
+    let activeLight = preferences.theme(for: .light).id
+    let activeDark = preferences.theme(for: .dark).id
+    for group in library {
+      let light = group.variants.first { $0.id == activeLight }
+      let dark = group.variants.first { $0.id == activeDark }
+      let activity: String
+      switch (light != nil, dark != nil) {
+      case (true, true): activity = "Active for light and dark"
+      case (true, false): activity = "Active for light"
+      case (false, true): activity = "Active for dark"
+      default: activity = ""
+      }
+      let use = rows.action("Use", for: group.name) { [weak self] in
+        guard let self else { return }
+        if group.variants.count == 1, let theme = group.variants.first { useGalleryTheme(theme.look) }
+        else { change { group.apply(to: &$0, slot: self.themeGallerySlot) } }
+      }
+      let more = rows.action("More", for: group.name) {}
+      more.run = { [weak self, weak more] in
+        guard let self, let more else { return }
+        let menu = NSMenu()
+        menu.appearance = style.appearance
+        for variant in group.variants {
+          let actions = group.variants.count == 1 ? menu : NSMenu()
+          if actions !== menu {
+            let item = NSMenuItem(title: variant.name, action: nil, keyEquivalent: "")
+            menu.addItem(item)
+            menu.setSubmenu(actions, for: item)
+          }
+          for (mode, label) in [(Mode.light, "Use for light"), (.dark, "Use for dark")] {
+            actions.chatAction(label, enabled: mode == .light ? variant.light != nil : variant.dark != nil) {
+              [weak self] in self?.change { $0.chooseTheme(variant.look, for: mode) }
             }
           }
-          menu.addItem(.separator())
-          menu.chatAction("Duplicate") { [weak self] in
-            guard let self else { return }
-            self.editNativeTheme(CustomTheme(id: "native-" + UUID().uuidString.lowercased(),
-              name: theme.name + " copy", light: theme.light, dark: theme.dark, css: theme.css), creating: true)
+          actions.addItem(.separator())
+          if !group.published {
+            actions.chatAction("Edit") { [weak self] in self?.editNativeTheme(variant) }
+            actions.chatAction("Download") { [weak self] in self?.downloadNativeTheme(variant) }
           }
-          menu.chatAction("Download") { [weak self] in self?.downloadNativeTheme(theme) }
-          menu.popUp(positioning: nil, at: .zero, in: more)
+          actions.chatAction("Duplicate") { [weak self] in
+            self?.editNativeTheme(CustomTheme(id: "native-" + UUID().uuidString.lowercased(),
+              name: variant.name + " copy", light: variant.light, dark: variant.dark, css: variant.css), creating: true)
+          }
         }
-        rows.item(theme.name, image: swatch, controls: [use, edit, remove, more])
+        if !group.published {
+          menu.addItem(.separator())
+          menu.chatAction("Remove") { [weak self] in self?.removeNativeThemes(group) }
+        }
+        menu.popUp(positioning: nil, at: .zero, in: more)
       }
+      let swatch = group.swatch(style: style, activeLight: light, activeDark: dark)
+      rows.item(group.name, activity, image: swatch, controls: [use, more], multilineTitle: true,
+        searchText: group.searchText)
     }
-    filterAppearanceThemes(in: rows, gallery: cards)
   }
 
   func filterAppearanceThemes(in rows: SettingsRows, gallery: AppearanceThemeCards) {
     let terms = themeQuery.split(whereSeparator: \.isWhitespace)
-    let customMatches = workspace.p.customThemes?.contains { theme in
-      terms.allSatisfy { theme.name.localizedStandardContains(String($0)) }
-    } == true
+    let customMatches = AppearanceLibraryGroup.groups(in: workspace.p).contains { group in
+      terms.allSatisfy { group.searchText.localizedStandardContains(String($0)) }
+    }
     endAppearancePreview()
     gallery.filter(themeQuery, hasCustomMatch: customMatches)
     rows.filterSection("Your themes", with: terms)
@@ -399,18 +529,46 @@ extension Settings {
     alert.beginSheetModal(for: window)
   }
 
-  private func removeNativeTheme(_ theme: CustomTheme) {
+  private func removeNativeThemes(_ group: AppearanceLibraryGroup) {
     guard let window else { return }
+    let multiple = group.variants.count > 1
     let alert = NSAlert()
-    alert.messageText = "Remove “" + theme.name + "”?"
-    alert.addButton(withTitle: "Remove")
+    alert.messageText = multiple ? "Remove themes from “\(group.name)”?" : "Remove “\(group.name)”?"
+    alert.informativeText = multiple
+      ? "Select the variants you want to remove. You can restore them by importing the extension again."
+      : "You can bring it back anytime by importing its JSON file."
+    let remove = alert.addButton(withTitle: "Remove")
     alert.addButton(withTitle: "Cancel")
+    let choices = group.variants.map { variant in
+      SettingsSwitch(variant.name, on: !multiple) { _ in }
+    }
+    if multiple {
+      remove.isEnabled = false
+      let height = CGFloat(choices.count) * 31
+      let content = Surface(frame: NSRect(x: 0, y: 0, width: 350, height: height))
+      let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: min(height, 275)))
+      scroll.drawsBackground = false
+      scroll.hasVerticalScroller = height > 275
+      scroll.documentView = content
+      let style = workspace.s
+      for (index, toggle) in choices.enumerated() {
+        let y = CGFloat(index) * 31
+        toggle.useTheme(style, general: true)
+        toggle.change = { [weak content, weak remove] in
+          remove?.isEnabled = content?.subviews.contains { ($0 as? SettingsSwitch)?.state == .on } == true
+        }
+        content.put(style.label(group.variants[index].name, -1, style.text), 4, y + 3, 298, 24)
+        content.put(toggle, 306, y + 2, 34, 24)
+      }
+      alert.accessoryView = scroll
+    }
     alert.beginSheetModal(for: window) { [weak self] response in
       guard response == .alertFirstButtonReturn else { return }
+      let ids = Set(zip(group.variants, choices).compactMap { $1.state == .on ? $0.id : nil })
       self?.change {
-        $0.customThemes?.removeAll { $0.id == theme.id }
-        if $0.lightTheme == theme.id { $0.lightTheme = nil }
-        if $0.darkTheme == theme.id { $0.darkTheme = nil }
+        $0.customThemes?.removeAll { ids.contains($0.id) }
+        if let light = $0.lightTheme, ids.contains(light) { $0.lightTheme = nil }
+        if let dark = $0.darkTheme, ids.contains(dark) { $0.darkTheme = nil }
       }
     }
   }
@@ -480,7 +638,7 @@ extension Settings {
       self?.installNativeTheme(CustomTheme(id: id, name: title,
         light: lightSelected || both ? lightWells.updatedColors() : existing?.light,
         dark: !lightSelected || both ? darkWells.updatedColors() : existing?.dark,
-        css: customCSS.isEmpty ? nil : customCSS), activate: existing == nil || creating)
+        css: customCSS.isEmpty ? nil : customCSS, collectionName: existing?.collectionName), activate: existing == nil || creating)
       return nil
     }
   }
@@ -526,18 +684,31 @@ extension Settings {
     let style = workspace.s
     let fileLabel = style.label("Drop a T3 Code, VS Code, Ghostty or iTerm2 file", -3, style.muted)
     fileLabel.lineBreakMode = .byTruncatingMiddle
-    let status = style.label("", -3, style.red)
-    let read: ([URL]) -> Void = { urls in
+    let status = NSTextField(wrappingLabelWithString: "")
+    status.font = style.font(-3)
+    status.textColor = style.red
+    status.isSelectable = true
+    let read: ([URL]) -> Void = { [weak self, weak form, weak dropZone] urls in
+      guard let self else { return }
+      fileLabel.stringValue = urls.map(\.lastPathComponent).joined(separator: ", ")
       do {
         try review.stage(urls)
-        fileLabel.stringValue = urls.map(\.lastPathComponent).joined(separator: ", ")
         editor.string = review.source
-        status.stringValue = ""
+        if urls.count > 1 {
+          let themes = try review.themes(for: review.source)
+          self.applyImports(themes, batch: true, parent: dropZone?.window) {
+            if review.failures.isEmpty { form?.dismiss() }
+          }
+          review.clear()
+          editor.string = ""
+        }
       } catch {
-        fileLabel.stringValue = "Drop a T3 Code, VS Code, Ghostty or iTerm2 file"
         editor.string = ""
-        status.stringValue = "That theme file is invalid."
       }
+      status.stringValue = review.failures.isEmpty && editor.string.isEmpty
+        ? "Choose up to 24 theme files."
+        : review.failures.joined(separator: "; ")
+      status.toolTip = status.stringValue
     }
     dropZone.receive = read
     let choose = style.button("Choose files", "folder") { [weak dropZone] in
@@ -554,7 +725,7 @@ extension Settings {
     dropZone.put(choose, 10, 28, 122, 28)
     form.add("Theme file", dropZone, height: 63)
     form.add("Theme JSON", json, height: 180)
-    form.block(status, height: 19)
+    form.block(status, height: 42)
     form.present(on: window, onClose: { catalog.cancel() }) { [weak self] in
       guard let themes = try? review.themes(for: editor.string), !themes.isEmpty else {
         return "That theme file is invalid."
@@ -564,20 +735,43 @@ extension Settings {
     }
   }
 
-  private func applyImports(_ themes: [CustomTheme]) {
-    guard let first = themes.first else { return }
-    if themes.count == 1 { confirmNativeThemeImport(first, activate: true) }
-    else { importThemeBatch(themes[...]) }
+  private func applyImports(_ themes: [CustomTheme], batch: Bool = false, parent: NSWindow? = nil,
+    done: @escaping () -> Void = {}
+  ) {
+    guard !themes.isEmpty else { done(); return }
+    if !batch, themes.count == 1 {
+      confirmNativeThemeImport(themes[0], activate: true, parent: parent, done: done)
+      return
+    }
+    var names = Set((workspace.p.customThemes ?? []).map { $0.name.lowercased() })
+    var additions: [CustomTheme] = []
+    var conflicts: [CustomTheme] = []
+    for theme in themes {
+      if names.insert(theme.name.lowercased()).inserted { additions.append(theme) }
+      else { conflicts.append(theme) }
+    }
+    if !additions.isEmpty {
+      change { preferences in
+        for theme in additions { preferences.saveAppearanceTheme(theme, activate: false) }
+      }
+    }
+    importThemeBatch(conflicts[...], parent: parent, done: done)
   }
 
-  private func importThemeBatch(_ themes: ArraySlice<CustomTheme>) {
-    guard let first = themes.first else { return }
-    confirmNativeThemeImport(first, activate: false) { [weak self] in self?.importThemeBatch(themes.dropFirst()) }
+  private func importThemeBatch(_ themes: ArraySlice<CustomTheme>, parent: NSWindow?,
+    done: @escaping () -> Void
+  ) {
+    guard let first = themes.first else { done(); return }
+    confirmNativeThemeImport(first, activate: false, parent: parent) { [weak self] in
+      self?.importThemeBatch(themes.dropFirst(), parent: parent, done: done)
+    }
   }
 
-  private func confirmNativeThemeImport(_ theme: CustomTheme, activate: Bool, done: @escaping () -> Void = {}) {
+  private func confirmNativeThemeImport(_ theme: CustomTheme, activate: Bool, parent: NSWindow?,
+    done: @escaping () -> Void
+  ) {
     guard let old = workspace.p.customThemes?.first(where: { $0.name.caseInsensitiveCompare(theme.name) == .orderedSame }),
-      let window else { installNativeTheme(theme, activate: activate); done(); return }
+      let window = parent ?? window else { installNativeTheme(theme, activate: activate); done(); return }
     let alert = NSAlert()
     alert.messageText = "Already installed"
     alert.informativeText = theme.name
@@ -588,7 +782,7 @@ extension Settings {
       defer { done() }
       if result == .alertFirstButtonReturn {
         self?.installNativeTheme(CustomTheme(id: old.id, name: theme.name,
-          light: theme.light ?? old.light, dark: theme.dark ?? old.dark, css: theme.css ?? old.css), activate: activate)
+          light: theme.light ?? old.light, dark: theme.dark ?? old.dark, css: theme.css ?? old.css, collectionName: old.collectionName), activate: activate)
       } else if result == .alertSecondButtonReturn {
         self?.installNativeTheme(CustomTheme(id: theme.id, name: theme.name + " copy", light: theme.light, dark: theme.dark, css: theme.css), activate: activate)
       }
@@ -600,26 +794,38 @@ extension Settings {
 @MainActor
 final class AppearanceThemeImportReview {
   private(set) var source = ""
+  private(set) var failures: [String] = []
   private var imports: [CustomTheme] = []
   private var name = "Imported theme"
   private static let maxBytes = 1_048_576
 
-  func stage(_ urls: [URL]) throws {
+  func clear() {
     imports = []
     source = ""
     name = "Imported theme"
+  }
+
+  func stage(_ urls: [URL]) throws {
+    clear()
+    failures = []
     guard (1...24).contains(urls.count) else { throw CocoaError(.fileReadCorruptFile) }
-    let parsed = try urls.map { url in
-      let metadata = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-      guard metadata.isRegularFile == true, let size = metadata.fileSize,
-        (1...Self.maxBytes).contains(size) else { throw CocoaError(.fileReadCorruptFile) }
-      let file = try FileHandle(forReadingFrom: url)
-      defer { try? file.close() }
-      let data = try file.read(upToCount: Self.maxBytes + 1) ?? Data()
-      guard (1...Self.maxBytes).contains(data.count) else { throw CocoaError(.fileReadCorruptFile) }
-      let filename = url.deletingPathExtension().lastPathComponent
-      return (try CustomTheme.importTheme(data, filename: filename), data, filename)
+    let parsed: [(CustomTheme, Data, String)] = urls.compactMap { url in
+      do {
+        let metadata = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard metadata.isRegularFile == true, let size = metadata.fileSize,
+          (1...Self.maxBytes).contains(size) else { throw CocoaError(.fileReadCorruptFile) }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let data = try file.read(upToCount: Self.maxBytes + 1) ?? Data()
+        guard (1...Self.maxBytes).contains(data.count) else { throw CocoaError(.fileReadCorruptFile) }
+        let filename = url.deletingPathExtension().lastPathComponent
+        return (try CustomTheme.importTheme(data, filename: filename), data, filename)
+      } catch {
+        failures.append("\(url.lastPathComponent): Not a theme file.")
+        return nil
+      }
     }
+    guard !parsed.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
     if parsed.count == 1, let first = parsed.first {
       let data = first.1
       if (try? JSONSerialization.jsonObject(with: data)) != nil,

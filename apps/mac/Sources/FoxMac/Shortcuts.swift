@@ -16,6 +16,7 @@ final class ShortcutButton: NSButton {
   var record: ((Binding?) -> Bool)?
   var recordEvent: ((NSEvent?) -> Bool)?
   var recordStatus: ((String?) -> Void)?
+  var backspaceClears = true
   private(set) var isRecording = false
   override var acceptsFirstResponder: Bool { true }
   override func mouseDown(with event: NSEvent) {
@@ -84,11 +85,13 @@ final class ShortcutButton: NSButton {
       return
     }
     if let recordEvent {
-      if event.keyCode != 51, AttentionShortcut(event) == nil {
+      let clear = backspaceClears && event.keyCode == 51
+      if !backspaceClears && event.isARepeat { return }
+      if !clear && AttentionShortcut(event) == nil {
         recordStatus?("Try a shortcut such as Ctrl+Shift+2.")
         return
       }
-      if !recordEvent(event.keyCode == 51 ? nil : event) {
+      if !recordEvent(clear ? nil : event) {
         stopRecording()
         recordStatus?("Could not set shortcut")
       } else {

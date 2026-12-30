@@ -96,6 +96,7 @@ extension Settings {
     appearanceChoice(rows, "Terminal colors", "The terminal can keep the colors of one theme while the app has another.",
       \.terminalThemeID, default: "match",
       options: [("match", "Match the theme")] + ghosttyOptions + Look.settingsChoices.map { ($0.id, $0.label) }
+        + (p.environmentAppearanceThemes ?? []).map { ($0.id, $0.name) }
         + (p.customThemes ?? []).filter { $0.id != ghosttyID }.map { ($0.id, $0.name) }) { preferences, value in
       if value == ghosttyID, let ghostty {
         let detected = CustomTheme.terminalTheme(ghostty, name: "Your terminal")
@@ -208,13 +209,16 @@ extension Settings {
         guard let self, unit == "%" else { return }
         var candidate = workspace.p
         candidate[keyPath: key] = value
+        let before = workspace.s
         showAppearancePreview(candidate)
+        if key == \.appearanceContrast { updateAppearanceContrast(from: before, to: workspace.s) }
       }) { [weak self] value in
       self?.change { $0[keyPath: key] = value }
     }
     let controls: [NSView]
     if unit == " ms" {
-      let preview = AppearancePanelAnimation(style: workspace.s, duration: value)
+      let preview = AppearancePanelAnimation(style: workspace.s, duration: value,
+        panelsOpen: appearancePanelsOpen) { [weak self] open in self?.appearancePanelsOpen = open }
       controls = [preview, control]
     } else {
       controls = [control]
@@ -417,10 +421,13 @@ final class AppearancePanelAnimation: ActionButton {
   private let bottom = Surface()
   private let lines = (0..<3).map { _ in Surface() }
   private let duration: Double
-  private(set) var panelsOpen = true
+  private(set) var panelsOpen: Bool
+  private let changed: (Bool) -> Void
 
-  init(style: Style, duration: Int) {
+  init(style: Style, duration: Int, panelsOpen: Bool = true, changed: @escaping (Bool) -> Void = { _ in }) {
     self.duration = Double(duration) / 1000
+    self.panelsOpen = panelsOpen
+    self.changed = changed
     super.init(frame: .zero)
     isBordered = false
     setAccessibilityLabel("Play panel animation")
@@ -469,6 +476,7 @@ final class AppearancePanelAnimation: ActionButton {
 
   private func play() {
     panelsOpen.toggle()
+    changed(panelsOpen)
     NSAnimationContext.runAnimationGroup { context in
       context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : duration
       for (view, frame) in paneFrames() { view.animator().frame = frame }

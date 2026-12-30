@@ -84,6 +84,8 @@ final class SidebarAppearanceEditor: Surface {
   private var laneFrames = [String: CGRect]()
   private var placements = [String: [CGRect]]()
   private static let tokenPasteboard = NSPasteboard.PasteboardType("com.fox.appearance-sidebar-token")
+  private let destinationOutline = Surface()
+  private let insertionMarker = Surface()
   private let alert = NSAlert()
 
   init(_ style: Style, layout: AppearanceSidebarRows) {
@@ -103,8 +105,9 @@ final class SidebarAppearanceEditor: Surface {
     alert.beginSheetModal(for: window) { [self] _ in changed = nil }
   }
 
-  private func rebuild() {
+  private func rebuild(focusChip: Bool = false) {
     subviews = []
+    var selectedChip: SidebarDragToken?
     placements.removeAll()
     laneFrames.removeAll()
     func button(_ title: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ run: @escaping () -> Void) -> ActionButton {
@@ -122,6 +125,9 @@ final class SidebarAppearanceEditor: Surface {
       save()
     }
     spacer.isEnabled = model.values.values.joined().filter { $0 == "spacer" }.count < 6
+    defer {
+      if focusChip, let selectedChip { window?.makeFirstResponder(selectedChip) }
+    }
     var y: CGFloat = 35
     for (row, location) in AppearanceSidebarRows.lanes.enumerated() {
       put(style.label(AppearanceSidebarRows.titles[row], -2, style.muted), 3, y, 120, 20)
@@ -154,13 +160,16 @@ final class SidebarAppearanceEditor: Surface {
         view.run = { [weak self] in
           self?.lane = location
           self?.index = item
-          self?.rebuild()
+          self?.rebuild(focusChip: true)
         }
         view.move = { [weak self] key in self?.keyboardMove(token, from: location, at: item, key: key) }
         view.paint(style.panel, 7, style.line)
         let frame = frames[item]
         put(view, frame.minX, frame.minY, frame.width, frame.height)
-        if location == lane && item == index { view.paint(style.hover, 7, style.accent) }
+        if location == lane && item == index {
+          view.paint(style.hover, 7, style.accent)
+          selectedChip = view
+        }
       }
       y = bottom + 8
     }
@@ -321,10 +330,10 @@ final class SidebarAppearanceEditor: Surface {
     guard lanes.indices.contains(next) else { return }
     let target = lanes[next]
     let offset = max(0, item + (key == 123 ? -1 : key == 124 ? 1 : 0))
-    move(token, from: location, item: item, to: target, offset: offset)
+    move(token, from: location, item: item, to: target, offset: offset, focusChip: true)
   }
 
-  private func move(_ token: String, from: String, item: Int, to: String, offset: Int) {
+  private func move(_ token: String, from: String, item: Int, to: String, offset: Int, focusChip: Bool = false) {
     let before = model.values
     if to == "hidden" && token == "spacer" {
       model.values[from]?.remove(at: item)
@@ -334,14 +343,44 @@ final class SidebarAppearanceEditor: Surface {
     guard before != model.values else { return }
     lane = to
     index = min(offset, max(0, (model.values[to]?.count ?? 1) - 1))
-    save()
+    save(focusChip: focusChip)
   }
 
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    (sender.draggingSource as? SidebarDragToken)?.superview === self ? .move : []
+    draggingUpdated(sender)
   }
 
+  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    guard (sender.draggingSource as? SidebarDragToken)?.superview === self else { return [] }
+    return markDropTarget(at: convert(sender.draggingLocation, from: nil)) ? .move : []
+  }
+
+  @discardableResult
+  func markDropTarget(at point: CGPoint) -> Bool {
+    clearDropTarget()
+    guard let (lane, rect) = laneFrames.first(where: { $0.value.contains(point) }) else { return false }
+    let frames = placements[lane] ?? []
+    let index = AppearanceSidebarRows.dropIndex(at: point, frames: frames)
+    let anchor = frames.indices.contains(index) ? frames[index] : frames.last
+    let x = anchor.map { index == frames.count ? $0.maxX + 2 : max(2, $0.minX - 3) } ?? 5
+    destinationOutline.paint(.clear, 7, style.accent)
+    insertionMarker.paint(style.accent, 1)
+    insertionMarker.setAccessibilityLabel("Sidebar item insertion point")
+    put(destinationOutline, rect.minX, rect.minY, rect.width, rect.height)
+    put(insertionMarker, min(x, rect.maxX - 3), anchor?.minY ?? rect.minY + 3, 2, anchor?.height ?? 19)
+    return true
+  }
+
+  private func clearDropTarget() {
+    destinationOutline.removeFromSuperview()
+    insertionMarker.removeFromSuperview()
+  }
+
+  override func draggingExited(_ sender: NSDraggingInfo?) { clearDropTarget() }
+  override func draggingEnded(_ sender: NSDraggingInfo) { clearDropTarget() }
+
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    clearDropTarget()
     guard (sender.draggingSource as? SidebarDragToken)?.superview === self,
       let payload = sender.draggingPasteboard.string(forType: Self.tokenPasteboard) else { return false }
     let parts = payload.split(separator: ":")
@@ -358,9 +397,9 @@ final class SidebarAppearanceEditor: Surface {
     return true
   }
 
-  private func save() {
+  private func save(focusChip: Bool = false) {
     changed?(model)
-    rebuild()
+    rebuild(focusChip: focusChip)
   }
 
   required init?(coder: NSCoder) { fatalError() }
@@ -370,6 +409,7 @@ final class SidebarAppearanceEditor: Surface {
 private final class SidebarDragToken: ActionButton, NSDraggingSource {
   var payload = ""
   var move: ((UInt16) -> Void)?
+  override var acceptsFirstResponder: Bool { true }
 
   override func mouseDown(with event: NSEvent) {
     window?.makeFirstResponder(self)

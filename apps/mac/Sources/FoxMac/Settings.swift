@@ -147,6 +147,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   lazy var appearanceGhosttyLook = workspace.live ? GhosttyLook.local() : nil
   var themeGallerySlot: Mode = .system
   var themeQuery = ""
+  var appearancePanelsOpen = true
   var appearanceInterfaceAdvanced = false
   var appearanceTypographyAdvanced = false
   var appearanceTerminalEnvironment: String?

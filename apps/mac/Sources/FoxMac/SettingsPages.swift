@@ -63,7 +63,8 @@ import FoxKit
         guard !items.isEmpty else { continue }
         if !section.title.stringValue.isEmpty {
           let inset: CGFloat = appearancePage && section.title.stringValue == "Look" ? 0 : 16
-          body.put(section.title, left + inset, y, width - inset * 2, 23)
+          let titleY = appearancePage && section.title.stringValue == "Look" ? y - 5 : y
+          body.put(section.title, left + inset, titleY, width - inset * 2, 23)
           switch (appearancePage, section.title.stringValue) {
           case (true, "Look"): y += 22
           case (true, "Terminal"): y += 26
@@ -97,7 +98,7 @@ import FoxKit
     func filterSection(_ title: String, with terms: [Substring]) {
       guard let section = sections.first(where: { $0.title.stringValue == title }) else { return }
       for item in section.items {
-        item.isHidden = !terms.allSatisfy { item.label.localizedStandardContains(String($0)) }
+        item.isHidden = !terms.allSatisfy { (item.searchText ?? item.label).localizedStandardContains(String($0)) }
       }
       needsLayout = true
     }
@@ -142,7 +143,7 @@ import FoxKit
       _ title: String, _ state: String = "", icon: String = "gearshape", image: NSImage? = nil,
       details: [String] = [], controls: [NSView] = [], multilineTitle: Bool = false,
       status: String? = nil, link: (String, URL)? = nil, reset: NSView? = nil,
-      below: NSView? = nil, stateColor: NSColor? = nil, liveStatus: NSTextField? = nil
+      below: NSView? = nil, stateColor: NSColor? = nil, liveStatus: NSTextField? = nil, searchText: String? = nil
     ) {
       let section = current
       let item = SettingsItem(
@@ -150,6 +151,7 @@ import FoxKit
         icon: general ? "" : icon, image: image, details: details, controls: controls,
         multilineTitle: multilineTitle, general: general, link: link, status: status, reset: reset, below: below,
         stateColor: stateColor, liveStatus: liveStatus)
+      item.searchText = searchText
       section.card.addSubview(item)
       sections[sections.count - 1].items.append(item)
       needsLayout = true
@@ -231,6 +233,7 @@ import FoxKit
     private let name: String
     private var helpLink: (button: ActionButton, x: CGFloat)?
     var block: (view: NSView, height: CGFloat?)?
+    var searchText: String?
     var label: String { name }
     var focusControl: NSControl? {
       controls.compactMap { $0 as? NSControl }.first { $0.isEnabled }

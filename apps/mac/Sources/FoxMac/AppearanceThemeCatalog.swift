@@ -140,7 +140,8 @@ struct AppearanceThemeCatalog: Sendable {
         suffix += 1
       }
       let id = themes.contains { $0.id == prefix } ? prefix + "-\(index)" : prefix
-      themes.append(CustomTheme(id: id, name: name, light: imported.light, dark: imported.dark))
+      themes.append(CustomTheme(id: id, name: name, light: imported.light, dark: imported.dark,
+        collectionName: entry.title))
     }
     guard !themes.isEmpty else { throw catalogError("That extension does not contain supported color themes.") }
     return themes
@@ -430,8 +431,8 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
   ) {
     guard updating, let window else { install(entry, entries: entries); return }
     let alert = NSAlert()
-    alert.messageText = "Update installed themes?"
-    alert.informativeText = entry.title
+    alert.messageText = "Update “\(entry.title)”?"
+    alert.informativeText = "This replaces its installed variants, including any local edits. Variants no longer in the extension will be removed."
     alert.addButton(withTitle: "Update")
     alert.addButton(withTitle: "Cancel")
     alert.beginSheetModal(for: window) { [weak self] response in

@@ -241,7 +241,10 @@ final class AppearanceTerminalScopeBar: Surface {
     pairs = stride(from: 0, to: controls.count, by: 2).map { Array(controls[$0..<$0 + 2]) }
     super.init(frame: .zero)
     for control in controls {
-      (control as? Choice)?.useSettingsStyle(style, general: true)
+      if let choice = control as? Choice {
+        choice.useSettingsStyle(style, general: true)
+        choice.paint(style.canvas, 8, style.muted.withAlphaComponent(0.65))
+      }
       addSubview(control)
     }
   }

@@ -84,6 +84,7 @@ import FoxKit
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
   private var keybindingsTask: Task<Void, Never>?
+  private var appearanceThemesTask: Task<Void, Never>?
   private var telemetryPolicyTask: Task<Void, Never>?
   private var ownHostTelemetry: GeneralHostConfiguration.Telemetry?
   private var deviceTelemetryID: String?
@@ -93,6 +94,7 @@ import FoxKit
     shellTask?.cancel()
     keybindingsTask?.cancel()
     telemetryPolicyTask?.cancel()
+    appearanceThemesTask?.cancel()
     saveTask?.cancel()
     DistributedNotificationCenter.default().removeObserver(self)
   }
@@ -331,6 +333,16 @@ import FoxKit
       updateDeviceTelemetry()
       if let server = workspace.server as? RemoteServer {
         observeDeviceTelemetryPolicy(server)
+        appearanceThemesTask = Task { [weak self] in
+          do {
+            for try await themes in server.observeAppearanceThemes() {
+              guard let self, !Task.isCancelled, (workspace.server as? RemoteServer) === server else { return }
+              workspace.acceptAppearanceThemes(themes)
+              for child in children { child.workspace.acceptAppearanceThemes(themes) }
+              saveDevicePreferences()
+            }
+          } catch {}
+        }
         if let destination { deviceTelemetryFleet.watch(destination, server: server) }
       }
       for peer in pairedEnvironments {

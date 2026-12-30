@@ -159,6 +159,7 @@ extension Settings {
     let title = shortcut?.title ?? "Set shortcut"
     let button = ShortcutButton(title: title, target: nil, action: nil)
     button.toolTip = title
+    button.backspaceClears = false
     button.setAccessibilityLabel("Quick terminal shortcut")
     let initialMessage = workspace.owner?.root.quickTerminal.registrationMessage
     let status = NSTextField(wrappingLabelWithString: initialMessage ?? "")
@@ -186,6 +187,7 @@ extension Settings {
     rows.item("Quick terminal",
       "A shortcut that drops a terminal over any app, in the project you have open. Press it again to hide the terminal. Off until you set a shortcut.",
       controls: [button], reset: reset, liveStatus: status)
+    button.paint(workspace.s.panel, 8, workspace.s.muted.withAlphaComponent(0.6))
     button.recordStatus = { [weak button, weak status, weak rows] message in
       let failed = message == "Could not set shortcut"
       let displayed = failed ? shortcutError ?? QuickTerminal.occupiedShortcut : message

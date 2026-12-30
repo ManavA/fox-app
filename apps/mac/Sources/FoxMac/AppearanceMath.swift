@@ -9,6 +9,8 @@ enum AppearanceMath {
     "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Sigma": "Σ", "Omega": "Ω",
     "times": "×", "div": "÷", "cdot": "·", "pm": "±", "neq": "≠", "le": "≤", "leq": "≤",
     "ge": "≥", "geq": "≥", "infty": "∞", "sum": "∑", "prod": "∏", "int": "∫", "sqrt": "√",
+    "langle": "⟨", "rangle": "⟩", "lvert": "|", "rvert": "|", "vert": "|",
+    "lVert": "‖", "rVert": "‖", "Vert": "‖",
     "partial": "∂", "nabla": "∇", "to": "→", "in": "∈", "approx": "≈",
   ]
 
@@ -100,8 +102,20 @@ enum AppearanceMath {
         let name = String(input.prefix(while: \.isLetter))
         input = input.dropFirst(name.count)
         var tail = input
-        if name.isEmpty, let escaped = input.first, "{}_$%#&".contains(escaped) {
+        if name.isEmpty, input.first == "|" {
+          input.removeFirst()
+          append("‖")
+        } else if name.isEmpty, let escaped = input.first, "{}_$%#&".contains(escaped) {
           append(String(input.removeFirst()))
+        } else if ["left", "right", "middle", "big", "Big", "bigl", "bigr", "Bigl", "Bigr",
+          "bigg", "Bigg", "biggl", "biggr", "Biggl", "Biggr"].contains(name) {
+          while input.first?.isWhitespace == true { input.removeFirst() }
+          if input.first == "." { input.removeFirst() }
+          else if let delimiter = input.first, "()[]|/".contains(delimiter) { append(String(input.removeFirst())) }
+        } else if name == "boxed", let body = argument(&tail) {
+          let cell = typeset(body, attributes: attributes, depth: depth + 1)
+          result.append(grid([[cell]], font: font, attributes: attributes, delimiters: ("", ""), boxed: true))
+          input = tail
         } else if ["frac", "dfrac", "tfrac", "binom"].contains(name),
           let numerator = argument(&tail), let denominator = argument(&tail) {
           var smaller = attributes
@@ -199,7 +213,7 @@ enum AppearanceMath {
   @MainActor
   private static func grid(
     _ rows: [[NSAttributedString]], font: NSFont, attributes: [NSAttributedString.Key: Any],
-    delimiters: (String, String), fraction: Bool = false
+    delimiters: (String, String), fraction: Bool = false, boxed: Bool = false
   ) -> NSAttributedString {
     let sizes = rows.map { $0.map { $0.size() } }
     let heights = sizes.map { max(font.pointSize, $0.map(\.height).max() ?? 0) }
@@ -209,14 +223,15 @@ enum AppearanceMath {
     }
     let gap = fraction ? 3.0 : font.pointSize * 0.55
     let contentWidth = widths.reduce(0, +) + gap * CGFloat(max(0, widths.count - 1))
-    let height = ceil(heights.reduce(0, +) + 3 * CGFloat(max(0, rows.count - 1)))
+    let inset: CGFloat = boxed ? 3 : 0
+    let height = ceil(heights.reduce(0, +) + 3 * CGFloat(max(0, rows.count - 1)) + 2 * inset)
     let delimiterWidth = ceil(font.pointSize * 0.48)
     let leading = delimiters.0.isEmpty ? 2 : delimiterWidth
     let trailing = delimiters.1.isEmpty ? 2 : delimiterWidth
     let width = ceil(contentWidth + leading + trailing)
     let ink = attributes[.foregroundColor] as? NSColor ?? .labelColor
     let image = NSImage(size: NSSize(width: width, height: height), flipped: true) { _ in
-      var y: CGFloat = 0
+      var y = inset
       for (row, cells) in rows.enumerated() {
         var x = leading
         for (column, cell) in cells.enumerated() {
@@ -225,6 +240,10 @@ enum AppearanceMath {
           x += widths[column] + gap
         }
         y += heights[row] + 3
+      }
+      if boxed {
+        ink.setStroke()
+        NSBezierPath(rect: CGRect(x: 0.5, y: 0.5, width: width - 1, height: height - 1)).stroke()
       }
       if fraction {
         ink.setFill()

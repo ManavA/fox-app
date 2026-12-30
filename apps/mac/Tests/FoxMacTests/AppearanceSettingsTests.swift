@@ -296,6 +296,121 @@ extension AppearanceSettingsTests {
     #expect(throws: (any Error).self) { try review.themes(for: "{") }
   }
 
+  @Test func appearanceBatchRetainsValidFilesAndIdentifiesInvalidFiles() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let valid = folder.appending(path: "trail-map.json")
+    let invalid = folder.appending(path: "field-notes.json")
+    try CustomTheme(id: "trail-map", name: "trail-map", light: Look.fox.light).exportedFile().write(to: valid)
+    try Data("bad theme".utf8).write(to: invalid)
+    let review = AppearanceThemeImportReview()
+    try review.stage([invalid, valid])
+    #expect(try review.themes(for: review.source).map(\.name) == ["trail-map"])
+    #expect(review.failures == ["field-notes.json: Not a theme file."])
+  }
+
+  @Test func appearanceMathRendersDelimitersAndBoxedEquations() {
+    let result = AppearanceMath.render(#"\left( x \right) = \boxed{y}"#,
+      font: .systemFont(ofSize: 15), attributes: [:])
+    #expect(!result.string.contains("\\"))
+    #expect(result.string.contains("(") && result.string.contains(")"))
+    #expect(result.attribute(.attachment, at: result.length - 1, effectiveRange: nil) is NSTextAttachment)
+  }
+
+  @Test func appearancePanelAnimationStaysClosedWhenDurationChanges() throws {
+    let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    settings.select(.appearance, target: "Panel animations")
+    func preview() throws -> AppearancePanelAnimation {
+      try #require(descendants(settings).compactMap { $0 as? AppearancePanelAnimation }.first)
+    }
+    try preview().run?()
+    let slider = try #require(descendants(settings).compactMap { $0 as? AppearanceTrackingSlider }.first {
+      $0.accessibilityLabel() == "Panel animations"
+    })
+    slider.doubleValue = 400
+    slider.sendAction(slider.action, to: slider.target)
+    #expect(try !preview().panelsOpen)
+    let reset = try #require(descendants(settings).compactMap { $0 as? ActionButton }.first {
+      $0.accessibilityLabel() == "Reset panel animations to default"
+    })
+    reset.run?()
+    #expect(try !preview().panelsOpen)
+  }
+
+  @Test func appearanceModePreviewsKeepBothAssignedColors() throws {
+    let grove = try #require(Look(rawValue: "grove"))
+    var preferences = Preferences()
+    preferences.mode = .light
+    preferences.chooseTheme(grove, for: .system)
+    let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    settings.frame.size = NSSize(width: 1080, height: 760)
+    settings.select(.appearance)
+    func sample(_ mode: String) throws -> (UInt32, UInt32) {
+      settings.layoutSubtreeIfNeeded()
+      let modes = try #require(descendants(settings).compactMap { $0 as? AppearanceModeCards }.first)
+      let card = try #require(descendants(modes).compactMap { $0 as? AppearanceCard }.first {
+        $0.accessibilityLabel() == mode
+      })
+      let bitmap = try #require(card.bitmapImageRepForCachingDisplay(in: card.bounds))
+      card.cacheDisplay(in: card.bounds, to: bitmap)
+      let left = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 4, y: bitmap.pixelsHigh / 2))
+      let right = try #require(bitmap.colorAt(x: bitmap.pixelsWide * 3 / 4, y: bitmap.pixelsHigh / 2))
+      return (left.terminalRGB, right.terminalRGB)
+    }
+    let lightBefore = try sample("Light")
+    let systemBefore = try sample("System")
+    settings.change { $0.chooseTheme(.oled, for: .dark) }
+    #expect(try sample("Light") == lightBefore)
+    let systemAfter = try sample("System")
+    #expect(systemAfter.0 == systemBefore.0)
+    #expect(systemAfter.1 != systemBefore.1)
+  }
+
+  @Test func appearanceFindsCollectionsAndAppliesBothVariants() throws {
+    let light = CustomTheme(id: "open-vsx:trail-map:light", name: "Daylight", light: Look.fox.light,
+      collectionName: "trail-map")
+    let dark = CustomTheme(id: "open-vsx:trail-map:dark", name: "Nightfall", dark: Look.fox.dark,
+      collectionName: "trail-map")
+    var preferences = Preferences()
+    preferences.customThemes = [light, dark]
+    let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    settings.themeQuery = "trail-map"
+    settings.select(.appearance)
+    let use = try #require(descendants(settings).compactMap { $0 as? ActionButton }.first {
+      $0.accessibilityLabel() == "Use trail-map"
+    })
+    use.run?()
+    #expect(settings.workspace.p.lightTheme == light.id)
+    #expect(settings.workspace.p.darkTheme == dark.id)
+    #expect(descendants(settings).contains { ($0 as? NSTextField)?.stringValue == "Active for light and dark" })
+  }
+
+  @Test func appearancePublishedThemeEventPopulatesSearchAndCanBeApplied() throws {
+    let data = Data("""
+      {"values":[
+        {"type":"snapshot","config":{"environment":{"capabilities":{"environmentThemes":true}}}},
+        {"type":"environmentThemesUpdated","payload":{"themes":[{"id":"trail-map",
+         "name":"Trail map","appearance":"dark","colors":{"canvas":"#123","accent":"#ffaa88"}}]}}
+      ]}
+      """.utf8)
+    let published = try #require(RemoteServer.appearanceThemeUpdates(data).first)
+    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    workspace.acceptAppearanceThemes(published)
+    let settings = Settings(workspace)
+    settings.themeQuery = "Trail map"
+    settings.select(.appearance)
+    let use = try #require(descendants(settings).compactMap { $0 as? ActionButton }.first {
+      $0.accessibilityLabel() == "Use Trail map"
+    })
+    use.run?()
+    #expect(workspace.p.theme(for: .dark).dark?.canvas == 0x112233)
+    #expect(workspace.p.lightTheme == nil)
+    #expect(workspace.p.customThemes == nil)
+    workspace.acceptAppearanceThemes([])
+    #expect(workspace.p.environmentAppearanceThemes?.isEmpty == true)
+  }
+
   @Test func appearanceSidebarChipsWrapAndDropByVisualLine() {
     let frames = AppearanceSidebarRows.chipFrames(widths: [95, 95, 95, 95], width: 250, y: 20)
     #expect(frames[2].minX == frames[0].minX)
@@ -304,6 +419,41 @@ extension AppearanceSettingsTests {
     #expect(AppearanceSidebarRows.dropIndex(at: CGPoint(x: 230, y: frames[0].midY), frames: frames) == 2)
     #expect(AppearanceSidebarRows.dropIndex(at: CGPoint(x: 12, y: frames[2].midY), frames: frames) == 2)
     #expect(AppearanceSidebarRows.dropIndex(at: CGPoint(x: 230, y: frames[2].midY), frames: frames) == 4)
+  }
+
+  @Test func appearanceSidebarShowsDropMarkerAndRestoresMovedChipFocus() throws {
+    let style = Style(Preferences(), offscreen: true)
+    let editor = SidebarAppearanceEditor(style, layout: AppearanceSidebarRows([
+      "top": ["title", "branch", "provider"], "bottom": ["time"], "hidden": [],
+    ]))
+    let window = NSWindow(contentRect: editor.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = editor
+    defer { window.close() }
+    let title = try #require(editor.subviews.compactMap { $0 as? ActionButton }.first {
+      $0.accessibilityLabel() == "Move Title"
+    })
+    #expect(editor.markDropTarget(at: NSPoint(x: title.frame.midX, y: title.frame.midY)))
+    #expect(editor.subviews.contains { $0.accessibilityLabel() == "Sidebar item insertion point" })
+    #expect(!editor.markDropTarget(at: NSPoint(x: 520, y: 900)))
+    #expect(!editor.subviews.contains { $0.accessibilityLabel() == "Sidebar item insertion point" })
+    let branch = try #require(editor.subviews.compactMap { $0 as? ActionButton }.first {
+      $0.accessibilityLabel() == "Move Branch"
+    })
+    #expect(window.makeFirstResponder(branch))
+    func arrow(_ key: UInt16) throws -> NSEvent {
+      try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false,
+        keyCode: key))
+    }
+    branch.keyDown(with: try arrow(124))
+    let afterRight = try #require(window.firstResponder as? ActionButton)
+    #expect(afterRight.accessibilityLabel() == "Move Branch")
+    #expect(afterRight.frame.minX > branch.frame.minX)
+    afterRight.keyDown(with: try arrow(125))
+    let afterDown = try #require(window.firstResponder as? ActionButton)
+    #expect(afterDown.accessibilityLabel() == "Move Branch")
+    #expect(afterDown.frame.minY > afterRight.frame.minY)
   }
 
   @Test func appearanceTypographySamplesAcceptTyping() throws {
@@ -333,6 +483,9 @@ extension AppearanceSettingsTests {
         $0.accessibilityLabel() == label
       })
       let before = settings.workspace.s
+      let muted = try #require(descendants(settings).compactMap { $0 as? NSTextField }.first {
+        $0.stringValue == "Adjust the contrast of colors and borders across the interface."
+      })
       slider.track {
         slider.doubleValue = requested
         slider.sendAction(slider.action, to: slider.target)
@@ -340,6 +493,7 @@ extension AppearanceSettingsTests {
         #expect(descendants(settings).contains { ($0 as? NSTextField)?.stringValue == "\(stored)%" })
         if label == "Contrast" {
           #expect(settings.workspace.s.line != before.line)
+          #expect(muted.textColor == settings.workspace.s.muted)
         } else {
           #expect(settings.workspace.s.glassOpacity == 0.45)
         }
@@ -477,6 +631,22 @@ extension AppearanceSettingsTests {
     try press(49, " ")
     try press(17, "t", [.control, .shift])
     #expect(settings.workspace.p.quickTerminalShortcut?.key == "t")
+    let saved = settings.workspace.p.quickTerminalShortcut
+    let updated = try #require(descendants(settings).compactMap { $0 as? ShortcutButton }.first)
+    func backspace(_ flags: NSEvent.ModifierFlags) throws {
+      let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+        timestamp: 0, windowNumber: 0, context: nil, characters: "\u{7f}",
+        charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51))
+      updated.keyDown(with: event)
+    }
+    let space = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+      timestamp: 0, windowNumber: 0, context: nil, characters: " ",
+      charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+    updated.keyDown(with: space)
+    try backspace([])
+    #expect(settings.workspace.p.quickTerminalShortcut == saved)
+    try backspace([.control, .shift])
+    #expect(settings.workspace.p.quickTerminalShortcut?.key == "backspace")
     let clear = try #require(descendants(settings).compactMap { $0 as? ActionButton }.first {
       $0.accessibilityLabel() == "Turn off the quick terminal"
     })

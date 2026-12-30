@@ -109,6 +109,7 @@ struct Preferences: Codable {
   var lightTheme: String?
   var darkTheme: String?
   var customThemes: [CustomTheme]?
+  var environmentAppearanceThemes: [CustomTheme]?
   var mode = Mode.system
   var language: String?
   var shortcuts: [String: Binding]?
@@ -259,6 +260,7 @@ struct Preferences: Codable {
       || confirmThreadUnpin != other.confirmThreadUnpin
       || confirmThreadArchive != other.confirmThreadArchive || timestampFormat != other.timestampFormat
       || lightTheme != other.lightTheme || darkTheme != other.darkTheme || customThemes != other.customThemes
+      || environmentAppearanceThemes != other.environmentAppearanceThemes
       || browserDefaultZoomFactor != other.browserDefaultZoomFactor
       || browserDefaultAppearance != other.browserDefaultAppearance
       || browserSearchEngine != other.browserSearchEngine || browserCustomSearchUrl != other.browserCustomSearchUrl
@@ -657,7 +659,7 @@ extension Preferences {
       return style.terminalTheme
     }
     let id = explicit ?? active.id
-    let custom = customThemes?.first { $0.id == id }
+    let custom = customThemes?.first { $0.id == id } ?? environmentAppearanceThemes?.first { $0.id == id }
     guard let look = custom?.look ?? Look(rawValue: id),
       let colors = (style.dark ? look.dark : look.light) ?? look.dark ?? look.light
     else { return style.terminalTheme }
