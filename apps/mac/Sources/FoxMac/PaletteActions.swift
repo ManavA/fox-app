@@ -60,13 +60,13 @@ extension Workspace {
             guard let first = group.first else { return nil }
             if group.count == 1 {
               return Command("Projects", first.name, icon: "folder") { [weak self] in
-                self?.newChat(first.id)
+                self?.newChat(in: first)
               }
             }
             return Command("Projects", first.name, icon: "folder", next: { [weak self] in
               Palette.Level(prompt: "Choose a checkout…", commands: group.map { project in
-                Command("Checkouts", project.path, icon: "folder") { [weak self] in
-                  self?.newChat(project.id)
+                Command("Checkouts", project.title, icon: "folder") { [weak self] in
+                  self?.newChat(in: project)
                 }
               })
             })

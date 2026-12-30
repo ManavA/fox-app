@@ -81,6 +81,9 @@ actor SignIn {
   private var renewal: Task<SessionGrant, Error>?
   private let relay: Bool
   private var environment: String?
+  private var deviceTelemetry: DeviceTelemetry?
+
+  func setDeviceTelemetry(_ choice: DeviceTelemetry) { deviceTelemetry = choice }
 
   init(
     _ endpoint: Endpoint, expectedID: String?, store: (any SessionStore)? = nil,
@@ -206,8 +209,11 @@ actor SignIn {
 
   func phoneCredential() async throws -> PhoneCredential {
     guard let grant else { throw FoxClientError.disconnected }
+    let identity: Session = try await fetch("api/auth/session", token: grant.token)
+    guard identity.authenticated else { throw FoxClientError.needsPairing }
+    let input = PhoneCredentialInput(permissions: Set(identity.permissions ?? identity.scopes ?? []))
     return try await fetch(
-      "api/auth/pairing-token", token: grant.token, json: Data("{}".utf8))
+      "api/auth/pairing-token", token: grant.token, json: JSONEncoder().encode(input))
   }
 
   func revokePhoneCredential(_ id: String) async throws {
@@ -318,6 +324,7 @@ actor SignIn {
         "GET", url: endpoint.base.appending(path: "ws"), token: ticket.ticket)
       url?.queryItems?.append(.init(name: "dpop", value: signature))
     }
+    url?.queryItems?.append(contentsOf: deviceTelemetry?.connectionParameters ?? [])
     guard let target = url?.url else { throw FoxClientError.invalidEndpoint }
     let socket = session.webSocketTask(with: target)
     socket.maximumMessageSize = 64 * 1024 * 1024
@@ -397,5 +404,20 @@ extension SignIn {
       result.append(byte)
     }
     return result
+  }
+}
+
+
+struct PhoneCredentialInput: Encodable {
+  let label = "Phone"
+  let scopes: [String]
+
+  init(permissions: Set<String>) {
+    scopes = [
+      "orchestration:read", "orchestration:operate", "settings:write", "providers:manage",
+      "environment:maintain", "preview:operate", "diagnostics:read", "terminal:read",
+      "terminal:operate", "source-control:write", "filesystem:read", "filesystem:write",
+      "relay:read", "access:read", "access:write", "relay:write",
+    ].filter(permissions.contains)
   }
 }

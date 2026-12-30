@@ -12,6 +12,7 @@ import FoxKit
   weak var parent: Application?
   var children = [Application]()
   var restoredWindows = [SavedWorkspace]()
+  var connectJoinNotices = ConnectJoinNotices()
   let workspace: Workspace
   let main: NSWindow
   var preferences: NSWindow?
@@ -82,20 +83,31 @@ import FoxKit
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
   private var keybindingsTask: Task<Void, Never>?
+  private var telemetryPolicyTask: Task<Void, Never>?
+  private var ownHostTelemetry: GeneralHostConfiguration.Telemetry?
+  private var deviceTelemetryID: String?
   deinit {
+    pairedShellTasks.forEach { $0.cancel() }
     terminalTask?.cancel()
     shellTask?.cancel()
     keybindingsTask?.cancel()
+    telemetryPolicyTask?.cancel()
     saveTask?.cancel()
     DistributedNotificationCenter.default().removeObserver(self)
   }
   let workspaceKey: SymmetricKey?
   let destination: Destination?
+  var pairedEnvironments: [Destination] = []
+  var pairedSessionStore: NativeKeychain?
+  var openPairedProject: ((Destination, String) -> Void)?
+  var pairedServers: [String: RemoteServer] = [:]
+  private var pairedShellTasks: [Task<Void, Never>] = []
   var disconnect: (() -> Void)?
   #if !FOX_STORE
     let paletteForwards = PalettePortForwards()
     let snapshots = NativeSnapshots()
     var localSetup: EngineSetup?
+    var backgroundServiceRunning: (() -> Bool)?
     private var hasTerminalList = false
     var persistImportedDrafts: (() -> Void)?
     var updateStarted: (() -> Void)?
@@ -221,7 +233,68 @@ import FoxKit
   }
   let attention = Attention()
   private let quitShortcutMonitor = QuitShortcutMonitor()
+  func updateDeviceTelemetry() {
+    guard parent == nil, workspace.live, let server = workspace.server as? RemoteServer else { return }
+    let chosen: GeneralTelemetryTier = workspace.p.telemetryTierUpdatedAt == nil ? .off : workspace.p.telemetryTier ?? .off
+    let storedLock = UserDefaults.standard.string(forKey: "deviceTelemetryHostLock").flatMap(GeneralTelemetryTier.init)
+    let cap = ownHostTelemetry?.paused == true ? .off : storedLock
+    let tier = cap.map { chosen.raises($0) ? $0 : chosen } ?? chosen
+    if tier != .off, deviceTelemetryID == nil {
+      let defaults = UserDefaults.standard
+      let id = defaults.string(forKey: "deviceTelemetryID") ?? UUID().uuidString
+      defaults.set(id, forKey: "deviceTelemetryID")
+      deviceTelemetryID = id
+    }
+    let choice = DeviceTelemetry(tier: tier, deviceID: deviceTelemetryID,
+      version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+    let peers = Array(pairedServers.values)
+    Task {
+      await server.setDeviceTelemetry(choice)
+      for peer in peers { await peer.setDeviceTelemetry(choice) }
+    }
+  }
+
+  private func observeDeviceTelemetryPolicy(_ server: RemoteServer) {
+    guard destination?.local == true, telemetryPolicyTask == nil else { return }
+    telemetryPolicyTask = Task { [weak self] in
+      do {
+        for try await config in server.observeGeneralHostConfiguration() {
+          guard let self, !Task.isCancelled else { return }
+          guard let telemetry = config.telemetry else { continue }
+          ownHostTelemetry = telemetry
+          UserDefaults.standard.set(telemetry.lockedBy == nil ? nil : telemetry.effectiveTier.rawValue,
+            forKey: "deviceTelemetryHostLock")
+          updateDeviceTelemetry()
+        }
+      } catch {}
+    }
+  }
+
+  private func monitorPairedProjects() {
+    guard let store = pairedSessionStore else { return }
+    for peer in pairedEnvironments where peer.environmentID != destination?.environmentID && !peer.local {
+      guard let server = try? RemoteServer(base: peer.base, credential: .stored,
+        model: FoxModel(instanceId: "codex", model: "default"), expectedEnvironmentID: peer.environmentID, store: store)
+      else { continue }
+      pairedServers[peer.environmentID] = server
+      pairedShellTasks.append(Task { [weak self] in
+        do {
+          for try await state in server.shell() {
+            guard let self, !Task.isCancelled else { return }
+            workspace.pairedProjectShells[peer.environmentID] = (peer, state)
+          }
+        } catch {}
+      })
+    }
+  }
+
   func start(hidden: Bool = false) {
+    if parent == nil && workspace.live {
+      connectJoinNotices.attach(self)
+      monitorPairedProjects()
+      updateDeviceTelemetry()
+      if let server = workspace.server as? RemoteServer { observeDeviceTelemetryPolicy(server) }
+    }
     if workspace.live, parent == nil {
       watchingAppearance = true
       applyChromeAppearance()
@@ -375,7 +448,12 @@ import FoxKit
       }
     }
     if wasConnected != w.connected, let page = preferences?.contentView as? Settings, page.page == .general {
-      page.generalHost = GeneralHostState()
+      page.generalConfigTask?.cancel()
+      page.generalConfigTask = nil
+      page.generalPhoneRefresh?.cancel()
+      page.generalPhoneRefresh = nil
+      let configuration = destination?.local == true ? page.generalHost.config : nil
+      page.generalHost = GeneralHostState(server: page.generalHost.server, config: configuration)
       page.refreshGeneralHost()
     }
     attention.refresh()
@@ -562,6 +640,9 @@ import FoxKit
       w.report(preferences.restore ? "Reopen tabs and panes is on" : "Reopen tabs and panes is off")
     }
     add("File", "Connect to Server…") { a, _ in a.disconnect?() }
+    if ConnectJoinNotices.configuration() != nil {
+      add("File", "Fox Connect…") { app, _ in app.root.connectJoinNotices.showAccount() }
+    }
     add("File", "Sign Out") { a, w in
       guard let server = w.server as? RemoteServer else { return }
       Task {

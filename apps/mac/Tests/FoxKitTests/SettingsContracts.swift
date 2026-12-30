@@ -74,3 +74,26 @@ import Testing
   #expect(on.canChange(local: false, settings: false, operate: true))
   #expect(!on.canChange(local: true, settings: true, operate: false))
 }
+
+@Test func phoneCredentialUsesOnlyDelegatableStandardScopes() throws {
+  let input = PhoneCredentialInput(permissions: ["access:write", "orchestration:read", "relay:configure"])
+  let body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(input)) as? [String: Any])
+  #expect(body["label"] as? String == "Phone")
+  #expect(body["scopes"] as? [String] == ["orchestration:read", "access:write"])
+}
+
+@Test func telemetryOffOmitsDeviceIdentityFromTheNextConnection() {
+  let off = DeviceTelemetry(tier: .off, deviceID: "trail-map", version: "1.0.0")
+  #expect(off.connectionParameters.isEmpty)
+  let on = DeviceTelemetry(tier: .minimal, deviceID: "trail-map", version: "1.0.0")
+  #expect(on.connectionParameters.first { $0.name == "clientDevice" }?.value?.count == 64)
+  #expect(!on.connectionParameters.contains { $0.value == "trail-map" })
+}
+
+@Test func connectHostRequestVerifiesTheKeyBeforeShowingItsCode() throws {
+  let data = Data(#"{"requestId":"hr_aaaaaaaaaaaaaaaa","status":"pending","environmentPublicKey":"YWJj","hostKeyThumbprint":"ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0","reported":{"hostName":"trail-map","platform":"darwin","arch":"arm64","version":"1.0.0"},"expiresAt":"2099-12-30T00:00:00Z"}"#.utf8)
+  let request = try JSONDecoder().decode(ConnectHostRequest.self, from: data)
+  #expect(request.code?.count == 9)
+  let altered = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "YWJj", with: "ZGVm").utf8)
+  #expect(try JSONDecoder().decode(ConnectHostRequest.self, from: altered).code == nil)
+}

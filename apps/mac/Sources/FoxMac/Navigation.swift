@@ -331,7 +331,17 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     documentView = table
   }
   required init?(coder: NSCoder) { fatalError() }
+  var inboxReturns: [String: Date] = [:]
+
   func update(_ shell: ShellState, _ active: String?) {
+    if s.sidebarWorkingShelfEnabled && !s.sidebarGroupChatsByProject && !s.sidebarAgentsByState {
+      let previous = Set(self.shell.chats.filter(\.belongsToWorkingShelf).map(\.id))
+      let current = Set(shell.chats.map(\.id))
+      inboxReturns = inboxReturns.filter { current.contains($0.key) }
+      for chat in shell.chats where previous.contains(chat.id) && !chat.belongsToWorkingShelf {
+        inboxReturns[chat.id] = .now
+      }
+    } else { inboxReturns.removeAll() }
     let retainedSelection = table.selectedRowIndexes.count > 1 ? Set(selectedChats.map(\.id)) : []
     self.shell = shell
     self.active = active
@@ -1048,7 +1058,6 @@ extension SourceList: NSMenuDelegate {
       case "Pin", "Unpin": togglePin(chat)
       case "Mark unread": markUnread?(chat)
       case "Rename…": rename?(chat)
-      case "Archive" where target.count == 1: archive?(chat)
       case "Settle", "Un-settle":
         if target.count == 1, let settle { settle(chat) }
         else { sidebarAction?(sender.title, target, chat.namedGroup) }

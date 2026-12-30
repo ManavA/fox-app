@@ -185,9 +185,11 @@ export const generate = Effect.gen(function* () {
         "Project",
         {
           ...shapes.Project,
-          required: shapes.Project.required?.filter((key) => key !== "createdAt") ?? [],
+          required:
+            shapes.Project.required?.filter((key) => key !== "createdAt" && key !== "updatedAt") ??
+            [],
         },
-        "id title workspaceRoot createdAt pinnedAt repositoryIdentity",
+        "id title workspaceRoot createdAt updatedAt pinnedAt repositoryIdentity",
         {
           repositoryIdentity: "WireRepositoryIdentity",
         },
@@ -198,19 +200,23 @@ export const generate = Effect.gen(function* () {
         "parentThreadId relationshipToParent",
       ),
       record("Pending", document(o.OrchestrationV2PendingRuntimeRequestSummary), "id summary"),
+      "struct WireBackgroundTask: Codable, Sendable {\n  let kind: String\n}",
       record(
         "Thread",
         {
           ...shapes.Thread,
-          required: shapes.Thread.required?.filter((k) => k !== "modelSelection") ?? [],
+          required:
+            shapes.Thread.required?.filter((k) => k !== "modelSelection" && k !== "createdAt") ??
+            [],
         },
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt latestRunId latestRunCompletedAt latestRunQuiet lastResultAt group settledOverride snoozedUntil snoozedAt",
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group settledOverride snoozedUntil snoozedAt archivedAt createdAt pendingBackgroundTasks",
         {
           modelSelection: "FoxModel",
           lineage: "WireLineage",
           pendingRuntimeRequest: "WirePending",
           group: "NamedChatGroup",
           settledOverride: "String",
+          pendingBackgroundTasks: "[WireBackgroundTask]",
           status: "String",
         },
       ),

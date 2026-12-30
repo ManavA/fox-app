@@ -1,6 +1,6 @@
 import Foundation
 
-package struct PhoneAlertsSetup: Decodable, Sendable {
+package struct PhoneAlertsSetup: Decodable, Sendable, Equatable {
   package let state: String
   package let url: URL?
 }
@@ -11,15 +11,15 @@ extension RemoteServer {
   }
 }
 
-package struct GeneralPhoneStatus: Decodable, Sendable {
-  package struct Phone: Decodable, Sendable {
+package struct GeneralPhoneStatus: Decodable, Sendable, Equatable {
+  package struct Phone: Decodable, Sendable, Equatable {
     package let id: String
     package let label, confirmedAt: String?
     package let current: Bool
   }
 
-  package struct Options: Codable, Sendable {
-    package struct QuietHours: Codable, Sendable {
+  package struct Options: Codable, Sendable, Equatable {
+    package struct QuietHours: Codable, Sendable, Equatable {
       package var start, end, timeZone: String
 
       package init(start: String, end: String, timeZone: String) {

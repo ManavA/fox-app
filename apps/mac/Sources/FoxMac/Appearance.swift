@@ -123,6 +123,7 @@ struct Preferences: Codable {
   var confirmThreadUnpin: Bool?
   var confirmThreadArchive: Bool?
   var quitShortcut: QuitShortcut?
+  var quitAction: QuitAction?
   var hiddenNavigationEntries: Set<NavigationEntry>?
   var sidebarProjectGroupingMode: ProjectGroupingMode?
   var lastEnabledProjectGroupingMode: ProjectGroupingMode?
@@ -466,7 +467,7 @@ class ActionButton: NSButton {
   var run: (() -> Void)?
   @objc func invoke() { run?() }
 }
-final class Choice: NSPopUpButton {
+class Choice: NSPopUpButton {
   var choose: ((String) -> Void)?
   private var chevron: NSImageView?
   init(
@@ -489,6 +490,13 @@ final class Choice: NSPopUpButton {
     isBordered = false
     alignment = .left
     font = style.font(general ? -1 : -2)
+    if general {
+      for item in itemArray {
+        item.attributedTitle = NSAttributedString(string: NativeStrings.text(item.title), attributes: [
+          .font: style.font(-1), .foregroundColor: isEnabled ? style.text : style.muted,
+        ])
+      }
+    }
     (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
     let fill = general && style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas
     paint(fill, 8, style.muted.withAlphaComponent(isEnabled ? 0.75 : 0.45))

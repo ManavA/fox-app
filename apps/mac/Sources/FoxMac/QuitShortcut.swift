@@ -13,66 +13,155 @@ enum QuitShortcut: String, Codable, CaseIterable {
   }
 }
 
+enum QuitAction: String, Codable, CaseIterable {
+  case ask, keep, stop
+
+  var title: String {
+    switch self {
+    case .ask: "Ask"
+    case .keep: "Keep working"
+    case .stop: "Stop everything"
+    }
+  }
+}
+
+struct QuitGesture {
+  enum Result { case ignore, prompt, quit }
+
+  static let holdTime: TimeInterval = 1.2
+  private var previous: (mode: QuitShortcut, time: TimeInterval)?
+  private var down = false
+
+  mutating func press(_ mode: QuitShortcut, at time: TimeInterval) -> Result {
+    guard !down else { return .ignore }
+    if mode == .direct || (previous?.mode == mode && time - (previous?.time ?? time) <= 0.5) {
+      self = Self()
+      return .quit
+    }
+    previous = (mode, time)
+    down = true
+    return .prompt
+  }
+
+  mutating func release(at time: TimeInterval) -> Bool {
+    guard down, let previous else { return false }
+    down = false
+    guard previous.mode == .hold, time - previous.time >= Self.holdTime else { return false }
+    self = Self()
+    return true
+  }
+}
+
 @MainActor
 final class QuitShortcutMonitor {
   private var monitor: Any?
-  private var pending: Task<Void, Never>?
-  private var previousPress: TimeInterval?
-  private var keyIsDown = false
+  private var hint: Surface?
+  private var dismiss: Task<Void, Never>?
+  private var progress: NSViewAnimation?
+  private var gesture = QuitGesture()
+  private var pressedKey: UInt16?
 
   func install(for app: Application) {
     guard monitor == nil else { return }
     monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) {
       [weak self, weak app] event in
       guard let self, let app else { return event }
-      if event.type == .flagsChanged, !event.modifierFlags.contains(.command) {
-        release()
-      }
-      let isQ = event.charactersIgnoringModifiers?.lowercased() == "q"
-      if event.type == .keyUp, isQ {
-        release()
+      if pressedKey != nil &&
+        (event.type == .flagsChanged && !event.modifierFlags.contains(.command)
+          || event.type == .keyUp && event.keyCode == pressedKey)
+      {
+        pressedKey = nil
+        progress?.stop()
+        if gesture.release(at: event.timestamp) {
+          hideHint()
+          NSApp.terminate(nil)
+        } else if let hint, dismiss == nil {
+          dismissHint(hint, after: .milliseconds(1200))
+        }
         return event
       }
-      guard event.type == .keyDown, isQ,
-        event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+      let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+      guard event.type == .keyDown else { return event }
+      guard event.charactersIgnoringModifiers?.lowercased() == "q", modifiers == .command,
         !(NSApp.keyWindow?.firstResponder is ShortcutButton)
-      else { return event }
-      let choice = app.workspace.p.quitShortcut ?? .hold
-      guard choice != .direct else { return event }
-      guard !event.isARepeat else { return nil }
-      release()
-      keyIsDown = true
-      let double = previousPress.map { event.timestamp - $0 <= 0.5 } ?? false
-      previousPress = event.timestamp
-      if double, choice == .doublePress {
-        release()
-        previousPress = nil
-        NSApp.terminate(nil)
-      } else if choice == .hold {
-        let key = CGKeyCode(event.keyCode)
-        pending = Task { [weak self] in
-          do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
-          guard let self, keyIsDown, NSApp.isActive,
-            CGEventSource.keyState(.combinedSessionState, key: key),
-            CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
-          else { return }
-          release()
-          previousPress = nil
-          NSApp.terminate(nil)
+      else {
+        if !event.isARepeat {
+          gesture = QuitGesture()
+          pressedKey = nil
+          hideHint()
         }
+        return event
+      }
+      let mode = app.workspace.p.quitShortcut ?? .hold
+      guard mode != .direct else { return event }
+      guard !event.isARepeat else { return nil }
+      switch gesture.press(mode, at: event.timestamp) {
+      case .ignore: break
+      case .quit:
+        pressedKey = nil
+        hideHint()
+        NSApp.terminate(nil)
+      case .prompt:
+        pressedKey = event.keyCode
+        showHint(mode, in: app)
       }
       return nil
     }
   }
 
-  private func release() {
-    pending?.cancel()
-    pending = nil
-    keyIsDown = false
+  private func showHint(_ mode: QuitShortcut, in app: Application) {
+    hideHint()
+    guard let parent = (NSApp.keyWindow ?? app.main).contentView else { return }
+    let style = app.workspace.s
+    let message = mode == .hold ? "Hold ⌘Q or press twice to quit" : "Press ⌘Q again to quit"
+    let label = style.label(message, 6, style.canvas, .bold)
+    let width = label.intrinsicContentSize.width + 56
+    let view = Surface()
+    view.paint(style.text, 25)
+    view.setAccessibilityLabel(message)
+    parent.addSubview(view, positioned: .above, relativeTo: nil)
+    view.frame = NSRect(x: (parent.bounds.width - width) / 2,
+      y: parent.isFlipped ? parent.bounds.height * 0.22 : parent.bounds.height * 0.78 - 50,
+      width: width, height: 50)
+    view.autoresizingMask = [.minXMargin, .maxXMargin]
+    view.put(label, 28, 12, width - 56, 27)
+    hint = view
+    if mode == .doublePress {
+      dismissHint(view, after: .milliseconds(500))
+    } else {
+      let bar = Surface()
+      bar.paint(style.canvas, 1)
+      view.put(bar, 28, 41, 1, 2)
+      let animation = NSViewAnimation(viewAnimations: [
+        [.target: bar, .startFrame: NSValue(rect: bar.frame),
+          .endFrame: NSValue(rect: NSRect(x: 28, y: 41, width: width - 56, height: 2))],
+      ])
+      animation.duration = QuitGesture.holdTime
+      animation.animationCurve = .linear
+      progress = animation
+      animation.start()
+    }
+  }
+
+  private func dismissHint(_ view: Surface, after duration: Duration) {
+    dismiss = Task { [weak self, weak view] in
+      do { try await Task.sleep(for: duration) } catch { return }
+      guard let self, hint === view else { return }
+      hideHint()
+    }
+  }
+
+  private func hideHint() {
+    dismiss?.cancel()
+    dismiss = nil
+    progress?.stop()
+    progress = nil
+    hint?.removeFromSuperview()
+    hint = nil
   }
 
   isolated deinit {
-    pending?.cancel()
+    hideHint()
     if let monitor { NSEvent.removeMonitor(monitor) }
   }
 }

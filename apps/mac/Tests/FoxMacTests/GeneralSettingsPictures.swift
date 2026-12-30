@@ -48,7 +48,9 @@ struct GeneralSettingsPictures {
       preferences.mode = mode
       preferences.look = .classic
       preferences.language = "en"
+      preferences.sidebarAgentsByState = true
       workspace.apply(preferences)
+      workspace.status.stringValue = ""
       let style = workspace.s
       window.appearance = style.appearance
       scene.put(workspace, 0, 0, 1440, 900)
@@ -97,7 +99,73 @@ struct GeneralSettingsPictures {
         try #require(bitmap.representation(using: .png, properties: [:]))
           .write(to: directory.appending(path: filename + ".png"))
       }
+      try captureAdditionalStates(settings, scene: scene, frame: frame, directory: directory)
+
     }
+  }
+
+  private func captureAdditionalStates(
+    _ settings: Settings, scene: Surface, frame: NSRect, directory: URL
+  ) throws {
+    let workspace = settings.workspace
+    let style = workspace.s
+    workspace.permissions = ["access:write", "settings:write", "orchestration:operate"]
+    settings.generalHost.phones = try JSONDecoder().decode(GeneralPhoneStatus.self, from: Data(
+      #"{"phones":[{"id":"field-notes","label":"Phone","confirmedAt":"2026-12-30T00:00:00Z","current":false}],"options":{"chats":"all","onlyWhenNeeded":false,"showContents":false,"quietHours":{"start":"22:00","end":"07:00","timeZone":"America/Los_Angeles"}}}"#.utf8))
+    settings.change { $0.confirmThreadArchive = true }
+    scene.layoutSubtreeIfNeeded()
+    let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
+    if let phone = rows.scrollOffset(for: "Phone") {
+      rows.contentView.scroll(to: NSPoint(x: 0, y: max(0, phone - 38)))
+      rows.reflectScrolledClipView(rows.contentView)
+    }
+    try write(scene, frame: frame, directory: directory, name: "phone-quiet-hours")
+    let restore = try #require(settings.restoreDefaultsConfirmation())
+    try writeDialog(restore, over: scene, frame: frame, directory: directory, name: "restore-device-defaults")
+
+    let low = try JSONDecoder().decode(GeneralHostConfiguration.Telemetry.self, from:
+      Data(#"{"effectiveTier":"off","configuredTier":"off"}"#.utf8))
+    let high = try JSONDecoder().decode(GeneralHostConfiguration.Telemetry.self, from:
+      Data(#"{"effectiveTier":"full","configuredTier":"full"}"#.utf8))
+    let raise = GeneralTelemetryHost(id: "field-notes", name: "field-notes", status: low, writable: true)
+    let lower = GeneralTelemetryHost(id: "trail-map", name: "trail-map", status: high, writable: true)
+    let telemetry = settings.telemetryReview(.minimal, current: .off, hosts: [lower, raise], raises: [raise])
+    try writeDialog(telemetry, over: scene, frame: frame, directory: directory, name: "telemetry-review")
+
+    let address = try JSONDecoder().decode(PhoneAlertsSetup.self, from:
+      Data(#"{"state":"ready","url":"https://trail-map.example"}"#.utf8))
+    let setup = GeneralPhoneDialog(settings: settings, server: try GeneralHostFixture(), address: address)
+    setup.render()
+    try writeDialog(setup.dialog, over: scene, frame: frame, directory: directory, name: "phone-setup")
+
+    settings.generalHost.phones = nil
+    settings.change { $0.confirmThreadArchive = nil }
+    workspace.permissions = []
+    settings.appearance = style.appearance
+  }
+
+  private func writeDialog(
+    _ dialog: GeneralDialog, over scene: Surface, frame: NSRect, directory: URL, name: String
+  ) throws {
+    let body = try #require(dialog.panel.contentView)
+    let size = body.frame.size
+    dialog.panel.contentView = nil
+    let veil = Surface()
+    veil.paint(NSColor.black.withAlphaComponent(0.24))
+    scene.put(veil, 0, 0, frame.width, frame.height)
+    scene.put(body, (frame.width - size.width) / 2, (frame.height - size.height) / 2, size.width, size.height)
+    defer {
+      veil.removeFromSuperview()
+      body.removeFromSuperview()
+    }
+    try write(scene, frame: frame, directory: directory, name: name)
+  }
+
+  private func write(_ scene: Surface, frame: NSRect, directory: URL, name: String) throws {
+    scene.layoutSubtreeIfNeeded()
+    let bitmap = try makeBitmap(scene, frame)
+    try #require(bitmap.representation(using: .png, properties: [:]))
+      .write(to: directory.appending(path: name + ".png"))
   }
 
   private func makeBitmap(_ scene: NSView, _ frame: NSRect) throws -> NSBitmapImageRep {

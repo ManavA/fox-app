@@ -47,6 +47,7 @@ public struct Project: Codable, Sendable, Identifiable, Equatable {
   public let id: ProjectID
   public let name, path: String
   package var createdAt: Date?
+  package var updatedAt: Date?
   package var pinnedAt: Date?
   package var repositoryKey: String?
 }
@@ -72,6 +73,9 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var namedGroup: NamedChatGroup?
   package var snoozedAt: Date?
   package var latestUserAuthoredMessageAt: Date?
+  package var archivedAt: Date?
+  package var createdAt: Date?
+  package var monitoring: Bool?
   public var needsYou: Bool { status == .needsYou }
 }
 

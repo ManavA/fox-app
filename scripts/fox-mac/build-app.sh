@@ -58,6 +58,11 @@ cat >"$contents/Info.plist" <<PLIST
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
+if [[ -n ${T3CODE_CLERK_PUBLISHABLE_KEY:-} && -n ${T3CODE_CLERK_CLI_OAUTH_CLIENT_ID:-} && -n ${T3CODE_RELAY_URL:-} ]]; then
+  plutil -insert FoxConnectPublishableKey -string "$T3CODE_CLERK_PUBLISHABLE_KEY" "$contents/Info.plist"
+  plutil -insert FoxConnectOAuthClientID -string "$T3CODE_CLERK_CLI_OAUTH_CLIENT_ID" "$contents/Info.plist"
+  plutil -insert FoxConnectRelayURL -string "$T3CODE_RELAY_URL" "$contents/Info.plist"
+fi
 if [[ -n $release_version ]]; then
   plutil -insert FoxReleaseVersion -string "$release_version" "$contents/Info.plist"
   mkdir -p "$contents/Resources/engine"

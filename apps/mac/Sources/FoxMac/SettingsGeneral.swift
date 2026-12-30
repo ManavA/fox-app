@@ -1,6 +1,5 @@
 import AppKit
 import FoxKit
-import CoreImage.CIFilterBuiltins
 
 enum ProjectSortOrder: String, Codable, CaseIterable {
   case updated = "updated_at"
@@ -24,46 +23,77 @@ enum TimestampFormat: String, Codable, CaseIterable {
   var title: String { self == .locale ? "System default" : rawValue }
 
   func display(_ date: Date) -> String {
-    if self == .locale { return date.formatted() }
     let day = date.formatted(.dateTime.year().month(.abbreviated).day())
+    return day + ", " + clock(date)
+  }
+
+  func clock(_ date: Date) -> String {
+    if self == .locale { return date.formatted(date: .omitted, time: .shortened) }
     let formatter = DateFormatter()
     formatter.dateFormat = self == .twelveHour ? "h:mm a" : "HH:mm"
-    return day + ", " + formatter.string(from: date)
+    return formatter.string(from: date)
+  }
+}
+
+extension ShellState {
+  func projectActivity(_ order: ProjectSortOrder) -> [String: Date] {
+    var latest: [String: Date] = [:]
+    for chat in chats where chat.archivedAt == nil && chat.parentID == nil {
+      let stamp = order == .created ? chat.createdAt ?? chat.updatedAt
+        : chat.latestUserAuthoredMessageAt ?? chat.createdAt ?? chat.updatedAt
+      latest[chat.projectID] = max(latest[chat.projectID] ?? .distantPast, stamp)
+    }
+    return latest
+  }
+}
+
+extension Project {
+  func sortFallback(_ order: ProjectSortOrder) -> Date {
+    (order == .created ? createdAt : updatedAt ?? createdAt) ?? .distantPast
   }
 }
 
 extension Workspace {
   var orderedSettingsProjects: [Project] {
-    let projects = shell.projects
-    let ordered: [Project]
-    switch p.sidebarProjectSortOrder ?? (tabs.projectOrder.isEmpty ? .updated : .manual) {
-    case .created:
-      ordered = projects.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
-    case .manual:
-      let positions = Dictionary(
-        tabs.projectOrder.enumerated().map { ($0.element, $0.offset) },
-        uniquingKeysWith: { first, _ in first })
-      ordered = projects.sorted { (positions[$0.id] ?? Int.max) < (positions[$1.id] ?? Int.max) }
-    case .updated:
-      var latest: [String: Date] = [:]
-      for chat in shell.chats {
-        latest[chat.projectID] = max(latest[chat.projectID] ?? .distantPast, chat.latestUserAuthoredMessageAt ?? .distantPast)
-      }
-      ordered = projects.sorted {
-        (latest[$0.id] ?? $0.createdAt ?? .distantPast) > (latest[$1.id] ?? $1.createdAt ?? .distantPast)
-      }
+    let order = p.sidebarProjectSortOrder ?? .updated
+    let positions = Dictionary(tabs.projectOrder.enumerated().map { ($0.element, $0.offset) },
+      uniquingKeysWith: { first, _ in first })
+    let latest = order == .manual ? [:] : shell.projectActivity(order)
+    return shell.projects.sorted {
+      if ($0.pinnedAt != nil) != ($1.pinnedAt != nil) { return $0.pinnedAt != nil }
+      if order == .manual { return (positions[$0.id] ?? Int.max) < (positions[$1.id] ?? Int.max) }
+      let left = latest[$0.id] ?? $0.sortFallback(order)
+      let right = latest[$1.id] ?? $1.sortFallback(order)
+      if left != right { return left > right }
+      if $0.name != $1.name { return $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+      return $0.id < $1.id
     }
-    return ordered.filter { $0.pinnedAt != nil } + ordered.filter { $0.pinnedAt == nil }
   }
+}
+
+extension Chat {
+  var belongsToWorkingShelf: Bool { !needsYou && (status == .working || monitoring == true) }
 }
 
 extension SourceList {
   func settingsInboxSections(_ chats: [Chat]) -> [(title: String, chats: [Chat])] {
-    let working = s.sidebarAgentsByState || s.sidebarWorkingShelfEnabled
-    return ChatStatus.allCases.filter { working || $0 != .working }.map { state in
-      let title = !working && state == .idle ? "Chats" : state.title
-      return (title, chats.filter { $0.status == state || !working && state == .idle && $0.status == .working })
+    let working = s.sidebarWorkingShelfEnabled && !s.sidebarGroupChatsByProject && !s.sidebarAgentsByState
+    let ranked = chats.sorted {
+      let left = inboxReturns[$0.id] ?? $0.updatedAt
+      let right = inboxReturns[$1.id] ?? $1.updatedAt
+      return left > right
     }
+    if s.sidebarAgentsByState {
+      return ChatStatus.allCases.filter { s.sidebarWorkingShelfEnabled || $0 != .working }.map { status in
+        (status.title, ranked.filter {
+          $0.status == status || status == .idle && !s.sidebarWorkingShelfEnabled && $0.status == .working
+        })
+      }
+    }
+    let shelf = working ? ranked.filter(\.belongsToWorkingShelf) : []
+    let ids = Set(shelf.map(\.id))
+    return [("Chats", ranked.filter { !ids.contains($0.id) }), ("Working", shelf)]
+
   }
 
   func confirmSettingsUnpin(_ chat: Chat) -> Bool {
@@ -120,119 +150,24 @@ extension Settings {
       "Phone",
       "A message on your phone when an agent finishes, fails or needs you, also with Fox closed on the phone. There is no app to install. The computer must be on.",
       controls: [setup])
-    for phone in phones { generalPhoneRow(rows, phone) }
+    if !phones.isEmpty {
+      let phonesList = SettingsRows(workspace.s, general: true, embedded: true)
+      phonesList.section("")
+      for phone in phones { generalPhoneRow(phonesList, phone) }
+      rows.block(phonesList, height: CGFloat(min(4, phones.count)) * 70 + 4, target: "Paired phones")
+    }
+    if let message = generalHost.phoneMessage { rows.item(message, multilineTitle: true) }
     if let status, !phones.isEmpty { generalPhoneOptions(rows, status.options) }
   }
 
   private func showPhoneAlertsSetup() {
-    guard let window, workspace.live, let server = workspace.server as? RemoteServer else { return }
-    let generation = hostGeneration
-    let loading = NSAlert()
-    loading.messageText = "Alerts on your phone"
-    loading.informativeText = "An address with HTTPS that the phone can open"
-    loading.addButton(withTitle: "Close")
-    let spinner = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
-    spinner.style = .spinning
-    loading.accessoryView = spinner
-    spinner.startAnimation(nil)
-    loading.beginSheetModal(for: window)
-    Task { [weak self, weak window] in
-      let address = try? await server.phoneAlertsSetup()
-      guard let self, let window, window.attachedSheet === loading.window else { return }
-      window.endSheet(loading.window)
-      guard generation == hostGeneration, workspace.connected, window.isVisible else { return }
-      guard let address else {
-        confirm("Alerts on your phone", message: "The environment could not provide an address. Try again when it is connected.", action: "Done")
-        return
-      }
-      if let url = address.url, address.state == "ready", url.scheme == "https",
-        url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
-      {
-        presentPhoneCode(on: window, server: server, base: url)
-      } else {
-        presentPhoneAddressHelp(address)
-      }
-    }
+    guard let window, window.attachedSheet == nil, workspace.connected,
+      let server = generalAPI else { return }
+    let dialog = GeneralPhoneDialog(settings: self, server: server)
+    generalPhoneDialog = dialog
+    dialog.present(on: window)
   }
 
-  private func presentPhoneAddressHelp(_ address: PhoneAlertsSetup) {
-    switch address.state {
-    case "no-tailscale":
-      confirm("Alerts on your phone", message: "Fox has no HTTPS address yet. Tailscale, a free app, gives this computer one that only your own devices can open. Install it here and on the phone, and sign in to the same account on both.",
-        action: "Get Tailscale") {
-        NSWorkspace.shared.open(URL(string: "https://tailscale.com/download")!)
-      }
-    case "tailscale-off":
-      confirm("Alerts on your phone", message: "Tailscale is on this computer but not connected. Open it, sign in and turn it on.", action: "Done")
-    case "no-certificates":
-      confirm("Alerts on your phone", message: "Tailscale is connected, but HTTPS is off for your network. On its DNS page, turn on MagicDNS and HTTPS Certificates.",
-        action: "Open Tailscale’s DNS page") {
-        NSWorkspace.shared.open(URL(string: "https://login.tailscale.com/admin/dns")!)
-      }
-    default:
-      confirm("Alerts on your phone", message: "Tailscale is ready. Now let it share Fox with your own devices: turn on Tailscale HTTPS under Sharing & access.",
-        action: "Open Sharing & access") { [weak self] in self?.select(.access) }
-    }
-  }
-
-  private func presentPhoneCode(on window: NSWindow, server: RemoteServer, base: URL) {
-    let canPair = workspace.permissions.contains("access:write")
-    let form = SettingsForm(title: "Alerts on your phone", verb: canPair ? "Show the code" : "Done")
-    form.note("Fox sends each message encrypted, through the push service of the phone’s browser: Google’s for Chrome, Apple’s for an iPhone. You need no account with them for this.")
-    form.field("An address with HTTPS that the phone can open", value: base.absoluteString).isEditable = false
-    if !canPair {
-      form.note("This connection may not add devices. Open this page on the computer that runs Fox.")
-      form.present(on: window) { nil }
-      return
-    }
-    let kind = Choice("Kind of phone", ["iPhone", "Android"], "iPhone") { _ in }
-    form.add("On the phone", kind, height: 28)
-    form.present(on: window) { [weak self, weak window] in
-      guard let self, let window, workspace.connected else { return nil }
-      requestPhoneCode(on: window, server: server, base: base, iPhone: kind.titleOfSelectedItem != "Android")
-      return nil
-    }
-  }
-
-  private func requestPhoneCode(on window: NSWindow, server: RemoteServer, base: URL, iPhone: Bool) {
-    let generation = hostGeneration
-    Task { [weak self, weak window] in
-      do {
-        let link = try await server.phonePairingLink(at: base)
-        guard let self, let window, window.isVisible, generation == hostGeneration else {
-          try? await server.closePhonePairingLink(link.id)
-          return
-        }
-        let form = SettingsForm(title: "Alerts on your phone", verb: "Done")
-        let url = iPhone ? base : link.url
-        let qr = CIFilter.qrCodeGenerator()
-        qr.message = Data(url.absoluteString.utf8)
-        if let output = qr.outputImage?.transformed(by: .init(scaleX: 6, y: 6)),
-          let image = CIContext().createCGImage(output, from: output.extent)
-        {
-          let view = NSImageView(image: NSImage(cgImage: image, size: NSSize(width: 148, height: 148)))
-          view.imageScaling = .scaleProportionallyDown
-          form.add("Scan the code with the phone’s camera and open the page.", view, height: 148)
-        }
-        if iPhone {
-          form.note("In Safari, tap Share, then Add to Home Screen. You need iOS 16.4 or later.")
-          let token = URLComponents(string: "?" + (link.url.fragment ?? ""))?.queryItems?.first?.value ?? ""
-          form.field("Open Fox from the Home Screen and enter this pairing token:", value: token).isEditable = false
-        }
-        form.note("Works once, for five minutes.")
-        form.note("On the phone, open Settings, General, and press Turn on for this phone. Allow notifications.")
-        form.note("The phone appears here once you turned alerts on there.")
-        form.present(on: window) { [weak self] in
-          self?.generalHost.loaded = false
-          self?.refreshGeneralHost()
-          return nil
-        }
-      } catch {
-        guard let self, generation == hostGeneration else { return }
-        confirm("Alerts on your phone", message: "Could not create the pairing code. Try again.", action: "Done")
-      }
-    }
-  }
 }
 
 enum NavigationEntry: String, Codable, CaseIterable {
@@ -252,6 +187,79 @@ enum NavigationEntry: String, Codable, CaseIterable {
     case .issues: "dot.circle"
     case .usage: "chart.bar.xaxis"
     }
+  }
+}
+
+final class NavigationEntriesChoice: Choice {
+  weak var settings: Settings?
+
+  static func summary(_ hidden: Set<NavigationEntry>) -> String {
+    let names = NavigationEntry.allCases.filter { !hidden.contains($0) }.map { NativeStrings.text($0.title) }
+    return names.isEmpty ? NativeStrings.text("None") : names.joined(separator: ", ")
+  }
+
+  override func mouseDown(with event: NSEvent) { showChoices() }
+
+  override func keyDown(with event: NSEvent) {
+    if [36, 49, 125].contains(event.keyCode) { showChoices() }
+    else { super.keyDown(with: event) }
+  }
+
+  override func accessibilityPerformPress() -> Bool {
+    showChoices()
+    return true
+  }
+
+  private func showChoices() {
+    guard let settings, settings.window != nil else { return }
+    if let previous = settings.generalNavigationMenu {
+      previous.close()
+      settings.generalNavigationMenu = nil
+    }
+    let style = settings.workspace.s
+    let menu = Surface(frame: NSRect(x: 0, y: 0, width: 229, height: 92))
+    menu.paint(style.panel, 8)
+    for (index, entry) in NavigationEntry.allCases.enumerated() {
+      let name = NativeStrings.text(entry.title)
+      let row = style.button(name, entry.symbol) {}
+      row.isBordered = false
+      row.imagePosition = .imageLeading
+      row.alignment = .left
+      row.setAccessibilityRole(.checkBox)
+      let check = NSImageView(image: NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil) ?? NSImage())
+      check.contentTintColor = style.text
+      check.setAccessibilityElement(false)
+      func update(_ hidden: Set<NavigationEntry>) {
+        let shown = !hidden.contains(entry)
+        row.state = shown ? .on : .off
+        check.isHidden = !shown
+        row.setAccessibilityValue(shown ? 1 : 0)
+      }
+      update(settings.workspace.p.hiddenNavigationEntries ?? [])
+      menu.put(row, 6, CGFloat(index) * 28 + 4, 217, 28)
+      row.put(check, 193, 8, 12, 12)
+      row.run = { [weak settings, weak row, weak check] in
+        guard let settings, let row, let check else { return }
+        settings.change {
+          var hidden = $0.hiddenNavigationEntries ?? []
+          if !hidden.insert(entry).inserted { hidden.remove(entry) }
+          $0.hiddenNavigationEntries = hidden.isEmpty ? nil : hidden
+        }
+        let shown = !(settings.workspace.p.hiddenNavigationEntries ?? []).contains(entry)
+        row.state = shown ? .on : .off
+        check.isHidden = !shown
+        row.setAccessibilityValue(shown ? 1 : 0)
+      }
+    }
+    let controller = NSViewController()
+    controller.view = menu
+    let popover = NSPopover()
+    popover.contentViewController = controller
+    popover.contentSize = menu.frame.size
+    popover.appearance = settings.appearance
+    popover.behavior = .transient
+    settings.generalNavigationMenu = popover
+    popover.show(relativeTo: settings.convert(bounds, from: self), of: settings, preferredEdge: .maxY)
   }
 }
 
@@ -301,23 +309,32 @@ extension Settings {
     }
     generalToggle(rows, "Alert panel", "", value: p.attentionPanelEnabled != false, key: \.attentionPanelEnabled)
     if p.attentionPanelEnabled != false {
+      let supported = workspace.owner?.root.attention.supportsShortcut
+      let canRecord = workspace.live && supported == true
       let record = ShortcutButton()
-      record.title = p.attentionPanelShortcut?.title ?? "Set shortcut…"
+      record.title = p.attentionPanelShortcut?.title ?? NativeStrings.text("Set shortcut")
       record.toolTip = record.title
       record.setAccessibilityLabel("Alert panel shortcut")
+      record.recordStatus = { [weak self] message in
+        guard let self, generalShortcutStatus != message else { return }
+        generalShortcutStatus = message
+        if message == "Could not set shortcut" { refreshGeneralHost() }
+      }
       record.recordEvent = { [weak self] event in
         guard let self else { return false }
         let binding = event.flatMap(AttentionShortcut.init)
         guard event == nil || binding != nil else { return false }
         if workspace.live, workspace.owner?.root.attention.setShortcut(binding) != true { return false }
+        generalShortcutStatus = nil
         change { $0.attentionPanelShortcut = binding }
         return true
       }
-      rows.item("Alert panel shortcut", controls: [
-        generalReset(p.attentionPanelShortcut != nil, "Clear alert panel shortcut") { [weak record] in
-          _ = record?.recordEvent?(nil)
-        }, record,
-      ].compactMap { $0 })
+      let reset = generalReset(p.attentionPanelShortcut != nil, "Clear alert panel shortcut") { [weak record] in
+        if record?.recordEvent?(nil) != true { record?.recordStatus?("Could not set shortcut") }
+      }
+      rows.item("Alert panel shortcut", controls: canRecord ? [record] : [],
+        status: workspace.live && supported == false ? "Global shortcuts are unavailable here" : generalShortcutStatus,
+        reset: reset)
     }
     phoneAlertsRow(rows)
     generalToggle(rows, "Fox Connect join requests",
@@ -325,11 +342,10 @@ extension Settings {
       value: p.hostRequestNotificationsEnabled != false, key: \.hostRequestNotificationsEnabled)
 
     rows.section("Sidebar")
-    let entries = NavigationEntry.allCases
     let hidden = p.hiddenNavigationEntries ?? []
-    let summary = entries.filter { !hidden.contains($0) }.map(\.title).joined(separator: ", ")
-    let current = summary.isEmpty ? "None" : summary
-    let navigation = Choice("Navigation entries", [current + " "] + entries.map(\.title), current + " ") {
+    let entries = NavigationEntry.allCases
+    let current = NavigationEntriesChoice.summary(hidden)
+    let navigation = NavigationEntriesChoice("Navigation entries", [current + " "] + entries.map(\.title), current + " ") {
       [weak self] title in
       guard let entry = entries.first(where: { $0.title == title }) else { return }
       self?.change {
@@ -338,29 +354,28 @@ extension Settings {
         $0.hiddenNavigationEntries = next.isEmpty ? nil : next
       }
     }
+    navigation.settings = self
     navigation.item(at: 0)?.isHidden = true
-    for (item, entry) in zip(navigation.itemArray.dropFirst(), entries) {
-      item.state = hidden.contains(entry) ? .off : .on
-      item.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
+    let resetNavigation = generalReset(!hidden.isEmpty, "Show all navigation entries") { [weak self] in
+      self?.change { $0.hiddenNavigationEntries = nil }
     }
     rows.item("Navigation entries",
       "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
-      controls: [
-        generalReset(!hidden.isEmpty, "Show all navigation entries") { [weak self] in
-          self?.change { $0.hiddenNavigationEntries = nil }
-        }, navigation,
-      ].compactMap { $0 })
+      controls: [navigation], reset: resetNavigation)
 
+    let groupingReset = generalReset((p.sidebarProjectGroupingMode ?? .repository) != .repository,
+      "Reset project grouping to default") { [weak self] in
+      self?.change {
+        $0.sidebarProjectGroupingMode = nil
+        $0.lastEnabledProjectGroupingMode = nil
+      }
+    }
     rows.item("Project grouping", "Combine matching repositories across environments.", controls: [
-      generalReset((p.sidebarProjectGroupingMode ?? .repository) != .repository,
-        "Reset project grouping to default") { [weak self] in
-        self?.change { $0.sidebarProjectGroupingMode = nil }
-      },
       SettingsSwitch("Project grouping", on: p.sidebarProjectGroupingMode != .separate) {
         [weak self] value in self?.change { $0.setProjectGrouping(value) }
       },
-    ].compactMap { $0 })
-    let order = p.sidebarProjectSortOrder ?? (workspace.tabs.projectOrder.isEmpty ? .updated : .manual)
+    ], reset: groupingReset)
+    let order = p.sidebarProjectSortOrder ?? .updated
     generalChoice(rows, "Project order", "Order of projects in the sidebar project picker and command palette.",
       choices: ProjectSortOrder.allCases, selection: order, defaultValue: .updated,
       key: \.sidebarProjectSortOrder, title: \.title)
@@ -379,6 +394,20 @@ extension Settings {
     generalToggle(rows, "Delete confirmation", "Ask before deleting a chat and its history.",
       value: p.confirmThreadDelete != false, key: \.confirmThreadDelete, defaultValue: true,
       accessibility: "Confirm chat deletion")
+    #if !FOX_STORE
+      if workspace.owner?.root.localSetup != nil {
+        let action = p.quitAction ?? .ask
+        let choose = Choice("When you quit Fox", QuitAction.allCases.map(\.title), action.title) {
+          [weak self] title in
+          self?.change { $0.quitAction = QuitAction.allCases.first { $0.title == title } }
+        }
+        let background = workspace.owner?.root.backgroundServiceRunning?() == true
+        rows.item("When you quit Fox",
+          "Agents and terminals can go on in the background while Fox is closed. They cannot control this computer then.",
+          controls: [choose], status: background
+            ? "The background service runs now. Your choice applies when you quit." : nil)
+      }
+    #endif
     generalChoice(rows, "Quit shortcut", "Hold mode also quits on two quick presses.",
       choices: QuitShortcut.allCases, selection: p.quitShortcut ?? .hold, defaultValue: .hold,
       key: \.quitShortcut, title: \.title)
@@ -418,7 +447,7 @@ extension Settings {
       "Reset " + label.lowercased() + " to default") { [weak self] in
         self?.change { $0[keyPath: key] = nil }
       }
-    rows.item(label, help, controls: [reset, toggle].compactMap { $0 })
+    rows.item(label, help, controls: [toggle], reset: reset)
   }
 
   private func generalChoice<T: Equatable>(
@@ -433,19 +462,66 @@ extension Settings {
       "Reset " + label.lowercased() + " to default") { [weak self] in
         self?.change { $0[keyPath: key] = defaultValue }
       }
-    rows.item(label, help, controls: [reset, choice].compactMap { $0 })
+    rows.item(label, help, controls: [choice], reset: reset)
   }
 }
 
 extension Workspace {
-  var projectPickerGroups: [[Project]] {
-    let projects = orderedSettingsProjects.filter { $0.path != scratchRoot }
+  struct ProjectChoice {
+    let project: Project
+    let destination: Destination?
+    var id: String { project.id }
+    var name: String { project.name }
+    var title: String {
+      guard let destination else { return project.path }
+      return project.path + " · " + (destination.base.host ?? "Environment")
+    }
+  }
+
+  var projectPickerGroups: [[ProjectChoice]] {
+    let local = orderedSettingsProjects.filter { $0.path != scratchRoot }
+      .map { ProjectChoice(project: $0, destination: nil) }
+    let peers = (owner?.root.workspace.pairedProjectShells ?? pairedProjectShells).values
+      .filter { !$0.1.stale }.sorted { $0.0.environmentID < $1.0.environmentID }
+    let projects = local + peers.flatMap { peer, shell in
+      shell.projects.map { ProjectChoice(project: $0, destination: peer) }
+    }
     let mode = p.sidebarProjectGroupingMode ?? .repository
-    let groups = Dictionary(grouping: projects) { mode.key(for: $0) }
+    func key(_ choice: ProjectChoice) -> String {
+      let key = mode.key(for: choice.project)
+      if key.hasPrefix("project:") { return (choice.destination?.environmentID ?? "") + "\0" + key }
+      return key
+    }
+    let groups = Dictionary(grouping: projects, by: key)
     var seen: Set<String> = []
-    return projects.compactMap {
-      let key = mode.key(for: $0)
+    let ordered = projects.compactMap {
+      let key = key($0)
       return seen.insert(key).inserted ? groups[key] : nil
+    }
+    let order = p.sidebarProjectSortOrder ?? .updated
+    guard order != .manual else { return ordered }
+    let localDates = shell.projectActivity(order)
+    let peerDates = Dictionary(uniqueKeysWithValues: peers.map { ($0.0.environmentID, $0.1.projectActivity(order)) })
+    let ranked = ordered.compactMap { group -> ([ProjectChoice], Date, Bool)? in
+      guard let first = group.first else { return nil }
+      let activity = group.compactMap { member in
+        if let peer = member.destination { return peerDates[peer.environmentID]?[member.id] }
+        return localDates[member.id]
+      }.max()
+      return (group, activity ?? first.project.sortFallback(order), group.contains { $0.project.pinnedAt != nil })
+    }
+    return ranked.sorted {
+      if $0.2 != $1.2 { return $0.2 }
+      if $0.1 != $1.1 { return $0.1 > $1.1 }
+      return ($0.0.first?.name ?? "").localizedStandardCompare($1.0.first?.name ?? "") == .orderedAscending
+    }.map(\.0)
+  }
+
+  func newChat(in choice: ProjectChoice) {
+    if let destination = choice.destination {
+      owner?.root.openPairedProject?(destination, choice.id)
+    } else {
+      newChat(choice.id)
     }
   }
 
@@ -461,49 +537,4 @@ extension Workspace {
     }
   }
 
-  private func showUsageLimits() {
-    guard let anchor = footerButtons.last else { return }
-    navigationPopover?.close()
-    let windows = providers.flatMap { provider in
-      (provider.usageLimits?.windows ?? []).map { (provider.displayName ?? provider.instanceId, $0) }
-    }
-    let width: CGFloat = 340
-    let height: CGFloat = min(580, max(98, 58 + CGFloat(windows.count) * 57))
-    let view = Surface(frame: NSRect(x: 0, y: 0, width: width, height: height))
-    view.paint(s.panel)
-    view.put(s.label("Usage limits", 1, s.text, .semibold), 16, 14, width - 32, 22)
-    if windows.isEmpty {
-      view.put(s.label(connected ? "No usage limits available" : "Connect to see usage limits", -2, s.muted),
-        16, 52, width - 32, 22)
-    } else {
-      let list = SettingsRows(s)
-      list.section("", framed: false)
-      for (provider, window) in windows {
-        let percent = p.usagePercent(window.usedPercent)
-        let direction = p.usageLimitsShowUsed == true ? "used" : "remaining"
-        let bar = Surface(frame: NSRect(x: 0, y: 0, width: 290, height: 38))
-        bar.put(s.label(provider + " · " + window.label, -1), 0, 0, 212, 20)
-        let value = s.label("\(Int(percent.rounded()))% " + direction, -3, s.muted)
-        value.alignment = .right
-        bar.put(value, 202, 0, 88, 20)
-        let track = Surface()
-        track.paint(s.raised, 3)
-        bar.put(track, 0, 25, 290, 6)
-        let fill = Surface()
-        fill.paint(s.accent, 3)
-        track.put(fill, 0, 0, 290 * percent / 100, 6)
-        list.block(bar, height: 45, target: provider + " " + window.label)
-      }
-      view.put(list, 16, 43, width - 28, height - 43)
-    }
-    let controller = NSViewController()
-    controller.view = view
-    let popover = NSPopover()
-    popover.contentViewController = controller
-    popover.contentSize = view.frame.size
-    popover.appearance = appearance
-    popover.behavior = .transient
-    navigationPopover = popover
-    popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
-  }
 }

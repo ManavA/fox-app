@@ -51,9 +51,11 @@ final class SettingsWindow: NSWindow {
       parent.addChildWindow(self, ordered: .above)
     }
     makeKeyAndOrderFront(nil)
+    if settings.page == .general { settings.loadGeneralHost() }
   }
 
   override func close() {
+    settings.stopGeneralObservers()
     if let sheet = attachedSheet { endSheet(sheet, returnCode: .cancel) }
     let parent = self.parent
     parent?.removeChildWindow(self)

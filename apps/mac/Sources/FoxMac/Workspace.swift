@@ -58,6 +58,13 @@ final class Workspace: Surface {
     if !prompts.isEmpty { menu.addItem(.separator()) }
     menu.chatAction("First message") { [weak transcript] in transcript?.scrollToStart() }
     menu.chatAction("Latest message") { [weak transcript] in transcript?.scrollToEnd() }
+    if let model = current?.model {
+      menu.addItem(.separator())
+      menu.chatAction("Usage limits") { [weak self] in
+        guard let self else { return }
+        showUsageLimits(anchor: details, model: model)
+      }
+    }
     menu.popUp(positioning: nil, at: .zero, in: details)
   }
   lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
@@ -119,6 +126,8 @@ final class Workspace: Surface {
   }
   var permissions = Set<String>()
   var providers = [Provider]()
+  var usageSourcesTask: Task<Void, Never>?
+  var pairedProjectShells: [String: (Destination, ShellState)] = [:]
   var archived = [String]()
   var pendingChats = Set<String>()
   var unreadSubmitted = Set<String>()
@@ -290,7 +299,7 @@ final class Workspace: Surface {
     if let chat = current {
       menu.chatAction("Rename chat") { [weak self] in self?.rename(chat) }
       menu.chatAction("Mark unread") { [weak self] in self?.markUnread(chat.id) }
-      menu.chatAction("Archive chat") { [weak self] in self?.archive(chat) }
+      menu.chatAction("Archive chat") { [weak self] in self?.performSidebarAction("Archive", chats: [chat]) }
     }
     menu.popUp(positioning: nil, at: .zero, in: foxMenu)
   }

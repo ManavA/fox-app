@@ -490,6 +490,7 @@ actor Link {
   #endif
 
   func pairingToken() async throws -> String { try await auth.pairingToken() }
+  func setDeviceTelemetry(_ choice: DeviceTelemetry) async { await auth.setDeviceTelemetry(choice) }
   func phoneCredential() async throws -> SignIn.PhoneCredential { try await auth.phoneCredential() }
   func revokePhoneCredential(_ id: String) async throws { try await auth.revokePhoneCredential(id) }
   func revoke(_ id: String) async throws { try await auth.revoke(id) }

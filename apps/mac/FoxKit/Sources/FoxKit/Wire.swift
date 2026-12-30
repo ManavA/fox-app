@@ -125,6 +125,7 @@ struct WireProject: Codable, Sendable {
   let title: String
   let workspaceRoot: String
   let createdAt: String?
+  let updatedAt: String?
   let pinnedAt: String?
   let repositoryIdentity: WireRepositoryIdentity?
 }
@@ -137,6 +138,10 @@ struct WireLineage: Codable, Sendable {
 struct WirePending: Codable, Sendable {
   let id: String
   let summary: String?
+}
+
+struct WireBackgroundTask: Codable, Sendable {
+  let kind: String
 }
 
 struct WireThread: Codable, Sendable {
@@ -161,6 +166,9 @@ struct WireThread: Codable, Sendable {
   let settledOverride: String?
   let snoozedUntil: String?
   let snoozedAt: String?
+  let archivedAt: String?
+  let createdAt: String?
+  let pendingBackgroundTasks: [WireBackgroundTask]?
 }
 
 struct WireSnapshot: Codable, Sendable {

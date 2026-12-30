@@ -18,13 +18,13 @@ extension Settings.Page {
     case .browser: "globe"
     case .secrets: "key"
     case .labs: "flask"
-    #if !FOX_STORE
-      case .threads: "bubble.left.and.bubble.right"
+    case .threads: "bubble.left.and.bubble.right"
       case .tools: "powerplug"
       case .learning: "graduationcap"
       case .projects: "rectangle.split.2x1"
       case .sourceControl: "arrow.triangle.branch"
       case .computers: "server.rack"
+    #if !FOX_STORE
       case .scheduling: "calendar.badge.clock"
       case .snapshots: "camera.viewfinder"
       case .worktrees: "folder"
@@ -50,16 +50,14 @@ extension Settings.Page {
     case .browser: "browser"
     case .secrets: "secrets"
     case .labs: "labs"
-    #if FOX_STORE
-      case .permissions: "session-access"
-    #else
-      case .threads: "threads"
+    case .threads: "threads"
       case .tools: "tools"
       case .learning: "learning"
       case .permissions: "computer-control"
       case .projects: "projects"
       case .sourceControl: "source-control"
       case .computers: "connections"
+    #if !FOX_STORE
       case .scheduling: "scheduled-tasks"
       case .snapshots: "snap-shot"
       case .worktrees: "worktrees"
@@ -103,8 +101,8 @@ extension Settings {
   #if FOX_STORE
     static let navGroups = [
       NavGroup(pages: [.general, .appearance, .chat, .keyboard, .voice]),
-      NavGroup(heading: "Agents", pages: [.agents]),
-      NavGroup(heading: "Projects & environments", pages: [.access, .permissions]),
+      NavGroup(heading: "Agents", pages: [.agents, .threads, .tools, .learning, .permissions]),
+      NavGroup(heading: "Projects & environments", pages: [.projects, .sourceControl, .computers, .access]),
       NavGroup(pages: [.archived, .about]),
       NavGroup(advanced: true, pages: [.browser, .secrets, .labs]),
     ]
@@ -303,6 +301,15 @@ extension Settings {
       changed = { $0[keyPath: path] != value }
       restore = { $0[keyPath: path] = value }
     }
+
+    init<Value: Equatable>(
+      _ key: String, _ title: String, _ path: WritableKeyPath<Preferences, Value?>, default value: Value
+    ) {
+      self.key = key
+      self.title = title
+      changed = { ($0[keyPath: path] ?? value) != value }
+      restore = { $0[keyPath: path] = nil }
+    }
   }
 
   static let deviceSettings: [DeviceSetting] = {
@@ -312,7 +319,7 @@ extension Settings {
       DeviceSetting("lightTheme", "Light theme", \.lightTheme),
       DeviceSetting("darkTheme", "Dark theme", \.darkTheme),
       DeviceSetting("mode", "Mode", \.mode),
-      DeviceSetting("language", "Language", \.language),
+      DeviceSetting("language", "Language", \.language, default: "en"),
       DeviceSetting("wide", "Chat width", \.wide),
       DeviceSetting("chatWidth", "Chat width", \.chatWidth),
       DeviceSetting("interfaceFont", "Interface font", \.interfaceFont),
@@ -336,24 +343,23 @@ extension Settings {
         "browserDefaultAppearance", "Default browser appearance", \.browserDefaultAppearance),
       DeviceSetting("browserSearchEngine", "Search engine", \.browserSearchEngine),
       DeviceSetting("browserCustomSearchUrl", "Custom search URL", \.browserCustomSearchUrl),
-      DeviceSetting("needsYouAlert", "Needs you", \.needsYouAlert),
-      DeviceSetting("doneAlert", "Done", \.doneAlert),
-      DeviceSetting("failedAlert", "Failed", \.failedAlert),
-      DeviceSetting("confirmThreadDelete", "Delete confirmation", \.confirmThreadDelete),
-      DeviceSetting("confirmThreadUnpin", "Unpin confirmation", \.confirmThreadUnpin),
-      DeviceSetting("confirmThreadArchive", "Archive confirmation", \.confirmThreadArchive),
-      DeviceSetting("quitShortcut", "Quit shortcut", \.quitShortcut),
-      DeviceSetting("hiddenNavigationEntries", "Navigation entries", \.hiddenNavigationEntries),
-      DeviceSetting("sidebarProjectGroupingMode", "Project grouping", \.sidebarProjectGroupingMode),
-      DeviceSetting("usageLimitsShowUsed", "Show usage consumed", \.usageLimitsShowUsed),
-      DeviceSetting("hostRequestNotificationsEnabled", "Fox Connect join requests", \.hostRequestNotificationsEnabled),
-      DeviceSetting("sidebarProjectSortOrder", "Project order", \.sidebarProjectSortOrder),
+      DeviceSetting("needsYouAlert", "Needs you", \.needsYouAlert, default: .sound),
+      DeviceSetting("doneAlert", "Done", \.doneAlert, default: .quiet),
+      DeviceSetting("failedAlert", "Failed", \.failedAlert, default: .quiet),
+      DeviceSetting("confirmThreadDelete", "Delete confirmation", \.confirmThreadDelete, default: true),
+      DeviceSetting("confirmThreadUnpin", "Unpin confirmation", \.confirmThreadUnpin, default: false),
+      DeviceSetting("confirmThreadArchive", "Archive confirmation", \.confirmThreadArchive, default: false),
+      DeviceSetting("quitShortcut", "Quit shortcut", \.quitShortcut, default: .hold),
+      DeviceSetting("hiddenNavigationEntries", "Navigation entries", \.hiddenNavigationEntries, default: []),
+      DeviceSetting("sidebarProjectGroupingMode", "Project grouping", \.sidebarProjectGroupingMode, default: .repository),
+      DeviceSetting("usageLimitsShowUsed", "Show usage consumed", \.usageLimitsShowUsed, default: false),
+      DeviceSetting("hostRequestNotificationsEnabled", "Fox Connect join requests", \.hostRequestNotificationsEnabled, default: true),
+      DeviceSetting("sidebarProjectSortOrder", "Project order", \.sidebarProjectSortOrder, default: .updated),
       DeviceSetting("sidebarAgentsByState", "Agents by state", \.sidebarAgentsByState),
-      DeviceSetting("sidebarWorkingShelfEnabled", "Working section", \.sidebarWorkingShelfEnabled),
+      DeviceSetting("sidebarWorkingShelfEnabled", "Working section", \.sidebarWorkingShelfEnabled, default: true),
       DeviceSetting("boringSidebarEnabled", "Group chats by project", \.boringSidebarEnabled),
-      DeviceSetting("timestampFormat", "Timestamp format", \.timestampFormat),
-      DeviceSetting("attentionPanelEnabled", "Alert panel", \.attentionPanelEnabled),
-      DeviceSetting("attentionPanelShortcut", "Alert panel shortcut", \.attentionPanelShortcut),
+      DeviceSetting("timestampFormat", "Timestamp format", \.timestampFormat, default: .locale),
+      DeviceSetting("optionMeta", "Option as Meta", \.optionMeta, default: false),
       DeviceSetting("alerts", "Legacy alerts", \.alerts),
       DeviceSetting("alertKinds", "Per-event notifications", \.alertKinds),
       DeviceSetting("alertSound", "Notification sound", \.alertSound),
@@ -361,16 +367,6 @@ extension Settings {
     ]
     #if !FOX_STORE
       settings.append(DeviceSetting("terminalColors", "Terminal colors", \.terminalColors))
-      settings.append(contentsOf: [
-        DeviceSetting("snapShotEnabled", "Enable snapshots", \.snapShotEnabled),
-        DeviceSetting(
-          "snapShotIncludeAccessibility", "Include app text in snapshots",
-          \.snapShotIncludeAccessibility),
-        DeviceSetting("snapShotPlaySound", "Capture sound", \.snapShotPlaySound),
-        DeviceSetting("snapShotSound", "Capture sound", \.snapShotSound),
-        DeviceSetting("snapShotFlash", "Flash captured window", \.snapShotFlash),
-        DeviceSetting("snapShotAnimations", "Animate snapshots", \.snapShotAnimations),
-      ])
     #endif
     return settings
   }()
@@ -386,15 +382,14 @@ extension Settings {
   }
 
   func confirmRestoreDeviceDefaults() {
-    guard let window, !changedDeviceSettings.isEmpty else { return }
-    let alert = NSAlert()
-    alert.messageText = "Restore default settings?"
-    alert.informativeText =
-      "This will reset: " + changedDeviceSettings.map(\.title).joined(separator: ", ") + "."
-    alert.addButton(withTitle: "Restore")
-    alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { [weak self] result in
-      if result == .alertFirstButtonReturn { self?.restoreDeviceDefaults() }
-    }
+    guard let window, window.attachedSheet == nil else { return }
+    restoreDefaultsConfirmation()?.present(on: window)
+  }
+
+  func restoreDefaultsConfirmation() -> GeneralDialog? {
+    guard !changedDeviceSettings.isEmpty else { return nil }
+    return generalConfirmation("Restore default settings?",
+      message: "This will reset: " + changedDeviceSettings.map(\.title).joined(separator: ", ") + ".",
+      action: "Restore") { [weak self] in self?.restoreDeviceDefaults() }
   }
 }

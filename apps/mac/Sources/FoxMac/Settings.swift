@@ -105,25 +105,34 @@ final class Settings: Surface, NSSearchFieldDelegate {
     case secrets = "Secrets"
     case labs = "Labs"
     case about = "About"
+    case permissions = "Computer control"
+    case learning = "Learning"
+    case computers = "Environments"
+    case tools = "Tools"
+    case sourceControl = "Source control & issues"
+    case threads = "Agent defaults"
+    case projects = "Projects"
     #if !FOX_STORE
-      case permissions = "Computer control"
       case maintenance = "Maintenance"
-      case learning = "Learning"
-      case computers = "Environments"
-      case tools = "Tools"
       case scheduling = "Scheduled tasks"
       case worktrees = "Worktrees"
-      case sourceControl = "Source control & issues"
       case diagnostics = "Diagnostics"
-      case threads = "Agent defaults"
-      case projects = "Projects"
       case snapshots = "Snapshots"
       case licenses = "Open-source licenses"
-    #else
-      case permissions = "Access"
     #endif
   }
+  var generalShortcutStatus: String?
+  let generalHostAPI: (any GeneralHostAPI)?
   var generalHost = GeneralHostState()
+  var generalPhoneWrite: Task<Void, Never>?
+  var generalTelemetryWrite: Task<Void, Never>?
+  var generalSuperAgentWrite: Task<Void, Never>?
+  var generalPeersTask: Task<Void, Never>?
+  var generalPeerHosts: [String: GeneralTelemetryHost] = [:]
+  var generalConfigTask: Task<Void, Never>?
+  var generalPhoneRefresh: Task<Void, Never>?
+  var generalPhoneDialog: GeneralPhoneDialog?
+  var generalNavigationMenu: NSPopover?
   var page: Page = .general
   let workspace: Workspace
   let selection = Surface()
@@ -198,12 +207,24 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
   func select(_ item: Page, target: String? = nil) {
     page = item
-    if item == .general, workspace.live, !generalHost.writing { generalHost.loaded = false }
+    if item != .general { stopGeneralObservers() }
     targetRow = target
     if Self.advancedPages.contains(item) { advancedExpanded = true }
     if target == nil { search.stringValue = "" }
     render()
   }
+  func stopGeneralObservers() {
+    generalNavigationMenu?.close()
+    generalNavigationMenu = nil
+    generalPeersTask?.cancel()
+    generalPeersTask = nil
+    generalPeerHosts.removeAll()
+    generalConfigTask?.cancel()
+    generalConfigTask = nil
+    generalPhoneRefresh?.cancel()
+    generalPhoneRefresh = nil
+  }
+
   func revealSearchTarget(in rows: SettingsRows) {
     guard let targetRow, rows.reveal(targetRow) else { return }
     self.targetRow = nil
@@ -254,8 +275,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
   }
   var idealSize: NSSize { SettingsWindow.initialSize }
-  init(_ workspace: Workspace) {
+  init(_ workspace: Workspace, generalHostAPI: (any GeneralHostAPI)? = nil) {
     self.workspace = workspace
+    self.generalHostAPI = generalHostAPI
     super.init(frame: .zero)
     search.placeholderString = "Search"
     search.setAccessibilityLabel("Search Settings")
@@ -324,6 +346,12 @@ final class Settings: Surface, NSSearchFieldDelegate {
           _ = owner.root.attention.setShortcut(p.attentionPanelEnabled == false ? nil : p.attentionPanelShortcut)
         } else if old.attentionPanelShortcut != p.attentionPanelShortcut {
           _ = owner.root.attention.setShortcut(p.attentionPanelShortcut)
+        }
+        if old.telemetryTier != p.telemetryTier || old.telemetryTierUpdatedAt != p.telemetryTierUpdatedAt {
+          owner.root.updateDeviceTelemetry()
+        }
+        if old.hostRequestNotificationsEnabled != p.hostRequestNotificationsEnabled {
+          owner.root.connectJoinNotices.preferenceChanged()
         }
         owner.root.attention.refresh()
       }
@@ -424,6 +452,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
   }
   func render() {
+    let priorLanguage = NativeStrings.choice
+    if page == .general { NativeStrings.choice = workspace.p.language }
+    defer { NativeStrings.choice = priorLanguage }
     shortcutsScroll = nil
     shortcutLayoutWidth = 0
     addKeybinding = nil
@@ -446,18 +477,24 @@ final class Settings: Surface, NSSearchFieldDelegate {
     title.font = s.font(0, .semibold)
     title.textColor = s.text
     if page == .general {
-      let breadcrumb = NSMutableAttributedString(string: "Settings / ", attributes: [
+      let breadcrumb = NSMutableAttributedString(string: NativeStrings.text("Settings") + " / ", attributes: [
         .font: s.font(-1, .medium), .foregroundColor: s.muted,
       ])
-      breadcrumb.append(NSAttributedString(string: page.rawValue, attributes: [
+      breadcrumb.append(NSAttributedString(string: NativeStrings.text(page.rawValue), attributes: [
         .font: s.font(-1, .medium), .foregroundColor: s.text,
       ]))
+      if let space = breadcrumb.string.range(of: " / ") {
+        breadcrumb.addAttribute(.kern, value: 2.5, range: NSRange(space, in: breadcrumb.string))
+      }
       title.attributedStringValue = breadcrumb
     } else {
       title.stringValue = "Settings / " + page.rawValue
     }
     headerLine.paint(s.line)
-    restore.title = "Restore device defaults"
+    search.isBezeled = page != .general
+    search.drawsBackground = page != .general
+    search.focusRingType = page == .general ? .none : .default
+    restore.title = NativeStrings.text("Restore device defaults")
     restore.image = NSImage(
       systemSymbolName: "arrow.counterclockwise", accessibilityDescription: nil)
     restore.imagePosition = .imageLeading
@@ -624,6 +661,18 @@ final class Settings: Surface, NSSearchFieldDelegate {
         showHostPage()
       case .projects, .threads, .snapshots, .licenses:
         showAdditionalPage()
+    #endif
+    #if FOX_STORE
+      case .projects, .threads, .learning, .computers, .tools, .sourceControl:
+        nativeRows.section(page.rawValue)
+        if let base = workspace.owner?.destination?.base {
+          let url = base.appending(path: "settings/" + page.route)
+          nativeRows.item(page.rawValue, controls: [nativeRows.action("Open in Fox", for: page.rawValue) {
+            NSWorkspace.shared.open(url)
+          }])
+        } else {
+          nativeRows.text("Connect to your Fox environment first.")
+        }
     #endif
     case .voice, .browser, .secrets, .labs, .access, .archived:
       showCommonFeaturePage()

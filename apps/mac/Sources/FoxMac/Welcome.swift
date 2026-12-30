@@ -144,6 +144,7 @@ final class Welcome: Surface {
   let welcome = Welcome(Style(Preferences()))
   let store = NativeKeychain()
   var app: Application?
+  private let connectJoinNotices = ConnectJoinNotices()
   var task: Task<Void, Never>?
   lazy var engine = Engine()
   var localHost: Engine.Host?
@@ -156,7 +157,15 @@ final class Welcome: Surface {
   private var permissionRestartPipe: Pipe?
   private var handoffSettings: DesktopHandoff.Settings?
   private var restoreTask: Task<Void, Never>?
+  private var pendingPairedProject: String?
   private var resumePhonePairing = false
+  private var paired: [Destination] {
+    get {
+      guard let data = UserDefaults.standard.data(forKey: "pairedEnvironments") else { return [] }
+      return (try? JSONDecoder().decode([Destination].self, from: data)) ?? []
+    }
+    set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "pairedEnvironments") }
+  }
   var saved: Destination? {
     UserDefaults.standard.data(forKey: "destination").flatMap {
       try? JSONDecoder().decode(Destination.self, from: $0)
@@ -373,6 +382,16 @@ final class Welcome: Surface {
             }
             let controller = Application(
               server: server, window: main, destination: destination, workspaceKey: key)
+            if !local { paired = [destination] + paired.filter { $0.environmentID != destination.environmentID } }
+            controller.connectJoinNotices = connectJoinNotices
+            controller.pairedEnvironments = paired
+            controller.pairedSessionStore = store
+            controller.openPairedProject = { [weak self] peer, project in
+              guard let self else { return }
+              showWelcome()
+              pendingPairedProject = project
+              connect(local: false, previous: peer)
+            }
             controller.disconnect = { [weak self] in self?.showWelcome() }
             if storage != nil {
               let drafts = handoff.drafts(for: info.environmentID)
@@ -389,6 +408,7 @@ final class Welcome: Surface {
               }
             }
             app = controller
+            controller.backgroundServiceRunning = { [weak self] in self?.engine.backgroundRunning == true }
             controller.workspace.updater = updater
             controller.refreshUpdate()
             controller.updateStarted = { UpdateSwap.markStarted(CommandLine.arguments) }
@@ -413,6 +433,10 @@ final class Welcome: Surface {
             }
             controller.connection(state)
             controller.start()
+            if let project = pendingPairedProject {
+              pendingPairedProject = nil
+              controller.workspace.newChat(project)
+            }
             if let bounds = handoffSettings?.mainWindowBounds, let screen = NSScreen.screens.first,
               let frame = bounds.frame(in: screen.frame, visible: screen.visibleFrame) {
               main.setFrame(frame, display: true)
@@ -558,6 +582,16 @@ final class Welcome: Surface {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if updatePipe != nil { return .terminateNow }
     guard engine.mayStopHost else { return .terminateNow }
+    switch app?.workspace.p.quitAction ?? .ask {
+    case .keep:
+      engine.detach()
+      return .terminateNow
+    case .stop:
+      stopForQuit(sender)
+      return .terminateLater
+    case .ask:
+      break
+    }
     let alert = NSAlert()
     alert.messageText = "Quit Fox?"
     alert.informativeText = "Keep agents and terminals running in the background, or end local work and shut down the local server."
@@ -572,16 +606,7 @@ final class Welcome: Surface {
         engine.detach()
         sender.reply(toApplicationShouldTerminate: true)
       case .alertSecondButtonReturn:
-        Task {
-          do {
-            try await engine.stop()
-            sender.reply(toApplicationShouldTerminate: true)
-          } catch {
-            app?.workspace.report(error.localizedDescription)
-            if app == nil { showEngineError(error.localizedDescription) }
-            sender.reply(toApplicationShouldTerminate: false)
-          }
-        }
+        stopForQuit(sender)
       default:
         permissionRestart = false
         sender.reply(toApplicationShouldTerminate: false)
@@ -589,6 +614,19 @@ final class Welcome: Surface {
     }
     return .terminateLater
   }
+  private func stopForQuit(_ sender: NSApplication) {
+    Task {
+      do {
+        try await engine.stop()
+        sender.reply(toApplicationShouldTerminate: true)
+      } catch {
+        app?.workspace.report(error.localizedDescription)
+        if app == nil { showEngineError(error.localizedDescription) }
+        sender.reply(toApplicationShouldTerminate: false)
+      }
+    }
+  }
+
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
     main.makeKeyAndOrderFront(nil)

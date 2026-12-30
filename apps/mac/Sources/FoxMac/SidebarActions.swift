@@ -35,13 +35,30 @@ extension Workspace {
     guard !chats.isEmpty, connected else { return }
     switch action {
     case "Archive":
-      Task {
-        do {
-          for chat in chats {
-            try await server.send(.archive(chat.id))
-            archived.append(chat.id)
-          }
-        } catch { report(error.localizedDescription) }
+      let apply = { [weak self] in
+        guard let self else { return }
+        if chats.count == 1 {
+          archive(chats[0])
+          return
+        }
+        Task {
+          do {
+            for chat in chats {
+              try await server.send(.archive(chat.id))
+              archived.append(chat.id)
+            }
+          } catch { report(error.localizedDescription) }
+        }
+      }
+      if p.confirmThreadArchive == true {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = chats.count == 1 ? "Archive “" + chats[0].title + "”?" : "Archive \(chats.count) chats?"
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Archive")
+        alert.beginSheetModal(for: window) { if $0 == .alertSecondButtonReturn { apply() } }
+      } else {
+        apply()
       }
     case "Mark as Read", "Mark read":
       Task {

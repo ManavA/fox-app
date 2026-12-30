@@ -171,7 +171,7 @@ extension Conversation {
 
   func showDraftProjects(anchor: NSView? = nil) {
     guard let workspace, draft.newChat != nil else { return }
-    if workspace.shell.projects.isEmpty && workspace.recentDraftFolders.isEmpty && workspace.scratchRoot == nil {
+    if workspace.projectPickerGroups.isEmpty && workspace.recentDraftFolders.isEmpty && workspace.scratchRoot == nil {
       workspace.chooseDraftFolder(self)
       return
     }
@@ -180,12 +180,12 @@ extension Conversation {
     for group in workspace.projectPickerGroups {
       guard let first = group.first else { continue }
       if group.count == 1 {
-        menu.chatAction(first.name) { [weak self] in self?.setDraftFolder(first.path) }
+        menu.chatAction(first.name) { [weak self] in self?.selectProjectChoice(first) }
       } else {
         let root = menu.addItem(withTitle: first.name, action: nil, keyEquivalent: "")
         let checkouts = NSMenu()
         for project in group {
-          checkouts.chatAction(project.path) { [weak self] in self?.setDraftFolder(project.path) }
+          checkouts.chatAction(project.title) { [weak self] in self?.selectProjectChoice(project) }
         }
         root.submenu = checkouts
       }
@@ -207,6 +207,11 @@ extension Conversation {
     }
     menu.addItem(withTitle: "Open Folder…", action: #selector(openDraftFolder), keyEquivalent: "").target = self
     menu.popUp(positioning: nil, at: .zero, in: anchor ?? heroProject)
+  }
+
+  private func selectProjectChoice(_ choice: Workspace.ProjectChoice) {
+    if choice.destination == nil { setDraftFolder(choice.project.path) }
+    else { workspace?.newChat(in: choice) }
   }
 
   @objc private func openDraftFolder() { workspace?.chooseDraftFolder(self) }

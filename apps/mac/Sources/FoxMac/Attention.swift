@@ -83,13 +83,26 @@ extension Preferences {
   private var lastFrontChat: String?
   var center: UNUserNotificationCenter?
   private let hotKey = AttentionHotKey()
+  private var alertsPanel: AlertsPanel?
+
+  var supportsShortcut: Bool { hotKey.prepare() }
 
   func setShortcut(_ shortcut: AttentionShortcut?) -> Bool {
     hotKey.set(shortcut, attention: self)
   }
 
-  func revealPanel() {
-    if let button = item?.button { button.performClick(nil) }
+  @objc func revealPanel() {
+    guard let app, app.workspace.p.attentionPanelEnabled != false else { return }
+    if alertsPanel == nil { alertsPanel = AlertsPanel(app: app) }
+    guard let alertsPanel else { return }
+    if alertsPanel.isVisible { alertsPanel.orderOut(nil); return }
+    alertsPanel.refresh()
+    if let button = item?.button, let screen = button.window?.screen {
+      let width = alertsPanel.frame.width
+      alertsPanel.setFrameTopLeftPoint(NSPoint(x: screen.visibleFrame.maxX - width - 12,
+        y: screen.visibleFrame.maxY - 8))
+    }
+    alertsPanel.makeKeyAndOrderFront(nil)
   }
 
   func start(_ app: Application) {
@@ -151,6 +164,7 @@ extension Preferences {
     let muted = workspace.p.mutedChats ?? []
     let waiting = chats.filter { $0.id != front && $0.needsYou && !muted.contains($0.id) }
     setWaiting(waiting, showPanel: workspace.p.attentionPanelEnabled != false)
+    if alertsPanel?.isVisible == true { alertsPanel?.refresh() }
     for (id, notice) in pending {
       let row = current[notice.chat.id]
       if workspace.p.alertMode(notice.kind) == .off || muted.contains(notice.chat.id)
@@ -211,6 +225,7 @@ extension Preferences {
   private func setWaiting(_ chats: [Chat], showPanel: Bool = true) {
     NSApp.dockTile.badgeLabel = chats.isEmpty ? nil : String(chats.count)
     guard showPanel else {
+      alertsPanel?.orderOut(nil)
       if let item {
         NSStatusBar.system.removeStatusItem(item)
         self.item = nil
@@ -221,15 +236,8 @@ extension Preferences {
     let entry = item ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item = entry
     entry.button?.title = chats.isEmpty ? clientName : clientName + " " + count
-    let menu = NSMenu()
-    menu.addItem(withTitle: chats.isEmpty ? "No alerts" : count + " waiting", action: nil, keyEquivalent: "")
-    for chat in chats {
-      let action = menu.addItem(
-        withTitle: chat.title, action: #selector(selectChat), keyEquivalent: "")
-      action.target = self
-      action.representedObject = chat.id
-    }
-    entry.menu = menu
+    entry.button?.target = self
+    entry.button?.action = #selector(revealPanel)
   }
 
   private func post(_ chat: Chat, kind: AttentionKind, workspace: Workspace) {

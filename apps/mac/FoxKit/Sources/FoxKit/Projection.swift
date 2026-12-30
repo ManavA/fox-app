@@ -297,12 +297,14 @@ extension WireThread {
       resultID: latestRunId,
       interrupted: status == "interrupted",
       resultAt: completion.map(date), namedGroup: group, snoozedAt: snoozedAt.map(date),
-      latestUserAuthoredMessageAt: (latestUserAuthoredMessageAt ?? latestUserMessageAt).map(date))
+      latestUserAuthoredMessageAt: (latestUserAuthoredMessageAt ?? latestUserMessageAt).map(date),
+      archivedAt: archivedAt.map(date), createdAt: createdAt.map(date),
+      monitoring: pendingBackgroundTasks?.contains { $0.kind == "monitor" } == true ? true : nil)
   }
 }
 extension WireProject {
   var row: Project {
-    Project(id: id, name: title, path: workspaceRoot, createdAt: createdAt.map(date),
+    Project(id: id, name: title, path: workspaceRoot, createdAt: createdAt.map(date), updatedAt: updatedAt.map(date),
       pinnedAt: pinnedAt.map(date),
       repositoryKey: repositoryIdentity?.origin?.canonicalKey ?? repositoryIdentity?.canonicalKey)
   }

@@ -469,6 +469,7 @@ final class MessageRow: Surface {
   private let groupButton = ActivityRow()
   private var tinted = false
   private var copyButton: MessageCopyButton?
+  private var timestamp: NSTextField?
   private var hovering = false
   private var clipboard: (() -> Void)?
   var searchQuery = ""
@@ -535,6 +536,8 @@ final class MessageRow: Surface {
     box.menu = nil
     copyButton?.removeFromSuperview()
     copyButton = nil
+    timestamp?.removeFromSuperview()
+    timestamp = nil
     for child in box.subviews
     where child !== disclosureButton && child !== groupButton && child !== body {
       child.removeFromSuperview()
@@ -767,6 +770,13 @@ final class MessageRow: Surface {
       box.menu = menu
       copy.menu = menu
       put(copy, user ? max(0, x - 25) : min(width - 25, x + w), max(0, topGap + y - 22), 25, 23)
+      let date = s.label(s.timestampFormat.clock(item.createdAt), -3, s.muted)
+      date.toolTip = s.timestampFormat.display(item.createdAt)
+      date.setAccessibilityLabel(date.toolTip)
+      date.alignment = user ? .right : .left
+      timestamp = date
+      put(date, x, topGap + y + 3, w, 15)
+      y += 17
     }
     return topGap + y + bottom
   }

@@ -1,6 +1,22 @@
 import AppKit
 import FoxKit
 
+protocol GeneralHostAPI: AnyObject, Sendable {
+  func generalHostConfiguration() async throws -> GeneralHostConfiguration
+  func observeGeneralHostConfiguration() -> AsyncThrowingStream<GeneralHostConfiguration, Error>
+  func generalComputerPermissionsMissing() async throws -> Bool
+  func setMacSuperAgent(_ enabled: Bool) async throws
+  func generalPhoneStatus() async throws -> GeneralPhoneStatus
+  func testGeneralPhone(_ id: String) async throws -> String
+  func removeGeneralPhone(_ id: String) async throws
+  func setGeneralPhoneOptions(_ options: GeneralPhoneStatus.Options) async throws
+  func phoneAlertsSetup() async throws -> PhoneAlertsSetup
+  func phonePairingLink(at base: URL) async throws -> (id: String, url: URL)
+  func closePhonePairingLink(_ id: String) async throws
+}
+
+extension RemoteServer: GeneralHostAPI {}
+
 @MainActor
 struct GeneralHostState {
   var server: ObjectIdentifier?
@@ -9,37 +25,82 @@ struct GeneralHostState {
   var missingComputerPermissions = false
   var loaded = false
   var writing = false
-  var message: String?
+  var phoneMessage: String?
   var phoneTests: [String: String] = [:]
+  var superAgentWriting = false
+  var superAgentAsking = false
+  var superAgentMessage: String?
+  var telemetryWriting = false
+  var telemetryMessage: String?
+
+  mutating func acceptPhones(_ status: GeneralPhoneStatus) {
+    let previous = Dictionary(uniqueKeysWithValues: (phones?.phones ?? []).map { ($0.id, $0) })
+    phoneTests = phoneTests.filter { id, _ in
+      status.phones.contains { $0.id == id && $0.confirmedAt == previous[id]?.confirmedAt }
+    }
+    phones = status
+  }
 }
 
 extension Settings {
+  var generalAPI: (any GeneralHostAPI)? { generalHostAPI ?? workspace.server as? RemoteServer }
+
   func loadGeneralHost() {
-    guard workspace.live, workspace.connected, let server = workspace.server as? RemoteServer else { return }
+    guard workspace.connected, let server = generalAPI, window?.isVisible != false else { return }
+    loadGeneralPeers()
     let id = ObjectIdentifier(server)
     if generalHost.server != id { generalHost = GeneralHostState(server: id) }
-    guard !generalHost.loaded, !generalHost.writing else { return }
-    hostTask = Task { [weak self] in
-      async let config = try? server.generalHostConfiguration()
-      async let phones = try? server.generalPhoneStatus()
-      let (configuration, phoneStatus) = await (config, phones)
-      let missing = if configuration?.superAgent?.on == true {
-        (try? await server.generalComputerPermissionsMissing()) == true
-      } else { false }
-      guard let self, !Task.isCancelled, page == .general, workspace.connected else { return }
-      if let phoneStatus {
-        for phone in phoneStatus.phones where phone.confirmedAt != generalHost.phones?.phones
-          .first(where: { $0.id == phone.id })?.confirmedAt
-        {
-          generalHost.phoneTests[phone.id] = nil
+    if generalConfigTask == nil {
+      generalConfigTask = Task { [weak self] in
+        if let config = try? await server.generalHostConfiguration() {
+          await self?.acceptGeneralConfiguration(config, from: server)
+        }
+        do {
+          for try await config in server.observeGeneralHostConfiguration() {
+            guard !Task.isCancelled else { return }
+            await self?.acceptGeneralConfiguration(config, from: server)
+          }
+        } catch {}
+      }
+    }
+    if generalPhoneRefresh == nil {
+      generalPhoneRefresh = Task { [weak self] in
+        while !Task.isCancelled {
+          let status = try? await server.generalPhoneStatus()
+          guard !Task.isCancelled, self?.acceptGeneralPhoneStatus(status, from: server) == true else { return }
+          do { try await Task.sleep(for: .seconds(4)) } catch { return }
         }
       }
-      generalHost.config = configuration
-      generalHost.phones = phoneStatus
-      generalHost.missingComputerPermissions = missing
+    }
+  }
+
+  private func acceptGeneralConfiguration(_ value: GeneralHostConfiguration, from server: any GeneralHostAPI) async {
+    let mode = value.superAgent ?? generalHost.config?.superAgent
+    let missing = if mode?.on == true {
+      (try? await server.generalComputerPermissionsMissing()) == true
+    } else { false }
+    guard !Task.isCancelled, isGeneralServer(server) else { return }
+    let merged = GeneralHostConfiguration(telemetry: value.telemetry ?? generalHost.config?.telemetry, superAgent: mode)
+    guard generalHost.config != merged || generalHost.missingComputerPermissions != missing else { return }
+    generalHost.config = merged
+    generalHost.missingComputerPermissions = missing
+    refreshGeneralHost()
+  }
+
+  func acceptGeneralPhoneStatus(_ status: GeneralPhoneStatus?, from server: any GeneralHostAPI) -> Bool {
+    guard isGeneralServer(server) else { return false }
+    if !generalHost.writing && (!generalHost.loaded || status != nil && status != generalHost.phones) {
+      if let status { generalHost.acceptPhones(status) }
       generalHost.loaded = true
       refreshGeneralHost()
+      generalPhoneDialog?.render()
     }
+    return true
+  }
+
+  private func isGeneralServer(_ server: any GeneralHostAPI) -> Bool {
+    workspace.connected && generalAPI === server
+      && generalHost.server == ObjectIdentifier(server)
   }
 
   func refreshGeneralHost() {
@@ -54,53 +115,52 @@ extension Settings {
     }
   }
 
-  func generalWrite(_ operation: @escaping (RemoteServer) async throws -> Void) {
-    guard workspace.live, workspace.connected, !generalHost.writing,
-      let server = workspace.server as? RemoteServer else { return }
+  func generalWrite(_ operation: @escaping (any GeneralHostAPI) async throws -> Void) {
+    guard workspace.connected, !generalHost.writing, let server = generalAPI else { return }
     generalHost.writing = true
-    generalHost.message = nil
+    generalHost.phoneMessage = nil
     refreshGeneralHost()
-    Task { [weak self] in
+    generalPhoneDialog?.render()
+    generalPhoneWrite = Task { [weak self] in
+      var message: String?
       do { try await operation(server) }
-      catch { self?.generalHost.message = error.localizedDescription }
-      guard let self, (workspace.server as? RemoteServer) === server else { return }
+      catch { message = error.localizedDescription }
+      let status = try? await server.generalPhoneStatus()
+      guard let self, isGeneralServer(server) else { return }
       generalHost.writing = false
-      generalHost.loaded = false
+      generalHost.phoneMessage = message
+      _ = acceptGeneralPhoneStatus(status, from: server)
+      refreshGeneralHost()
+      generalPhoneDialog?.render()
+    }
+  }
+
+  private func setGeneralSuperAgent(_ on: Bool) {
+    guard let server = generalAPI, isGeneralServer(server),
+      !generalHost.superAgentWriting else { return }
+    generalHost.superAgentWriting = true
+    generalHost.superAgentAsking = on
+    generalHost.superAgentMessage = nil
+    refreshGeneralHost()
+    generalSuperAgentWrite = Task { [weak self] in
+      var message: String?
+      do {
+        try await server.setMacSuperAgent(on)
+        if let status = try? await server.generalHostConfiguration() {
+          await self?.acceptGeneralConfiguration(status, from: server)
+        }
+      } catch { message = error.localizedDescription }
+      guard let self, isGeneralServer(server) else { return }
+      generalHost.superAgentWriting = false
+      generalHost.superAgentAsking = false
+      generalHost.superAgentMessage = message
       refreshGeneralHost()
     }
   }
 
   func generalPrivacyRows(_ rows: SettingsRows) {
     rows.section("Privacy & telemetry")
-    let telemetry = workspace.connected ? generalHost.config?.telemetry : nil
-    let lock = telemetry?.lockedBy != nil
-    let pending = workspace.live && workspace.connected && !generalHost.loaded
-    let local = workspace.p.telemetryTierUpdatedAt == nil ? .off : workspace.p.telemetryTier ?? .off
-    let tier = lock ? telemetry?.effectiveTier ?? local : local
-    let choose = Choice("Telemetry level", GeneralTelemetryTier.allCases.map(\.title), tier.title) {
-      [weak self] title in
-      guard let next = GeneralTelemetryTier.allCases.first(where: { $0.title == title }) else { return }
-      self?.chooseTelemetry(next)
-    }
-    choose.isEnabled = workspace.connected && !pending && !lock && !generalHost.writing
-      && workspace.permissions.contains("settings:write") && telemetry != nil
-    let guide = "Usage data guide"
-    let policy = URL(string: "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md")!
-    var description = lock ? telemetry?.note ?? "" : pending ? "Loading…" : tier.description
-    if workspace.live && workspace.connected && generalHost.loaded && generalHost.config == nil {
-      description = "Could not load telemetry settings."
-    }
-    let applyAgain = choose.isEnabled && telemetry?.configuredTier != tier
-    rows.item("Telemetry", description + " " + guide, controls: [choose],
-      link: (guide, policy))
-    if applyAgain, let telemetry {
-      let note = telemetry.note ?? telemetry.effectiveTier.title
-      rows.item(workspace.owner?.destination?.base.host ?? "Connected environment", note,
-        controls: [rows.action("Apply everywhere", for: "Telemetry") { [weak self] in
-          self?.chooseTelemetry(tier)
-        }])
-    }
-    if let message = generalHost.message { rows.item(message, multilineTitle: true) }
+    generalTelemetryRows(rows)
 
     guard workspace.connected, let mode = generalHost.config?.superAgent else { return }
     rows.section("")
@@ -113,7 +173,7 @@ extension Settings {
     let available = mode.canChange(local: localHost, settings: workspace.permissions.contains("settings:write"),
       operate: workspace.permissions.contains("orchestration:operate"))
     let hint: String?
-    if generalHost.writing { hint = "Answer the question that Fox shows on this computer." }
+    if generalHost.superAgentAsking { hint = "Answer the question that Fox shows on this computer." }
     else if mode.on && mode.untilQuit == true {
       hint = "It turns off when Fox closes. This computer cannot keep it on safely."
     } else if mode.availability == "managed" {
@@ -122,10 +182,10 @@ extension Settings {
       hint = "You can turn it on only in the Fox desktop app, on the computer it is for."
     } else { hint = nil }
     rows.item("Super agent mode", "Gives every agent all permissions without asking.",
-      controls: [SettingsSwitch("Super agent mode", on: mode.on, enabled: available && !generalHost.writing) {
+      controls: [SettingsSwitch("Super agent mode", on: mode.on, enabled: available && !generalHost.superAgentWriting) {
         [weak self] value in
-        self?.generalWrite { try await $0.setMacSuperAgent(value) }
-      }], status: hint)
+        self?.setGeneralSuperAgent(value)
+      }], status: generalHost.superAgentMessage ?? hint)
     if mode.on && generalHost.missingComputerPermissions {
       rows.item("One step is left: this computer has to allow Fox to use its apps.", controls: [
         rows.action("Set up", for: "computer permissions") { [weak self] in self?.select(.permissions) }
@@ -133,53 +193,42 @@ extension Settings {
     }
   }
 
-  private func chooseTelemetry(_ tier: GeneralTelemetryTier) {
-    guard let status = generalHost.config?.telemetry, status.lockedBy == nil,
-      workspace.permissions.contains("settings:write") else { return }
-    let current = workspace.p.telemetryTier ?? .off
-    let raise = tier.raises(status.configuredTier)
-    guard tier != current || tier != status.configuredTier else { return }
-    let apply = { [weak self] in
-      self?.generalWrite { [weak self] server in
-        let updatedAt = ISO8601DateFormatter().string(from: Date())
-        if tier != status.configuredTier {
-          _ = try await server.setGeneralTelemetry(tier, updatedAt: updatedAt, raise: raise)
-        }
-        self?.change {
-          $0.telemetryTier = tier
-          $0.telemetryTierUpdatedAt = updatedAt
-        }
-      }
-    }
-    if tier == .off || tier.raises(current) || raise {
-      confirm(tier == .off ? "Turn telemetry off?" : "Use " + tier.title + " telemetry?",
-        message: tier == .off ? "Fox will stop sending usage data from this device." : tier.description,
-        action: tier == .off ? "Turn off" : "Use " + tier.title) { apply() }
-    } else { apply() }
-  }
+
 }
 
 extension Settings {
+  func generalPhoneTestStatus(_ phone: GeneralPhoneStatus.Phone) -> String {
+    generalHost.phoneTests[phone.id] ?? (phone.confirmedAt == nil
+      ? "Not tested yet" : "Works. The test message arrived.")
+  }
+
+  func sendGeneralPhoneTest(_ phone: GeneralPhoneStatus.Phone) {
+    generalWrite { [weak self] server in
+      let result = try await server.testGeneralPhone(phone.id)
+      guard let self, isGeneralServer(server) else { return }
+      generalHost.phoneTests[phone.id] = switch result {
+      case "sent": "Sent. Look at the phone."
+      case "gone": "This phone no longer accepts alerts. Turn them on again on the phone."
+      default: "The phone’s push service did not take the message. Check that this computer is online and try again."
+      }
+    }
+  }
+
   func generalPhoneRow(_ rows: SettingsRows, _ phone: GeneralPhoneStatus.Phone) {
     let label = phone.label ?? "Phone"
-    let status = generalHost.phoneTests[phone.id] ?? (phone.confirmedAt == nil
-      ? "Not tested yet" : "Works. The test message arrived.")
     let test = rows.action("Send a test", for: label) { [weak self] in
-      self?.generalWrite { [weak self] server in
-        let result = try await server.testGeneralPhone(phone.id)
-        self?.generalHost.phoneTests[phone.id] = switch result {
-        case "sent": "Sent. Look at the phone."
-        case "gone": "This phone no longer accepts alerts. Turn them on again on the phone."
-        default: "The phone's push service did not take the message. Check that this computer is online and try again."
-        }
-      }
+      self?.sendGeneralPhoneTest(phone)
     }
     let remove = rows.action("Remove", for: label) { [weak self] in
       self?.generalWrite { try await $0.removeGeneralPhone(phone.id) }
     }
     test.isEnabled = !generalHost.writing
     remove.isEnabled = !generalHost.writing && workspace.permissions.contains("orchestration:operate")
-    rows.item(label, status, controls: [test, remove])
+    let color = phone.confirmedAt == nil ? workspace.s.muted : workspace.s.green
+    let image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 7, weight: .regular).applying(.init(paletteColors: [color])))
+    rows.item(phone.current ? label + " (this phone)" : label, generalPhoneTestStatus(phone),
+      image: image, controls: [test, remove])
   }
 
   func generalPhoneOptions(_ rows: SettingsRows, _ saved: GeneralPhoneStatus.Options) {
@@ -218,7 +267,7 @@ extension Settings {
         ("Quiet from", hours.start, \GeneralPhoneStatus.Options.QuietHours.start),
         ("Quiet until", hours.end, \GeneralPhoneStatus.Options.QuietHours.end),
       ] {
-        let picker = GeneralClock(label, clock) { value in
+        let picker = GeneralClock(label, clock, workspace.s) { value in
           save {
             $0.quietHours?[keyPath: key] = value
             $0.quietHours?.timeZone = TimeZone.current.identifier
@@ -233,23 +282,40 @@ extension Settings {
   }
 }
 
-private final class GeneralClock: NSDatePicker {
-  private let format = DateFormatter()
-  private let change: (String) -> Void
+private final class GeneralClock: NSTextField, NSTextFieldDelegate {
+  private let saved: String
+  private let save: (String) -> Void
 
-  init(_ label: String, _ value: String, _ change: @escaping (String) -> Void) {
-    self.change = change
+  init(_ label: String, _ value: String, _ style: Style, _ save: @escaping (String) -> Void) {
+    saved = value
+    self.save = save
     super.init(frame: .zero)
-    format.locale = Locale(identifier: "en_US_POSIX")
-    format.dateFormat = "HH:mm"
-    datePickerElements = .hourMinute
-    dateValue = format.date(from: value) ?? .now
+    stringValue = value
     setAccessibilityLabel(label)
     toolTip = label
-    target = self
-    action = #selector(save)
+    font = style.font(-1)
+    textColor = style.text
+    backgroundColor = style.panel
+    drawsBackground = true
+    isBezeled = false
+    isBordered = false
+    focusRingType = .none
+    alignment = .center
+    paint(style.panel, 8, style.line)
+    delegate = self
   }
 
-  @objc private func save() { change(format.string(from: dateValue)) }
+  func controlTextDidEndEditing(_ notice: Notification) {
+    let parts = stringValue.split(separator: ":", omittingEmptySubsequences: false)
+    guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]),
+      (0...23).contains(hour), (0...59).contains(minute) else {
+      stringValue = saved
+      return
+    }
+    let value = String(format: "%02d:%02d", hour, minute)
+    stringValue = value
+    if value != saved { save(value) }
+  }
+
   required init?(coder: NSCoder) { fatalError() }
 }

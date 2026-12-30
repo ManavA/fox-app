@@ -10,6 +10,8 @@
     let welcome = StoreWelcome()
     let store = NativeKeychain()
     var app: Application?
+    private let connectJoinNotices = ConnectJoinNotices()
+    private var pendingPairedProject: String?
     var task: Task<Void, Never>?
     private var pending: URL?
     private var launched = false
@@ -159,12 +161,25 @@
               let controller = Application(
                 server: server, window: main,
                 destination: destination, workspaceKey: key)
+              controller.connectJoinNotices = connectJoinNotices
+              controller.pairedEnvironments = recent
+              controller.pairedSessionStore = store
+              controller.openPairedProject = { [weak self] peer, project in
+                guard let self else { return }
+                showWelcome()
+                pendingPairedProject = project
+                connect(previous: peer)
+              }
               controller.disconnect = { [weak self] in self?.showWelcome() }
               controller.signedOut = { [weak self] in
                 self?.recent.removeAll { $0 == destination }
               }
               app = controller
               controller.start()
+              if let project = pendingPairedProject {
+                pendingPairedProject = nil
+                controller.workspace.newChat(project)
+              }
               controller.offerFirstRun(upgraded: previous != nil)
             }
             if let app {

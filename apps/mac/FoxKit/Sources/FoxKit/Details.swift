@@ -113,8 +113,16 @@ public struct Provider: Decodable, Sendable {
       package let label: String
       package let usedPercent: Double
       package let resetsAt: String?
+      package let id, kind: String?
+      package let modelIds: [String]?
     }
     package let windows: [Window]
+    package let needsUsageAccess: Bool?
+    package let unavailable: Unavailable?
+
+    package struct Unavailable: Decodable, Sendable {
+      package let reason: String
+    }
   }
   package var usageLimits: UsageLimits?
 
@@ -134,7 +142,10 @@ public struct Provider: Decodable, Sendable {
   package var slashCommands: [SlashCommand]?
   package var skills: [Skill]?
   package var supportsConversationRollback: Bool?
-  public struct Auth: Decodable, Sendable { public let status: String }
+  public struct Auth: Decodable, Sendable {
+    public let status: String
+    package let endpoint: String?
+  }
   public var auth: Auth?
   public var enabled: Bool?
 

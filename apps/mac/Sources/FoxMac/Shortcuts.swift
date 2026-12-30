@@ -15,12 +15,14 @@ struct Binding: Codable {
 final class ShortcutButton: NSButton {
   var record: ((Binding?) -> Bool)?
   var recordEvent: ((NSEvent?) -> Bool)?
+  var recordStatus: ((String?) -> Void)?
   override var acceptsFirstResponder: Bool { true }
   override func mouseDown(with event: NSEvent) {
     window?.makeFirstResponder(self)
   }
   override func becomeFirstResponder() -> Bool {
-    title = "Press keys…"
+    title = recordEvent == nil ? "Press keys…" : NativeStrings.text("Press shortcut…")
+    recordStatus?(nil)
     return true
   }
   override func resignFirstResponder() -> Bool {
@@ -38,13 +40,19 @@ final class ShortcutButton: NSButton {
       window?.makeFirstResponder(nil)
       return
     }
-    if event.keyCode == 51 {
-      if (recordEvent?(nil) ?? record?(nil)) != true { title = "Conflict" }
+    if let recordEvent {
+      if event.keyCode != 51, AttentionShortcut(event) == nil {
+        recordStatus?("Try a shortcut such as Ctrl+Shift+2.")
+        return
+      }
+      if !recordEvent(event.keyCode == 51 ? nil : event) {
+        recordStatus?("Could not set shortcut")
+        window?.makeFirstResponder(nil)
+      }
       return
     }
-    if let recordEvent {
-      guard AttentionShortcut(event) != nil else { title = "Use ⌘, ⌃ or ⌥"; return }
-      if !recordEvent(event) { title = "Conflict" }
+    if event.keyCode == 51 {
+      if record?(nil) != true { title = "Conflict" }
       return
     }
     guard let key = event.charactersIgnoringModifiers?.lowercased(), key.count == 1,

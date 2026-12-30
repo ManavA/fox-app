@@ -8,14 +8,12 @@ import Testing
 @MainActor
 struct SettingsPaletteParityTests {
   @Test func settingsSidebarUsesShippedOrder() {
-    #if !FOX_STORE
-      #expect(Settings.mainPages.map(\.rawValue) == [
-        "General", "Appearance", "Chat", "Keyboard shortcuts", "Voice",
-        "Providers", "Agent defaults", "Tools", "Learning", "Computer control",
-        "Projects", "Source control & issues", "Environments", "Sharing & access",
-        "Archived chats", "About",
-      ])
-    #endif
+    #expect(Settings.mainPages.map(\.rawValue) == [
+      "General", "Appearance", "Chat", "Keyboard shortcuts", "Voice",
+      "Providers", "Agent defaults", "Tools", "Learning", "Computer control",
+      "Projects", "Source control & issues", "Environments", "Sharing & access",
+      "Archived chats", "About",
+    ])
   }
 
   @Test func paletteSearchMatchesAllWordsAndKeepsOrder() {
@@ -121,8 +119,7 @@ struct SettingsPaletteParityTests {
         "alerts": true, "alertKinds": ["requests": false],
         "alertSound": "Glass", "terminalColors": "Dark", "needsYouAlert": "off",
         "doneAlert": "off", "failedAlert": "off", "confirmThreadDelete": false,
-        "attentionPanelEnabled": false, "diffLayout": "split",
-        "attentionPanelShortcut": ["key": "Space", "keyCode": 49, "modifiers": 6400],
+        "optionMeta": true, "diffLayout": "split",
         "confirmThreadUnpin": true, "confirmThreadArchive": true, "sidebarProjectSortOrder": "manual",
         "quitShortcut": "direct", "hiddenNavigationEntries": ["usage"],
         "sidebarProjectGroupingMode": "separate", "usageLimitsShowUsed": true,
@@ -132,8 +129,6 @@ struct SettingsPaletteParityTests {
         "lightTheme": "fox-paper", "darkTheme": "fox-green-phosphor",
         "browserDefaultZoomFactor": 1.25, "browserDefaultAppearance": "dark",
         "browserSearchEngine": "custom", "browserCustomSearchUrl": "https://example.test/?q=%s",
-        "snapShotEnabled": true, "snapShotIncludeAccessibility": true, "snapShotPlaySound": false,
-        "snapShotSound": "click", "snapShotFlash": false, "snapShotAnimations": false,
       ]
       let data = try JSONEncoder().encode(Preferences())
       #expect(Set(Settings.deviceSettings.map(\.key)) == Set(fixtures.keys))

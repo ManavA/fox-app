@@ -39,6 +39,9 @@ xcodebuild archive -project "$scripts/Store.xcodeproj" -scheme FoxApp -configura
   -destination 'generic/platform=macOS' -derivedDataPath "$scratch/DerivedData" \
   -archivePath "$scratch/Fox.xcarchive" PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" \
   MARKETING_VERSION="$1" CURRENT_PROJECT_VERSION="$2" FOX_PRODUCT="$out/Fox" \
+  FOX_CONNECT_PUBLISHABLE_KEY="${T3CODE_CLERK_PUBLISHABLE_KEY:-}" \
+  FOX_CONNECT_OAUTH_CLIENT_ID="${T3CODE_CLERK_CLI_OAUTH_CLIENT_ID:-}" \
+  FOX_CONNECT_RELAY_URL="${T3CODE_RELAY_URL:-}" \
   ARCHS="arm64 x86_64" "${signing[@]}"
 plutil -lint "$scratch/Fox.xcarchive/Info.plist"
 # Keep each archive intact, including its matching signature and symbols.

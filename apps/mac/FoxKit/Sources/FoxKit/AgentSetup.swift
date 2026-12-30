@@ -59,6 +59,7 @@ package struct GitHubSignIn: Decodable, Sendable {
 struct SetupInput: Encodable, Sendable {
   var instanceId: String?
   var omitKeybindings: Bool?
+  var usageLimitSources: Bool?
   var workspaceSnapshotsOnDemand: Bool?
   var providerCatalogsOnDemand: Bool?
 }

@@ -596,8 +596,8 @@ private actor DraftServerProbe: FoxServer {
   let height = row.bind(message, width: 920, style: style, open: false, answer: nil,
     agent: "Agent", root: nil, proposal: nil, groupCount: nil, showGroup: false,
     toggleGroup: {}, failure: nil, toggle: {}, respond: { _ in })
-  let box = row.subviews[0]
-  #expect(height == box.frame.maxY + 8)
+  let timestamp = try #require(row.subviews.compactMap { $0 as? NSTextField }.first)
+  #expect(height == timestamp.frame.minY + 22)
 
   let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: height),
     styleMask: .titled, backing: .buffered, defer: false)

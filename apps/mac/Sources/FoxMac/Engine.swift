@@ -107,6 +107,7 @@
     }
     var logURL: URL? { try? data.appending(path: "logs/native-engine.log") }
     var ownsRunningHost: Bool { child?.isRunning == true }
+    var backgroundRunning: Bool { backgroundOwner != nil }
     var mayStopHost: Bool { ownsRunningHost || backgroundOwner != nil }
 
     private nonisolated func validate(_ directory: URL) throws {

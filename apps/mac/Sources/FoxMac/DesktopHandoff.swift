@@ -21,6 +21,7 @@
 
       var localEnvironmentEnabled: Bool?
       var automaticUpdates: Bool?
+      var quitAction: QuitAction?
       var betaUpdates: Bool?
       var mainWindowBounds: Bounds?
       var mainWindowMaximized: Bool?
@@ -104,6 +105,7 @@
 
     func preferences(_ original: Preferences) -> Preferences {
       var result = original
+      result.quitAction = settings?.quitAction ?? result.quitAction
       let theme = storage?["t3code:theme"]
       let storedMode = storage?["t3code:theme-appearance-mode"].flatMap { Mode(rawValue: $0.capitalized) }
       if let theme {
@@ -160,8 +162,14 @@
         result.language = settings["language"] as? String
         result.telemetryTier = (settings["telemetryTier"] as? String).flatMap(GeneralTelemetryTier.init)
         result.telemetryTierUpdatedAt = settings["telemetryTierUpdatedAt"] as? String
+        result.optionMeta = (settings["terminalOptionAsAlt"] as? Bool) ?? result.optionMeta
         result.timestampFormat = (settings["timestampFormat"] as? String).flatMap(TimestampFormat.init)
         result.attentionPanelEnabled = settings["attentionPanelEnabled"] as? Bool
+        if let shortcut = settings["attentionPanelShortcut"],
+          JSONSerialization.isValidJSONObject(shortcut), let data = try? JSONSerialization.data(withJSONObject: shortcut)
+        {
+          result.attentionPanelShortcut = try? JSONDecoder().decode(AttentionShortcut.self, from: data)
+        }
         result.diffLayout = (settings["diffLayout"] as? String).flatMap(DiffLayoutPreference.init)
         if let mode = (settings["sendShortcut"] as? String).flatMap(SendShortcut.init) {
           result.sendShortcut = mode

@@ -21,8 +21,8 @@ package enum GeneralTelemetryTier: String, Codable, CaseIterable, Sendable {
   }
 }
 
-package struct GeneralHostConfiguration: Decodable, Sendable {
-  package struct Telemetry: Decodable, Sendable {
+package struct GeneralHostConfiguration: Decodable, Sendable, Equatable {
+  package struct Telemetry: Decodable, Sendable, Equatable {
     package let effectiveTier, configuredTier: GeneralTelemetryTier
     package let lockedBy: String?
     package let paused: Bool?
@@ -36,7 +36,7 @@ package struct GeneralHostConfiguration: Decodable, Sendable {
     }
   }
 
-  package struct SuperAgent: Decodable, Sendable {
+  package struct SuperAgent: Decodable, Sendable, Equatable {
     package let on: Bool
     package let availability: String
     package let untilQuit: Bool?
@@ -48,11 +48,49 @@ package struct GeneralHostConfiguration: Decodable, Sendable {
 
   package let telemetry: Telemetry?
   package let superAgent: SuperAgent?
+
+  private enum CodingKeys: String, CodingKey { case telemetry, observability, superAgent }
+  private struct Observability: Decodable { let telemetry: Telemetry? }
+
+  package init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: CodingKeys.self)
+    telemetry = try fields.decodeIfPresent(Telemetry.self, forKey: .telemetry)
+      ?? fields.decodeIfPresent(Observability.self, forKey: .observability)?.telemetry
+    superAgent = try fields.decodeIfPresent(SuperAgent.self, forKey: .superAgent)
+  }
+
+  package init(telemetry: Telemetry?, superAgent: SuperAgent?) {
+    self.telemetry = telemetry
+    self.superAgent = superAgent
+  }
+
 }
 
 extension RemoteServer {
   package func generalHostConfiguration() async throws -> GeneralHostConfiguration {
     try await read(Wire.config, [String: String]())
+  }
+
+  package func observeGeneralHostConfiguration() -> AsyncThrowingStream<GeneralHostConfiguration, Error> {
+    struct Event: Decodable {
+      let config: GeneralHostConfiguration?
+      enum CodingKeys: String, CodingKey { case type, config, payload }
+      init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        config = switch try fields.decode(String.self, forKey: .type) {
+        case "snapshot": try fields.decode(GeneralHostConfiguration.self, forKey: .config)
+        case "settingsUpdated", "settingsPatched":
+          try fields.decode(GeneralHostConfiguration.self, forKey: .payload)
+        default: nil
+        }
+      }
+    }
+    return setupStream("subscribeServerConfig",
+      SetupInput(workspaceSnapshotsOnDemand: true, providerCatalogsOnDemand: true)
+    ) { frame in
+      try JSONDecoder().decode(Chunk<Event>.self, from: frame).values.compactMap(\.config)
+        .filter { $0.telemetry != nil || $0.superAgent != nil }
+    }
   }
 
   package func generalComputerPermissionsMissing() async throws -> Bool {
