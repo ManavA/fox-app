@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vite-plus/test";
 import { DecisionEngineCore, shouldEnable } from "./engine.ts";
+import { workerQuestionRequest } from "./requests.ts";
 import { systemOneRequest, readChoice, readSystemOneScore } from "./systemOne.ts";
 
 const request = {
@@ -281,4 +282,24 @@ test("a changed weight hash or runner invalidates the trial at the same model re
       "runner-1",
     ),
   ).not.toBe(first);
+});
+
+test("a choice keeps its probability when the server reports a chance-corrected confidence", () => {
+  const request = workerQuestionRequest("Fixed pagination.");
+  const probabilities = { question: 0.10651837086503305, report: 0.893481629134967 };
+  expect(
+    readChoice(
+      {
+        answers: {
+          decision: {
+            type: "choice",
+            choice: "report",
+            probabilities,
+            confidence: 0.786963258269934,
+          },
+        },
+      },
+      request,
+    ),
+  ).toEqual({ choice: "report", confidence: probabilities.report });
 });
