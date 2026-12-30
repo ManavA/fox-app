@@ -2,6 +2,14 @@ import SwiftUI
 
 struct Conversation: View {
   @Environment(Workspace.self) var app
+  @Environment(\.colorScheme) var scheme
+  @Environment(\.dynamicTypeSize) var size
+  var quiet: Color { Color(white: scheme == .dark ? 0.76 : 0.33) }
+  var subtitle: String {
+    if !app.ready { return app.status }
+    if app.sample { return "Sample project" }
+    return app.state.projects.first { $0.id == chat.projectID }?.name ?? app.label
+  }
   let chat: Chat
   let theme: Theme
   @State private var timeline: ChatViewState
@@ -24,7 +32,7 @@ struct Conversation: View {
     let window = timeline.rows.suffix(limit)
     let pending = chat.needsYou ? timeline.rows.last(where: { $0.message.waitingForReply }) : nil
     for row in window where row.id != pending?.id {
-      let tool = row.message.role == .tool || row.message.role == .diff
+      let tool = row.message.role == .tool
       if tool && result.last?.tool == true {
         result[result.count - 1].rows.append(row)
       } else {
@@ -49,19 +57,24 @@ struct Conversation: View {
                     ? "\(group.rows.count) actions" : group.rows[0].message.actionLabel,
                   systemImage: "chevron.left.forwardslash.chevron.right"
                 )
-                .font(.subheadline).foregroundStyle(.secondary)
-              }
+                .font(.subheadline).lineLimit(size.isAccessibilitySize ? nil : 1).truncationMode(
+                  .middle
+                ).foregroundStyle(quiet)
+              }.tint(quiet)
             } else if let row = group.rows.first {
-              Message(chat: chat.id, row: row.message, theme: theme, timeline: timeline)
+              if row.message.role == .diff {
+                WorkRow(chat: chat.id, row: row.message)
+              } else {
+                Message(chat: chat.id, row: row.message, theme: theme, timeline: timeline)
+              }
             }
           }
           if let error = timeline.error { Text(error.localizedDescription) }
           Color.clear.frame(height: 1).id("bottom").onAppear { follow = true }.onDisappear {
             follow = false
           }
-        }.frame(maxWidth: 740, alignment: .leading).padding()
+        }.padding().frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
       }
-      .defaultScrollAnchor(.bottom)
       .scrollDismissesKeyboard(.interactively)
       .onChange(of: timeline.rows.last?.message) { old, new in
         if old == nil || follow || new?.role == .user { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -72,24 +85,42 @@ struct Conversation: View {
             .buttonStyle(.borderedProminent).padding()
         }
       }
-      .safeAreaInset(edge: .top) {
-        if !app.ready {
-          Text(app.status).padding().background(.bar)
-        } else if app.sample {
-          Text("Sample project").font(.caption.bold()).padding(6).background(
-            .thinMaterial, in: Capsule())
+      .safeAreaInset(edge: .top, spacing: 0) {
+        if size.isAccessibilitySize {
+          VStack(alignment: .leading) {
+            Text(chat.title).font(.headline)
+            Text(subtitle).font(.caption).foregroundStyle(quiet)
+          }.padding(.horizontal).padding(.bottom, 6)
+            .frame(maxWidth: 760, alignment: .leading).background(theme.background)
         }
       }
-      .safeAreaInset(edge: .bottom) { Composer(chat: chat).disabled(timeline.stale) }
-      .background(theme.background)
-      .navigationTitle(chat.title).navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        Button("Terminal", systemImage: "terminal") { terminal = true }.keyboardShortcut(
-          "t", modifiers: [.command, .option])
-        Button("Changes, Ready and memory", systemImage: "doc.text.magnifyingglass") {
-          inspector = true
-        }.keyboardShortcut("i", modifiers: [.command, .option])
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        Composer(chat: chat).frame(maxWidth: 760).disabled(timeline.stale)
       }
+      .background(theme.background.ignoresSafeArea())
+      .navigationTitle(size.isAccessibilitySize ? "" : chat.title).navigationBarTitleDisplayMode(
+        .inline
+      )
+      .toolbar {
+        if !size.isAccessibilitySize {
+          ToolbarItem(placement: .principal) {
+            VStack(spacing: 1) {
+              Text(chat.title).font(.headline)
+              Text(subtitle).font(.caption).foregroundStyle(quiet)
+            }.lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xLarge)
+              .accessibilityElement(children: .combine).accessibilityIdentifier("chatTitle")
+              .accessibilityLabel(chat.title).accessibilityValue(subtitle)
+          }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          Button("Terminal", systemImage: "terminal") { terminal = true }.keyboardShortcut(
+            "t", modifiers: [.command, .option])
+          Button("Changes, Ready and memory", systemImage: "doc.text.magnifyingglass") {
+            inspector = true
+          }.keyboardShortcut("i", modifiers: [.command, .option])
+        }
+      }
+      .onAppear { if app.sample && CommandLine.arguments.contains("-terminal") { terminal = true } }
       .sheet(isPresented: $terminal) { TerminalSheet(chat: chat) }
       .sheet(isPresented: $inspector) { Inspector(chat: chat, timeline: timeline) }
       .task {
@@ -114,17 +145,20 @@ struct WorkRow: View {
     VStack(alignment: .leading, spacing: 8) {
       switch (full ?? row).detail {
       case .diff(let path, let patch):
-        Text(path).bold()
+        Text(path).font(.subheadline.weight(.semibold)).lineLimit(2).truncationMode(.middle)
         if let patch {
-          Snippet(code: patch)
+          if patch.utf8.count > 4000 {
+            DisclosureGroup("View patch") { Snippet(code: patch, language: "Diff") }
+          } else {
+            Snippet(code: patch, language: "Diff")
+          }
         } else {
           Text("No patch supplied").foregroundStyle(.secondary)
         }
-      case .tool(let input, let output, let exit):
-        Text(row.text).bold()
+      case .tool(let input, let output, _):
+        Text(row.actionLabel).font(.subheadline.bold())
         if let input { Snippet(code: input) }
         if let output { Snippet(code: output) }
-        if let exit { Text("Exit \(exit)").font(.caption) }
       default: Text(row.text)
       }
     }.padding(.vertical, 6).textSelection(.enabled)
@@ -162,16 +196,6 @@ struct Message: View {
   let timeline: ChatViewState
   var body: some View {
     if row.role == .question {
-      if row.waitingForReply, case .approval(let path, nil, _, nil) = row.detail,
-        let change = timeline.rows.last(where: { item in
-          if case .diff(let file, _) = item.message.detail {
-            return file == path && item.message.runID == row.runID
-          }
-          return false
-        })
-      {
-        WorkRow(chat: chat, row: change.message)
-      }
       RequestCard(chat: chat, row: row).disabled(timeline.stale)
     } else if row.role == .user {
       VStack(alignment: .leading, spacing: 6) {
@@ -186,7 +210,10 @@ struct Message: View {
       VStack(alignment: .leading, spacing: 8) {
         ForEach(parts.indices, id: \.self) { i in
           if i % 2 == 1 {
-            Snippet(code: String(parts[i].drop(while: { $0 != "\n" }).dropFirst()))
+            let lines = parts[i].split(
+              separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            Snippet(
+              code: String(lines.last ?? ""), language: lines.count > 1 ? String(lines[0]) : "Code")
           } else {
             let text = parts[i].trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty { Text(markdown(text)) }
@@ -198,24 +225,33 @@ struct Message: View {
 }
 struct Snippet: View {
   let code: String
+  let language: String
+  @Environment(\.colorScheme) var scheme
+  @State private var copied = false
+  init(code: String, language: String = "Code") {
+    self.code = code.trimmingCharacters(in: .newlines)
+    self.language = language.isEmpty ? "Code" : language
+  }
+  var dark: Bool { scheme == .dark }
   var highlighted: AttributedString {
     if code.utf8.count > 48000 { return AttributedString(code) }
     var result = AttributedString(code)
     for line in code.split(separator: "\n", omittingEmptySubsequences: false) {
       guard let range = Range(line.startIndex..<line.endIndex, in: result) else { continue }
       if line.hasPrefix("+") {
-        result[range].foregroundColor = .green
+        result[range].foregroundColor = dark ? .mint : Color(red: 0, green: 0.38, blue: 0.19)
       } else if line.hasPrefix("-") {
-        result[range].foregroundColor = .red
+        result[range].foregroundColor =
+          dark ? Color(red: 1, green: 0.55, blue: 0.53) : Color(red: 0.65, green: 0.11, blue: 0.13)
       } else if line.hasPrefix("@@") {
-        result[range].foregroundColor = .blue
+        result[range].foregroundColor = dark ? .cyan : .indigo
       } else {
         for token in line.matches(
           of:
-            #/\b(func|let|var|const|if|else|return|class|def|struct|import|true|false|[0-9]+)\b|"[^"]*"/#
+            #/\b(swift|test|func|let|var|const|if|else|return|class|def|struct|import|true|false|[0-9]+)\b|--[a-zA-Z-]+|"[^"]*"/#
         ) {
           if let part = Range(token.range, in: result) {
-            result[part].foregroundColor = token.output.0.hasPrefix("\"") ? .teal : .purple
+            result[part].foregroundColor = dark ? .cyan : Color(red: 0.43, green: 0.17, blue: 0.62)
           }
         }
       }
@@ -223,10 +259,26 @@ struct Snippet: View {
     return result
   }
   var body: some View {
-    ScrollView(.horizontal) {
-      Text(highlighted).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-        .padding(10)
-    }
-    .background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+    VStack(spacing: 0) {
+      HStack {
+        Text(language).font(.caption.bold())
+        Spacer()
+        Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+          UIPasteboard.general.string = code
+          copied = true
+        }.font(.caption).frame(minHeight: 44)
+          .task(id: copied) {
+            if copied {
+              try? await Task.sleep(for: .seconds(2))
+              copied = false
+            }
+          }
+      }.padding(.horizontal, 12)
+      Divider()
+      ScrollView(.horizontal) {
+        Text(highlighted).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+          .fixedSize().padding(12)
+      }.fixedSize(horizontal: false, vertical: true)
+    }.background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
   }
 }

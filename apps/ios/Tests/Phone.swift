@@ -19,7 +19,7 @@ import Testing
 }
 
 @Test func phoneDetails() async throws {
-  let sample = FixtureServer()
+  let sample = FixtureServer(project: .phone())
   var feed = sample.chat("chat-4").makeAsyncIterator()
   guard case .snapshot(let messages) = try await feed.next() else {
     throw FoxClientError.invalidFrame
@@ -60,4 +60,26 @@ import Testing
   #expect(values.first?.streaming == true)
   #expect(values.last?.text == "Sample text")
   #expect(values.last?.state == .completed)
+}
+
+@Test func phoneToolSummary() {
+  let row = ChatMessage(
+    id: "read", role: .tool, text: "Read MapCamera.swift", createdAt: Date(),
+    detail: .tool(input: nil, output: "source", exitCode: 0))
+  #expect(row.actionLabel == "Read MapCamera.swift · Done")
+}
+
+@Test func trailAtlas() async throws {
+  let project = SampleProject.phone()
+  #expect(Set(project.shell.chats.map(\.status)) == Set(ChatStatus.allCases))
+  #expect(project.shell.chats.first(where: \.needsYou)?.pendingSummary == "Run the compass tests?")
+  #expect(project.history["chat-0"]?.contains { $0.role == .diff } == true)
+  let server = FixtureServer(project: project)
+  let session = server.terminal(
+    .init(chatID: "chat-0", terminalID: "sample"), size: .init(cols: 42, rows: 48))
+  var events = session.events().makeAsyncIterator()
+  guard case .snapshot(let bytes) = try await events.next() else {
+    throw FoxClientError.invalidFrame
+  }
+  #expect(String(decoding: bytes, as: UTF8.self).contains("4 tests passed"))
 }

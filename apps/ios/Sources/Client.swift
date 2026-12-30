@@ -151,7 +151,50 @@ extension ChatMessage {
     switch detail {
     case .diff(let path, _): return path
     case .thinking: return "Thinking"
+    case .tool(let input, _, let exit):
+      let target = isCommand == true ? "Run " + (input ?? text) : text
+      let result = exit.map { $0 == 0 ? "Done" : "Exit \($0)" } ?? state.rawValue.capitalized
+      return String(target.prefix(while: { !$0.isNewline }).prefix(60)) + " · " + result
     default: return String(text.prefix(while: { !$0.isNewline }).prefix(75))
     }
+  }
+}
+
+extension SampleProject {
+  static func phone() -> Self {
+    var project = Self()
+    project.shell.chats[0].status = .done
+    project.shell.chats[0].pendingSummary = nil
+    project.history["chat-0"]?.removeAll { $0.id == "test" }
+    project.shell.chats[2].status = .working
+    let prompt = "Run the compass tests?"
+    project.shell.chats[4].status = .needsYou
+    project.shell.chats[4].updatedAt = Date().addingTimeInterval(-60)
+    project.shell.chats[4].pendingSummary = prompt
+    project.history["chat-4"]! += [
+      .init(
+        id: "read", role: .tool, text: "Read Compass.swift", createdAt: Date(),
+        detail: .tool(input: "Compass.swift", output: "let delta = target - heading", exitCode: 0)),
+      .init(
+        id: "edit", role: .tool, text: "Edit Compass.swift", createdAt: Date(),
+        detail: .tool(input: "Normalize the angle", output: "Updated 2 lines", exitCode: 0)),
+      .init(
+        id: "explain", role: .assistant,
+        text:
+          "The needle now moves two degrees clockwise. I added a regression test for crossing north in both directions.",
+        createdAt: Date()),
+      .init(
+        id: "test", role: .question, text: prompt, createdAt: Date(), requestID: "verify",
+        state: .waiting,
+        detail: .approval(
+          prompt: prompt, command: "swift test --filter CompassTests",
+          choices: [
+            .init(decision: .accept, label: "Allow once", warning: nil, scope: nil),
+            .init(
+              decision: .acceptForSession, label: "Allow for this chat", warning: nil, scope: nil),
+            .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
+          ], decision: nil)),
+    ]
+    return project
   }
 }

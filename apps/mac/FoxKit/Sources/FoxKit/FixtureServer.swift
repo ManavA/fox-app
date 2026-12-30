@@ -7,7 +7,15 @@ public actor FixtureServer: FoxServer {
   private var shells: [UUID: AsyncThrowingStream<ShellState, Error>.Continuation] = [:]
   private var chats: [UUID: (ChatID, AsyncThrowingStream<ChatUpdate, Error>.Continuation)] = [:]
 
+  private nonisolated let sample: Bool
+  init(project: SampleProject) {
+    sample = true
+    state = project.shell
+    history = project.history
+  }
+
   public init() {
+    sample = false
     let titles = [
       "Keep the map centred during zoom", "Release offline maps", "Tile cache",
       "Route planning", "Compass calibration", "Export GPX", "Search the star catalogue",
@@ -228,7 +236,12 @@ public actor FixtureServer: FoxServer {
       emit(id, row)
     case .approve(let id, let request, let decision, _):
       try resolve(id, request, decision)
-      append(id, decision.rawValue)
+      if sample, let i = state.chats.firstIndex(where: { $0.id == id }) {
+        state.chats[i].pendingSummary = nil
+        state.chats[i].status = .done
+      } else {
+        append(id, decision.rawValue)
+      }
     case .undo(let id, _, _):
       if let i = history[id]?.lastIndex(where: { $0.role == .diff }),
         let row = history[id]?.remove(at: i)
@@ -278,13 +291,18 @@ public actor FixtureServer: FoxServer {
   }
 
   public nonisolated func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession {
-    FixtureTerminal()
+    FixtureTerminal(sample: sample)
   }
 }
 
 private final class FixtureTerminal: TerminalSession {
   let pair = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
-  init() {
+  init(sample: Bool) {
+    if sample {
+      let replay = SampleProject.replay.replacingOccurrences(of: "\n", with: "\r\n")
+      pair.continuation.yield(.snapshot(Data(replay.utf8)))
+      return
+    }
     let prompt = "\u{1b}[36mtrail-atlas\u{1b}[0m $ "
     pair.continuation.yield(
       .snapshot(Data((prompt + "swift test\r\n\u{1b}[32m✓ 12 passed\u{1b}[0m\r\n" + prompt).utf8)))

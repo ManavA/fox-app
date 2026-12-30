@@ -1,17 +1,11 @@
 # FoxApp for iPhone and iPad
 
-## Ready
+The iOS 17 Xcode project compiles FoxKit directly. Trail Atlas uses the Mac edition’s SampleProject.swift with a phone-specific compass approval. The long fixture remains available for benchmarks. The sample works offline. Terminal input and agent replies are simulated.
 
-The plain Xcode project in apps/ios targets iOS 17. It compiles FoxKit sources directly. Pair through QR, a wrapped link, pasted URL or address and code. Saved computers use Keychain sessions. The sample works offline.
+Saved computers load encrypted list snapshots while reconnecting. Session and cache keys are separate device-only Keychain entries. Forget removes both. Live alerts require a connection. Cloud account sign-in and push remain outside this build.
 
-Chats include live updates, photos, model choice, approvals and questions. New chats offer the current checkout and existing worktrees returned by the server. Changes, Ready and memory are read-only. The terminal uses FoxTerm’s C bridge and the repository’s iOS Ghostty library with a scrollable 80 × 24 grid.
+## Verification
 
-Unsigned Release builds passed for device and arm64 Simulator. Six Swift tests passed with isolated Replay, including photo byte comparison, queue, steer, approvals, questions and shell echo. The test server explicitly uses Bash after intermittent early shell exits.
+From the repository root, run `scripts/fox-ios/build.sh`, `scripts/fox-ios/test.sh` and `scripts/fox-ios/shots.sh <output-directory>`. Tests use an isolated server and a disposable iPhone when CoreSimulator is available. Set `FOX_KIT_LIVE=0` to skip the server. Screenshots cover six screens per device. Set `IOS_CONTENT_SIZE=accessibility-extra-large` for a second capture at accessibility size 3.
 
-## Open
-
-CoreSimulator was unavailable. Verify both layouts, screenshots, keyboard shortcuts, accessibility sizes, VoiceOver, camera, dictation, Keychain relaunch, network recovery, notifications and real indexed projects. No cloud account sign-in. Plain HTTPS links can be pasted. Automatic opening uses registered URL schemes. The sample simulates replies and terminal input. Alerts require a connection. Push requirements and proposed privacy answers are in apps/ios/store/privacy.md.
-
-## Run
-
-From the repository root with Xcode and server workspace dependencies installed, run scripts/fox-ios/build.sh, scripts/fox-ios/test.sh and scripts/fox-ios/shots.sh. The last script creates disposable simulators and checks portrait dimensions. Inspect the images before submission. Confirm store privacy and export answers across platforms. No signing or upload performed.
+Round two checked unsigned builds, seven offline tests and screenshot routing. The XCUITest runner compiled. CoreSimulator was inaccessible here. Run the walkthrough and inspect all twelve captures before submission. Check the iPad bottom-right resize indicator, theme contrast, keyboard, rotation, VoiceOver, camera, pairing, cache restoration and reconnect behavior. Confirm privacy and export answers in apps/ios/store. No signing or upload.

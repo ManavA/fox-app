@@ -25,9 +25,15 @@ enum Theme: String, CaseIterable {
   }
   var accent: Color {
     switch self {
-    case .terminal: .mint
-    case .paper: .brown
-    default: Color(red: 0.84, green: 0.34, blue: 0.12)
+    case .terminal: Color(red: 0.46, green: 0.94, blue: 0.66)
+    case .paper: Color(red: 0.48, green: 0.27, blue: 0.12)
+    default:
+      Color(
+        uiColor: UIColor { traits in
+          traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1, green: 0.58, blue: 0.35, alpha: 1)
+            : UIColor(red: 0.69, green: 0.23, blue: 0.04, alpha: 1)
+        })
     }
   }
 }
@@ -49,6 +55,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
       }
       .environment(app).preferredColorScheme(theme.scheme).tint(theme.accent)
       .fontDesign(theme == .terminal ? .monospaced : .default)
+      .foregroundStyle(theme == .terminal ? theme.accent : Color.primary)
       .onOpenURL { url in
         guard (try? PhonePair(url.absoluteString, "")) != nil else { return }
         app.incoming = url.absoluteString
@@ -78,8 +85,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         }
       }
       .task(id: app.generation) { await app.watch() }
-      .task(id: app.generation) { await app.listen() }
-      .task { if CommandLine.arguments.contains("-sample") { app.switchTo(FixtureServer()) } }
+
       .alert(
         "FoxApp",
         isPresented: Binding(get: { app.problem != nil }, set: { if !$0 { app.problem = nil } })
@@ -95,6 +101,9 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
 struct Inbox: View {
   @Environment(Workspace.self) var app
   let theme: Theme
+  @Environment(\.horizontalSizeClass) var width
+  @Environment(\.dynamicTypeSize) var size
+  @State private var themes = CommandLine.arguments.contains("-themes")
   @State private var search = ""
   @State private var create = false
   @State private var visibility: NavigationSplitViewVisibility = .all
@@ -115,30 +124,50 @@ struct Inbox: View {
     @Bindable var app = app
     NavigationSplitView(columnVisibility: $visibility) {
       List(selection: $app.selection) {
-        if !app.status.isEmpty { Text(app.status).foregroundStyle(.secondary) }
-        ForEach(chats) { chat in
-          NavigationLink(value: chat.id) {
-            VStack(alignment: .leading, spacing: 6) {
-              Text(chat.title).font(.headline).foregroundStyle(.primary)
-              if let summary = chat.pendingSummary, chat.needsYou {
-                Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+        let visible = chats
+        ForEach(ChatStatus.allCases.sorted { $0.rank < $1.rank }, id: \.self) { status in
+          let rows = visible.filter { $0.status == status }
+          if !rows.isEmpty {
+            Section {
+              ForEach(rows) { chat in
+                NavigationLink(value: chat.id) {
+                  VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline) {
+                      Text(chat.title).font(.headline).lineLimit(size.isAccessibilitySize ? nil : 2)
+                      Spacer(minLength: 4)
+                      if !size.isAccessibilitySize {
+                        Text(chat.updatedAt, style: .time).font(.caption).foregroundStyle(
+                          .secondary
+                        ).fixedSize()
+                      }
+                    }
+                    if chat.needsYou, let summary = chat.pendingSummary {
+                      Text(summary).font(.subheadline.weight(.medium)).foregroundStyle(theme.accent)
+                        .lineLimit(size.isAccessibilitySize ? nil : 1)
+                    }
+                    let layout =
+                      size.isAccessibilitySize
+                      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                    layout {
+                      Text(app.state.projects.first { $0.id == chat.projectID }?.name ?? "Project")
+                      if size.isAccessibilitySize { Text(chat.updatedAt, style: .time) }
+                    }.font(.caption).foregroundStyle(.secondary)
+                  }.padding(.vertical, 5).accessibilityElement(children: .combine)
+                }.accessibilityIdentifier("row-" + chat.id)
+                  .listRowBackground(chat.needsYou ? theme.accent.opacity(0.08) : theme.background)
               }
-              HStack {
-                Circle().fill(dot(chat.projectID)).frame(width: 9, height: 9).accessibilityHidden(
-                  true)
-                Text(app.state.projects.first { $0.id == chat.projectID }?.name ?? "Project")
-                Spacer()
-                Label(
-                  chat.status.label,
-                  systemImage: chat.needsYou
-                    ? "hand.raised.fill"
-                    : chat.status == .working
-                      ? "waveform" : chat.status == .done ? "checkmark.circle" : "moon"
-                )
-                .foregroundStyle(chat.needsYou ? theme.accent : .secondary)
-              }.font(.subheadline).foregroundStyle(.secondary)
-            }.padding(.vertical, 6).accessibilityElement(children: .combine)
-          }.listRowBackground(theme.background)
+            } header: {
+              Text(status.label).font(.subheadline.bold()).textCase(nil)
+                .foregroundStyle(status == .needsYou ? theme.accent : Color.secondary)
+            }
+          }
+        }
+      }
+      .safeAreaInset(edge: .top, spacing: 0) {
+        if !app.status.isEmpty {
+          Text(app.status).font(.footnote).foregroundStyle(.secondary)
+            .padding(.horizontal).padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading).background(theme.background)
         }
       }
       .overlay {
@@ -148,6 +177,7 @@ struct Inbox: View {
             systemImage: "bubble.left.and.bubble.right")
         }
       }
+      .environment(\.defaultMinListRowHeight, 44)
       .listStyle(.plain).scrollContentBackground(.hidden).background(theme.background)
       .refreshable {
         if let remote = app.remote {
@@ -164,9 +194,7 @@ struct Inbox: View {
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {
           Menu {
-            Picker("Theme", selection: $choice) {
-              ForEach(Theme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
+            Button("Themes", systemImage: "paintpalette") { themes = true }
             if !app.sample {
               Toggle(
                 "Notify while connected",
@@ -185,8 +213,8 @@ struct Inbox: View {
               app.sample ? "Leave sample" : "Switch or add computer", systemImage: "desktopcomputer"
             ) { app.switchTo(nil) }
           } label: {
-            Label(app.label, systemImage: "desktopcomputer").labelStyle(.titleAndIcon)
-          }
+            Label(app.label, systemImage: "desktopcomputer")
+          }.accessibilityIdentifier("computer")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
           Button("Search", systemImage: "magnifyingglass") { searchShown = true }.keyboardShortcut(
@@ -197,9 +225,14 @@ struct Inbox: View {
         }
       }
       .sheet(isPresented: $create) { NewChat() }
+      .sheet(isPresented: $themes) { ThemePicker(choice: $choice) }
       .onChange(of: app.state.chats.isEmpty, initial: true) {
-        if !app.state.chats.isEmpty && app.sample && CommandLine.arguments.contains("-chat") {
+        guard !app.state.chats.isEmpty else { return }
+        guard app.selection == nil else { return }
+        if app.sample && CommandLine.arguments.contains("-chat") {
           app.selection = CommandLine.arguments.contains("-approval") ? "chat-4" : "chat-0"
+        } else if width == .regular {
+          app.selection = chats.first(where: \.needsYou)?.id ?? chats.first?.id
         }
       }
     } detail: {
@@ -209,10 +242,56 @@ struct Inbox: View {
         ContentUnavailableView("Select a chat", systemImage: "bubble.left.and.bubble.right")
       }
     }
+    .onChange(of: app.state.stale) {
+      if !app.state.stale, width == .regular, let selected = app.selection,
+        !app.state.chats.contains(where: { $0.id == selected })
+      {
+        app.selection = chats.first(where: \.needsYou)?.id ?? chats.first?.id
+      }
+    }
     .navigationSplitViewStyle(.balanced)
   }
-  func dot(_ id: String) -> Color {
-    let palette: [Color] = [.blue, .teal, .purple, .orange, .indigo, .pink]
-    return palette[id.utf8.reduce(0) { ($0 * 31 + Int($1)) % palette.count }]
+}
+
+struct ThemePicker: View {
+  @Binding var choice: Theme
+  @Environment(\.dismiss) var dismiss
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        VStack(spacing: 12) {
+          ForEach([Theme.automatic, .oled, .paper, .terminal], id: \.self) { theme in
+            let selected =
+              theme == .automatic
+              ? [Theme.automatic, .light, .dark].contains(choice) : choice == theme
+            Button {
+              choice = theme
+            } label: {
+              HStack {
+                Image(systemName: theme == .terminal ? "terminal" : "textformat")
+                Text(theme.rawValue).font(.headline)
+                Spacer()
+                if selected { Image(systemName: "checkmark.circle.fill") }
+              }.padding(20).foregroundStyle(theme.accent)
+                .fontDesign(theme == .terminal ? .monospaced : .default)
+                .background(theme.background)
+                .environment(\.colorScheme, theme.scheme ?? systemScheme)
+                .clipShape(RoundedRectangle(cornerRadius: theme == .terminal ? 0 : 16))
+            }.buttonStyle(.plain).accessibilityIdentifier("theme-" + theme.rawValue)
+              .accessibilityAddTraits(selected ? .isSelected : [])
+            if theme == .automatic && selected {
+              Picker("Appearance", selection: $choice) {
+                Text("System").tag(Theme.automatic)
+                Text("Light").tag(Theme.light)
+                Text("Dark").tag(Theme.dark)
+              }.pickerStyle(.segmented).padding(.bottom, 10)
+            }
+          }
+        }.padding()
+      }.background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Themes")
+        .toolbar { Button("Done") { dismiss() } }
+    }.preferredColorScheme(choice.scheme)
   }
+  @Environment(\.colorScheme) var systemScheme
 }

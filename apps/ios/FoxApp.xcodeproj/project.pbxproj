@@ -4,10 +4,10 @@
  classes = {};
  objectVersion = 77;
  objects = {
- 00000000000000000000A001 = {isa = PBXProject; buildConfigurationList = 00000000000000000000A002; mainGroup = 00000000000000000000A003; productRefGroup = 00000000000000000000A004; targets = (00000000000000000000A005,); developmentRegion = en; knownRegions = (en,Base); preferredProjectObjectVersion = 77; };
+ 00000000000000000000A001 = {isa = PBXProject; buildConfigurationList = 00000000000000000000A002; mainGroup = 00000000000000000000A003; productRefGroup = 00000000000000000000A004; targets = (00000000000000000000A005,00000000000000000000A020,); developmentRegion = en; knownRegions = (en,Base); preferredProjectObjectVersion = 77; };
  00000000000000000000A002 = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000A006,); defaultConfigurationName = Release; };
- 00000000000000000000A003 = {isa = PBXGroup; children = (00000000000000000000A010,00000000000000000000A011,00000000000000000000A004,); sourceTree = "<group>"; };
- 00000000000000000000A004 = {isa = PBXGroup; children = (00000000000000000000A007,); name = Products; sourceTree = "<group>"; };
+ 00000000000000000000A003 = {isa = PBXGroup; children = (00000000000000000000A010,00000000000000000000A011,00000000000000000000A004,00000000000000000000A021,); sourceTree = "<group>"; };
+ 00000000000000000000A004 = {isa = PBXGroup; children = (00000000000000000000A007,00000000000000000000A022,); name = Products; sourceTree = "<group>"; };
  00000000000000000000A005 = {isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000A008; buildPhases = (00000000000000000000A012,00000000000000000000A013,00000000000000000000A014,); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (00000000000000000000A010,00000000000000000000A011,); name = FoxApp; productName = FoxApp; productReference = 00000000000000000000A007; productType = "com.apple.product-type.application"; };
  00000000000000000000A006 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
  SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 6.0; CLANG_ENABLE_MODULES = YES;
@@ -33,6 +33,16 @@
  00000000000000000000A012 = {isa = PBXSourcesBuildPhase; files = (); };
  00000000000000000000A013 = {isa = PBXFrameworksBuildPhase; files = (); };
  00000000000000000000A014 = {isa = PBXResourcesBuildPhase; files = (); };
+ 00000000000000000000A020 = {isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000A023; buildPhases = (00000000000000000000A025,00000000000000000000A026,00000000000000000000A027,); buildRules = (); dependencies = (00000000000000000000A028,); fileSystemSynchronizedGroups = (00000000000000000000A021,); name = FoxAppUITests; productName = FoxAppUITests; productReference = 00000000000000000000A022; productType = "com.apple.product-type.bundle.ui-testing"; };
+ 00000000000000000000A021 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+ 00000000000000000000A022 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = FoxAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+ 00000000000000000000A023 = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000A024,); defaultConfigurationName = Release; };
+ 00000000000000000000A024 = {isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = FoxAppUITests; PRODUCT_BUNDLE_IDENTIFIER = com.foxapp.mac.uitests; TEST_TARGET_NAME = FoxApp; GENERATE_INFOPLIST_FILE = YES; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphonesimulator"; "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64; }; };
+ 00000000000000000000A025 = {isa = PBXSourcesBuildPhase; files = (); };
+ 00000000000000000000A026 = {isa = PBXFrameworksBuildPhase; files = (); };
+ 00000000000000000000A027 = {isa = PBXResourcesBuildPhase; files = (); };
+ 00000000000000000000A028 = {isa = PBXTargetDependency; target = 00000000000000000000A005; targetProxy = 00000000000000000000A029; };
+ 00000000000000000000A029 = {isa = PBXContainerItemProxy; containerPortal = 00000000000000000000A001; proxyType = 1; remoteGlobalIDString = 00000000000000000000A005; remoteInfo = FoxApp; };
  };
  rootObject = 00000000000000000000A001;
 }

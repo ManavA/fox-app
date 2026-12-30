@@ -10,7 +10,7 @@ See which chats need a decision, check the command or file change, and answer fr
 
 FoxApp connects to Fox running on your Mac or Linux computer. Your projects and coding tools stay on that computer.
 
-Open the chat list to see requests first, followed by work in progress. Read live replies, expand tool output, and review file changes. Answer questions, approve a request once, or decline it.
+Open the chat list to see requests first, followed by work in progress. Read live replies, expand tool output, and review file changes. Answer questions, approve a request once or for the chat when offered, or decline it.
 
 Start a chat in a project, choose an available model, and attach a photo. While a task runs, queue another message or stop the task. On iPad, keep your chat list beside the conversation.
 

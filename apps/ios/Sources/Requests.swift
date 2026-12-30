@@ -2,6 +2,9 @@ import SwiftUI
 
 struct RequestCard: View {
   @Environment(Workspace.self) var app
+  @Environment(\.dynamicTypeSize) var size
+  @Environment(\.colorScheme) var scheme
+  @AppStorage("theme") var theme = Theme.automatic
   let chat: String
   let row: ChatMessage
   @State private var selections = [String: [String]]()
@@ -23,21 +26,40 @@ struct RequestCard: View {
           if prompt != command { Text(prompt) }
           if let reason = row.reason { Text(reason) }
           if let folder = row.directory { Text(folder).font(.caption) }
-          if let command { Snippet(code: command) }
-          ForEach(
-            choices.filter { [ApprovalDecision.accept, .decline, .cancel].contains($0.decision) },
-            id: \.decision
-          ) { choice in
-            if let warning = choice.warning { Text(warning).bold() }
-            if let scope = choice.scope { Text(scope) }
-            Button {
-              reply(.approve(chat, requestID: id, decision: choice.decision))
-            } label: {
-              Text(
-                choice.decision == .accept
-                  ? "Allow once" : choice.decision == .decline ? "Decline" : "Cancel"
-              ).frame(maxWidth: .infinity)
-            }.buttonStyle(.borderedProminent).tint(choice.decision == .accept ? .blue : .red)
+          if let command { Snippet(code: command, language: "Shell") }
+          let actions = choices.filter { $0.decision != .acceptAlways }
+          ForEach(actions, id: \.decision) { choice in
+            if let warning = choice.warning { Text("\(choice.label) · \(warning)").bold() }
+            if let scope = choice.scope { Text("\(choice.label) · \(scope)") }
+          }
+          let layout =
+            size.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+          layout {
+            ForEach(actions.filter { $0.decision != .acceptForSession }, id: \.decision) { choice in
+              let allow = choice.decision == .accept
+              Button {
+                reply(.approve(chat, requestID: id, decision: choice.decision))
+              } label: {
+                Text(allow ? "Allow once" : choice.decision == .decline ? "Decline" : "Cancel")
+                  .font(.body.weight(.medium)).multilineTextAlignment(.center)
+                  .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 46)
+                  .foregroundStyle(
+                    allow ? (scheme == .dark ? Color.black : Color.white) : Color.primary
+                  )
+                  .background(allow ? theme.accent : Color.clear)
+                  .clipShape(RoundedRectangle(cornerRadius: theme == .terminal ? 0 : 12))
+                  .overlay(
+                    RoundedRectangle(cornerRadius: theme == .terminal ? 0 : 12)
+                      .stroke(allow ? Color.clear : Color.secondary.opacity(0.55)))
+              }.buttonStyle(.plain)
+            }
+            if actions.contains(where: { $0.decision == .acceptForSession }) {
+              Menu("More options", systemImage: "ellipsis.circle") {
+                Button("Allow for this chat") {
+                  reply(.approve(chat, requestID: id, decision: .acceptForSession))
+                }
+              }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+            }
           }
         case .questions(let questions):
           ForEach(questions) { q in

@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Security
 import SwiftUI
 import UserNotifications
@@ -11,10 +12,26 @@ struct Computer: Codable, Identifiable, Hashable {
 }
 
 actor Vault: SessionStore {
+  let service: String
+  init(service: String = "FoxApp.iOS.sessions") { self.service = service }
+
+  func cache(_ item: Computer, create: Bool) throws -> SnapshotCache? {
+    var key = try load(base: item.base, environmentID: item.environment)
+    if key == nil && create {
+      key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+      try save(key, base: item.base, environmentID: item.environment)
+    }
+    guard let key else { return nil }
+    let folder = Data(SHA256.hash(data: Data(item.id.utf8))).url64
+    return try SnapshotCache(
+      directory: URL.cachesDirectory.appending(path: folder),
+      environmentID: item.environment, key: key)
+  }
+
   private func query(_ base: URL, _ environment: String) -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "FoxApp.iOS.sessions",
+      kSecAttrService as String: service,
       kSecAttrAccount as String: Computer(base: base, environment: environment).id,
     ]
   }
@@ -52,6 +69,17 @@ actor Vault: SessionStore {
 
 @MainActor @Observable final class Workspace {
   let vault = Vault()
+  let cacheKeys = Vault(service: "FoxApp.iOS.cacheKeys")
+  init() {
+    if CommandLine.arguments.contains("-sample") { showSample() }
+  }
+  func showSample() {
+    let project = SampleProject.phone()
+    switchTo(FixtureServer(project: project))
+    state = project.shell
+    ready = true
+    status = ""
+  }
   var computers =
     (try? JSONDecoder().decode(
       [Computer].self, from: UserDefaults.standard.data(forKey: "computers") ?? Data())) ?? []
@@ -96,34 +124,52 @@ actor Vault: SessionStore {
   }
   func watch() async {
     guard let server else { return }
+    let current = generation
+    if let base, let expected = remote?.expectedID,
+      let cache = try? await cacheKeys.cache(
+        Computer(base: base, environment: expected), create: false),
+      let saved = await cache.shell(), current == generation, !Task.isCancelled
+    {
+      state = saved
+    }
+    var feed: Task<Void, Never>?
+    defer { feed?.cancel() }
     for await update in server.connection() {
-      if Task.isCancelled { return }
+      feed?.cancel()
+      if Task.isCancelled || current != generation { return }
       ready = false
       switch update {
       case .ready(let info):
         ready = true
         status = ""
+        var cache: SnapshotCache?
         if let base {
           let item = Computer(base: base, environment: info.environmentID)
           computers = [item] + computers.filter { $0 != item }
+          cache = try? await cacheKeys.cache(item, create: true)
+          guard !Task.isCancelled, current == generation else { return }
         }
+        feed = Task { [cache] in await listen(server: server, cache: cache, current: current) }
         let list = try? await server.providers()
-        if !Task.isCancelled { models = list ?? [] }
+        if current == generation && !Task.isCancelled { models = list ?? [] }
       case .connecting: status = "Connecting…"
       case .waiting:
         status =
           "Computer not reachable. Check that Fox is running, join the same Wi-Fi or check the relay, and allow Local Network in Settings. Retrying…"
-      case .needsPairing: status = "Pair again with a fresh code from Fox Settings → Access."
-      case .failed(let reason): status = reason
+      case .needsPairing:
+        state = ShellState()
+        status = "Pair again with a fresh code from Fox Settings → Access."
+      case .failed(let reason):
+        state = ShellState()
+        status = reason
       }
     }
   }
-  func listen() async {
-    guard let server else { return }
+  func listen(server: any FoxServer, cache: SnapshotCache?, current: UUID) async {
     var initial = true
     do {
       for try await next in server.shell() {
-        if Task.isCancelled { return }
+        if Task.isCancelled || current != generation { return }
         if !initial && ready && !sample && notifications {
           let previous = Set(state.chats.filter(\.needsYou).map(\.id))
           if next.chats.contains(where: { $0.needsYou && !previous.contains($0.id) }) {
@@ -133,13 +179,18 @@ actor Vault: SessionStore {
             content.sound = .default
             try? await UNUserNotificationCenter.current().add(
               .init(identifier: "attention", content: content, trigger: nil))
-            if Task.isCancelled { return }
+            if Task.isCancelled || current != generation { return }
           }
         }
         initial = false
         state = next
+        if !next.stale { try? await cache?.save(next) }
       }
-    } catch { if !Task.isCancelled && ready { problem = error.localizedDescription } }
+    } catch {
+      if !Task.isCancelled && current == generation && ready {
+        problem = error.localizedDescription
+      }
+    }
   }
   @discardableResult func send(_ command: FoxCommand) async -> Bool {
     guard ready, let server else { return false }
@@ -152,9 +203,9 @@ actor Vault: SessionStore {
           Task {
             await fixture.sampleReply(
               chat,
-              text: decision == .accept
-                ? "Sample run complete. All 12 calibration tests passed."
-                : "I left the calibration tests alone.")
+              text: [.accept, .acceptForSession].contains(decision)
+                ? "Sample run complete. All 12 compass tests passed."
+                : "I left the compass tests alone.")
           }
         case .respond(let chat, _, _):
           Task {
@@ -167,7 +218,7 @@ actor Vault: SessionStore {
             await fixture.sampleReply(
               chat,
               text:
-                "This is a **sample reply**. In a live project your connected computer runs the agent. You can review code changes and test output in the map chat."
+                "This is a **sample reply**. In a live project your connected computer runs the agent. You can review code changes and test output in Pinch to zoom."
             )
           }
         default: break
@@ -211,6 +262,7 @@ struct Scanner: UIViewControllerRepresentable {
 }
 
 struct Connect: View {
+  @AppStorage("theme") var theme = Theme.automatic
   @Environment(Workspace.self) var app
   @State private var address = ""
   @State private var code = ""
@@ -235,6 +287,8 @@ struct Connect: View {
                     Task {
                       do {
                         try await app.vault.save(
+                          nil, base: item.base, environmentID: item.environment)
+                        try await app.cacheKeys.save(
                           nil, base: item.base, environmentID: item.environment)
                         app.computers.removeAll { $0 == item }
                       } catch { app.problem = "Couldn’t remove this session." }
@@ -264,9 +318,10 @@ struct Connect: View {
           Button("Connect") { prepare(address, code) }.disabled(address.isEmpty)
         }.textInputAutocapitalization(.never).autocorrectionDisabled()
         Section {
-          Button("Try a sample project", systemImage: "map") { app.switchTo(FixtureServer()) }
+          Button("Try a sample project", systemImage: "map") { app.showSample() }
         }
-      }.navigationTitle("FoxApp")
+      }.scrollContentBackground(.hidden).background(theme.background)
+        .navigationTitle("FoxApp")
     }
     .sheet(
       isPresented: $scan,

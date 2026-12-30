@@ -30,10 +30,19 @@ struct Composer: View {
   @State private var camera = false
   @State private var busy = false
   @Environment(\.dynamicTypeSize) var typeSize
+  @Environment(\.horizontalSizeClass) var width
   @FocusState private var focus: Bool
+  @AppStorage("theme") var theme = Theme.automatic
+  @Environment(\.colorScheme) var scheme
+  var modelName: String {
+    guard let model = chat.model else { return app.models.first?.models.first?.name ?? "Model" }
+    return app.models.first { $0.instanceId == model.instanceId }?.models.first {
+      $0.slug == model.model
+    }?.name ?? model.model
+  }
   var active: Bool { chat.status == .working || chat.activeRunID != nil }
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 2) {
       if let image {
         Button {
           self.image = nil
@@ -49,8 +58,9 @@ struct Composer: View {
         text: Binding(get: { app.drafts[chat.id] ?? "" }, set: { app.drafts[chat.id] = $0 }),
         axis: .vertical
       )
-      .lineLimit(1...(typeSize.isAccessibilitySize ? 3 : 7)).focused($focus).textFieldStyle(
-        .roundedBorder)
+      .lineLimit(1...(typeSize.isAccessibilitySize ? 3 : 7)).focused($focus).textFieldStyle(.plain)
+      .padding(.horizontal, 10).padding(.top, 9).accessibilityIdentifier("draft")
+      if typeSize.isAccessibilitySize { modelMenu.padding(.horizontal, 10) }
       HStack(spacing: 4) {
         PhotosPicker(selection: $photo, matching: .images) {
           Label("Choose photo", systemImage: "photo").frame(minWidth: 44, minHeight: 44)
@@ -58,24 +68,7 @@ struct Composer: View {
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
           Button("Camera", systemImage: "camera") { camera = true }
         }
-        Menu {
-          ForEach(app.models, id: \.instanceId) { provider in
-            Section(provider.displayName ?? provider.driver) {
-              ForEach(provider.models, id: \.slug) { model in
-                Button(model.name) {
-                  Task {
-                    await app.send(
-                      .selectModel(
-                        chat.id, .init(instanceId: provider.instanceId, model: model.slug)))
-                  }
-                }
-              }
-            }
-          }
-        } label: {
-          Label(chat.model?.model ?? "Model", systemImage: "cpu").labelStyle(.titleAndIcon)
-            .lineLimit(1).accessibilityLabel("Choose model")
-        }
+        if !typeSize.isAccessibilitySize { modelMenu }
         Spacer(minLength: 0)
         if active {
           Button("Stop", systemImage: "stop.circle.fill", role: .destructive) {
@@ -87,15 +80,29 @@ struct Composer: View {
             }.disabled(empty)
           }
         }
-        Button(
-          active ? "Queue" : "Send",
-          systemImage: active ? "text.badge.plus" : "arrow.up.circle.fill"
-        ) { submit(active ? .queue : .immediate) }
-        .keyboardShortcut(.return, modifiers: .command).disabled(empty)
-      }.labelStyle(.iconOnly).font(.title3).buttonStyle(KeyStyle()).dynamicTypeSize(
-        ...DynamicTypeSize.xxxLarge)
+        if !active || !empty {
+          Button {
+            submit(active ? .queue : .immediate)
+          } label: {
+            Label(active ? "Queue" : "Send", systemImage: active ? "text.badge.plus" : "arrow.up")
+              .font(.body.bold()).frame(width: 36, height: 36)
+              .foregroundStyle(
+                empty ? Color.secondary : scheme == .dark ? Color.black : Color.white
+              )
+              .background(empty ? Color.secondary.opacity(0.12) : theme.accent, in: Circle())
+          }.keyboardShortcut(.return, modifiers: .command).disabled(empty)
+        }
+      }.labelStyle(.iconOnly).font(.title3).buttonStyle(KeyStyle())
+        .foregroundStyle(theme.accent).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       if busy { ProgressView("Sending…") }
-    }.padding().background(.bar).disabled(busy || !app.ready)
+    }.padding(6)
+      .background(theme.background, in: RoundedRectangle(cornerRadius: theme == .terminal ? 0 : 24))
+      .overlay(
+        RoundedRectangle(cornerRadius: theme == .terminal ? 0 : 24).stroke(.secondary.opacity(0.4))
+      )
+      .padding(.horizontal, width == .regular ? 32 : 14).padding(.vertical, 8).disabled(
+        busy || !app.ready
+      )
       .task(id: photo) {
         guard let item = photo else { return }
         do {
@@ -116,6 +123,27 @@ struct Composer: View {
           }
         }
       }
+  }
+  var modelMenu: some View {
+    Menu {
+      ForEach(app.models, id: \.instanceId) { provider in
+        Section(provider.displayName ?? provider.driver) {
+          ForEach(provider.models, id: \.slug) { model in
+            Button(model.name) {
+              Task {
+                await app.send(
+                  .selectModel(
+                    chat.id, .init(instanceId: provider.instanceId, model: model.slug)))
+              }
+            }
+          }
+        }
+      }
+    } label: {
+      Label(modelName, systemImage: "chevron.down").labelStyle(.titleAndIcon)
+        .font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 2 : 1).accessibilityLabel(
+          "Choose model, " + modelName)
+    }
   }
   var empty: Bool {
     image == nil
@@ -157,7 +185,7 @@ struct Composer: View {
 private struct KeyStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-      .foregroundStyle(configuration.role == .destructive ? Color.red : Color.accentColor).opacity(
+      .opacity(
         configuration.isPressed ? 0.5 : 1)
   }
 }

@@ -7,9 +7,8 @@ mkdir -p "$out"
 scripts/fox-ios/build.sh
 app="$IOS_DERIVED_DATA/Build/Products/Release-iphonesimulator/FoxApp.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-runtime=$(xcrun simctl list runtimes -j | python3 -c '
-import json,re,sys
-print(max((r for r in json.load(sys.stdin)["runtimes"] if re.search(r"\.iOS-[0-9-]+$",r["identifier"]) and r["isAvailable"]),key=lambda r:tuple(map(int,r["version"].split("."))))["identifier"])')
+runtime=$(bash scripts/fox-ios/runtime.sh)
+[[ -n "$runtime" ]] || { echo "No available iOS runtime" >&2; exit 1; }
 device=""
 cleanup(){
   if [[ -n "$device" ]]; then
@@ -25,11 +24,21 @@ capture(){
   xcrun simctl boot "$device"
   xcrun simctl bootstatus "$device" -b
   xcrun simctl install "$device" "$app"
-  xcrun simctl status_bar "$device" override --time "9:41" --batteryLevel 100 --batteryState charged --wifiBars 3
-  for name in chats conversation approval; do
+  if [[ -n "${IOS_CONTENT_SIZE:-}" ]]; then
+    xcrun simctl ui "$device" content_size "$IOS_CONTENT_SIZE"
+  fi
+  xcrun simctl status_bar "$device" override --time "9:41" --batteryLevel 100 --batteryState charged --wifiBars 3 --cellularBars 4 --cellularMode active
+  for name in chats conversation approval terminal themes connect; do
     args=(-sample)
-    if [[ "$name" != chats ]]; then args+=(-chat); fi
-    if [[ "$name" == approval ]]; then args+=(-approval); fi
+    appearance=light
+    case "$name" in
+      conversation) args+=(-chat); appearance=dark ;;
+      approval) args+=(-chat -approval); if [[ "$target" == ipad ]]; then appearance=dark; fi ;;
+      terminal) args+=(-chat -terminal); appearance=dark ;;
+      themes) args+=(-themes) ;;
+      connect) args=(-theme Fox) ;;
+    esac
+    xcrun simctl ui "$device" appearance "$appearance"
     xcrun simctl launch --terminate-running-process "$device" "$bundle" "${args[@]}"
     sleep 4
     file="$out/$target-$name.png"

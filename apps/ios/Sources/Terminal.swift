@@ -3,12 +3,20 @@ import SwiftUI
 
 private final class Grid {
   let vt: OpaquePointer
-  var lines = [AttributedString](repeating: "", count: 24)
-  init?() {
-    guard let pointer = ft_new(80, 24) else { return nil }
+  var lines: [AttributedString]
+  init?(_ size: TerminalSize) {
+    lines = Array(repeating: "", count: size.rows)
+    guard let pointer = ft_new(UInt16(size.cols), UInt16(size.rows)) else { return nil }
     vt = pointer
   }
   deinit { ft_free(vt) }
+  func resize(_ size: TerminalSize) {
+    guard
+      ghostty_terminal_resize(ft_terminal(vt), UInt16(size.cols), UInt16(size.rows), 9, 19)
+        == GHOSTTY_SUCCESS
+    else { return }
+    lines = Array(repeating: "", count: size.rows)
+  }
   func feed(_ bytes: Data) {
     bytes.withUnsafeBytes { raw in
       if let p = raw.bindMemory(to: UInt8.self).baseAddress {
@@ -77,7 +85,17 @@ struct TerminalSheet: View {
   @State private var grid: Grid?
   @State private var output = AttributedString()
   @State private var ctrl = false
-  @State private var keyboard = true
+  @State private var keyboard = !CommandLine.arguments.contains("-terminal")
+  @ScaledMetric(relativeTo: .callout) private var points = 15.0
+  @State private var dimensions = TerminalSize(cols: 0, rows: 0)
+  @State private var session: (any TerminalSession)?
+  var font: UIFont { .monospacedSystemFont(ofSize: points, weight: .regular) }
+  nonisolated static func fitted(_ bounds: CGSize, font: UIFont, sample: Bool) -> TerminalSize {
+    let cell = ("M" as NSString).size(withAttributes: [.font: font]).width
+    let cols = max(10, min(500, Int((bounds.width - 16) / cell)))
+    let rows = max(4, min(250, Int((bounds.height - 16) / ceil(font.lineHeight))))
+    return .init(cols: cols, rows: sample ? max(48, rows) : rows)
+  }
   @State private var status = "Opening terminal…"
   @State private var keys = AsyncStream<String>.makeStream()
   @State private var paint: Task<Void, Never>?
@@ -90,10 +108,20 @@ struct TerminalSheet: View {
   var body: some View {
     NavigationStack {
       VStack(spacing: 0) {
-        if !status.isEmpty { Text(status).padding() }
         ScrollView([.horizontal, .vertical]) {
-          Text(output).font(.system(.footnote, design: .monospaced)).fixedSize().padding(6)
-        }.background(Color(red: 20 / 255, green: 23 / 255, blue: 29 / 255))
+          Text(output).font(Font(font)).fixedSize().padding(6)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          .onGeometryChange(for: TerminalSize.self) { [font, sample = app.sample] proxy in
+            Self.fitted(proxy.size, font: font, sample: sample)
+          } action: {
+            dimensions = $0
+          }
+          .background(Color(red: 20 / 255, green: 23 / 255, blue: 29 / 255))
+          .overlay(alignment: .top) {
+            if !status.isEmpty {
+              Text(status).padding(8).background(.regularMaterial, in: Capsule())
+            }
+          }
         if keyboard { Keyboard(send: send).frame(width: 1, height: 1).accessibilityHidden(true) }
         ScrollView(.horizontal, showsIndicators: false) {
           HStack {
@@ -103,7 +131,7 @@ struct TerminalSheet: View {
             Button("Page up") { scroll(18) }
             Button("Page down") { scroll(-18) }
           }.buttonStyle(.bordered).padding(6)
-        }
+        }.fixedSize(horizontal: false, vertical: true).background(.bar)
       }.navigationTitle(app.sample ? "Sample terminal" : "Terminal").navigationBarTitleDisplayMode(
         .inline
       )
@@ -124,8 +152,8 @@ struct TerminalSheet: View {
           Button("Done") { dismiss() }
         }
       }
-      .task {
-        guard let server = app.server else { return }
+      .task(id: dimensions.cols > 0) {
+        guard dimensions.cols > 0, let server = app.server else { return }
         do {
           var first = true
           for try await all in server.terminals() {
@@ -138,6 +166,16 @@ struct TerminalSheet: View {
         } catch { status = error.localizedDescription }
       }
       .task(id: selected) { await attach() }
+      .task(id: dimensions) {
+        guard let session, let grid else { return }
+        do {
+          let next = dimensions
+          try await session.resize(next)
+          guard !Task.isCancelled else { return }
+          grid.resize(next)
+          output = grid.paint()
+        } catch { if !Task.isCancelled { app.problem = "Couldn’t resize terminal." } }
+      }
       .onDisappear {
         keys.continuation.finish()
         paint?.cancel()
@@ -149,7 +187,7 @@ struct TerminalSheet: View {
     let ref = TerminalRef(chatID: chat.id, terminalID: UUID().uuidString)
     Task {
       let cwd = await app.remote?.link.directory(for: chat.id) ?? project.path
-      if await app.send(.openTerminal(ref, cwd: cwd, size: .init(cols: 80, rows: 24))) {
+      if await app.send(.openTerminal(ref, cwd: cwd, size: dimensions)) {
         selected = ref
       } else {
         status = "The computer couldn’t open a shell."
@@ -174,10 +212,12 @@ struct TerminalSheet: View {
     guard let server = app.server, let selected else { return }
     status = "Connecting…"
     output = ""
+    grid = nil
     keys.continuation.finish()
     let input = AsyncStream<String>.makeStream()
     keys = input
-    let session = server.terminal(selected, size: .init(cols: 80, rows: 24))
+    let session = server.terminal(selected, size: dimensions)
+    self.session = session
     let writer = Task {
       do { for await text in input.stream { try await session.write(Data(text.utf8)) } } catch {
         if !Task.isCancelled { status = "Terminal input failed." }
@@ -192,7 +232,7 @@ struct TerminalSheet: View {
         if Task.isCancelled { return }
         switch event {
         case .snapshot(let data):
-          grid = Grid()
+          grid = Grid(dimensions)
           grid?.feed(data)
           status = grid == nil ? "Terminal unavailable." : ""
         case .output(let data): grid?.feed(data)
