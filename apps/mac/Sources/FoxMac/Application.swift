@@ -16,6 +16,9 @@ import FoxKit
   let workspaceKey: SymmetricKey?
   let destination: Destination?
   var disconnect: (() -> Void)?
+  #if FOX_STORE
+  var signedOut: (() -> Void)?
+  #endif
   var saveTask: Task<Void, Never>?
   let tools = [
     ("Toggle Sidebar", "sidebar.left"), ("Search…", "magnifyingglass"),
@@ -260,7 +263,11 @@ import FoxKit
       Task {
         do {
           try await server.signOut()
+          #if FOX_STORE
+          a.signedOut?()
+          #else
           UserDefaults.standard.removeObject(forKey: "destination")
+          #endif
           a.disconnect?()
         } catch { w.report(error.localizedDescription) }
       }
@@ -408,17 +415,24 @@ import FoxKit
       }
     }
     add("Pane", "Zoom Pane", "\r", [.shift, .command]) { _, w in w.toggleZoom(w.selected) }
+    #if !FOX_STORE
     add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showPanel(.web) }
+    #endif
     for step in [-1, 1] {
       add(
         "Pane", step == 1 ? "Next Pane" : "Previous Pane", String(UnicodeScalar(NSF6FunctionKey)!),
         step == 1 ? [] : [.shift]
       ) { _, w in w.cycle(step) }
     }
+    #if !FOX_STORE
     add("Pane", "Focus Web Address", "l", [.command, .option]) { a, w in
       if let web = w.secondary as? Browser { a.main.makeFirstResponder(web.address) }
     }
     add("Pane", "Back in Browser") { _, w in (w.secondary as? Browser)?.page?.goBack() }
+    #else
+    add("Fox", "Privacy Policy…") { _, _ in StoreWelcome.privacy() }
+    if destination == nil { items.removeAll { $0.title == "Sign Out" } }
+    #endif
     add("Pane", "Close Split", "w", [.option, .command]) { _, w in w.showPanel(nil) }
     return items
   }

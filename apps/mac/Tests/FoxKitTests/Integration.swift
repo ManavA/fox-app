@@ -29,10 +29,12 @@ import Testing
     .enabled(if: ProcessInfo.processInfo.environment["FOX_KIT_LIVE"] == "1"),
     .timeLimit(.minutes(1)))
   func liveReplay() async throws { try await isolatedServer(exercise) }
+  #if !FOX_STORE
   @Test(
     .enabled(if: ProcessInfo.processInfo.environment["FOX_KIT_LIVE"] == "1"),
     .timeLimit(.minutes(1)))
   func discoverRunningOwner() async throws { try await isolatedServer(nil) }
+  #endif
   @Test(
     .enabled(if: ProcessInfo.processInfo.environment["FOX_TERM_LIVE"] == "1"),
     .timeLimit(.minutes(1)))
@@ -82,9 +84,11 @@ import Testing
         throw FoxClientError.invalidEndpoint
       }
       guard let run else {
+        #if !FOX_STORE
         let owner = try await LocalOwner.discover(override: tmp.appending(path: "server").path)
         #expect(owner?.pid == process.processIdentifier)
         #expect(owner?.base.port == port)
+        #endif
         return
       }
       try await run(link)

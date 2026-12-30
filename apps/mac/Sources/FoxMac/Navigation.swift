@@ -228,6 +228,7 @@ final class Browser: Surface, NSTextFieldDelegate {
   }
   required init?(coder: NSCoder) { fatalError() }
   @objc func loadPage() {
+    #if !FOX_STORE
     guard let url = webAddress(address.stringValue) else {
       empty.stringValue = "Use an HTTP or HTTPS address"
       empty.isHidden = false
@@ -241,6 +242,7 @@ final class Browser: Surface, NSTextFieldDelegate {
     empty.isHidden = true
     page?.isHidden = false
     page?.load(URLRequest(url: url))
+    #endif
   }
   override func layout() {
     super.layout()

@@ -1,0 +1,1 @@
+Explore Trail Atlas offline, pair with your Fox server, and review agent conversations, code changes and terminal output in one Mac window.

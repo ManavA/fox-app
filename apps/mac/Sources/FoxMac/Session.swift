@@ -14,7 +14,7 @@ struct Destination: Codable, Equatable {
       parts.password == nil,
       let host = parts.host, !host.isEmpty,
       parts.scheme == "https"
-        || (parts.scheme == "http" && ["127.0.0.1", "localhost", "::1"].contains(host))
+        || (parts.scheme == "http" && ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host))
     else { throw FoxClientError.invalidEndpoint }
     parts.fragment = nil
     parts.query = nil
@@ -37,11 +37,20 @@ actor NativeKeychain: SessionStore {
     return key
   }
   private func query(_ base: URL, _ id: String) -> [String: Any] {
-    [
-      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.foxapp.native",
+    #if FOX_STORE
+    let service = Bundle.main.bundleIdentifier!
+    #else
+    let service = "com.foxapp.native"
+    #endif
+    var query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
       kSecAttrAccount as String: base.absoluteString + "#" + id,
       kSecAttrSynchronizable as String: false,
     ]
+    #if FOX_STORE
+    query[kSecUseDataProtectionKeychain as String] = true
+    #endif
+    return query
   }
   func load(base: URL, environmentID: String) throws -> Data? {
     var q = query(base, environmentID)

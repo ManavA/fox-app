@@ -1,0 +1,57 @@
+#!/bin/bash
+set -euo pipefail
+if [[ $# != 2 || ! $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! $2 =~ ^[1-9][0-9]*$ ]]; then
+  echo "Usage: $0 MAJOR.MINOR.PATCH BUILD" >&2
+  exit 2
+fi
+bundle_id=com.foxapp.mac
+cd "$(dirname "$0")/../../apps/mac"
+scripts="$PWD/../../scripts/fox-mac"
+out="$PWD/.build/store"
+scratch=${FOX_STORE_SCRATCH:-$(mktemp -d -t fox-store)}
+mkdir -p "$out"
+export FOX_TOOLS="$PWD/.build/zig"
+for arch in arm64 x86_64; do
+  vt="$out/vt-$arch"
+  target=${arch/arm64/aarch64}
+  if [[ ! -f "$vt/libghostty-vt.a" || "$scripts/build-ghostty-vt.sh" -nt "$vt/libghostty-vt.a" ||
+        ../../native/libghostty-vt/VERSION -nt "$vt/libghostty-vt.a" ]]; then
+    FOX_VT_DIRECT_ONLY=1 FOX_VT_ARCH="$target" FOX_VT_OUT="$vt" bash "$scripts/build-ghostty-vt.sh"
+  fi
+  lipo -verify_arch "$arch" "$vt/libghostty-vt.a"
+  if nm -u "$vt/libghostty-vt.a" | grep -E '^_(__ulock_|fstat|shm_|openat|unlinkat)'; then
+    echo "Unexpected terminal system dependency" >&2
+    exit 1
+  fi
+  flags=(--disable-sandbox --build-system native --scratch-path "$scratch" --arch "$arch"
+    -c release --product FoxMac -Xswiftc -DFOX_STORE)
+  FOX_VT_DIR="$vt" swift build "${flags[@]}"
+  bin=$(FOX_VT_DIR="$vt" swift build "${flags[@]}" --show-bin-path)
+  cp "$bin/FoxMac" "$out/Fox-$arch"
+done
+lipo -create "$out/Fox-arm64" "$out/Fox-x86_64" -output "$out/Fox"
+archive="$out/Fox-$1-$2.xcarchive"
+signing=(CODE_SIGNING_ALLOWED=NO)
+if [[ ${FOX_STORE_EXPORT:-0} == 1 ]]; then
+  signing=(DEVELOPMENT_TEAM="${FOX_TEAM_ID:?Set FOX_TEAM_ID for automatic signing}" -allowProvisioningUpdates)
+fi
+xcodebuild archive -project "$scripts/Store.xcodeproj" -scheme Fox -configuration Release \
+  -destination 'generic/platform=macOS' -derivedDataPath "$scratch/DerivedData" \
+  -archivePath "$scratch/Fox.xcarchive" PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" \
+  MARKETING_VERSION="$1" CURRENT_PROJECT_VERSION="$2" FOX_PRODUCT="$out/Fox" \
+  ARCHS="arm64 x86_64" "${signing[@]}"
+plutil -lint "$scratch/Fox.xcarchive/Info.plist"
+# Keep each archive intact, including its matching signature and symbols.
+if [[ -e "$archive" ]]; then archive="$out/Fox-$1-$2-$(date +%s).xcarchive"; fi
+ditto "$scratch/Fox.xcarchive" "$archive"
+dsymutil "$out/Fox" -o "$archive/dSYMs/Fox.app.dSYM"
+contents="$archive/Products/Applications/Fox.app/Contents"
+plutil -lint "$contents/Info.plist" "$contents/Resources/PrivacyInfo.xcprivacy"
+for arch in arm64 x86_64; do
+  lipo -verify_arch "$arch" "$contents/MacOS/Fox"
+done
+echo "$archive"
+if [[ ${FOX_STORE_EXPORT:-0} == 1 ]]; then
+  xcodebuild -exportArchive -archivePath "$archive" -allowProvisioningUpdates \
+    -exportPath "$out/export-$1-$2" -exportOptionsPlist "$scripts/Store-Export.plist"
+fi

@@ -1,0 +1,21 @@
+Fox for Mac privacy policy
+
+What stays on your Mac
+
+You can explore the sample project offline. Sample conversations and terminal output come with the app. Reopening the sample resets it.
+
+For live work Fox saves recent server addresses, environment identifiers and preferences in its app container. It encrypts saved drafts and workspace layouts. Session credentials and the keys for those workspaces are stored in the Mac’s Keychain and are not set to sync.
+
+Where your work goes
+
+When you approve a connection, Fox sends authentication information to the server you chose. The server receives your network address and can record activity. Fox sends messages, project actions, approvals and terminal input to that server. When you attach a text file, its name and contents are included in the message you send. Only connect to a server you trust.
+
+A server can send messages, source code and other project context to the AI providers configured there. Check those providers’ terms and the server operator’s retention policies before sharing sensitive information. If the server runs on your Mac, it can still contact external services.
+
+Fox for Mac does not include advertising, tracking or developer analytics. Links opened in your browser are subject to the destination’s own privacy practices.
+
+Your choices
+
+Use File → Connect to Server… to leave a workspace. Use File → Sign Out while connected to remove its local session and recent entry. You can also revoke a client in the server’s Access settings. Signing out preserves local preferences and encrypted drafts for future use. It does not erase server history. To delete server or provider data, use the relevant service’s controls or contact its operator.
+
+For help with local data removal or privacy questions, contact Fox through https://foxapp.us/support/.

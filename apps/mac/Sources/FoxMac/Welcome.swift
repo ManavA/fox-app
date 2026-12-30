@@ -53,6 +53,7 @@ final class Welcome: Surface {
   }
 }
 
+#if !FOX_STORE
 @MainActor final class Launcher: NSObject, NSApplicationDelegate {
   let main = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 620, height: 510),
@@ -222,3 +223,4 @@ final class Welcome: Surface {
     task?.cancel()
   }
 }
+#endif

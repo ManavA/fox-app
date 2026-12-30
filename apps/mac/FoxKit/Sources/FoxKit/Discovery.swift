@@ -1,4 +1,4 @@
-#if os(macOS)
+#if os(macOS) && !FOX_STORE
   import Foundation
   import Darwin
 

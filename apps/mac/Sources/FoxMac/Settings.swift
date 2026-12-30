@@ -49,6 +49,9 @@ final class Settings: Surface {
     selection.paint(s.sidebar)
     let icons = ["gearshape", "circle.lefthalf.filled", "bubble.left", "keyboard", "globe"]
     for (i, item) in Page.allCases.enumerated() {
+      #if FOX_STORE
+      if item == .more { continue }
+      #endif
       let b = s.button("  " + item.rawValue, icons[i]) { [weak self] in
         self?.page = item
         self?.web = nil
@@ -90,8 +93,12 @@ final class Settings: Surface {
         Choice("Send message with", ["Return", "⌘ Return"], p.sendReturn ? "Return" : "⌘ Return") {
           [weak self] choice in self?.change { $0.sendReturn = choice == "Return" }
         })
+      #if FOX_STORE
+      note("Shift-Return always adds a line.")
+      #else
       note(
         "Shift-Return always adds a line. Open More to connect to settings in the Fox web client.")
+      #endif
     case .appearance:
       row(
         "Theme",
@@ -128,9 +135,14 @@ final class Settings: Surface {
         Choice("Default model", provider?.models.map(\.slug) ?? [], selected?.model ?? "") {
           [weak self] slug in self?.change { $0.model = slug }
         })
+      #if FOX_STORE
+      let empty = "No providers available."
+      #else
+      let empty = "No providers available. Manage providers in More."
+      #endif
       note(
         catalog.isEmpty
-          ? "No providers available. Manage providers in More."
+          ? empty
           : "These defaults apply to new chats. Change the model for an existing chat in its composer."
       )
     case .keys:

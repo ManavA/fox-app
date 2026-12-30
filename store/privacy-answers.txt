@@ -1,0 +1,8 @@
+Proposed App Store Connect answers for this client
+
+Tracking — No. Advertising identifiers, third-party analytics, profiling and data sales — None.
+Data collected by the developer or its partners — No, for independent user-operated servers and independently selected providers. No developer telemetry or developer-hosted account is built into this client.
+On-device storage — Server addresses, environment identifiers, preferences and encrypted tabs and drafts in the app container. Session credentials and workspace keys in the device-only Keychain.
+User-directed transfers — Authentication data, messages, submitted text files, project operations, decisions and terminal input go to the selected server. The operator can observe connection information and retain data. Its AI providers may receive project and chat content.
+
+Confirm these relationships before choosing Data Not Collected. If the publisher operates a server, relay or AI service used by the client, or any recipient acts as its partner, inventory retained content, identifiers, usage and diagnostics, purposes and linkage. Update both the label and manifest before distribution.

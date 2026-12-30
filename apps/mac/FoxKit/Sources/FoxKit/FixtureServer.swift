@@ -7,7 +7,16 @@ public actor FixtureServer: FoxServer {
   private var shells: [UUID: AsyncThrowingStream<ShellState, Error>.Continuation] = [:]
   private var chats: [UUID: (ChatID, AsyncThrowingStream<ChatUpdate, Error>.Continuation)] = [:]
 
-  public init() {
+  private nonisolated let sample: Bool
+
+  public init(sample: Bool = false) {
+    self.sample = sample
+    if sample {
+      let project = SampleProject()
+      state = project.shell
+      history = project.history
+      return
+    }
     let titles = [
       "Keep the map centred during zoom", "Release offline maps", "Tile cache",
       "Route planning", "Compass calibration", "Export GPX", "Search the star catalogue",
@@ -98,7 +107,9 @@ public actor FixtureServer: FoxServer {
   }
 
   public nonisolated func connection() -> AsyncStream<ConnectionState> {
-    AsyncStream { $0.yield(.ready(ServerInfo(name: "Preview", version: "1.0"))) }
+    AsyncStream {
+      $0.yield(.ready(ServerInfo(name: sample ? "Sample project" : "Preview", version: "1.0")))
+    }
   }
 
   public nonisolated func shell() -> AsyncThrowingStream<ShellState, Error> {
@@ -212,9 +223,18 @@ public actor FixtureServer: FoxServer {
       if case .queue = mode { queued = true } else { queued = false }
       let row = ChatMessage(
         id: UUID().uuidString, role: .user, text: text, createdAt: Date(), runID: UUID().uuidString,
-        state: queued ? .queued : .running, attachments: files)
+        state: queued ? .queued : sample ? .completed : .running, attachments: files)
       history[id, default: []].append(row)
       emit(id, row)
+      if sample && !queued {
+        let reply = ChatMessage(
+          id: UUID().uuidString, role: .assistant,
+          text:
+            "This message stays in the sample. Open Pinch to zoom to review the patch, or split a chat with a terminal to see the test replay.",
+          createdAt: Date())
+        history[id]?.append(reply)
+        emit(id, reply)
+      }
     case .editQueued(let id, let run, _), .steerQueued(let id, let run, _):
       guard let i = history[id]?.firstIndex(where: { $0.runID == run && $0.state == .queued }),
         var row = history[id]?[i]
@@ -228,7 +248,17 @@ public actor FixtureServer: FoxServer {
       emit(id, row)
     case .approve(let id, let request, let decision, _):
       try resolve(id, request, decision)
-      append(id, decision.rawValue)
+      if sample {
+        let result =
+          decision == .accept
+          ? "All four camera tests passed in the sample run." : "Skipped the sample test run."
+        let row = ChatMessage(id: "result", role: .assistant, text: result, createdAt: Date())
+        history[id]?.append(row)
+        emit(id, row)
+        if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].status = .done }
+      } else {
+        append(id, decision.rawValue)
+      }
     case .undo(let id, _, _):
       if let i = history[id]?.lastIndex(where: { $0.role == .diff }),
         let row = history[id]?.remove(at: i)
@@ -278,13 +308,19 @@ public actor FixtureServer: FoxServer {
   }
 
   public nonisolated func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession {
-    FixtureTerminal()
+    FixtureTerminal(sample: sample)
   }
 }
 
 private final class FixtureTerminal: TerminalSession {
   let pair = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
-  init() {
+  init(sample: Bool) {
+    if sample {
+      pair.continuation.yield(.title("Sample replay"))
+      pair.continuation.yield(
+        .snapshot(Data(SampleProject.replay.replacingOccurrences(of: "\n", with: "\r\n").utf8)))
+      return
+    }
     let prompt = "\u{1b}[36mtrail-atlas\u{1b}[0m $ "
     pair.continuation.yield(
       .snapshot(Data((prompt + "swift test\r\n\u{1b}[32m✓ 12 passed\u{1b}[0m\r\n" + prompt).utf8)))

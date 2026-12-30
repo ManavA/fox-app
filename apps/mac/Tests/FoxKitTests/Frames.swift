@@ -87,7 +87,7 @@ private let frames = #"""
   }
 }
 
-#if os(macOS)
+#if os(macOS) && !FOX_STORE
   @Test func ownershipEvidence() throws {
     let r = LocalOwner.Record(
       version: 1, port: 18090, pid: 42, ownerId: nil, devUrl: nil, serverVersion: "1",

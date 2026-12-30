@@ -71,7 +71,15 @@ import Testing
       guard raw.hasPrefix(base + "/pair#token="), let link = URL(string: raw) else {
         throw FoxClientError.invalidEndpoint
       }
-      try await exercise(link, folder: tmp.appending(path: "sample"))
+      #if FOX_STORE
+      var wrapped = URLComponents(string: "fox-app://pair")!
+      wrapped.queryItems = [.init(name: "pairingUrl", value: link.absoluteString)]
+      let target = try storeLink(try #require(wrapped.string))
+      try #require(target == link)
+      #else
+      let target = link
+      #endif
+      try await exercise(target, folder: tmp.appending(path: "sample"))
       return
     }
     throw FoxClientError.disconnected

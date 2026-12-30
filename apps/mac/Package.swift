@@ -15,7 +15,7 @@ let package = Package(
     .target(name: "CGhostty"),
     .target(
       name: "FoxTerm", dependencies: ["FoxKit", "CGhostty"],
-      linkerSettings: [.unsafeFlags(["-LVendor/Ghostty", "-lghostty-vt", "-lz"])]),
+      linkerSettings: [.unsafeFlags(["-L" + (Context.environment["FOX_VT_DIR"] ?? "Vendor/Ghostty"), "-lghostty-vt", "-lz"])]),
     .target(name: "TestShell", path: "Tests/TestShell"),
     .testTarget(name: "FoxTermTests", dependencies: ["FoxTerm", "TestShell"]),
     .executableTarget(name: "FoxMac", dependencies: ["FoxKit", "FoxTerm"]),
