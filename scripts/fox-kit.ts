@@ -190,7 +190,7 @@ export const generate = Effect.gen(function* () {
               (key) => !["createdAt", "updatedAt", "scripts"].includes(key),
             ) ?? [],
         },
-        "id title workspaceRoot createdAt updatedAt pinnedAt repositoryIdentity archivedAt projectIcon faviconPath defaultModelSelection defaultThreadEnvMode scripts trackedFolders",
+        "id title hasCustomTitle workspaceRoot createdAt updatedAt pinnedAt repositoryIdentity archivedAt projectIcon faviconPath defaultModelSelection defaultThreadEnvMode scripts trackedFolders",
         {
           repositoryIdentity: "WireRepositoryIdentity",
           projectIcon: "JSONValue",

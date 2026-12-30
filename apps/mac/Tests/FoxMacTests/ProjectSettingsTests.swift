@@ -83,6 +83,33 @@ struct ProjectSettingsTests {
     #expect(choices.map(\.provider.instanceId) == ["codex", "codex", "claude"])
   }
 
+  @MainActor @Test func disabledCheckoutProviderCannotBePickedOrSaved() async throws {
+    let overrides: [String: JSONValue] = [
+      "projectSettingsOverrides": .object([
+        "trail-map": .object(["providerInstances": .object(["codex": .object(["enabled": .bool(false)])])]),
+      ]),
+    ]
+    let host = ProjectSettingsTestHost(settings: overrides)
+    let settings = try page(host)
+    settings.loadProjectSettings()
+    await settings.projectSettings.load?.value
+    let target = try #require(settings.projectTargets.first)
+    let project = try #require(target.shell.projects.first)
+    let providers = try JSONDecoder().decode([Provider].self, from: Data("""
+      [{"instanceId":"codex","driver":"codex","models":[{"slug":"gpt-5.4","name":"GPT-5.4"}]},
+       {"instanceId":"claude","driver":"claudeAgent","models":[{"slug":"sonnet","name":"Claude Sonnet"}]}]
+      """.utf8))
+    settings.projectSettings.providers[target.id] = providers
+    #expect(settings.projectModel((target, project), in: overrides)?.instanceId == "claude")
+    #expect(settings.projectModel((target, nil), in: overrides)?.instanceId == "codex")
+    settings.saveProjectModel(FoxModel(instanceId: "codex", model: "gpt-5.4"), driver: "codex", targets: [(target, project)])
+    await settings.projectSettings.operation?.value
+    #expect(await host.requests("server.updateSettings").isEmpty)
+    settings.workspace.providers = providers
+    settings.workspace.projectDefaults = overrides
+    #expect(settings.workspace.newProjectChatDefaults(project).model?.instanceId == "claude")
+  }
+
   @MainActor @Test func actionShortcutAcceptsModifiedDeleteAndClearsEitherBareDelete() throws {
     func event(_ code: UInt16, _ flags: NSEvent.ModifierFlags, _ character: String) throws -> NSEvent {
       try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
@@ -110,7 +137,7 @@ struct ProjectSettingsTests {
     await host.failNext(method)
     var feedback: String?
     let draft: [String: JSONValue] = [
-      "id": .string("check-route"), "name": .string("Check route"), "command": .string("swift test"),
+      "id": .string("check-route"), "name": .string("Check route"), "command": .string("cd trail-map\nswift test"),
       "icon": .string("test"), "runOnSettle": .bool(true), "runOnWorktreeCreate": .bool(false),
     ]
     settings.saveProjectAction(draft, binding: "alt+delete", targets: [(target, project)]) { feedback = $0 }
@@ -195,6 +222,176 @@ struct ProjectSettingsTests {
     field.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: field))
     await settings.projectSettings.operation?.value
     #expect(await host.requests("projects.mutate").last?["title"] == .string("field-notes"))
+  }
+
+  @MainActor @Test func projectNameCommitsWhileAnEarlierWriteIsPending() async throws {
+    let host = ProjectSettingsTestHost()
+    let settings = try page(host)
+    let field = try #require(control(ProjectNameField.self, "Project name", in: settings))
+    settings.projectOperation("Could not save project") {
+      try await host.changeProject(ProjectSettingsValues.command("project.update", project: "trail-map",
+        fields: ["pinned": .bool(true)]))
+    }
+    field.stringValue = "field-notes"
+    field.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: field))
+    await settings.projectSettings.operation?.value
+    let changes = await host.requests("projects.mutate")
+    #expect(changes.count == 2)
+    #expect(changes.first?["pinned"] == .bool(true))
+    #expect(changes.last?["title"] == .string("field-notes"))
+  }
+
+  @MainActor @Test func groupLabelAndScopeFollowRepositoryAcrossSettings() throws {
+    let settings = try page(ProjectSettingsTestHost())
+    settings.workspace.shell.projects = try JSONDecoder().decode([Project].self, from: Data("""
+      [{"id":"trail-map","name":"checkouts","path":"/sample/checkouts","repositoryKey":"sample/trail-map","repositoryDisplayName":"trail-map"},
+       {"id":"field-notes","name":"field-notes","path":"/sample/field-notes","repositoryKey":"sample/trail-map","repositoryDisplayName":"trail-map"}]
+      """.utf8))
+    settings.selectProjectSettings("field-notes")
+    settings.projectSettings.checkout = "current:field-notes"
+    settings.projectSettings.environment = "current"
+    settings.redrawProjectSettings()
+    #expect(control(ProjectNameField.self, "Project name", in: settings)?.stringValue == "trail-map")
+    #expect(control(Choice.self, "Project", in: settings)?.titleOfSelectedItem == "trail-map")
+    #expect(settings.scopeProjectID == "trail-map")
+    let base = try #require(URL(string: "https://studio.example"))
+    let url = settings.scopedProjectSettingsURL(base: base, route: "threads")
+    let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+    #expect(query == [.init(name: "project", value: "sample/trail-map"), .init(name: "machine", value: "current"),
+      .init(name: "checkout", value: "current:/sample/field-notes")])
+    var projects = settings.workspace.shell.projects
+    projects[1].hasCustomTitle = true
+    #expect(ProjectSettingsValues.groupName(projects, key: "sample/trail-map") == "field-notes")
+  }
+
+  @MainActor @Test func importAndFinderUseTheRightMachines() throws {
+    let host = ProjectSettingsTestHost()
+    let settings = try page(host)
+    let local = try #require(settings.projectTargets.first)
+    let project = try #require(local.shell.projects.first)
+    let offline = ProjectSettingsState.Target(id: "offline", label: "Field laptop", shell: local.shell,
+      host: nil, server: nil, permissions: [])
+    #expect(Settings.projectImportTarget([offline, local])?.id == local.id)
+    #expect(Settings.projectImportTarget([offline]) == nil)
+    let localMember = ProjectSettingsState.Member(environment: local, project: project)
+    let remoteMember = ProjectSettingsState.Member(environment: offline, project: project)
+    #expect(Settings.projectGroupAllowsFinder([localMember], localID: local.id, localHost: "localhost"))
+    #expect(!Settings.projectGroupAllowsFinder([localMember, remoteMember], localID: local.id, localHost: "localhost"))
+    #expect(!Settings.projectGroupAllowsFinder([localMember], localID: local.id, localHost: "studio.example"))
+  }
+
+  @MainActor @Test func projectFolderMutationReportsFailureAndCanRetry() async throws {
+    let host = ProjectSettingsTestHost()
+    let settings = try page(host)
+    let target = try #require(settings.projectTargets.first)
+    let project = try #require(target.shell.projects.first)
+    let member = ProjectSettingsState.Member(environment: target, project: project)
+    let fields: [String: JSONValue] = [
+      "trackFolders": .array([.object(["name": .string("field-notes"), "path": .string("/sample/field-notes")])]),
+    ]
+    await host.failNext("projects.mutate")
+    var error: String?
+    settings.updateProjectFolder(member, fields: fields, failure: "Failed to add folder") { error = $0 }
+    await settings.projectSettings.operation?.value
+    #expect(error?.hasPrefix("Failed to add folder:") == true)
+    settings.updateProjectFolder(member, fields: fields, failure: "Failed to add folder") { error = $0 }
+    await settings.projectSettings.operation?.value
+    #expect(error == nil)
+    #expect(await host.requests("projects.mutate").map { $0["trackFolders"] } == [fields["trackFolders"], fields["trackFolders"]])
+  }
+
+  @MainActor @Test func commandEditorInsertsReturnAndPreservesExistingLines() {
+    let style = Style(Preferences())
+    let sheet = ProjectSettingsSheet("Edit action", "", style: style)
+    let editor = sheet.commandEditor("cd trail-map\nprintf route")
+    editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+    editor.insertNewline(nil)
+    #expect(editor.string == "cd trail-map\nprintf route\n")
+  }
+
+  @MainActor @Test(arguments: ["defaultThreadEnvMode", "defaultModelSelection"])
+  func laterCheckoutOverrideCanApplyToAll(key: String) async throws {
+    let override: JSONValue = key == "defaultThreadEnvMode" ? .string("worktree")
+      : try .encoded(FoxModel(instanceId: "codex", model: "gpt-5.4", options: [.init("fast", .toggle(true))]))
+    let host = ProjectSettingsTestHost(settings: [
+      "projectSettingsOverrides": .object(["field-notes": .object([key: override])]),
+    ])
+    let settings = try page(host)
+    let target = try #require(settings.projectTargets.first)
+    let second = try JSONDecoder().decode(Project.self, from: Data(
+      #"{"id":"field-notes","name":"field-notes","path":"/sample/field-notes"}"#.utf8))
+    settings.loadProjectSettings()
+    await settings.projectSettings.load?.value
+    settings.projectSettings.providers[target.id] = try JSONDecoder().decode([Provider].self, from: Data(
+      #"[{"instanceId":"codex","driver":"codex","models":[{"slug":"gpt-5.4","name":"GPT-5.4"}]}]"#.utf8))
+    let menu = settings.projectSettingSourceMenu(key, targets: [(target, target.shell.projects.first), (target, second)])
+    let item = try #require(menu.items.first { $0.title.hasPrefix("/sample/field-notes") }?.submenu?.items.first)
+    #expect(item.title == "Apply to all")
+    let action = try #require(item.action)
+    let targetObject = try #require(item.target as? NSObject)
+    _ = targetObject.perform(action, with: item)
+    await settings.projectSettings.operation?.value
+    let saved = try await host.projectSettingsRequest("server.getSettings", [:]).fields
+    #expect(ProjectSettingsValues.overrides("trail-map", in: saved)[key] == override)
+    #expect(ProjectSettingsValues.overrides("field-notes", in: saved)[key] == override)
+  }
+
+  @MainActor @Test func worktreeApprovalIdentifiesAndWritesToItsCheckout() async throws {
+    let host = ProjectSettingsTestHost()
+    let settings = try page(host)
+    settings.workspace.permissions.formUnion(["filesystem:read", "terminal:operate"])
+    let first = try #require(settings.projectTargets.first)
+    let project = try #require(first.shell.projects.first)
+    let peerHost = ProjectSettingsTestHost()
+    let peer = ProjectSettingsState.Target(id: "peer", label: "Field laptop", shell: first.shell,
+      host: peerHost, server: peerHost, permissions: first.permissions)
+    let members: [ProjectSettingsState.Member] = [.init(environment: first, project: project),
+      .init(environment: peer, project: project)]
+    for member in members {
+      settings.projectSettings.details[member.key] = ["workspace.layoutCommands": .object([
+        "commands": .array([.object(["kind": .string("create"), "command": .string("mkdir field-notes")])]),
+      ])]
+    }
+    let rows = SettingsRows(settings.workspace.s, general: true, projectsPage: true)
+    settings.projectWorktreeLayout(rows, members: members)
+    func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    let views = descendants(try #require(rows.documentView))
+    let labels = views.compactMap { ($0 as? NSTextField)?.stringValue }
+    #expect(labels.contains("Field laptop"))
+    #expect(labels.contains("/sample/trail-map"))
+    let approval = try #require(views.compactMap { $0 as? ActionButton }.last { $0.title == "Approve" })
+    approval.invoke()
+    await settings.projectSettings.operation?.value
+    #expect(await host.requests("workspace.approveLayoutCommands").isEmpty)
+    #expect(await peerHost.requests("workspace.approveLayoutCommands") == [[
+      "projectId": .string("trail-map"),
+      "approvals": .array([.object(["kind": .string("create"), "command": .string("mkdir field-notes")])]),
+    ]])
+  }
+
+  @MainActor @Test func projectNoticeAndCheckoutControlsWrapBeforeLabelsCollapse() throws {
+    let style = Style(Preferences())
+    let rows = SettingsRows(style, general: true, projectsPage: true)
+    let notice = ProjectNotice(style, text:
+      "Can't find a setting? Keep this project picked above and hop to any other settings page.")
+    rows.block(notice)
+    rows.section("Checkouts")
+    let memory = style.button("Memory and handoffs", "book") {}
+    let grouping = Choice("Grouping rule for /sample/trail-map", ["Use global default"], "Use global default") { _ in }
+    let remove = style.button("Remove", nil) {}
+    rows.item("Studio Mac", "/sample/trail-map", controls: [memory, grouping, remove])
+    rows.setFrameSize(NSSize(width: 840, height: 600))
+    rows.layout()
+    let wideHeight = notice.frame.height
+    let wideRowY = memory.frame.minY
+    rows.setFrameSize(NSSize(width: 315, height: 600))
+    rows.layout()
+    #expect(notice.frame.height > wideHeight)
+    #expect(memory.frame.minY > wideRowY)
+    #expect(remove.frame.minY > memory.frame.minY)
+    let row = try #require(memory.superview)
+    #expect(grouping.frame.maxX <= row.bounds.width - 16)
+    #expect(remove.frame.maxX <= row.bounds.width - 16)
   }
 
   @MainActor @Test func workspaceRowUsesTheSameFileDefaultAsNewChat() async throws {

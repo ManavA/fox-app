@@ -51,6 +51,9 @@ public struct Project: Codable, Sendable, Identifiable, Equatable {
   package var pinnedAt: Date?
   package var repositoryKey: String?
   package var repositoryRootPath: String?
+  package var repositoryDisplayName: String?
+  package var repositoryName: String?
+  package var hasCustomTitle: Bool?
   package var archivedAt: Date?
   package var projectIcon: JSONValue?
   package var faviconPath: String?

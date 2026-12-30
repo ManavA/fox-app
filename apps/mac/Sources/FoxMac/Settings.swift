@@ -176,9 +176,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
   private var activeResult = 0
   var scopeBar: NSView?
   var projectSettings = ProjectSettingsState()
+  var scopeProjectID: String?
+  var scopeCheckoutID: String?
   #if !FOX_STORE
-    var scopeProjectID: String?
-    var scopeCheckoutID: String?
     @objc private func refreshGitHub() {
       if page == .sourceControl { render() }
     }
@@ -704,7 +704,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       case .threads, .learning, .computers, .tools, .sourceControl:
         nativeRows.section(page.rawValue)
         if let base = workspace.owner?.destination?.base {
-          let url = base.appending(path: "settings/" + page.route)
+          let url = scopedProjectSettingsURL(base: base, route: page.route)
           nativeRows.item(page.rawValue, controls: [nativeRows.action("Open in Fox", for: page.rawValue) {
             NSWorkspace.shared.open(url)
           }])

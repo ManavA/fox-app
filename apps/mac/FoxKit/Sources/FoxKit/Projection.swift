@@ -316,6 +316,8 @@ extension WireProject {
       pinnedAt: pinnedAt.map(date),
       repositoryKey: repositoryIdentity?.origin?.canonicalKey ?? repositoryIdentity?.canonicalKey,
       repositoryRootPath: repositoryIdentity?.rootPath,
+      repositoryDisplayName: repositoryIdentity?.groupDisplayName,
+      repositoryName: repositoryIdentity?.name, hasCustomTitle: hasCustomTitle,
       archivedAt: archivedAt.map(date), projectIcon: projectIcon, faviconPath: faviconPath,
       defaultModelSelection: defaultModelSelection, defaultThreadEnvMode: defaultThreadEnvMode,
       scripts: scripts, trackedFolders: trackedFolders)
@@ -323,10 +325,20 @@ extension WireProject {
 }
 
 struct WireRepositoryIdentity: Codable, Sendable {
-  struct Origin: Codable, Sendable { let canonicalKey: String }
+  struct Origin: Codable, Sendable {
+    let canonicalKey: String
+    let displayName: String?
+  }
   let canonicalKey: String
   let origin: Origin?
   let rootPath: String?
+  let displayName: String?
+  let name: String?
+
+  var groupDisplayName: String? {
+    if let origin { return origin.displayName ?? origin.canonicalKey }
+    return displayName
+  }
 }
 
 struct Cursor {

@@ -41,6 +41,8 @@ final class ProjectSettingsState {
   var warning: String?
   var load: Task<Void, Never>?
   var operation: Task<Void, Never>?
+  var operationGeneration = 0
+  var redrawAfterRename = false
 }
 
 extension Settings {
@@ -85,9 +87,14 @@ extension Settings {
     }
     return Dictionary(grouping: members, by: grouping).values.sorted {
       let left = $0[0], right = $1[0]
-      let comparison = left.project.name.localizedStandardCompare(right.project.name)
+      let comparison = projectGroupName($0).localizedStandardCompare(projectGroupName($1))
       return comparison == .orderedSame ? grouping(left) < grouping(right) : comparison == .orderedAscending
     }
+  }
+
+  private func projectGroupName(_ members: [ProjectSettingsState.Member]) -> String {
+    guard let first = members.first else { return "" }
+    return ProjectSettingsValues.groupName(members.map(\.project), key: grouping(first))
   }
 
   func selectProjectSettings(_ id: String) {
@@ -99,22 +106,55 @@ extension Settings {
   }
 
   private func shareProjectSettingScope() {
-    #if !FOX_STORE
-      let id = workspace.owner?.destination?.environmentID ?? "current"
-      let group = projectGroups.first { $0.first.map(grouping) == projectSettings.group } ?? []
-      let local = group.filter { $0.environment.id == id }
-      if projectSettings.environment == nil || projectSettings.environment == id {
-        scopeProjectID = local.first?.project.id
-        scopeCheckoutID = local.first { $0.key == projectSettings.checkout }?.project.id
-      } else {
-        scopeProjectID = nil
-        scopeCheckoutID = nil
-      }
-    #endif
+    let id = workspace.owner?.destination?.environmentID ?? "current"
+    let group = projectGroups.first { $0.first.map(grouping) == projectSettings.group } ?? []
+    let local = group.filter { $0.environment.id == id }
+    if projectSettings.environment == nil || projectSettings.environment == id {
+      scopeProjectID = local.first?.project.id
+      scopeCheckoutID = local.first { $0.key == projectSettings.checkout }?.project.id
+    } else {
+      scopeProjectID = nil
+      scopeCheckoutID = nil
+    }
+  }
+
+  func scopedProjectSettingsURL(base: URL, route: String) -> URL {
+    let url = base.appending(path: "settings/" + route)
+    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+    var query = components.queryItems ?? []
+    let group = projectGroups.first { $0.first.map(grouping) == projectSettings.group }
+    if let member = group?.first, let key = projectSettings.group {
+      let projectKey = member.scratch ? "\0no-project"
+        : key == member.key ? Self.webCheckoutKey(member) : key
+      query.append(URLQueryItem(name: "project", value: projectKey))
+    }
+    if let environment = projectSettings.environment {
+      query.append(URLQueryItem(name: "machine", value: environment))
+    }
+    if let checkout = group?.first(where: { $0.key == projectSettings.checkout }) {
+      query.append(URLQueryItem(name: "checkout", value: Self.webCheckoutKey(checkout)))
+    }
+    if !query.isEmpty { components.queryItems = query }
+    return components.url ?? url
+  }
+
+  private static func webCheckoutKey(_ member: ProjectSettingsState.Member) -> String {
+    var path = member.project.path.trimmingCharacters(in: .whitespacesAndNewlines)
+    let windows = path.hasPrefix("\\\\") || path.hasPrefix("//") || path.dropFirst().hasPrefix(":")
+    if windows { path = path.replacingOccurrences(of: "/", with: "\\").lowercased() }
+    while path.count > 1, path.hasSuffix("/") || (windows && path.hasSuffix("\\") && !path.hasSuffix(":\\")) {
+      path.removeLast()
+    }
+    return member.environment.id + ":" + path
   }
 
   func redrawProjectSettings(at origin: NSPoint? = nil) {
     guard page == .projects else { return }
+    if origin == nil, (window?.firstResponder as? NSTextView)?.delegate is ProjectNameField {
+      projectSettings.redrawAfterRename = true
+      return
+    }
+    projectSettings.redrawAfterRename = false
     let position = origin ?? subviews.compactMap { $0 as? SettingsRows }.first?.contentView.bounds.origin
     render()
     layoutSubtreeIfNeeded()
@@ -290,10 +330,12 @@ extension Settings {
       redrawProjectSettings(at: .zero)
       if workspace.live { loadProjectSettings() }
     }
-    let nameCounts = Dictionary(grouping: visibleGroups, by: { $0[0].project.name }).mapValues(\.count)
+    let titles = Dictionary(uniqueKeysWithValues: groups.map { (grouping($0[0]), projectGroupName($0)) })
+    let nameCounts = Dictionary(grouping: visibleGroups, by: { titles[grouping($0[0])] ?? $0[0].project.name })
+      .mapValues(\.count)
     let projectOptions = [ProjectScopeChoice.Option(title: "All projects")] + visibleGroups.map { group in
       let member = group[0]
-      return ProjectScopeChoice.Option(title: member.project.name,
+      return ProjectScopeChoice.Option(title: titles[grouping(member)] ?? member.project.name,
         detail: Self.projectListDescription(group, includeMachines: true),
         offline: group.allSatisfy { $0.environment.host == nil })
     }
@@ -367,38 +409,50 @@ extension Settings {
       rows.item(group.isEmpty ? "This project is no longer available." :
         "This checkout is no longer available in the selected project and environment.",
         controls: [projectButton("Show all environments") { select { state.environment = nil; state.checkout = nil } }], multilineTitle: true)
-      projectImportRow(rows, target: chosenTargets.first ?? targets[0])
+      if let target = Self.projectImportTarget(chosenTargets) { projectImportRow(rows, target: target) }
     } else if let member = members.first {
       projectDetail(rows, member: member, members: members, all: group)
     } else {
-      let target = chosenTargets.first ?? targets[0]
+      let target = chosenTargets.first(where: { $0.server != nil && $0.permissions.contains("orchestration:operate") })
+        ?? chosenTargets.first ?? targets[0]
       let add = projectButton("Add project", icon: "folder.badge.plus", enabled: target.server != nil &&
         target.permissions.contains("orchestration:operate")) { [weak self] in
         self?.addProjectFromSettings(target)
       }
       rows.section("", framed: false, gapAfter: 16)
       rows.block(ProjectEmptyChoice(s, add: add), height: 174, target: "Choose a project")
-      projectImportRow(rows, target: target)
+      if let target = Self.projectImportTarget(chosenTargets) { projectImportRow(rows, target: target) }
       if !visibleGroups.isEmpty {
         rows.section("Your projects", gapAfter: 22)
         for group in visibleGroups {
           let member = group[0]
           let key = grouping(member)
-          let open = projectButton(member.project.name) {
+          let title = titles[key] ?? member.project.name
+          let open = projectButton(title) {
             select { state.group = key; state.checkout = nil }
           }
-          rows.block(ProjectListEntry(s, member: member, image: group.lazy.compactMap { state.images[$0.key] }.first,
-            detail: Self.projectListDescription(group, includeMachines: nameCounts[member.project.name, default: 0] > 1), open: open,
-            remove: projectCanEdit(group) ? projectButton("Remove " + member.project.name, icon: "trash", destructive: true) {
+          rows.block(ProjectListEntry(s, member: member, title: title, image: group.lazy.compactMap { state.images[$0.key] }.first,
+            detail: Self.projectListDescription(group, includeMachines: nameCounts[title, default: 0] > 1), open: open,
+            remove: projectCanEdit(group) ? projectButton("Remove " + title, icon: "trash", destructive: true) {
               [weak self] in
               guard let self else { return }
               confirmProjectRemoval(group, all: groups.first { $0.first.map(grouping) == key } ?? group)
-            } : nil), height: 45, target: member.project.name)
+            } : nil), height: 45, target: title)
         }
       }
       projectActions(rows, targets: chosenTargets.map { ($0, nil) })
     }
     revealSearchTarget(in: rows)
+  }
+
+  static func projectImportTarget(_ targets: [ProjectSettingsState.Target]) -> ProjectSettingsState.Target? {
+    targets.first { $0.host != nil && $0.server != nil }
+  }
+
+  static func projectGroupAllowsFinder(_ members: [ProjectSettingsState.Member], localID: String?, localHost: String?) -> Bool {
+    guard let localID, let localHost, ["localhost", "127.0.0.1", "::1", "[::1]"].contains(localHost),
+      !members.isEmpty else { return false }
+    return members.allSatisfy { $0.environment.id == localID }
   }
 
   static func projectListDescription(_ group: [ProjectSettingsState.Member], includeMachines: Bool) -> String {
@@ -448,27 +502,50 @@ extension Settings {
     }
   }
 
-  func projectOperation(_ failure: String, completion: ((String?) -> Void)? = nil, run: @escaping () async throws -> Void) {
-    guard !projectSettings.saving else { return }
+  func projectOperation(_ failure: String, enqueue: Bool = false, completion: ((String?) -> Void)? = nil,
+    run: @escaping () async throws -> Void
+  ) {
+    guard enqueue || !projectSettings.saving else {
+      completion?("Another settings change is being saved.")
+      return
+    }
+    let previous = projectSettings.operation
+    projectSettings.operationGeneration += 1
+    let generation = projectSettings.operationGeneration
     projectSettings.saving = true
     projectSettings.error = nil
     projectSettings.operation = Task { [weak self] in
-      do { try await run() }
-      catch { self?.projectSettings.error = failure + ": " + error.localizedDescription }
+      await previous?.value
+      let message: String?
+      do {
+        try await run()
+        message = nil
+      } catch {
+        message = failure + ": " + error.localizedDescription
+      }
       guard let self else { return }
-      projectSettings.saving = false
-      projectSettings.operation = nil
-      completion?(projectSettings.error)
+      if let message { projectSettings.error = message }
+      if generation == projectSettings.operationGeneration {
+        projectSettings.saving = false
+        projectSettings.operation = nil
+      }
+      completion?(message)
+      guard generation == projectSettings.operationGeneration else { return }
       redrawProjectSettings()
       if workspace.live { loadProjectSettings() }
     }
   }
 
-  private func changeProjectMembers(_ members: [ProjectSettingsState.Member], _ fields: [String: JSONValue], failure: String) {
-    guard projectCanEdit(members) else { return }
-    projectOperation(failure) {
+  private func changeProjectMembers(_ members: [ProjectSettingsState.Member], _ fields: [String: JSONValue],
+    failure: String, enqueue: Bool = false
+  ) {
+    guard projectMembersWritable(members) else { return }
+    projectOperation(failure, enqueue: enqueue) {
+      let targets = self.projectTargets
       for member in members {
-        guard let host = member.environment.host else { continue }
+        guard let target = targets.first(where: { $0.id == member.environment.id }),
+          let host = target.host, target.permissions.contains("orchestration:operate")
+        else { throw FoxClientError.rejected("Cannot change this project on \(member.environment.label).") }
         try await host.changeProject(ProjectSettingsValues.command("project.update", project: member.project.id, fields: fields))
       }
     }
@@ -482,20 +559,26 @@ extension Settings {
     rows.section("", framed: false, gapAfter: 24)
     let notice = ProjectNotice(workspace.s, text:
       "Can't find a setting? Keep this project picked above and hop to any other settings page.")
-    rows.block(notice, height: 46)
+    rows.block(notice)
     rows.section("", gapAfter: 27)
-    if !editable {
+    let writable = projectMembersWritable(members)
+    if !writable {
       rows.item(members.count > 1 ? "Shared settings require permission to change every checkout in this group."
         : "This connection cannot change this project.", multilineTitle: true)
     }
-    let name = ProjectNameField(project.name, style: workspace.s, enabled: editable) { [weak self] newName in
+    let groupName = projectGroupName(all)
+    let name = ProjectNameField(groupName, style: workspace.s, enabled: writable) { [weak self] newName in
       guard let self else { return }
       if newName.isEmpty {
         self.projectSettings.error = "Project title cannot be empty"
-        self.redrawProjectSettings()
-      } else if newName != project.name {
-        self.changeProjectMembers(members, ["title": .string(newName)], failure: "Failed to rename project")
+        Task { [weak self] in self?.redrawProjectSettings() }
+      } else if newName != groupName {
+        self.changeProjectMembers(members, ["title": .string(newName)], failure: "Failed to rename project", enqueue: true)
       }
+    }
+    name.afterEditing = { [weak self] in
+      guard let self, self.projectSettings.redrawAfterRename else { return }
+      Task { [weak self] in self?.redrawProjectSettings() }
     }
     let resetName = members.allSatisfy(\.scratch) && members.contains { $0.project.name != "No project" }
       ? projectReset("Reset project name to default", enabled: editable) {
@@ -529,7 +612,10 @@ extension Settings {
     }
     let chooseFile = projectButton("Choose file", enabled: editable && fileCheckout != nil) { [weak self] in
       guard let fileCheckout else { return }
-      self?.chooseProjectIconFile(fileCheckout, save: saveIcon)
+      guard let self else { return }
+      self.chooseProjectIconFile(fileCheckout,
+        allowsFinder: Self.projectGroupAllowsFinder(members, localID: self.workspace.owner?.destination?.environmentID,
+          localHost: self.workspace.owner?.destination?.base.host), save: saveIcon)
     }
     rows.item("Project icon", description.isEmpty ? project.faviconPath ?? "Automatic" : description,
       controls: [ProjectSettingsMark(project, scratch: member.scratch, style: workspace.s, size: 24,
@@ -615,7 +701,7 @@ extension Settings {
           self.confirmProjectRemoval([member], all: all)
         })
       }
-      rows.item(member.environment.label, member.project.path, controls: controls)
+      rows.item(member.environment.label, member.project.path, controls: controls, multilineTitle: true)
     }
   }
 

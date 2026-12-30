@@ -157,11 +157,18 @@ package enum ProjectSettingsValues {
 
   package static func defaultIcon(scratch: Bool) -> JSONValue { scratch ? scratchIcon : .null }
 
-  package static func models(providers: [Provider], settings: [String: JSONValue])
+  package static func models(providers: [Provider], settings: [String: JSONValue], project: ProjectID? = nil)
     -> [(provider: Provider, model: Provider.Model)]
   {
-    providers.filter {
-      $0.enabled != false && $0.auth?.status != "unauthenticated" && $0.status != "disabled" && $0.status != "error"
+    let overrides = project.map { Self.overrides($0, in: settings) } ?? [:]
+    return providers.filter { provider in
+      let id = provider.instanceId
+      let instance = settings["providerInstances"]?.fields[id]?.fields
+      let override = overrides["providerInstances"]?.fields[id]?.fields["enabled"]
+      let disabled = instance?["enabled"] == .bool(false) || instance?["config"]?.fields["enabled"] == .bool(false)
+      let enabled = override.map { $0 == .bool(true) } ?? (!disabled && provider.enabled != false)
+      return enabled && provider.auth?.status != "unauthenticated" && provider.status != "error"
+        && (provider.status != "disabled" || override == .bool(true))
     }.flatMap { provider in
       let preferences = settings["providerModelPreferences"]?.fields[provider.instanceId]?.fields
       let hidden = Set(preferences?["hiddenModels"]?.elements.compactMap(\.string) ?? [])
@@ -222,6 +229,27 @@ package enum ProjectSettingsValues {
       return .object(other)
     }
     return current.contains { $0.fields["id"] == id } ? updated : updated + [.object(script)]
+  }
+
+  package static func groupName(_ projects: [Project], key: String) -> String {
+    guard let first = projects.first else { return "" }
+    let repository = first.repositoryKey
+    if let repository, key.hasPrefix(repository + "::") { return first.name }
+    func single(_ values: [String]) -> String? {
+      let unique = Set(values.filter { !$0.isEmpty })
+      return unique.count == 1 ? unique.first : nil
+    }
+    if let renamed = single(projects.filter { $0.hasCustomTitle == true }.map(\.name)) { return renamed }
+    let names = projects.compactMap(\.repositoryName)
+    let displayNames = projects.compactMap(\.repositoryDisplayName)
+    if let shared = single(projects.map(\.name)), !names.contains(shared), !displayNames.contains(shared) {
+      return shared
+    }
+    if let repository, key == repository {
+      return single(displayNames) ?? single(names) ?? first.repositoryDisplayName ?? first.repositoryName
+        ?? repository.split(separator: "/").last.map(String.init) ?? first.name
+    }
+    return first.name
   }
 
   package static func group(_ project: Project, environment: String, rule: String?) -> String {

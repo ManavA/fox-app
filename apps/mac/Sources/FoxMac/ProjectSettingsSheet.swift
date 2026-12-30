@@ -11,6 +11,8 @@ final class ProjectSettingsSheet: NSObject {
   var isSaving = false
   private var disabledDuringSave: [NSControl] = []
   private weak var cancelButton: ActionButton?
+  private weak var commandTextView: NSTextView?
+  private var commandWasEditable = false
 
   init(_ title: String, _ description: String, style: Style) {
     self.style = style
@@ -51,6 +53,35 @@ final class ProjectSettingsSheet: NSObject {
     return field
   }
 
+  func commandEditor(_ value: String) -> NSTextView {
+    let scroll = NSScrollView()
+    scroll.hasVerticalScroller = true
+    scroll.drawsBackground = false
+    scroll.paint(style.panel, 8, style.line)
+    scroll.heightAnchor.constraint(equalToConstant: 96).isActive = true
+    let editor = ProjectCommandEditor(frame: NSRect(x: 0, y: 0, width: 462, height: 96))
+    editor.placeholderColor = style.muted
+    editor.setAccessibilityLabel("Command")
+    editor.string = value
+    editor.font = .monospacedSystemFont(ofSize: style.font(-1).pointSize, weight: .regular)
+    editor.textColor = style.text
+    editor.insertionPointColor = style.text
+    editor.drawsBackground = false
+    editor.textContainerInset = NSSize(width: 6, height: 7)
+    editor.isRichText = false
+    editor.isAutomaticQuoteSubstitutionEnabled = false
+    editor.isAutomaticDashSubstitutionEnabled = false
+    editor.isAutomaticTextReplacementEnabled = false
+    editor.isVerticallyResizable = true
+    editor.autoresizingMask = [.width]
+    editor.textContainer?.widthTracksTextView = true
+    scroll.documentView = editor
+    commandTextView = editor
+    stack.addArrangedSubview(style.label("Command", -1, style.text))
+    block(scroll)
+    return editor
+  }
+
   func choice(_ label: String, _ values: [String], _ value: String) -> Choice {
     let control = Choice(label, values, value) { _ in }
     control.useSettingsStyle(style, general: true)
@@ -70,6 +101,21 @@ final class ProjectSettingsSheet: NSObject {
     control.setAccessibilityLabel(label)
     control.heightAnchor.constraint(equalToConstant: 28).isActive = true
     add(label, control)
+    return control
+  }
+
+  func toggle(_ label: String, _ enabled: Bool) -> SettingsSwitch {
+    let control = SettingsSwitch(label, on: enabled) { _ in }
+    control.useTheme(style, general: true)
+    let title = style.label(label, -1, style.text)
+    let row = NSStackView(views: [title, NSView(), control])
+    row.alignment = .centerY
+    row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+    row.paint(style.panel, 8, style.line)
+    row.heightAnchor.constraint(equalToConstant: 36).isActive = true
+    control.widthAnchor.constraint(equalToConstant: 34).isActive = true
+    control.heightAnchor.constraint(equalToConstant: 22).isActive = true
+    block(row)
     return control
   }
 
@@ -135,7 +181,7 @@ final class ProjectSettingsSheet: NSObject {
       if let error = save() { feedback.stringValue = error }
       else if dismissOnSave { dismiss() }
     }
-    done.keyEquivalent = "\r"
+    done.keyEquivalent = commandTextView == nil ? "\r" : ""
     let footer = NSStackView(views: showsCancel ? [NSView(), cancel, done] : [NSView(), done])
     footer.spacing = 8
     footer.distribution = .fill
@@ -170,6 +216,8 @@ final class ProjectSettingsSheet: NSObject {
 
   func beginSave() {
     isSaving = true
+    commandWasEditable = commandTextView?.isEditable == true
+    commandTextView?.isEditable = false
     feedback.stringValue = ""
     func controls(in view: NSView) -> [NSControl] {
       if let control = view as? NSControl { return [control] }
@@ -181,6 +229,7 @@ final class ProjectSettingsSheet: NSObject {
 
   func finishSave(_ error: String?) {
     isSaving = false
+    commandTextView?.isEditable = commandWasEditable
     disabledDuringSave.forEach { $0.isEnabled = true }
     disabledDuringSave.removeAll()
     feedback.stringValue = error ?? ""
@@ -190,6 +239,22 @@ final class ProjectSettingsSheet: NSObject {
   func dismiss() { parent?.endSheet(panel) }
 }
 
+
+private final class ProjectCommandEditor: NSTextView {
+  var placeholderColor = NSColor.labelColor
+
+  override func didChangeText() {
+    super.didChangeText()
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    guard string.isEmpty, let font else { return }
+    ("bun test" as NSString).draw(at: NSPoint(x: 11, y: 7),
+      withAttributes: [.font: font, .foregroundColor: placeholderColor])
+  }
+}
 
 final class ProjectPickerField: NSTextField, NSTextFieldDelegate {
   var pickerChange: ((String) -> Void)?
@@ -234,9 +299,17 @@ final class ProjectPickerList: NSScrollView {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ rows: [NSView], resetScroll: Bool = true, rowHeight: CGFloat = 30) {
-    let body = Surface(frame: NSRect(x: 0, y: 0, width: 452, height: CGFloat(rows.count) * rowHeight))
-    for (index, row) in rows.enumerated() { body.put(row, 0, CGFloat(index) * rowHeight, 452, rowHeight - 2) }
+  func show(_ rows: [NSView], resetScroll: Bool = true, rowHeight: CGFloat = 30, width: CGFloat = 452, firstRowGap: CGFloat = 0) {
+    let extra = rows.count > 1 ? firstRowGap : 0
+    let body = Surface(frame: NSRect(x: 0, y: 0, width: width, height: CGFloat(rows.count) * rowHeight + extra))
+    if extra > 0 {
+      let divider = Surface()
+      divider.paint(NSColor.separatorColor)
+      body.put(divider, 8, rowHeight + extra / 2, width - 16, 0.5)
+    }
+    for (index, row) in rows.enumerated() {
+      body.put(row, 0, CGFloat(index) * rowHeight + (index == 0 ? 0 : extra), width, rowHeight - 2)
+    }
     let origin = contentView.bounds.origin
     documentView = body
     contentView.scroll(to: resetScroll ? .zero : origin)

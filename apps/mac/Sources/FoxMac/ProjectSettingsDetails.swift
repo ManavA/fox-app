@@ -264,7 +264,7 @@ extension Settings {
     }
   }
 
-  func chooseProjectIconFile(_ member: ProjectSettingsState.Member, save: @escaping (JSONValue, JSONValue) -> Void) {
+  func chooseProjectIconFile(_ member: ProjectSettingsState.Member, allowsFinder: Bool, save: @escaping (JSONValue, JSONValue) -> Void) {
     guard let window, let host = member.environment.host else { return }
     let sheet = ProjectSettingsSheet("Choose project icon", member.project.name, style: workspace.s)
     let search = sheet.field("Search image files…")
@@ -278,9 +278,7 @@ extension Settings {
       sheet?.dismiss()
       save(.null, .string(path))
     }
-    let local = member.environment.id == (workspace.owner?.destination?.environmentID ?? "current")
-      && workspace.owner?.destination?.base.host.map { ["localhost", "127.0.0.1", "::1"].contains($0) } == true
-    if local {
+    if allowsFinder {
       sheet.action("Open in Finder") { [weak sheet] in
         sheet?.dismiss()
         let panel = NSOpenPanel()
@@ -300,10 +298,23 @@ extension Settings {
     picker.search("")
   }
 
-  private func updateProjectFolder(_ member: ProjectSettingsState.Member, fields: [String: JSONValue], failure: String) {
-    guard let host = member.environment.host else { return }
-    projectOperation(failure) {
+  func updateProjectFolder(_ member: ProjectSettingsState.Member, fields: [String: JSONValue], failure: String,
+    completion: ((String?) -> Void)? = nil
+  ) {
+    guard let host = member.environment.host else {
+      completion?("Disconnected")
+      return
+    }
+    projectOperation(failure, completion: completion) {
       try await host.changeProject(ProjectSettingsValues.command("project.update", project: member.project.id, fields: fields))
+      if member.environment.permissions.contains("filesystem:read") {
+        do {
+          self.projectSettings.details[member.key, default: [:]]["workspace.listFolders"] =
+            try await host.projectSettingsRequest("workspace.listFolders", ["projectId": .string(member.project.id)])
+        } catch {
+          self.projectSettings.details[member.key, default: [:]]["workspace.listFolders"] = .string(error.localizedDescription)
+        }
+      }
     }
   }
 
@@ -315,12 +326,17 @@ extension Settings {
       let data = projectSettings.details[member.key] ?? [:]
       let list = data["workspace.listFolders"]
       let folders = list?.fields["folders"]?.elements ?? member.project.trackedFolders ?? []
+      let loading = workspace.live && member.environment.host != nil
+        && member.environment.permissions.contains("filesystem:read") && list == nil
       let enabled = member.environment.host != nil && member.environment.permissions.contains("orchestration:operate")
-        && !projectSettings.saving && folders.count < 128
+        && !projectSettings.saving && !loading
+      let canAdd = enabled && folders.count < 128
       rows.item(member.environment.label, member.project.path, controls: [
-        projectButton("Add folder", icon: "plus", enabled: enabled) { [weak self] in self?.addProjectFolder(member) },
+        projectButton("Add folder", icon: "plus", enabled: canAdd) { [weak self] in self?.addProjectFolder(member) },
       ])
-      if folders.isEmpty {
+      if loading && folders.isEmpty {
+        rows.item("Loading folders…")
+      } else if folders.isEmpty {
         rows.item("Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.",
           multilineTitle: true)
       }
@@ -341,7 +357,7 @@ extension Settings {
           let path = fields["path"]?.string, !folders.contains(where: { $0.fields["path"] == .string(path) })
         else { continue }
         rows.item(name + " · In workspace file", path, controls: [
-          projectButton("Add", enabled: enabled) { [weak self] in
+          projectButton("Add", enabled: canAdd) { [weak self] in
             self?.updateProjectFolder(member, fields: ["trackFolders": .array([.object(["name": .string(name), "path": .string(path)])])],
               failure: "Failed to add folder")
           },
@@ -359,6 +375,8 @@ extension Settings {
     let base = member.project.path
     let separator = base.contains("\\") ? "\\" : "/"
     let field = sheet.field("Folder path", Self.projectFolderParent(base) ?? base + separator)
+    field.placeholderString = "/path/to/repository"
+    let canBrowse = member.environment.permissions.contains("filesystem:read")
     let results = ProjectPickerList(height: 228)
     sheet.block(results)
     var request: Task<Void, Never>?
@@ -366,9 +384,13 @@ extension Settings {
     let load: (String) -> Void = { [weak field, weak results] path in
       guard let field, let results else { return }
       request?.cancel()
+      guard canBrowse else {
+        results.show([style.label("This connection cannot browse folders. Enter an absolute path.", -1, style.muted)])
+        return
+      }
       let directory = path.hasSuffix(separator) ? path : Self.projectFolderParent(path) ?? base + separator
       let filter = path.hasSuffix(separator) ? "" : path.split(separator: Character(separator)).last.map(String.init) ?? path
-      results.show([style.label("Loading…", -1, style.muted)])
+      results.show([style.label("Loading folders…", -1, style.muted)])
       request = Task { [weak field, weak results] in
         do {
           let (parent, folders) = try await Self.browseProjectFolders(host, directory: directory, project: base)
@@ -378,10 +400,14 @@ extension Settings {
           if let up = Self.projectFolderParent(parent) {
             buttons.append(style.button("..", "arrow.up") { [weak field] in field?.setPickerValue(up) })
           }
-          for folder in folders where filter.isEmpty || folder.name.localizedCaseInsensitiveContains(filter) {
+          let matches = folders.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
+          for folder in matches.prefix(100) {
             buttons.append(style.button(folder.name, "folder") { [weak field] in
               field?.setPickerValue(folder.fullPath.hasSuffix(separator) ? folder.fullPath : folder.fullPath + separator)
             })
+          }
+          if matches.count > 100 {
+            buttons.append(style.label("\(matches.count - 100) more. Keep typing to narrow the list.", -1, style.muted))
           }
           if buttons.isEmpty { buttons.append(style.label("No folders found.", -1, style.muted)) }
           results.show(buttons)
@@ -393,7 +419,8 @@ extension Settings {
     }
     field.pickerChange = load
     load(field.stringValue)
-    sheet.present(on: window, submit: "Add folder") { [weak self] in
+    sheet.present(on: window, submit: "Add folder", dismissOnSave: false) { [weak self, weak sheet] in
+      guard let self, let sheet else { return nil }
       let path = field.stringValue
       guard path == path.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty
       else { return "Enter a folder path without leading or trailing spaces." }
@@ -408,8 +435,9 @@ extension Settings {
       else { return "Enter a folder path without leading or trailing spaces." }
       let name = String(baseName.prefix(128))
       let selected = String(trimmed)
-      self?.updateProjectFolder(member, fields: ["trackFolders": .array([.object(["name": .string(name), "path": .string(selected)])])],
-        failure: "Failed to add folder")
+      sheet.beginSave()
+      self.updateProjectFolder(member, fields: ["trackFolders": .array([.object(["name": .string(name), "path": .string(selected)])])],
+        failure: "Failed to add folder") { [weak sheet = sheet] error in sheet?.finishSave(error) }
       return nil
     }
   }
@@ -433,17 +461,25 @@ extension Settings {
   }
 
   func projectWorktreeLayout(_ rows: SettingsRows, members: [ProjectSettingsState.Member]) {
-    for member in members where !member.scratch && member.environment.permissions.contains("filesystem:read") {
-      let result = projectSettings.details[member.key]?["workspace.layoutCommands"]
-      let commands = result?.fields["commands"]?.elements ?? []
-      if let error = result?.string {
-        rows.section("Worktree layout", gapAfter: 25)
+    let layouts = members.compactMap { member -> (ProjectSettingsState.Member, JSONValue)? in
+      guard !member.scratch, member.environment.permissions.contains("filesystem:read"),
+        let result = projectSettings.details[member.key]?["workspace.layoutCommands"],
+        result.string != nil || result.fields["commands"]?.elements.isEmpty == false
+      else { return nil }
+      return (member, result)
+    }
+    for (member, result) in layouts {
+      rows.section("Worktree layout", gapAfter: 25)
+      if members.count > 1 {
+        rows.item(member.environment.label, member.project.path, multilineTitle: true)
+      }
+      if let error = result.string {
         rows.item("Could not load the worktree layout commands", error, controls: [
           projectButton("Retry") { [weak self] in self?.loadProjectSettings() },
         ])
+        continue
       }
-      guard !commands.isEmpty else { continue }
-      rows.section("Worktree layout", gapAfter: 25)
+      let commands = result.fields["commands"]?.elements ?? []
       let locked = projectSettings.worktreePolicy[member.environment.id]
       let canApprove = member.environment.permissions.contains("terminal:operate") && member.environment.host != nil
       rows.item(locked ?? "This project's t3.json sets up worktree chats with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again.", multilineTitle: true)
@@ -452,8 +488,10 @@ extension Settings {
         guard let kind = command["kind"]?.string, let text = command["command"]?.string else { continue }
         let approved = command["approved"] == .bool(true)
         let title = kind == "create" ? "Create command" : "Remove command"
+        let description = kind == "create" ? "Runs when a worktree chat starts, and when its folder is restored"
+          : "Runs when a chat's worktree is removed"
         rows.item(title + " · " + (locked != nil ? "Off" : approved ? "Approved" : "Needs approval"),
-          text, controls: [
+          description, details: [text], controls: [
             projectButton(approved ? "Revoke" : "Approve", enabled: canApprove && !projectSettings.saving && (approved || locked == nil)) { [weak self] in
               guard let self, let host = member.environment.host else { return }
               projectOperation(approved ? "Could not revoke the approval" : "Could not approve the command") {

@@ -42,8 +42,26 @@ final class ProjectScopeChoice: Choice, NSPopoverDelegate {
 
   private func showChoices() {
     guard isEnabled, !popover.isShown else { return }
-    let body = Surface(frame: NSRect(x: 0, y: 0, width: 476, height: 315))
-    body.paint(style.canvas)
+    let body = choicesView()
+    let controller = NSViewController()
+    controller.view = body
+    popover.contentViewController = controller
+    popover.contentSize = body.frame.size
+    popover.appearance = style.appearance
+    popover.behavior = .transient
+    popover.delegate = self
+    popover.show(relativeTo: bounds, of: self, preferredEdge: .maxY)
+    body.window?.makeFirstResponder(body.subviews.first(where: { $0 is ProjectPickerField }) ?? body)
+  }
+
+  func choicesView() -> NSView {
+    let compact = accessibilityLabel() == "Project" && options.count <= 6
+      && Set(options.map(\.title)).count == options.count && options.allSatisfy { !$0.offline }
+    let rowHeight: CGFloat = compact ? 29 : 36
+    let width: CGFloat = compact ? 296 : 476
+    let height: CGFloat = compact ? rowHeight * CGFloat(options.count) + 16 : 315
+    let body = ProjectScopeMenuView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+    body.paint(style.panel, 8, style.line)
     let search = ProjectPickerField()
     search.font = style.font(-1)
     search.textColor = style.text
@@ -53,15 +71,13 @@ final class ProjectScopeChoice: Choice, NSPopoverDelegate {
     search.placeholderString = "Search " + (accessibilityLabel() ?? "").lowercased() + "s"
     search.setAccessibilityLabel(search.placeholderString)
     search.delegate = search
-    let list = ProjectPickerList(height: 260)
-    body.put(search, 12, 12, 452, 30)
-    body.put(list, 12, 49, 452, 254)
-    let controller = NSViewController()
-    controller.view = body
-    popover.contentViewController = controller
-    popover.appearance = style.appearance
-    popover.behavior = .transient
-    popover.delegate = self
+    let list = ProjectPickerList(height: compact ? height - 8 : 260)
+    if compact {
+      body.put(list, 4, 4, width - 8, height - 8)
+    } else {
+      body.put(search, 12, 12, width - 24, 30)
+      body.put(list, 12, 49, width - 24, 254)
+    }
     let active = indexOfSelectedItem
     var highlighted = active
     var matches = Array(options.indices)
@@ -73,18 +89,19 @@ final class ProjectScopeChoice: Choice, NSPopoverDelegate {
       let rows: [NSView] = matches.map { [weak self] index in
         let option = entries[index]
         let detail = option.detail + (option.offline ? (option.detail.isEmpty ? "Offline" : " · Offline") : "")
-        let row = ProjectPickerResult(style: rowStyle, title: option.title, detail: detail, image: marks[index],
-          highlighted: index == highlighted, checked: index == active) {
+        let row = ProjectPickerResult(style: rowStyle, title: option.title, detail: compact ? "" : detail, image: marks[index],
+          highlighted: index == highlighted, checked: index == active, compact: compact) {
           guard let self else { return }
           self.popover.close()
           self.selectItem(at: index)
           self.change()
         }
+        row.toolTip = compact && !detail.isEmpty ? detail : nil
         return row
       }
       list.show(rows.isEmpty ? [ProjectInsetLabel(rowStyle.label("No matches.", -1, rowStyle.muted))] : rows,
-        resetScroll: false, rowHeight: 36)
-      if let position = matches.firstIndex(of: highlighted) { list.reveal(position, rowHeight: 36) }
+        resetScroll: false, rowHeight: rowHeight, width: compact ? width - 8 : 452, firstRowGap: compact ? 8 : 0)
+      if !compact, let position = matches.firstIndex(of: highlighted) { list.reveal(position, rowHeight: rowHeight) }
     }
 
     search.pickerChange = { [options] query in
@@ -106,10 +123,25 @@ final class ProjectScopeChoice: Choice, NSPopoverDelegate {
       self.selectItem(at: highlighted)
       self.change()
     }
+    body.move = search.pickerMove
+    body.submit = search.pickerSubmit
+    body.cancel = { [weak self] in self?.popover.close() }
     render()
-    popover.show(relativeTo: bounds, of: self, preferredEdge: .maxY)
-    body.window?.makeFirstResponder(search)
+    return body
   }
+}
+
+private final class ProjectScopeMenuView: Surface {
+  var move: ((Int) -> Void)?
+  var submit: (() -> Void)?
+  var cancel: (() -> Void)?
+
+  override var acceptsFirstResponder: Bool { true }
+  override func moveUp(_ sender: Any?) { move?(-1) }
+  override func moveDown(_ sender: Any?) { move?(1) }
+  override func insertNewline(_ sender: Any?) { submit?() }
+  override func cancelOperation(_ sender: Any?) { cancel?() }
+  override func keyDown(with event: NSEvent) { interpretKeyEvents([event]) }
 }
 
 final class ProjectPickerResult: Surface {
@@ -117,10 +149,12 @@ final class ProjectPickerResult: Surface {
   private let image: NSImageView?
   private let checked: NSTextField?
   private let button: ActionButton
+  private let compact: Bool
 
   init(style: Style, title: String, detail: String, image: NSImage?, highlighted: Bool, checked: Bool = false,
-    choose: @escaping () -> Void
+    compact: Bool = false, choose: @escaping () -> Void
   ) {
+    self.compact = compact
     self.title = style.label(title, -1, style.text)
     self.detail = style.label(detail, -2, style.muted)
     self.detail.lineBreakMode = .byTruncatingMiddle
@@ -130,7 +164,7 @@ final class ProjectPickerResult: Surface {
     button.setAccessibilityLabel([title, detail].filter { !$0.isEmpty }.joined(separator: ", "))
     button.isTransparent = true
     super.init(frame: .zero)
-    paint(highlighted ? style.line : .clear, 6)
+    paint(highlighted ? style.panel.mixed(toward: style.text, amount: 0.08) : .clear, 6)
     subviews = [self.title, self.detail, self.image, self.checked, button].compactMap { $0 }
   }
 
@@ -138,8 +172,9 @@ final class ProjectPickerResult: Surface {
 
   override func layout() {
     super.layout()
-    let left: CGFloat = image == nil ? 8 : 36
-    if let image { put(image, 8, (bounds.height - 20) / 2, 20, 20) }
+    let left: CGFloat = image == nil ? 8 : compact ? 28 : 36
+    let iconSize: CGFloat = compact ? 15 : 20
+    if let image { put(image, 8, (bounds.height - iconSize) / 2, iconSize, iconSize) }
     if let checked { put(checked, bounds.width - 23, (bounds.height - 19) / 2, 17, 19) }
     let width = bounds.width - left - 27
     if detail.stringValue.isEmpty {
@@ -178,7 +213,7 @@ final class ProjectScopeBar: Surface {
     var y: CGFloat = 0
     for (label, choice) in pairs {
       let textWidth = (label.stringValue as NSString).size(withAttributes: [.font: label.font ?? .systemFont(ofSize: 14)]).width
-      let labelWidth = ceil(textWidth) + (label.stringValue == "Applying settings for" ? 6 : 4)
+      let labelWidth = ceil(textWidth) + (label.stringValue == "Applying settings for" ? 0 : 2)
       let title = choice.shownTitle ?? choice.titleOfSelectedItem ?? ""
       let choiceTextWidth = (title as NSString).size(withAttributes: [.font: choice.font ?? .systemFont(ofSize: 14)]).width
       let icon: CGFloat = choice.selectedItem?.image != nil ? 15 : 0
@@ -188,7 +223,7 @@ final class ProjectScopeBar: Surface {
         y += 34
       }
       if place {
-        put(label, x, y + 4, labelWidth, 21)
+        put(label, x, y + 4, labelWidth + 2, 21)
         put(choice, x + labelWidth + 6, y, controlWidth, 28)
       }
       x += labelWidth + controlWidth + 12
@@ -250,20 +285,28 @@ final class ProjectNotice: Surface {
   private let label: NSTextField
 
   init(_ style: Style, text: String) {
-    label = style.label(text, -1, style.muted)
+    label = NSTextField(wrappingLabelWithString: text)
+    label.font = style.font(-1)
+    label.textColor = style.muted
     icon = NSImageView(image: NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil) ?? NSImage())
     super.init(frame: .zero)
-    paint(style.canvas.mixed(toward: style.blue, amount: 0.04), 12, style.blue.withAlphaComponent(0.4))
+    paint(style.canvas.mixed(toward: style.blue, amount: 0.05), 12, style.blue.withAlphaComponent(0.35))
     icon.contentTintColor = style.blue
     subviews = [icon, label]
   }
 
   required init?(coder: NSCoder) { fatalError() }
 
+  private func textHeight(for width: CGFloat) -> CGFloat {
+    max(22, ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(1, width - 52), height: 2000)).height ?? 22))
+  }
+
+  func height(for width: CGFloat) -> CGFloat { textHeight(for: width) + 24 }
+
   override func layout() {
     super.layout()
     put(icon, 16, 15, 15, 15)
-    put(label, 39, 12, bounds.width - 52, 22)
+    put(label, 39, 12, max(1, bounds.width - 52), textHeight(for: bounds.width))
   }
 }
 
@@ -350,18 +393,18 @@ final class ProjectListEntry: Surface {
   private var tracking: NSTrackingArea?
   private var hovered = false
 
-  init(_ style: Style, member: ProjectSettingsState.Member, image: NSImage?, detail: String,
+  init(_ style: Style, member: ProjectSettingsState.Member, title: String, image: NSImage?, detail: String,
     open: ActionButton, remove: ActionButton?
   ) {
     self.open = open
     self.remove = remove
     mark = ProjectSettingsMark(member.project, scratch: member.scratch, style: style, size: 16, image: image)
-    name = style.label(member.project.name, -1, style.text)
+    name = style.label(title, -1, style.text)
     path = style.label(detail, -2.5, style.muted)
     path.lineBreakMode = .byTruncatingMiddle
     path.toolTip = detail
     arrow = NSImageView(image: NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) ?? NSImage())
-    arrow.contentTintColor = style.muted
+    arrow.contentTintColor = style.muted.mixed(toward: style.text, amount: 0.23)
     super.init(frame: .zero)
     line.paint(style.line.withAlphaComponent(0.55))
     open.isTransparent = true
@@ -418,7 +461,7 @@ final class ProjectDiagnosticEntry: Surface {
 
   func height(for width: CGFloat) -> CGFloat {
     guard let hint, let cell = hint.cell else { return 28 }
-    return 27 + ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(1, width * 0.66 - 16), height: 500)).height)
+    return 30 + ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(1, width * 0.66 - 16), height: 500)).height)
   }
 
   override func layout() {
@@ -534,6 +577,7 @@ private final class ProjectActionEditButton: ActionButton {
 final class ProjectNameField: NSTextField, NSTextFieldDelegate {
   private let initial: String
   private let save: (String) -> Void
+  var afterEditing: (() -> Void)?
 
   init(_ value: String, style: Style, enabled: Bool, save: @escaping (String) -> Void) {
     initial = value
@@ -559,7 +603,9 @@ final class ProjectNameField: NSTextField, NSTextFieldDelegate {
 
   func controlTextDidEndEditing(_ notification: Notification) {
     let title = stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    if title.isEmpty { stringValue = initial }
     if title != initial { save(title) }
+    afterEditing?()
   }
 
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

@@ -115,7 +115,8 @@ struct ProjectSettingsPictures {
       #endif
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       for (name, offset, detail): (String, CGFloat, Bool) in [
-        ("settings-projects", 0, false), ("settings-projects-2", 43, false), ("project-settings", 0, true),
+        ("settings-projects", 0, false), ("settings-project-scope-menu", 0, false),
+        ("settings-projects-2", 43, false), ("project-settings", 0, true),
         ("project-settings-checkouts", 0, true),
       ] {
         let checkouts = name == "project-settings-checkouts"
@@ -145,6 +146,22 @@ struct ProjectSettingsPictures {
         rows.contentView.scroll(to: NSPoint(x: 0, y: scroll))
         rows.reflectScrolledClipView(rows.contentView)
         scene.layoutSubtreeIfNeeded()
+        let scopeMenu: NSView?
+        if name == "settings-project-scope-menu" {
+          func projectPicker(in view: NSView) -> ProjectScopeChoice? {
+            if let picker = view as? ProjectScopeChoice, picker.accessibilityLabel() == "Project" { return picker }
+            return view.subviews.lazy.compactMap { projectPicker(in: $0) }.first
+          }
+          let picker = try #require(projectPicker(in: rows))
+          let menu = picker.choicesView()
+          let anchor = scene.convert(picker.bounds, from: picker)
+          scene.put(menu, anchor.minX, anchor.maxY + 4, menu.frame.width, menu.frame.height)
+          menu.layoutSubtreeIfNeeded()
+          scopeMenu = menu
+        } else {
+          scopeMenu = nil
+        }
+        defer { scopeMenu?.removeFromSuperview() }
         scene.displayIfNeeded()
         let bitmap: NSBitmapImageRep
         if real {

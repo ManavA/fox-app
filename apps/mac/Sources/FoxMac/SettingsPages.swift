@@ -332,6 +332,7 @@ import FoxKit
           ?? (block.view as? AppearanceTerminalScopeBar)?.height(for: contentWidth)
           ?? (block.view as? ProjectScopeBar)?.height(for: contentWidth)
           ?? (block.view as? ProjectDiagnosticEntry)?.height(for: contentWidth)
+          ?? (block.view as? ProjectNotice)?.height(for: contentWidth)
           ?? block.view.intrinsicContentSize.height
         let height = max(0, block.height ?? contentHeight)
         put(block.view, inset, compact || projectsPage ? 0 : 6, contentWidth, height)
@@ -342,11 +343,10 @@ import FoxKit
       let titleHeight = ceil(title.font?.boundingRectForFont.height ?? 16) + 2
       let stateHeight = ceil(state.font?.boundingRectForFont.height ?? 15) + 2
       let top: CGFloat = 12
-      let stacked = general && width < 450 && !controls.isEmpty
       var right = width - 16
       separator.isHidden = !separated
       put(separator, 1, 0, width - 2, 0.5)
-      var positions: [(NSView, CGFloat, CGFloat, CGFloat)] = []
+      var positions: [(NSView, CGFloat, CGFloat, CGFloat, CGFloat)] = []
       for control in controls.reversed() {
         let intrinsic = control.intrinsicContentSize.width
         let choiceWidth: CGFloat
@@ -367,13 +367,16 @@ import FoxKit
         else if general, (control as? ActionButton)?.toolTip == "Set up Phone" { preferredWidth = max(63, intrinsic + 6) }
         else if (control as? ActionButton)?.settingsImageInsets == true { preferredWidth = intrinsic }
         else { preferredWidth = intrinsic + (projectsPage ? 14 : 6) }
-        let controlWidth = min(max(control is ProjectSettingsMark ? 24 : 36, preferredWidth), max(36, floor(width * 0.40)))
+        let idealWidth = max(control is ProjectSettingsMark ? 24 : 36, preferredWidth)
+        let controlWidth = min(idealWidth, max(36, floor(width * 0.40)))
         right -= controlWidth
         let height = control is ProjectSettingsMark ? 24 : control is NSSwitch ? (general ? 22 : control.intrinsicContentSize.height) : 28
         let controlContentWidth = control is NSSwitch ? (general ? 34 : intrinsic) : controlWidth
-        positions.append((control, right + controlWidth - controlContentWidth + (general && control is NSSwitch ? 2 : 0), controlContentWidth, height))
+        positions.append((control, right + controlWidth - controlContentWidth + (general && control is NSSwitch ? 2 : 0), controlContentWidth, height, control is NSSwitch ? controlContentWidth : idealWidth))
         right -= projectsPage ? 8 : 12
       }
+      let wrapProjectControls = projectsPage && !positions.isEmpty && right - left < 170
+      let stacked = (general && width < 450 && !controls.isEmpty) || wrapProjectControls
       let labelWidth = max(1, (stacked ? width - 16 : right) - left)
       let titleWidth = reset == nil ? labelWidth : max(1, labelWidth - 24)
       let lines = title.cell?.cellSize(
@@ -414,7 +417,26 @@ import FoxKit
         else { minimum = general ? 67 : 68 }
       }
       else { minimum = general ? (controls.contains { $0 is Choice } ? 53 : 45) : 44 }
-      let extra = stacked ? (positions.map { $0.3 }.max() ?? 28) + 10 : 0
+      var wrappedControls: [(NSView, CGFloat, CGFloat, CGFloat, CGFloat)] = []
+      var wrapHeight: CGFloat = 0
+      if wrapProjectControls {
+        var x = left
+        var lineHeight: CGFloat = 0
+        for (control, _, _, height, idealWidth) in positions.reversed() {
+          let controlWidth = min(idealWidth, labelWidth)
+          if x > left, x + controlWidth > width - 16 {
+            wrapHeight += lineHeight + 8
+            x = left
+            lineHeight = 0
+          }
+          wrappedControls.append((control, x, wrapHeight, controlWidth, height))
+          x += controlWidth + 8
+          lineHeight = max(lineHeight, height)
+        }
+        wrapHeight += lineHeight
+      }
+      let extra = wrapProjectControls ? wrapHeight + 10
+        : stacked ? (positions.map { $0.3 }.max() ?? 28) + 10 : 0
       let rowHeight = max(minimum, y + top + extra + (general && hasState && name != "Telemetry" ? 2 : 0))
       let titleY = (hasState || stacked ? top : (rowHeight - titleSize) / 2) + (general ? 1 : 0)
       put(title, left, titleY, titleWidth, titleSize)
@@ -424,7 +446,10 @@ import FoxKit
       }
       if general && icon.image != nil { put(icon, projectsPage ? 16 : 15, titleY + 3, projectsPage ? 12 : 10, projectsPage ? 12 : 10) }
       else { put(icon, 14, (rowHeight - 19) / 2, 19, 19) }
-      for (control, x, controlWidth, height) in positions {
+      for (control, x, offset, controlWidth, height) in wrappedControls {
+        put(control, x, y + 10 + offset, controlWidth, height)
+      }
+      for (control, x, controlWidth, height, _) in positions where !wrapProjectControls {
         if stacked, controls.count == 1 {
           put(control, left, y + 10, control is Choice ? labelWidth : controlWidth, height)
         } else {

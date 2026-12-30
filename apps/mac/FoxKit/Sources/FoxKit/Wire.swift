@@ -123,6 +123,7 @@ struct WireAction: Codable, Sendable {
 struct WireProject: Codable, Sendable {
   let id: String
   let title: String
+  let hasCustomTitle: Bool?
   let workspaceRoot: String
   let createdAt: String?
   let updatedAt: String?
