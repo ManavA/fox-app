@@ -1,6 +1,6 @@
 # Updating Fox
 
-On a Mac, Fox looks for a new version when it starts and every hour, and downloads it in the background. When it is ready, an update button shows at the bottom of the sidebar. Choose it to restart into the new version. Your chats and settings stay.
+Starting with Fox 2 beta 5 on Mac, Fox looks for a new version when it starts and every hour, and downloads it in the background. When it is ready, an update button shows at the bottom of the sidebar. Choose it to restart into the new version. Your chats and settings stay.
 
 **Settings → About** has a switch for **Automatic updates**. With it off, Fox looks only when you choose **Check for Updates**. Fox does not download by itself on a connection that your system marks as metered.
 
@@ -10,9 +10,9 @@ Fox installs an update only if the download is complete and unchanged, holds the
 
 "Move Fox to Applications to update" means that Fox runs from the disk image or from a folder it cannot write to. Nothing was stopped. Move Fox to Applications, open it there, and update again.
 
-## Fox 2 beta 3 and older
+## Updating from the public beta 2
 
-These versions cannot update themselves. Once, download the disk image from [Fox Releases](https://github.com/ManavA/fox-app/releases), quit Fox, and replace it in Applications. Then open the new copy from Applications: macOS does not let an app update itself from a disk image or the Downloads folder.
+Beta 2 needs one manual update. Download the disk image from [Fox Releases](https://github.com/ManavA/fox-app/releases), quit Fox, and replace it in Applications. Then open Fox from Applications for future updates.
 
 ## Linux
 
@@ -32,7 +32,7 @@ If an earlier installation runs a background service, stop that service from its
 
 ## Updates wait for your agents
 
-An update never stops running agents or terminals. Fox downloads it, then restarts once nothing runs. A terminal that has been idle at an empty prompt for 5 minutes does not hold it up; it [opens again](./terminal.md#after-a-restart) in the same folder with its text. **Settings → About** and **Settings → Environments** show what it waits for, with **Update now** to stop that work and restart at once. After a day, the same line also shows at the bottom of the sidebar.
+When you choose to install a downloaded update, Fox waits for work that a restart would interrupt. A terminal that has been idle at an empty prompt for 5 minutes does not hold it up; it [keeps running or opens again](./terminal.md#after-a-restart) in the same folder with its text. **Settings → About** and **Settings → Environments** show what it waits for, with **Update now** to restart at once. Work that Fox cannot keep running may stop. After a day, the same line also shows at the bottom of the sidebar.
 
 A machine that still runs an older version of Fox cannot wait: updating it stops its agents. A background service from an older version switches only when you choose **Update now**.
 
@@ -40,6 +40,6 @@ Provider updates are separate. Open **Settings → Providers**, select a provide
 
 ## Continue chats after restarts
 
-**Settings → Maintenance → Continue chats after restarts** lets supported active chats continue once Fox starts again.
+**Settings → Maintenance → Continue chats after restarts** lets supported active chats resume in the same conversation once Fox starts again. Background commands that the restart ended may need to be started again.
 
 A chat that was working and did not continue by itself says "Fox restarted while this was running." **Continue** lets the agent go on in the same conversation. It is told to check whether its last command finished before it repeats it. For an agent that cannot reopen its conversation, **Send again** puts your last message back in the text field, and you send it. A chat you had stopped, settled or archived shows nothing.

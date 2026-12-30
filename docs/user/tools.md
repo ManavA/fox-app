@@ -166,7 +166,7 @@ the result, and what to avoid.
    cannot recognize every name or password.
 4. Choose this project or all projects, and press **Save skill**. Until then nothing is saved.
 
-New chats find the skill by its description. A chat that is already open can miss it until its agent
+New chats find the skill by its description. The composer lists saved skills for the active project and provider. A chat that is already open can miss it until its agent
 restarts.
 
 | Agent                  | How to call it yourself                                    |
@@ -210,7 +210,7 @@ OpenAI-compatible model on the host. **Advanced** has everything about tests and
 checks the connection. To use a different port, set
 `FOX_LEARNING_MODEL_URL` in the Fox server's environment, for example `http://127.0.0.1:9000/v1`.
 
-- **Use it** changes the skill, tested or not. **Leave** drops the suggestion. **Not tested** is normal.
+- **Use it** applies the change, and **Undo** restores the previous skill. **Leave** drops the suggestion. **Not tested** is normal.
 - **Test skill changes** lets Codex do tasks from your project with and without a change. It uses your
   Codex subscription: at most 40 runs a week, 5 minutes each. It is off until you turn it on. Then a
   suggestion also has **Try it**.

@@ -127,7 +127,7 @@ A new terminal or split starts in the folder that the active terminal is in. Thi
 
 ## After a restart
 
-When Fox restarts, each terminal opens again with its text, in the folder it was last in. If that folder is gone, it starts in the chat's folder and says so.
+When Fox restarts, terminals that stopped reopen with their text in their last folder. If a folder is gone, Fox reopens the terminal in the chat's folder and says so.
 
 If a command was running, a line above the terminal names it, such as "`pnpm dev` was running". Select **Run again** to start it, or close the line. Fox never starts it by itself. The line also goes when you type or run something else. It needs [command marks](#command-marks). Agents, commands typed with a leading space, and commands that take several lines or are very long are not offered.
 

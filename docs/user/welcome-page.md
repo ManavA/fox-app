@@ -44,7 +44,7 @@ In the desktop app on a Mac, a tile beside the agents counts the permissions Fox
 Press **Pair a phone or tablet** on the last screen, or later in **Settings → Sharing & access → Phone or tablet**. Fox opens in the phone's browser, so there is nothing to install and no account to make.
 
 1. **Connection**: Choose how the phone reaches this computer. Fox starts with a way that already works.
-   - **Same network**: The phone is on the same Wi-Fi. Until you allow it, only this computer can open Fox. **Allow and restart Fox** changes that, then brings you back to this page. The restart stops running agents.
+   - **Same network**: The phone is on the same Wi-Fi. Until you allow it, only this computer can open Fox. **Allow and restart Fox** changes that, then brings you back to this page. Supported active chats can resume after the restart if [Continue chats after restarts](./updating.md#continue-chats-after-restarts) is on.
    - **Tailscale, from anywhere**: Works away from home too. If Tailscale is installed but signed out, **Sign in to Tailscale** opens its page in your browser and waits for you. The phone needs the Tailscale app, signed in to the same account.
 2. **Scan the code**: Point the phone's camera at it. When the phone joins, Fox shows its name.
 

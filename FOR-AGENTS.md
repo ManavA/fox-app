@@ -26,7 +26,7 @@ Tool access depends on the agent, the chat's permission mode, and Fox settings. 
 
 The Mac app needs Apple silicon and macOS 13 or later. Computer control needs macOS 14.
 
-1. Get the signed and notarized 264 MB `Fox-2.0.0-beta.2-arm64.dmg` from [GitHub Releases](https://github.com/ManavA/fox-app/releases/tag/v2.0.0-beta.2). Ask before downloading it.
+1. Get [Fox-2.0.0-beta.5-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.5/Fox-2.0.0-beta.5-arm64.dmg). Ask before downloading it.
 2. The person drags Fox to **Applications** and opens it.
 3. The setup finds the installed agents. If Claude Code or Codex is missing, **Set up** installs it and opens its own sign-in. Both work with a subscription and need no API key.
 4. Add a project: **Add project** in the app, or `fox-app project add <path>`.
@@ -138,22 +138,26 @@ Offer one of these that fits the person's project:
 
 ## Answer common questions
 
-- **Does my code leave the computer?** Fox and fox-db keep their data locally. The agent still sends what it reads to its own model provider. Fox reports no usage data unless someone sets up a collector. [More](./docs/user/telemetry.md)
-- **Do agents stop when I quit Fox?** Fox asks at the first quit: **Keep working** or **Stop everything**. While computer control is on, Fox stops everything without asking, unless the person chose **Keep working** in **Settings → General → When you quit Fox**. Computer control does not work while agents run in the background. [More](./docs/user/background-service.md)
+- **Does my code leave the computer?** Fox keeps its data on the host. If you permit it, paired computers can exchange code and tasks for workers and sync the FoxDB notes of selected projects. The agent still sends what it reads to its own model provider. Fox reports no usage data unless someone sets up a collector. [More](./docs/user/telemetry.md)
+- **Do agents stop when I quit Fox?** Fox asks at the first quit whether to keep working or stop everything. The first switch to the background service can interrupt terminal commands. Change the choice in **Settings → General → When you quit Fox**. Computer control needs the app open. [More](./docs/user/background-service.md)
 - **Why does an agent ask for each command, or never ask?** See [permission modes](./docs/user/permission-modes.md).
 - **Can I keep my other skill pack?** Yes. [Choose which one goes first](./docs/user/tools.md#fox-in-your-agents).
 - **Can I use local models?** Yes, for chat titles, commit messages and pull request text through Ollama or LM Studio, and for speech.
-- **How do I update?** Let agents and terminals finish, quit Fox, then replace it in **Applications** using the new DMG. Fox keeps chats, settings, and memory.
+- **How do I update?** From beta 2, let agents and terminals finish, quit Fox, and replace the app in **Applications** once using the beta 5 DMG. Fox keeps chats, settings, and memory. Open Fox from **Applications** for future automatic updates.
 
 ## Check the installed version
 
-Use `fox-app --version`. For beta 2, see the [release notes](./docs/releases/2.0.0-beta.2.md) and the [README beta limits](./README.md#beta-limits).
+Use `fox-app --version`. For beta 5, see the [release notes](./docs/releases/2.0.0-beta.5.md) and the [README beta limits](./README.md#beta-limits). The beta DMG requires Apple silicon and macOS 13 or later. Computer control needs macOS 14 or later.
 
-- **Recursive learning:** Fox suggests a short rule after a failed check. No agent gets it until the person turns it on, and it then says that it is not tested. With a model on the person's own computer, Fox also suggests changes to saved skills. The person can use a change at once, untested. If the person allows tests, Codex tries it on past commits or on small faults that Fox puts into tested code, and Fox says which of the two it was. The person turns learning on in **Settings → Learning**. **Undo** removes a rule there, also its copy in FoxDB.
+- **Restarts and updates.** Fox downloads updates in the background and waits for running agents and terminal commands when the person chooses to install. **Update now** can stop that work. **Settings → Maintenance → Continue chats after restarts** resumes supported chats. **Keep terminals running when Fox restarts** is off by default and applies to new shells. Other terminals reopen with scrollback, and agent tabs can resume if their program saved the conversation. Computer control stops when the person quits Fox.
+- **Paired computers.** Pair only computers the person owns. A swarm can use both once the person allows workers and **My work may go there**. Fox compares the share of worker slots in use, then free memory. The computers need the same Git repository. With permission from the paired computer, the person can answer a worker from the computer that started it. Turn on FoxDB memory sync for the chosen projects on both computers. Off-network access through the encrypted relay at `relay.foxapp.us` is by invitation.
+- **Recursive learning.** A suggested rule waits for **Use it** in **Settings → Learning**. Fox shows later check results with and without the approved rule. **Undo** removes the rule and its FoxDB copy. `fox-app learning try` tests a rule with Codex without enabling it. A local model can suggest edits to saved skills. If skill testing is on, Fox shows what changed and what the trials measured on past work or faults it added. **Undo** restores the previous skill. Skill tests need enough suitable project tasks and tests that run offline.
+- **Setup and terminals.** Setup walks through connecting an agent and opening a project. Less common settings are under **Advanced**. Saved skills appear in the project’s skill list. Fox uses readable colours in light terminals and reports them to Codex. The Mac fix stops Fox’s shell check from closing a terminal during startup.
 - **`fox-app terminal`.** Open terminals, read output, send input, and wait for a program to finish or need input. Check your access before opening a pane.
 - **Races.** Type `/race` in the message box to give the same task to up to four agents. Use races for competing approaches and groups for distinct tasks.
-- **Terminal prefix keys.** Choose `Ctrl+B` or `Ctrl+Space` in **Settings → Keybindings → Terminal prefix key**. This is off by default. Press the prefix and wait briefly to see shortcuts.
-- **Remote access today.** The phone browser can already pair over a LAN or private network. Keep the host awake. Pairing remains untested on a physical phone in this beta. The phone interface shows one terminal at a time and does not accept pasted files in a terminal. A native iPhone app is planned. [Pair a phone](./docs/user/remote-access.md#pair-over-a-lan-or-private-network)
+- **Terminal prefix keys.** Choose `Ctrl+B` or `Ctrl+Space` in **Settings → Keyboard shortcuts → Terminal prefix key**. This is off by default. Press the prefix and wait briefly to see shortcuts.
+- **T3 Code updates.** The terminal opens in front of the side panel. Queued message edits keep their context. Continuing a chat after worktree cleanup restores the branch or commit.
+- **Remote access.** The phone browser can pair over a LAN or private network. Keep the host awake. Phone pairing has yet to be tested on a physical phone. The browser shows one terminal at a time and does not accept pasted files in a terminal. Fox-App for Mac, iPhone and iPad connects to a running Fox server and is waiting for Apple’s review. [Pair a phone](./docs/user/remote-access.md#pair-over-a-lan-or-private-network)
 
 ## When something fails
 

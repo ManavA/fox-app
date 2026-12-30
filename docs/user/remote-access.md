@@ -1,6 +1,6 @@
 # Remote access
 
-The Mac beta can pair directly over LAN or Tailscale. T3 Connect needs a relay and sign-in configured in the build. Mobile references below are for the upstream T3 Code app.
+The Mac beta can pair directly over LAN or Tailscale. T3 Connect needs a relay and sign-in configured in the build. Fox-App, the native companion for Mac, iPhone and iPad, connects to a running Fox server and is waiting for Apple’s review. You can pair a phone or tablet through its browser today. The T3 Connect mobile instructions below apply to the upstream T3 Code app.
 
 Drive Fox from your phone, browser (`app.t3.codes`), or another desktop app while your agents run on a host computer or server. The host must stay awake and running while you work.
 
@@ -143,7 +143,7 @@ Paired computers find each other on the same Wi-Fi or over Tailscale. To reach t
 
 - **When it is used**: Fox tries the direct way first and uses the relay only if that fails.
 - **What the relay sees**: which computers connect, when, from which IP address and how much they send. It cannot read code, chats, notes or names, and it cannot pose as one of your computers.
-- **Invite word**: the relay is for invited people for now. Fox asks for the word if the relay wants one. It stays on this computer.
+- **Invite word**: the hosted relay at `relay.foxapp.us` is invitation-only. Fox asks for the word when the relay requires it. Fox saves it on this computer and sends it to the relay to sign in.
 - **Paused**: the service has daily limits. Fox shows when it goes on. The direct way works all the time.
 - **Your own relay**: under **Advanced** you can enter another address, the same on both computers. [How to run one](../../infra/fox-link/README.md).
 
