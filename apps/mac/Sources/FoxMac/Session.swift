@@ -128,11 +128,22 @@ struct SavedWorkspace: Codable {
   var windows: [SavedWorkspace]?
   var frame: String?
   var pins: Set<String>?
+  #if !FOX_STORE
+    var tabTitles: [String: String]?
+  #endif
   var tabs: Tabs
   var drafts: [String: Message]
   @MainActor init(_ w: Workspace) {
     pins = w.sidebar.pins
     tabs = w.p.restore ? w.tabs : Tabs()
+    #if !FOX_STORE
+      if w.p.restore {
+        let open = Set(tabs.ids)
+        tabTitles = w.shell.chats.reduce(into: [:]) { titles, chat in
+          if open.contains(chat.id) { titles[chat.id] = chat.title }
+        }
+      }
+    #endif
     drafts = w.drafts.compactMapValues {
       $0.text.isEmpty && $0.files.isEmpty ? nil : Message(text: $0.text, files: $0.files)
     }

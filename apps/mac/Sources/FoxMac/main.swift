@@ -31,19 +31,28 @@ if let index = CommandLine.arguments.firstIndex(of: "--engine-picture"),
   let icon = CommandLine.arguments.firstIndex(of: "--engine-icon").flatMap { position in
     CommandLine.arguments.indices.contains(position + 1) ? CommandLine.arguments[position + 1] : nil
   }
-  let welcome = Welcome(Style(preferences, offscreen: true), iconFile: icon)
-  if CommandLine.arguments.contains("--engine-error") {
-    welcome.note.stringValue = "Fox didn’t start in time."
-    welcome.local.title = "Try again"
-    welcome.showLog = true
+  let style = Style(preferences, offscreen: true)
+  let picture: NSView
+  if CommandLine.arguments.contains("--restored-workspace") {
+    picture = StartingWorkspace(
+      style, titles: ["Review changes", "Add local search"], selection: "Add local search",
+      selected: 1)
   } else {
-    welcome.starting = true
-    welcome.showProgress = true
+    let welcome = Welcome(style, iconFile: icon)
+    if CommandLine.arguments.contains("--engine-error") {
+      welcome.note.stringValue = "Fox didn’t start in time."
+      welcome.local.title = "Try again"
+      welcome.showLog = true
+    } else {
+      welcome.starting = true
+      welcome.showProgress = true
+    }
+    picture = welcome
   }
-  welcome.frame = NSRect(x: 0, y: 0, width: 620, height: 510)
-  welcome.layout()
-  guard let image = welcome.bitmapImageRepForCachingDisplay(in: welcome.bounds) else { exit(1) }
-  welcome.cacheDisplay(in: welcome.bounds, to: image)
+  picture.frame = NSRect(x: 0, y: 0, width: 620, height: 510)
+  picture.layoutSubtreeIfNeeded()
+  guard let image = picture.bitmapImageRepForCachingDisplay(in: picture.bounds) else { exit(1) }
+  picture.cacheDisplay(in: picture.bounds, to: image)
   let rendered = DispatchTime.now().uptimeNanoseconds
   guard let png = image.representation(using: .png, properties: [:]) else { exit(1) }
   do { try png.write(to: URL(filePath: CommandLine.arguments[index + 1])) } catch { exit(1) }
