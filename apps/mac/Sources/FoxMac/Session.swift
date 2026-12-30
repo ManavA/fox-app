@@ -97,15 +97,18 @@ struct SavedWorkspace: Codable {
     let text: String
     let files: [Attachment]
   }
+  var pins: Set<String>?
   var tabs: Tabs
   var drafts: [String: Message]
   @MainActor init(_ w: Workspace) {
+    pins = w.sidebar.pins
     tabs = w.p.restore ? w.tabs : Tabs()
     drafts = w.drafts.compactMapValues {
       $0.text.isEmpty && $0.files.isEmpty ? nil : Message(text: $0.text, files: $0.files)
     }
   }
   @MainActor func restore(_ w: Workspace) {
+    w.sidebar.pins = pins ?? []
     if w.p.restore { w.tabs = tabs }
     w.drafts = drafts.mapValues { item in
       let draft = Draft(w.p)

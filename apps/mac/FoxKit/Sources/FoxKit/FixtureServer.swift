@@ -154,7 +154,7 @@ public actor FixtureServer: FoxServer {
   public func providers() -> [Provider] {
     [
       .init(
-        instanceId: "devReplay", driver: "devReplay", displayName: "Preview",
+        status: "ready", instanceId: "devReplay", driver: "devReplay", displayName: "Preview",
         models: [
           .init(
             slug: "multi-turn", name: "Replay",

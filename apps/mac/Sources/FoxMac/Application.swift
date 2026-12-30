@@ -2,7 +2,7 @@ import AppKit
 import CryptoKit
 import FoxKit
 
-@MainActor final class Application: NSObject, NSToolbarDelegate {
+@MainActor final class Application: NSObject {
   let workspace: Workspace
   let main: NSWindow
   var preferences: NSWindow?
@@ -20,11 +20,6 @@ import FoxKit
   var signedOut: (() -> Void)?
   #endif
   var saveTask: Task<Void, Never>?
-  let tools = [
-    ("Toggle Sidebar", "sidebar.left"), ("Search…", "magnifyingglass"),
-    ("New Chat", "square.and.pencil"), ("Split…", "rectangle.split.2x1"),
-    ("Split with Terminal", "terminal"),
-  ]
   init(
     server: any FoxServer, live: Bool = true, window: NSWindow? = nil,
     destination: Destination? = nil, workspaceKey: SymmetricKey? = nil
@@ -57,11 +52,12 @@ import FoxKit
     main.contentMinSize = NSSize(width: 500, height: 530)
     main.contentView = workspace
     main.collectionBehavior.insert(.fullScreenPrimary)
-    main.toolbarStyle = .unifiedCompact
-    let toolbar = NSToolbar(identifier: "Workspace")
-    toolbar.delegate = self
-    toolbar.displayMode = .iconOnly
-    main.toolbar = toolbar
+    if main.styleMask.contains(.titled) {
+      main.styleMask.insert(.fullSizeContentView)
+      main.titleVisibility = .hidden
+      main.titlebarAppearsTransparent = true
+      main.titlebarSeparatorStyle = .none
+    }
     main.title = "Fox"
     workspace.commands = catalog()
     workspace.changed = { [weak self] in
@@ -123,6 +119,7 @@ import FoxKit
     let w = workspace
     if case .ready(let info) = state {
       w.connected = true
+      w.permissions = info.permissions
       w.status.stringValue = info.name
       w.status.toolTip = info.name + " · " + info.version
       w.report("")
@@ -136,6 +133,7 @@ import FoxKit
       }
     } else {
       w.connected = false
+      w.permissions.removeAll()
       w.status.stringValue = "Offline"
       switch state {
       case .connecting: if w.warning.isEmpty { w.report("Connecting…") }
@@ -176,28 +174,6 @@ import FoxKit
     preferences?.contentView = Settings(workspace)
     preferences?.makeKeyAndOrderFront(nil)
   }
-  func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    toolbarDefaultItemIdentifiers(toolbar)
-  }
-  func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    tools.enumerated().flatMap { i, t in
-      i == 1 ? [.flexibleSpace, .init(t.0)] : [NSToolbarItem.Identifier(t.0)]
-    }
-  }
-  func toolbar(
-    _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-    willBeInsertedIntoToolbar flag: Bool
-  ) -> NSToolbarItem? {
-    guard let tool = tools.first(where: { $0.0 == id.rawValue }) else { return nil }
-    let item = NSToolbarItem(itemIdentifier: id)
-    item.label = tool.0
-    item.toolTip = tool.0
-    item.image = NSImage(systemSymbolName: tool.1, accessibilityDescription: tool.0)
-    item.target = self
-    item.action = #selector(toolAction(_:))
-    return item
-  }
-  @objc func toolAction(_ sender: NSToolbarItem) { workspace.performCommand(sender.label) }
   @objc func command(_ item: NSMenuItem) { workspace.commands[item.tag].run() }
   func installMenus() {
     let bar = NSMenu()
@@ -307,12 +283,12 @@ import FoxKit
     }
     add("File", "Close Window", "w", [.shift, .command]) { _, _ in NSApp.keyWindow?.close() }
     add("Pane", "Find in Terminal…", "f") { _, w in
-      guard let terminal = w.terminal else { return }
-      w.prompt(
-        "Find in Terminal", "Search the visible terminal.", terminal.searchText, submit: "Find"
-      ) { terminal.searchText = $0 }
+      if let key = w.selected { w.panes[key]?.search(true) }
     }
-    add("Pane", "Clear Terminal Search") { _, w in w.terminal?.searchText = "" }
+    add("Pane", "Clear Terminal Search") { _, w in
+      if let key = w.selected { w.panes[key]?.search(false) }
+    }
+    add("Pane", "Terminal Copy Mode") { _, w in w.terminal?.enterCopyMode(nil) }
     add("View", "Command Palette…", "p", [.command, .shift]) { _, w in w.showPalette() }
     add("View", "Search…", "k") { a, w in
       a.main.makeKeyAndOrderFront(nil)
@@ -427,6 +403,9 @@ import FoxKit
     #if !FOX_STORE
     add("Pane", "Focus Web Address", "l", [.command, .option]) { a, w in
       if let web = w.secondary as? Browser { a.main.makeFirstResponder(web.address) }
+    }
+    add("Pane", "Reload Preview", "r") { _, w in
+      if let key = w.selected { (w.panes[key]?.content as? Browser)?.page?.reload() }
     }
     add("Pane", "Back in Browser") { _, w in (w.secondary as? Browser)?.page?.goBack() }
     #else

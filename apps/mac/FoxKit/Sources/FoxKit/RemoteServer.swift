@@ -324,6 +324,13 @@ extension RemoteServer {
     }
     return result.exit.value.providers
   }
+  public func turnItem(_ chat: ChatID, id: String) async throws -> ChatMessage? {
+    struct Detail: Decodable { let item: WireItem? }
+    let data = try await link.response(Wire.turnItem, ["threadId": chat, "itemId": id])
+    let item = try JSONDecoder().decode(ResultFrame<Detail>.self, from: data).exit.value.item
+    guard item?.id == id else { return nil }
+    return item?.row
+  }
   public func folders(_ partialPath: String) async throws -> [ServerFolder] {
     struct Folders: Decodable { let entries: [ServerFolder] }
     let data = try await link.response(Wire.browse, ["partialPath": partialPath])

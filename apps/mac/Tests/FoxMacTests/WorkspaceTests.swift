@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 import FoxKit
+import FoxTerm
 import Testing
 
 @testable import FoxMac
@@ -135,6 +136,7 @@ import Testing
     func measure(_ name: String, _ advance: (Int) -> Void) {
       var samples = [Double]()
       var updates = [Double]()
+      var layers = [Double]()
       var peak = 0
       for i in 0..<180 {
         autoreleasepool {
@@ -146,8 +148,21 @@ import Testing
           peak = max(peak, transcript.mounted)
         }
       }
+      for i in 0..<180 {
+        autoreleasepool {
+          let start = ProcessInfo.processInfo.systemUptime
+          advance(i)
+          workspace.layoutSubtreeIfNeeded()
+          workspace.displayIfNeeded()
+          CATransaction.flush()
+          layers.append(1000 * (ProcessInfo.processInfo.systemUptime - start))
+          peak = max(peak, transcript.mounted)
+        }
+      }
       samples.sort()
       updates.sort()
+      layers.sort()
+      print(name, "offscreen layer update and flush ms p95 (excludes presentation)", layers[170])
       print(name, "update only ms p95", updates[170])
       print(
         name, "bitmap", rep.pixelsWide, rep.pixelsHigh, "peak rows", peak, "ms median", samples[90],
@@ -274,4 +289,32 @@ import Testing
   b.workspace.update(shell)
   #expect(b.workspace.leaves == w.leaves)
   #expect(b.workspace.primary?.editor.string == c.editor.string)
+}
+
+@Test @MainActor func terminalControlsPreserveGrid() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  var prefs = Preferences()
+  prefs.terminalPrefix = true
+  let style = Style(prefs)
+  let term = TerminalView(frame: NSRect(x: 0, y: 0, width: 580, height: 360))
+  let host = PaneView(term, "Shell", style)
+  host.frame = term.frame
+  host.configure(style, prefs)
+  host.layoutSubtreeIfNeeded()
+  let size = term.terminalSize
+  let chord = try #require(
+    NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: .control, timestamp: 0, windowNumber: 0,
+      context: nil, characters: "\u{02}", charactersIgnoringModifiers: "b", isARepeat: false,
+      keyCode: 11))
+  term.keyDown(with: chord)
+  host.layoutSubtreeIfNeeded()
+  #expect(term.terminalSize == size)
+  term.keyDown(with: chord)
+  host.search(true)
+  #expect(term.terminalSize == size)
+  host.search(false)
+  term.enterCopyMode(nil)
+  host.layoutSubtreeIfNeeded()
+  #expect(term.terminalSize == size)
 }

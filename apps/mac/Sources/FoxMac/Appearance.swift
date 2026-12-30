@@ -17,6 +17,8 @@ struct Preferences: Codable {
   var size = 15
   var sendReturn = true
   var restore = true
+  var terminalPrefix: Bool?
+  var optionMeta: Bool?
   var origin = ""
   var agent = "codex"
   var model = ""

@@ -114,6 +114,7 @@ export const generate = Effect.gen(function* () {
     access: auth.AuthAccessTokenType,
     shell: o.ORCHESTRATION_V2_WS_METHODS.subscribeShell,
     chat: o.ORCHESTRATION_V2_WS_METHODS.subscribeThread,
+    turnItem: o.ORCHESTRATION_V2_WS_METHODS.getTurnItem,
     dispatch: o.ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
     config: WS_METHODS.serverGetConfig,
     browse: WS_METHODS.filesystemBrowse,
@@ -178,7 +179,7 @@ export const generate = Effect.gen(function* () {
         document(o.OrchestrationV2AppThreadLineage),
         "parentThreadId relationshipToParent",
       ),
-      record("Pending", document(o.OrchestrationV2PendingRuntimeRequestSummary), "id"),
+      record("Pending", document(o.OrchestrationV2PendingRuntimeRequestSummary), "id summary"),
       record(
         "Thread",
         {
@@ -250,7 +251,7 @@ export const generate = Effect.gen(function* () {
       record(
         "Item",
         shapes.Item,
-        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName command exitCode",
+        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted reason",
         {
           questions: "[WireQuestion]",
           status: "String",

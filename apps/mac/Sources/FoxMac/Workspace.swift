@@ -18,6 +18,7 @@ final class Workspace: Surface {
   var compact: Bool { bounds.width < (leaves.count > 1 ? 980 : 800) }
   let notice = NSTextField(labelWithString: "")
   var terminals = [TerminalInfo]()
+  var permissions = Set<String>()
   var providers = [Provider]()
   var archived = [String]()
   var pendingChats = Set<String>()
@@ -39,6 +40,16 @@ final class Workspace: Surface {
     needsLayout = true
   }
   var sidebar: SourceList
+  let tint = Surface(), header = Surface()
+  lazy var toggle = s.button("Toggle Sidebar", "sidebar.left") { [weak self] in
+    self?.toggleSidebar()
+  }
+  lazy var split = s.button("Split pane", "rectangle.split.2x1") { [weak self] in
+    self?.showPalette(panes: true)
+  }
+  lazy var shellButton = s.button("Split with Terminal", "terminal") { [weak self] in
+    self?.addTerminal()
+  }
   let rail = Surface(), bar = NSScrollView(), strip = Surface()
   let divider = DragHandle()
   var title: NSTextField
@@ -70,10 +81,12 @@ final class Workspace: Surface {
     material.material = .sidebar
     material.blendingMode = .behindWindow
     material.state = .active
-    rail.addSubview(material)
+    rail.subviews = [material, tint]
     shade.title = ""
     shade.paint(NSColor.black.withAlphaComponent(0.18))
-    subviews = [canvas, bar, newTab, notice, shade, rail, divider]
+    subviews = [
+      canvas, header, bar, newTab, split, shellButton, notice, shade, rail, divider, toggle,
+    ]
     notice.alignment = .center
     notice.lineBreakMode = .byTruncatingTail
     configure()
@@ -82,7 +95,12 @@ final class Workspace: Surface {
   func configure() {
     appearance = NSAppearance(named: s.dark ? .darkAqua : .aqua)
     paint(s.canvas)
-    rail.paint(s.sidebar.withAlphaComponent(0.8))
+    rail.paint(s.sidebar)
+    tint.paint(
+      s.sidebar.withAlphaComponent(
+        NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? 1 : 0.88))
+    header.paint(s.sidebar)
+    sidebar.pinned = { [weak self] in self?.changed?() }
     notice.textColor = s.amber
     notice.font = s.font(-2)
     strip.paint(s.sidebar)
@@ -95,7 +113,9 @@ final class Workspace: Surface {
     title.textColor = s.text
     status.font = s.font(-3)
     status.textColor = s.muted
-    for button in [settings, search, newTab] { button.contentTintColor = s.text }
+    for button in [toggle, shellButton, split, settings, search, newTab, add] {
+      button.contentTintColor = s.text
+    }
     settings.run = { [weak self] in self?.performCommand("Settings…") }
     search.run = { [weak self] in self?.showPalette() }
     newTab.run = { [weak self] in self?.newChat() }
@@ -103,6 +123,7 @@ final class Workspace: Surface {
   func apply(_ value: Preferences) {
     p = value
     configure()
+    for host in Array(panes.values) + Array(parked.values) { host.configure(s, p) }
     for (key, host) in panes where host.content is Conversation {
       host.removeFromSuperview()
       panes[key] = nil
@@ -176,6 +197,11 @@ final class Workspace: Surface {
     let draft = drafts[id] ?? Draft(p)
     drafts[id] = draft
     let view = Conversation(id, draft, p, server, live: live)
+    view.transcript.activity = { [weak self] command in
+      guard let self else { return }
+      sidebar.running[id] = command
+      sidebar.update(shell, current?.id)
+    }
     view.edited = { [weak self] in self?.changed?() }
     view.report = { [weak self] in self?.report($0) }
     return view
@@ -209,7 +235,7 @@ final class Workspace: Surface {
       let close = s.button("Close " + b.title, "xmark") { [weak self] in self?.close(id) }
       close.contentTintColor = s.muted
       let cell = Surface()
-      cell.paint(tabs.active == id ? s.canvas : s.sidebar, s.terminal ? 0 : 7)
+      cell.paint(tabs.active == id ? s.panel : s.sidebar, s.terminal ? 0 : 7)
       cell.subviews = [b, close]
       strip.addSubview(cell)
     }
@@ -271,6 +297,19 @@ final class Workspace: Surface {
     needsLayout = true
     window?.makeFirstResponder(v.field)
   }
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if !event.isARepeat, palette == nil, !overlay, window?.attachedSheet == nil,
+      event.modifierFlags.intersection([.command, .shift, .option, .control]) == [
+        .command, .option,
+      ],
+      let value = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(value),
+      let chat = focused, let responder = window?.firstResponder as? NSView,
+      responder.isDescendant(of: chat), chat.transcript.approveVisible(value - 1)
+    {
+      return true
+    }
+    return super.performKeyEquivalent(with: event)
+  }
   override func hitTest(_ point: NSPoint) -> NSView? {
     let p = convert(point, from: superview)
     if let palette, palette.frame.contains(p) { return super.hitTest(point) }
@@ -296,28 +335,37 @@ final class Workspace: Surface {
     divider.isHidden = rw == 0
     put(rail, 0, 0, rw, h)
     rail.put(material, 0, 0, rw, h)
-    rail.put(title, 15, 5, 110, 22)
-    rail.put(search, rw - 36, 2, 28, 28)
-    rail.put(sidebar, 8, 34, rw - 16, h - 74)
-    rail.put(add, rw - 70, 2, 28, 28)
+    let lights: CGFloat = window?.styleMask.contains(.titled) == true ? 78 : 8
+    rail.put(tint, 0, 0, rw, h)
+    put(toggle, lights, 6, 28, 28)
+    rail.put(title, lights + 35, 9, min(92, rw - lights - 108), 22)
+    rail.put(search, rw - 39, 6, 28, 28)
+    rail.put(sidebar, 8, 44, rw - 16, h - 86)
+    rail.put(add, rw - 70, 6, 28, 28)
     rail.put(settings, 10, h - 35, 28, 28)
     rail.put(status, 44, h - 31, rw - 56, 22)
-    put(divider, rw - 3, 0, 6, h)
+    put(divider, rw - 3, 42, 6, h - 42)
     let room = w - sw
-    put(bar, sw + 4, 2, room - 46, 29)
-    put(newTab, w - 37, 2, 28, 28)
-    tabWidth = max(135, min(260, floor((room - 46) / CGFloat(max(1, tabs.ids.count)))))
+    let left = sw > 0 ? sw + 5 : lights + 38
+    let available = w - left - 106
+    put(header, sw, 0, room, 42)
+    put(bar, left, 6, available, 29)
+    put(newTab, w - 102, 6, 28, 28)
+    put(shellButton, w - 70, 6, 28, 28)
+    put(split, w - 38, 6, 28, 28)
+    let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
+    tabWidth = max(146, min(260, fit))
     strip.frame = NSRect(
-      x: 0, y: 0, width: max(room - 46, tabWidth * CGFloat(tabs.ids.count)), height: 29)
+      x: 0, y: 0, width: max(available, tabWidth * CGFloat(tabs.ids.count)), height: 29)
     for (i, cell) in strip.subviews.enumerated() {
       cell.frame = NSRect(x: CGFloat(i) * tabWidth, y: 0, width: tabWidth - 2, height: 29)
-      cell.put(cell.subviews[0], 10, 1, tabWidth - 40, 27)
+      cell.put(cell.subviews[0], 10, 1, tabWidth - 38, 27)
       cell.put(cell.subviews[1], tabWidth - 30, 2, 24, 24)
       if tabs.ids[i] == tabs.active { cell.scrollToVisible(cell.bounds) }
     }
     notice.isHidden = warning.isEmpty
-    put(notice, sw + 10, 34, room - 20, 22)
-    let top: CGFloat = warning.isEmpty ? 34 : 60
+    put(notice, sw + 10, 44, room - 20, 22)
+    let top: CGFloat = warning.isEmpty ? 46 : 70
     put(canvas, sw, top, room, h - top)
     layoutPanes()
     start.isHidden = !hasShell || !leaves.isEmpty || !connected

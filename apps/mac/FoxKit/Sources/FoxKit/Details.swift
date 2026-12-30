@@ -108,6 +108,7 @@ public struct ModelSetting: Codable, Sendable, Equatable {
   }
 }
 public struct Provider: Decodable, Sendable {
+  public let status: String?
   public let instanceId, driver: String
   public let displayName: String?
   public let models: [Model]
@@ -147,7 +148,10 @@ extension TerminalRef {
     return NativeAgent(rawValue: String(parts[1]))
   }
 }
-struct WireCommandText: Codable { let text: String }
+struct WireCommandText: Codable {
+  let text: String
+  let cwd: String?
+}
 enum JSONValue: Codable, Sendable {
   case string(String)
   case bool(Bool)

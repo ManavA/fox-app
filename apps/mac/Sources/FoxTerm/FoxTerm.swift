@@ -40,7 +40,19 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   private var idle: Task<Void, Never>?
   private var draggingText: NSPoint?
   private var copyAnchor: Int?
-  private var copyMode = false
+  package var prefixEnabled = false {
+    didSet { if !prefixEnabled { prefix = false } }
+  }
+  package var prefixAction: ((String) -> Void)?
+  package var modeChanged: ((Bool, Bool) -> Void)?
+  private var prefix = false { didSet { if oldValue != prefix { modeChanged?(prefix, copyMode) } } }
+  private var copyMode = false {
+    didSet { if oldValue != copyMode { modeChanged?(prefix, copyMode) } }
+  }
+  public override func resignFirstResponder() -> Bool {
+    prefix = false
+    return super.resignFirstResponder()
+  }
   private var manualPan = false
   private var viewport = Viewport()
   private var anchor: Int?
@@ -264,6 +276,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
   @objc public func useMySize(_ sender: Any?) { requests?.yield(.takeOver(terminalSize)) }
 
+  package func offscreenBitmap() -> CGImage? {
+    Renderer.fallback?.bitmap(engine.access { DisplayFrame($0) }, viewport)
+  }
   public override func updateLayer() {
     guard visible else {
       releaseSurface()
@@ -390,6 +405,29 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     }
   }
   public override func keyDown(with event: NSEvent) {
+    if prefixEnabled && !copyMode && !hasMarkedText() {
+      let key = event.charactersIgnoringModifiers ?? ""
+      let chord =
+        key.lowercased() == "b"
+        && event.modifierFlags.intersection([.control, .command, .option, .shift]) == .control
+      if prefix {
+        prefix = false
+        if chord {
+          send(Data([2]))
+        } else if key == "[" {
+          enterCopyMode(nil)
+        } else if key == "?" {
+          prefix = true
+        } else {
+          prefixAction?(key)
+        }
+        return
+      }
+      if chord && !event.isARepeat {
+        prefix = true
+        return
+      }
+    }
     if copyMode {
       let motions: [UInt16: String] = [
         123: "h", 124: "l", 125: "j", 126: "k", 116: "u", 121: "d", 115: "g", 119: "G", 53: "q",

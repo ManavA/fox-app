@@ -79,6 +79,15 @@ private let frames = #"""
 }
 
 @Test func runtimeRows() throws {
+  let edit = Data(
+    #"{"id":"edit","type":"file_change","fileName":"math.ts","oldStr":"a\nb\n","newStr":"a\nc\n"}"#
+      .utf8)
+  let row = try #require(JSONDecoder().decode(WireItem.self, from: edit).row)
+  guard case .diff(_, let patch) = row.detail else {
+    Issue.record("Missing edit")
+    return
+  }
+  #expect(patch == " a\n-b\n+c")
   for type in ["approval_request", "reasoning"] {
     let data = Data(
       #"{"id":"i","type":"\#(type)","requestId":"r","prompt":"Check?","text":"Thinking","status":"running"}"#

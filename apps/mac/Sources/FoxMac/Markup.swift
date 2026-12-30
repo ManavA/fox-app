@@ -17,7 +17,8 @@ extension Style {
     let mono = font(-1, mono: true)
     let prose = font(0, dark ? .init(-0.14) : .regular)
     var code = false
-    var inTable = false
+    var grid: NSTextTable?
+    var tableRow = 0
     for line in message.text.trimmingCharacters(in: .newlines).components(separatedBy: "\n") {
       if message.role == .assistant && line.hasPrefix("```") {
         code.toggle()
@@ -28,32 +29,45 @@ extension Style {
           separator: "|", omittingEmptySubsequences: false
         ).map { $0.trimmingCharacters(in: .whitespaces) }
         if cells.allSatisfy({ $0.allSatisfy { "-:".contains($0) } }) { continue }
-        let table = NSMutableParagraphStyle()
-        table.tabStops = []
-        table.defaultTabInterval = size * 6
-        table.lineSpacing = 5
-        if body.length > 0 { add("\n", prose, text) }
-        let row = cells.joined(separator: "\t").replacingOccurrences(of: "`", with: "")
-        body.append(
-          NSAttributedString(
-            string: row,
-            attributes: [
-              .font: font(-1, inTable ? .regular : .medium, mono: true),
-              .foregroundColor: inTable ? text : muted, .paragraphStyle: table,
-            ]))
-        inTable = true
-        continue
+        if grid?.numberOfColumns != cells.count {
+          let table = NSTextTable()
+          table.numberOfColumns = cells.count
+          table.layoutAlgorithm = .fixedLayoutAlgorithm
+          table.collapsesBorders = true
+          grid = table
+          tableRow = 0
+        }
+        if let grid {
+          for (column, cell) in cells.enumerated() {
+            if body.length > 0 { add("\n", prose, text) }
+            let block = NSTextTableBlock(
+              table: grid, startingRow: tableRow, rowSpan: 1, startingColumn: column, columnSpan: 1)
+            block.setWidth(5, type: .absoluteValueType, for: .padding)
+            block.setWidth(1, type: .absoluteValueType, for: .border)
+            block.setBorderColor(self.line.withAlphaComponent(0.45))
+            block.backgroundColor = tableRow == 0 ? raised : panel
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.textBlocks = [block]
+            body.append(
+              NSAttributedString(
+                string: cell.isEmpty ? " " : cell.replacingOccurrences(of: "`", with: ""),
+                attributes: [
+                  .font: font(-1, tableRow == 0 ? .semibold : .regular), .foregroundColor: text,
+                  .paragraphStyle: paragraph,
+                ]))
+          }
+          tableRow += 1
+          continue
+        }
       }
-      inTable = false
+      grid = nil
       if body.length > 0 { add("\n", prose, text) }
-      if case .approval = message.detail {
-        add(line, mono, text)
-      } else if message.role == .diff {
+      if message.role == .diff {
         let color =
           line.hasPrefix("+++") || line.hasPrefix("---")
           ? muted : line.hasPrefix("+") ? green : line.hasPrefix("-") ? red : muted
         add(line, mono, color)
-      } else if code || message.role == .tool {
+      } else if code || message.role == .tool || message.requestKind != nil {
         let start = body.length
         add(line, mono, text)
         let source = line as NSString
@@ -74,7 +88,11 @@ extension Style {
         let plain =
           heading
           ? String(line.drop(while: { $0 == "#" || $0 == " " }))
-          : line.replacingOccurrences(of: "^- ", with: "• ", options: .regularExpression)
+          : line.hasPrefix("- [ ] ")
+            ? "☐ " + String(line.dropFirst(6))
+            : line.prefix(6).lowercased() == "- [x] "
+              ? "☑ " + String(line.dropFirst(6))
+              : line.hasPrefix("- ") ? "• " + String(line.dropFirst(2)) : line
         if !plain.contains(where: { "*_[]`~".contains($0) }) {
           add(plain, heading ? font(2, .medium) : prose, text)
           continue
@@ -97,7 +115,10 @@ extension Style {
           add(
             String(parsed[run.range].characters), f, inline || run.link != nil ? accent : text,
             inline ? raised : nil)
-          if let link = run.link, ["https", "http"].contains(link.scheme) {
+          if let link = run.link, webAddress(link.absoluteString) != nil {
+            body.addAttribute(
+              .toolTip, value: link.absoluteString,
+              range: NSRange(location: start, length: body.length - start))
             body.addAttribute(
               .link, value: link, range: NSRange(location: start, length: body.length - start))
           }
@@ -121,6 +142,8 @@ final class MessageRow: Surface {
 
   func bind(
     _ item: ChatMessage, width: CGFloat, style s: Style, open: Bool, answer: String?,
+    agent: String, root: String?, proposal: ChatMessage?, groupCount: Int?, showGroup: Bool,
+    toggleGroup: @escaping () -> Void, failure: String?,
     toggle: @escaping () -> Void, respond: @escaping (String) -> Void
   ) -> CGFloat {
     for child in box.subviews where child !== disclosureButton && !(child is NSTextField) {
@@ -132,21 +155,34 @@ final class MessageRow: Surface {
     let x = floor((width - column) / 2) + indent
 
     let disclosure =
-      item.role == .tool || (item.role == .assistant && item.text.hasPrefix("<think>"))
+      item.role == .diff || item.role == .tool
+      || (item.role == .assistant && item.text.hasPrefix("<think>"))
     let question = item.role == .question && !item.responses.isEmpty
     let user = item.role == .user
-    let inset: CGFloat = user || question || item.role == .diff ? 14 : 2
+    let inset: CGFloat = user || question ? 14 : open && disclosure ? 10 : 2
     var y: CGFloat = inset
+    if let groupCount {
+      let group = s.button(
+        "  \(groupCount) steps", showGroup ? "chevron.down" : "chevron.right", toggleGroup)
+      group.imagePosition = .imageLeading
+      group.alignment = .left
+      group.contentTintColor = s.muted
+      box.put(group, 2, 2, w - 4, 24)
+      if !showGroup {
+        disclosureButton?.isHidden = true
+        (box.subviews.first { $0 is NSTextField })?.isHidden = true
+        if tinted {
+          box.paint(.clear)
+          tinted = false
+        }
+        put(box, x, 4, w, 28)
+        return 36
+      }
+      y += 28
+    }
     disclosureButton?.isHidden = !disclosure
     if disclosure {
-      let title: String
-      if item.role == .tool && item.detail != .thinking {
-        let summary = String(item.text.prefix(while: { $0 != "\n" }))
-        let status = item.state == .completed ? "" : " · " + item.state.rawValue.capitalized
-        title = "  " + (summary.isEmpty ? "Tool details" : summary) + status
-      } else {
-        title = "  Thinking"
-      }
+      let title = "  " + item.toolTitle
       let control = disclosureButton ?? s.button(title, nil, toggle)
       disclosureButton = control
       control.title = title
@@ -157,8 +193,8 @@ final class MessageRow: Surface {
       control.imagePosition = .imageLeading
       control.alignment = .left
       control.lineBreakMode = .byTruncatingMiddle
-      control.font = s.font(-2, .medium, mono: item.role == .tool)
-      control.contentTintColor = s.muted
+      control.font = s.font(-2, .medium)
+      control.contentTintColor = item.state == .failed ? s.red : s.muted
       control.setAccessibilityLabel((open ? "Collapse " : "Expand ") + title)
       box.put(control, inset, y, w - 2 * inset, 24)
       y += 26
@@ -172,7 +208,39 @@ final class MessageRow: Surface {
         content.text = String(content.text.dropFirst(7)).replacingOccurrences(
           of: "</think>", with: "")
       }
-      body.attributedStringValue = s.rich(content)
+      if let root, item.role == .diff {
+        for marker in ["--- ", "+++ "] {
+          content.text = content.text.replacingOccurrences(
+            of: "\n" + marker + root + "/", with: "\n" + marker)
+        }
+      }
+      if item.needsBody { content.text += "\n" + (failure ?? "Loading…") }
+      if case .tool(let input, let output, _) = item.detail, input != nil, let output,
+        !output.isEmpty
+      {
+        content.text = output
+      }
+      let value = NSMutableAttributedString()
+      if case .approval(_, _, _, nil) = item.detail, question {
+        let heading = item.approvalHeading(agent)
+        value.append(
+          NSAttributedString(
+            string: heading + "\n\n",
+            attributes: [.font: s.font(1, .semibold), .foregroundColor: s.text]))
+        if let root, content.text.hasPrefix(root + "/") { content.text.removeFirst(root.count + 1) }
+      }
+      value.append(s.rich(content))
+      if let proposal, case .diff(_, let patch) = proposal.detail {
+        var edit = proposal
+        edit.text = patch ?? failure ?? "Loading changes…"
+        if case .diff(let path, _) = proposal.detail {
+          let headers = "--- " + path + "\n+++ " + path + "\n"
+          if edit.text.hasPrefix(headers) { edit.text.removeFirst(headers.count) }
+        }
+        value.append(NSAttributedString(string: "\n\n", attributes: [.font: s.font(-4)]))
+        value.append(s.rich(edit))
+      }
+      body.attributedStringValue = value
       body.setAccessibilityLabel(user ? "You" : item.role.rawValue.capitalized)
       let measure = w - inset * 2
       let height =
@@ -187,13 +255,17 @@ final class MessageRow: Surface {
     if question && !item.responses.isEmpty {
       var left = inset
       y += 9
-      for choice in item.responses {
+      for (index, choice) in item.responses.enumerated() {
         let b = s.button(choice) { respond(choice) }
+        if case .approval = item.detail, index < 9 {
+          b.title = choice + "   ⌥⌘" + String(index + 1)
+        }
         b.isEnabled = answer == nil
         let selected = answer == choice
-        b.contentTintColor = selected ? s.canvas : s.accent
+        let primary = selected || (choice == "Allow once" && answer == nil)
+        b.contentTintColor = primary ? s.canvas : s.text
         b.paint(
-          selected ? s.accent : s.canvas, s.terminal ? 0 : 7, s.accent.withAlphaComponent(0.45))
+          primary ? s.accent : s.canvas, s.terminal ? 0 : 7, s.accent.withAlphaComponent(0.45))
         let length = min(w - 2 * inset, b.intrinsicContentSize.width + 24)
         if left + length > w - inset {
           left = inset
@@ -205,7 +277,7 @@ final class MessageRow: Surface {
       y += 30
     }
     y += inset
-    if question || user || item.role == .diff {
+    if question || user || (open && disclosure) {
       tinted = true
       box.paint(
         user ? s.message : s.panel, s.terminal ? 0 : 10,

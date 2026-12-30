@@ -1,27 +1,26 @@
-# Fox Native · APP round 2
+# Fox Native · APP round 3
 
-Fox Native finds an existing local host or accepts a pairing link. First use needs a fresh link from Fox Settings → Access. The app starts no server and imports no credentials. It stores sessions and workspace keys under com.foxapp.native in Keychain. Drafts and tabs are encrypted. Disconnects preserve the open view.
+Idle chats show time without icons. Sections fold after six chats. Pins stay in the encrypted workspace. Hover for actions. The tinted sidebar shares a title bar with tabs. Waiting summaries come from the server. Running commands appear for mounted chats.
 
-Projects, chats, model choices, streaming, queue, stop, questions and approvals use FoxKit. FoxTerm shares tabs with chat and supports four resizable panes, keyboard focus and zoom. The sidebar overlays narrow windows.
+Approvals describe the action. ⌥⌘1–9 chooses a visible option in the focused chat. Provider choices take precedence. Edit previews require an adjacent pending edit with matching run and path. Expanding a tool fetches omitted output or patches. Completed steps fold together.
+
+Terminal panes follow the theme. ⌘F searches history. ⇧⌘C starts copy mode. Enable ⌃B hints in Settings. Agents and access scopes reflect the server. Added browser reload, Markdown tables, task marks and link destinations.
 
 ## Evidence
 
-16 optimized tests passed. An isolated server with Replay and an in-memory session store exercised pairing, 20 chats, six shells, approvals, queue, questions, stop and simulated sleep/wake. Eleven offscreen PNGs are in app-pictures2.
-
-With 5,000+ synthetic messages, peak mounted rows were 17. At 1230 × 812, p95 bitmap frames took 10.35 ms scrolling and 8.95 ms streaming. Both exceed 8.33 ms. Update alone took 1.39 and 0.47 ms respectively.
-
-SwiftPM couldn't write its output map here. FOX_DIRECT_BUILD=1 scripts/fox-mac/build-app.sh produced a verified ad hoc Apple Silicon bundle. Exclude .proof from commits.
+scripts/fox-mac/check-app.sh runs isolated release checks. 43 tests passed. Standalone welcome bitmap took 321 ms. Replay used 64 MiB with 20 created chats and six shells. Separate 5,000-message scroll/stream p95s were 1.37/0.19 ms for layer updates and 9.02/8.84 ms for bitmaps.
+Reviewed 21 offscreen images in app-pictures3. The ad hoc bundle verified but its offscreen probe aborted in the sandbox. The standalone binary rendered.
 
 ## Remaining
 
-Attachments are text only. Tab tear-off and terminal prefix/copy mode are missing. FoxKit could forward run.created for other clients’ queues and supply patches for path-only diffs.
+No pane drag or tear-off, server history or welcome counts, image uploads, inline images, code block controls, Mermaid viewer, shortcut editing, notifications, menu item, quick entry, FoxDB or Git panels. Access is read-only.
 
-On screen, test local discovery, Keychain relaunch, Codex and Claude Code, gestures, drag, shortcuts, full screen, Services, VoiceOver, contrast and reduced motion. Measure launch, memory and 120 Hz typing during an hour of use.
+On screen, verify packaged launch, traffic lights, hover, VoiceOver, approval focus across splits, provider session scope, reconnect, IME, clipboard and sustained 120 Hz presentation and memory.
 
 ## Intended commits
 
-- Sync FoxKit from KIT
-- Pair Fox Native and restore encrypted workspaces
-- Connect chat and requests to Fox
-- Host FoxTerm in tabs and split panes
-- Test Replay workflows and package Fox Native
+- feat(mac) Simplify sidebar and unify window controls
+- feat(kit) Fetch omitted turn details
+- feat(mac) Review approvals, tool results and Markdown
+- feat(mac) Theme terminals and add search, prefix keys and settings
+- test(mac) Check release performance and capture Replay sessions
