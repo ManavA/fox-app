@@ -2,7 +2,7 @@
 
 # Fox
 
-**Run Claude Code, Codex and OpenCode side by side on your Mac.** Give each agent a branch, watch the tests in a terminal and try the result in a browser beside the chat. Agents can share a map of your code and remember decisions across chats.
+**Run Claude Code, Codex, DeepSeek, Grok, Muse Code, Gemini, Copilot, OpenCode and more side by side on your Mac.** Give each agent a branch, watch the tests in a terminal and try the result in a browser beside the chat. Agents can share a map of your code and remember decisions across chats.
 
 [Install beta 2](#install-beta-2) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
 
@@ -175,10 +175,14 @@ Fox 2.0.0 beta 2 is free. The signed, Apple-notarized download is 264 MB and req
 
 ## Supported agents
 
+Fox has built-in support for Claude Code, Codex, OpenCode, Google Antigravity (Gemini), Grok Build, GitHub Copilot, Muse Code, Kiro, Pi and fx. It also runs DeepSeek Harness and other agents that speak the [Agent Client Protocol](./docs/user/providers-acp.md). DeepSeek and OpenRouter models can run [inside Claude Code](./docs/user/providers-claude.md#openrouter-and-deepseek) too.
+
+Mix them in one project. For example, let Codex lead a group with a DeepSeek worker on the tests and a Grok worker on the docs.
+
 Choose providers on the machine running the agent in **Settings → Providers**. You can change model or provider mid-chat. Each provider has its own account requirements and charges.
 
 <details>
-<summary>Setup and capabilities for Codex, Claude Code, OpenCode and other agents</summary>
+<summary>Set up each agent</summary>
 
 | Agent and guide                                                       | Setup and capabilities                                                                                                                         |
 | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
