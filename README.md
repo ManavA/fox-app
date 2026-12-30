@@ -320,7 +320,7 @@ A local model can suggest edits to skills you’ve saved. If you enable testing,
 
 Fox is building a list of models it can download, with each model’s job, size and licence. **Try it** compares the model with the built-in rules on your computer. Fox turns it on for a kind of choice only if it clearly beats those rules on that computer.
 
-We ran this version on Linux with an NVIDIA card, which needs driver 580 or newer. Linux with AMD graphics and Macs with Apple silicon are built in but not tested yet.
+We ran the recommended model on a Mac with an M4 Max and on Linux with an NVIDIA card, which needs driver 580 or newer. It gave the same number of correct answers on both: 184 of 198. Linux with AMD graphics is built in but not tested yet.
 
 Perplexity’s PPLX Decider Flash is the first choice for small decisions. It has 4 billion parameters and uses the Apache 2.0 licence. The download is 3.8 GB. It needs about 4.5 GB of free graphics memory or Mac memory.
 
