@@ -404,7 +404,12 @@ export class LocalModelDownloads {
       ) {
         throw new Error("The model download host is not allowed.");
       }
-      const response = await this.#fetch(url, { headers, redirect: "manual", signal });
+      const response = await this.#fetch(url, { headers, redirect: "manual", signal }).catch(
+        (cause: unknown) => {
+          if (signal.aborted || !(cause instanceof TypeError)) throw cause;
+          throw new Error("Check your internet connection, then try again.", { cause });
+        },
+      );
       if (![301, 302, 303, 307, 308].includes(response.status)) return response;
       await response.body?.cancel();
       const location = response.headers.get("location");

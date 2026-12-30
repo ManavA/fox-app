@@ -510,7 +510,9 @@ const make = Effect.gen(function* () {
             ? cause
             : new DecisionSettingsError({
                 message:
-                  "Fox could not complete this action. A running model must be stopped before removal.",
+                  action.action === "remove"
+                    ? "Fox could not remove this model. Stop it first if it is running."
+                    : "Fox could not complete this action.",
               }),
       }),
     ),

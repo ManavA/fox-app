@@ -4,7 +4,7 @@ Open **Settings → Local models** on the computer running Fox. The first line s
 
 Choose **Download** to get the model. On Apple silicon the signed Fox app includes the runner. On Linux the model row includes the runner in the download size when Fox needs to install it. **Pause** keeps the downloaded portion so you can resume it. Fox checks the files before using them. Use **Remove** in the row menu to free its space, including a partial download. A paired phone can view status. The host’s desktop app or startup link is required to manage downloads.
 
-For small choices, choose **Try on this Mac** or **Try on this computer**. Fox shows how many examples the rules and the model got right, including a separate set of examples held back for the trial. Fox can use a model automatically for a choice that passes. **Turn on anyway** is available after a trial that leaves it off. See [Decision engine](decision-engine.md).
+For small choices, choose **Try on this Mac** or **Try on this computer**. Fox shows how many examples the rules and the model got right, including a separate set of examples held back for the trial. Fox can use a model automatically for a choice that passes. Choose **Turn on** after a trial if you want to use a model that Fox left off. See [Decision engine](decision-engine.md).
 
 For titles, commit messages, and pull request text, download Qwen3.5-4B. In **Settings → Providers**, add **On this computer** as a text generator and choose it for each job you want it to do. The download alone leaves your current choices in place. Ollama and LM Studio are also available from Providers. If a small-choice trial is running, a writing job can wait for the shared runner.
 

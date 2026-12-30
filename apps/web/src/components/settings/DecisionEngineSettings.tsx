@@ -76,14 +76,11 @@ function EnvironmentSettings({
     );
   }
 
-  const onAction = async (input: DecisionAction) => {
+  const onAction = (input: DecisionAction) => {
     setPending(true);
-    try {
-      await command({ environmentId, input });
-      query.refresh();
-    } finally {
-      setPending(false);
-    }
+    void command({ environmentId, input })
+      .then(() => query.refresh())
+      .finally(() => setPending(false));
   };
   const props = {
     status: { ...query.data, canManage: query.data.canManage && canWrite },
@@ -108,6 +105,9 @@ function formatGB(bytes: number) {
 export function LocalModelsSettings({ status, onAction, pending, environmentId }: SettingsProps) {
   const gt = useGT();
   const disabled = pending || !status.canManage;
+  const downloadBusy = status.models.some(
+    ({ download }) => download.state === "downloading" || download.state === "checking",
+  );
   const { chip, diskBytes, memoryBytes, systemMemoryBytes, gpuName, freeMemoryBytes, platform } =
     status.hardware;
   const displayedMemory = systemMemoryBytes ?? memoryBytes;
@@ -133,6 +133,7 @@ export function LocalModelsSettings({ status, onAction, pending, environmentId }
           model={model}
           status={status}
           disabled={disabled}
+          downloadBusy={downloadBusy}
           onAction={onAction}
           environmentId={environmentId}
         />
@@ -143,14 +144,29 @@ export function LocalModelsSettings({ status, onAction, pending, environmentId }
   const smallChoices = fits.filter(({ entry }) => entry.id !== textModelId);
   const textModels = fits.filter(({ entry }) => entry.id === textModelId);
   const tooLarge = models.filter(({ fit }) => fit.rating === "does-not-fit");
+  const unavailableReason =
+    platform === "unsupported" || memoryBytes === null ? tooLarge[0]?.fit.reason : null;
 
   return (
     <>
+      {status.trialRunning || status.trialError ? (
+        <div className="px-3 text-sm sm:px-4">
+          {status.trialRunning ? <p role="status">{gt`Trial running…`}</p> : null}
+          {status.trialError ? (
+            <p className="text-destructive" role="alert">
+              {status.trialError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       <p className="px-3 text-sm sm:px-4">
         {hardware
           ? gt`This computer: ${{ hardware }}`
           : gt`This computer: hardware details unavailable`}
       </p>
+      {unavailableReason ? (
+        <p className="px-3 text-sm text-muted-foreground sm:px-4">{unavailableReason}</p>
+      ) : null}
       {platform === "apple-silicon" && status.runner === "missing" ? (
         <p className="px-3 text-sm text-muted-foreground sm:px-4">
           {gt`This copy of Fox does not include the local model runner.`}
@@ -165,19 +181,12 @@ export function LocalModelsSettings({ status, onAction, pending, environmentId }
         <SettingsSection title={gt`Titles and commit messages`}>{rows(textModels)}</SettingsSection>
       ) : null}
       {tooLarge.length > 0 ? (
-        <FoldedSettingsSection id="local-models-larger" title={gt`Needs a larger computer`}>
+        <FoldedSettingsSection
+          id="local-models-larger"
+          title={unavailableReason ? gt`Unavailable` : gt`Needs a larger computer`}
+        >
           {rows(tooLarge)}
         </FoldedSettingsSection>
-      ) : null}
-      {status.trialRunning || status.trialError ? (
-        <div className="px-3 text-sm sm:px-4">
-          {status.trialRunning ? <p role="status">{gt`Trial running…`}</p> : null}
-          {status.trialError ? (
-            <p className="text-destructive" role="alert">
-              {status.trialError}
-            </p>
-          ) : null}
-        </div>
       ) : null}
       <ModelRunnerSettings
         key={status.settings.programPath}
@@ -193,12 +202,14 @@ function ModelRow({
   model,
   status,
   disabled,
+  downloadBusy,
   onAction,
   environmentId,
 }: {
   model: DecisionStatus["models"][number];
   status: DecisionStatus;
   disabled: boolean;
+  downloadBusy: boolean;
   onAction: SettingsProps["onAction"];
   environmentId: EnvironmentId | undefined;
 }) {
@@ -240,9 +251,9 @@ function ModelRow({
     : gt`Helps spot worker questions, match saved lessons, and prioritize caller checks.`;
   return (
     <li className="space-y-2 px-3 py-3 sm:px-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h3 className="text-sm font-medium">{name}</h3>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1">
+        <h3 className="self-center text-sm font-medium">{name}</h3>
+        <div className="col-span-2 row-start-2 space-y-1 sm:col-span-1">
           <p className="text-sm text-muted-foreground">{purpose}</p>
           <p className="text-xs text-muted-foreground">{gt`${{ size }} GB, ${{ license }}`}</p>
           {runnerBytes > 0 && fit.compatible && !downloading && !checking ? (
@@ -250,9 +261,13 @@ function ModelRow({
               {gt`${{ size: formatGB(remainingBytes + runnerBytes) }} GB to download, including the runner`}
             </p>
           ) : null}
-          {fit.reason ? <p className="text-xs text-muted-foreground">{fit.reason}</p> : null}
+          {fit.reason &&
+          status.hardware.platform !== "unsupported" &&
+          status.hardware.memoryBytes !== null ? (
+            <p className="text-xs text-muted-foreground">{fit.reason}</p>
+          ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="col-start-2 row-start-1 flex items-center gap-1 sm:row-span-2">
           {downloading ? (
             <Button
               size="sm"
@@ -294,18 +309,20 @@ function ModelRow({
                   onAction(
                     active
                       ? { action: "model-off", modelId: entry.id }
-                      : { action: "select", modelId: entry.id, force: !better },
+                      : selected && hasEnabledKind
+                        ? { action: "enabled", enabled: true }
+                        : { action: "select", modelId: entry.id, force: !better },
                   )
                 }
               >
-                {active ? gt`Off` : gt`On`}
+                {active ? gt`Turn off` : gt`Turn on`}
               </Button>
             )
           ) : installed && mac ? null : (
             <Button
               size="sm"
               variant="outline"
-              disabled={disabled || !fit.compatible}
+              disabled={disabled || !fit.compatible || downloadBusy}
               aria-label={resumable ? gt`Resume download of ${{ name }}` : gt`Download ${{ name }}`}
               onClick={() => send("download")}
             >

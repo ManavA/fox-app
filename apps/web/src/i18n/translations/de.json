@@ -14854,7 +14854,6 @@
   "36dcbdfecc0d78f1": ["Diese haben noch ihre Änderungen: ", ["names"], ". Prüfe sie selbst."],
   "f98f2bbd187874ad": ["Diese haben noch ihre Änderungen: ", ["names"], ". Um sie rückgängig zu machen, stoppe zuerst jeden Agenten in diesem Ordner und führe dann das hier in einem Terminal aus. Seitdem hinzugefügte Dateien bleiben."],
   "4546893ce077a93f": ["Fox hat die Commit-Hooks nicht ausgeführt: ", ["hooks"]],
-  "b447d6cc43e835b5": "An",
   "080bfd8ab68f8753": ["Download von ", ["name"], " fortsetzen"],
   "61a3d1ef248832b0": [["name"], " herunterladen"],
   "c2a488045eec8479": "Modellausführung gestoppt",
@@ -14888,24 +14887,9 @@
   "f39d879d3d5ea5b9": "Auf diesem Computer",
   "ce0558b3d242cb2c": "Aktualisiere diese Umgebung, um den integrierten Textgenerator zu verwenden.",
   "fa26305507cc6941": "Apple-Chip",
-  "0addddbe685982af": [
-    [
-      "memory"
-    ],
-    " GB Arbeitsspeicher"
-  ],
-  "ac5c0699f2bf9135": [
-    [
-      "free"
-    ],
-    " GB frei"
-  ],
-  "185a03928db1db14": [
-    "Dieser Computer: ",
-    [
-      "hardware"
-    ]
-  ],
+  "0addddbe685982af": [["memory"], " GB Arbeitsspeicher"],
+  "ac5c0699f2bf9135": [["free"], " GB frei"],
+  "185a03928db1db14": ["Dieser Computer: ", ["hardware"]],
   "762d4363369e82da": "Dieser Computer: Hardwaredaten fehlen",
   "02b06b6febd20125": "Kleine Entscheidungen",
   "ee0a00dc1e620f5e": "Titel und Commit-Nachrichten",
@@ -14914,36 +14898,10 @@
   "cee55f65dad23097": "Auf diesem Computer ausprobieren",
   "990bfca747769ae2": "Schreibt Chat-Titel, Commit-Nachrichten und Pull-Request-Texte auf diesem Computer.",
   "ad0c2496f53ad505": "Erkennt Fragen von Workern, sucht passende gespeicherte Erkenntnisse und priorisiert Aufruferprüfungen.",
-  "c9208c87980a3e8f": [
-    [
-      "size"
-    ],
-    " GB, ",
-    [
-      "license"
-    ]
-  ],
-  "2cbf081562042e0c": [
-    [
-      "tryLabel"
-    ],
-    ": ",
-    [
-      "name"
-    ]
-  ],
-  "263a68303cccdf1c": [
-    "Aktionen für ",
-    [
-      "name"
-    ]
-  ],
-  "0296cd31e7e43dfc": [
-    [
-      "progress"
-    ],
-    " Prozent"
-  ],
+  "c9208c87980a3e8f": [["size"], " GB, ", ["license"]],
+  "2cbf081562042e0c": [["tryLabel"], ": ", ["name"]],
+  "263a68303cccdf1c": ["Aktionen für ", ["name"]],
+  "0296cd31e7e43dfc": [["progress"], " Prozent"],
   "114b17de5d4b8a92": "Datei wird geprüft",
   "11fbf275fa170b96": "Wähle unter Einstellungen → Anbieter für jede gewünschte Textaufgabe Auf diesem Computer aus.",
   "c0c04933e2aa4ab4": "Besser als die Regeln auf diesem Computer",
@@ -14953,70 +14911,18 @@
   "f7fa329011e13dd6": "Worker, die indirekt etwas fragen, erscheinen unter Deine Aufmerksamkeit.",
   "67c38c6964043315": "Eine passende gespeicherte Erkenntnis kann dem Agenten beim Chatstart angeboten werden.",
   "e2defbdf3150c84b": "Prüfungen der vermutlich wichtigsten Aufrufer stehen zuerst.",
-  "15dca4b4f0a4f51e": [
-    [
-      "wrong"
-    ],
-    " falsch, ",
-    [
-      "unsure"
-    ],
-    " unsicher, ",
-    [
-      "harmful"
-    ],
-    " schädlich"
-  ],
-  "c8671ca8f057c183": [
-    [
-      "calls"
-    ],
-    " Modellaufrufe, Median ",
-    [
-      "median"
-    ],
-    " ms"
-  ],
+  "15dca4b4f0a4f51e": [["wrong"], " falsch, ", ["unsure"], " unsicher, ", ["harmful"], " schädlich"],
+  "c8671ca8f057c183": [["calls"], " Modellaufrufe, Median ", ["median"], " ms"],
   "e8f853ea51321f6c": "dem Modell",
   "ce1ed92f705dc093": "Durch den Test aktiviert",
   "9d1287db888f6bcb": "Durch den Test ausgeschaltet",
-  "e75d06659574f1b5": [
-    "Mit Regeln: ",
-    [
-      "right"
-    ],
-    " von ",
-    [
-      "total"
-    ],
-    "."
-  ],
-  "975a55ff9e4a0abc": [
-    "Mit ",
-    [
-      "model"
-    ],
-    ": ",
-    [
-      "right"
-    ],
-    " von ",
-    [
-      "total"
-    ],
-    "."
-  ],
+  "e75d06659574f1b5": ["Mit Regeln: ", ["right"], " von ", ["total"], "."],
+  "975a55ff9e4a0abc": ["Mit ", ["model"], ": ", ["right"], " von ", ["total"], "."],
   "be6d19e415f0572e": "Testdetails",
   "1df1e192a1af0cd3": "Erster Satz",
   "42c31bba1d3d79aa": "Unabhängiger Satz",
   "8ecb3d65dd6a4bb5": "Die Regeln reichten aus",
-  "b188f740991dcfb2": [
-    "Modell, ",
-    [
-      "confidence"
-    ],
-    " Prozent sicher"
-  ],
+  "b188f740991dcfb2": ["Modell, ", ["confidence"], " Prozent sicher"],
   "6d1433c7ab71db75": "Unsicher, unverändert gelassen",
   "d3f14bae0a5b1fab": [["free"], " von ", ["total"], " GB Grafikspeicher frei"],
   "ab08aafbad377d0b": [["size"], " GB Download inklusive Laufzeitprogramm"],
