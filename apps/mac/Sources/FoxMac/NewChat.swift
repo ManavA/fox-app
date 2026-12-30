@@ -44,6 +44,11 @@ extension Provider {
       "Permissions", ["Ask for approval", "Accept edits", "Automatic", "Full access"],
       "Ask for approval"
     ) { _ in }
+    #if !FOX_STORE
+      if let index = modes.firstIndex(of: w.p.threadPermissions ?? "") {
+        mode.selectItem(at: index)
+      }
+    #endif
     panel.messageText = "New Chat"
     panel.informativeText =
       "Choose a branch. Fox creates a worktree for branches without a checkout."
@@ -113,8 +118,14 @@ extension Provider {
       else { return }
       let provider = providers[agent.indexOfSelectedItem]
       guard provider.models.indices.contains(model.indexOfSelectedItem) else { return }
-      let selected = FoxModel(
-        instanceId: provider.instanceId, model: provider.models[model.indexOfSelectedItem].slug)
+      let slug = provider.models[model.indexOfSelectedItem].slug
+      #if FOX_STORE
+        let selected = FoxModel(instanceId: provider.instanceId, model: slug)
+      #else
+        let selected = FoxModel(
+          instanceId: provider.instanceId, model: slug,
+          options: w.p.settingOptions(agent: provider.instanceId, model: slug))
+      #endif
       let folder = projects[project.indexOfSelectedItem]
       let i = branch.indexOfSelectedItem - 1
       let ref = refs.indices.contains(i) ? refs[i] : nil

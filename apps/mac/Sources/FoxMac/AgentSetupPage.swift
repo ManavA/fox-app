@@ -82,6 +82,12 @@
         .compactMap { $0 }.joined(separator: " · ")
     }
 
+    var actionTitle: String {
+      if auth == "authenticated" { return "Manage" }
+      if canSignIn && (found || driver == "github") { return "Sign in…" }
+      return found ? "Details…" : "Set up…"
+    }
+
     var symbol: String { driver == "github" ? "point.3.connected.trianglepath.dotted" : "cpu" }
   }
 
@@ -219,6 +225,7 @@
           do {
             try await server.waitForGitHubSignIn()
             await self?.refreshGitHub()
+            NotificationCenter.default.post(name: .nativeGitHubStatusNeedsRefresh, object: nil)
             return
           } catch FoxClientError.disconnected {
             try Task.checkCancellation()
@@ -256,6 +263,7 @@
           try await server.saveGitHubSetupToken(value)
           self?.showingKey = false
           await self?.refreshGitHub()
+          NotificationCenter.default.post(name: .nativeGitHubStatusNeedsRefresh, object: nil)
         } else {
           try await server.saveSetupKey(row.id, driver: row.driver, value: value)
           self?.showingKey = false
@@ -299,7 +307,7 @@
   struct AgentSetupPage: View {
     @ObservedObject var model: AgentSetupModel
     var firstRun = false
-    var embedded = false
+    var focusedOnly = false
     var iconDirectory: URL? = Bundle.main.resourceURL
     var done: (() -> Void)?
     var openProject: (() -> Void)?
@@ -307,7 +315,7 @@
 
     var body: some View {
       VStack(alignment: .leading, spacing: 0) {
-        if !embedded {
+        if !focusedOnly {
           HStack {
             VStack(alignment: .leading, spacing: 4) {
               Text(firstRun ? "Set up agents" : "Agents").font(.title2.weight(.semibold))
@@ -337,7 +345,7 @@
                 Text("No agents are configured on this computer.").padding()
               }
             }
-            .padding(.horizontal, embedded ? 10 : 20)
+            .padding(.horizontal, 20)
           }
         }
         if let error = model.failure {
@@ -355,12 +363,11 @@
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-      .background(embedded ? Color.clear : Color(nsColor: .windowBackgroundColor))
+      .background(Color(nsColor: .windowBackgroundColor))
       .task(id: reload) { await model.watch() }
       .onReceive(NotificationCenter.default.publisher(for: .nativeGitHubStatusNeedsRefresh)) { _ in
         Task { await model.refreshGitHub() }
       }
-      .onDisappear { if embedded { model.clear() } }
     }
 
     func icon(_ row: SetupRow) -> some View {
@@ -369,7 +376,7 @@
           row.driver != "github"
         {
           Image(nsImage: image).resizable().renderingMode(
-            ["codex", "opencode", "pi", "fx"].contains(row.driver) ? .template : .original
+            ["codex", "claudeAgent", "claude", "opencode", "pi", "fx"].contains(row.driver) ? .template : .original
           ).scaledToFit().foregroundStyle(.primary)
         } else {
           Image(systemName: row.symbol).font(.system(size: 18))
@@ -391,7 +398,7 @@
           if !row.enabled {
             Button("Turn on") { model.enable(row) }.disabled(model.busy)
           }
-          Button(row.found ? (row.canSignIn ? "Sign in…" : "Details…") : "Set up…") {
+          Button(row.actionTitle) {
             model.select(row)
           }
           .disabled(model.busy)
@@ -408,10 +415,14 @@
         : model.agents.first { $0.id == row.id } ?? row
       return ScrollView {
         VStack(alignment: .leading, spacing: 14) {
-          Button {
-            model.clear()
-          } label: {
-            Label("All Agents", systemImage: "chevron.left")
+          if focusedOnly {
+            Button("Done") { done?() }
+          } else {
+            Button {
+              model.clear()
+            } label: {
+              Label("All Agents", systemImage: "chevron.left")
+            }
           }
           HStack(spacing: 12) {
             icon(current)
@@ -445,7 +456,9 @@
             BrowserCode(code: device.userCode) { model.open(device.verificationUri) }
           } else if current.driver == "github" {
             if model.github?.appSignIn == true || (model.local && current.found) {
-              Button("Sign in to GitHub") { model.startGitHub() }.disabled(model.busy)
+              Button(current.auth == "authenticated" ? "Switch GitHub account…" : "Sign in to GitHub") {
+                model.startGitHub()
+              }.disabled(model.busy)
             }
             Button("Use a Personal Access Token…") { model.showingKey = true }.disabled(model.busy)
             if !current.found { installControls(current) }

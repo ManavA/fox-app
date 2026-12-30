@@ -48,22 +48,21 @@
       window.makeKeyAndOrderFront(nil)
     }
 
-    func settingsAgents() -> NSView {
-      let settings = AgentSetupModel(server: server, local: model.local)
-      settings.runCommand = { [weak self] command, row in
-        self?.fromSettings = true
-        self?.run(command, for: row)
-      }
-      let view = NSHostingView(rootView: AgentSetupPage(model: settings, embedded: true))
-      view.identifier = NSUserInterfaceItemIdentifier("native-agents")
-      return view
+    func manage(_ row: SetupRow, github: GitHubSetup? = nil) {
+      guard terminal == nil else { return }
+      fromSettings = true
+      firstRun = false
+      if row.driver == "github" { model.github = github }
+      model.select(row)
+      displayPage()
+      window.makeKeyAndOrderFront(nil)
     }
 
     private func displayPage() {
-      window.title = firstRun ? "Set Up Fox" : "Agents"
+      window.title = firstRun ? "Set Up Fox" : fromSettings ? model.focused?.title ?? "Agents" : "Agents"
       window.contentView = NSHostingView(
         rootView: AgentSetupPage(
-          model: model, firstRun: firstRun,
+          model: model, firstRun: firstRun, focusedOnly: fromSettings,
           done: { [weak self] in self?.window.close() },
           openProject: firstRun
             ? { [weak self] in
@@ -243,7 +242,7 @@
     func explainComputerPermissions() {
       guard let main = controller?.main, main.isVisible, main.attachedSheet == nil else { return }
       Self.missingPermissionsPrompt().beginSheetModal(for: main) { [weak self] result in
-        if result == .alertFirstButtonReturn { self?.permissionCard() }
+        if result == .alertFirstButtonReturn { self?.controller?.openSettings(.permissions) }
       }
     }
 

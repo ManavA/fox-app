@@ -33,10 +33,24 @@ import Testing
     .enabled(if: ProcessInfo.processInfo.environment["FOX_MAC_LIVE"] == "1"),
     .timeLimit(.minutes(1)))
   @MainActor func liveReplay() async throws {
+    try await withReplayServer(exercise)
+  }
+
+  #if !FOX_STORE
+    @Test(
+      .enabled(if: ProcessInfo.processInfo.environment["FOX_SETTINGS_REPLAY"] == "1"),
+      .timeLimit(.minutes(1)))
+    @MainActor func settingsReplayWithoutTerminals() async throws {
+      try await withReplayServer(exerciseSettings)
+    }
+  #endif
+
+  @MainActor private func withReplayServer(_ body: (URL, URL) async throws -> Void) async throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
     let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       .deletingLastPathComponent().deletingLastPathComponent()
-    let tmp = mac.appending(path: ".build/replay-" + UUID().uuidString)
+    let tmp = FileManager.default.temporaryDirectory.appending(
+      path: "fox-replay-" + UUID().uuidString)
     let work = tmp.appending(path: "work")
     try FileManager.default.createDirectory(
       at: tmp.appending(path: "sample"), withIntermediateDirectories: true)
@@ -80,18 +94,126 @@ import Testing
         throw FoxClientError.invalidEndpoint
       }
       #if FOX_STORE
-      var wrapped = URLComponents(string: "fox-app://pair")!
-      wrapped.queryItems = [.init(name: "pairingUrl", value: link.absoluteString)]
-      let target = try storeLink(try #require(wrapped.string))
-      try #require(target == link)
+        var wrapped = URLComponents(string: "fox-app://pair")!
+        wrapped.queryItems = [.init(name: "pairingUrl", value: link.absoluteString)]
+        let target = try storeLink(try #require(wrapped.string))
+        try #require(target == link)
       #else
-      let target = link
+        let target = link
       #endif
-      try await exercise(target, folder: tmp.appending(path: "sample"))
+      try await body(target, tmp.appending(path: "sample"))
       return
     }
     throw FoxClientError.disconnected
   }
+
+  #if !FOX_STORE
+    @MainActor private func exerciseSettings(_ pairing: URL, _ folder: URL) async throws {
+      let model = FoxModel(instanceId: "devReplay", model: "showcase")
+      let server = try RemoteServer(pairingLink: pairing, model: model, store: MemoryStore())
+      var shell = server.shell().makeAsyncIterator()
+      _ = try #require(try await shell.next())
+      let providers = try await server.providers()
+      try #require(providers.contains { $0.instanceId == model.instanceId })
+      #expect(try await server.pairedAttention().isEmpty)
+
+      let git = Process()
+      git.executableURL = URL(filePath: "/usr/bin/git")
+      git.arguments = ["init", "-q", "-b", "sample", folder.path]
+      git.environment = ["HOME": folder.path, "GIT_CONFIG_NOSYSTEM": "1"]
+      try git.run()
+      git.waitUntilExit()
+      try #require(git.terminationStatus == 0)
+
+      let project = UUID().uuidString
+      let thread = UUID().uuidString
+      try await server.send(.newProject(id: project, title: "Replay project", path: folder.path))
+      try await server.startChat(
+        project: project, id: thread, model: model,
+        mode: "approval-required", branch: "sample", path: nil)
+      var latest = ShellState()
+      while let state = try await shell.next() {
+        if state.chats.contains(where: { $0.id == thread }) {
+          latest = state
+          break
+        }
+      }
+      let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+      workspace.update(latest)
+      workspace.open(thread)
+      #expect(workspace.current?.id == thread)
+
+      var chat = server.chat(thread).makeAsyncIterator()
+      _ = try #require(try await chat.next())
+      try await server.send(.message(thread, text: "Add a clamp function and run the tests."))
+      var message: String?
+      var approved = false
+      var completed = false
+      for _ in 0..<150 {
+        guard case .upsert(let row) = try await chat.next() else { continue }
+        if row.role == .user { message = row.id }
+        if case .approval = row.detail, !approved, let request = row.requestID {
+          try await server.send(.approve(thread, requestID: request, decision: .accept))
+          approved = true
+        }
+        if row.role == .assistant && !row.streaming && row.text.contains("Done") {
+          completed = true
+          break
+        }
+      }
+      try #require(approved && completed)
+      while let state = try await shell.next() {
+        if state.chats.first(where: { $0.id == thread })?.status == .done { break }
+      }
+
+      let file = "sample.txt"
+      try Data("Replay source\n".utf8).write(to: folder.appending(path: file))
+      try await server.stagePath(file, in: folder.path, branch: "sample", staged: true)
+      #expect(try await server.stagedPaths(in: folder.path, branch: "sample") == [file])
+      try await server.stagePath(file, in: folder.path, branch: "sample", staged: false)
+      #expect(try await server.stagedPaths(in: folder.path, branch: "sample").isEmpty)
+      #expect(FileManager.default.fileExists(atPath: folder.appending(path: file).path))
+      try await server.stagePath(file, in: folder.path, branch: "sample", staged: true)
+      try Data("Unstaged follow-up\n".utf8).write(to: folder.appending(path: file))
+      try await server.commitIndex(
+        folder.path, branch: "sample", paths: [file], message: "Add Replay sample")
+      let patch = try await server.patch(folder.path, path: file)
+      #expect(patch.contains("-Replay source"))
+      #expect(patch.contains("+Unstaged follow-up"))
+      #expect(try await server.stagedPaths(in: folder.path, branch: "sample").isEmpty)
+      try Data("Replay source\n".utf8).write(to: folder.appending(path: file))
+
+      try #require(message != nil)
+      try await server.send(.archive(thread))
+      #expect(try await server.archivedChats().contains { $0.id == thread })
+      try await server.send(.unarchive(thread))
+      #expect(try await !server.archivedChats().contains { $0.id == thread })
+
+      let prefs = try await server.hostPreferences()
+      try await server.hostFlag(.defaultAutoPull, on: prefs.defaultAutoPull != true)
+      #expect(try await server.hostPreferences().defaultAutoPull == (prefs.defaultAutoPull != true))
+      try await server.worktreeRetention("worktreeAfterDays", days: 30)
+      #expect(try await server.hostPreferences().storageCleanup?.worktreeAfterDays == 30)
+      try await server.saveSchedule(
+        nil, title: "Replay interval", prompt: "Summarize the sample",
+        minutes: 60, project: project, model: model)
+      let schedules = try await server.schedules()
+      let task = try #require(schedules.first { $0.title == "Replay interval" })
+      try await server.enableSchedule(task.id, enabled: false)
+      #expect(try await server.schedules().first { $0.id == task.id }?.enabled == false)
+      try await server.deleteSchedule(task.id)
+      #expect(try await server.schedules().isEmpty)
+
+      let alternate = FoxModel(instanceId: model.instanceId, model: "todo-list")
+      try await server.raceChat(
+        thread, task: "Compare two approaches to a clamp function.",
+        agents: [model, alternate], attachments: [])
+      let groups = try await server.workGroups()
+      let race = try #require(groups.swarms.first { $0.leadThreadId == thread })
+      #expect(race.race != nil)
+      #expect(race.workers.count == 2)
+    }
+  #endif
 
   private actor MemoryStore: SessionStore {
     var data: [String: Data] = [:]

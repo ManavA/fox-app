@@ -213,7 +213,9 @@
     }
 
     private func ask(_ superAgent: Bool) async -> Bool {
-      guard let window = window?(), window.isVisible, window.attachedSheet == nil else {
+      guard let main = window?(), main.isVisible else { return false }
+      let window = NSApp.keyWindow ?? main
+      guard window.isVisible, window.attachedSheet == nil, window.sheetParent == nil else {
         return false
       }
       let prompt = Self.approvalPrompt(superAgent: superAgent)

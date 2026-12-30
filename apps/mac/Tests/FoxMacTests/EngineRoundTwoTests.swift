@@ -314,15 +314,9 @@
       let settings = Settings(workspace.workspace)
       settings.page = .agents
       settings.render()
-      for child in Array(settings.subviews.dropFirst(2)) { child.removeFromSuperview() }
-      let agentSettings = NSHostingView(
-        rootView: AgentSetupPage(
-          model: populated(), embedded: true,
-          iconDirectory: repo.appending(path: "apps/mac/.build/release/Fox.app/Contents/Resources"))
-      )
-      agentSettings.identifier = NSUserInterfaceItemIdentifier("native-agents")
-      settings.addSubview(agentSettings)
-      try capture("agents-settings", view: settings, width: 570, height: 450)
+      let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
+      settings.agentCards(rows, setupRows: agents)
+      try capture("agents-settings", view: settings, width: 720, height: 608)
       let install = populated()
       install.focused = agents[2]
       install.review = SetupCommand.install("antigravity")

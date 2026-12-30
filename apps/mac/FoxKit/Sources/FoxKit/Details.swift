@@ -112,6 +112,11 @@ public struct Provider: Decodable, Sendable {
   public let instanceId, driver: String
   public let displayName: String?
   public let models: [Model]
+  package struct SlashCommand: Decodable, Sendable { package let name: String }
+  package struct Skill: Decodable, Sendable { package let name: String }
+  package var slashCommands: [SlashCommand]?
+  package var skills: [Skill]?
+  package var supportsConversationRollback: Bool?
   public struct Model: Decodable, Sendable {
     public let slug, name: String
     public let capabilities: Capabilities?

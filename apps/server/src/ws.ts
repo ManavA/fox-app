@@ -168,6 +168,8 @@ import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as MemorySync from "./pairing/MemorySync.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
+import * as PairedAttention from "./peer/PairedAttention.ts";
+import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
@@ -352,6 +354,7 @@ import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import * as GitIndex from "./git/GitIndex.ts";
 import { assertCheckoutIdle, prepareCheckout } from "./git/sharedCheckoutGuard.ts";
 import { refreshPushedPullRequests } from "./git/refreshPushedPullRequests.ts";
 import { linkCreatedPullRequest } from "./git/linkCreatedPullRequest.ts";
@@ -4809,6 +4812,7 @@ const layerWsRpc = (
             memorySync.syncNow(environmentId),
           [WS_METHODS.peerLinksList]: (_input) =>
             peerLinks.list.pipe(Effect.map((links) => ({ links }))),
+          [WS_METHODS.peerLinksAttention]: () => PairedAttention.list(),
           [WS_METHODS.peerLinksNames]: (_input) =>
             peerLinks.names.pipe(Effect.map((links) => ({ links }))),
           [WS_METHODS.peerLinksLink]: (input) => peerLinks.link(input),
@@ -5517,6 +5521,15 @@ const layerWsRpc = (
                   ),
               }),
             ),
+          [WS_METHODS.gitIndexState]: GitIndex.read,
+          [WS_METHODS.gitCommitIndex]: (input) =>
+            GitIndex.commit(input).pipe(
+              Effect.tap(() => refreshStatusForCwd(input.cwd).pipe(Effect.ignore({ log: true }))),
+            ),
+          [WS_METHODS.gitEditIndex]: (input) =>
+            GitIndex.edit(input).pipe(
+              Effect.tap(() => refreshStatusForCwd(input.cwd).pipe(Effect.ignore({ log: true }))),
+            ),
           [WS_METHODS.gitRunStackedAction]: (input) =>
             Stream.unwrap(
               Effect.context<Effect.Services<ReturnType<typeof assertCheckoutIdle>>>().pipe(
@@ -5999,6 +6012,9 @@ export const layer = Layer.unwrap(
               ),
               Layer.provide(
                 Layer.mergeAll(
+                  PeerMcpClient.layer.pipe(
+                    Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
+                  ),
                   Layer.succeed(PeerLinks.PeerLinks, peerLinks),
                   Layer.succeed(PairedComputers.PairedComputers, pairedComputers),
                   Layer.succeed(MemorySync.MemorySync, memorySync),

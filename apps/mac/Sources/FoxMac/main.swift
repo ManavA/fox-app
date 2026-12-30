@@ -3,11 +3,16 @@ import FoxKit
 
 let began = DispatchTime.now().uptimeNanoseconds
 #if !FOX_STORE
-if CommandLine.arguments.contains("--check-engine") {
+let replayPhase = CommandLine.arguments.dropFirst().first.flatMap(EngineReplayPhase.init)
+if CommandLine.arguments.contains("--check-engine") || replayPhase != nil {
   let clock = ContinuousClock()
   let start = clock.now
   let coordinator = Task { @MainActor in
-    do { try await checkEngine(start); exit(0) }
+    do {
+      if let replayPhase { try await checkEngineReplay(replayPhase) }
+      else { try await checkEngine(start) }
+      exit(0)
+    }
     catch { print(error.localizedDescription); exit(1) }
   }
   Task { @MainActor in

@@ -1,0 +1,205 @@
+import Foundation
+
+package struct SavedChat: Decodable, Sendable {
+  package let id, title: String
+}
+package struct ChatSearchMatch: Decodable, Sendable {
+  package let threadId, snippet: String
+}
+package struct AgentImportCandidate: Decodable, Sendable {
+  package let path, title: String
+  package let projectId: String?
+  package let sources: [String]
+  package let threadCount: Int
+  package let alreadyImported: Bool
+}
+package struct AgentImportCounts: Decodable, Sendable {
+  package let importedCount, skippedCount: Int
+}
+
+package struct WorkGroups: Decodable, Sendable {
+  package struct Computer: Decodable, Sendable { package let environmentId, label: String }
+  package struct Group: Decodable, Sendable {
+    package struct Worker: Decodable, Sendable {
+      package struct Request: Decodable, Sendable { package let summary: String? }
+      package struct Changes: Decodable, Sendable { package let count: Int }
+      package let workerId, title, environmentId, state: String
+      package let threadId, model: String?
+      package let provider, startedAt, endedAt: String?
+      package let pendingRequest: Request?
+      package let changedFiles: Changes?
+    }
+    package struct Race: Decodable, Sendable {
+      package struct Suggestion: Decodable, Sendable { package let workerId, reason: String }
+      package let kept: String?
+      package let canUndo: Bool
+      package let suggestion: Suggestion?
+      package let availableWorkerIds: [String]?
+    }
+    package let swarmId, title, leadThreadId, environmentId: String
+    package let stoppedAt, runOn: String?
+    package let workers: [Worker]
+    package let race: Race?
+  }
+  package let swarms: [Group]
+  package let computers: [Computer]?
+  package let running, limit: Int
+}
+
+package enum RaceDecision: Decodable, Sendable {
+  case done, confirmDiscard
+  case discard([String])
+  case running([ChatRewind.Program])
+
+  package init(from decoder: Decoder) throws {
+    let value = try decoder.singleValueContainer()
+    if let status = try? value.decode(String.self) {
+      switch status {
+      case "done": self = .done
+      case "confirm-discard": self = .confirmDiscard
+      default: throw FoxClientError.invalidFrame
+      }
+      return
+    }
+    struct Result: Decodable {
+      let discardWorkerIds: [String]?
+      let programs: [ChatRewind.Program]?
+    }
+    let result = try value.decode(Result.self)
+    if let programs = result.programs {
+      self = .running(programs)
+    } else if let ids = result.discardWorkerIds {
+      self = .discard(ids)
+    } else {
+      throw FoxClientError.invalidFrame
+    }
+  }
+}
+
+extension RemoteServer {
+  package func archivedChats() async throws -> [SavedChat] {
+    struct Result: Decodable, Sendable { let threads: [SavedChat] }
+    let result: Result = try await read(
+      "orchestration.getArchivedShellSnapshot",
+      [
+        "compactShell": false, "compactIds": false,
+      ])
+    return result.threads
+  }
+
+  package func searchChatHistory(_ query: String) async throws -> [ChatSearchMatch] {
+    struct Input: Encodable {
+      let query: String
+      let limit = 30
+    }
+    struct Result: Decodable, Sendable { let matches: [ChatSearchMatch] }
+    guard (2...200).contains(query.count) else { return [] }
+    let result: Result = try await read("orchestration.searchThreads", Input(query: query))
+    return result.matches
+  }
+
+  package func agentImportCandidates() async throws -> [AgentImportCandidate] {
+    struct Result: Decodable, Sendable { let candidates: [AgentImportCandidate] }
+    let result: Result = try await read("agentSessions.scan", [String: String]())
+    return result.candidates
+  }
+
+  package func importAgentChats(project: String, root: String) async throws -> AgentImportCounts {
+    try await read("agentSessions.import", ["projectId": project, "expectedWorkspaceRoot": root])
+  }
+
+  package func workGroups() async throws -> WorkGroups {
+    let data = try await link.snapshot("swarm.subscribe", ["includeActivity": true])
+    guard let first = try JSONDecoder().decode(Chunk<WorkGroups>.self, from: data).values.first
+    else { throw FoxClientError.invalidFrame }
+    return first
+  }
+
+  package func raceChat(
+    _ thread: String, task: String, agents: [FoxModel], attachments: [Attachment]
+  ) async throws {
+    struct Racer: Encodable { let instanceId, model: String }
+    struct Race: Encodable {
+      let leadThreadId, task: String
+      let agents: [Racer]
+      let attachments: [Attachment]
+    }
+    guard (2...4).contains(agents.count), !task.isEmpty else { throw FoxClientError.invalidFrame }
+    try await link.call(
+      "race.start",
+      Race(
+        leadThreadId: thread, task: task,
+        agents: agents.map { Racer(instanceId: $0.instanceId, model: $0.model) },
+        attachments: attachments))
+  }
+
+  package func workGroupHost(_ group: String, host: String?) async throws {
+    try await link.call("swarm.setRunOn", ["swarmId": group, "runOn": host])
+  }
+
+  package func startWorkGroup(_ lead: String, tasks: [String]) async throws {
+    struct Input: Encodable {
+      struct Task: Encodable { let task: String }
+      let leadThreadId: String
+      let tasks: [Task]
+    }
+    try await link.call(
+      "swarm.start", Input(leadThreadId: lead, tasks: tasks.map { .init(task: $0) }))
+  }
+
+  package func stopWorkGroup(_ group: String) async throws {
+    try await link.call("swarm.stop", ["swarmId": group])
+  }
+
+  package func chooseRace(
+    _ group: WorkGroups.Group, worker: String?, discard: [String]? = nil,
+    programs: [ChatRewind.Program]? = nil
+  ) async throws -> RaceDecision {
+    struct Answer: Encodable {
+      struct Process: Encodable {
+        let pid: Int
+        let startedAt: String
+      }
+      let stop: [Process]
+    }
+    struct Action: Encodable {
+      let type: String
+      let workerId: String?
+      let discard: Bool?
+      let discardWorkerIds: [String]?
+      let programsAnswer: Answer?
+    }
+    struct Input: Encodable {
+      let leadThreadId, swarmId: String
+      let action: Action
+    }
+    return try await read(
+      "race.action",
+      Input(
+        leadThreadId: group.leadThreadId,
+        swarmId: group.swarmId,
+        action: Action(
+          type: worker == nil ? "undo" : "keep",
+          workerId: worker, discard: worker.map { _ in discard != nil }, discardWorkerIds: discard,
+          programsAnswer: programs.map {
+            Answer(stop: $0.map { .init(pid: $0.pid, startedAt: $0.startedAt) })
+          })))
+  }
+}
+
+package struct PairedAttentionSource: Decodable, Sendable {
+  package struct Thread: Decodable, Sendable {
+    package let threadId, title: String
+    package let failed: Bool?
+  }
+  package let environmentId, label, status: String
+  package let threads: [Thread]
+}
+
+extension RemoteServer {
+  package func pairedAttention() async throws -> [PairedAttentionSource] {
+    struct Result: Decodable { let sources: [PairedAttentionSource] }
+    let result: Result = try await read("peerLinks.attention", [String: String]())
+    return result.sources
+  }
+}

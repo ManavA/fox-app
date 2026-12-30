@@ -1,4 +1,5 @@
 import AppKit
+import FoxKit
 
 enum Look: String, CaseIterable, Codable {
   case fox = "Fox"
@@ -21,6 +22,18 @@ struct Preferences: Codable {
   var size = 15
   var sendReturn = true
   var restore = true
+  #if !FOX_STORE
+    var terminalColors: TerminalColors?
+    var terminalPrefixSpace: Bool?
+    var terminalLayouts: [String: Layout]?
+    var agentModels: [String: String]?
+    var agentOptions: [String: [String: [ModelSetting]]]?
+    var threadPermissions: String?
+
+    func settingOptions(agent: String, model: String) -> [ModelSetting]? {
+      agentOptions?[agent]?[model]
+    }
+  #endif
   var terminalPrefix: Bool?
   var optionMeta: Bool?
   var origin = ""
@@ -42,7 +55,11 @@ extension NSColor {
   let size: CGFloat
   let terminal, dark: Bool
   init(_ p: Preferences, offscreen: Bool = false) {
-    column = p.wide == false ? 780 : 1120
+    #if FOX_STORE
+      column = p.wide == false ? 780 : 1120
+    #else
+      column = p.wide == false ? 780 : 1100
+    #endif
     size = CGFloat(p.size)
     terminal = p.look == .terminal
     let night =
@@ -131,7 +148,7 @@ extension NSColor {
     return b
   }
 }
-final class ActionButton: NSButton {
+class ActionButton: NSButton {
   var run: (() -> Void)?
   @objc func invoke() { run?() }
 }

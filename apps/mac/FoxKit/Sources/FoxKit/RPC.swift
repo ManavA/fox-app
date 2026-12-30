@@ -138,6 +138,7 @@ actor Link {
   private var stopped: FoxClientError?
   private var serial = 0
   private var lastChunk = [String: Data]()
+  private var firstChunk = Set<String>()
   func directory(_ id: String) -> String? { shell.directory(id) }
   private var pending: [String: CheckedContinuation<Data, Error>] = [:]
   private var awaitingPong = false
@@ -273,18 +274,30 @@ actor Link {
     _ = try await response(tag, payload)
   }
   func response<T: Encodable & Sendable>(_ tag: String, _ payload: T) async throws -> Data {
+    try await requestResponse(tag, payload, snapshot: false)
+  }
+  func snapshot(_ tag: String) async throws -> Data {
+    try await snapshot(tag, [String: String]())
+  }
+  func snapshot<T: Encodable & Sendable>(_ tag: String, _ payload: T) async throws -> Data {
+    try await requestResponse(tag, payload, snapshot: true)
+  }
+  private func requestResponse<T: Encodable & Sendable>(
+    _ tag: String, _ payload: T, snapshot: Bool
+  ) async throws -> Data {
     guard let socket else { throw stopped ?? FoxClientError.disconnected }
     try Task.checkCancellation()
     let id = next()
     let frame = try request(id, tag, payload)
     let deadline = Task {
       try await Task.sleep(for: .seconds(30))
-      fail(id)
+      if snapshot { await interrupt(id, socket) } else { fail(id) }
     }
     defer { deadline.cancel() }
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { c in
         pending[id] = c
+        if snapshot { firstChunk.insert(id) }
         Task {
           do { try await socket.send(.string(frame)) } catch {
             fail(id)
@@ -293,11 +306,21 @@ actor Link {
         }
       }
     } onCancel: {
-      Task { await self.fail(id) }
+      Task {
+        if snapshot { await self.interrupt(id, socket) } else { await self.fail(id) }
+      }
     }
   }
 
+  private func interrupt(_ id: String, _ ws: URLSessionWebSocketTask) async {
+    guard pending[id] != nil else { return }
+    fail(id)
+    guard socket === ws else { return }
+    try? await ws.send(.string(#"{"_tag":"Interrupt","requestId":"\#(id)"}"#))
+  }
+
   private func fail(_ id: String) {
+    firstChunk.remove(id)
     lastChunk[id] = nil
     pending.removeValue(forKey: id)?.resume(throwing: FoxClientError.disconnected)
   }
@@ -431,11 +454,17 @@ actor Link {
       if frame._tag == "Exit" {
         let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : .rejected("RPC")
         if let c = pending.removeValue(forKey: id) {
+          firstChunk.remove(id)
           let result = lastChunk.removeValue(forKey: id) ?? data
           if let error { c.resume(throwing: error) } else { c.resume(returning: result) }
         } else if let key = feeds.first(where: { $0.value.id == id })?.key {
           finish(key, error)
         }
+      } else if frame._tag == "Chunk", firstChunk.remove(id) != nil,
+        let c = pending.removeValue(forKey: id)
+      {
+        c.resume(returning: data)
+        try await ws.send(.string(#"{"_tag":"Interrupt","requestId":"\#(id)"}"#))
       } else if frame._tag == "Chunk", pending[id] != nil {
         lastChunk[id] = data
         try await ws.send(.string(#"{"_tag":"Ack","requestId":"\#(id)"}"#))

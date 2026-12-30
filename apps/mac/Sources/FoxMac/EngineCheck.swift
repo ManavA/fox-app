@@ -3,7 +3,7 @@
   import Darwin
   import FoxKit
 
-  private enum EngineCheckError: LocalizedError {
+  enum EngineCheckError: LocalizedError {
     case failed(String)
     var errorDescription: String? {
       switch self { case .failed(let message): message }
@@ -150,7 +150,7 @@
     throw EngineCheckError.failed("The native Agents catalog closed before its snapshot.")
   }
 
-  private func ensureExited(_ pid: Int32) throws {
+  func ensureExited(_ pid: Int32) throws {
     guard pid > 1 else { throw EngineCheckError.failed("Invalid child process ID.") }
     var info = kinfo_proc()
     var size = MemoryLayout<kinfo_proc>.size

@@ -229,7 +229,9 @@ import FoxKit
       defaults.set(data, forKey: destination.key)
     }
   }
-  func showSettings() {
+  func showSettings() { openSettings() }
+
+  func openSettings(_ page: Settings.Page? = nil) {
     if preferences == nil {
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 570, height: 275),
@@ -239,7 +241,11 @@ import FoxKit
       window.center()
       preferences = window
     }
-    preferences?.contentView = Settings(workspace)
+    let settings = Settings(workspace)
+    #if !FOX_STORE
+      if let page { settings.select(page) }
+    #endif
+    preferences?.contentView = settings
     preferences?.makeKeyAndOrderFront(nil)
   }
   @objc func command(_ item: NSMenuItem) { workspace.commands[item.tag].run() }

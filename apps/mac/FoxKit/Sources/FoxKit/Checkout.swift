@@ -8,6 +8,7 @@ package struct Checkout: Decodable, Sendable {
     }
     package let files: [File]
     package let filesOmitted: Bool?
+    package let rootPath: String?
   }
   package struct PR: Decodable, Sendable {
     package let url: String

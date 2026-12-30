@@ -93,6 +93,24 @@ final class Transcript: NSScrollView {
   private var changed = Set<Int>()
   private var expanded = Set<String>()
   private var groupSizes = [Int: Int]()
+  #if !FOX_STORE
+    var rewind: ((ChatMessage) -> Void)?
+    private(set) var showToolDetails = false
+    func setToolDetails(_ enabled: Bool) {
+      showToolDetails = enabled
+      for i in items.indices where items[i].role == .tool || items[i].role == .diff {
+        if enabled { expanded.insert(items[i].id) } else { expanded.remove(items[i].id) }
+        changed.insert(i)
+      }
+      if enabled {
+        openedGroups.formUnion(groupSizes.keys.map { items[$0].id })
+      } else {
+        openedGroups.removeAll()
+      }
+      regroup()
+      refresh(follow: following)
+    }
+  #endif
   private var openedGroups = Set<String>()
   private func quiet(_ item: ChatMessage) -> Bool {
     guard item.role == .tool && item.state == .completed && !item.streaming else { return false }
@@ -334,6 +352,15 @@ final class Transcript: NSScrollView {
           row.thread = thread
           row.openWeb = openWeb
           row.remote = remote
+          #if !FOX_STORE
+            row.menu = nil
+            if item.role == .user, item.state != .queued, let rewind {
+              let source = item
+              let menu = NSMenu()
+              menu.chatAction("Edit from here…") { rewind(source) }
+              row.menu = menu
+            }
+          #endif
           let height = row.bind(
             item, width: w, style: style, open: expanded.contains(id), answer: answers[id],
             agent: agent, root: root, proposal: proposal,

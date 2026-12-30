@@ -339,6 +339,20 @@ final class Browser: Surface, NSTextFieldDelegate {
   let back, go, reload: ActionButton
   let empty: NSTextField
   var page: WKWebView?
+  #if !FOX_STORE
+    var previewStyle: Style?
+    var console = PreviewConsole()
+    var consoleOpen = false
+    var consoleView: NSScrollView?
+    var consoleButton: ActionButton?
+    let toolbarRule = Surface()
+    let drawerRule = Surface()
+    var sendButton: ActionButton?
+    var paneActions: [ActionButton] = []
+    var sendToAgent: ((String) -> Void)?
+    private var previewObserver: PreviewObserver?
+    var usesPreviewControls = true
+  #endif
   init(_ s: Style, _ initial: String = "") {
     reload = s.button("Reload", "arrow.clockwise") {}
     back = s.button("Back", "chevron.left") {}
@@ -356,6 +370,29 @@ final class Browser: Surface, NSTextFieldDelegate {
     reload.run = { [weak self] in self?.page?.reload() }
     reload.isEnabled = false
     back.run = { [weak self] in self?.page?.goBack() }
+    #if !FOX_STORE
+      previewStyle = s
+      toolbarRule.paint(s.line.withAlphaComponent(0.3))
+      drawerRule.paint(s.line.withAlphaComponent(0.3))
+      let log = NSTextView.scrollableTextView()
+      if let text = log.documentView as? NSTextView {
+        text.isEditable = false
+        text.font = s.font(-2, mono: true)
+        text.textColor = s.text
+        text.backgroundColor = s.panel
+        text.textContainerInset = NSSize(width: 10, height: 10)
+        text.setAccessibilityLabel("Browser console errors")
+      }
+      consoleView = log
+      consoleButton = s.button("Console") { [weak self] in
+        guard let self else { return }
+        consoleOpen.toggle()
+        refreshConsole()
+        needsLayout = true
+      }
+      sendButton = s.button("Send to Agent", "paperplane") { [weak self] in self?.sendPreview() }
+      refreshConsole()
+    #endif
     if !initial.isEmpty { loadPage() }
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -368,7 +405,18 @@ final class Browser: Surface, NSTextFieldDelegate {
         return
       }
       if page == nil {
-        page = WKWebView()
+        if usesPreviewControls {
+          let config = WKWebViewConfiguration()
+          let observer = PreviewObserver()
+          observer.browser = self
+          observer.configure(config)
+          let browser = WKWebView(frame: .zero, configuration: config)
+          browser.navigationDelegate = observer
+          previewObserver = observer
+          page = browser
+        } else {
+          page = WKWebView()
+        }
         needsLayout = true
       }
       empty.isHidden = true
@@ -379,12 +427,56 @@ final class Browser: Surface, NSTextFieldDelegate {
   }
   override func layout() {
     super.layout()
+    let width = bounds.width
+    let height = bounds.height
     put(back, 6, 7, 26, 26)
     put(reload, 35, 7, 26, 26)
-    put(address, 65, 8, bounds.width - 101, 24)
-    put(go, bounds.width - 32, 7, 26, 26)
-    put(empty, 10, bounds.midY, bounds.width - 20, 24)
-    if let page { put(page, 0, 40, bounds.width, bounds.height - 40) }
+    let header: CGFloat = 40
+    #if !FOX_STORE
+      if usesPreviewControls {
+        let logHeight = consoleOpen ? min(145, floor(height / 3)) : 0
+        let reserved = CGFloat(paneActions.count) * 27
+        let consoleWidth: CGFloat = width - reserved < 365 ? 54 : 100
+        let toolbarRight = width - reserved
+        back.isEnabled = page?.canGoBack == true
+        for (index, action) in paneActions.enumerated() {
+          put(action, toolbarRight + CGFloat(index) * 27 - 1, 7, 26, 26)
+        }
+        if let consoleButton, let style = previewStyle {
+          consoleButton.paint(consoleOpen ? style.raised : .clear, 6)
+          consoleButton.setAccessibilitySelected(consoleOpen)
+          consoleButton.title =
+            width - reserved < 365
+            ? String(console.entries.count) : "Console (\(console.entries.count))"
+          put(consoleButton, toolbarRight - consoleWidth - 39, 7, consoleWidth, 26)
+        }
+        if let sendButton {
+          sendButton.isEnabled = page?.url != nil
+          sendButton.contentTintColor =
+            sendButton.isEnabled ? previewStyle?.text : previewStyle?.muted
+          put(sendButton, toolbarRight - 34, 7, 26, 26)
+        }
+        go.isHidden = true
+        put(address, 65, 8, toolbarRight - 110 - consoleWidth, 24)
+        put(empty, 10, (header + height - logHeight) / 2 - 12, width - 20, 24)
+        if let page { put(page, 0, header, width, height - header - logHeight) }
+        put(toolbarRule, 0, header - 1, width, 1)
+        if let consoleView {
+          consoleView.isHidden = logHeight == 0
+          drawerRule.isHidden = logHeight == 0
+          if logHeight > 0 {
+            put(consoleView, 0, height - logHeight, width, logHeight)
+            put(drawerRule, 0, height - logHeight, width, 1)
+          }
+        }
+        return
+      }
+    #endif
+    put(address, 65, 8, width - 101, 24)
+    put(go, width - 32, 7, 26, 26)
+    put(empty, 10, bounds.midY, width - 20, 24)
+    if let page { put(page, 0, header, width, height - header) }
+
   }
 }
 

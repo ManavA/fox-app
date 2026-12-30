@@ -290,5 +290,28 @@ extension RemoteServer {
     try await link.call("computerControl.stop", [String: String]())
   }
 
+  package struct MacControlStatus: Sendable {
+    package let computerApproved: Bool
+    package let superAgentOn: Bool
+    package let superAgentAvailable: Bool
+  }
+
+  package func macControlStatus() async throws -> MacControlStatus {
+    struct Computer: Decodable { let approved: Bool }
+    struct SuperAgent: Decodable { let on: Bool; let availability: String }
+    struct Config: Decodable { let superAgent: SuperAgent? }
+    let empty = [String: String]()
+    async let computer: Computer = read("computerControl.status", empty)
+    async let config: Config = read(Wire.config, empty)
+    let (control, mode) = try await (computer, config.superAgent)
+    return MacControlStatus(
+      computerApproved: control.approved, superAgentOn: mode?.on == true,
+      superAgentAvailable: mode?.availability == "ready")
+  }
+
+  package func setMacSuperAgent(_ enabled: Bool) async throws {
+    try await link.call(enabled ? "superAgent.turnOn" : "superAgent.turnOff", [String: String]())
+  }
+
   private static let githubInput = ["provider": "github", "host": "github.com"]
 }

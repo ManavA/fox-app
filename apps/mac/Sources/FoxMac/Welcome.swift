@@ -191,7 +191,7 @@ final class Welcome: Surface {
     welcome.pairing = true
     welcome.starting = false
     welcome.local.title = "Use Fox on this Mac"
-    welcome.note.stringValue = "Paste a fresh link from Fox Settings → Sharing & access."
+    welcome.note.stringValue = "Paste a fresh pairing link from the other computer."
     welcome.layoutSubtreeIfNeeded()
     main.makeFirstResponder(welcome.field)
   }
@@ -241,11 +241,13 @@ final class Welcome: Surface {
               controller.localSetup = EngineSetup(controller, server: server, local: true)
               controller.localSetup?.hasComputerChannel = engine.allowsComputerControl
             }
+            controller.connection(state)
             controller.start()
             if local, !UserDefaults.standard.bool(forKey: "nativeSetupOffered") {
               UserDefaults.standard.set(true, forKey: "nativeSetupOffered")
               controller.localSetup?.start()
             }
+            continue
           }
           if let app {
             app.connection(state)

@@ -111,7 +111,11 @@ extension Conversation {
       {
         respond(row, label, .answer(id, requestID: request, answers: [q.id: choice.value]))
       } else {
-        collect(row, request, list[...], [:])
+        #if FOX_STORE
+          collect(row, request, list[...], [:])
+        #else
+          collectQuestion(row, request, list, at: 0, answers: [:])
+        #endif
       }
     default: break
     }
@@ -162,7 +166,89 @@ extension Conversation {
       }
     }
   }
-  private func respond(_ row: ChatMessage, _ label: String, _ command: FoxCommand) {
+  #if !FOX_STORE
+    func collectQuestion(
+      _ row: ChatMessage, _ request: String, _ questions: [Question],
+      at index: Int, answers: [String: QuestionAnswer], warning: String? = nil
+    ) {
+      guard let window, online, questions.indices.contains(index), draft.answers[row.id] == nil else { return }
+      let question = questions[index]
+      let panel = NSAlert()
+      panel.messageText = question.text
+      panel.informativeText = [questions.count > 1 ? "Question \(index + 1) of \(questions.count)" : nil, warning]
+        .compactMap { $0 }.joined(separator: "\n")
+      let stack = NSStackView()
+      stack.orientation = .vertical
+      stack.alignment = .leading
+      let existing: [String]
+      switch answers[question.id] {
+      case .text(let value): existing = [value]
+      case .choices(let values): existing = values
+      case nil: existing = []
+      }
+      let field = NSTextField()
+      field.placeholderString = "Your answer"
+      field.setAccessibilityLabel(question.text)
+      let values = Set(question.choices.map(\.value))
+      field.stringValue = existing.first { !values.contains($0) } ?? (existing.isEmpty ? question.initialAnswer ?? "" : "")
+      let choices = question.choices.map { choice in
+        let button = NSButton(checkboxWithTitle: choice.label, target: nil, action: nil)
+        button.toolTip = choice.description
+        button.state = existing.contains(choice.value) ? .on : .off
+        stack.addArrangedSubview(button)
+        return button
+      }
+      if question.allowsText {
+        stack.addArrangedSubview(field)
+        field.widthAnchor.constraint(equalToConstant: 340).isActive = true
+      }
+      stack.frame.size = stack.fittingSize
+      panel.accessoryView = stack
+      panel.addButton(withTitle: index == questions.count - 1 ? "Submit" : "Next")
+      panel.addButton(withTitle: "Cancel")
+      if index > 0 { panel.addButton(withTitle: "Previous") }
+      let canDismiss = question.required == false && server is RemoteServer
+      if canDismiss { panel.addButton(withTitle: "Dismiss questions") }
+      panel.beginSheetModal(for: window) { [weak self] result in
+        guard let self else { return }
+        let selected = zip(choices, question.choices).compactMap { $0.state == .on ? $1.value : nil }
+        var next = answers
+        let value = Self.questionAnswer(question, choices: selected, input: field.stringValue)
+        if let value { next[question.id] = value }
+        if result == .alertThirdButtonReturn && index > 0 {
+          Task { @MainActor in collectQuestion(row, request, questions, at: index - 1, answers: next) }
+        } else if canDismiss, result.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (index > 0 ? 3 : 2),
+          let remote = server as? RemoteServer
+        {
+          changeChat { try await remote.dismissChatQuestion(self.id, request: request) }
+        } else if result == .alertFirstButtonReturn {
+          if value == nil {
+            Task { @MainActor in
+              collectQuestion(row, request, questions, at: index, answers: next,
+                warning: question.multiple ? "Select the required number of answers." : "Choose one answer.")
+            }
+          } else if index + 1 < questions.count {
+            Task { @MainActor in collectQuestion(row, request, questions, at: index + 1, answers: next) }
+          } else {
+            respond(row, "Answered", .respond(id, requestID: request, answers: next))
+          }
+        }
+      }
+    }
+
+    static func questionAnswer(_ question: Question, choices: [String], input: String) -> QuestionAnswer? {
+      let other = input.trimmingCharacters(in: .whitespacesAndNewlines)
+      let known = Set(question.choices.map(\.value))
+      var selected = choices.filter { known.contains($0) }
+      if question.allowsText && !other.isEmpty && !selected.contains(other) { selected.append(other) }
+      if selected.isEmpty && question.required == false {
+        return question.multiple ? .choices([]) : .text("")
+      }
+      guard selected.count >= (question.minSelections ?? 1), question.multiple || selected.count == 1 else { return nil }
+      return question.multiple ? .choices(selected) : .text(selected[0])
+    }
+  #endif
+  func respond(_ row: ChatMessage, _ label: String, _ command: FoxCommand) {
     let key = row.id
     guard online, draft.answers[key] == nil, transcript.items.contains(row) else { return }
     draft.answers[key] = label
