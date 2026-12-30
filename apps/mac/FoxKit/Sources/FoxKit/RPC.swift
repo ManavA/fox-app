@@ -32,6 +32,8 @@ private final class Subscription {
   func start(_ shell: ShellProjection, pagedSettledChats: Bool) throws -> String {
     switch feed {
     case .setup(let tag, let payload, _): return try request(id, tag, payload)
+    case .commandOutput(let thread, let item, _):
+      return try request(id, Wire.commandOutput, ["threadId": thread, "itemId": item])
     case .terminals: return try request(id, Wire.terminals, [String: String]())
     case .shell:
       return try request(
@@ -65,6 +67,8 @@ private final class Subscription {
     let decoder = JSONDecoder()
     switch feed {
     case .setup(_, _, let c): c.yield(data)
+    case .commandOutput(_, _, let c):
+      for frame in try decoder.decode(Chunk<CommandOutputFrame>.self, from: data).values { c.yield(frame) }
     case .terminals(let c):
       for item in try decoder.decode(Chunk<TerminalChange>.self, from: data).values {
         if let all = item.terminals {
@@ -193,6 +197,9 @@ actor Link {
       if feeds[shellKey] != nil { return }
       key = shellKey
     case .setup(_, _, let c):
+      key = UUID()
+      c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
+    case .commandOutput(_, _, let c):
       key = UUID()
       c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
     case .terminals(let c):

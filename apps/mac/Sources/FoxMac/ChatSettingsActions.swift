@@ -291,26 +291,36 @@ extension Workspace {
     guard p.proactivePanelsEnabled == true, connected, let chat = current else { return }
     let children = shell.chats.filter { $0.parentID == chat.id }
     let activeChildren = children.contains { $0.status == .working || $0.needsYou }
-    let pullRequest = chat.sidebarPullRequests?.lazy.compactMap { webAddress($0.url) }
-      .first { forgeTarget($0, projectID: chat.projectID, projects: shell.projects) != nil }
-    let kind = ProactiveChatPanel.choose(subagents: activeChildren, pullRequest: pullRequest != nil, files: 0, lines: 0)
-    if let kind, inspector == nil, offeredChatPanels[chat.id, default: []].insert(kind).inserted {
-      switch kind {
-      case .subagents:
-        if let panel = inspector("Subagents", chatID: chat.id) {
+    let pullRequests = chat.sidebarPullRequests?.compactMap { entry -> (URL, ChatPullRequestRef)? in
+      guard let url = webAddress(entry.url),
+        case .pullRequest(let reference) = self.forgeTarget(url, projectID: chat.projectID, projects: self.shell.projects)
+      else { return nil }
+      return (url, reference)
+    } ?? []
+    if inspector == nil {
+      if activeChildren {
+        if offeredChatPanels[chat.id, default: []].insert(.subagents).inserted,
+          let panel = inspector("Subagents", chatID: chat.id) {
           panel.status.stringValue = "Subagents"
           for child in children {
             panel.line(child.title) { [weak self] in self?.openSideThread(child.id) }
           }
         }
-      case .pullRequest:
-        if let pullRequest { showForgeLink(pullRequest, chat: chat.id) }
-      case .changes: break
+      } else {
+        let observed = offeredPullRequests[chat.id] ?? []
+        let references = Set(pullRequests.map { $0.1 })
+        if references.isEmpty {
+          offeredPullRequests[chat.id] = nil
+        } else if references != observed,
+          let next = pullRequests.first(where: { !observed.contains($0.1) }) ?? pullRequests.first,
+          showForgeLink(next.0, chat: chat.id) {
+          offeredPullRequests[chat.id] = references
+        }
       }
     }
 
     guard chat.status == .done, chat.activeRunID == nil, let run = chat.resultID,
-      proactiveTurnSeen[chat.id] != run, pullRequest == nil, !activeChildren,
+      proactiveTurnSeen[chat.id] != run, pullRequests.isEmpty, !activeChildren,
       previous?.id != chat.id || previous?.activeRunID == nil || previous?.activeRunID == run else { return }
     guard inspector == nil else {
       proactiveTurnSeen[chat.id] = run
@@ -360,6 +370,40 @@ extension Workspace {
     }
   }
 
+  var canOpenChatOutput: Bool {
+    connected && focused?.transcript.hasLiveOutput == true
+      && (!(server is RemoteServer) || serverInfo?.commandOutputStreaming == true)
+  }
+
+  func showChatOutput() {
+    if inspector?.pinnedKind == .output {
+      inspector?.dismiss()
+      return
+    }
+    guard canOpenChatOutput, let chat = focused, let panel = inspector("Live output", chatID: chat.id) else { return }
+    panel.pinnedKind = .output
+    panel.previewLanguage = "text"
+    var itemID: String?
+    panel.reloadAction = { [weak chat, weak panel] in
+      guard let chat, let panel else { return }
+      guard let command = chat.transcript.outputCommand else {
+        panel.dismiss()
+        return
+      }
+      guard let reader = chat.server as? any CommandOutputReader else {
+        panel.status.stringValue = "Live output"
+        if let output = chat.transcript.liveOutput, panel.patchText != output { panel.show(output) }
+        return
+      }
+      guard command.id != itemID else { return }
+      itemID = command.id
+      panel.displayCommandOutput(reader.commandOutput(thread: chat.id, item: command.id)) {
+        itemID = nil
+      }
+    }
+    panel.reload()
+  }
+
   func togglePinnedChatPane() {
     let pane = p.pinnedWorkspacePane ?? .none
     if inspector?.pinnedKind == pane {
@@ -372,30 +416,55 @@ extension Workspace {
       if let terminal = leaves.first(where: { if case .terminal = $0 { return true }; return false }) {
         closePane(terminal)
       } else { addTerminal() }
-    case .preview:
-      if let browser = leaves.first(where: \.isBrowser) { closePane(browser) }
-      else { showBrowser() }
+    case .preview: toggleChatPreview()
     case .changes: toggleChanges()
     case .files: inspectFiles()
-    case .ready: inspectDatabase()
-    case .output, .plan:
-      guard let panel = inspector(pane.title) else { return }
-      panel.status.stringValue = pane.title
-      panel.reloadAction = { [weak self, weak panel] in
-        guard let self, let panel else { return }
-        let messages = (panes[.chat(panel.chat)]?.content as? Conversation)?.transcript.items ?? []
-        let text: String
-        if pane == .plan {
-          text = messages.last { $0.text.hasPrefix("## Proposed plan") }?.text ?? "No plan yet."
-        } else {
-          text = messages.filter { $0.role == .tool }.map(\.text).joined(separator: "\n\n")
-        }
-        let visible = text.isEmpty ? "No live output yet." : text
-        if panel.patchText != visible { panel.show(visible) }
-      }
-      panel.reload()
+    case .ready: toggleFoxPanel()
+    case .output: showChatOutput()
+    case .plan: toggleChatPlan()
     }
     inspector?.pinnedKind = pane
+  }
+}
+
+extension Inspector {
+  func displayCommandOutput(
+    _ updates: AsyncThrowingStream<CommandOutputFrame, Error>, onFailure: @escaping () -> Void
+  ) {
+    previewTask?.cancel()
+    status.stringValue = "Loading…"
+    show("")
+    previewTask = Task { [weak self] in
+      var tail = ""
+      var truncated = false
+      do {
+        for try await update in updates {
+          guard let self, !Task.isCancelled else { return }
+          if update.kind == "replace" {
+            tail = update.text
+            truncated = update.truncated
+          } else {
+            tail += update.text
+            truncated = truncated || update.truncated
+          }
+          if tail.utf8.count > 240_000 {
+            tail = String(decoding: tail.utf8.suffix(240_000), as: UTF8.self)
+            truncated = true
+          }
+          status.stringValue = if truncated { "Earlier output omitted" }
+            else if tail.isEmpty && !update.running { "No output." }
+            else { "Live output" }
+          show(tail)
+        }
+        if let self, !Task.isCancelled, tail.isEmpty, !truncated {
+          status.stringValue = "No output."
+        }
+      } catch {
+        guard let self, !Task.isCancelled else { return }
+        onFailure()
+        status.stringValue = "Could not load command output. Refresh to retry."
+      }
+    }
   }
 }
 

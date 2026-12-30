@@ -125,6 +125,7 @@ export const generate = Effect.gen(function* () {
     access: auth.AuthAccessTokenType,
     shell: o.ORCHESTRATION_V2_WS_METHODS.subscribeShell,
     chat: o.ORCHESTRATION_V2_WS_METHODS.subscribeThread,
+    commandOutput: o.ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
     turnItem: o.ORCHESTRATION_V2_WS_METHODS.getTurnItem,
     dispatch: o.ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
     config: WS_METHODS.serverGetConfig,
@@ -150,7 +151,7 @@ export const generate = Effect.gen(function* () {
       record(
         "ShellCapabilities",
         document(env.ExecutionEnvironmentCapabilities),
-        "shellOlderSettled shellThreadFamilies",
+        "shellOlderSettled shellThreadFamilies commandOutputStreaming",
       ),
       record(
         "Descriptor",

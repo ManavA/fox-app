@@ -241,6 +241,7 @@ enum TimelineEvent: Sendable {
 }
 enum Feed: Sendable {
   case setup(String, SetupInput, AsyncThrowingStream<Data, Error>.Continuation)
+  case commandOutput(String, String, AsyncThrowingStream<CommandOutputFrame, Error>.Continuation)
   case timeline(String, AsyncThrowingStream<TimelineEvent, Error>.Continuation)
   case terminals(AsyncThrowingStream<[TerminalInfo], Error>.Continuation)
   case shell(AsyncThrowingStream<ShellState, Error>.Continuation)
@@ -250,6 +251,7 @@ enum Feed: Sendable {
   func finish(_ error: Error?) {
     switch self {
     case .setup(_, _, let c): c.finish(throwing: error)
+    case .commandOutput(_, _, let c): c.finish(throwing: error)
     case .terminals(let c): c.finish(throwing: error)
     case .shell(let c): c.finish(throwing: error)
     case .timeline(_, let c): c.finish(throwing: error)

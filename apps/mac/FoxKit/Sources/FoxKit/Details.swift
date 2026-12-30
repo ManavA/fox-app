@@ -132,13 +132,17 @@ public struct Provider: Decodable, Sendable {
   public let instanceId, driver: String
   public let displayName: String?
   public let models: [Model]
-  package struct SlashCommand: Decodable, Sendable {
+  package struct SlashCommand: Decodable, Sendable, Equatable {
     package let name: String
     package let description: String?
   }
-  package struct Skill: Decodable, Sendable {
+  package struct Skill: Decodable, Sendable, Equatable {
     package let name: String
     package let description: String?
+    package let displayName: String?
+    package let shortDescription: String?
+    package let enabled: Bool?
+    package let userInvocable: Bool?
   }
   package var slashCommands: [SlashCommand]?
   package var skills: [Skill]?

@@ -59,6 +59,11 @@ final class Editor: NSTextView {
   var handleKey: ((NSEvent) -> Bool)?
   var sendShortcut = SendShortcut.enter
   var showsMarkdown = true
+  var markdownMarkers: [ComposerMarkdownMarker] = []
+  override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    drawMarkdownMarkers(in: dirtyRect)
+  }
   override func keyDown(with event: NSEvent) {
     if !hasMarkedText(), handleKey?(event) == true { return }
     if !hasMarkedText(), [36, 76].contains(event.keyCode),
@@ -496,7 +501,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       let workspace, workspace.focused === self else { return }
     NSAccessibility.post(
       element: self, notification: .announcementRequested,
-      userInfo: [.announcement: announcement, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+      userInfo: [.announcement: NativeStrings.text(announcement), .priority: NSAccessibilityPriorityLevel.medium.rawValue])
   }
 
   func acceptChatUpdate(_ change: ChatUpdate) {

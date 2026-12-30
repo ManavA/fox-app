@@ -60,6 +60,7 @@ extension Conversation {
     if catalog.elementsEqual(usable, by: {
       $0.instanceId == $1.instanceId && $0.driver == $1.driver && $0.title == $1.title
         && $0.vendor == $1.vendor && $0.models == $1.models
+        && $0.slashCommands == $1.slashCommands && $0.skills == $1.skills
     }), draft.selection == selected,
       !catalog.isEmpty
     {

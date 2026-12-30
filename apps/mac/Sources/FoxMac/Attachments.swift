@@ -42,13 +42,30 @@ struct Attachment: Codable, Sendable, Equatable {
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
       ] as CFDictionary) else { return self }
-    let resized = NSMutableData()
-    guard let writer = CGImageDestinationCreateWithData(resized, UTType.png.identifier as CFString, 1, nil)
-    else { return self }
-    CGImageDestinationAddImage(writer, image, nil)
-    guard CGImageDestinationFinalize(writer) else { return self }
-    let label = (name as NSString).deletingPathExtension + ".png"
-    return Self(name: label, bytes: resized as Data)
+    func encode(_ type: UTType, quality: Double? = nil) -> Data? {
+      let resized = NSMutableData()
+      guard let writer = CGImageDestinationCreateWithData(resized, type.identifier as CFString, 1, nil)
+      else { return nil }
+      let properties = quality.map { [kCGImageDestinationLossyCompressionQuality: $0] as CFDictionary }
+      CGImageDestinationAddImage(writer, image, properties)
+      return CGImageDestinationFinalize(writer) ? resized as Data : nil
+    }
+    if let identifier = CGImageSourceGetType(source), let original = UTType(identifier as String),
+      original == .jpeg || original == .png || original == .webP,
+      let resized = encode(original, quality: 0.92), resized.count <= 10_485_760
+    {
+      return Self(name: name, bytes: resized)
+    }
+    if let resized = encode(.png), resized.count <= 10_485_760 {
+      return Self(name: (name as NSString).deletingPathExtension + ".png", bytes: resized)
+    }
+    for quality in [0.85, 0.7, 0.5] {
+      if let resized = encode(.jpeg, quality: quality), resized.count <= 10_485_760 {
+        let label = mime == "image/jpeg" ? name : (name as NSString).deletingPathExtension + ".jpg"
+        return Self(name: label, bytes: resized)
+      }
+    }
+    return self
   }
   static func read(_ urls: [URL], remaining: Int) throws -> [Self] {
     var budget = remaining

@@ -10,6 +10,7 @@ enum Wire {
   static let access = "urn:ietf:params:oauth:token-type:access_token"
   static let shell = "orchestration.subscribeShell"
   static let chat = "orchestration.subscribeThread"
+  static let commandOutput = "orchestration.subscribeCommandOutput"
   static let turnItem = "orchestration.getTurnItem"
   static let dispatch = "orchestration.dispatchCommand"
   static let config = "server.getConfig"
@@ -41,6 +42,7 @@ enum Wire {
 struct WireShellCapabilities: Codable, Sendable {
   let shellOlderSettled: Bool?
   let shellThreadFamilies: Bool?
+  let commandOutputStreaming: Bool?
 }
 
 struct WireDescriptor: Codable, Sendable {

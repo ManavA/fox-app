@@ -1,6 +1,6 @@
 import Foundation
 
-package struct ChatPullRequestRef: Encodable, Sendable, Equatable {
+package struct ChatPullRequestRef: Encodable, Sendable, Hashable {
   package let projectId, host, repository: String
   package let number: Int
 

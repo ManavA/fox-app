@@ -343,7 +343,8 @@ actor SignIn {
         permissions: Set(identity.permissions ?? identity.scopes ?? []),
         sessionID: identity.sessionId,
         pagedSettledChats: descriptor.capabilities?.shellOlderSettled == true
-          && descriptor.capabilities?.shellThreadFamilies == true)
+          && descriptor.capabilities?.shellThreadFamilies == true,
+        commandOutputStreaming: descriptor.capabilities?.commandOutputStreaming == true)
     )
   }
 

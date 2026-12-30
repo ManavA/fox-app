@@ -89,6 +89,21 @@ private final class SettingsThemeSwitchTrack: NSView {
   }
 }
 
+final class SettingsSearchCell: NSSearchFieldCell {
+  override func searchTextRect(forBounds rect: NSRect) -> NSRect {
+    var field = super.searchTextRect(forBounds: rect)
+    let height = min(field.height, font.map { ceil($0.ascender - $0.descender + $0.leading) + 2 } ?? field.height)
+    field.origin.y = floor(rect.midY - height / 2)
+    field.size.height = height
+    if searchButtonCell == nil {
+      let leading = rect.minX + 10
+      field.size.width = max(0, field.maxX - leading)
+      field.origin.x = leading
+    }
+    return field
+  }
+}
+
 final class Settings: Surface, NSSearchFieldDelegate {
   enum Page: String, CaseIterable {
     case general = "General"
@@ -160,8 +175,16 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var appearanceTerminalPending = false
   var appearanceTerminalError: String?
   var appearanceTerminalLoaded = false
-  let themeSearch = NSSearchField()
-  let search = NSSearchField()
+  let themeSearch: NSSearchField = {
+    let field = NSSearchField()
+    field.cell = SettingsSearchCell(textCell: "")
+    return field
+  }()
+  let search: NSSearchField = {
+    let field = NSSearchField()
+    field.cell = SettingsSearchCell(textCell: "")
+    return field
+  }()
   let navigation = NSScrollView()
   let sidebarHead = Surface()
   let header = SettingsDragRegion()
@@ -216,10 +239,10 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
   private var searchResults: [SearchResult] {
     let previous = NativeStrings.choice
-    if page == .general { NativeStrings.choice = workspace.p.language }
+    if [.general, .chat].contains(page) { NativeStrings.choice = workspace.p.language }
     defer { NativeStrings.choice = previous }
     return Self.searchResults(search.stringValue, keybindings: workspace.sharedKeybindings,
-      localized: page == .general)
+      localized: [.general, .chat].contains(page))
   }
 
   @objc func openSearchResult() {
@@ -355,7 +378,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
     mutation(&p)
     let old = workspace.p
     #if FOX_STORE
-      workspace.apply(p, refreshSettings: false)
+      if page == .chat { workspace.applySettings(p, refreshSettings: false) }
+      else { workspace.apply(p, refreshSettings: false) }
     #else
       workspace.applySettings(p, refreshSettings: false)
     #endif
@@ -373,7 +397,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
       if workspace.live {
         for child in owner.children {
           #if FOX_STORE
-            child.workspace.apply(p)
+            if page == .chat { child.workspace.applySettings(p) }
+            else { child.workspace.apply(p) }
           #else
             child.workspace.applySettings(p)
           #endif
@@ -410,7 +435,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   func renderSelection() {
     if page != .appearance { endAppearancePreview() }
     let priorLanguage = NativeStrings.choice
-    if page == .general { NativeStrings.choice = workspace.p.language }
+    if [.general, .chat].contains(page) { NativeStrings.choice = workspace.p.language }
     defer { NativeStrings.choice = priorLanguage }
     let s = workspace.s
     let compact = [.general, .appearance, .chat].contains(page)
@@ -427,7 +452,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       _ title: String, icon: String, selected: Bool, subtitle: String? = nil,
       action: @escaping () -> Void
     ) {
-      let title = page == .general ? NativeStrings.text(title) : title
+      let title = [.general, .chat].contains(page) ? NativeStrings.text(title) : title
       let button = SettingsSidebarButton(title: "", target: nil, action: nil)
       button.isBordered = false
       button.target = button
@@ -475,7 +500,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
           }
           if !advancedExpanded { continue }
         } else if let heading = group.heading {
-          selection.put(s.label(page == .general ? NativeStrings.text(heading) : heading, -3, s.muted, .medium), 16, y + 2, width - 32, 19)
+          selection.put(s.label([.general, .chat].contains(page) ? NativeStrings.text(heading) : heading, -3, s.muted, .medium), 16, y + 2, width - 32, 19)
           y += [.general, .chat].contains(page) ? 21 : 23
         }
         for item in group.pages where pageIsAvailable(item) {
@@ -486,7 +511,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         y += [.general, .chat].contains(page) && group.heading == "Projects & environments" ? 10 : 12
       }
     } else if searchResults.isEmpty {
-      let empty = s.label(page == .general ? NativeStrings.text("No settings found") : "No matching settings", -2, s.muted)
+      let empty = s.label([.general, .chat].contains(page) ? NativeStrings.text("No settings found") : "No matching settings", -2, s.muted)
       if page == .general { empty.alignment = .center }
       selection.put(empty, 16, y + (page == .general ? 12 : 0), width - 32, 24)
     } else {
@@ -509,7 +534,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
   func render() {
     let priorLanguage = NativeStrings.choice
-    if page == .general { NativeStrings.choice = workspace.p.language }
+    if [.general, .chat].contains(page) { NativeStrings.choice = workspace.p.language }
     defer { NativeStrings.choice = priorLanguage }
     shortcutsScroll = nil
     shortcutLayoutWidth = 0
@@ -549,8 +574,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
     headerLine.paint(s.line)
     let cancelCell = searchCancelCell
     (search.cell as? NSSearchFieldCell)?.cancelButtonCell = page == .general ? nil : cancelCell
-    search.placeholderString = page == .general ? NativeStrings.text("Search") : "Search"
-    search.setAccessibilityLabel(page == .general ? NativeStrings.text("Search Settings") : "Search Settings")
+    search.placeholderString = [.general, .chat].contains(page) ? NativeStrings.text("Search") : "Search"
+    search.setAccessibilityLabel([.general, .chat].contains(page) ? NativeStrings.text("Search Settings") : "Search Settings")
     search.isBezeled = ![.general, .appearance, .chat].contains(page)
     search.drawsBackground = ![.general, .chat].contains(page)
     search.focusRingType = page == .general ? .none : .default
@@ -567,7 +592,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
     closeButton.contentTintColor = s.muted
     closeButton.isBordered = false
-    closeButton.setAccessibilityLabel("Close Settings")
+    closeButton.setAccessibilityLabel([.general, .chat].contains(page) ? NativeStrings.text("Close Settings") : "Close Settings")
     closeButton.target = closeButton
     closeButton.action = #selector(ActionButton.invoke)
     closeButton.run = { [weak self] in self?.window?.close() }
@@ -732,7 +757,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     searchHint.paint(page == .chat ? s.sidebar.mixed(toward: s.text, amount: 0.08) : s.sidebarSelected, 4)
     addSubview(searchHint)
     if page == .general || page == .chat {
-      generalSidebarLine.paint(s.windowLine.withAlphaComponent(0.6))
+      generalSidebarLine.paint(s.windowLine)
       addSubview(generalSidebarLine)
       clearGeneralSearch.isBordered = false
       clearGeneralSearch.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
@@ -975,7 +1000,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let sidebar = Self.sidebarWidth
     let top: CGFloat = 48
     put(sidebarHead, 0, 0, sidebar, top)
-    put(search, 12, 13, sidebar - 50, 26)
+    put(search, 12, page == .chat ? 15 : 13, sidebar - 50, 26)
     put(searchHint, sidebar - 31, 16, 20, 20)
     if page == .general { put(clearGeneralSearch, sidebar - 31, 16, 20, 20) }
     put(navigation, 0, top, sidebar, bounds.height - top)

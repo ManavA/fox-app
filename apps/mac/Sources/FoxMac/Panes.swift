@@ -674,7 +674,8 @@ extension Workspace {
     if let zoomed, !wanted.contains(zoomed) { self.zoomed = nil }
     updateSidebar()
     for key in leaves {
-      let host = panes[key] ?? parked.removeValue(forKey: key) ?? makePane(key)
+      let returning = parked.removeValue(forKey: key)
+      let host = panes[key] ?? returning ?? makePane(key)
       panes[key] = host
       if let chat = host.content as? Conversation {
         let info = shell.chats.first { $0.id == chat.id }
@@ -702,6 +703,7 @@ extension Workspace {
         chat.refresh()
         chat.working = info?.status == .working
         chat.updateResume(info)
+        if returning != nil { chat.transcript.reopenAtPreferredPosition() }
         chat.markUnread = { [weak self] in self?.markUnread(key.chatID ?? "") }
       }
       if key.isBrowser {

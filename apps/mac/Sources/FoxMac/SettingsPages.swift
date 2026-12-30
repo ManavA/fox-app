@@ -89,7 +89,7 @@ import FoxKit
         else if appearancePage && section.title.stringValue == "Color scheme" { gap = 26 }
         else if !general { gap = 32 }
         else if sectionIndex == sections.count - 1 { gap = 48 }
-        else { gap = sections[sectionIndex + 1].title.stringValue.isEmpty ? 30 : chatPage ? 37 : 36 }
+        else { gap = sections[sectionIndex + 1].title.stringValue.isEmpty ? 30 : chatPage ? 38 : 36 }
         y += rowY + gap
       }
       body.setFrameSize(NSSize(width: contentSize.width, height: max(y, contentSize.height)))
@@ -138,7 +138,7 @@ import FoxKit
         card.paint(style.panel, 8, style.line.withAlphaComponent(general ? 0.75 : chatPage ? 0.55 : 0.4))
         if general { card.layer?.masksToBounds = true }
       }
-      let label = style.label(general ? NativeStrings.text(title) : title, general ? 1 : 0, style.text, chatPage ? .medium : .semibold)
+      let label = style.label(general || chatPage ? NativeStrings.text(title) : title, general ? 1 : 0, style.text, chatPage ? .medium : .semibold)
       if !title.isEmpty { body.addSubview(label) }
       body.addSubview(card)
       sections.append(Section(title: label, card: card, gapAfter: gapAfter))
@@ -167,14 +167,31 @@ import FoxKit
     }
 
     func action(
-      _ verb: String, for object: String, destructive: Bool = false,
+      _ verb: String, for object: String, destructive: Bool = false, symbol: String? = nil,
       _ run: @escaping () -> Void
     ) -> ActionButton {
-      let button = style.button(verb, nil, run)
+      let button: ActionButton
+      if let symbol {
+        let control = SidebarAction(verb, symbol, style, run)
+        control.leadingIconX = 8
+        control.leadingLabelX = 26
+        control.iconSize = 14
+        control.trailingInset = 8
+        control.icon.contentTintColor = style.text
+        control.label.font = style.font(-2, .medium)
+        control.label.textColor = style.text
+        control.interaction = { [weak control, style] hovering, pressing in
+          control?.paint(pressing ? style.pressed : hovering ? style.hover : style.panel, 8, style.line)
+        }
+        control.refreshInteraction()
+        button = control
+      } else {
+        button = style.button(verb, nil, run)
+      }
       button.setAccessibilityLabel(verb + " " + object)
       button.toolTip = verb + " " + object
-      button.isBordered = !general && !destructive
-      if general && !destructive {
+      button.isBordered = symbol == nil && !general && !destructive
+      if general && !destructive && symbol == nil {
         button.paint(style.panel, 8, style.muted.withAlphaComponent(0.75))
       }
       if destructive {
@@ -261,12 +278,12 @@ import FoxKit
         field.textColor = style.muted
         return field
       }
-      let displayName = general ? NativeStrings.text(name) : name
+      let displayName = general || chatPage ? NativeStrings.text(name) : name
       title = (multilineTitle || chatPage) ? NSTextField(wrappingLabelWithString: displayName) : style.label(displayName, -1)
       title.font = style.font(-1)
       title.textColor = style.text
       title.toolTip = name
-      state = NSTextField(wrappingLabelWithString: general ? NativeStrings.text(subtitle) : subtitle)
+      state = NSTextField(wrappingLabelWithString: general || chatPage ? NativeStrings.text(subtitle) : subtitle)
       state.font = style.font(general ? -2.5 : -2)
       state.textColor = stateColor ?? style.muted
       state.toolTip = subtitle.isEmpty ? nil : subtitle
@@ -274,7 +291,7 @@ import FoxKit
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = 18
         paragraph.lineBreakMode = .byWordWrapping
-        let font = style.font(-2.5)
+        let font = style.font(-2.75)
         state.attributedStringValue = NSAttributedString(string: NativeStrings.text(subtitle), attributes: [
           .font: font, .foregroundColor: style.muted, .paragraphStyle: paragraph,
         ])
@@ -316,7 +333,7 @@ import FoxKit
       icon.imageScaling = .scaleProportionallyDown
       icon.contentTintColor = style.muted
       icon.setAccessibilityElement(false)
-      separator.paint(style.line.withAlphaComponent(general ? 0.58 : chatPage ? 0.32 : 0.23))
+      separator.paint(style.line.withAlphaComponent(chatPage ? 0.53 : general ? 0.58 : 0.23))
       subviews = [separator, icon, title, state] + controls + self.details
       if let helpLink { addSubview(helpLink.button) }
       if let reset { addSubview(reset) }
@@ -334,7 +351,7 @@ import FoxKit
         let disclosure = chatPage && name == "Advanced"
         separator.isHidden = !disclosure || !separated
         if disclosure {
-          put(separator, 1, 0, width - 2, 0.5)
+          put(separator, 1, 0, width - 2, 1)
           let height = block.height ?? 42
           put(block.view, 0, 0, width, height)
           return height
@@ -360,7 +377,7 @@ import FoxKit
         || chatPage && width < 480 && controls.contains { $0 is Choice }) && !controls.isEmpty
       var right = width - 16
       separator.isHidden = !separated
-      put(separator, 1, 0, width - 2, 0.5)
+      put(separator, 1, 0, width - 2, chatPage ? 1 : 0.5)
       var positions: [(NSView, CGFloat, CGFloat, CGFloat)] = []
       for control in controls.reversed() {
         let intrinsic = control.intrinsicContentSize.width
@@ -373,7 +390,7 @@ import FoxKit
         default: choiceWidth = 160
         }
         let preferredWidth: CGFloat
-        if let choice = control as? Choice, choice.accessibilityLabel() == "Send shortcut",
+        if let choice = control as? Choice, name == "Send shortcut",
           let title = choice.shownTitle {
           preferredWidth = max(choiceWidth, ceil((title as NSString).size(withAttributes: [.font: choice.font ?? NSFont.systemFont(ofSize: 14)]).width) + 34)
         }
@@ -391,7 +408,7 @@ import FoxKit
           : control is AppearancePanelAnimation ? control.intrinsicContentSize.height : 28
         let controlContentWidth = control is NSSwitch ? (general ? 34 : intrinsic) : controlWidth
         positions.append((control, right + controlWidth - controlContentWidth + (general && control is NSSwitch ? 2 : 0), controlContentWidth, height))
-        right -= 12
+        right -= control is NSSwitch && controls.contains(where: { $0 is NSTextField }) ? 6 : 12
       }
       let labelWidth = max(1, (stacked ? width - 16 : right) - left)
       let titleWidth = reset == nil ? labelWidth : max(1, labelWidth - 24)
@@ -459,7 +476,10 @@ import FoxKit
         } else if stacked, controls.count == 1 {
           put(control, left, y + 10, control is Choice ? labelWidth : controlWidth, height)
         } else {
-          put(control, x, stacked ? y + 10 : round((rowHeight - height) / 2), controlWidth, height)
+          let label = control as? NSTextField
+          let centeredHeight = label.map { ceil($0.fittingSize.height) } ?? height
+          put(control, x, stacked ? y + 10 : round((rowHeight - centeredHeight) / 2),
+            controlWidth, centeredHeight)
         }
       }
       y = rowHeight - top

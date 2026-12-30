@@ -86,6 +86,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
 
 @Test @MainActor func conversationFoldsRunAndKeepsFailedOutputInWorkGroup() throws {
   let transcript = Transcript(Style(Preferences()))
+  transcript.setChatDetail(.brief)
   transcript.frame = NSRect(x: 0, y: 0, width: 1000, height: 650)
   let started = Date(timeIntervalSince1970: 10_000)
   let commands = (0..<5).map { index in
@@ -354,6 +355,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
       id: "final", role: .assistant, text: "Complete",
       createdAt: start.addingTimeInterval(4), runID: "one"),
   ]
+  transcript.setChatDetail(.brief)
   transcript.accept(.snapshot(rows))
   transcript.toggleRun("one")
   let failed = try #require(

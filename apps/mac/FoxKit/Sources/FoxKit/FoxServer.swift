@@ -30,6 +30,7 @@ public struct ServerInfo: Sendable, Equatable {
   public var permissions: Set<String> = []
   public var sessionID: String?
   package var pagedSettledChats = false
+  package var commandOutputStreaming = false
 }
 
 public enum ConnectionState: Sendable, Equatable {
