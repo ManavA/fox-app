@@ -230,6 +230,26 @@ actor Link {
     try await ws.send(.string(frame))
   }
 
+  func directory(for chat: ChatID) -> String? { shell.directory(chat) }
+
+  // A second observer would only replay the cached list. Keep all observers on one feed.
+  func reloadShell() async throws {
+    guard let ws = socket, let sub = feeds[shellKey] else {
+      throw FoxClientError.disconnected
+    }
+    let previous = sub.id
+    sub.id = ""
+    shell.cursor = Cursor()
+    do {
+      try await ws.send(.string(#"{"_tag":"Interrupt","requestId":"\#(previous)"}"#))
+      guard socket === ws else { throw FoxClientError.disconnected }
+      try await start(shellKey, ws)
+    } catch {
+      ws.cancel()
+      throw error
+    }
+  }
+
   func resize(_ ref: TerminalRef, _ size: TerminalSize, takeOver: Bool? = nil) async throws {
     for sub in feeds.values {
       if case .terminal(let other, _, _) = sub.feed, other == ref { sub.size = size }

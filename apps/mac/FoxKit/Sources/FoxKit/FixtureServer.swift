@@ -295,3 +295,43 @@ private final class FixtureTerminal: TerminalSession {
   func resize(_ size: TerminalSize) async throws {}
   deinit { pair.continuation.finish() }
 }
+
+extension FixtureServer {
+  // The interactive phone sample advances independently of the static benchmark fixture.
+  func sampleReply(_ id: ChatID, text: String) async {
+    guard let index = state.chats.firstIndex(where: { $0.id == id }) else { return }
+    let run = UUID().uuidString
+    state.chats[index].activeRunID = run
+    state.chats[index].status = .working
+    for stream in shells.values { stream.yield(state) }
+    var reply = ChatMessage(
+      id: run, role: .assistant, text: "", createdAt: Date(), streaming: true,
+      runID: run, state: .running)
+    history[id, default: []].append(reply)
+    for word in text.split(separator: " ") {
+      try? await Task.sleep(for: .milliseconds(110))
+      guard let i = state.chats.firstIndex(where: { $0.id == id }),
+        let j = history[id]?.lastIndex(where: { $0.id == run })
+      else { return }
+      if state.chats[i].activeRunID != run || state.chats[i].status != .working {
+        reply.state = .interrupted
+        break
+      }
+      reply.text += (reply.text.isEmpty ? "" : " ") + word
+      history[id]?[j] = reply
+      emit(id, reply)
+    }
+    guard let i = state.chats.firstIndex(where: { $0.id == id }),
+      let j = history[id]?.lastIndex(where: { $0.id == run })
+    else { return }
+    reply.streaming = false
+    if reply.state == .running { reply.state = .completed }
+    history[id]?[j] = reply
+    emit(id, reply)
+    if state.chats[i].activeRunID == run {
+      state.chats[i].activeRunID = nil
+      state.chats[i].status = reply.state == .completed ? .done : .idle
+      for stream in shells.values { stream.yield(state) }
+    }
+  }
+}
