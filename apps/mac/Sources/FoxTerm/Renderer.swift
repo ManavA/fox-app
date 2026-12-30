@@ -80,7 +80,7 @@ struct Viewport {
         let cursor: Int32 =
           caret != nil ? (caret == index ? 3 : -1) : Int(f.x) == i && Int(f.y) == r ? f.shape : -1
         var fg = c.fg
-        var bg = selected ? 0x315785 : matches.contains(i) ? 0x82591c : c.bg
+        var bg = selected ? screen.selection : matches.contains(i) ? 0x82591c : c.bg
         if cursor == 1 {
           fg = bg
           bg = f.cursor

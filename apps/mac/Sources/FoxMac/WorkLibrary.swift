@@ -541,6 +541,7 @@
           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
       if workLibrary == nil { panel.center() }
       panel.isReleasedWhenClosed = false
+      panel.appearanceSource = window
       panel.title = "Chats and groups"
       panel.contentMinSize = NSSize(width: 500, height: 420)
       let view = WorkLibrary(self, page)

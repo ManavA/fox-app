@@ -30,7 +30,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   let scroll = NSScrollView()
   let empty = NSTextField(labelWithString: "No matches")
   let table = NSTableView()
-  let s: Style
+  private var s: Style
   let all: [Command]
   var choices: [Command]
   var dismiss: (() -> Void)?
@@ -39,7 +39,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     all = commands
     choices = commands
     super.init(frame: .zero)
-    paint(s.panel, s.terminal ? 0 : 14, s.accent)
+    paint(s.panel, 14, s.accent)
     layer?.shadowColor = NSColor.black.cgColor
     layer?.shadowOpacity = 0.2
     layer?.shadowRadius = 16
@@ -76,6 +76,16 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     put(scroll, 10, 56, bounds.width - 20, bounds.height - 68)
     put(empty, 10, 68, bounds.width - 20, 24)
   }
+  func apply(_ style: Style) {
+    s = style
+    paint(s.panel, 14, s.tabEdge)
+    field.font = s.font()
+    empty.textColor = s.muted
+    table.rowHeight = max(31, s.size + 16)
+    let row = table.selectedRow
+    table.reloadData()
+    select(row)
+  }
   func controlTextDidChange(_ obj: Notification) { filter() }
   func filter() {
     superview?.needsLayout = true
@@ -98,7 +108,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     let rows = table.rows(in: table.visibleRect)
     for i in rows.location..<NSMaxRange(rows) {
       table.view(atColumn: 0, row: i, makeIfNecessary: false)?.paint(
-        i == table.selectedRow ? s.accent.withAlphaComponent(0.2) : .clear, s.terminal ? 0 : 6)
+        i == table.selectedRow ? s.raised : .clear, 6)
     }
   }
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -123,7 +133,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     let c = choices[row]
     let cell = Surface(
       frame: NSRect(x: 0, y: 0, width: tableColumn?.width ?? 300, height: table.rowHeight))
-    if row == table.selectedRow { cell.paint(s.accent.withAlphaComponent(0.2), s.terminal ? 0 : 6) }
+    if row == table.selectedRow { cell.paint(s.raised, 6) }
     let label = s.label(c.title, -1)
     label.autoresizingMask = [.width]
     let detail = s.label(c.shortcut.isEmpty ? c.group : c.shortcut, -2, s.muted)

@@ -1,12 +1,65 @@
 import AppKit
 import FoxKit
+import FoxTerm
 
-enum Look: String, CaseIterable, Codable {
-  case fox = "Fox"
-  case oled = "OLED"
-  case paper = "Paper"
-  case terminal = "Terminal"
+struct Look: Codable, Equatable {
+  let id, label, group: String
+  let defaultMode: Mode
+  let light, dark: ThemeColors?
+
+  static let fox = Look(rawValue: "fox-default")!
+  static let oled = Look(rawValue: "fox-basic")!
+  static let paper = Look(rawValue: "fox-paper")!
+  static let terminal = Look(rawValue: "fox-green-phosphor")!
+
+  init(
+    id: String, label: String, group: String, defaultMode: Mode,
+    light: ThemeColors?, dark: ThemeColors?
+  ) {
+    self.id = id
+    self.label = label
+    self.group = group
+    self.defaultMode = defaultMode
+    self.light = light
+    self.dark = dark
+  }
+
+  init?(rawValue: String) {
+    let id: String
+    switch rawValue {
+    case "Fox": id = "fox-default"
+    case "OLED": id = "fox-basic"
+    case "Paper", "paper": id = "fox-paper"
+    case "Terminal", "terminal": id = "fox-green-phosphor"
+    case "t3-chat-dark": id = "t3-chat"
+    case "t3-grove", "t3-ocean", "t3-ember", "t3-iris": id = String(rawValue.dropFirst(3))
+    default: id = rawValue
+    }
+    guard let look = Self.allCases.first(where: { $0.id == id }) else { return nil }
+    self = look
+  }
+
+  var hasModes: Bool { light != nil && dark != nil }
+  static func == (lhs: Look, rhs: Look) -> Bool { lhs.id == rhs.id }
+  init(from decoder: Decoder) throws {
+    self = Look(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .fox
+  }
+  func encode(to encoder: Encoder) throws {
+    var value = encoder.singleValueContainer()
+    try value.encode(id)
+  }
 }
+
+struct ThemeColors {
+  let canvas, sidebar, panel, raised, line, text, muted, sidebarText, sidebarMuted: Int
+  let accent, onAccent, message, red, amber, codeBackground: Int
+  let success, successForeground, info, infoForeground, added, addedForeground,
+    removed, removedForeground: Int
+  let code: [String: Int]
+  let terminalBackground, terminalText, terminalCursor, terminalSelection: Int
+  let ansi: [Int]
+}
+
 enum Mode: String, CaseIterable, Codable {
   case system = "System"
   case light = "Light"
@@ -48,69 +101,123 @@ extension NSColor {
       blue: CGFloat(rgb & 255) / 255, alpha: 1)
   }
 }
+extension NSColor {
+  func mixed(toward other: NSColor, amount: CGFloat) -> NSColor {
+    NSColor(
+      srgbRed: redComponent + (other.redComponent - redComponent) * amount,
+      green: greenComponent + (other.greenComponent - greenComponent) * amount,
+      blue: blueComponent + (other.blueComponent - blueComponent) * amount, alpha: 1)
+  }
+
+  private var luminance: CGFloat {
+    func linear(_ value: CGFloat) -> CGFloat {
+      value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(redComponent) + 0.7152 * linear(greenComponent)
+      + 0.0722 * linear(blueComponent)
+  }
+
+  func contrast(with other: NSColor) -> CGFloat {
+    let a = luminance, b = other.luminance
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+  }
+
+  func readable(on backgrounds: [NSColor], minimum: CGFloat = 4.5) -> NSColor {
+    func score(_ tint: NSColor) -> CGFloat {
+      backgrounds.map { tint.contrast(with: $0) }.min() ?? 21
+    }
+    guard score(self) < minimum else { return self }
+    let black = NSColor(rgb: 0), white = NSColor(rgb: 0xffffff)
+    let target = score(black) > score(white) ? black : white
+    var low: CGFloat = 0, high: CGFloat = 1
+    for _ in 0..<14 {
+      let middle = (low + high) / 2
+      if score(mixed(toward: target, amount: middle)) >= minimum {
+        high = middle
+      } else {
+        low = middle
+      }
+    }
+    return mixed(toward: target, amount: high)
+  }
+}
+
 @MainActor struct Style {
-  let canvas, sidebar, panel, raised, line, text, muted, accent, message, red, amber, green,
-    keyword: NSColor
+  let canvas, sidebar, panel, raised, line, text, muted, accent, onAccent, message,
+    red, amber, green, blue, sidebarText, sidebarMuted, tabEdge, hover, pressed,
+    codeBackground, sidebarSelected: NSColor
+  let sidebarOpacity: CGFloat
+  let code: [String: NSColor]
+  var keyword: NSColor { code["keyword"] ?? text }
+  let terminalTheme: TerminalTheme
   let column: CGFloat
   let size: CGFloat
   let terminal, dark: Bool
-  init(_ p: Preferences, offscreen: Bool = false) {
+  var appearance: NSAppearance? { NSAppearance(named: dark ? .darkAqua : .aqua) }
+
+  static var systemDark: Bool {
+    let settings = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)
+    return settings?["AppleInterfaceStyle"] as? String == "Dark"
+  }
+
+  init(_ p: Preferences, offscreen: Bool = false, systemDark: Bool? = nil) {
     #if FOX_STORE
       column = p.wide == false ? 780 : 1120
     #else
       column = p.wide == false ? 780 : 1100
     #endif
     size = CGFloat(p.size)
-    terminal = p.look == .terminal
-    let night =
-      p.mode == .dark
-      || (p.mode == .system
-        && NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
-    dark = terminal || (p.look != .paper && night)
-    // packages/shared/src/themes/basic.ts and terminal.ts
-    let colors: [Int]
-    switch (p.look, dark) {
-    case (.paper, _):
-      colors = [
-        0xf8f4ea, 0xf0eadc, 0xfdfaf3, 0xe7dfcd, 0xd5cbb4, 0x2b2822, 0x635c4e, 0x2c4f86, 0xebe5d6,
-        0xa83228, 0x875a00, 0x3d6b35, 0x2c4f86,
-      ]
-    case (.terminal, _):
-      colors = [
-        0x030d07, 0x010804, 0x07170d, 0x0e2b19, 0x1b4e2e, 0x86ffa6, 0x55b873, 0x35ff6e, 0x0e2b19,
-        0xff8f6b, 0xe5e86a, 0x35ff6e, 0xe5e86a,
-      ]
-    case (_, true):
-      colors =
-        (p.look == .fox
-          ? [0x1c1d20, 0x131416, 0x28292d, 0x34363b, 0x666970]
-          : [0, 0, 0x0d0d0d, 0x1b1b1b, 0x262626]) + [
-          0xededed, 0x9b9b9b, 0x8fb0d9, p.look == .fox ? 0x28292d : 0x171717, 0xe8736f, 0xd9ab5e,
-          0x7fbd8c, 0xe8a4fb,
-        ]
-    case (_, false):
-      colors =
-        (p.look == .fox
-          ? [0xfafafa, 0xededee, 0xffffff, 0xefefef, 0x929295]
-          : [0xffffff, 0xfafafa, 0xffffff, 0xefefef, 0xe2e2e2]) + [
-          0x171717, 0x626262, 0x2f5f9e, 0xf2f2f2, 0xc4312b, 0x9a6200, 0x1f7a3f, 0x7b2b96,
-        ]
+    terminal = p.look == .terminal || p.look.group == "terminal" && p.look != .paper
+    let night = p.mode == .dark || p.mode == .system && (systemDark ?? Self.systemDark)
+    dark = p.look.light == nil || (p.look.dark != nil && night)
+    guard let colors = dark ? p.look.dark : p.look.light else {
+      preconditionFailure("A built-in theme must have an appearance")
     }
-    let c = colors.map(NSColor.init(rgb:))
-    canvas = c[0]
-    sidebar = c[1]
-    panel = c[2]
-    raised = c[3]
+    canvas = NSColor(rgb: colors.canvas)
+    sidebar = NSColor(rgb: colors.sidebar)
+    panel = NSColor(rgb: colors.panel)
+    raised = NSColor(rgb: colors.raised)
+    message = NSColor(rgb: colors.message)
+    let ink = NSColor(rgb: colors.text)
+    let header = sidebar
+    hover = header.mixed(toward: ink, amount: 0.09)
+    pressed = header.mixed(toward: ink, amount: 0.16)
+    sidebarSelected = sidebar.mixed(toward: NSColor(rgb: colors.accent), amount: 0.20)
+    let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, sidebarSelected]
     let contrast = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-    line = contrast ? c[5] : c[4]
-    text = c[5]
-    muted = contrast ? c[5] : c[6]
-    accent = p.look == .fox ? NSColor(rgb: dark ? 0xff914d : 0xc54b09) : c[7]
-    message = p.look == .fox ? NSColor(rgb: dark ? 0x392b24 : 0xffecdf) : c[8]
-    red = c[9]
-    amber = c[10]
-    green = c[11]
-    keyword = c[12]
+    text = ink.readable(on: backgrounds)
+    line = contrast ? text : NSColor(rgb: colors.line)
+    muted = contrast ? text : NSColor(rgb: colors.muted).readable(on: backgrounds)
+    tabEdge = NSColor(rgb: colors.line).readable(on: [header, panel], minimum: 3)
+    accent = NSColor(rgb: colors.accent).readable(on: backgrounds)
+    onAccent = NSColor(rgb: colors.onAccent).readable(on: [accent])
+    red = NSColor(rgb: colors.red).readable(on: backgrounds)
+    amber = NSColor(rgb: colors.amber).readable(on: backgrounds)
+    green = NSColor(rgb: colors.successForeground).readable(on: backgrounds)
+    blue = NSColor(rgb: colors.infoForeground).readable(on: backgrounds)
+    sidebarText = NSColor(rgb: colors.sidebarText).readable(on: [sidebar, sidebarSelected, hover])
+    sidebarMuted = contrast ? sidebarText
+      : NSColor(rgb: colors.sidebarMuted).readable(on: [sidebar, sidebarSelected, hover])
+    let sidebarSurface = sidebar
+    let blends = [0, 0xffffff].map { sidebarSurface.mixed(toward: NSColor(rgb: $0), amount: 0.12) }
+    let sidebarColors = [sidebarText, sidebarMuted, text, muted, accent, red, green, blue, amber]
+    sidebarOpacity = (!offscreen && NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+      || sidebarColors.contains(where: { ink in blends.contains { ink.contrast(with: $0) < 4.5 } })
+      ? 1 : 0.88
+    let codeSurface = NSColor(rgb: colors.codeBackground)
+    codeBackground = codeSurface
+    code = colors.code.mapValues { NSColor(rgb: $0).readable(on: [codeSurface]) }
+
+    let terminalBackground = NSColor(rgb: colors.terminalBackground)
+    let selection = NSColor(rgb: colors.terminalSelection)
+    func terminalInk(_ rgb: Int) -> UInt32 {
+      NSColor(rgb: rgb).readable(on: [terminalBackground, selection], minimum: 4.52).terminalRGB
+    }
+    terminalTheme = TerminalTheme(
+      foreground: terminalInk(colors.terminalText), background: UInt32(colors.terminalBackground),
+      cursor: NSColor(rgb: colors.terminalCursor).readable(on: [terminalBackground], minimum: 3.02)
+        .terminalRGB,
+      ansi: colors.ansi.map(terminalInk), selection: UInt32(colors.terminalSelection))
   }
   func font(_ delta: CGFloat = 0, _ weight: NSFont.Weight = .regular, mono: Bool = false) -> NSFont
   {
@@ -149,6 +256,36 @@ extension NSColor {
   }
 }
 class ActionButton: NSButton {
+  var interaction: ((Bool, Bool) -> Void)? {
+    didSet { updateTrackingAreas() }
+  }
+  private var hovering = false
+
+  func setInteraction(hover: NSColor, pressed: NSColor) {
+    interaction = { [weak self] hovering, pressing in
+      self?.paint(pressing ? pressed : hovering ? hover : .clear, 6)
+    }
+  }
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+    guard interaction != nil else { return }
+    addTrackingArea(NSTrackingArea(
+      rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited],
+      owner: self))
+  }
+  override func mouseEntered(with event: NSEvent) {
+    hovering = true
+    interaction?(hovering, isHighlighted)
+  }
+  override func mouseExited(with event: NSEvent) {
+    hovering = false
+    interaction?(hovering, isHighlighted)
+  }
+  override func highlight(_ flag: Bool) {
+    super.highlight(flag)
+    interaction?(hovering, flag)
+  }
   var run: (() -> Void)?
   @objc func invoke() { run?() }
 }

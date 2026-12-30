@@ -104,18 +104,30 @@
 
     func preferences(_ original: Preferences) -> Preferences {
       var result = original
-      let mode = storage?["t3code:theme-appearance-mode"] ?? storage?["t3code:theme"]
-      switch mode {
-      case "light": result.mode = .light
-      case "dark": result.mode = .dark
-      case "system": result.mode = .system
-      default: break
-      }
-      switch storage?["t3code:theme"] {
-      case "fox-basic": result.look = .oled
-      case "paper": result.look = .paper
-      case "terminal": result.look = .terminal
-      default: break
+      let theme = storage?["t3code:theme"]
+      let storedMode = storage?["t3code:theme-appearance-mode"].flatMap { Mode(rawValue: $0.capitalized) }
+      if let theme {
+        if let look = Look(rawValue: theme) {
+          result.look = look
+        } else if Mode(rawValue: theme.capitalized) != nil {
+          result.look = Look(rawValue: "fox-t3-code") ?? result.look
+        }
+        let follows = storage?["t3code:theme-follow-system"]
+        if let storedMode {
+          result.mode = storedMode
+        } else if follows == "true" || follows == nil
+          && (theme == "system" || result.look == .fox || result.look == .oled)
+        {
+          result.mode = .system
+        } else if theme == "t3-chat-dark" || theme == "dark" {
+          result.mode = .dark
+        } else if theme == "light" || theme == "system" {
+          result.mode = .light
+        } else {
+          result.mode = result.look.defaultMode
+        }
+      } else if let storedMode {
+        result.mode = storedMode
       }
       if let value = storage?["t3code:client-settings:v1"],
         let settings = try? JSONSerialization

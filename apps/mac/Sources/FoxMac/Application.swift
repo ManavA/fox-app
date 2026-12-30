@@ -21,6 +21,7 @@ import FoxKit
     terminalTask?.cancel()
     shellTask?.cancel()
     saveTask?.cancel()
+    DistributedNotificationCenter.default().removeObserver(self)
   }
   let workspaceKey: SymmetricKey?
   let destination: Destination?
@@ -110,15 +111,29 @@ import FoxKit
       guard let self else { return }
       scheduleSave()
       main.title = workspace.current?.title ?? clientName
-      main.appearance = workspace.appearance
       main.subtitle =
         workspace.shell.projects.first { $0.id == workspace.current?.projectID }?.name ?? ""
     }
+    applyChromeAppearance()
+  }
+  private var watchingAppearance = false
+  func applyChromeAppearance(refreshSettings: Bool = true) {
+    let appearance = workspace.appearance
+    main.appearance = appearance
+    if watchingAppearance, NSApp.appearance?.name != appearance?.name {
+      NSApp.appearance = appearance
+    }
+    main.attachedSheet?.appearanceSource = main
+    for child in main.childWindows ?? [] { child.appearanceSource = main }
+    preferences?.appearanceSource = main
+    preferences?.attachedSheet?.appearanceSource = preferences
+    if refreshSettings { (preferences?.contentView as? Settings)?.render() }
   }
   private var quickEntry: QuickEntry?
   var quick: QuickEntry {
     if let quickEntry { return quickEntry }
     let entry = QuickEntry()
+    entry.panel.appearanceSource = root.main
     quickEntry = entry
     return entry
   }
@@ -129,6 +144,13 @@ import FoxKit
   }
   let attention = Attention()
   func start(hidden: Bool = false) {
+    if workspace.live, parent == nil {
+      watchingAppearance = true
+      applyChromeAppearance()
+      DistributedNotificationCenter.default().addObserver(
+        self, selector: #selector(appearanceChanged), name: .init("AppleInterfaceThemeChangedNotification"),
+        object: nil, suspensionBehavior: .deliverImmediately)
+    }
     if !hidden {
       attention.start(self)
       if workspace.p.quick == true { quick.configure(self, enabled: true) }
@@ -186,9 +208,6 @@ import FoxKit
         workspace?.terminals = []
       }
     }
-    observation = NSApp.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
-      Task { @MainActor in self?.appearanceChanged() }
-    }
   }
   @objc private func sleeping() {
     save()
@@ -197,12 +216,13 @@ import FoxKit
   @objc private func awake() {
     if let server = workspace.server as? RemoteServer { Task { await server.notify(.wake) } }
   }
-  @objc private func accessibilityChanged() { workspace.apply(workspace.p) }
-  private var observation: NSKeyValueObservation?
-  func appearanceChanged() {
-    guard workspace.p.mode == .system else { return }
-    workspace.apply(workspace.p)
-    (preferences?.contentView as? Settings)?.render()
+  @objc private func accessibilityChanged() {
+    for app in [self] + children { app.workspace.apply(app.workspace.p) }
+  }
+  @objc func appearanceChanged() {
+    for app in [self] + children where app.workspace.p.mode == .system {
+      app.workspace.apply(app.workspace.p)
+    }
   }
   var machine = "Server"
   func connection(_ state: ConnectionState) {
@@ -292,6 +312,7 @@ import FoxKit
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 570, height: 275),
         styleMask: [.titled, .closable], backing: .buffered, defer: false)
+      window.appearanceSource = main
       window.title = "Settings"
       window.isReleasedWhenClosed = false
       window.center()

@@ -35,16 +35,19 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     state.setAccessibilityLabel(stopped ? name : "Connected")
   }
   func configure(_ s: Style, _ prefs: Preferences) {
+    if let browser = content as? Browser { browser.apply(s) }
+    label.textColor = s.text
+    label.font = s.font(0, .semibold)
+    label.lineBreakMode = .byTruncatingMiddle
+    for b in [close, zoom] { b.contentTintColor = s.muted }
     guard let term = content as? TerminalView else { return }
     palette = s
     #if FOX_STORE
-      term.theme = TerminalTheme(
-        foreground: s.text.terminalRGB, background: s.canvas.terminalRGB,
-        cursor: s.accent.terminalRGB
-      )
+      term.theme = s.terminalTheme
     #else
       term.theme = (prefs.terminalColors ?? .matchTheme).theme(s)
       term.alternatePrefix = prefs.terminalPrefixSpace == true
+      terminalMenu?.contentTintColor = s.muted
     #endif
     term.prefixEnabled = prefs.terminalPrefix == true
     term.optionAsMeta = prefs.optionMeta == true
@@ -53,13 +56,9 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     #else
       paint(s.canvas)
     #endif
-    label.textColor = s.text
-    label.font = s.font(0, .semibold)
-    label.lineBreakMode = .byTruncatingMiddle
-    for b in [close, zoom] { b.contentTintColor = s.muted }
     hints.font = s.font(-3, .medium, mono: true)
     hints.textColor = s.accent
-    hints.paint(s.panel, s.terminal ? 0 : 6)
+    hints.paint(s.panel, 6)
     hints.alignment = .center
     find.delegate = self
     find.placeholderString = "Find in history"

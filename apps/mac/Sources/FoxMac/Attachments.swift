@@ -38,6 +38,11 @@ struct Attachment: Codable, Sendable, Equatable {
 }
 
 final class PreviewButton: NSButton {
+  private var popover: NSPopover?
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    popover?.appearance = effectiveAppearance
+  }
   var external: URL?
   var data: Data?
   var task: Task<Void, Never>?
@@ -119,6 +124,8 @@ final class PreviewButton: NSButton {
     vc.view.frame.size = NSSize(width: 480, height: 320)
     pop.contentViewController = vc
     pop.behavior = .transient
+    pop.appearance = effectiveAppearance
+    popover = pop
     pop.show(relativeTo: bounds, of: self, preferredEdge: .maxY)
   }
 }
@@ -180,7 +187,7 @@ extension Conversation {
       let x = CGFloat(i) * 184
       let button = PreviewButton(file.name, style: s)
       button.show(file.data)
-      button.paint(s.raised, s.terminal ? 0 : 7)
+      button.paint(s.raised, 7)
       doc.put(button, x, 0, 150, 48)
       doc.put(
         s.button("Remove " + file.name, "xmark") { [weak self] in

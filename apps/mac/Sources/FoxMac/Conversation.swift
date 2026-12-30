@@ -115,7 +115,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     transcript.answers = draft.answers
     transcript.answer = { [weak self] key, value in self?.answer(key, value) }
-    composer.paint(s.panel, s.terminal ? 0 : 14, s.line.withAlphaComponent(0.6))
+    composer.paint(s.panel, 14, s.line.withAlphaComponent(0.6))
     editor.isRichText = false
     editor.drawsBackground = false
     editor.font = s.font()
@@ -192,8 +192,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty)
     attach.isEnabled = !draft.sending
-    send.paint(send.isEnabled ? s.accent : s.raised, s.terminal ? 0 : 15)
-    send.contentTintColor = send.isEnabled ? s.canvas : s.muted
+    send.paint(send.isEnabled ? s.accent : s.raised, 15)
+    send.contentTintColor = send.isEnabled ? s.onAccent : s.muted
     previews()
     needsLayout = true
   }

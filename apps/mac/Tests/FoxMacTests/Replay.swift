@@ -444,7 +444,7 @@ import Testing
               view.transcript.accept(.snapshot(c.transcript.items))
               for width in [1180, 700] {
                 scene.setContentSize(NSSize(width: width, height: width == 700 ? 720 : 800))
-                try snap(preview, "\(look.rawValue)-\(width)")
+                try snap(preview, "\(look.label)-\(width)")
               }
             }
           }
@@ -564,7 +564,7 @@ import Testing
         Issue.record("Terminal exited \(String(describing:code))")
         signal.continuation.finish()
       }
-      #expect(term.theme.background == w.s.canvas.terminalRGB)
+      #expect(term.theme.background == w.s.terminalTheme.background)
       term.connect(EchoSession(session: session, index: i))
       for await _ in signal.stream {}
       term.onError = nil
@@ -580,8 +580,8 @@ import Testing
           w.layoutSubtreeIfNeeded()
           w.primary?.transcript.accept(.snapshot(rows))
           w.primary?.transcript.toggle(tool.id)
-          #expect(term.theme.background == w.s.canvas.terminalRGB)
-          try snap(w, "\(look.rawValue)-1520")
+          #expect(term.theme.background == w.s.terminalTheme.background)
+          try snap(w, "\(look.label)-1520")
         }
         prefs.look = .fox
         w.apply(prefs)

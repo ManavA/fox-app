@@ -10,6 +10,7 @@ struct DisplayFrame: Sendable {
   let images: [InlineImage]
   let top: Int
   let revision: UInt64
+  let selection: UInt32
 
   init(_ screen: Screen) {
     screen.update()
@@ -20,6 +21,7 @@ struct DisplayFrame: Sendable {
     images = screen.images
     top = screen.top
     revision = screen.revision
+    selection = screen.theme.selection
   }
 }
 

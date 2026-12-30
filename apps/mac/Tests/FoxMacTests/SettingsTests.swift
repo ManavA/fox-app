@@ -53,7 +53,7 @@ struct NativeSettingsTests {
       let preferences = try JSONDecoder().decode(Preferences.self, from: data)
       #expect(preferences.terminalColors == .dark)
       #expect(TerminalColors.dark.theme(style).background == 0x15181d)
-      #expect(TerminalColors.matchTheme.theme(style).background == style.canvas.terminalRGB)
+      #expect(TerminalColors.matchTheme.theme(style).background == style.terminalTheme.background)
       #expect(TerminalColors.light.theme(style).foreground == 0x22262b)
     }
 

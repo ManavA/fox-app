@@ -52,7 +52,7 @@ final class Workspace: Surface {
     needsLayout = true
   }
   var sidebar: SourceList
-  let tint = Surface(), header = Surface()
+  let tint = Surface(), header = Surface(), headerRule = Surface()
   lazy var toggle = s.button("Toggle Sidebar", "sidebar.left") { [weak self] in
     self?.toggleSidebar()
   }
@@ -93,13 +93,14 @@ final class Workspace: Surface {
   var palette: Palette?
   var commands = [Command]()
   var changed: (() -> Void)?
-  var s: Style { Style(p) }
+  private(set) var s: Style
   init(_ server: any FoxServer, _ p: Preferences, _ tabs: Tabs, live: Bool = true) {
     self.server = server
     self.p = p
     self.tabs = tabs
     self.live = live
     let style = Style(p)
+    s = style
     sidebar = SourceList(style)
     title = style.label("Chats", -2, nil, .semibold)
     #if FOX_STORE
@@ -111,6 +112,8 @@ final class Workspace: Surface {
     search = style.button("Search chats and commands", "magnifyingglass") {}
     newTab = style.button("New chat", "plus") {}
     super.init(frame: .zero)
+    // This strip is already positioned inside the full-size title bar.
+    bar.automaticallyAdjustsContentInsets = false
     bar.drawsBackground = false
     bar.documentView = strip
     divider.drag = { [weak self] x in
@@ -131,14 +134,20 @@ final class Workspace: Surface {
     configure()
   }
   required init?(coder: NSCoder) { fatalError() }
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    window?.appearance = appearance
+  }
   func configure() {
-    appearance = NSAppearance(named: s.dark ? .darkAqua : .aqua)
+    appearance = s.appearance
+    window?.appearance = appearance
+    divider.rule = s.line
     paint(s.canvas)
     rail.paint(s.sidebar)
-    tint.paint(
-      s.sidebar.withAlphaComponent(
-        NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? 1 : 0.88))
+    material.isHidden = s.sidebarOpacity == 1
+    tint.paint(s.sidebar.withAlphaComponent(s.sidebarOpacity))
     header.paint(s.sidebar)
+    headerRule.paint(s.line)
     sidebar.pinned = { [weak self] in self?.changed?() }
     notice.textColor = s.amber
     notice.font = s.font(-2)
@@ -156,14 +165,30 @@ final class Workspace: Surface {
     status.lineBreakMode = .byTruncatingMiddle
     for button in [toggle, shellButton, split, settings, search, newTab, add] {
       button.contentTintColor = s.text
+      button.setInteraction(hover: s.hover, pressed: s.pressed)
     }
+    #if !FOX_STORE
+      updateRow.contentTintColor = s.accent
+    #endif
     settings.run = { [weak self] in self?.performCommand("Settings…") }
     search.run = { [weak self] in self?.showPalette() }
     newTab.run = { [weak self] in self?.newChat() }
   }
-  func apply(_ value: Preferences) {
+  func apply(_ value: Preferences, refreshSettings: Bool = true) {
     p = value
+    s = Style(value)
     configure()
+    owner?.applyChromeAppearance(refreshSettings: refreshSettings)
+    palette?.apply(s)
+    inspector?.apply(s)
+    #if !FOX_STORE
+      if let panel = workLibrary, let old = panel.contentView as? WorkLibrary {
+        let view = WorkLibrary(self, old.page)
+        view.search.stringValue = old.search.stringValue
+        view.render()
+        panel.contentView = view
+      }
+    #endif
     for host in Array(panes.values) + Array(parked.values) { host.configure(s, p) }
     for (key, host) in panes where host.content is Conversation {
       host.removeFromSuperview()
@@ -172,12 +197,12 @@ final class Workspace: Surface {
     displayTab()
   }
   #if !FOX_STORE
-    func applySettings(_ value: Preferences) {
+    func applySettings(_ value: Preferences, refreshSettings: Bool = true) {
       let previous = p
       if previous.look != value.look || previous.mode != value.mode
         || previous.wide != value.wide || previous.size != value.size
       {
-        apply(value)
+        apply(value, refreshSettings: refreshSettings)
         return
       }
       p = value
@@ -307,9 +332,16 @@ final class Workspace: Surface {
       if case .terminal = root { b.title = "〉 " + b.title }
       if case .web = root { b.title = "Browser" }
       b.toolTip = b.title
-      b.font = s.font(-2, tabs.active == id ? .semibold : .regular)
+      let active = tabs.active == id
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.lineBreakMode = .byTruncatingTail
       b.isBordered = false
-      b.contentTintColor = tabs.active == id ? s.text : s.muted
+      b.attributedTitle = NSAttributedString(
+        string: b.title, attributes: [
+          .font: s.font(-2, active ? .semibold : .regular),
+          .foregroundColor: active ? s.text : s.muted,
+          .paragraphStyle: paragraph,
+        ])
       b.alignment = .left
       b.lineBreakMode = .byTruncatingTail
       b.setAccessibilityLabel("Tab, " + b.title)
@@ -321,7 +353,13 @@ final class Workspace: Surface {
       let close = s.button("Close " + b.title, "xmark") { [weak self] in self?.close(id) }
       close.contentTintColor = s.muted
       let cell = Surface()
-      cell.paint(tabs.active == id ? s.panel : s.sidebar, s.terminal ? 0 : 7)
+      let background = active ? s.panel : s.sidebar
+      let edge = active ? s.tabEdge : nil
+      cell.paint(background, 7, edge)
+      b.interaction = { [weak cell, style = s] hovering, pressing in
+        cell?.paint(pressing ? style.pressed : hovering ? style.hover : background, 7, edge)
+      }
+      close.setInteraction(hover: s.hover, pressed: s.pressed)
       cell.subviews = [b, close]
       strip.addSubview(cell)
     }
@@ -449,12 +487,13 @@ final class Workspace: Surface {
     let left = sw > 0 ? sw + 5 : lights + 38
     let available = w - left - 106
     put(header, sw, 0, room, 42)
+    header.put(headerRule, 0, 41, room, 1)
     put(bar, left, 6, available, 29)
     put(newTab, w - 102, 6, 28, 28)
     put(shellButton, w - 70, 6, 28, 28)
     put(split, w - 38, 6, 28, 28)
     let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
-    tabWidth = max(146, min(284, fit))
+    tabWidth = max(146, min(240, fit))
     strip.frame = NSRect(
       x: 0, y: 0, width: max(available, tabWidth * CGFloat(tabs.ids.count)), height: 29)
     for (i, cell) in strip.subviews.enumerated() {

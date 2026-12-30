@@ -19,9 +19,7 @@
       ]
       switch self {
       case .matchTheme:
-        return TerminalTheme(
-          foreground: style.text.terminalRGB, background: style.canvas.terminalRGB,
-          cursor: style.accent.terminalRGB, ansi: style.dark ? dark : light)
+        return style.terminalTheme
       case .light:
         return TerminalTheme(
           foreground: 0x22262b, background: 0xf7f8fa, cursor: 0x184f95, ansi: light)
@@ -43,17 +41,17 @@
     init(style: Style, colors: TerminalColors) {
       let theme = colors.theme(style)
       let text = NSColor(rgb: Int(theme.foreground))
-      let cursor = NSColor(rgb: Int(theme.cursor))
       agent = style.label("The build passed.", -1)
       code = style.label("swift build", -2, style.keyword)
       code.font = style.font(-2, mono: true)
-      prompt = style.label("$ swift build  ▋", -2, cursor)
+      prompt = style.label("$ swift build  ▋", -2, text)
       prompt.font = style.font(-2, mono: true)
       output = style.label(
         "Build complete.", -2, theme.ansi.map { NSColor(rgb: Int($0[2])) } ?? text)
       output.font = style.font(-2, mono: true)
       super.init(frame: .zero)
       card.paint(style.panel)
+      code.paint(style.codeBackground, 3)
       terminal.paint(NSColor(rgb: Int(theme.background)), 6)
       setAccessibilityLabel("Appearance and terminal preview")
     }

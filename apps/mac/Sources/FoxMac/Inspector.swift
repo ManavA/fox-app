@@ -21,7 +21,8 @@ extension Workspace {
 
 final class Inspector: Surface {
   weak var workspace: Workspace?
-  let chat: String, remote: any ProjectReader, s: Style
+  let chat: String, remote: any ProjectReader
+  private(set) var s: Style
   let titleLabel, status: NSTextField
   let close, refresh: ActionButton
   let list = NSScrollView(), detail = NSTextView.scrollableTextView()
@@ -30,11 +31,11 @@ final class Inspector: Surface {
   var revision = 0
   var cwd = ""
   var staged = Set<String>()
+  var selectedPath: String?
   #if !FOX_STORE
     var localIndex: LocalGitIndex?
     var serverIndex: (server: RemoteServer, root: String, branch: String)?
     var hasIndex: Bool { localIndex != nil || serverIndex != nil }
-    var selectedPath: String?
     var showStaged = false
     var localPatch: LocalGitIndex.Patch?
     let patchControls = NSStackView()
@@ -68,6 +69,27 @@ final class Inspector: Surface {
     text?.textContainerInset = NSSize(width: 8, height: 8)
   }
   required init?(coder: NSCoder) { fatalError() }
+  func apply(_ style: Style) {
+    s = style
+    paint(s.panel, 0, s.line)
+    titleLabel.textColor = s.text
+    titleLabel.font = s.font(2, .semibold)
+    status.textColor = s.muted
+    status.font = s.font(-2)
+    for button in [close, refresh] { button.contentTintColor = s.text }
+    if let view = detail.documentView as? NSTextView {
+      view.backgroundColor = s.canvas
+      show(view.string)
+    }
+    for row in doc.subviews {
+      let selected = row.subviews.first?.identifier?.rawValue == selectedPath && selectedPath != nil
+      row.paint(selected ? s.raised : .clear, 6)
+      for case let button as ActionButton in row.subviews {
+        button.font = s.font(-2, .medium)
+        button.contentTintColor = s.text
+      }
+    }
+  }
   func dismiss() {
     revision += 1
     previewTask?.cancel()
@@ -302,15 +324,15 @@ final class Inspector: Surface {
   }
   func diff(_ path: String) {
     revision += 1
+    selectedPath = path
     for row in doc.subviews {
       let selected = row.subviews.first?.identifier?.rawValue == path
-      row.paint(selected ? s.accent.withAlphaComponent(0.14) : .clear, s.terminal ? 0 : 6)
+      row.paint(selected ? s.raised : .clear, 6)
     }
     let token = revision
     previewTask?.cancel()
     show("Loading " + path + "…")
     #if !FOX_STORE
-      selectedPath = path
       if let index = localIndex {
         showLocalPatch(index, path: path, revision: token)
         return

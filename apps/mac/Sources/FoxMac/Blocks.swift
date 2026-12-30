@@ -82,7 +82,7 @@ extension MessageRow {
         }
       case .code(let language, let source):
         let card = Surface()
-        card.paint(s.panel, s.terminal ? 0 : 8, s.line.withAlphaComponent(0.35))
+        card.paint(s.codeBackground, 8, s.line)
         let copy = s.button("Copy") {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(source, forType: .string)
@@ -90,7 +90,7 @@ extension MessageRow {
         let scroll = NSTextView.scrollableTextView()
         let text = scroll.documentView as! NSTextView
         text.isEditable = false
-        text.backgroundColor = s.panel
+        text.backgroundColor = s.codeBackground
         var code = item
         code.text = "```\n" + source + "\n```"
         text.textStorage?.setAttributedString(s.rich(code))

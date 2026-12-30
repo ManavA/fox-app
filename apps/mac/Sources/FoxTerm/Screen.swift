@@ -49,7 +49,7 @@ final class Screen {
   private(set) var above = [Cell]()
   private(set) var images = [InlineImage]()
   var dirty = true
-  private var theme = TerminalTheme()
+  private(set) var theme = TerminalTheme()
   var reply: ((Data) -> Void)?
   private var receivedSnapshot = false
   init(cols: Int = 80, rows: Int = 24) {
@@ -179,6 +179,7 @@ extension Screen {
 
 public struct TerminalTheme: Sendable {
   public let foreground, background, cursor: UInt32
+  package let selection: UInt32
   package let ansi: [UInt32]?
   public init(
     foreground: UInt32 = 0xdae1ea, background: UInt32 = 0x14171d, cursor: UInt32 = 0xb0cffd
@@ -186,13 +187,18 @@ public struct TerminalTheme: Sendable {
     self.foreground = foreground
     self.background = background
     self.cursor = cursor
+    selection = 0x315785
     ansi = nil
   }
 
-  package init(foreground: UInt32, background: UInt32, cursor: UInt32, ansi: [UInt32]) {
+  package init(
+    foreground: UInt32, background: UInt32, cursor: UInt32, ansi: [UInt32],
+    selection: UInt32 = 0x315785
+  ) {
     self.foreground = foreground
     self.background = background
     self.cursor = cursor
+    self.selection = selection
     self.ansi = ansi.count == 16 ? ansi : nil
   }
 }

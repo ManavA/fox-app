@@ -61,7 +61,7 @@
 
     func section(_ title: String) {
       let card = Surface()
-      card.paint(style.panel, style.terminal ? 0 : 10, style.line.withAlphaComponent(0.19))
+      card.paint(style.panel, 10, style.line.withAlphaComponent(0.19))
       let label = style.label(title, -2, style.muted, .semibold)
       if !title.isEmpty { body.addSubview(label) }
       body.addSubview(card)

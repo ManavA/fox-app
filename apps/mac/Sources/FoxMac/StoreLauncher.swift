@@ -94,6 +94,7 @@
       main.titlebarAppearsTransparent = false
       main.title = clientName
       main.subtitle = ""
+      NSApp.appearance = nil
       main.appearance = nil
       main.contentMinSize = NSSize(width: 500, height: 610)
       main.contentView = welcome

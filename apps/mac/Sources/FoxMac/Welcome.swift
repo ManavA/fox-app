@@ -267,6 +267,8 @@ final class Welcome: Surface {
     main.titlebarAppearsTransparent = false
     main.title = clientName
     main.subtitle = ""
+    NSApp.appearance = nil
+    main.appearance = nil
     main.contentView = welcome
     if welcome.pairing {
       welcome.field.stringValue = ""

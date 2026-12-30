@@ -30,6 +30,7 @@ extension ChatStatus {
 }
 private final class ChatCell: NSTableCellView {
   let actions = Surface()
+  var tint: ((Bool) -> Void)?
   var buildActions: (() -> Void)?
   weak var time: NSTextField?
   weak var name: NSTextField?
@@ -44,6 +45,7 @@ private final class ChatCell: NSTableCellView {
   override func mouseEntered(with event: NSEvent) { hover(true) }
   override func mouseExited(with event: NSEvent) { hover(false) }
   func hover(_ on: Bool) {
+    tint?(on)
     if on {
       buildActions?()
       buildActions = nil
@@ -233,17 +235,19 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
       b.autoresizingMask = [.width]
       cell.put(b, 24, 0, w - 28, h)
       let dot = Surface()
-      let colors = [s.accent, s.green, s.keyword, s.amber]
+      let colors = [s.accent, s.green, s.blue, s.amber]
       dot.paint(colors[(shell.projects.firstIndex(of: project) ?? 0) % colors.count], 4)
       cell.put(dot, 9, floor(h / 2) - 4, 8, 8)
       return cell
     }
     guard let chat = e.chat else {
-      cell.put(s.label(e.name, -3, s.muted, .semibold), 8, 3, w - 10, 18)
+      cell.put(s.label(e.name, -3, s.sidebarMuted, .semibold), 8, 3, w - 10, 18)
       return cell
     }
     let selected = chat.id == active
-    if selected { cell.paint(s.accent.withAlphaComponent(0.16), s.terminal ? 0 : 8) }
+    cell.tint = { [weak cell, style = s] hovering in
+      cell?.paint(selected ? style.sidebarSelected : hovering ? style.hover : .clear, 8)
+    }
     let y = h - floor((max(33, s.size + 18) + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
     var left: CGFloat = 10 + indent
@@ -255,17 +259,17 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
       cell.put(icon, 8 + indent, y + 2, 16, 16)
       left = 30 + indent
     }
-    let label = s.label(chat.title, -1, s.text, selected || chat.unread ? .semibold : .regular)
+    let label = s.label(chat.title, -1, s.sidebarText, selected || chat.unread ? .semibold : .regular)
     label.autoresizingMask = [.width]
     label.setAccessibilityLabel("\(chat.title), \(chat.status.title)")
     cell.name = label
     cell.put(label, left, y, w - left - 53, s.size + 4)
     if let summary = e.summary {
-      let detail = s.label(summary, -3, s.muted)
+      let detail = s.label(summary, -3, s.sidebarMuted)
       detail.autoresizingMask = [.width]
       cell.put(detail, left, 5, w - left - 12, s.size + 1)
     }
-    let time = s.label(Self.age(chat.updatedAt), -4, s.muted)
+    let time = s.label(Self.age(chat.updatedAt), -4, s.sidebarMuted)
     time.alignment = .right
     time.autoresizingMask = [.minXMargin]
     cell.time = time
@@ -298,6 +302,7 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
 
 final class DragHandle: Surface {
   var vertical = true
+  var rule: NSColor?
   var drag: ((CGFloat) -> Void)?
   override func resetCursorRects() {
     addCursorRect(bounds, cursor: vertical ? .resizeLeftRight : .resizeUpDown)
@@ -306,21 +311,24 @@ final class DragHandle: Surface {
     if let p = superview?.convert(event.locationInWindow, from: nil) { drag?(vertical ? p.x : p.y) }
   }
   override func draw(_ dirtyRect: NSRect) {
-    NSColor.separatorColor.setFill()
+    (rule ?? .separatorColor).setFill()
     (vertical
       ? NSRect(x: bounds.midX.rounded(), y: 0, width: 1, height: bounds.height)
       : NSRect(x: 0, y: bounds.midY.rounded(), width: bounds.width, height: 1)).fill()
   }
 }
 
-final class TabButton: NSButton {
+final class TabButton: ActionButton {
   var drop: ((NSPoint) -> Void)?
   var select: (() -> Void)?
   private var start = NSPoint.zero
-  override func mouseDown(with event: NSEvent) { start = event.locationInWindow }
-  override func mouseDragged(with event: NSEvent) { alphaValue = 0.55 }
+  override func mouseDown(with event: NSEvent) {
+    start = event.locationInWindow
+    window?.makeFirstResponder(self)
+    highlight(true)
+  }
   override func mouseUp(with event: NSEvent) {
-    alphaValue = 1
+    highlight(false)
     let p = event.locationInWindow
     if hypot(p.x - start.x, p.y - start.y) > 5 { drop?(p) } else { select?() }
   }
@@ -394,6 +402,27 @@ final class Browser: Surface, NSTextFieldDelegate {
       refreshConsole()
     #endif
     if !initial.isEmpty { loadPage() }
+  }
+  func apply(_ style: Style) {
+    paint(style.canvas)
+    empty.textColor = style.muted
+    empty.font = style.font(-1)
+    for button in [back, go, reload] { button.contentTintColor = style.text }
+    #if !FOX_STORE
+      previewStyle = style
+      toolbarRule.paint(style.line.withAlphaComponent(0.3))
+      drawerRule.paint(style.line.withAlphaComponent(0.3))
+      for button in paneActions + [consoleButton, sendButton].compactMap({ $0 }) {
+        button.contentTintColor = style.text
+      }
+      if let text = consoleView?.documentView as? NSTextView {
+        text.font = style.font(-2, mono: true)
+        text.textColor = style.text
+        text.backgroundColor = style.panel
+      }
+      refreshConsole()
+    #endif
+    needsLayout = true
   }
   required init?(coder: NSCoder) { fatalError() }
   @objc func loadPage() {

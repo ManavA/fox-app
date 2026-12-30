@@ -168,9 +168,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     mutation(&p)
     let old = workspace.p
     #if FOX_STORE
-      workspace.apply(p)
+      workspace.apply(p, refreshSettings: false)
     #else
-      workspace.applySettings(p)
+      workspace.applySettings(p, refreshSettings: false)
     #endif
     if let owner = workspace.owner {
       workspace.commands = owner.catalog()
@@ -316,6 +316,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       hostTask?.cancel()
       hostGeneration += 1
     #endif
+    let focusTheme = window?.firstResponder is ThemePicker
     subviews = []
     let s = workspace.s
     let p = workspace.p
@@ -345,7 +346,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
           let icons = [
             "Background alerts": "bell", "Chat width": "text.alignleft",
             "Reopen tabs and panes": "macwindow.on.rectangle", "Send message with": "return",
-            "Theme": "paintpalette", "Appearance": "circle.lefthalf.filled",
+            "Theme": "paintpalette", "Mode": "circle.lefthalf.filled",
             "Text size": "textformat.size", "Terminal colors": "terminal",
             "Default permissions": "lock.shield", "Agent": "person.crop.circle",
             "Model": "cpu", "Option as Meta": "option",
@@ -362,7 +363,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         }
       #endif
       let container = Surface()
-      container.paint(s.panel, s.terminal ? 0 : 8)
+      container.paint(s.panel, 8)
       container.subviews = [s.label(name, -1), control]
       addSubview(container)
     }
@@ -421,25 +422,29 @@ final class Settings: Surface, NSSearchFieldDelegate {
       #if !FOX_STORE
         nativeRows?.section("Theme")
       #endif
-      row(
-        "Theme",
-        Choice("Theme", Look.allCases.map(\.rawValue), p.look.rawValue) { [weak self] choice in
-          self?.change { $0.look = Look(rawValue: choice) ?? .fox }
-        })
-      let modes = Choice("Appearance", Mode.allCases.map(\.rawValue), p.mode.rawValue) {
+      let picker = ThemePicker(p) { [weak self] look in self?.change { $0.look = look } }
+      row("Theme", picker)
+      if focusTheme { window?.makeFirstResponder(picker) }
+      let shownMode: Mode = p.look.hasModes ? p.mode : (s.dark ? .dark : .light)
+      let modes = Choice("Mode", Mode.allCases.map(\.rawValue), shownMode.rawValue) {
         [weak self] choice in self?.change { $0.mode = Mode(rawValue: choice) ?? .system }
       }
-      modes.isEnabled = p.look == .fox || p.look == .oled
-      row("Appearance", modes)
+      modes.isEnabled = p.look.hasModes
+      row("Mode", modes)
+      if !p.look.hasModes {
+        let reason = s.dark ? "This theme is always dark." : "This theme is always light."
+        modes.toolTip = reason
+        #if !FOX_STORE
+          nativeRows?.text(reason)
+        #endif
+      }
       row(
         "Text size",
         Choice("Text size", (12...22).map(String.init), String(p.size)) { [weak self] choice in
           self?.change { $0.size = Int(choice) ?? 15 }
         })
       #if FOX_STORE
-        note(
-          "Fox and OLED follow the selected appearance. Paper uses a warm light canvas. Terminal uses green monospaced text."
-        )
+        if !p.look.hasModes, let reason = modes.toolTip { note(reason) }
       #else
         row(
           "Terminal colors",

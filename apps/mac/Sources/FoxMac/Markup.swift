@@ -15,7 +15,7 @@ extension Style {
       body.append(NSAttributedString(string: value, attributes: attrs))
     }
     let mono = font(-1, mono: true)
-    let prose = font(0, dark ? .init(-0.14) : .regular)
+    let prose = font(0, .init(-0.14))
     var code = false
     var grid: NSTextTable?
     var tableRow = 0
@@ -69,16 +69,13 @@ extension Style {
         add(line, mono, color)
       } else if code || message.role == .tool || message.requestKind != nil {
         let start = body.length
-        add(line, mono, text)
+        add(line, mono, self.code["foreground"] ?? text, codeBackground)
         let source = line as NSString
         for match in Self.tokens.matches(
           in: line, range: NSRange(location: 0, length: source.length))
         {
-          let token = source.substring(with: match.range)
-          let c =
-            token.hasPrefix("//")
-            ? muted
-            : token.hasPrefix("\"") ? green : token.first?.isNumber == true ? amber : keyword
+          let role = Self.tokenRoles.first { match.range(withName: $0).location != NSNotFound }
+          let c = role.flatMap { self.code[$0] } ?? text
           body.addAttribute(
             .foregroundColor, value: c,
             range: NSRange(location: start + match.range.location, length: match.range.length))
@@ -128,10 +125,15 @@ extension Style {
     if message.streaming { add(" ▍", font(), accent) }
     return body
   }
-  private static let tokens = try! NSRegularExpression(
-    pattern:
-      #"//.*|"[^"]*"|\b(let|var|func|return|if|else|class|struct|enum|for|in|const|function|async|await|def|import|true|false|nil|[0-9]+)\b"#
-  )
+  private static let tokenRoles = ["comment", "string", "type", "number", "keyword", "function"]
+  private static let tokens = try! NSRegularExpression(pattern: [
+    #"(?<comment>//.*)"#,
+    #"(?<string>"[^"]*"|'[^']*')"#,
+    #"(?<type>\b(?:number|string|boolean|Int|String|Bool|Double|Float)\b)"#,
+    #"(?<number>\b[0-9]+(?:\.[0-9]+)?\b)"#,
+    #"(?<keyword>\b(?:let|var|func|return|if|else|class|struct|enum|for|in|const|function|async|await|def|import|true|false|nil)\b)"#,
+    #"(?<function>\b[A-Za-z_$][\w$]*)(?=\s*\()"#,
+  ].joined(separator: "|"))
 }
 
 final class MessageRow: Surface {
@@ -285,9 +287,9 @@ final class MessageRow: Surface {
         b.isEnabled = answer == nil
         let selected = answer == choice
         let primary = selected || (choice == "Allow once" && answer == nil)
-        b.contentTintColor = primary ? s.canvas : s.text
+        b.contentTintColor = primary ? s.onAccent : s.text
         b.paint(
-          primary ? s.accent : s.canvas, s.terminal ? 0 : 7, s.accent.withAlphaComponent(0.45))
+          primary ? s.accent : s.canvas, 7, s.accent.withAlphaComponent(0.45))
         let length = min(w - 2 * inset, b.intrinsicContentSize.width + 24)
         if left + length > w - inset {
           left = inset
@@ -302,7 +304,7 @@ final class MessageRow: Surface {
     if question || user || (open && disclosure) {
       tinted = true
       box.paint(
-        user ? s.message : s.panel, s.terminal ? 0 : 10,
+        user ? s.message : s.panel, 10,
         question ? s.accent.withAlphaComponent(0.46) : nil)
     } else if tinted {
       box.paint(.clear)
