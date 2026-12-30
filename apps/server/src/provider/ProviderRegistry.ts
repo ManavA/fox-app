@@ -10,6 +10,7 @@ import {
   isProviderWorkspaceSnapshotPending,
   type ProviderRuntimeModeLimit,
   type ServerProvider,
+  type ServerProviderSkill,
   type ServerProviderUpdateState,
 } from "@t3tools/contracts/server";
 import type { ProviderDriverError } from "./Errors.ts";
@@ -69,6 +70,11 @@ import { runUnlessUpdating } from "./providerMaintenanceCommandCoordinator.ts";
 
 export type ProviderMaintenanceActionKind = "update";
 
+export type WorkspaceSkills = (
+  driver: ProviderDriverKind,
+  cwd: string,
+) => Effect.Effect<ReadonlyArray<ServerProviderSkill>>;
+
 export class ProviderRegistry extends Context.Service<
   ProviderRegistry,
   {
@@ -125,6 +131,9 @@ export class ProviderRegistry extends Context.Service<
      * changed its skills (a worktree setup script). Clients refetch when the result differs.
      */
     readonly rescanWorkspace: (cwd: string) => Effect.Effect<void>;
+
+    /** Names the skills Fox hands to agents itself, which a provider's own scan cannot see. */
+    readonly setWorkspaceSkills: (skills: WorkspaceSkills) => Effect.Effect<void>;
 
     /**
      * Modes the instance offers that cannot run in `scanCwd`. Empty for an unknown instance and
@@ -1422,6 +1431,11 @@ export const layer = Layer.effect(
         Effect.map(([, nextProviders]) => nextProviders),
       );
 
+    let workspaceSkills: WorkspaceSkills = () => Effect.succeed([]);
+    const setWorkspaceSkills = (skills: WorkspaceSkills) =>
+      Effect.sync(() => {
+        workspaceSkills = skills;
+      });
     interface WorkspaceSnapshotRefresh {
       readonly instanceId: ProviderInstanceId;
       readonly cwd: string;
@@ -1506,10 +1520,20 @@ export const layer = Layer.effect(
           )
         : Effect.succeed(scannedFrom);
       const runScan = refreshMachineSnapshot.pipe(
-        Effect.zipWith(snapshotForCwd(scanCwd), (scanBase, scopedSnapshot) => ({
-          scanBase,
-          scopedSnapshot,
-        })),
+        Effect.zipWith(
+          Effect.zipWith(
+            snapshotForCwd(scanCwd),
+            Effect.suspend(() => workspaceSkills(instance.driverKind, input.cwd)),
+            (scanned, added) => ({
+              ...scanned,
+              skills: [
+                ...scanned.skills,
+                ...added.filter(({ name }) => !scanned.skills.some((own) => own.name === name)),
+              ],
+            }),
+          ),
+          (scanBase, scopedSnapshot) => ({ scanBase, scopedSnapshot }),
+        ),
         // Scans fail on error; returned inventory remains valid even when provider health reports an error.
         Effect.flatMap(({ scanBase, scopedSnapshot }) =>
           instanceRegistry.getInstance(input.instanceId).pipe(
@@ -1823,6 +1847,7 @@ export const layer = Layer.effect(
       refreshWorkspaceSnapshot: (input) =>
         refreshWorkspaceSnapshot(input).pipe(Effect.catchCause(recoverRefreshFailure)),
       rescanWorkspace,
+      setWorkspaceSkills,
       prepareUpdate,
       refreshAfterUpdate,
       preloadAdapter: (instanceId) => preloadAdapter(instanceId).pipe(Effect.asVoid),
@@ -1866,6 +1891,7 @@ export const layerEmpty: Layer.Layer<ProviderRegistry> = Layer.succeed(
       Effect.succeed([]),
     ),
     rescanWorkspace: Effect.fn("ProviderRegistry.rescanWorkspace")(() => Effect.void),
+    setWorkspaceSkills: Effect.fn("ProviderRegistry.setWorkspaceSkills")(() => Effect.void),
     runtimeModeLimits: Effect.fn("ProviderRegistry.runtimeModeLimits")(() => Effect.succeed([])),
     invalidateModelCaches: Effect.fn("ProviderRegistry.invalidateModelCaches")(() => Effect.void),
     refreshModelCatalog: Effect.void,

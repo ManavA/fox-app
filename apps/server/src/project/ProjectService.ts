@@ -183,6 +183,8 @@ export class ProjectService extends Context.Service<
      * project, which turn start recreates the worktree from; anything else, or a failure, is `cwd`.
      */
     readonly workspaceScanDirectory: (cwd: string) => Effect.Effect<string>;
+    /** The project whose folder or thread worktree `cwd` is. */
+    readonly projectIdOfWorkspace: (cwd: string) => Effect.Effect<ProjectId | null>;
     readonly snapshot: Effect.Effect<ProjectSnapshot, ProjectOperationError>;
     /**
      * A page of active projects in creation order, each with its repository
@@ -594,6 +596,20 @@ export const make = Effect.gen(function* () {
     );
     return Option.isNone(row) ? Option.none() : Option.some(yield* hydrate(row.value));
   });
+
+  const projectIdOfWorkspace = Effect.fn("ProjectService.projectIdOfWorkspace")(
+    function* (cwd: string) {
+      const project = yield* getByWorkspaceRoot(cwd).pipe(
+        Effect.orElseSucceed(() => Option.none()),
+      );
+      if (Option.isSome(project)) return project.value.id;
+      const { threads, archivedThreads } = yield* Effect.flatten(
+        threadProjections.readShellSnapshot({ worktreePath: cwd }),
+      );
+      return [...threads, ...archivedThreads][0]?.projectId ?? null;
+    },
+    Effect.orElseSucceed(() => null),
+  );
 
   // Once project settings are folded, project defaults resolve from Settings only, where the app's editor saves them.
   const saveProjectSettings = (
@@ -1120,6 +1136,7 @@ export const make = Effect.gen(function* () {
     getById,
     getByWorkspaceRoot,
     workspaceScanDirectory,
+    projectIdOfWorkspace,
     snapshot,
     listPage,
     getShell,

@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,6 +14,7 @@ import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { makeStoredSkillImprovement } from "./storedSkillImprovement.ts";
 import { savedSkillFolders } from "./savedSkillFiles.ts";
@@ -38,6 +40,8 @@ const setup = Effect.fn("setup")(function* (
   const home = path.join(root, "home");
   const project = path.join(home, "project");
   const asked: Array<{ conversation: string; savedSkills: string; cwd: string }> = [];
+  const rescanned: string[] = [];
+  let offered: ProviderRegistry.WorkspaceSkills = () => Effect.succeed([]);
   yield* fs.makeDirectory(project, { recursive: true });
   const thread = {
     id: threadId,
@@ -56,6 +60,19 @@ const setup = Effect.fn("setup")(function* (
         } as never),
         Layer.succeed(ProjectService.ProjectService, {
           getById: () => Effect.succeedSome({ workspaceRoot: project }),
+          projectIdOfWorkspace: (cwd: string) =>
+            Effect.succeed(cwd === "/elsewhere" ? ProjectId.make("other") : projectId),
+        } as never),
+        Layer.succeed(ProviderRegistry.ProviderRegistry, {
+          getProviders: Effect.succeed([
+            { workspaceSnapshots: [{ cwd: project }, { cwd: "/worktree" }, { cwd: "/elsewhere" }] },
+            { workspaceSnapshots: [{ cwd: project }] },
+          ]),
+          setWorkspaceSkills: (skills: ProviderRegistry.WorkspaceSkills) =>
+            Effect.sync(() => {
+              offered = skills;
+            }),
+          rescanWorkspace: (cwd: string) => Effect.sync(() => rescanned.push(cwd)),
         } as never),
         Layer.succeed(TextGeneration.TextGeneration, {
           generateSkillDraft: (input: (typeof asked)[number]) => {
@@ -80,6 +97,8 @@ const setup = Effect.fn("setup")(function* (
     home,
     project,
     asked,
+    rescanned,
+    offered: (driver: string, cwd: string) => offered(ProviderDriverKind.make(driver), cwd),
   };
 });
 
@@ -121,6 +140,42 @@ it.live("saves a skill where the agents of its project find it, and shows a chan
       expect(yield* skills.save(forAll)).toEqual({ _tag: "NameTaken", by: "project" });
     }),
   ),
+);
+
+it.live(
+  "offers a saved skill in the composers of its project, by the name each agent has for it",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { skills, stateDir, project, rescanned, offered } = yield* setup();
+        yield* skills.save({ projectId, skill, replaces: null });
+        expect(rescanned).toEqual([project, "/worktree"]);
+        const [folder] = yield* savedSkillFolders(stateDir, projectId);
+        const offer = {
+          name: "saved-project:release-notes",
+          description: skill.description,
+          path: `${folder}/skills/release-notes/SKILL.md`,
+          scope: "project",
+          enabled: true,
+        };
+        expect(yield* offered("codex", "/worktree")).toEqual([offer]);
+        expect(yield* offered("claudeAgent", project)).toEqual([offer]);
+        expect(yield* offered("opencode", project)).toEqual([{ ...offer, name: "release-notes" }]);
+        expect(yield* offered("codex", "/elsewhere")).toEqual([]);
+
+        const shared = { ...skill, name: "greeting" };
+        rescanned.length = 0;
+        yield* skills.save({ projectId: null, skill: shared, replaces: null });
+        expect(rescanned).toEqual([project, "/worktree", "/elsewhere"]);
+        expect((yield* offered("codex", "/elsewhere")).map(({ name }) => name)).toEqual([
+          "saved:greeting",
+        ]);
+        yield* skills.remove({ projectId, name: skill.name });
+        expect((yield* offered("codex", project)).map(({ name }) => name)).toEqual([
+          "saved:greeting",
+        ]);
+      }),
+    ),
 );
 
 it.live("leaves an agent's own skill of the same name alone", () =>

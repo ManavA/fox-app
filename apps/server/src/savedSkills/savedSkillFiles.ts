@@ -1,4 +1,6 @@
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import {
   type SavedSkill,
   SAVED_SKILL_NAME_PATTERN,
@@ -42,6 +44,26 @@ export const savedSkillFolder = (path: Path.Path, stateDir: string, projectId: P
   projectId === null
     ? path.join(stateDir, "saved-skills", "all")
     : path.join(stateDir, "saved-skills", "projects", encodeURIComponent(projectId));
+
+/** Claude and Codex put this name before the skill's, and Claude refuses two plugins of one name. */
+const pluginName = (projectId: ProjectId | null) =>
+  projectId === null ? "saved" : "saved-project";
+
+const PLUGIN_AGENTS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
+
+/** A saved skill as the composer of an agent of `driver` lists it. */
+export const savedSkillEntry = (
+  path: Path.Path,
+  stateDir: string,
+  driver: ProviderDriverKind,
+  { projectId, name, description }: SavedSkill,
+): ServerProviderSkill => ({
+  name: PLUGIN_AGENTS.has(driver) ? `${pluginName(projectId)}:${name}` : name,
+  ...(description === "" ? {} : { description }),
+  path: path.join(savedSkillFolder(path, stateDir, projectId), "skills", name, "SKILL.md"),
+  scope: projectId === null ? "user" : "project",
+  enabled: true,
+});
 
 const skillNames = Effect.fnUntraced(function* (folder: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -114,11 +136,10 @@ export const writeSavedSkill = Effect.fn("writeSavedSkill")(function* (
   const folder = savedSkillFolder(path, stateDir, projectId);
   const target = path.join(folder, "skills", skill.name);
   yield* fs.makeDirectory(path.join(folder, ".claude-plugin"), { recursive: true });
-  // Claude puts this name before the skill's, and refuses two plugins of one name.
   yield* fs.writeFileString(
     path.join(folder, ".claude-plugin", "plugin.json"),
     encodeManifest({
-      name: projectId === null ? "saved" : "saved-project",
+      name: pluginName(projectId),
       description: "Skills saved in Fox",
       version: "1.0.0",
     }),

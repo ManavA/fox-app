@@ -2735,6 +2735,22 @@ it.layer(
       }),
     );
 
+    it.effect("lists the skills Fox adds to a workspace beside the provider's own", () =>
+      Effect.gen(function* () {
+        const h = yield* makeWorkspaceRescanHarness;
+        const added = (name: string) => ({ name, path: `/saved/${name}`, enabled: true });
+        yield* h.registry.setWorkspaceSkills((driver, cwd) =>
+          Effect.succeed([added(`${driver}:${cwd}`), added("initial")]),
+        );
+        yield* h.seed("/workspace");
+        const snapshots = (yield* h.registry.getProviders)[0]?.workspaceSnapshots;
+        assert.deepEqual(
+          snapshots?.[0]?.skills.map(({ path }) => path),
+          ["/workspace/initial/SKILL.md", "/saved/claudeCode:/workspace"],
+        );
+      }),
+    );
+
     it.effect("scans scanCwd for a missing cwd, then the cwd once its folder is back", () =>
       Effect.gen(function* () {
         const driver = ProviderDriverKind.make("codex");

@@ -22,6 +22,7 @@ import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { moveToTrash } from "./moveToTrash.ts";
 import {
@@ -29,6 +30,7 @@ import {
   fromSkillFile,
   listSavedSkills,
   readSavedSkill,
+  savedSkillEntry,
   savedSkillFolder,
   toSkillFile,
   writeSavedSkill,
@@ -78,6 +80,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
+  const providers = yield* ProviderRegistry.ProviderRegistry;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const home = yield* HostProcess.HomeDirectory;
   const host = Context.mergeAll(
@@ -90,6 +93,30 @@ const make = Effect.gen(function* () {
   const writing = yield* Semaphore.make(1);
 
   const list = listSavedSkills(stateDir).pipe(Effect.provide(host), Effect.mapError(filesError));
+
+  yield* providers.setWorkspaceSkills((driver, cwd) =>
+    Effect.gen(function* () {
+      const skills = yield* list;
+      if (skills.length === 0) return [];
+      const project = yield* projects.projectIdOfWorkspace(cwd);
+      return skills
+        .filter(({ projectId }) => projectId === null || projectId === project)
+        .map((skill) => savedSkillEntry(path, stateDir, driver, skill));
+    }).pipe(Effect.orElseSucceed(() => [])),
+  );
+
+  const rescanComposers = Effect.fn("SavedSkills.rescanComposers")(function* (
+    projectId: ProjectId | null,
+  ) {
+    const scanned = (yield* providers.getProviders).flatMap(({ workspaceSnapshots }) =>
+      (workspaceSnapshots ?? []).map(({ cwd }) => cwd),
+    );
+    for (const cwd of new Set(scanned)) {
+      if (projectId === null || (yield* projects.projectIdOfWorkspace(cwd)) === projectId) {
+        yield* providers.rescanWorkspace(cwd);
+      }
+    }
+  });
 
   const draft = Effect.fn("SavedSkills.draft")(function* (threadId: ThreadId) {
     const { projection } = yield* threads
@@ -149,6 +176,7 @@ const make = Effect.gen(function* () {
         }
       }
       yield* writeSavedSkill(stateDir, projectId, skill);
+      yield* rescanComposers(projectId);
       return { _tag: "Saved" } satisfies SavedSkillSaveResult;
     },
     Effect.provide(host),
@@ -160,6 +188,7 @@ const make = Effect.gen(function* () {
     function* ({ projectId, name }: SavedSkillRemoveInput) {
       if ((yield* readSavedSkill(stateDir, projectId, name)) === undefined) return;
       yield* moveToTrash(path.join(savedSkillFolder(path, stateDir, projectId), "skills", name));
+      yield* rescanComposers(projectId);
     },
     Effect.provide(host),
     Effect.mapError(filesError),
