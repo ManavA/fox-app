@@ -493,6 +493,9 @@ extension Workspace {
       host = PaneView(conversation(id), "Chat", s)
     case .web, .browser:
       let browser = Browser(s)
+      #if FOX_STORE
+        browser.allowsChatPreview = p.pinnedWorkspacePane == .preview
+      #endif
       host = PaneView(browser, "Browser", s)
     case .terminal(let chat, let id):
       let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 580, height: 360))

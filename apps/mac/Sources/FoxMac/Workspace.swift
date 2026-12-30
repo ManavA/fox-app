@@ -75,6 +75,8 @@ final class Workspace: Surface {
   var chromeProject: Project? {
     focused?.draftProject ?? shell.projects.first { $0.id == current?.projectID }
   }
+  lazy var pinnedChatPane = s.button("Pin a pane") { [weak self] in self?.togglePinnedChatPane() }
+  var offeredChatPanels: [String: Set<ProactiveChatPanel>] = [:]
   private var changesChat: String?
   private var changesTask: Task<Void, Never>?
   var chromeChangesCount: Int? {
@@ -92,6 +94,7 @@ final class Workspace: Surface {
         let checkout = try? await reader.checkout(path), !Task.isCancelled,
         checkout.workingTree.filesOmitted != true else { return }
       self?.chromeChangesCount = checkout.workingTree.files.count
+      self?.offerChatPanel(checkout: checkout)
     }
   }
 
@@ -269,6 +272,7 @@ final class Workspace: Surface {
     settings = style.button("Settings", "gearshape") {}
     newTab = style.button("New tab", "plus") {}
     super.init(frame: .zero)
+    sidebar.openLinkedItem = { [weak self] url, chat in self?.openChatLink(.web(url), in: chat) }
     // This strip is already positioned inside the full-size title bar.
     bar.automaticallyAdjustsContentInsets = false
     bar.drawsBackground = false
@@ -533,11 +537,13 @@ final class Workspace: Surface {
   #endif
   func update(_ state: ShellState) {
     let initial = !hasShell
+    let previousChat = current
     hasShell = true
     shell = state
     unreadSubmitted.formIntersection(state.chats.lazy.filter(\.unread).map(\.id))
     let ids = Set(shell.chats.map(\.id))
     pendingChats.subtract(ids)
+    offeredChatPanels = offeredChatPanels.filter { ids.contains($0.key) }
     for id in tabs.ids {
       var tree = tabs.layouts[id]
       for pane in tree?.leaves ?? [] {
@@ -559,6 +565,19 @@ final class Workspace: Surface {
     }
     if tabs.active == nil && initial && state.chats.isEmpty { newChat(); return }
     displayTab()
+    if let chat = current, chat.id == previousChat?.id, let previousChat {
+      if chat.status == .working && (previousChat.status != .working || previousChat.activeRunID != chat.activeRunID) {
+        offeredChatPanels[chat.id]?.subtract([.subagents, .changes])
+      }
+      if let announcement = ScreenReaderAnnouncements.statusChange(from: previousChat.status, to: chat.status) {
+        focused?.announceChat(announcement)
+      }
+      if p.proactivePanelsEnabled == true, previousChat.status == .working, chat.status == .done {
+        changesChat = nil
+        updateChromeChanges(for: chat.id)
+      }
+    }
+    offerChatPanel()
   }
   func open(_ id: String) {
     rememberRecentPaletteChat(id)
@@ -665,6 +684,12 @@ final class Workspace: Surface {
 
   func bindConversation(_ view: Conversation) {
     let id = view.id
+    view.transcript.contentChanged = { [weak self] in
+      if let panel = self?.inspector, panel.chat == id,
+        panel.pinnedKind == .plan || panel.pinnedKind == .output {
+        panel.reload()
+      }
+    }
     view.transcript.activity = { [weak self] command in
       guard let self else { return }
       sidebar.running[id] = command
@@ -682,8 +707,11 @@ final class Workspace: Surface {
         browser.loadPage()
       #endif
     }
+    view.transcript.openLink = { [weak self] target, alternate in
+      self?.openChatLink(target, in: id, alternate: alternate)
+    }
     view.workspace = self
-    view.workerApprovals.openWorker = { [weak self] in self?.open($0) }
+    view.workerApprovals.openWorker = { [weak self] in self?.openSideThread($0) }
     view.workerApprovals.edited = { [weak view] in view?.needsLayout = true }
     view.workerApprovals.errors = { [weak self] in self?.report($0) }
     view.edited = { [weak self] in self?.changed?() }
@@ -847,9 +875,15 @@ final class Workspace: Surface {
     let changesWidth = current == nil ? 0 : rightPanel.intrinsicContentSize.width + 10
     let detailsWidth: CGFloat = current == nil ? 0 : 28
     let hasWorkspaceTab = !tabs.ids.isEmpty
+    let pin = p.pinnedWorkspacePane ?? .none
+    pinnedChatPane.title = pin.title
+    pinnedChatPane.setAccessibilityLabel(pin.title)
+    pinnedChatPane.contentTintColor = s.text
+    let pinVisible = p.showTabs != false && current != nil && pin != .none && pin != .changes
+    let pinWidth = pinVisible ? pinnedChatPane.intrinsicContentSize.width + 12 : 0
     let controls: [(ActionButton, CGFloat)] = [
       (projectMenu, projectWidth), (foxMenu, hasWorkspaceTab && !scratch ? 28 : 0), (details, detailsWidth),
-      (rightPanel, changesWidth), (split, hasWorkspaceTab ? 66 : 0),
+      (pinnedChatPane, pinWidth), (rightPanel, changesWidth), (split, hasWorkspaceTab ? 66 : 0),
     ]
     let toolbarLeft = w - 6 - controls.reduce(0) { $0 + $1.1 }
     put(header, sw, 0, room, 42)

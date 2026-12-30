@@ -332,7 +332,7 @@ extension Style {
           attrs[.foregroundColor] = isCode ? inlineLink : accent
           attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
           attrs[.toolTip] = link.absoluteString
-          if webAddress(link.absoluteString) != nil { attrs[.link] = link }
+          if ChatLink(link.relativeString) != nil { attrs[.link] = link.relativeString }
         }
         if isCode {
           attrs[.font] = font(-1, mono: true)
@@ -355,6 +355,7 @@ extension Style {
           }
           if code.utf16.count <= 160, Self.isInlinePath(code) {
             attrs[.foregroundColor] = blue.readable(on: [inlineCodeSurface])
+            if ChatLink(code) != nil { attrs[.link] = code }
           }
         }
         body.append(NSAttributedString(string: value, attributes: attrs))
@@ -502,7 +503,12 @@ final class MessageRow: Surface {
   var openWeb: (() -> Void)?
   weak var remote: (any ProjectReader)?
   private let box = Surface()
-  private lazy var body = NSTextField(wrappingLabelWithString: "")
+  var openLink: ((ChatLink, Bool) -> Void)?
+  private lazy var body: ChatLinkLabel = {
+    let field = ChatLinkLabel(wrappingLabelWithString: "")
+    field.openLink = { [weak self] in self?.openLink?($0, $1) }
+    return field
+  }()
   private let disclosureButton = ActivityRow()
   private let groupButton = ActivityRow()
   private var tinted = false

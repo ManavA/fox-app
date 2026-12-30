@@ -373,16 +373,40 @@ final class Conversation: Surface, NSTextViewDelegate {
       } catch { if !Task.isCancelled { self?.report?(error.localizedDescription) } }
     }
   }
+  private var pendingSpeech: ChatMessage?
+  private var lastSpokenStep: String?
+
   private func announceUpdate(_ change: ChatUpdate) {
-    guard screenReaderAnnouncements != .status,
-      NSWorkspace.shared.isVoiceOverEnabled, window?.isKeyWindow == true,
-      case .upsert(let row) = change, !row.streaming, !row.displayText.isEmpty,
-      row.role == .assistant || (screenReaderAnnouncements == .everything && row.role == .tool),
-      transcript.items.first(where: { $0.id == row.id })?.displayText != row.displayText
-    else { return }
+    if case .snapshot = change {
+      pendingSpeech = nil
+      lastSpokenStep = nil
+      return
+    }
+    guard screenReaderAnnouncements != .status, case .upsert(let row) = change else { return }
+    if let pendingSpeech, pendingSpeech.id != row.id, pendingSpeech.runID == row.runID,
+      row.role == .assistant || row.role == .tool || row.role == .diff {
+      announceChat(pendingSpeech.displayText)
+      self.pendingSpeech = nil
+    }
+    if row.role == .assistant, !row.streaming, !row.displayText.isEmpty {
+      pendingSpeech = row
+    }
+    if screenReaderAnnouncements == .everything, row.role == .tool || row.role == .diff {
+      if row.state == .failed || row.state == .interrupted { return }
+      let (verb, subject) = row.activityTitle
+      let text = [verb, subject].compactMap { $0 }.joined(separator: " ")
+      guard !text.isEmpty, lastSpokenStep != row.id else { return }
+      lastSpokenStep = row.id
+      announceChat(String(text.prefix(240)))
+    }
+  }
+
+  func announceChat(_ announcement: String) {
+    guard NSWorkspace.shared.isVoiceOverEnabled, window?.isKeyWindow == true,
+      let workspace, workspace.focused === self else { return }
     NSAccessibility.post(
       element: self, notification: .announcementRequested,
-      userInfo: [.announcement: row.displayText, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+      userInfo: [.announcement: announcement, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
   }
 
   func acceptChatUpdate(_ change: ChatUpdate) {
@@ -403,6 +427,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     transcript.accept(change)
     if hero != isHero { refresh() }
+
   }
   required init?(coder: NSCoder) { fatalError() }
   deinit { stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }

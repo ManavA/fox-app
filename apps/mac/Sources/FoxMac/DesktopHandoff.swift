@@ -208,6 +208,24 @@
           result.attentionPanelShortcut = try? JSONDecoder().decode(AttentionShortcut.self, from: data)
         }
         result.diffLayout = (settings["diffLayout"] as? String).flatMap(DiffLayoutPreference.init)
+        result.richTextComposer = settings["composerRichTextEnabled"] as? Bool
+        result.followUpBehavior = (settings["followUpBehavior"] as? String).flatMap(FollowUpBehavior.init)
+        result.showSkillsInSlashMenu = settings["showSkillsInSlashMenu"] as? Bool
+        result.sideThreadOpenTarget = (settings["sideThreadOpenTarget"] as? String).flatMap(SideThreadTarget.init)
+        result.fileLinkOpenTarget = (settings["fileLinkOpenTarget"] as? String).flatMap(FileLinkTarget.init)
+        result.showTabs = (settings["windowLayout"] as? String).map { $0 == "tabs" }
+        result.pinnedWorkspacePane = (settings["pinnedWorkspacePane"] as? String).flatMap(PinnedChatPane.init)
+        result.openChatAtLastMessage = settings["openThreadsAtLastUserMessage"] as? Bool
+        result.chatDetail = (settings["chatDetail"] as? String).flatMap(ChatDetail.init)
+        result.toolCallVisibility = (settings["toolCallVisibility"] as? String).flatMap(ToolCallVisibility.init)
+        result.diffIgnoreWhitespace = settings["diffIgnoreWhitespace"] as? Bool
+        result.diffFilesCollapsed = settings["diffFilesCollapsed"] as? Bool
+        result.diffColors = (settings["diffColorScheme"] as? String).flatMap(DiffColors.init)
+        result.proactivePanelsEnabled = settings["proactivePanelsEnabled"] as? Bool
+        result.pullRequestLinksOpenInApp = settings["pullRequestLinksOpenInApp"] as? Bool
+        result.screenReaderAnnouncements =
+          (settings["screenReaderAnnouncements"] as? String).flatMap(ScreenReaderAnnouncements.init)
+        result.screenReaderWindowTitle = settings["screenReaderWindowTitle"] as? Bool
         if let mode = (settings["sendShortcut"] as? String).flatMap(SendShortcut.init) {
           result.sendShortcut = mode
           result.sendReturn = mode != .modifier

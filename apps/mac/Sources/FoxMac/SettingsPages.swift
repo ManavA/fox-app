@@ -13,6 +13,7 @@ import FoxKit
     private let fade = SettingsScrollFade()
     private let embedded: Bool
     private let appearancePage: Bool
+    private let chatPage: Bool
     private var sections: [Section] = []
     private var current: Section {
       if let section = sections.last { return section }
@@ -27,11 +28,15 @@ import FoxKit
       var items: [SettingsItem] = []
     }
 
-    init(_ style: Style, general: Bool = false, embedded: Bool = false, appearancePage: Bool = false) {
+    init(
+      _ style: Style, general: Bool = false, embedded: Bool = false,
+      appearancePage: Bool = false, chatPage: Bool = false
+    ) {
       self.style = style
       self.general = general
       self.embedded = embedded
       self.appearancePage = appearancePage
+      self.chatPage = chatPage
       super.init(frame: .zero)
       drawsBackground = false
       hasVerticalScroller = true
@@ -73,7 +78,7 @@ import FoxKit
         }
         var rowY: CGFloat = 0
         for (index, item) in items.enumerated() {
-          let height = item.place(width: width, separated: index > 0, appearancePage: appearancePage)
+          let height = item.place(width: width, separated: index > 0, appearancePage: appearancePage, chatPage: chatPage)
           section.card.put(item, 0, rowY, width, height)
           rowY += height
         }
@@ -84,7 +89,7 @@ import FoxKit
         else if appearancePage && section.title.stringValue == "Color scheme" { gap = 26 }
         else if !general { gap = 32 }
         else if sectionIndex == sections.count - 1 { gap = 48 }
-        else { gap = sections[sectionIndex + 1].title.stringValue.isEmpty ? 30 : 36 }
+        else { gap = sections[sectionIndex + 1].title.stringValue.isEmpty ? 30 : chatPage ? 37 : 36 }
         y += rowY + gap
       }
       body.setFrameSize(NSSize(width: contentSize.width, height: max(y, contentSize.height)))
@@ -133,7 +138,7 @@ import FoxKit
         card.paint(style.panel, 8, style.line.withAlphaComponent(general ? 0.75 : 0.4))
         if general { card.layer?.masksToBounds = true }
       }
-      let label = style.label(general ? NativeStrings.text(title) : title, general ? 1 : 0, style.text, .semibold)
+      let label = style.label(general ? NativeStrings.text(title) : title, general ? 1 : 0, style.text, chatPage ? .medium : .semibold)
       if !title.isEmpty { body.addSubview(label) }
       body.addSubview(card)
       sections.append(Section(title: label, card: card, gapAfter: gapAfter))
@@ -150,7 +155,7 @@ import FoxKit
         style, title, state,
         icon: general ? "" : icon, image: image, details: details, controls: controls,
         multilineTitle: multilineTitle, general: general, link: link, status: status, reset: reset, below: below,
-        stateColor: stateColor, liveStatus: liveStatus)
+        stateColor: stateColor, liveStatus: liveStatus, chatPage: chatPage)
       item.searchText = searchText
       section.card.addSubview(item)
       sections[sections.count - 1].items.append(item)
@@ -243,7 +248,8 @@ import FoxKit
       _ style: Style, _ name: String, _ subtitle: String, icon symbol: String, image: NSImage?,
       details: [String], controls: [NSView], multilineTitle: Bool, general: Bool = false,
       link: (String, URL)? = nil, status: String? = nil, reset: NSView? = nil,
-      below: NSView? = nil, stateColor: NSColor? = nil, liveStatus: NSTextField? = nil
+      below: NSView? = nil, stateColor: NSColor? = nil, liveStatus: NSTextField? = nil,
+      chatPage: Bool = false
     ) {
       self.general = general
       self.name = name
@@ -264,6 +270,15 @@ import FoxKit
       state.font = style.font(general ? -2.5 : -2)
       state.textColor = stateColor ?? style.muted
       state.toolTip = subtitle.isEmpty ? nil : subtitle
+      if chatPage, !subtitle.isEmpty {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = 18
+        paragraph.lineBreakMode = .byWordWrapping
+        let font = style.font(-2.5)
+        state.attributedStringValue = NSAttributedString(string: NativeStrings.text(subtitle), attributes: [
+          .font: font, .foregroundColor: style.muted, .paragraphStyle: paragraph,
+        ])
+      }
       if let (label, url) = link, let range = subtitle.range(of: label) {
         let font = style.font(-2.5)
         let displayLabel = NativeStrings.text(label)
@@ -310,11 +325,15 @@ import FoxKit
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func place(width: CGFloat, separated: Bool, appearancePage: Bool = false) -> CGFloat {
+    func place(
+      width: CGFloat, separated: Bool, appearancePage: Bool = false, chatPage: Bool = false
+    ) -> CGFloat {
       if let block {
         title.isHidden = true
         state.isHidden = true
-        separator.isHidden = true
+        let disclosure = chatPage && name == "Advanced"
+        separator.isHidden = !disclosure || !separated
+        if disclosure { put(separator, 1, 0, width - 2, 0.5) }
         let compact = appearancePage && ["Look", "Color scheme", "Terminal settings scope"].contains(name)
         let inset: CGFloat = appearancePage && ["Look", "Color scheme"].contains(name) ? 0 : 8
         let contentWidth = width - inset * 2
@@ -325,7 +344,7 @@ import FoxKit
         put(block.view, inset, compact ? 0 : 6, contentWidth, height)
         return height + (compact ? 0 : 12)
       }
-      let left: CGFloat = icon.image == nil ? 16 : 43
+      let left: CGFloat = icon.image == nil ? (chatPage ? 15 : 16) : 43
       let hasState = !state.stringValue.isEmpty
       let titleHeight = ceil(title.font?.boundingRectForFont.height ?? 16) + 2
       let stateHeight = ceil(state.font?.boundingRectForFont.height ?? 15) + 2
@@ -343,12 +362,16 @@ import FoxKit
         switch (control as? Choice)?.accessibilityLabel() {
         case "Navigation entries": choiceWidth = 229
         case "Project order": choiceWidth = 176
-        case "Terminal colors": choiceWidth = 192
+        case "Terminal colors", "Screen reader announcements": choiceWidth = 192
         case _ where fontPickers && control === controls.first: choiceWidth = 176
         default: choiceWidth = 160
         }
         let preferredWidth: CGFloat
-        if control is Choice { preferredWidth = choiceWidth }
+        if let choice = control as? Choice, choice.accessibilityLabel() == "Send shortcut",
+          let title = choice.shownTitle {
+          preferredWidth = max(choiceWidth, ceil((title as NSString).size(withAttributes: [.font: choice.font ?? NSFont.systemFont(ofSize: 14)]).width) + 34)
+        }
+        else if control is Choice { preferredWidth = choiceWidth }
         else if control is AppearancePanelAnimation { preferredWidth = 112 }
         else if (control as? ActionButton)?.toolTip == "Customize Sidebar chat rows" { preferredWidth = 160 }
         else if (control as? NSTextField)?.stringValue == "Blink" { preferredWidth = 30 }
@@ -372,10 +395,12 @@ import FoxKit
       put(title, left, top, titleWidth, titleSize)
       var y = top + titleSize
       var multiline = false
+      var helpHeight: CGFloat = 0
       if hasState {
         let height = ceil(state.cell?.cellSize(
           forBounds: NSRect(x: 0, y: 0, width: labelWidth, height: 2_000)).height ?? stateHeight)
         multiline = height > stateHeight + 3
+        helpHeight = height
         if let helpLink {
           let linkWidth = helpLink.button.intrinsicContentSize.width
           if helpLink.x + linkWidth <= labelWidth {
@@ -398,7 +423,8 @@ import FoxKit
       }
       let minimum: CGFloat
       if hasState {
-        if general && name == "Telemetry" { minimum = 60 }
+        if chatPage { minimum = 49 + max(1, (helpHeight / 18).rounded()) * 18 }
+        else if general && name == "Telemetry" { minimum = 60 }
         else if general && status?.stringValue.isEmpty == false { minimum = 90 }
         else if general && multiline { minimum = name == "Working section" ? 87 : 85 }
         else { minimum = general ? 67 : 68 }

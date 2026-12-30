@@ -249,6 +249,12 @@ actor SignIn {
     }
   }
 
+  func chatPullRequestDiff(_ body: Data) async throws -> ChatPullRequestDiff {
+    try await renewIfNeeded()
+    let saved = try await credential()
+    return try await fetch("api/pull-requests/diff", token: saved.token, json: body)
+  }
+
   func voiceModels(action: VoiceModelAction?, id: String?) async throws -> VoiceModelCatalog {
     try await renewIfNeeded()
     let saved = try await credential()

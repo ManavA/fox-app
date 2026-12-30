@@ -165,6 +165,7 @@ final class SidebarAction: ActionButton {
 }
 
 final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegate {
+  var openLinkedItem: ((URL, String) -> Void)?
   let table = NSTableView()
   struct Entry {
     let name: String
@@ -784,15 +785,15 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
             let button = s.button(text) {}
             button.font = s.font(-3)
             button.isBordered = false
-            button.run = { [weak button] in
-              guard let button else { return }
+            button.run = { [weak self, weak button] in
+              guard let self, let button else { return }
               if items.count == 1, let url = items.first.flatMap({ webAddress($0.1) }) {
-                NSWorkspace.shared.open(url)
+                openLinkedItem?(url, chat.id)
               } else {
                 let menu = NSMenu()
                 for (label, address) in items {
                   guard let url = webAddress(address) else { continue }
-                  menu.chatAction(label) { NSWorkspace.shared.open(url) }
+                  menu.chatAction(label) { [weak self] in self?.openLinkedItem?(url, chat.id) }
                 }
                 menu.popUp(positioning: nil, at: .zero, in: button)
               }
@@ -902,7 +903,9 @@ final class Browser: Surface, NSSearchFieldDelegate {
   let empty: NSTextField
   var page: WKWebView?
   var titleChanged: (() -> Void)?
-  #if !FOX_STORE
+  #if FOX_STORE
+    var allowsChatPreview = false
+  #else
     var previewStyle: Style?
     var console = PreviewConsole()
     var consoleOpen = false
@@ -1001,7 +1004,21 @@ final class Browser: Surface, NSSearchFieldDelegate {
   }
   required init?(coder: NSCoder) { fatalError() }
   @objc func loadPage() {
-    #if !FOX_STORE
+    #if FOX_STORE
+      guard allowsChatPreview else { return }
+      guard let url = webAddress(address.stringValue) else {
+        empty.stringValue = "Use an HTTP or HTTPS address"
+        empty.isHidden = false
+        page?.isHidden = true
+        return
+      }
+      if page == nil { page = WKWebView() }
+      empty.isHidden = true
+      page?.isHidden = false
+      reload.isEnabled = true
+      page?.load(URLRequest(url: url))
+      needsLayout = true
+    #else
       guard let url = webAddress(address.stringValue) ?? previewStyle?.browserSearchURL(address.stringValue) else {
         empty.stringValue = "Use an HTTP or HTTPS address"
         empty.isHidden = false

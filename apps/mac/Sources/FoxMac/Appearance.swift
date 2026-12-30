@@ -197,6 +197,12 @@ struct Preferences: Codable {
   var openChatAtLastMessage: Bool?
   var resizeImageAttachments: Bool?
   var richTextComposer: Bool?
+  var sideThreadOpenTarget: SideThreadTarget?
+  var fileLinkOpenTarget: FileLinkTarget?
+  var pinnedWorkspacePane: PinnedChatPane?
+  var diffFilesCollapsed: Bool?
+  var proactivePanelsEnabled: Bool?
+  var pullRequestLinksOpenInApp: Bool?
   var showSkillsInSlashMenu: Bool?
   var showTabs: Bool?
   var screenReaderAnnouncements: ScreenReaderAnnouncements?
@@ -559,6 +565,7 @@ class Choice: NSPopUpButton {
   var choose: ((String) -> Void)?
   private var chevron: NSImageView?
   var shownTitle: String?
+  var settingsSwatches = [NSColor]()
   var chooseItem: ((NSMenuItem) -> Void)?
   init(
     _ name: String, _ options: [String], _ selected: String, _ choose: @escaping (String) -> Void
@@ -609,7 +616,16 @@ class Choice: NSPopUpButton {
       .foregroundColor: itemArray.first?.attributedTitle?.attribute(.foregroundColor, at: 0, effectiveRange: nil)
         ?? NSColor.labelColor]
     let height = (shownTitle as NSString).size(withAttributes: attrs).height
-    (shownTitle as NSString).draw(at: NSPoint(x: 10, y: (bounds.height - height) / 2), withAttributes: attrs)
+    var x: CGFloat = 10
+    for color in settingsSwatches {
+      color.setFill()
+      NSBezierPath(ovalIn: NSRect(x: x, y: bounds.midY - 4, width: 8, height: 8)).fill()
+      x += 12
+    }
+    NSGraphicsContext.saveGraphicsState()
+    NSBezierPath(rect: NSRect(x: x, y: 0, width: max(0, bounds.width - x - 22), height: bounds.height)).addClip()
+    (shownTitle as NSString).draw(at: NSPoint(x: x, y: (bounds.height - height) / 2), withAttributes: attrs)
+    NSGraphicsContext.restoreGraphicsState()
   }
 
   override func layout() {

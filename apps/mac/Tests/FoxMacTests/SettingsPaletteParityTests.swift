@@ -112,6 +112,8 @@ struct SettingsPaletteParityTests {
         "sendReturn": false, "sendShortcut": "mod-enter-multiline", "followUpBehavior": "queue",
         "chatDetail": "everything", "openChatAtLastMessage": true, "resizeImageAttachments": false,
         "showTabs": false, "screenReaderAnnouncements": "everything", "screenReaderWindowTitle": true,
+        "sideThreadOpenTarget": "main", "fileLinkOpenTarget": "panel", "pinnedWorkspacePane": "changes",
+        "diffFilesCollapsed": false, "proactivePanelsEnabled": true, "pullRequestLinksOpenInApp": false,
         "diffColors": "blue-orange",
         "diffIgnoreWhitespace": false,
         "toolCallVisibility": "hideSuccessful",

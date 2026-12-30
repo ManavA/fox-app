@@ -528,6 +528,11 @@ actor Link {
 }
 
 extension Link {
+  func chatPullRequestDiff(_ body: Data) async throws -> ChatPullRequestDiff {
+    guard stopped == nil else { throw FoxClientError.disconnected }
+    return try await auth.chatPullRequestDiff(body)
+  }
+
   func voiceModels(action: VoiceModelAction?, id: String?) async throws -> VoiceModelCatalog {
     guard stopped == nil else { throw FoxClientError.disconnected }
     return try await auth.voiceModels(action: action, id: id)

@@ -242,7 +242,7 @@ extension Workspace {
           let children = self?.shell.chats.filter { $0.parentID == chat.id } ?? []
           return Palette.Level(prompt: "Search subagents…", commands: children.map { child in
             Command("Subagents", child.title, icon: "person.crop.circle", chatID: child.id) { [weak self] in
-              self?.openPaletteChat(child.id)
+              self?.openSideThread(child.id)
             }
           })
         }))

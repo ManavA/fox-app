@@ -2,14 +2,14 @@ import AppKit
 import FoxKit
 
 extension Workspace {
-  func inspector(_ title: String) -> Inspector? {
-    inspector?.dismiss()
-    guard let chat = contextChat?.id, let remote = server as? any ProjectReader,
+  func inspector(_ title: String, chatID: String? = nil) -> Inspector? {
+    guard let chat = chatID ?? contextChat?.id, let remote = server as? any ProjectReader,
       connected
     else {
       report("Connect and open a chat first.")
       return nil
     }
+    inspector?.dismiss()
     let panel = Inspector(title, chat, remote, self)
     inspector = panel
     addSubview(panel)
@@ -77,6 +77,15 @@ final class Inspector: Surface {
       self?.setSideBySide(value == "Side by Side")
     }
 
+  var pinnedKind: PinnedChatPane?
+  var customContent: NSView? {
+    didSet {
+      oldValue?.removeFromSuperview()
+      if let customContent { addSubview(customContent) }
+      status.isHidden = customContent != nil
+      needsLayout = true
+    }
+  }
   var files: ProjectFilesView?
   init(_ title: String, _ chat: String, _ server: any ProjectReader, _ workspace: Workspace) {
     self.chat = chat
@@ -345,11 +354,18 @@ final class Inspector: Surface {
       #endif
       check.state = staged.contains(file.path) ? .on : .off
       let button = s.button(file.path) {
-        [weak self] in self?.diff(file.path)
+        [weak self] in self?.toggleDiff(file.path)
       }
       button.alignment = .left
       button.lineBreakMode = .byTruncatingMiddle
-      let stats = s.label("+\(file.insertions) −\(file.deletions)", -4, s.muted)
+      let stats = s.label("", -4, s.muted)
+      let counts = NSMutableAttributedString(string: "+\(file.insertions)", attributes: [
+        .font: s.font(-4), .foregroundColor: s.codeAdded,
+      ])
+      counts.append(NSAttributedString(string: " −\(file.deletions)", attributes: [
+        .font: s.font(-4), .foregroundColor: s.codeRemoved,
+      ]))
+      stats.attributedStringValue = counts
       stats.alignment = .right
       button.setAccessibilityLabel(
         "\(file.path), \(file.insertions) added, \(file.deletions) removed")
@@ -386,12 +402,12 @@ final class Inspector: Surface {
     }
     needsLayout = true
     #if FOX_STORE
-      if let first = files.first { diff(first.path) }
+      if workspace?.p.diffFilesCollapsed == false, let first = files.first { diff(first.path) }
     #else
       if canWrite { addBranchControls(value) }
       if let previous = selectedPath, files.contains(where: { $0.path == previous }) {
         diff(previous)
-      } else if let first = files.first {
+      } else if workspace?.p.diffFilesCollapsed == false, let first = files.first {
         diff(first.path)
       }
     #endif
@@ -440,6 +456,21 @@ final class Inspector: Surface {
     staged.formSymmetricDifference([path])
     (controls.arrangedSubviews.first as? NSButton)?.isEnabled = !staged.isEmpty
   }
+  func toggleDiff(_ path: String) {
+    if selectedPath != path {
+      diff(path)
+      return
+    }
+    revision += 1
+    previewTask?.cancel()
+    selectedPath = nil
+    for row in doc.subviews { row.paint(.clear, 6) }
+    #if !FOX_STORE
+      clearPatchControls()
+    #endif
+    show("")
+  }
+
   func diff(_ path: String) {
     revision += 1
     selectedPath = path
@@ -476,8 +507,8 @@ final class Inspector: Surface {
     put(titleLabel, 16, 9, w - 100, 26)
     put(close, w - 40, 8, 28, 28)
     put(refresh, w - 74, 8, 28, 28)
-    if let files {
-      put(files, 0, 39, w, h - 39)
+    if let content = customContent ?? files {
+      put(content, 0, 39, w, h - 39)
       return
     }
     let offset: CGFloat = showingChanges ? 31 : 0
@@ -502,7 +533,9 @@ final class Inspector: Surface {
     doc.frame.size = NSSize(width: list.contentSize.width, height: CGFloat(doc.subviews.count) * 30)
     for (i, row) in doc.subviews.enumerated() {
       row.frame = NSRect(x: 0, y: i * 30, width: Int(doc.bounds.width), height: 30)
-      if row.subviews.count == 3 {
+      if row is ActionButton {
+        (row as? ActionButton)?.alignment = .left
+      } else if row.subviews.count == 3 {
         row.put(row.subviews[0], 0, 2, 24, 26)
         let x: CGFloat = row.subviews[0].isHidden ? 9 : 26
         let stats = row.subviews[2]

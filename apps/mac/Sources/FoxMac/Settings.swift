@@ -412,7 +412,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     if page == .general { NativeStrings.choice = workspace.p.language }
     defer { NativeStrings.choice = priorLanguage }
     let s = workspace.s
-    let compact = [.general, .appearance].contains(page)
+    let compact = [.general, .appearance, .chat].contains(page)
     let searching = !search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     searchHint.isHidden = page == .general && searching
     clearGeneralSearch.isHidden = page != .general || !searching
@@ -420,7 +420,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     selection.paint(s.sidebar)
     selection.setAccessibilityLabel("Settings sections")
     let width = Self.sidebarWidth
-    var y: CGFloat = compact ? 0 : 3
+    var y: CGFloat = page == .chat ? 1 : compact ? 0 : 3
     var selectedButton: NSView?
     func addItem(
       _ title: String, icon: String, selected: Bool, subtitle: String? = nil,
@@ -457,7 +457,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         button.put(detail, 34, 23, width - 54, 16)
       }
       let height: CGFloat = subtitle == nil ? 36 : 44
-      selection.put(button, 8, y, width - 16, height - (page == .general ? 4 : 2))
+      selection.put(button, 8, y, width - 16, height - ([.general, .chat].contains(page) ? 4 : 2))
       y += height
     }
 
@@ -475,14 +475,14 @@ final class Settings: Surface, NSSearchFieldDelegate {
           if !advancedExpanded { continue }
         } else if let heading = group.heading {
           selection.put(s.label(page == .general ? NativeStrings.text(heading) : heading, -3, s.muted, .medium), 16, y + 2, width - 32, 19)
-          y += page == .general ? 21 : 23
+          y += [.general, .chat].contains(page) ? 21 : 23
         }
         for item in group.pages where pageIsAvailable(item) {
           addItem(item.rawValue, icon: item.icon, selected: item == page.sidebarPage) {
             [weak self] in self?.select(item)
           }
         }
-        y += page == .general && group.heading == "Projects & environments" ? 10 : 12
+        y += [.general, .chat].contains(page) && group.heading == "Projects & environments" ? 10 : 12
       }
     } else if searchResults.isEmpty {
       let empty = s.label(page == .general ? NativeStrings.text("No settings found") : "No matching settings", -2, s.muted)
@@ -499,7 +499,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       }
     }
     selection.frame.size = NSSize(width: width, height: max(navigation.contentSize.height, y + 24))
-    if page == .appearance && !searching {
+    if [.appearance, .chat].contains(page) && !searching {
       navigation.contentView.scroll(to: .zero)
       navigation.reflectScrolledClipView(navigation.contentView)
     } else if let selectedButton {
@@ -531,7 +531,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     addSubview(navigation)
     title.font = s.font(0, .semibold)
     title.textColor = s.text
-    if [.general, .appearance].contains(page) {
+    if [.general, .appearance, .chat].contains(page) {
       let breadcrumb = NSMutableAttributedString(string: NativeStrings.text("Settings") + " / ", attributes: [
         .font: s.font(-1, .medium), .foregroundColor: s.muted,
       ])
@@ -539,7 +539,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         .font: s.font(-1, .medium), .foregroundColor: s.text,
       ]))
       if let space = breadcrumb.string.range(of: " / ") {
-        breadcrumb.addAttribute(.kern, value: 2.5, range: NSRange(space, in: breadcrumb.string))
+        breadcrumb.addAttribute(.kern, value: page == .chat ? 5 : 2.5, range: NSRange(space, in: breadcrumb.string))
       }
       title.attributedStringValue = breadcrumb
     } else {
@@ -550,8 +550,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
     (search.cell as? NSSearchFieldCell)?.cancelButtonCell = page == .general ? nil : cancelCell
     search.placeholderString = page == .general ? NativeStrings.text("Search") : "Search"
     search.setAccessibilityLabel(page == .general ? NativeStrings.text("Search Settings") : "Search Settings")
-    search.isBezeled = ![.general, .appearance].contains(page)
-    search.drawsBackground = page != .general
+    search.isBezeled = ![.general, .appearance, .chat].contains(page)
+    search.drawsBackground = ![.general, .chat].contains(page)
     search.focusRingType = page == .general ? .none : .default
     restore.title = NativeStrings.text("Restore device defaults")
     restore.image = NSImage(
@@ -574,7 +574,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
     header.subviews = [title, restore, closeButton]
     addSubview(headerLine)
 
-    let nativeRows = SettingsRows(s, general: [.general, .appearance].contains(page), appearancePage: page == .appearance)
+    let nativeRows = SettingsRows(s, general: [.general, .appearance, .chat].contains(page),
+      appearancePage: page == .appearance, chatPage: page == .chat)
     switch page {
     case .access, .archived, .about, .voice, .browser, .secrets, .labs:
       break
@@ -729,7 +730,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     searchHint.font = s.font(-3)
     searchHint.paint(s.sidebarSelected, 4)
     addSubview(searchHint)
-    if page == .general {
+    if page == .general || page == .chat {
       generalSidebarLine.paint(s.line)
       addSubview(generalSidebarLine)
       clearGeneralSearch.isBordered = false
@@ -978,13 +979,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
     if page == .general { put(clearGeneralSearch, sidebar - 31, 16, 20, 20) }
     put(navigation, 0, top, sidebar, bounds.height - top)
     put(header, sidebar, 0, w - sidebar, top)
-    header.put(title, 20, [.general, .appearance].contains(page) ? 15 : 10, max(0, w - sidebar - 234), 27)
+    header.put(title, 20, [.general, .appearance, .chat].contains(page) ? 15 : 10, max(0, w - sidebar - 234), 27)
     header.put(restore, w - sidebar - 211, 10, 171, 27)
     header.put(closeButton, w - sidebar - 36, 10, 27, 27)
     put(headerLine, sidebar, top - 1, w - sidebar, 1)
     selection.frame.size.height = max(navigation.contentSize.height, selection.frame.height)
     if let rows = subviews.compactMap({ $0 as? SettingsRows }).first {
-      if [.general, .appearance].contains(page) {
+      if [.general, .appearance, .chat].contains(page) {
         put(rows, sidebar, top, w - sidebar, bounds.height - top)
         put(generalSidebarLine, sidebar - 0.5, 0, 0.5, bounds.height)
         revealSearchTarget(in: rows)

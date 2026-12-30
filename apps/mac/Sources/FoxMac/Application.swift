@@ -100,6 +100,13 @@ import FoxKit
   }
   let workspaceKey: SymmetricKey?
   let destination: Destination?
+  private var linkedChatWindows: [Application] = []
+
+  func retainLinkedChatWindow(_ app: Application) {
+    linkedChatWindows.removeAll { !$0.main.isVisible }
+    linkedChatWindows.append(app)
+  }
+
   var pairedEnvironments: [Destination] = []
   var pairedSessionStore: NativeKeychain?
   var openPairedProject: ((Destination, String) -> Void)?
@@ -319,6 +326,10 @@ import FoxKit
           for try await state in server.shell() {
             guard let self, !Task.isCancelled else { return }
             workspace.pairedProjectShells[peer.environmentID] = (peer, state)
+            linkedChatWindows.removeAll { !$0.main.isVisible }
+            for app in linkedChatWindows where app.destination?.environmentID == peer.environmentID {
+              app.workspace.update(state)
+            }
           }
         } catch {}
       })

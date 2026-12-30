@@ -3,6 +3,7 @@ import FoxKit
 
 final class Transcript: OverlayScroll {
   var thread: String?
+  var openLink: ((ChatLink, Bool) -> Void)?
   var openWeb: (() -> Void)?
   weak var remote: (any ProjectReader)?
   var root: String?
@@ -129,15 +130,19 @@ final class Transcript: OverlayScroll {
     if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
   }
 
+  var effectiveToolCallVisibility: ToolCallVisibility {
+    !query.isEmpty && toolCallVisibility == .zen ? .hideAll : toolCallVisibility
+  }
+
   func hidesTool(_ item: ChatMessage) -> Bool {
-    toolCallVisibility.hidesWork(item)
+    effectiveToolCallVisibility.hidesWork(item)
   }
 
   private func updateZenAnswers() {
     var latestByRun = [String: Int]()
     var hidden = Set<Int>()
     var turn = 0
-    if toolCallVisibility == .zen {
+    if effectiveToolCallVisibility == .zen {
       for (index, row) in items.enumerated() {
         if row.role == .user { turn += 1 }
         guard row.role == .assistant else { continue }
@@ -263,8 +268,10 @@ final class Transcript: OverlayScroll {
     flush()
     let term = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
     let changedQuery = term != query
+    let previousVisibility = effectiveToolCallVisibility
     query = term
     if changedQuery { selectedMatch = nil }
+    if previousVisibility != effectiveToolCallVisibility { resetRows() }
     indexMatches(reveal: changedQuery)
   }
 
@@ -403,6 +410,8 @@ final class Transcript: OverlayScroll {
   private func reindex(_ start: Int) {
     for i in start..<items.count { offsets[i + 1] = offsets[i] + heights[i] }
   }
+  var contentChanged: (() -> Void)?
+
   func accept(_ change: ChatUpdate) {
     switch change {
     case .snapshot(let rows):
@@ -423,6 +432,7 @@ final class Transcript: OverlayScroll {
       resetRows()
       if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
       revealDestinationMessage()
+      contentChanged?()
     case .remove(let id):
       searchCache[id] = nil
       pending[id] = nil
@@ -435,6 +445,7 @@ final class Transcript: OverlayScroll {
       for n in i..<items.count { indices[items[n].id] = n }
       resetRows()
       if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
+      contentChanged?()
     case .upsert(let row):
       if indices[row.id] == nil {
         if quiet(row) { groupingChanged = true }
@@ -478,7 +489,7 @@ final class Transcript: OverlayScroll {
       if refreshPreview { load(row) }
       if visible[i] != nil { changed.insert(i) }
     }
-    if toolCallVisibility == .zen {
+    if effectiveToolCallVisibility == .zen {
       updateZenAnswers()
       groupingChanged = true
     }
@@ -490,6 +501,7 @@ final class Transcript: OverlayScroll {
     reportActivity()
     if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
     revealDestinationMessage()
+    contentChanged?()
   }
   func scrollToMessage(_ id: String) {
     guard let index = indices[id], offsets.indices.contains(index) else { return }
@@ -582,6 +594,7 @@ final class Transcript: OverlayScroll {
           if open, failures[id] == nil { load(items[i]) }
           row.thread = thread
           row.openWeb = openWeb
+          row.openLink = openLink
           row.remote = remote
           let menu = NSMenu()
           if item.role == .user || item.role == .assistant {

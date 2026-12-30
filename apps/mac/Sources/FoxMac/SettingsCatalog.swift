@@ -83,7 +83,7 @@ extension Settings.Page {
   #if !FOX_STORE
     var offersWebSettings: Bool {
       switch self {
-      case .general, .appearance, .keys, .terminal, .keyboard, .secrets, .snapshots: false
+      case .general, .appearance, .chat, .keys, .terminal, .keyboard, .secrets, .snapshots: false
       default: true
       }
     }
@@ -212,6 +212,12 @@ extension Settings {
       .row(.chat, "Diff layout", "stacked unified split side by side changes"),
       .row(.chat, "Hide whitespace changes", "diff ignore spaces tabs"),
       .row(.chat, "Diff colors", "additions deletions red green blue orange"),
+      .row(.chat, "Open subagents and side chats in", "panel main view"),
+      .row(.chat, "Open file links in", "dialog panel"),
+      .row(.chat, "Pin a pane", "window terminal changes files"),
+      .row(.chat, "Default diff file state", "expanded collapsed"),
+      .row(.chat, "Open subagents, pull requests, and changes panels proactively", "automatic inspector"),
+      .row(.chat, "Open pull requests and issues in Fox", "links open externally"),
       .row(.chat, "Tabs", "window show hide tab bar"),
       .row(.chat, "Screen reader announcements", "accessibility voiceover chat messages status"),
       .row(.chat, "Screen reader window title", "accessibility voiceover chat status title"),
@@ -367,6 +373,12 @@ extension Settings {
       DeviceSetting("screenReaderWindowTitle", "Screen reader window title", \.screenReaderWindowTitle),
       DeviceSetting("diffColors", "Diff colors", \.diffColors),
       DeviceSetting("diffIgnoreWhitespace", "Hide whitespace changes", \.diffIgnoreWhitespace),
+      DeviceSetting("sideThreadOpenTarget", "Open subagents and side chats in", \.sideThreadOpenTarget),
+      DeviceSetting("fileLinkOpenTarget", "Open file links in", \.fileLinkOpenTarget),
+      DeviceSetting("pinnedWorkspacePane", "Pin a pane", \.pinnedWorkspacePane),
+      DeviceSetting("diffFilesCollapsed", "Default diff file state", \.diffFilesCollapsed),
+      DeviceSetting("proactivePanelsEnabled", "Open subagents, pull requests, and changes panels proactively", \.proactivePanelsEnabled),
+      DeviceSetting("pullRequestLinksOpenInApp", "Open pull requests and issues in Fox", \.pullRequestLinksOpenInApp),
       DeviceSetting("diffLayout", "Diff layout", \.diffLayout),
       DeviceSetting("browserDefaultZoomFactor", "Default browser zoom", \.browserDefaultZoomFactor),
       DeviceSetting(
