@@ -1030,3 +1030,270 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
   w.layoutSubtreeIfNeeded()
   #expect(handle.ratio == 0.45)
 }
+
+@Test @MainActor func closingLastTabLeavesAnEmptyWorkspace() async throws {
+  let server = FixtureServer()
+  var stream = server.shell().makeAsyncIterator()
+  let state = try #require(try await stream.next())
+  let app = Application(server: server, live: false)
+  let workspace = app.workspace
+  workspace.update(state)
+  let tab = try #require(workspace.tabs.active)
+  workspace.close(tab)
+  #expect(workspace.tabs.ids.isEmpty)
+  workspace.update(state)
+  #expect(workspace.tabs.ids.isEmpty)
+}
+
+@Test @MainActor func commandFUsesTheFocusedChat() async throws {
+  let server = FixtureServer()
+  var stream = server.shell().makeAsyncIterator()
+  let state = try #require(try await stream.next())
+  let app = Application(server: server, live: false)
+  app.workspace.update(state)
+  #expect(app.workspace.commands.contains { $0.title == "Find…" && $0.key == "f" })
+}
+
+@Test @MainActor func upAndDownPreserveTheUnsentPrompt() throws {
+  let chat = Conversation("chat", Draft(Preferences()), Preferences(), FixtureServer(), live: false)
+  chat.transcript.accept(.snapshot([
+    ChatMessage(id: "sent", role: .user, text: "Earlier prompt", createdAt: .now)
+  ]))
+  chat.editor.string = "Unsent draft"
+  chat.editor.setSelectedRange(NSRange(location: 0, length: 0))
+  func arrow(_ code: UInt16, _ character: Int) throws {
+    let text = String(try #require(UnicodeScalar(character)))
+    let event = try #require(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+      windowNumber: 0, context: nil, characters: text, charactersIgnoringModifiers: text,
+      isARepeat: false, keyCode: code))
+    chat.editor.keyDown(with: event)
+  }
+  try arrow(126, NSUpArrowFunctionKey)
+  #expect(chat.editor.string == "Earlier prompt")
+  try arrow(125, NSDownArrowFunctionKey)
+  #expect(chat.editor.string == "Unsent draft")
+}
+
+@Test @MainActor func reopeningRestoresLayoutPositionFocusAndDraft() async throws {
+  let server = FixtureServer()
+  var stream = server.shell().makeAsyncIterator()
+  let state = try #require(try await stream.next())
+  let app = Application(server: server, live: false)
+  let workspace = app.workspace
+  workspace.update(state)
+  let tab = try #require(workspace.tabs.active)
+  let chat = try #require(workspace.focused)
+  chat.editor.string = "Keep this draft"
+  chat.editor.didChangeText()
+  let other = Pane.chat(state.chats[1].id)
+  workspace.showPanel(other)
+  let tree = workspace.tabs.layout
+  workspace.open(state.chats[2].id)
+  workspace.close(tab)
+  let key = SymmetricKey(size: .bits256)
+  let saved = try SavedWorkspace.open(SavedWorkspace(workspace).sealed(using: key), using: key)
+  let restored = Application(server: server, live: false).workspace
+  saved.restore(restored)
+  restored.update(state)
+  restored.reopenClosedTab()
+  #expect(restored.tabs.ids.first == tab)
+  #expect(restored.tabs.layout == tree)
+  #expect(restored.selected == other)
+  #expect(restored.drafts[chat.id]?.text == "Keep this draft")
+}
+
+@Test @MainActor func findCountsRepeatedMatchesAndWraps() {
+  let transcript = Transcript(Style(Preferences()))
+  transcript.frame.size = NSSize(width: 500, height: 350)
+  transcript.accept(.snapshot([
+    ChatMessage(id: "a", role: .assistant, text: "**Tiger** tiger", createdAt: .now),
+    ChatMessage(id: "b", role: .user, text: "TIGER", createdAt: .now),
+  ]))
+  var index: Int?
+  var count = 0
+  transcript.matchChanged = { index = $0; count = $1 }
+  transcript.find("tiger")
+  #expect(index == 0)
+  #expect(count == 3)
+  transcript.stepMatch(-1)
+  #expect(index == 2)
+  transcript.stepMatch(1)
+  #expect(index == 0)
+}
+
+@Test @MainActor func copyMessageOffersMarkdownAndRichText() throws {
+  let row = ChatMessage(id: "first", role: .assistant, text: "**Hello**", createdAt: .now)
+  let board = Style(Preferences()).messageClipboard(row)
+  #expect(board.string(forType: .string) == "**Hello**")
+  let rtf = try #require(board.data(forType: .rtf))
+  let value = NSAttributedString(rtf: rtf, documentAttributes: nil)
+  #expect(value?.string == "Hello")
+}
+
+@Test @MainActor func slashSuggestionsUseArrowAndTab() throws {
+  let chat = Conversation("chat", Draft(Preferences()), Preferences(), FixtureServer(), live: false)
+  chat.editor.string = "/cl"
+  chat.editor.setSelectedRange(NSRange(location: 3, length: 0))
+  chat.editor.didChangeText()
+  #expect(chat.suggestions.values == ["/clear"])
+  let tab = try #require(NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+    windowNumber: 0, context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
+    isARepeat: false, keyCode: 48))
+  chat.editor.keyDown(with: tab)
+  #expect(chat.draft.freshContext)
+  #expect(chat.editor.string.isEmpty)
+}
+
+@Test func notificationsIdentifyRequestsAndRunOutcomes() {
+  let working = Chat(id: "chat", projectID: "project", title: "Chat", status: .working, updatedAt: .now)
+  var finished = working
+  finished.status = .done
+  finished.resultID = "completed run"
+  #expect(AttentionKind.outcome(previous: working, current: finished) == .finished)
+  #expect(AttentionKind.outcome(previous: finished, current: finished) == nil)
+  #expect(AttentionKind.outcome(previous: nil, current: finished) == nil)
+  var failed = working
+  failed.status = .needsYou
+  failed.failed = true
+  failed.resultID = "failed run"
+  #expect(AttentionKind.outcome(previous: working, current: failed) == .failed)
+  var request = working
+  request.requestID = "question"
+  #expect(AttentionKind.outcome(previous: working, current: request) == .request)
+}
+
+@Test @MainActor func findOpensGroupedActivitiesAndEscapeClosesFind() throws {
+  let server = FixtureServer()
+  let app = Application(server: server, live: false)
+  let workspace = app.workspace
+  workspace.tabs.open("chat")
+  workspace.displayTab()
+  let chat = try #require(workspace.focused)
+  func step(_ id: String, _ text: String) -> ChatMessage {
+    ChatMessage(id: id, role: .tool, text: text, createdAt: .now,
+      isCommand: true, runID: "run", detail: .tool(input: "echo", output: text, exitCode: 0))
+  }
+  chat.transcript.accept(.snapshot([step("one", "hidden needle"), step("two", "other match needle")]))
+  app.installMenus()
+  workspace.layoutSubtreeIfNeeded()
+  let shortcuts = try #require(NSApp.mainMenu)
+  let find = try pressKey("f", code: 3, flags: .command, in: app.main)
+  #expect(shortcuts.performKeyEquivalent(with: find))
+  #expect(chat.finding)
+  chat.findBar.field.stringValue = "needle"
+  chat.findBar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+  #expect(chat.findBar.count.stringValue == "1 of 2")
+  let next = try pressKey("g", code: 5, flags: .command, in: app.main)
+  #expect(shortcuts.performKeyEquivalent(with: next))
+  #expect(chat.findBar.count.stringValue == "2 of 2")
+  #expect(chat.transcript.mounted == 2)
+  let escape = try pressKey("\u{1b}", code: 53, flags: [], in: app.main)
+  #expect(workspace.route(escape) == nil)
+  #expect(!chat.finding)
+}
+
+@Test @MainActor func markUnreadPersistsUntilChatIsOpened() async throws {
+  let server = FixtureServer()
+  var shell = server.shell().makeAsyncIterator()
+  let state = try #require(try await shell.next())
+  let app = Application(server: server, live: true)
+  let workspace = app.workspace
+  workspace.update(state)
+  let id = try #require(workspace.focused?.id)
+  workspace.performCommand("Mark as Unread")
+  let unread = try #require(try await shell.next())
+  workspace.update(unread)
+  #expect(unread.chats.first { $0.id == id }?.unread == true)
+  workspace.open(id)
+  let read = try #require(try await shell.next())
+  #expect(read.chats.first { $0.id == id }?.unread == false)
+}
+
+@Test @MainActor func resumeAndStopUseTheChatRun() async throws {
+  let server = FixtureServer()
+  var shell = server.shell().makeAsyncIterator()
+  let state = try #require(try await shell.next())
+  let app = Application(server: server, live: false)
+  let workspace = app.workspace
+  workspace.update(state)
+  let chat = try #require(workspace.focused)
+  chat.working = false
+  chat.resumableRun = "interrupted"
+  chat.refresh()
+  #expect(!chat.resumeButton.isHidden)
+  chat.resumeButton.performClick(nil)
+  let resumed = try #require(try await shell.next())
+  #expect(resumed.chats.first { $0.id == chat.id }?.activeRunID == "interrupted")
+  workspace.update(resumed)
+  let escape = try pressKey("\u{1b}", code: 53, flags: [], in: app.main)
+  #expect(workspace.route(escape) == nil)
+  let stopped = try #require(try await shell.next())
+  #expect(stopped.chats.first { $0.id == chat.id }?.status == .idle)
+}
+
+@Test @MainActor func controlReturnSteersTheTypedMessageIntoTheActiveRun() async throws {
+  let server = FixtureServer()
+  var shell = server.shell().makeAsyncIterator()
+  let state = try #require(try await shell.next())
+  let id = try #require(state.chats.first?.id)
+  try await server.send(.resume(id, runID: "running"))
+  let working = try #require(try await shell.next())
+  let app = Application(server: server, live: false)
+  app.workspace.update(working)
+  let chat = try #require(app.workspace.focused)
+  var timeline = server.chat(id).makeAsyncIterator()
+  _ = try await timeline.next()
+  chat.editor.string = "Take the shorter route"
+  chat.editor.didChangeText()
+  #expect(chat.sendActionMenu().items.map(\.title) == ["Queue after current run", "Steer current run"])
+  let controlReturn = try pressKey("\r", code: 36, flags: .control, in: app.main)
+  app.installMenus()
+  try #require(NSApp.mainMenu?.performKeyEquivalent(with: controlReturn) == true)
+  guard case .upsert(let sent) = try await timeline.next() else {
+    Issue.record("Expected a sent message")
+    return
+  }
+  #expect(sent.text == "Take the shorter route")
+  #expect(sent.runID == "running")
+  #expect(sent.state != .queued)
+}
+
+@MainActor
+func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in window: NSWindow) throws -> NSEvent {
+  let key = flags.contains(.shift) ? text.uppercased() : text
+  return try #require(NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+    windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
+    isARepeat: false, keyCode: code))
+}
+
+@Test @MainActor func dailyShortcutsHaveUniqueMenuEquivalents() {
+  let app = Application(server: FixtureServer(), live: false)
+  let shortcuts = app.workspace.commands.filter { !$0.key.isEmpty }
+  let bindings = Dictionary(grouping: shortcuts) { "\($0.flags.rawValue):\($0.menuKey)" }
+  #expect(bindings.values.allSatisfy { $0.count == 1 })
+  #expect(shortcuts.first { $0.title == "Reopen Closed Tab" }?.menuKey == "T")
+  #expect(shortcuts.first { $0.title == "Search Project…" }?.menuKey == "F")
+}
+
+@Test @MainActor func terminalFindKeepsItsShortcutInASplit() async throws {
+  let server = FixtureServer()
+  var stream = server.shell().makeAsyncIterator()
+  let state = try #require(try await stream.next())
+  let app = Application(server: server, live: false)
+  let workspace = app.workspace
+  workspace.update(state)
+  let id = try #require(workspace.focused?.id)
+  let terminal = Pane.terminal(id, "fixture")
+  workspace.showPanel(terminal)
+  let host = try #require(workspace.panes[terminal])
+  app.installMenus()
+  let menu = try #require(NSApp.mainMenu)
+  #expect(menu.performKeyEquivalent(with: try pressKey("f", code: 3, flags: .command, in: app.main)))
+  #expect(host.finding)
+  workspace.focus(.chat(id))
+  #expect(menu.performKeyEquivalent(with: try pressKey("f", code: 3, flags: .command, in: app.main)))
+  #expect(workspace.focused?.finding == true)
+}

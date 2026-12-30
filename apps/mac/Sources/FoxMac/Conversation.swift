@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor final class Draft {
   var text = ""
+  var freshContext = false
   var files = [Attachment]()
   var answers = [String: String]()
   var selection: FoxModel?
@@ -30,14 +31,14 @@ final class Editor: NSTextView {
   let edits = UndoManager()
   override var undoManager: UndoManager? { edits }
   var submit: (() -> Void)?
+  var steer: (() -> Bool)?
+  var handleKey: ((NSEvent) -> Bool)?
   var sendReturn = true
-  #if !FOX_STORE
-    var complete: (() -> Bool)?
-  #endif
   override func keyDown(with event: NSEvent) {
-    #if !FOX_STORE
-      if event.keyCode == 48, !hasMarkedText(), complete?() == true { return }
-    #endif
+    if !hasMarkedText(), handleKey?(event) == true { return }
+    if !hasMarkedText(), [36, 76].contains(event.keyCode),
+      event.modifierFlags.intersection([.command, .shift, .option, .control]) == .control,
+      steer?() == true { return }
     if [36, 76].contains(event.keyCode), !hasMarkedText() {
       if event.modifierFlags.contains(.command)
         || (sendReturn && event.modifierFlags.intersection([.shift, .option, .control]).isEmpty)
@@ -56,12 +57,46 @@ final class Conversation: Surface, NSTextViewDelegate {
   let id: String
   let draft: Draft
   let transcript: Transcript
+  lazy var findBar = ChatFindBar(self)
+  var finding = false
+  var historyPosition: Int?
+  var historyEntries = [String]()
+  var historyDraft = ""
+  var applyingHistory = false
   let composer = Surface()
   let editor = Editor()
   let scroll = OverlayScroll()
   let hint: NSTextField
   let attach, send, stop: ActionButton
   let files = OverlayScroll()
+  lazy var suggestions = ComposerSuggestions(s)
+  var suggestionTask: Task<Void, Never>?
+  lazy var sendOptions = s.button("Queue or Steer", "chevron.down") { [weak self] in
+    self?.showSendOptions()
+  }
+  lazy var resumeButton: ActionButton = {
+    let button = s.button("Resume", "play.fill") { [weak self] in self?.resume() }
+    button.imagePosition = .imageLeading
+    button.contentTintColor = s.accent
+    return button
+  }()
+  lazy var freshSessionButton: ActionButton = {
+    let button = s.button("Fresh session · Cancel", "xmark.circle") { [weak self] in
+      guard let self else { return }
+      draft.freshContext = false
+      refresh()
+    }
+    button.imagePosition = .imageTrailing
+    button.contentTintColor = s.muted
+    return button
+  }()
+  var resumeTask: Task<Void, Never>?
+  var resumeCandidate: String?
+  var resumableRun: String?
+  var canResume: Bool {
+    online && !working && !draft.sending && !draft.freshContext && draft.text.isEmpty
+      && draft.files.isEmpty && draft.loadingFiles == 0 && resumableRun != nil
+  }
   var displayed = [Attachment]()
   let agent, model: Choice
   let options, chooseAgent: ActionButton
@@ -76,13 +111,14 @@ final class Conversation: Surface, NSTextViewDelegate {
   var online = true { didSet { if online != oldValue { refresh() } } }
   var catalog = [Provider]()
   var changingModel = false
-  var activeRunID: String?
+  var activeRunID: String? { didSet { if oldValue != activeRunID { refresh() } } }
   let s: Style
   let server: any FoxServer
   private var stream: Task<Void, Never>?
   private let live: Bool
   var edited: (() -> Void)?
   var report: ((String) -> Void)?
+  var markUnread: (() -> Void)?
   var working = false {
     didSet {
       guard oldValue != working else { return }
@@ -92,7 +128,7 @@ final class Conversation: Surface, NSTextViewDelegate {
         systemSymbolName: working ? "text.append" : "arrow.up",
         accessibilityDescription: send.toolTip)
       send.setAccessibilityLabel(send.toolTip)
-      needsLayout = true
+      refresh()
     }
   }
   init(_ id: String, _ draft: Draft, _ p: Preferences, _ server: any FoxServer, live: Bool) {
@@ -149,8 +185,9 @@ final class Conversation: Surface, NSTextViewDelegate {
     scroll.documentView = editor
     hint.isHidden = !draft.text.isEmpty
     editor.submit = { [weak self] in self?.submit() }
+    editor.handleKey = { [weak self] in self?.handleEditorKey($0) ?? false }
+    editor.steer = { [weak self] in self?.steerDraft() ?? false }
     #if !FOX_STORE
-      editor.complete = { [weak self] in self?.completeAtCursor() ?? false }
       transcript.rewind = { [weak self] message in self?.rewind(message) }
     #endif
     attach.run = { [weak self] in self?.pick() }
@@ -197,10 +234,12 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
   }
   required init?(coder: NSCoder) { fatalError() }
-  deinit { stream?.cancel() }
+  deinit { stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel() }
   func textDidChange(_ notification: Notification) {
     draft.text = editor.string
+    if !applyingHistory { historyPosition = nil }
     refresh()
+    updateSuggestions()
   }
   func refresh() {
     edited?()
@@ -217,6 +256,12 @@ final class Conversation: Surface, NSTextViewDelegate {
       online && !changingModel && !draft.sending && draft.loadingFiles == 0
       && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty)
+    send.isHidden = canResume
+    resumeButton.isHidden = !canResume
+    sendOptions.isHidden = !working
+    sendOptions.isEnabled = send.isEnabled
+    freshSessionButton.isHidden = !draft.freshContext
+    stop.isEnabled = online && working
     attach.isEnabled = !draft.sending
     send.paint(send.isEnabled ? s.accent : .clear, 15)
     send.contentTintColor = send.isEnabled ? s.onAccent : s.muted
@@ -237,7 +282,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     refresh()
   }
   func stopRun() {
-    guard online else { return }
+    guard online, working else { return }
     Task { do { try await server.send(.stop(id)) } catch { report?(error.localizedDescription) } }
   }
   func editQueue() {
@@ -265,11 +310,30 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
     }
   }
-  func submit(queue: Bool = false) {
-    guard send.isEnabled else { return }
-    let text = draft.text
+  @discardableResult
+  func steerDraft() -> Bool {
+    guard working, !editor.hasMarkedText(), !draft.freshContext, let run = activeRunID, send.isEnabled else { return false }
+    submit(delivery: .steer(runID: run))
+    return true
+  }
+  func submit(queue: Bool = false, delivery: Delivery? = nil) {
+    guard send.isEnabled, !editor.hasMarkedText() else { return }
+    let freshContext = draft.freshContext
+    let raw = draft.text
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let hasClear = trimmed.split(whereSeparator: \.isWhitespace).first == "/clear"
+    let text = hasClear ? String(trimmed.dropFirst(6)).trimmingCharacters(in: .whitespacesAndNewlines) : raw
+    let clear = freshContext || hasClear
+    if clear, working { report?("Wait for this run to finish before starting a fresh session."); return }
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.files.isEmpty else {
+      if clear { draft.freshContext = true; editor.string = ""; editor.didChangeText() }
+      return
+    }
     let urls = draft.files
-    let enqueue = working || queue
+    dismissSuggestions()
+    let mode = delivery ?? (working || queue ? .queue : .immediate)
+    let enqueue: Bool
+    if case .queue = mode { enqueue = true } else { enqueue = false }
     draft.sending = true
     refresh()
     Task {
@@ -290,11 +354,12 @@ final class Conversation: Surface, NSTextViewDelegate {
           }
         }
         try await server.send(
-          .deliver(id, text: text, attachments: refs, mode: enqueue ? .queue : .immediate))
+          .deliver(id, text: text, attachments: refs, mode: mode, freshContext: clear ? true : nil))
         // A newly queued run can arrive without a run.updated event. Refresh its queue position from the snapshot.
         if enqueue, let view = draft.visible, view.stream != nil { view.listen() }
         if draft.files == urls { draft.files = [] }
-        if draft.text == text {
+        if clear { draft.freshContext = false }
+        if draft.text == raw {
           draft.text = ""
           draft.visible?.editor.string = ""
           draft.visible?.editor.edits.removeAllActions()
@@ -305,28 +370,42 @@ final class Conversation: Surface, NSTextViewDelegate {
   override func layout() {
     super.layout()
     let w = min(s.column, bounds.width - 32)
-    let h: CGFloat = (draft.files.isEmpty ? 0 : 56) + (bounds.height < 355 ? 84 : 110)
+    let sessionHeight: CGFloat = draft.freshContext ? 25 : 0
+    let h: CGFloat = sessionHeight + (draft.files.isEmpty ? 0 : 56) + (bounds.height < 355 ? 84 : 110)
     let base = bounds.height - h - 14
-    put(transcript, 0, 0, bounds.width, base - 6)
+    let findHeight: CGFloat = finding ? 38 : 0
+    put(transcript, 0, findHeight, bounds.width, max(0, base - 6 - findHeight))
+    if finding { put(findBar, 0, 0, bounds.width, findHeight) }
     put(composer, floor((bounds.width - w) / 2), base, w, h)
-    composer.put(files, 12, 5, w - 24, 51)
-    let top: CGFloat = draft.files.isEmpty ? 12 : 62
+    composer.put(freshSessionButton, 10, 4, 156, 23)
+    composer.put(files, 12, 5 + sessionHeight, w - 24, 51)
+    let top: CGFloat = sessionHeight + (draft.files.isEmpty ? 12 : 62)
     composer.put(hint, 13, top, w - 26, s.size + 6)
     composer.put(scroll, 10, top, w - 20, h - top - 41)
     let y = h - 38
+    let extra: CGFloat = working || canResume ? 25 : 0
     composer.put(attach, 8, y, 28, 28)
     #if FOX_STORE
-      let available = w - (working ? 120 : 88) - (options.isHidden ? 0 : 30)
+      let available = w - (working ? 120 : 88) - extra - (options.isHidden ? 0 : 30)
     #else
-      let available = w - (working ? 151 : 119) - (options.isHidden ? 0 : 30)
-      composer.put(chatActions, w - (working ? 105 : 73), y, 28, 28)
+      let available = w - (working ? 151 : 119) - extra - (options.isHidden ? 0 : 30)
+      composer.put(chatActions, w - (working ? 105 : 73) - extra, y, 28, 28)
     #endif
     let a = max(0, min(124, model.isHidden ? available : floor(available * 0.45)))
     composer.put(chooseAgent, 39, y, a, 28)
     composer.put(agent, 39, y, a, 28)
     composer.put(model, 39 + a, y, min(156, available - a), 28)
     composer.put(options, 41 + a + min(156, available - a), y, 28, 28)
-    composer.put(stop, w - 72, y, 28, 28)
-    composer.put(send, w - 39, y - 1, 30, 30)
+    composer.put(stop, w - 72 - extra, y, 28, 28)
+    composer.put(send, w - 39 - (working ? extra : 0), y - 1, 30, 30)
+    composer.put(sendOptions, w - 34, y, 25, 28)
+    composer.put(resumeButton, w - 87, y, 78, 28)
+    if !suggestions.isHidden {
+      let height = CGFloat(suggestions.values.count * 25 + 10)
+      put(suggestions, composer.frame.minX + 10, max(findHeight, base - height - 3), min(w - 20, 400), height)
+      if subviews.last !== suggestions {
+        addSubview(suggestions, positioned: .above, relativeTo: composer)
+      }
+    }
   }
 }

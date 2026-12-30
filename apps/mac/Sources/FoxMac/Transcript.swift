@@ -68,7 +68,12 @@ final class Transcript: OverlayScroll {
         failures[id] = "No preview available. Reopen to retry."
       }
       if i + 1 < items.count { changed.insert(i + 1) }
-      invalidate(id)
+      if query.isEmpty {
+        invalidate(id)
+      } else {
+        changed.insert(i)
+        indexMatches()
+      }
     }
   }
   func toggle(_ id: String) {
@@ -143,7 +148,7 @@ final class Transcript: OverlayScroll {
       guard cursor > i + 1 else { continue }
       groupSizes[i] = cursor - i
       changed.insert(i)
-      if openedGroups.contains(items[i].id) {
+      if openedGroups.contains(items[i].id) || matchingGroups.contains(items[i].id) {
         let range = i..<cursor
         indentedRows.formUnion(range)
         changed.formUnion(range)
@@ -162,6 +167,102 @@ final class Transcript: OverlayScroll {
     regroup()
     refresh(follow: follow)
   }
+  private var query = ""
+  private var searchCache = [String: (message: ChatMessage, segments: [String])]()
+  private var matchingGroups = Set<String>()
+  private var matchingDetails = Set<String>()
+  private var matches = [(id: String, occurrence: Int)]()
+  private var selectedMatch: Int?
+  var matchChanged: ((Int?, Int) -> Void)?
+
+  func find(_ text: String) {
+    flush()
+    let term = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+    let changedQuery = term != query
+    query = term
+    if changedQuery { selectedMatch = nil }
+    indexMatches(reveal: changedQuery)
+  }
+
+  private func indexMatches(reveal: Bool = false) {
+    let previous = selectedMatch.flatMap { matches.indices.contains($0) ? matches[$0] : nil }
+    matches.removeAll(keepingCapacity: true)
+    var groups = Set<String>()
+    var details = Set<String>()
+    if !query.isEmpty {
+      var group: Int?
+      for index in items.indices {
+        let item = displayItem(at: index)
+        if groupSizes[index] != nil { group = index }
+        if let start = group, index >= start + groupSizes[start, default: 0] { group = nil }
+        let segments: [String]
+        if let cached = searchCache[item.id], cached.message == item {
+          segments = cached.segments
+        } else {
+          segments = style.searchText(item)
+          searchCache[item.id] = (item, segments)
+        }
+        let count = segments.reduce(0) { $0 + ChatFind.ranges(in: $1, query: query).count }
+        if count > 0 {
+          if let group { groups.insert(items[group].id) }
+          if item.role == .tool || item.role == .diff || item.text.hasPrefix("<think>") {
+            details.insert(item.id)
+          }
+          matches.append(contentsOf: (0..<count).map { (item.id, $0) })
+        }
+      }
+    } else {
+      searchCache.removeAll(keepingCapacity: true)
+    }
+    if groups != matchingGroups {
+      matchingGroups = groups
+      regroup()
+    }
+    matchingDetails = details
+    selectedMatch = matches.isEmpty ? nil : previous.flatMap { match in
+      matches.firstIndex { $0.id == match.id && $0.occurrence == match.occurrence }
+    } ?? 0
+    changed.formUnion(visible.keys)
+    matchChanged?(selectedMatch, matches.count)
+    if reveal { revealMatch() } else { refresh(follow: false) }
+  }
+
+  func stepMatch(_ offset: Int) {
+    guard let selectedMatch, !matches.isEmpty else { return }
+    self.selectedMatch = (selectedMatch + offset + matches.count) % matches.count
+    changed.formUnion(visible.keys)
+    matchChanged?(self.selectedMatch, matches.count)
+    revealMatch()
+  }
+
+  private func revealMatch() {
+    guard let selectedMatch, let row = indices[matches[selectedMatch].id] else {
+      refresh(follow: false)
+      return
+    }
+    refresh(follow: false)
+    let top = max(0, offsets[row] - 12)
+    if offsets[row] < contentView.bounds.minY || offsets[row + 1] > contentView.bounds.maxY {
+      contentView.scroll(to: NSPoint(x: 0, y: top))
+      reflectScrolledClipView(contentView)
+      refresh(follow: false)
+    }
+    if let view = visible[row] {
+      view.revealSearchMatch(in: self)
+    }
+  }
+
+  func copyFocusedMessage() {
+    guard var view = window?.firstResponder as? NSView else { return }
+    if let editor = view as? NSTextView, editor.isFieldEditor,
+      let control = editor.delegate as? NSView { view = control }
+    while view !== self {
+      if let row = view as? MessageRow { row.copyMessage(); return }
+      guard let parent = view.superview else { return }
+      view = parent
+    }
+  }
+
   var answers = [String: String]()
   var answer: ((String, String) -> Void)?
   private var rendering = false
@@ -222,13 +323,15 @@ final class Transcript: OverlayScroll {
       for task in loading.values { task.cancel() }
       loading.removeAll()
       failures.removeAll()
+      searchCache.removeAll(keepingCapacity: true)
       items = rows
       reportActivity()
       indices.removeAll()
       for (i, row) in rows.enumerated() { indices[row.id] = i }
       resetRows()
-      refresh(follow: follow)
+      if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
     case .remove(let id):
+      searchCache[id] = nil
       pending[id] = nil
       loading.removeValue(forKey: id)?.cancel()
       failures[id] = nil
@@ -238,7 +341,7 @@ final class Transcript: OverlayScroll {
       reportActivity()
       for n in i..<items.count { indices[items[n].id] = n }
       resetRows()
-      refresh(follow: follow)
+      if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
     case .upsert(let row):
       if indices[row.id] == nil {
         if quiet(row) { groupingChanged = true }
@@ -259,6 +362,7 @@ final class Transcript: OverlayScroll {
   func flush() {
     flushTask?.cancel()
     flushTask = nil
+    guard !pending.isEmpty else { return }
     let follow = following
     for (id, row) in pending {
       guard let i = indices[id] else { continue }
@@ -281,7 +385,7 @@ final class Transcript: OverlayScroll {
     }
     pending.removeAll(keepingCapacity: true)
     reportActivity()
-    refresh(follow: follow)
+    if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
   }
   func scrollToEnd() {
     refresh(follow: true)
@@ -312,6 +416,18 @@ final class Transcript: OverlayScroll {
       if offsets[mid + 1] <= y { lo = mid + 1 } else { hi = mid }
     }
     return lo
+  }
+  private func displayItem(at index: Int) -> ChatMessage {
+    var item = items[index]
+    if let root, !root.isEmpty {
+      if item.role == .tool {
+        item.text = item.text.replacingOccurrences(of: root + "/", with: "")
+      }
+      if case .diff(let path, let patch) = item.detail, path.hasPrefix(root + "/") {
+        item.detail = .diff(path: String(path.dropFirst(root.count + 1)), patch: patch)
+      }
+    }
+    return item
   }
   private func refresh(follow: Bool) {
     let w = contentSize.width
@@ -346,40 +462,38 @@ final class Transcript: OverlayScroll {
           row = visible[i] ?? reuse.popLast() ?? MessageRow()
           changed.remove(i)
           visible[i] = row
-          var item = items[i]
-          if let root, !root.isEmpty {
-            if item.role == .tool {
-              item.text = item.text.replacingOccurrences(of: root + "/", with: "")
-            }
-            if case .diff(let path, let patch) = item.detail, path.hasPrefix(root + "/") {
-              item.detail = .diff(path: String(path.dropFirst(root.count + 1)), patch: patch)
-            }
-          }
+          let item = displayItem(at: i)
           let id = item.id
           let proposal = proposedEdit(at: i)
           if let proposal, failures[proposal.id] == nil { load(proposal) }
-          if expanded.contains(id), failures[id] == nil { load(items[i]) }
+          let open = expanded.contains(id) || matchingDetails.contains(id)
+          if open, failures[id] == nil { load(items[i]) }
           row.thread = thread
           row.openWeb = openWeb
           row.remote = remote
+          let menu = NSMenu()
+          if item.role == .user || item.role == .assistant {
+            menu.chatAction("Copy Message") { [weak row] in row?.copyMessage() }
+          }
           #if !FOX_STORE
-            row.menu = nil
             if item.role == .user, item.state != .queued, let rewind {
               let source = item
-              let menu = NSMenu()
               menu.chatAction("Edit from here…") { rewind(source) }
-              row.menu = menu
             }
           #endif
+          row.menu = menu.items.isEmpty ? nil : menu
+          let current = selectedMatch.map { matches[$0] }
+          row.searchQuery = query
+          row.selectedOccurrence = current?.id == id ? current?.occurrence : nil
           let previous = i > 0 ? items[i - 1].role : nil
           let gap: CGFloat =
             i == 0
             ? 12
             : item.role == .user ? 12 : item.role == .assistant && previous != .assistant ? 16 : 0
           let height = row.bind(
-            item, width: w, style: style, open: expanded.contains(id), answer: answers[id],
+            item, width: w, style: style, open: open, answer: answers[id],
             agent: agent, agentLogo: agentLogo, root: root, proposal: proposal,
-            groupCount: groupSizes[i], showGroup: openedGroups.contains(id),
+            groupCount: groupSizes[i], showGroup: openedGroups.contains(id) || matchingGroups.contains(id),
             insideGroup: indentedRows.contains(i),
             toggleGroup: { [weak self] in self?.toggleGroup(id) },
             failure: failures[proposal?.id ?? id],

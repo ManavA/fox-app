@@ -116,6 +116,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
       render()
     }
   #endif
+  #if FOX_STORE
+    private var generalScroll: OverlayScroll?
+  #endif
   var idealSize: NSSize {
     #if !FOX_STORE
       if page != .more { return NSSize(width: 720, height: 608) }
@@ -123,7 +126,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     return NSSize(
       width: web == nil ? 570 : 880,
       height: web != nil
-        ? 650 : page == .keys || page == .agents ? 450 : 375)
+        ? 650 : page == .general ? 540 : page == .keys || page == .agents ? 450 : 375)
   }
   init(_ workspace: Workspace) {
     self.workspace = workspace
@@ -186,6 +189,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         }
         (owner.children.first { $0.main.isKeyWindow } ?? owner).installMenus()
         if old.quick != p.quick { owner.root.quick.configure(owner.root, enabled: p.quick == true) }
+        owner.root.attention.refresh()
         owner.root.attention.refresh()
       }
     }
@@ -317,6 +321,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
       hostTask?.cancel()
       hostGeneration += 1
     #endif
+    #if FOX_STORE
+      generalScroll = nil
+    #endif
     let focusTheme = window?.firstResponder is ThemePicker
     subviews = []
     let s = workspace.s
@@ -347,6 +354,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
         if let nativeRows {
           let icons = [
             "Background alerts": "bell", "Chat width": "text.alignleft",
+            "Requests": "bell.badge", "Finished runs": "checkmark.circle",
+            "Failed runs": "exclamationmark.circle", "Notification sound": "speaker.wave.2",
             "Reopen tabs and panes": "macwindow.on.rectangle", "Send message with": "return",
             "Theme": "paintpalette", "Mode": "circle.lefthalf.filled",
             "Text size": "textformat.size", "Terminal colors": "terminal",
@@ -354,7 +363,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
             "Model": "cpu", "Option as Meta": "option",
           ]
           let states = [
-            "Background alerts": "Get notified when an agent needs you or finishes.",
+            "Background alerts": "Get notified about requests and run outcomes.",
             "Reopen tabs and panes": "Restore your workspace when Fox starts.",
             "Send message with": "Shift-Return adds a new line.",
             "Default permissions": "Used when a new chat starts.",
@@ -367,6 +376,20 @@ final class Settings: Surface, NSSearchFieldDelegate {
       let container = Surface()
       container.paint(s.panel, 8)
       container.subviews = [s.label(name, -1), control]
+      #if FOX_STORE
+        if page == .general {
+          if generalScroll == nil {
+            let scroll = OverlayScroll()
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.documentView = Surface()
+            generalScroll = scroll
+            addSubview(scroll)
+          }
+          generalScroll?.documentView?.addSubview(container)
+          return
+        }
+      #endif
       addSubview(container)
     }
     func note(_ text: String) {
@@ -394,11 +417,26 @@ final class Settings: Surface, NSSearchFieldDelegate {
             let allowed =
               value == "On"
               ? try? await UNUserNotificationCenter.current().requestAuthorization(options: [
-                .alert, .badge,
+                .alert, .badge, .sound,
               ]) : false
             self?.change { $0.alerts = allowed == true }
           }
         })
+      for kind in AttentionKind.allCases {
+        row(kind.title, Choice(kind.title, ["On", "Off"], p.alertKindEnabled(kind) ? "On" : "Off") {
+          [weak self] value in
+          self?.change {
+            var kinds = $0.alertKinds ?? [:]
+            kinds[kind.rawValue] = value == "On"
+            $0.alertKinds = kinds
+          }
+        })
+      }
+      row("Notification sound", Choice(
+        "Notification sound", ["Default", "Glass", "Pop", "Silent"], p.alertSound ?? "Default"
+      ) { [weak self] value in
+        self?.change { $0.alertSound = value }
+      })
       #if !FOX_STORE
         nativeRows?.section("Workspace")
       #endif
@@ -675,14 +713,16 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let p = workspace.p
     let s = workspace.s
     row(
-      "Global shortcut (⌃⌥⌘Space)",
+      "Quick Entry (⌃⌥⌘Space)",
       Choice("Global shortcut", ["Off", "Quick Entry"], p.quick == true ? "Quick Entry" : "Off") {
         [weak self] in
         let on = $0 == "Quick Entry"
         self?.change { $0.quick = on }
       })
+    let context = "Use ↑ and ↓ to recall prompts at the composer’s first and last lines. In suggestions, use ↑ and ↓ to move, Return or Tab to choose, and Esc to close. ⌃Tab cycles tabs or panes."
     #if !FOX_STORE
       if let rows = subviews.compactMap({ $0 as? SettingsRows }).first {
+        rows.text(context)
         let filtered = commandMatches
         let shortcuts = (filtered.isEmpty ? workspace.commands : filtered)
           .sorted { !$0.key.isEmpty && $1.key.isEmpty }
@@ -704,6 +744,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
         return
       }
     #endif
+    let help = NSTextField(wrappingLabelWithString: context)
+    help.font = s.font(-2)
+    help.textColor = s.muted
+    help.identifier = .init("Shortcut scopes")
+    addSubview(help)
     let list = NSScrollView()
     let doc = Surface()
     let shortcuts = workspace.commands.sorted { !$0.key.isEmpty && $1.key.isEmpty }
@@ -779,6 +824,20 @@ final class Settings: Surface, NSSearchFieldDelegate {
       put(selection, 0, 0, sidebar, bounds.height)
     #endif
     put(subviews[1], titleX, 16, w - titleX - 25, 32)
+    #if FOX_STORE
+      if let generalScroll, let doc = generalScroll.documentView {
+        put(generalScroll, left, 61, w - left - 15, bounds.height - 69)
+        let width = generalScroll.contentSize.width
+        doc.frame.size = NSSize(width: width, height: CGFloat(doc.subviews.count) * 54)
+        for (index, row) in doc.subviews.enumerated() {
+          doc.put(row, 0, CGFloat(index) * 54, width, 50)
+          let middle = floor(width / 2)
+          row.put(row.subviews[0], 12, 12, middle - 16, 26)
+          row.put(row.subviews[1], middle, 12, middle - 12, 26)
+        }
+        return
+      }
+    #endif
     var y: CGFloat = 61
     for v in subviews.dropFirst(2) {
       #if !FOX_STORE
@@ -793,8 +852,16 @@ final class Settings: Surface, NSSearchFieldDelegate {
       } else if v is NSButton {
         put(v, w - 180, y, 148, 30)
         y += 40
-      } else if v is NSTextField {
-        put(v, left + 5, y + 6, w - left - 30, 74)
+      } else if let label = v as? NSTextField {
+        let width = max(1, w - left - 30)
+        if label.identifier?.rawValue == "Shortcut scopes" {
+          let height = ceil(label.cell?.cellSize(
+            forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 0)
+          put(label, left + 5, y + 6, width, height)
+          y += height + 15
+        } else {
+          put(label, left + 5, y + 6, width, 74)
+        }
       } else {
         put(v, left, y, w - left - 20, 50)
         let mid = floor(v.bounds.width / 2)

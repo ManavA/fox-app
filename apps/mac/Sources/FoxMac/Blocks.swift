@@ -79,7 +79,7 @@ extension MessageRow {
         var segment = item
         segment.text = value
         let label = NSTextField(wrappingLabelWithString: "")
-        label.attributedStringValue = s.rich(segment)
+        label.attributedStringValue = decorate(s.rich(segment), in: label, style: s)
         label.isSelectable = true
         let height =
           ceil(
@@ -120,7 +120,7 @@ extension MessageRow {
         text.backgroundColor = s.codeBackground
         text.textContainerInset = NSSize(width: 5, height: 4)
         scroll.backgroundColor = s.codeBackground
-        text.textStorage?.setAttributedString(s.highlight(source, language: language))
+        text.textStorage?.setAttributedString(decorate(s.highlight(source, language: language), in: text, style: s))
         let wrap = s.button("Wrap lines") {}
         for control in [wrap, copy] {
           control.contentTintColor = s.codeMuted

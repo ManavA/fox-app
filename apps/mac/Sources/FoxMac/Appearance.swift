@@ -72,6 +72,8 @@ struct Preferences: Codable {
   var shortcuts: [String: Binding]?
   var quick: Bool?
   var alerts: Bool?
+  var alertKinds: [String: Bool]?
+  var alertSound: String?
   var wide: Bool?
   var size = 15
   var sendReturn = true

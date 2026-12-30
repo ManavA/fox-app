@@ -2,7 +2,7 @@ import AppKit
 import FoxKit
 
 extension Style {
-  func rich(_ message: ChatMessage) -> NSAttributedString {
+  func rich(_ message: ChatMessage, asMarkdown: Bool = false) -> NSAttributedString {
     if message.role == .diff { return highlight(message.text, language: "diff") }
     if message.isCommand == true || message.requestKind == "command" {
       return highlight(message.text, language: "shell")
@@ -16,7 +16,7 @@ extension Style {
     }
     let body = NSMutableAttributedString()
     let lines = message.text.trimmingCharacters(in: .newlines).components(separatedBy: "\n")
-    let markdown = message.role != .user
+    let markdown = asMarkdown || message.role != .user
     var index = 0
     var gap = false
     while index < lines.count {
@@ -83,6 +83,68 @@ extension Style {
         NSAttributedString(string: " ▍", attributes: [.font: font(), .foregroundColor: accent]))
     }
     return body
+  }
+
+  func searchText(_ item: ChatMessage) -> [String] {
+    if item.role == .assistant, !item.text.hasPrefix("<think>"),
+      item.text.contains("```") || item.text.contains("![")
+    {
+      return Block.split(item.text).compactMap { part in
+        switch part {
+        case .prose(let text):
+          var segment = item
+          segment.text = text
+          return rich(segment).string
+        case .code(_, let text): return text
+        case .picture: return nil
+        }
+      }
+    }
+    var content = item
+    content.text = item.displayText
+    if case .tool(_, let output?, _) = item.detail, !output.isEmpty { content.text = output }
+    if content.text.hasPrefix("<think>") {
+      content.text = String(content.text.dropFirst(7)).replacingOccurrences(of: "</think>", with: "")
+    }
+    if case .thinking = item.detail {
+      return [content.text.trimmingCharacters(in: .newlines)]
+    }
+    return [rich(content).string]
+  }
+
+  func messageClipboard(_ item: ChatMessage) -> NSPasteboardItem {
+    var content = item
+    content.streaming = false
+    let value = NSMutableAttributedString()
+    for part in Block.split(content.text) {
+      if value.length > 0 { value.append(NSAttributedString(string: "\n\n")) }
+      switch part {
+      case .prose(let text):
+        content.text = text
+        value.append(rich(content, asMarkdown: true))
+      case .code(let language, let source):
+        value.append(highlight(source, language: language))
+      case .picture(let alt, let link):
+        value.append(NSAttributedString(string: alt.isEmpty ? link : alt))
+      }
+    }
+    let files = item.attachments.map(\.name)
+    if !files.isEmpty {
+      if value.length > 0 { value.append(NSAttributedString(string: "\n\n")) }
+      value.append(NSAttributedString(string: files.joined(separator: "\n")))
+    }
+    value.removeAttribute(.foregroundColor, range: NSRange(location: 0, length: value.length))
+    let pasteboard = NSPasteboardItem()
+    let markdown = NSPasteboard.PasteboardType("net.daringfireball.markdown")
+    let text = ([item.text] + files).filter { !$0.isEmpty }.joined(separator: "\n")
+    pasteboard.setString(text, forType: .string)
+    pasteboard.setString(text, forType: markdown)
+    if let data = try? value.data(
+      from: NSRange(location: 0, length: value.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+    {
+      pasteboard.setData(data, forType: .rtf)
+    }
+    return pasteboard
   }
 
   private static let listMarker = try! NSRegularExpression(
@@ -371,6 +433,59 @@ final class MessageRow: Surface {
   private let disclosureButton = ActivityRow()
   private let groupButton = ActivityRow()
   private var tinted = false
+  private var copyButton: ActionButton?
+  private var hovering = false
+  private var clipboard: (() -> Void)?
+  var searchQuery = ""
+  var selectedOccurrence: Int?
+  var searchOffset = 0
+  private var matchLocation: (NSView, NSRange)?
+
+  func decorate(_ value: NSAttributedString, in view: NSView, style: Style) -> NSAttributedString {
+    let start = searchOffset
+    let result = ChatFind.highlight(value, query: searchQuery, current: selectedOccurrence,
+      offset: &searchOffset, style: style)
+    if let selectedOccurrence, (start..<searchOffset).contains(selectedOccurrence) {
+      let hit = ChatFind.ranges(in: value.string, query: searchQuery)[selectedOccurrence - start]
+      matchLocation = (view, hit)
+    }
+    return result
+  }
+
+  func revealSearchMatch(in transcript: Transcript) {
+    guard let (view, range) = matchLocation else { return }
+    if let text = view as? NSTextView {
+      text.scrollRangeToVisible(range)
+      text.enclosingScrollView?.scrollToVisible(text.enclosingScrollView?.bounds ?? .zero)
+    } else if let label = view as? NSTextField, let cell = label.cell {
+      let prefix = label.attributedStringValue.attributedSubstring(
+        from: NSRange(location: 0, length: NSMaxRange(range)))
+      let probe = cell.copy() as? NSCell
+      probe?.attributedStringValue = prefix
+      let y = (probe?.cellSize(forBounds: label.bounds).height ?? 0) - (label.font?.pointSize ?? 15)
+      label.scrollToVisible(NSRect(x: 0, y: max(0, y), width: label.bounds.width, height: 24))
+    }
+  }
+
+  func copyMessage() { clipboard?() }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
+    addTrackingArea(NSTrackingArea(
+      rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited], owner: self))
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    hovering = true
+    copyButton?.alphaValue = 1
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    hovering = false
+    copyButton?.alphaValue = 0.1
+  }
+
 
   func bind(
     _ item: ChatMessage, width: CGFloat, style s: Style, open: Bool, answer: String?,
@@ -378,6 +493,13 @@ final class MessageRow: Surface {
     insideGroup: Bool = false, toggleGroup: @escaping () -> Void, failure: String?,
     toggle: @escaping () -> Void, respond: @escaping (String) -> Void, topGap: CGFloat = 0
   ) -> CGFloat {
+    searchOffset = 0
+    matchLocation = nil
+    clipboard = nil
+    body.menu = nil
+    box.menu = nil
+    copyButton?.removeFromSuperview()
+    copyButton = nil
     for child in box.subviews
     where child !== disclosureButton && child !== groupButton && child !== body {
       child.removeFromSuperview()
@@ -505,7 +627,7 @@ final class MessageRow: Surface {
         value.append(NSAttributedString(string: "\n\n", attributes: [.font: s.font(-4)]))
         value.append(s.rich(edit))
       }
-      body.attributedStringValue = value
+      body.attributedStringValue = decorate(value, in: body, style: s)
       body.setAccessibilityLabel(user ? "You" : item.role.rawValue.capitalized)
       let bodyInset = disclosure ? ActivityRow.iconColumn + activityInset : inset
       let measure = w - bodyInset - inset
@@ -587,6 +709,23 @@ final class MessageRow: Surface {
     }
     let bottom: CGFloat = disclosure ? (open ? 8 : 0) : 8
     put(box, x, topGap, w, y)
+    if (user || item.role == .assistant), !thinking, !item.text.isEmpty || !item.attachments.isEmpty {
+      clipboard = {
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.writeObjects([s.messageClipboard(item)])
+      }
+      let copy = s.button(user ? "Copy prompt" : "Copy answer", "doc.on.doc") { [weak self] in
+        self?.copyMessage()
+      }
+      copy.alphaValue = hovering || NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0.1
+      copyButton = copy
+      body.menu = menu
+      box.menu = menu
+      copy.menu = menu
+      put(copy, user ? left + column - 25 : left, topGap + y + 1, 25, 23)
+      return topGap + y + 26
+    }
     return topGap + y + bottom
   }
 }

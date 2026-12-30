@@ -45,7 +45,77 @@ import Testing
     }
   #endif
 
-  @MainActor private func withReplayServer(_ body: (URL, URL) async throws -> Void) async throws {
+  @Test(
+    .enabled(if: ProcessInfo.processInfo.environment["FOX_DAILY_REPLAY"] == "1"),
+    .timeLimit(.minutes(1)))
+  @MainActor func dailyProjectSearchWithoutTerminals() async throws {
+    try await withReplayServer(prepareTerminal: false) { pairing, folder in
+      let path = "Trail Notes.swift"
+      try Data("let viewport = 12\n".utf8).write(to: folder.appending(path: path))
+      let model = FoxModel(instanceId: "devReplay", model: "showcase")
+      let server = try RemoteServer(pairingLink: pairing, model: model, store: MemoryStore())
+      var shell = server.shell().makeAsyncIterator()
+      _ = try #require(try await shell.next())
+      let project = UUID().uuidString
+      let id = UUID().uuidString
+      try await server.send(.newProject(id: project, title: "Daily project", path: folder.path))
+      try await server.send(.newChat(projectID: project, id: id, title: "Trail preview"))
+      let app = Application(server: server, live: false)
+      let workspace = app.workspace
+      while let state = try await shell.next() {
+        if state.chats.contains(where: { $0.id == id }) { workspace.update(state); break }
+      }
+      workspace.open(id)
+      #expect(try await server.resumableRun(in: id) == nil)
+      app.installMenus()
+      let menu = try #require(NSApp.mainMenu)
+      let chat = try #require(workspace.focused)
+      chat.editor.string = "Review @Trail"
+      chat.editor.setSelectedRange(NSRange(location: 13, length: 0))
+      chat.editor.didChangeText()
+      await chat.suggestionTask?.value
+      #expect(chat.suggestions.values.contains("@" + path))
+      let capture = ProcessInfo.processInfo.environment["FOX_DAILY_SEARCH_PICTURES"]
+      @MainActor func picture(_ name: String) throws {
+        guard let capture else { return }
+        let folder = URL(filePath: capture)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        workspace.layoutSubtreeIfNeeded()
+        let image = try #require(workspace.bitmapImageRepForCachingDisplay(in: workspace.bounds))
+        workspace.cacheDisplay(in: workspace.bounds, to: image)
+        try #require(image.representation(using: .png, properties: [:])).write(
+          to: folder.appending(path: name + ".png"))
+      }
+      try picture("15-file-suggestion")
+      chat.editor.keyDown(with: try pressKey("\t", code: 48, flags: [], in: app.main))
+      #expect(chat.editor.string.contains("](./Trail%20Notes.swift)"))
+
+      #expect(menu.performKeyEquivalent(with: try pressKey("p", code: 35, flags: .command, in: app.main)))
+      let files = try #require(workspace.palette)
+      files.field.stringValue = "Trail"
+      files.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+      await files.searchTask?.value
+      #expect(files.choices.map(\.title).contains(path))
+      try picture("16-find-file")
+
+      #expect(menu.performKeyEquivalent(with: try pressKey("F", code: 3, flags: [.command, .shift], in: app.main)))
+      let search = try #require(workspace.palette)
+      search.field.stringValue = "viewport"
+      search.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+      await search.searchTask?.value
+      #expect(search.choices.contains { $0.title.contains("Trail Notes.swift:1") })
+      try picture("17-search-project")
+      search.performSelection()
+      let panel = try #require(workspace.inspector)
+      await panel.loadTask?.value
+      #expect((panel.detail.documentView as? NSTextView)?.string.contains("let viewport") == true)
+      try picture("18-project-file-preview")
+    }
+  }
+
+  @MainActor private func withReplayServer(
+    prepareTerminal: Bool = true, _ body: @MainActor (URL, URL) async throws -> Void
+  ) async throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
     let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       .deletingLastPathComponent().deletingLastPathComponent()
@@ -59,26 +129,34 @@ import Testing
     let port = try availablePort()
     let base = "http://127.0.0.1:\(port)"
     let process = Process()
-    process.currentDirectoryURL = mac.deletingLastPathComponent().deletingLastPathComponent()
+    let root = mac.deletingLastPathComponent().deletingLastPathComponent()
+    process.currentDirectoryURL = prepareTerminal ? root : work
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    let entry = ProcessInfo.processInfo.environment["FOX_SERVER_ENTRY"] ?? "apps/server/src/bin.ts"
+    let serverEntry = URL(fileURLWithPath: entry, relativeTo: root).standardizedFileURL.path
     process.arguments = [
-      "node", ProcessInfo.processInfo.environment["FOX_SERVER_ENTRY"] ?? "apps/server/src/bin.ts",
+      "node", serverEntry,
       "--host", "127.0.0.1", "--port", String(port),
-      "--dev-url", base, "--auto-bootstrap-project-from-cwd", work.path,
+      "--dev-url", base,
     ]
-    let shellScript = tmp.appending(path: "replay-shell")
-    try Data("#!/bin/sh\nexport PS1='work $ '\nexec /bin/sh -i\n".utf8).write(to: shellScript)
-    try FileManager.default.setAttributes(
-      [.posixPermissions: 0o700], ofItemAtPath: shellScript.path)
-    process.environment = [
+    var environment = [
       "PATH": ProcessInfo.processInfo.environment["PATH"] ?? "",
       "GIT_AUTHOR_NAME": "Replay", "GIT_AUTHOR_EMAIL": "test@example.invalid",
       "GIT_COMMITTER_NAME": "Replay", "GIT_COMMITTER_EMAIL": "test@example.invalid",
       "HOME": tmp.path, "TMPDIR": tmp.path, "SHELL": "/bin/sh",
-      "T3CODE_TERMINAL_SHELL": shellScript.path,
       "T3CODE_HOME": tmp.appending(path: "server").path,
       "T3CODE_NO_BROWSER": "1", "T3CODE_TELEMETRY_ENABLED": "false",
     ]
+    if !prepareTerminal { environment["GIT_OPTIONAL_LOCKS"] = "0" }
+    if prepareTerminal {
+      process.arguments?.append(contentsOf: ["--auto-bootstrap-project-from-cwd", work.path])
+      let shellScript = tmp.appending(path: "replay-shell")
+      try Data("#!/bin/sh\nexport PS1='work $ '\nexec /bin/sh -i\n".utf8).write(to: shellScript)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o700], ofItemAtPath: shellScript.path)
+      environment["T3CODE_TERMINAL_SHELL"] = shellScript.path
+    }
+    process.environment = environment
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = FileHandle.nullDevice

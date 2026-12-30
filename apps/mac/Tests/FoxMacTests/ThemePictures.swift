@@ -34,6 +34,138 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_DAILY_PICTURES"] != nil))
+  func captureDailyChat() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    let folder = URL(filePath: try #require(environment["FOX_DAILY_PICTURES"]))
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let bitmap = environment["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    let fixture = FixtureServer(sample: true)
+    var stream = fixture.shell().makeAsyncIterator()
+    let state = try #require(try await stream.next())
+    let window = CaptureWindow(
+      contentRect: NSRect(x: 35, y: 45, width: 1120, height: 730),
+      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    let app = Application(server: fixture, live: false, window: window)
+    let workspace = app.workspace
+    workspace.providers = await fixture.providers()
+    workspace.update(state)
+    app.installMenus()
+    let settingsWindow = CaptureWindow(
+      contentRect: NSRect(x: 40, y: 50, width: 720, height: 608),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    settingsWindow.isReleasedWhenClosed = false
+    settingsWindow.appearanceSource = window
+    defer { settingsWindow.close(); window.close() }
+
+    var frame = 0
+    func shot(_ name: String, in target: NSWindow = window, menu: NSMenu? = nil, anchor: NSView? = nil) async throws {
+      frame += 1
+      try await capture(target, name, style: workspace.s, frameNumber: frame, in: folder,
+        bitmap: bitmap, menu: menu, anchor: anchor, terminal: nil)
+    }
+    func key(_ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags) throws {
+      let event = try pressKey(text, code: code, flags: modifiers, in: window)
+      if workspace.route(event) != nil {
+        try #require(NSApp.mainMenu?.performKeyEquivalent(with: event) == true)
+      }
+    }
+    let chat = try #require(workspace.focused)
+    let rows = [
+      ChatMessage(id: "prompt", role: .user,
+        text: "Check why the trail preview is blank before the release.", createdAt: .now),
+      ChatMessage(id: "answer", role: .assistant,
+        text: "## Preview repaired\nThe **trail preview** now loads when you open the map. I also added a check for an empty trail.",
+        createdAt: .now),
+    ]
+    chat.transcript.accept(.snapshot(rows))
+    try key("f", 3, .command)
+    chat.findBar.field.stringValue = "trail"
+    chat.findBar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+    try key("g", 5, .command)
+    try await shot("01-find")
+    try key("\u{1b}", 53, [])
+    func descendants(_ view: NSView) -> [NSView] {
+      view.subviews + view.subviews.flatMap(descendants)
+    }
+    let message = try #require(descendants(chat.transcript).compactMap { $0 as? MessageRow }.last)
+    let hover = try #require(NSEvent.enterExitEvent(
+      with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 1, trackingNumber: 1,
+      userData: nil))
+    message.mouseEntered(with: hover)
+    try await shot("02-copy")
+    if !bitmap, environment["FOX_DAILY_MENUS"] == "1" {
+      try await shot("03-copy-menu", menu: message.menu, anchor: message)
+    }
+
+    chat.editor.string = "An unfinished draft"
+    chat.editor.setSelectedRange(NSRange(location: 0, length: 0))
+    chat.editor.didChangeText()
+    let up = String(UnicodeScalar(NSUpArrowFunctionKey)!)
+    let down = String(UnicodeScalar(NSDownArrowFunctionKey)!)
+    chat.editor.keyDown(with: try pressKey(up, code: 126, flags: [], in: window))
+    try await shot("04-prompt-history")
+    chat.editor.keyDown(with: try pressKey(down, code: 125, flags: [], in: window))
+    chat.editor.string = "/cl"
+    chat.editor.setSelectedRange(NSRange(location: 3, length: 0))
+    chat.editor.didChangeText()
+    try await shot("05-suggestions")
+    chat.editor.keyDown(with: try pressKey("\t", code: 48, flags: [], in: window))
+    try await shot("06-fresh-session")
+
+    chat.freshSessionButton.performClick(nil)
+    chat.editor.string = "Use the shorter route and run the tests."
+    chat.editor.didChangeText()
+    chat.activeRunID = "running"
+    chat.working = true
+    try await shot("07-send-options")
+    if !bitmap, environment["FOX_DAILY_MENUS"] == "1" {
+      try await shot("08-send-menu", menu: chat.sendActionMenu(), anchor: chat.sendOptions)
+    }
+    chat.working = false
+    chat.editor.string = ""
+    chat.editor.didChangeText()
+    chat.resumableRun = "interrupted"
+    chat.refresh()
+    try await shot("09-resume")
+
+    try key("w", 13, .command)
+    try #require(workspace.tabs.active == nil)
+    try await shot("10-empty-window")
+    try key("t", 17, [.command, .shift])
+    try #require(workspace.focused?.id == chat.id)
+    try await shot("11-reopened-tab")
+
+    workspace.markUnread(chat.id)
+    let unread = try #require(try await stream.next())
+    workspace.update(unread)
+    try await shot("12-unread")
+    try key("d", 2, .command)
+    let changes = try #require(workspace.inspector)
+    await changes.loadTask?.value
+    await changes.previewTask?.value
+    try #require(changes.showingChanges)
+    try await shot("19-changes-shortcut")
+    try key("d", 2, .command)
+    try #require(workspace.inspector == nil)
+    let settings = Settings(workspace)
+    settingsWindow.contentView = settings
+    try await shot("13-notifications", in: settingsWindow)
+    #if FOX_STORE
+      settings.page = .keys
+      settings.render()
+    #else
+      settings.select(.keyboard)
+    #endif
+    try await shot("14-shortcuts", in: settingsWindow)
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_THEME_PICTURES"] != nil))
   func captureThemes() async throws {
     let environment = ProcessInfo.processInfo.environment

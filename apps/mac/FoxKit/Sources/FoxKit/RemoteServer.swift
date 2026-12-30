@@ -282,13 +282,20 @@ extension Link {
       try await call(Wire.close, ["threadId": ref.chatID, "terminalId": ref.terminalID])
     case .message(let id, let text):
       try await dispatch(.deliver(id, text: text))
-    case .deliver(let id, let text, let attachments, let mode):
+    case .deliver(let id, let text, let attachments, let mode, let freshContext):
       try await call(
         Wire.dispatch,
         WireSend(
           type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
           creationSource: "web", messageId: UUID().uuidString, text: text, attachments: attachments,
-          dispatchMode: mode.wire))
+          dispatchMode: mode.wire, freshContext: freshContext))
+    case .resume(let id, let run):
+      try await call(
+        Wire.dispatch,
+        WireSend(
+          type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
+          creationSource: "web", messageId: UUID().uuidString, text: "", attachments: [],
+          dispatchMode: Delivery.immediate.wire, manualContinuationOfRunId: run))
     case .answer(let id, let request, let answers):
       try await dispatch(
         .respond(id, requestID: request, answers: answers.mapValues(QuestionAnswer.text)))

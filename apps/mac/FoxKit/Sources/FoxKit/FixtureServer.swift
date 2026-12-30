@@ -223,15 +223,30 @@ public actor FixtureServer: FoxServer {
       if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].model = model }
     case .markRead(let id, let read):
       if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].unread = !read }
+    case .resume(let id, let run):
+      if let i = state.chats.firstIndex(where: { $0.id == id }) {
+        state.chats[i].interrupted = false
+        state.chats[i].status = .working
+        state.chats[i].activeRunID = run
+      }
     case .delete(let id):
       state.chats.removeAll { $0.id == id }
       history[id] = nil
       archived[id] = nil
-    case .deliver(let id, let text, let files, let mode):
+    case .deliver(let id, let text, let files, let mode, _):
       let queued: Bool
       if case .queue = mode { queued = true } else { queued = false }
+      let run: String
+      if case .steer(let target) = mode {
+        guard state.chats.contains(where: { $0.id == id && $0.activeRunID == target }) else {
+          throw FoxClientError.rejected("The run has ended.")
+        }
+        run = target
+      } else {
+        run = UUID().uuidString
+      }
       let row = ChatMessage(
-        id: UUID().uuidString, role: .user, text: text, createdAt: Date(), runID: UUID().uuidString,
+        id: UUID().uuidString, role: .user, text: text, createdAt: Date(), runID: run,
         state: queued ? .queued : sample ? .completed : .running, attachments: files)
       history[id, default: []].append(row)
       emit(id, row)

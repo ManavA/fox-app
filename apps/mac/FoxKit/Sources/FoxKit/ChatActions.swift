@@ -180,3 +180,81 @@ extension RemoteServer {
     return result.entries.map(\.path)
   }
 }
+
+package struct ProjectTextMatch: Decodable, Sendable {
+  package let path: String
+  package let lineNumber: Int
+  package let lineContent: String
+}
+
+extension RemoteServer {
+  package func projectFile(_ path: String, chat: String) async throws -> (text: String, truncated: Bool) {
+    struct File: Decodable, Sendable {
+      let contents: String
+      let truncated: Bool
+    }
+    guard let cwd = await directory(chat) else { throw FoxClientError.disconnected }
+    let file: File = try await read("projects.readFile", ["cwd": cwd, "relativePath": path])
+    return (file.contents, file.truncated)
+  }
+
+  package func projectTextMatches(_ query: String, chat: String) async throws -> [ProjectTextMatch] {
+    struct Input: Encodable {
+      let cwd, query: String
+      let limit = 40
+      let caseSensitive = false
+      let wholeWord = false
+      let useRegex = false
+    }
+    struct Result: Decodable, Sendable { let matches: [ProjectTextMatch] }
+    guard let directory = await directory(chat), !query.isEmpty, query.count <= 256 else { return [] }
+    let result: Result = try await read("projects.searchContents", Input(cwd: directory, query: query))
+    return result.matches
+  }
+
+  package func resumableRun(in chat: String) async throws -> String? {
+    struct Input: Encodable {
+      let threadId: String
+      let fields = ["runs", "providerThreads", "providerSessions", "runtimeRequests"]
+      let acceptPrunedOffWindowMessages = true
+    }
+    struct Projection: Decodable, Sendable {
+      struct Run: Decodable {
+        let id, status, providerInstanceId: String
+        let providerThreadId: String?
+        let cutByRestart: Bool?
+        let ordinal: Int
+      }
+      struct Thread: Decodable {
+        let id: String
+        let providerSessionId: String?
+      }
+      struct Session: Decodable {
+        struct Capabilities: Decodable {
+          struct Turns: Decodable { let supportsNativeResume: Bool? }
+          let turns: Turns?
+        }
+        let id, providerInstanceId: String
+        let capabilities: Capabilities?
+      }
+      struct Request: Decodable { let status: String }
+      let runs: [Run]
+      let providerThreads: [Thread]
+      let providerSessions: [Session]
+      let runtimeRequests: [Request]
+    }
+    let result: Projection = try await read("orchestration.getThreadProjection", Input(threadId: chat))
+    guard !result.runtimeRequests.contains(where: { $0.status == "pending" }),
+      let run = result.runs.filter({ !["queued", "rolled_back", "cancelled"].contains($0.status) })
+        .max(by: { $0.ordinal < $1.ordinal }),
+      run.status == "interrupted" || run.cutByRestart == true
+    else { return nil }
+    let sessionID = result.providerThreads.first { $0.id == run.providerThreadId }?.providerSessionId
+    let session = result.providerSessions.last {
+      if let sessionID { return $0.id == sessionID }
+      return $0.providerInstanceId == run.providerInstanceId
+    }
+    guard let session, session.capabilities?.turns?.supportsNativeResume != false else { return nil }
+    return run.id
+  }
+}

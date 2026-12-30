@@ -6,16 +6,51 @@ extension ShellState {
   func waiting(front: Bool) -> [Chat] { front || stale ? [] : chats.filter(\.needsYou) }
 }
 
+enum AttentionKind: String, CaseIterable {
+  case request, finished, failed
+
+  var title: String {
+    switch self {
+    case .request: "Requests"
+    case .finished: "Finished runs"
+    case .failed: "Failed runs"
+    }
+  }
+
+  static func outcome(previous: Chat?, current: Chat) -> Self? {
+    if current.requestID != nil, current.requestID != previous?.requestID { return .request }
+    guard let previous,
+      current.status != previous.status || current.resultID != previous.resultID
+        || current.resultAt != previous.resultAt else { return nil }
+    if current.failed == true { return .failed }
+    if current.status == .done { return .finished }
+    if current.needsYou, previous.status != .needsYou { return .request }
+    return nil
+  }
+}
+
+extension Preferences {
+  func alertKindEnabled(_ kind: AttentionKind) -> Bool { alertKinds?[kind.rawValue] ?? true }
+}
+
 @MainActor final class Attention: NSObject, UNUserNotificationCenterDelegate {
+  struct Notice {
+    let chat: Chat
+    let kind: AttentionKind
+    var request: String?
+  }
+
   weak var app: Application?
   var item: NSStatusItem?
-  var pending = [String: (chat: Chat, request: String?)]()
+  var pending = [String: Notice]()
+  private var observations = [String: Chat]()
+  private var lastFrontChat: String?
   var center: UNUserNotificationCenter?
+
   func start(_ app: Application) {
     self.app = app
-    for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-      NotificationCenter.default.addObserver(
-        self, selector: #selector(refresh), name: name, object: app.main)
+    for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+      NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: name, object: NSApp)
     }
     if Bundle.main.bundleURL.pathExtension == "app" {
       let c = UNUserNotificationCenter.current()
@@ -32,27 +67,68 @@ extension ShellState {
       ])
     }
   }
-  func stop() {
-    guard item != nil || !pending.isEmpty else { return }
-    pending.removeAll()
-    center?.removeAllDeliveredNotifications()
-    center?.removeAllPendingNotificationRequests()
-    if let item {
-      NSStatusBar.system.removeStatusItem(item)
-      self.item = nil
-    }
-    NSApp.dockTile.badgeLabel = nil
+
+  private var frontChat: String? {
+    guard let app, NSApp.isActive, let key = NSApp.keyWindow else { return nil }
+    guard case .chat(let id) = ([app] + app.children).first(where: { $0.main === key })?.workspace.selected
+    else { return nil }
+    return id
   }
+
+  func stop() {
+    for id in Array(pending.keys) { remove(id) }
+    setWaiting([])
+  }
+
+  private func remove(_ id: String) {
+    pending[id] = nil
+    center?.removeDeliveredNotifications(withIdentifiers: [id])
+    center?.removePendingNotificationRequests(withIdentifiers: [id])
+  }
+
+  func frontChanged() {
+    if lastFrontChat != frontChat { refresh() }
+  }
+
   @objc func refresh() {
-    guard let app, app.workspace.connected else {
+    guard let app, app.workspace.connected, !app.workspace.shell.stale else {
       stop()
       return
     }
-    let w = app.workspace
-    let chats = w.shell.waiting(
-      front: app.main.isKeyWindow || app.children.contains { $0.main.isKeyWindow })
+    let workspace = app.workspace
+    let chats = workspace.shell.chats
+    let front = frontChat
+    lastFrontChat = front
+    let current = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
+    setWaiting(chats.filter { $0.id != front && $0.needsYou })
+    for (id, notice) in pending {
+      let row = current[notice.chat.id]
+      if workspace.p.alerts != true || !workspace.p.alertKindEnabled(notice.kind)
+        || row == nil || front == notice.chat.id
+        || (notice.kind == .request && (row?.requestID != notice.chat.requestID || row?.needsYou != true))
+      {
+        remove(id)
+      }
+    }
+    let old = observations
+    observations = current
+    guard workspace.p.alerts == true, center != nil else { return }
+    for chat in chats where chat.id != front {
+      if let kind = AttentionKind.outcome(previous: old[chat.id], current: chat),
+        workspace.p.alertKindEnabled(kind)
+      {
+        post(chat, kind: kind, workspace: workspace)
+      }
+    }
+  }
+
+  private func setWaiting(_ chats: [Chat]) {
     guard !chats.isEmpty else {
-      stop()
+      if let item {
+        NSStatusBar.system.removeStatusItem(item)
+        self.item = nil
+      }
+      NSApp.dockTile.badgeLabel = nil
       return
     }
     let count = String(chats.count)
@@ -69,36 +145,45 @@ extension ShellState {
       action.representedObject = chat.id
     }
     entry.menu = menu
-    for (id, pair) in pending where !chats.contains(pair.chat) || w.p.alerts != true {
-      center?.removeDeliveredNotifications(withIdentifiers: [id])
-      center?.removePendingNotificationRequests(withIdentifiers: [id])
-      pending[id] = nil
-    }
-    guard w.p.alerts == true, let center else { return }
-    for chat in chats where !pending.values.contains(where: { $0.chat.id == chat.id }) {
-      let id = UUID().uuidString
-      pending[id] = (chat, nil)
-      Task { [weak self] in
-        let row = await Self.approval(w.server, chat.id)
-        guard let self, pending[id] != nil, !app.main.isKeyWindow else { return }
-        let content = UNMutableNotificationContent()
-        content.title = chat.title
-        content.body = chat.pendingSummary ?? "An agent needs your answer."
-        content.categoryIdentifier = "waiting"
-        if let row, let request = row.requestID,
-          case .approval(_, _, let choices, nil) = row.detail,
-          choices.contains(where: { $0.decision == .accept && $0.warning == nil }),
-          choices.contains(where: { $0.decision == .decline && $0.warning == nil })
-        {
-          content.categoryIdentifier = "approval"
-          content.body = String(row.displayText.prefix(240))
-          pending[id]?.request = request
-        }
-        try? await center.add(.init(identifier: id, content: content, trigger: nil))
-        if pending[id] == nil { center.removeDeliveredNotifications(withIdentifiers: [id]) }
+  }
+
+  private func post(_ chat: Chat, kind: AttentionKind, workspace: Workspace) {
+    guard let center else { return }
+    for (id, notice) in pending where notice.chat.id == chat.id && notice.kind == kind { remove(id) }
+    let id = UUID().uuidString
+    pending[id] = Notice(chat: chat, kind: kind)
+    Task { [weak self] in
+      let row = kind == .request ? await Self.approval(workspace.server, chat.id) : nil
+      guard let self, pending[id] != nil, frontChat != chat.id else { return }
+      let content = UNMutableNotificationContent()
+      content.title = chat.title
+      content.categoryIdentifier = "waiting"
+      switch kind {
+      case .request: content.body = chat.pendingSummary ?? "An agent needs your answer."
+      case .finished: content.body = "The run finished."
+      case .failed: content.body = "The run failed."
       }
+      if let row, let request = row.requestID,
+        case .approval(_, _, let choices, nil) = row.detail,
+        choices.contains(where: { $0.decision == .accept && $0.warning == nil }),
+        choices.contains(where: { $0.decision == .decline && $0.warning == nil })
+      {
+        content.categoryIdentifier = "approval"
+        content.body = String(row.displayText.prefix(240))
+        pending[id]?.request = request
+      }
+      let sound = workspace.p.alertSound ?? "Default"
+      if sound == "Default" { content.sound = .default }
+      do {
+        try await center.add(.init(identifier: id, content: content, trigger: nil))
+        guard pending[id] != nil, frontChat != chat.id else { remove(id); return }
+        if ["Glass", "Pop"].contains(sound), await center.notificationSettings().soundSetting == .enabled {
+          NSSound(named: NSSound.Name(sound))?.play()
+        }
+      } catch { remove(id) }
     }
   }
+
   static func approval(_ server: any FoxServer, _ id: String) async -> ChatMessage? {
     var chat = server.chat(id).makeAsyncIterator()
     guard case .snapshot(let rows) = try? await chat.next() else { return nil }
@@ -108,14 +193,28 @@ extension ShellState {
     }
     return list.count == 1 ? list.first : nil
   }
+
   @objc func selectChat(_ sender: NSMenuItem) {
     if let id = sender.representedObject as? String { open(id) }
   }
+
   func open(_ id: String) {
     app?.main.makeKeyAndOrderFront(nil)
     app?.workspace.open(id)
     NSApp.activate()
   }
+
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+  ) async -> UNNotificationPresentationOptions {
+    await presentation(notification.request.identifier)
+  }
+
+  private func presentation(_ id: String) -> UNNotificationPresentationOptions {
+    guard let notice = pending[id], notice.chat.id != frontChat else { return [] }
+    return [.banner, .list, .sound]
+  }
+
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
   ) async {
@@ -123,18 +222,18 @@ extension ShellState {
     let action = response.actionIdentifier
     await respond(id, action)
   }
+
   func respond(_ id: String, _ action: String) async {
-    guard let pair = pending.removeValue(forKey: id), let w = app?.workspace else { return }
-    let chat = pair.chat.id
-    guard ["allow", "decline"].contains(action), let request = pair.request,
+    guard let notice = pending.removeValue(forKey: id), let w = app?.workspace else { return }
+    let chat = notice.chat.id
+    guard ["allow", "decline"].contains(action), let request = notice.request,
       let row = await Self.approval(w.server, chat), row.requestID == request,
       case .approval(_, _, let options, nil) = row.detail,
       options.contains(where: {
         $0.decision == (action == "allow" ? .accept : .decline) && $0.warning == nil
       }),
-      w.connected, app?.main.isKeyWindow == false,
-      app?.children.contains(where: { $0.main.isKeyWindow }) == false,
-      w.shell.chats.contains(pair.chat)
+      w.connected, frontChat != chat,
+      w.shell.chats.contains(where: { $0.id == chat && $0.requestID == notice.chat.requestID })
     else {
       open(chat)
       return

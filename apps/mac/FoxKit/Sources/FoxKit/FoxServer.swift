@@ -56,6 +56,10 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   public var pendingSummary: String?
   public var unread = false
   public var failed: Bool?
+  package var requestID: String?
+  package var resultID: String?
+  package var interrupted: Bool?
+  package var resultAt: Date?
   public var needsYou: Bool { status == .needsYou }
 }
 
@@ -111,7 +115,8 @@ public enum ChatUpdate: Sendable, Equatable {
 public enum FoxCommand: Sendable {
   case newChat(projectID: ProjectID, id: ChatID, title: String)
   case message(ChatID, text: String)
-  case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate)
+  case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate, freshContext: Bool? = nil)
+  case resume(ChatID, runID: String)
   case editQueued(ChatID, runID: String, text: String)
   case steerQueued(ChatID, runID: String, targetRunID: String)
   case approve(ChatID, requestID: String, decision: ApprovalDecision, feedback: String? = nil)

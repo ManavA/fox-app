@@ -1,29 +1,32 @@
+import AppKit
+
+final class ChatMenuItem: NSMenuItem {
+  var run: (() -> Void)?
+  @objc func invokeChatAction() { run?() }
+}
+
+extension NSMenu {
+  func chatAction(_ title: String, enabled: Bool = true, run: @escaping () -> Void) {
+    let item = ChatMenuItem(
+      title: title, action: #selector(ChatMenuItem.invokeChatAction), keyEquivalent: "")
+    autoenablesItems = false
+    item.target = item
+    item.run = run
+    item.isEnabled = enabled
+    addItem(item)
+  }
+}
+
+
 #if !FOX_STORE
-  import AppKit
   import FoxKit
   import UniformTypeIdentifiers
-
-  final class ChatMenuItem: NSMenuItem {
-    var run: (() -> Void)?
-    @objc func invokeChatAction() { run?() }
-  }
-
-  extension NSMenu {
-    func chatAction(_ title: String, enabled: Bool = true, run: @escaping () -> Void) {
-      let item = ChatMenuItem(
-        title: title, action: #selector(ChatMenuItem.invokeChatAction), keyEquivalent: "")
-      autoenablesItems = false
-      item.target = item
-      item.run = run
-      item.isEnabled = enabled
-      addItem(item)
-    }
-  }
 
   extension Conversation {
     func showChatActions() {
       transcript.flush()
       let menu = NSMenu()
+      menu.chatAction("Mark as Unread", enabled: online) { [weak self] in self?.markUnread?() }
       menu.chatAction("Export chat…") { [weak self] in self?.exportChat() }
       menu.chatAction(
         transcript.showToolDetails ? "Show less tool output" : "Show more tool output"
@@ -250,18 +253,6 @@
       ) {
         [weak self] query in self?.showCompletions(query, range: nil)
       }
-    }
-
-    func completeAtCursor() -> Bool {
-      let selection = editor.selectedRange()
-      guard selection.length == 0 else { return false }
-      let prefix = (editor.string as NSString).substring(to: selection.location)
-      guard let word = prefix.split(whereSeparator: \.isWhitespace).last.map(String.init),
-        prefix.hasSuffix(word), word.hasPrefix("@") || word.hasPrefix("/")
-      else { return false }
-      let length = (word as NSString).length
-      showCompletions(word, range: NSRange(location: selection.location - length, length: length))
-      return true
     }
 
     private func showCompletions(_ query: String, range: NSRange?) {

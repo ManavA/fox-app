@@ -170,6 +170,7 @@ final class Workspace: Surface {
     strip.paint(s.sidebar)
     sidebar.s = s
     sidebar.stopGroup = { [weak self] in self?.stopGroup($0.id) }
+    sidebar.markUnread = { [weak self] in self?.markUnread($0.id) }
     sidebar.rename = { [weak self] in self?.rename($0) }
     sidebar.archive = { [weak self] in self?.archive($0) }
     sidebar.create = { [weak self] in self?.newChat($0.id) }
@@ -250,7 +251,6 @@ final class Workspace: Surface {
     unreadSubmitted.formIntersection(state.chats.lazy.filter(\.unread).map(\.id))
     let ids = Set(shell.chats.map(\.id))
     pendingChats.subtract(ids)
-    let hadTab = tabs.active != nil
     for id in tabs.ids {
       var tree = tabs.layouts[id]
       for pane in tree?.leaves ?? [] {
@@ -260,7 +260,7 @@ final class Workspace: Surface {
       }
       if let tree { tabs.replace(id, with: tree) } else { tabs.close(id) }
     }
-    if tabs.active == nil, (initial && !restoredTabs || hadTab) {
+    if tabs.active == nil, initial && !restoredTabs {
       let elsewhere = (owner?.root.children ?? []).filter { $0.workspace !== self }
       if let first = shell.chats.first(where: { row in
         !elsewhere.contains { $0.workspace.tabs.containing(.chat(row.id)) != nil }
@@ -300,20 +300,45 @@ final class Workspace: Surface {
   }
   func close(_ id: String) {
     guard tabs.ids.contains(id) else { return }
-    if tabs.ids.count == 1 {
-      window?.close()
+    closeTabs([id])
+  }
+  func reopenClosedTab() {
+    guard hasShell, !shell.stale else {
+      report("Wait for the workspace to connect first.")
       return
     }
-    closeTabs([id])
+    let chats = Set(shell.chats.map(\.id)).union(pendingChats)
+    let others = (owner?.root.children ?? []).map(\.workspace).filter { $0 !== self }
+    let rootWorkspace = owner?.root.workspace
+    let reopened = tabs.reopen { pane in
+      if let id = pane.chatID, !chats.contains(id) { return false }
+      if rootWorkspace !== self, rootWorkspace?.tabs.containing(pane) != nil { return false }
+      return !others.contains { $0.tabs.containing(pane) != nil }
+    }
+    guard reopened != nil else {
+      changed?()
+      report("No closed tabs to reopen.")
+      return
+    }
+    report("")
+    overlay = false
+    zoomed = nil
+    displayTab()
+    focus(selected)
+    revealActiveTab()
+    changed?()
   }
   func closeTabs(_ ids: [String]) {
     guard !ids.isEmpty else { return }
     let previous = tabs.active
     holdTabWidths()
-    for id in ids { tabs.close(id) }
+    for id in ids.reversed() { tabs.close(id, remembering: true) }
     if tabs.active != previous { zoomed = nil }
     displayTab()
-    if tabs.active != previous { focus(selected) }
+    if tabs.active != previous {
+      if selected == nil { window?.makeFirstResponder(start) } else { focus(selected) }
+    }
+    changed?()
   }
   func newChat(_ project: String? = nil) {
     guard connected else { return }

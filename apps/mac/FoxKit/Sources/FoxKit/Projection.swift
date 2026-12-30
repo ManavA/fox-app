@@ -282,7 +282,7 @@ extension WireThread {
     default: state = .idle
     }
     let completion =
-      latestRunQuiet == true ? lastResultAt : latestRunCompletedAt
+      (latestRunQuiet == true ? lastResultAt : nil) ?? latestRunCompletedAt
     return Chat(
       id: id, projectID: projectId, title: title, status: state, updatedAt: date(updatedAt),
       parentID: lineage.relationshipToParent == "subagent" ? lineage.parentThreadId : nil,
@@ -290,7 +290,11 @@ extension WireThread {
       pendingSummary: pendingRuntimeRequest?.summary,
       unread: status != "cancelled" && status != "interrupted" && lastVisitedAt != nil
         && date(completion ?? "") > date(lastVisitedAt ?? ""),
-      failed: status == "failed" && pendingRuntimeRequest == nil ? true : nil)
+      failed: status == "failed" && pendingRuntimeRequest == nil ? true : nil,
+      requestID: pendingRuntimeRequest?.id,
+      resultID: latestRunId,
+      interrupted: status == "interrupted",
+      resultAt: completion.map(date))
   }
 }
 extension WireProject {

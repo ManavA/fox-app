@@ -156,6 +156,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var stopGroup: ((Chat) -> Void)?
   var rename: ((Chat) -> Void)?
   var archive: ((Chat) -> Void)?
+  var markUnread: ((Chat) -> Void)?
   var create: ((Project) -> Void)?
   var choose: ((Chat) -> Void)?
   var running = [String: String]()
@@ -689,7 +690,7 @@ extension SourceList: NSMenuDelegate {
   private func populate(_ menu: NSMenu, _ entry: Entry) {
     guard entry.chat != nil || entry.project != nil else { return }
     var titles =
-      entry.chat.map { [pins.contains($0.id) ? "Unpin" : "Pin", "Rename…", "Archive"] } ?? [
+      entry.chat.map { [pins.contains($0.id) ? "Unpin" : "Pin", "Rename…", "Mark as Unread", "Archive"] } ?? [
         "New Chat"
       ]
     if entry.depth != nil { titles.append("Stop Agent Group…") }
@@ -706,6 +707,8 @@ extension SourceList: NSMenuDelegate {
         stopGroup?(chat)
       } else if ["Pin", "Unpin"].contains(sender.title) {
         togglePin(chat)
+      } else if sender.title == "Mark as Unread" {
+        markUnread?(chat)
       } else if sender.title == "Archive" {
         archive?(chat)
       } else {

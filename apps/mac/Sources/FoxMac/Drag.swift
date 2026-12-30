@@ -106,6 +106,7 @@ extension Workspace {
         return nil
       }
       let flags = event.modifierFlags.intersection([.control, .shift, .command, .option])
+      if event.keyCode == 53, flags.isEmpty, handleEscape() { return nil }
       if event.keyCode == 48, flags == .control || flags == [.control, .shift],
         palette == nil, window?.attachedSheet == nil
       {
@@ -136,9 +137,9 @@ extension Workspace {
       if inspector?.frame.contains(point) != true && !inDivider {
         let hit = host.hitTest(canvas.convert(event.locationInWindow, from: nil))
         if event.type == .leftMouseDown, hit?.acceptsFirstResponder != true, !(hit is NSControl) {
-          focus(pane)
+          focus(pane, markRead: pane != selected)
         } else {
-          focus(pane, takingResponder: false)
+          focus(pane, takingResponder: false, markRead: pane != selected)
         }
       }
     }
@@ -440,6 +441,7 @@ extension Application: NSWindowDelegate {
   func windowWillClose(_ notification: Notification) {
     guard let parent else { return }
     parent.workspace.drafts.merge(workspace.drafts) { original, _ in original }
+    parent.workspace.tabs.includeClosed(workspace.tabs)
     parent.children.removeAll { $0 === self }
     parent.scheduleSave()
   }

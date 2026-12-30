@@ -88,15 +88,7 @@ extension Workspace {
     performCommand(event.deltaX > 0 ? "Previous Tab" : "Next Tab")
   }
   override func cancelOperation(_ sender: Any?) {
-    if palette != nil {
-      hidePalette()
-    } else if overlay {
-      toggleSidebar()
-    } else if zoomed != nil {
-      toggleZoom(selected)
-    } else if focused?.editor.string.isEmpty == true && focused?.working == true {
-      focused?.stopRun()
-    }
+    if !handleEscape() { super.cancelOperation(sender) }
   }
 }
 

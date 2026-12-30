@@ -93,6 +93,8 @@ struct WireSend: Codable, Sendable {
   let text: String
   let attachments: [Attachment]
   let dispatchMode: [String: String]
+  var freshContext: Bool? = nil
+  var manualContinuationOfRunId: String? = nil
 }
 
 struct WireAnswer: Codable, Sendable {
@@ -146,6 +148,7 @@ struct WireThread: Codable, Sendable {
   let modelSelection: FoxModel?
   let activeRunId: String?
   let lastVisitedAt: String?
+  let latestRunId: String?
   let latestRunCompletedAt: String?
   let latestRunQuiet: Bool?
   let lastResultAt: String?

@@ -1,0 +1,201 @@
+import AppKit
+import FoxKit
+
+extension Conversation {
+  func sendActionMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.chatAction("Queue after current run", enabled: send.isEnabled) { [weak self] in
+      self?.submit(queue: true)
+    }
+    menu.chatAction(
+      "Steer current run", enabled: send.isEnabled && activeRunID != nil && !draft.freshContext
+    ) {
+      [weak self] in _ = self?.steerDraft()
+    }
+    menu.items.last?.toolTip = "Control-Return"
+    return menu
+  }
+
+  func showSendOptions() {
+    sendActionMenu().popUp(
+      positioning: nil, at: NSPoint(x: 0, y: sendOptions.bounds.height), in: sendOptions)
+  }
+
+  func updateResume(_ chat: Chat?) {
+    let candidate = chat?.interrupted == true ? chat?.resultID : nil
+    guard candidate != resumeCandidate else { return }
+    resumeCandidate = candidate
+    resumableRun = nil
+    resumeTask?.cancel()
+    refresh()
+    guard let candidate, let remote = server as? RemoteServer else { return }
+    let id = self.id
+    resumeTask = Task { [weak self] in
+      do {
+        let run = try await remote.resumableRun(in: id)
+        guard let self, !Task.isCancelled, resumeCandidate == candidate else { return }
+        resumableRun = run
+        refresh()
+      } catch {
+        if !Task.isCancelled { self?.resumeCandidate = nil }
+      }
+    }
+  }
+
+  func resume() {
+    guard canResume, let run = resumableRun else { return }
+    draft.sending = true
+    refresh()
+    Task {
+      defer {
+        draft.sending = false
+        draft.visible?.refresh()
+      }
+      do {
+        try await server.send(.resume(id, runID: run))
+        resumableRun = nil
+      } catch { report?(error.localizedDescription) }
+    }
+  }
+}
+
+extension Workspace {
+  func stepFind(_ direction: Int) {
+    if let terminal {
+      terminal.findNext(older: direction > 0)
+    } else if let chat = focused {
+      if chat.finding { chat.transcript.stepMatch(direction) } else { chat.showFind() }
+    }
+  }
+
+  func toggleChanges() {
+    if inspector?.showingChanges == true { inspector?.dismiss() } else { inspectChanges() }
+  }
+
+  func markUnread(_ id: String) {
+    guard !id.isEmpty, shell.chats.contains(where: { $0.id == id }) else { return }
+    unreadSubmitted.remove(id)
+    dispatch(.markRead(id, false))
+  }
+
+  @discardableResult
+  func handleEscape() -> Bool {
+    guard window?.attachedSheet == nil, NSApp.keyWindow == nil || NSApp.keyWindow === window,
+      (window?.firstResponder as? NSTextView)?.hasMarkedText() != true
+    else { return false }
+    if palette != nil {
+      hidePalette()
+      return true
+    }
+    if overlay {
+      toggleSidebar()
+      return true
+    }
+    guard terminal == nil, selected?.isBrowser != true else { return false }
+    if let chat = focused {
+      if !chat.suggestions.values.isEmpty {
+        chat.dismissSuggestions()
+        return true
+      }
+      if chat.finding {
+        chat.hideFind()
+        return true
+      }
+      if let text = window?.firstResponder as? NSTextView, text.isEditable {
+        guard text === chat.editor, !chat.editor.hasMarkedText(),
+          chat.editor.string.isEmpty, chat.draft.files.isEmpty
+        else { return false }
+      }
+      if chat.working && chat.online {
+        chat.stopRun()
+        return true
+      }
+    }
+    if zoomed != nil {
+      toggleZoom(selected)
+      return true
+    }
+    return false
+  }
+}
+
+extension Workspace {
+  func findProjectFile(contents: Bool = false) {
+    guard let chat = contextChat?.id, let remote = server as? RemoteServer, connected else {
+      report("Connect and open a chat first.")
+      return
+    }
+    overlay = false
+    palette?.removeFromSuperview()
+    let view = Palette(s, [], contents ? "Search project contents" : "Find a file")
+    view.dismiss = { [weak self] in self?.hidePalette() }
+    view.search = { [weak self, weak view] query in
+      guard let view else { return }
+      view.searchTask?.cancel()
+      guard !query.isEmpty || !contents else {
+        view.showResults([], empty: "Type to search this chat’s folder.")
+        return
+      }
+      view.showResults([], empty: "Searching…")
+      view.searchTask = Task { [weak view] in
+        do {
+          try await Task.sleep(for: .milliseconds(120))
+          let results: [Command]
+          if contents {
+            let hits = try await remote.projectTextMatches(query, chat: chat)
+            results = hits.map { hit in
+              let location = "\(hit.path):\(hit.lineNumber)"
+              let preview = hit.lineContent.trimmingCharacters(in: .whitespaces)
+              return Command("Match", location + "  " + preview) {
+                [weak self] in self?.previewProjectFile(hit.path, chat: chat, line: hit.lineNumber)
+              }
+            }
+          } else {
+            let paths = try await remote.chatFileNames(query, chat: chat)
+            results = paths.map { path in
+              Command("Files", path) { [weak self] in self?.previewProjectFile(path, chat: chat) }
+            }
+          }
+          guard !Task.isCancelled else { return }
+          view?.showResults(results)
+        } catch {
+          guard !Task.isCancelled else { return }
+          view?.showResults([], empty: error.localizedDescription)
+        }
+      }
+    }
+    view.search?("")
+    palette = view
+    addSubview(view)
+    needsLayout = true
+    layoutSubtreeIfNeeded()
+    window?.makeFirstResponder(view.field)
+  }
+
+  private func previewProjectFile(_ path: String, chat: String, line: Int? = nil) {
+    let name = (path as NSString).lastPathComponent
+    guard contextChat?.id == chat, let remote = server as? RemoteServer,
+      let panel = inspector(name)
+    else { return }
+    panel.titleLabel.stringValue = name
+    panel.previewLanguage = (path as NSString).pathExtension
+    panel.reloadAction = { [weak panel] in
+      guard let panel else { return }
+      panel.run {
+        let file = try await remote.projectFile(path, chat: chat)
+        panel.status.stringValue = path + (file.truncated ? " · Truncated" : "")
+        panel.show(file.text)
+        if let line, let text = panel.detail.documentView as? NSTextView {
+          let source = text.string as NSString
+          var offset = 0
+          for _ in 1..<line {
+            if offset >= source.length { break }
+            offset = NSMaxRange(source.lineRange(for: NSRange(location: offset, length: 0)))
+          }
+          text.scrollRangeToVisible(NSRange(location: offset, length: 0))
+        }
+      }
+    }
+    panel.reload()
+  }
+}

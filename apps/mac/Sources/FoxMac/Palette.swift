@@ -14,13 +14,24 @@ import AppKit
     self.flags = flags
     self.run = run
   }
+  var menuKey: String {
+    guard flags.contains(.shift) else { return key }
+    switch key {
+    case "[": return "{"
+    case "]": return "}"
+    default: return key.uppercased()
+    }
+  }
   var shortcut: String {
     guard !key.isEmpty else { return "" }
-    let display =
-      key == String(UnicodeScalar(NSUpArrowFunctionKey)!)
-      ? "↑"
-      : key == String(UnicodeScalar(NSDownArrowFunctionKey)!)
-        ? "↓" : key == "\r" ? "↩" : key.uppercased()
+    let display = switch key {
+    case String(UnicodeScalar(NSUpArrowFunctionKey)!): "↑"
+    case String(UnicodeScalar(NSDownArrowFunctionKey)!): "↓"
+    case String(UnicodeScalar(NSF6FunctionKey)!): "F6"
+    case "\r": "↩"
+    case "\u{1b}": "Esc"
+    default: key.uppercased()
+    }
     return (flags.contains(.control) ? "⌃" : "") + (flags.contains(.option) ? "⌥" : "")
       + (flags.contains(.shift) ? "⇧" : "") + (flags.contains(.command) ? "⌘" : "") + display
   }
@@ -34,6 +45,8 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   let all: [Command]
   var choices: [Command]
   var dismiss: (() -> Void)?
+  var search: ((String) -> Void)?
+  var searchTask: Task<Void, Never>?
   init(_ s: Style, _ commands: [Command], _ prompt: String) {
     self.s = s
     all = commands
@@ -103,17 +116,26 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     table.reloadData()
     select(row)
   }
-  func controlTextDidChange(_ obj: Notification) { filter() }
+  deinit { searchTask?.cancel() }
+  func controlTextDidChange(_ obj: Notification) {
+    if let search { search(field.stringValue) } else { filter() }
+  }
+  func showResults(_ results: [Command], empty message: String = "No matches") {
+    choices = results
+    empty.stringValue = message
+    empty.isHidden = !results.isEmpty
+    superview?.needsLayout = true
+    table.reloadData()
+    select(0)
+    table.setAccessibilityLabel(results.isEmpty ? message : "Search results")
+  }
   func filter() {
     superview?.needsLayout = true
     choices = all.filter {
       field.stringValue.isEmpty
         || ($0.title + " " + $0.group).localizedCaseInsensitiveContains(field.stringValue)
     }
-    empty.isHidden = !choices.isEmpty
-    table.reloadData()
-    select(0)
-    table.setAccessibilityLabel(choices.isEmpty ? "No matches" : "Search results")
+    showResults(choices)
   }
   func select(_ i: Int) {
     guard !choices.isEmpty else { return }

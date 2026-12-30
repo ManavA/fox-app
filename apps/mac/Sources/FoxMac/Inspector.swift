@@ -16,7 +16,11 @@ extension Workspace {
     needsLayout = true
     return panel
   }
-  func inspectChanges() { inspector("Changes")?.reload() }
+  func inspectChanges() {
+    guard let panel = inspector("Changes") else { return }
+    panel.showingChanges = true
+    panel.reload()
+  }
 }
 
 final class Inspector: Surface {
@@ -43,6 +47,8 @@ final class Inspector: Surface {
   var loadTask, previewTask: Task<Void, Never>?
   var busy = false
   var reloadAction: (() -> Void)?
+  var previewLanguage = "diff"
+  var showingChanges = false
   init(_ title: String, _ chat: String, _ server: any ProjectReader, _ workspace: Workspace) {
     self.chat = chat
     remote = server
@@ -102,7 +108,7 @@ final class Inspector: Surface {
     workspace?.needsLayout = true
   }
   func show(_ value: String) {
-    let result = s.highlight(String(value.prefix(250000)), language: "diff")
+    let result = s.highlight(String(value.prefix(250000)), language: previewLanguage)
     let text = detail.documentView as? NSTextView
     text?.textStorage?.setAttributedString(result)
     text?.scrollToBeginningOfDocument(nil)

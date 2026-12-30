@@ -126,6 +126,7 @@ struct SavedWorkspace: Codable {
   struct Message: Codable {
     let text: String
     let files: [Attachment]
+    var freshContext: Bool? = nil
   }
   var windows: [SavedWorkspace]?
   var frame: String?
@@ -154,7 +155,8 @@ struct SavedWorkspace: Codable {
       }
     #endif
     drafts = w.drafts.compactMapValues {
-      $0.text.isEmpty && $0.files.isEmpty ? nil : Message(text: $0.text, files: $0.files)
+      $0.text.isEmpty && $0.files.isEmpty && !$0.freshContext ? nil :
+        Message(text: $0.text, files: $0.files, freshContext: $0.freshContext ? true : nil)
     }
   }
   @MainActor func restore(_ w: Workspace) {
@@ -170,6 +172,7 @@ struct SavedWorkspace: Codable {
       let draft = Draft(w.p)
       draft.text = item.text
       draft.files = item.files
+      draft.freshContext = item.freshContext == true
       return draft
     }
   }

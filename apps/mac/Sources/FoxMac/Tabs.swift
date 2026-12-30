@@ -74,6 +74,13 @@ struct Tabs: Codable {
   var active: String?
   var layouts = [String: Layout]()
   private var focus = [String: Pane]()
+  struct Closed: Codable {
+    let id: String
+    let layout: Layout
+    let focused: Pane?
+    let index: Int
+  }
+  private(set) var recentlyClosed = [Closed]()
   var layout: Layout? { active.flatMap { layouts[$0] } }
   var sideWidth: CGFloat = 288
   var sidebar = true
@@ -81,7 +88,7 @@ struct Tabs: Codable {
   init() {}
 
   private enum CodingKeys: String, CodingKey {
-    case ids, active, layouts, focus, sideWidth, sidebar
+    case ids, active, layouts, focus, sideWidth, sidebar, recentlyClosed
   }
 
   init(from decoder: Decoder) throws {
@@ -105,6 +112,7 @@ struct Tabs: Codable {
       if selection == previous { active = id }
     }
     active = active ?? ids.first
+    recentlyClosed = try values.decodeIfPresent([Closed].self, forKey: .recentlyClosed) ?? []
   }
 
   func containing(_ pane: Pane) -> String? {
@@ -155,8 +163,31 @@ struct Tabs: Codable {
     focus[id] = focused(in: id)
   }
 
-  mutating func close(_ id: String) {
+  @discardableResult
+  mutating func reopen(available: (Pane) -> Bool) -> String? {
+    while let closed = recentlyClosed.popLast() {
+      var tree: Layout? = closed.layout
+      for pane in closed.layout.leaves where !available(pane) || containing(pane) != nil {
+        tree = tree?.removing(pane)
+      }
+      if let tree {
+        return insert(tree, at: closed.index, id: closed.id, focused: closed.focused)
+      }
+    }
+    return nil
+  }
+
+  mutating func includeClosed(_ tabs: Tabs) {
+    recentlyClosed.append(contentsOf: tabs.recentlyClosed)
+    recentlyClosed = Array(recentlyClosed.suffix(30))
+  }
+
+  mutating func close(_ id: String, remembering: Bool = false) {
     guard let i = ids.firstIndex(of: id) else { return }
+    if remembering, let tree = layouts[id] {
+      recentlyClosed.append(.init(id: id, layout: tree, focused: focused(in: id), index: i))
+      if recentlyClosed.count > 30 { recentlyClosed.removeFirst() }
+    }
     ids.remove(at: i)
     layouts[id] = nil
     focus[id] = nil

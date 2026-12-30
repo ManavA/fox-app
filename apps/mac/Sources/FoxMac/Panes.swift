@@ -53,7 +53,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     var terminalMenu: ActionButton?
   #endif
   private let hints = NSTextField(wrappingLabelWithString: "")
-  private var finding = false
+  private(set) var finding = false
   private var prefix = false
   private var copying = false
   private var stopped = false
@@ -278,7 +278,7 @@ final class PaneHeader: Surface {
     guard let host, let workspace = host.workspace, let pane = host.pane,
       let id = workspace.tabs.active
     else { return }
-    workspace.focus(pane)
+    workspace.focus(pane, markRead: pane != workspace.selected)
     workspace.beginDrag(tab: id, pane: pane, at: event.locationInWindow)
   }
   override func mouseDragged(with event: NSEvent) {
@@ -348,6 +348,7 @@ extension Workspace {
       layoutSubtreeIfNeeded()
       window?.makeFirstResponder(host.responder)
     }
+    if window?.isKeyWindow == true { owner?.root.attention.frontChanged() }
   }
   func cycle(_ step: Int) {
     guard let target = selected, let i = leaves.firstIndex(of: target) else { return }
@@ -595,6 +596,8 @@ extension Workspace {
         chat.openAgentSettings = { [weak self] in self?.owner?.openSettings(.agents) }
         chat.configureModels(providers, info?.model)
         chat.working = info?.status == .working
+        chat.updateResume(info)
+        chat.markUnread = { [weak self] in self?.markUnread(key.chatID ?? "") }
       }
       if key.isBrowser {
         let browser = host.content as? Browser

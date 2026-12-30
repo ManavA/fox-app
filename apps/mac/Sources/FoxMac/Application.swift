@@ -340,7 +340,7 @@ import FoxKit
       bar.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = m
       for (index, c) in workspace.commands.enumerated() where c.group == title {
         let item = m.addItem(
-          withTitle: c.title, action: #selector(command(_:)), keyEquivalent: c.key)
+          withTitle: c.title, action: #selector(command(_:)), keyEquivalent: c.menuKey)
         item.keyEquivalentModifierMask = c.flags
         item.target = self
         item.tag = index
@@ -400,7 +400,14 @@ import FoxKit
     add("Pane", "Move Pane to New Window") { a, w in
       if let tab = w.tabs.active { a.detach(tab, w.selected) }
     }
-    add("View", "Changes", "g", [.command, .shift]) { _, w in w.inspectChanges() }
+    add("View", "Changes or Split Terminal", "d") { _, w in
+      if w.terminal != nil { w.addTerminal() } else { w.toggleChanges() }
+    }
+    add("View", "Changes") { _, w in w.toggleChanges() }
+    add("File", "Find File…", "p") { _, w in if w.terminal == nil { w.findProjectFile() } }
+    add("View", "Search Project…", "f", [.command, .shift]) { _, w in
+      if w.terminal == nil { w.findProjectFile(contents: true) }
+    }
     add("View", "FoxDB") { _, w in w.inspectDatabase() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
     add("File", "Connect to Server…") { a, _ in a.disconnect?() }
@@ -449,27 +456,36 @@ import FoxKit
     add("File", "New Tab", "t") { _, w in w.newChat() }
     add("File", "Close Tab", "w") { a, w in
       if NSApp.currentEvent?.isARepeat == true { return }
-      if NSApp.keyWindow !== a.main {
-        NSApp.keyWindow?.performClose(nil)
+      if let key = NSApp.keyWindow, key !== a.main {
+        key.performClose(nil)
       } else if w.palette != nil {
         w.hidePalette()
       } else if w.overlay {
         w.toggleSidebar()
+      } else if w.terminal == nil, let inspector = w.inspector {
+        inspector.dismiss()
       } else if w.zoomed != nil {
         w.toggleZoom(w.selected)
-      } else if w.leaves.count > 1, let key = w.selected {
+      } else if w.terminal != nil, w.leaves.count > 1, let key = w.selected {
         w.closePane(key)
 
-      } else if let id = w.tabs.active, w.tabs.ids.count > 1 {
+      } else if let id = w.tabs.active {
         w.close(id)
       } else {
         a.main.close()
       }
     }
     add("File", "Close Window", "w", [.shift, .command]) { _, _ in NSApp.keyWindow?.close() }
-    add("Pane", "Find in Terminal…", "f") { _, w in
-      if let key = w.selected { w.panes[key]?.search(true) }
+    add("Edit", "Find…", "f") { _, w in
+      if let key = w.selected, w.terminal != nil {
+        w.panes[key]?.search(true)
+      } else {
+        w.focused?.showFind()
+      }
     }
+    add("Edit", "Find Next", "g") { _, w in w.stepFind(1) }
+    add("Edit", "Find Previous", "g", [.command, .shift]) { _, w in w.stepFind(-1) }
+    add("File", "Reopen Closed Tab", "t", [.command, .shift]) { _, w in w.reopenClosedTab() }
     add("Pane", "Clear Terminal Search") { _, w in
       if let key = w.selected { w.panes[key]?.search(false) }
     }
@@ -533,7 +549,22 @@ import FoxKit
     add("Chat", "Edit Queued Message…", String(UnicodeScalar(NSUpArrowFunctionKey)!), [.option]) {
       _, w in w.focused?.editQueue()
     }
-    add("Chat", "Steer Queued Message", "\r", [.control]) { _, w in w.focused?.steerQueue() }
+    add("Chat", "Steer Message", "\r", [.control]) { _, w in
+      if let chat = w.focused, !chat.steerDraft(), chat.draft.text.isEmpty { chat.steerQueue() }
+    }
+    add("Chat", "Steer Queued Message or Zoom Terminal", "\r", [.command, .shift]) { _, w in
+      if w.terminal != nil { w.toggleZoom(w.selected) } else { w.focused?.steerQueue() }
+    }
+    add("Chat", "Steer Queued Message") { _, w in w.focused?.steerQueue() }
+    add("Chat", "Stop Run", "\u{1b}", []) { _, w in _ = w.handleEscape() }
+    add("Chat", "Mark as Unread") { _, w in
+      if let chat = w.focused { w.markUnread(chat.id) }
+    }
+    add("Chat", "Copy Message") { _, w in w.focused?.transcript.copyFocusedMessage() }
+    add("Chat", "Resume Chat") { _, w in w.focused?.resume() }
+    add("Chat", "Previous Prompt") { _, w in _ = w.focused?.navigateHistory(-1) }
+    add("Chat", "Next Prompt") { _, w in _ = w.focused?.navigateHistory(1) }
+    add("Chat", "Show Suggestions") { _, w in w.focused?.updateSuggestions(force: true) }
     add("Chat", "Stop", ".") { _, w in w.focused?.stopRun() }
     for direction in [-1, 1] {
       let key = direction < 0 ? "[" : "]"
@@ -556,7 +587,7 @@ import FoxKit
       }
     }
     add("Pane", "Split…", "\\") { _, w in w.showPalette(panes: true) }
-    add("Pane", "Split with Terminal", "d") { _, w in w.addTerminal() }
+    add("Pane", "Split with Terminal") { _, w in w.addTerminal() }
     add("Pane", "Split Down", "d", [.shift, .command]) { _, w in w.addTerminal(down: true) }
     add("Pane", "New Terminal Tab", "t", [.option, .command]) { _, w in w.addTerminal(tab: true) }
     add("Pane", "Toggle Terminal", "j") { _, w in
@@ -569,7 +600,7 @@ import FoxKit
         w.addTerminal()
       }
     }
-    add("Pane", "Zoom Pane", "\r", [.shift, .command]) { _, w in w.toggleZoom(w.selected) }
+    add("Pane", "Zoom Pane") { _, w in w.toggleZoom(w.selected) }
     #if !FOX_STORE
       add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showBrowser() }
     #endif
