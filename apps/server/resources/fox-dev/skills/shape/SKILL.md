@@ -10,14 +10,14 @@ Reach a shared understanding with the user, then write a one-page spec. `plan` s
 ## 0. Anything to shape?
 
 - **The request says everything that matters** (one-line fix, obvious test): skip this skill, work through `fox-dev:build`, and state any choice you made in one line.
-- **The whole change fits in a message**: show the lines you would change and why, get a yes, and build. No spec file.
+- **The whole change fits in a message**: show the change and why, get a yes, and build without a spec or plan.
 - **A new standalone tool in one file**, where every gap has an obvious default: build it and list the defaults you chose.
 - **Still a vague idea** (no clear user, problem or direction): offer 3 to 5 different directions, each with what it bets on, recommend one, and grill on the one the user picks.
-- Otherwise continue. On "skip questions", list your significant assumptions and proceed.
+- Otherwise continue. On "skip questions", list reversible defaults and proceed. Resolve requirement conflicts before editing.
 
 ## 1. Look facts up yourself
 
-Facts are your job; decisions are the user's. Read the code, docs, ADRs, git history and prior specs before asking anything.
+Look up facts before asking. Wait for relevant research already underway. State scope in the user's terms.
 
 With fox-db: `fox map` (0.4.0) shows the modules of a repository you do not know, `fox_memory op=recall q=<topic>` an earlier decision, and `fox_find q=<topic> kind=doc` a spec spread across directories.
 
@@ -32,9 +32,9 @@ Ask a decision only when its answer changes what gets built and neither the requ
 -> Recommended: <answer and one-line reason>
 ```
 
-If the user did not ask for this conversation, end the first round with the design you would build, so one "yes" accepts all of it.
+If the user did not ask for this conversation, end the first round with the visible behaviour and rules you propose, so one "yes" accepts all of it.
 
-Recompute after each round, and after a yes that brings new facts; unanswered questions keep their numbers. Done when no decision is open and the user confirms your restatement. A decision only someone else can answer goes under Open questions.
+Recompute after each round, and after a yes that brings new facts; unanswered questions keep their numbers. Done when decision-relevant facts are checked, no decision is open and the user confirms your restatement. A decision only someone else can answer goes under Open questions.
 
 Keep a numbered **assumptions list** the user can strike through: platform, data shape, error behaviour, scale, callers.
 
@@ -58,6 +58,6 @@ Save where the repo keeps docs, else `docs/specs/YYYY-MM-DD-<slug>.md`:
 
 For a change to something already specced, write a delta spec beside the original. If a question is about feel (a state model, a layout), read [LOGIC.md](LOGIC.md) or [UI.md](UI.md), build a throwaway prototype and fold the verdict back in.
 
-Done when the user approves the written spec. Then call the Skill tool with `fox-dev:plan` (multi-step work) or `fox-dev:build` (one slice).
+Get approval for any decisions the spec adds to what the user accepted. Then call the Skill tool with `fox-dev:plan` (multi-step work) or `fox-dev:build` (one slice).
 
 Derived from: mattpocock-skills grilling, grill-me, grill-with-docs, to-spec, prototype, to-questionnaire; superpowers brainstorming; agent-skills interview-me, idea-refine, spec-driven-development (MIT, see NOTICE.md).

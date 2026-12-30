@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Finishes a branch or release. Use for commits, PRs, merges and release cuts.
+description: Writes commit messages from diffs and finishes branches, PRs, merges and releases.
 ---
 
 # Ship
@@ -10,8 +10,8 @@ The built-in `/ship` commits everything and pushes without this gate.
 ## 1. Evidence gate
 
 1. Get the [verify](../verify/SKILL.md) verdict. Reuse passes on the same tree. Stop if blocked. If unproven, show the gap and let the user decide.
-2. Check repo instructions, CI and acceptance criteria. Run each gate once, one heavy command at a time, leaving CI gates to CI. Before a local merge or release without CI evidence, run its test, lint and type gates or let the user decide after seeing what is missing.
-3. Scan `git diff <base>...HEAD` and pending changes for lost or skipped tests, weaker assertions, new lint or type suppressions, stubs and swallowed errors. Justify or remove each. Cite `path:line` without content. Use base locations marked `(removed)` for deletions.
+2. Follow local test limits and leave CI gates to CI. Run each local gate once, one heavy command at a time. Before a local merge or release without CI evidence, run allowed gates or show the user what is missing.
+3. Scan `git diff <base>...HEAD` and pending changes for deleted, skipped or focused tests (such as `.only`), weaker assertions, new lint or type suppressions, stubs and swallowed errors. Justify or remove each. Cite `path:line` without content. Mark base locations `(removed)`.
 
 If a gate fails, report it and stop before committing or shipping.
 
@@ -24,7 +24,7 @@ If a gate fails, report it and stop before committing or shipping.
 
 ## 3. Offer the choice
 
-1. **Merge locally** into the base. If the base had moved, run `fox tests diff --run --base <base before the merge>` (or the affected tests) once on the merged result. Then remove worktrees you created, by the rule below.
+1. **Merge locally** into the base. If the base moved and local policy allows, run `fox tests diff --run --base <base before the merge>` (or affected tests) once on the merged result. Then remove worktrees you created by the rule below.
 2. **Push and open a PR**: `git fetch` first and check again only if the base moved. If the base or another checkout moved since the verdict, run `fox radar --mine`; on exit 3 stop and show the rows. Without radar, compare changed files with the other open branches. Push by name: `git push -u <remote> HEAD:refs/heads/<branch>`. Never force-push a shared branch without permission. Confirm pushes unless the user asked.
 3. **Keep the branch** and report its name and worktree path.
 
@@ -32,7 +32,7 @@ Discarding work needs the user to confirm by name.
 
 ### Remove a worktree
 
-From its root, run `sh <ship skill directory>/worktree-files.sh` ([script](worktree-files.sh)). Save long inventories to a temporary file and inspect paths only. If it fails, contents are opaque, or files are private or unknown, keep the tree, show the paths and ask whether to commit, move, delete or keep them. A folder or suffix alone proves nothing. Confirm any remaining files are reproducible output or dependencies and recheck with no writer active before removal. Never clear the list with `rm`, `git clean`, `git stash`, `git restore` or `--force`.
+From its root, run [worktree-files.sh](worktree-files.sh) via `sh`. Save long inventories to a temporary file and inspect paths only. If it fails or files are opaque, private or unknown, keep tree and branch until the user names what to commit, move or delete. Confirm remaining files are reproducible and recheck the exact tree with no writer active. Never clear the list with `rm`, `git clean`, `git stash`, `git restore` or `--force`.
 
 ## 4. PR body
 

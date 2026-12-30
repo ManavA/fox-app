@@ -6,7 +6,7 @@ Thirteen of its sixteen skills and both agents are a condensed rewrite of skills
 MIT-licensed packs. Most text is rewritten, but structure, checklists and some phrases come
 from the originals, so each upstream notice is reproduced in full below. Each derived
 SKILL.md names its sources in a "Derived from" line. The `ui`, `prose` and `impact-first-refactor` skills are
-original fox-dev text, apart from one browser-safety paragraph in `ui` that follows
+original fox-dev text, apart from browser checks and safety in `ui` drawn from
 agent-skills' browser-testing-with-devtools.
 
 This file and LICENSE ship at the repository root and inside both installable plugin
@@ -14,11 +14,11 @@ directories (`plugin/` and `extras/`), so every plugin install carries the notic
 The README's copy commands for Codex agents and dsh copy it too.
 `scripts/check.sh` fails if the three copies differ.
 
-| Upstream          | Version / commit       | Repository                                 |
-| ----------------- | ---------------------- | ------------------------------------------ |
-| mattpocock-skills | 1.3.2, commit 688f28b  | https://github.com/mattpocock/skills       |
-| superpowers       | 7.1.0, commit 522986d  | https://github.com/obra/superpowers        |
-| agent-skills      | 0.6.21, commit 702dac3 | https://github.com/addyosmani/agent-skills |
+| Upstream          | Version / commit                 | Repository                                 |
+| ----------------- | -------------------------------- | ------------------------------------------ |
+| mattpocock-skills | 1.3.2 plus main, commit 558baad  | https://github.com/mattpocock/skills       |
+| superpowers       | 7.1.0, commit 522986d            | https://github.com/obra/superpowers        |
+| agent-skills      | 0.6.21 plus main, commit 0930287 | https://github.com/addyosmani/agent-skills |
 
 ## Which fox-dev file derives from which upstream skill
 
@@ -31,14 +31,14 @@ The README's copy commands for Codex agents and dsh copy it too.
 | swarm (+ brief.md)                                           | implement-spec                                                                                 | subagent-driven-development, dispatching-parallel-agents, using-git-worktrees | references/orchestration-patterns                                                                                                                                             |
 | debug (+ techniques.md)                                      | diagnosing-bugs                                                                                | systematic-debugging (+ root-cause-tracing, condition-based-waiting)          | debugging-and-error-recovery, performance-optimization, ci-cd-and-automation                                                                                                  |
 | review (+ checklists)                                        | code-review                                                                                    | requesting-code-review, receiving-code-review                                 | code-review-and-quality, code-simplification, doubt-driven-development, security-and-hardening, references/security-checklist, performance-checklist, accessibility-checklist |
-| verify                                                       |                                                                                                | verification-before-completion                                                | references/definition-of-done, constraint-driven-development                                                                                                                  |
+| verify                                                       |                                                                                                | verification-before-completion                                                | references/definition-of-done, constraint-driven-development, browser-testing-with-devtools                                                                                   |
 | ship                                                         | pr                                                                                             | finishing-a-development-branch, verification-before-completion                | git-workflow-and-versioning, shipping-and-launch                                                                                                                              |
 | handoff                                                      | handoff                                                                                        | executing-plans (ledger)                                                      | context-engineering                                                                                                                                                           |
 | retro                                                        | retro                                                                                          |                                                                               |                                                                                                                                                                               |
 | research                                                     | research                                                                                       |                                                                               | source-driven-development                                                                                                                                                     |
 | write-for-agents (+ evals.md)                                | writing-for-agents (+ SKILL-MECHANICS)                                                         | writing-skills                                                                | docs/skill-anatomy, evals                                                                                                                                                     |
 | agents/reviewer, agents/implementer (+ codex-agents/ copies) |                                                                                                | requesting-code-review (code-reviewer.md)                                     | agents/code-reviewer, agents/test-engineer                                                                                                                                    |
-| ui                                                           |                                                                                                |                                                                               | browser-testing-with-devtools (one paragraph)                                                                                                                                 |
+| ui                                                           |                                                                                                |                                                                               | browser-testing-with-devtools (browser checks and safety)                                                                                                                     |
 | prose                                                        |                                                                                                |                                                                               |                                                                                                                                                                               |
 
 `ui` and `prose` are otherwise written from scratch; they do not copy Anthropic's
@@ -46,7 +46,7 @@ The README's copy commands for Codex agents and dsh copy it too.
 
 ## License terms of the upstreams
 
-Each upstream's LICENSE was checked on 2026-12-26 at the commit above, and humanlayer/skills
+Each upstream's LICENSE was checked against the pinned commits above, and humanlayer/skills
 at commit 4d69d20: all four are the standard MIT License, with no other license files in
 those repositories. MIT allows use, modification, redistribution, sublicensing and sale,
 including commercial redistribution of derived text, on one condition: the copyright notice

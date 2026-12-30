@@ -9,10 +9,10 @@ Turn an agreed spec into a task graph of thin vertical slices, each with its own
 
 ## 1. Read, then slice
 
-Read the spec and the code it touches: entry points, modules on the path, existing tests and their command. Run each check command the plan will name once, and correct any that fails to start. A prefactor that makes the change easy becomes the first task.
+Read the spec, affected entry points and tests. Check the baseline within local test limits. A prefactor that makes the change easy becomes the first task.
 
 - Each task is a narrow path through every layer it needs, verifiable on its own. Risky parts go first.
-- **Wide refactors**: expand (add the new form), migrate callers in batches, then contract (delete the old form) blocked by every batch.
+- **Wide refactors**: add the new form and migrate callers in batches. Block removal on every batch. Relax old constraints before retiring writes they require. Test writes between deploys.
 - **Removals**: prove the replacement first, migrate consumers one per task, remove only once usage is zero.
 
 ## 2. Write each task
@@ -34,7 +34,7 @@ No full code in the plan. Add a **Global constraints** list (copied from the spe
 
 Show the tasks as a numbered list (title, blocked by, deliverable) and iterate until approved. Save beside the spec, else `docs/plans/YYYY-MM-DD-<slug>.md`.
 
-Done when the user approves and every acceptance criterion maps to a task. Work too foggy to slice becomes decision tickets worked through `fox-dev:shape` or `fox-dev:research` first.
+Done when the user approves and every criterion maps to a task. Make research block the decision it informs. Resolve open decisions before approving dependent work.
 
 ## Next
 

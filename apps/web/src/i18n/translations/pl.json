@@ -5718,7 +5718,6 @@
   "5e7d5c2a89f66d14": "Przeciągnij, aby zmienić rozmiar panelu bocznego",
   "5e7f506d8ccf54bb": "Ponowne uruchamianie",
   "5e80a98bcdfca4b7": "Otwórz folder WSL",
-  "5e863511e8af63b1": "iPhone i iPad",
   "5e8bbccb58ddd7fe": "Czat: Zacytuj zaznaczenie",
   "5e92ec81a54f1071": [
     ["count", "plural", { "few": ["Zażądano ", ["count"], " uruchomień zaplanowanych zadań"], "many": ["Zażądano ", ["count"], " uruchomień zaplanowanych zadań"], "one": ["Zażądano ", ["count"], " uruchomienia zaplanowanego zadania"], "other": ["Zażądano ", ["count"], " uruchomień zaplanowanych zadań"] }]
@@ -10014,7 +10013,6 @@
   "a6fb12d3c1a0859c": "Ponów aktualizację",
   "a6fb4a7a5e002875": "Ustawione przez środowisko",
   "a6fdb122dbfc803d": "odstęp",
-  "a70037f5ab490816": ["Link ", ["store"]],
   "a700aee698431fae": "Ten pulpit udostępnia tylko zrzut ekranu.",
   "a70213a92747bc79": [["count"], " pracuje"],
   "a7035bda0397843c": "Nie udało się anulować przeniesienia",
@@ -12358,7 +12356,6 @@
   "cdc5fc4d2cdf859b": "dni",
   "f9369ab64a835861": [{ "i": 1, "v": "v" }, ",", " ", { "t": "Plural", "i": 2, "d": { "b": { "one": { "t": "C3", "i": 3, "c": [{ "i": 4, "v": "n" }, " chat"] }, "other": [{ "i": 3, "v": "n" }, " chats"] }, "t": "p" } }],
   "cdcb2966c3be8c9f": ["Przygotowywanie: ", ["name"]],
-  "cdcdc54a444a3636": "Zeskanuj aparatem telefonu.",
   "cddc988a3dec56bf": "Używa najnowszego commita gałęzi zdalnej śledzonej przez gałąź bazową, nawet gdy jej nazwa się różni. W przeciwnym razie używa gałęzi o tej samej nazwie na origin. Jeśli takiej gałęzi zdalnej nie ma, używa Twojej gałęzi lokalnej.",
   "cddefc89c74b753c": "Aktualizacje dostawców nie powiodły się",
   "cde589a75b36d8bb": "Skopiowano plik",
