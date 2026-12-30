@@ -46,7 +46,7 @@ PLIST
 plutil -lint "$contents/Info.plist"
 (
   cd "$repo"
-  node_modules/.bin/vp run --filter t3 build
+  FOX_MAC_WEB=1 node_modules/.bin/vp run --filter t3 build
 )
 bash "$scripts/stage-engine.sh" "$contents/Resources" "${FOX_ENGINE_BUILD_DIR:-$PWD/.build/engine-helpers}"
 "$scripts/sign.sh" "$staging/Fox.app"

@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Bundle paths are resolved on the host before staging.
 import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
 import { selectCliRuntimeExternalDependencies } from "../lib/cli-external-packages.ts";
 
 const repo = NodePath.resolve(import.meta.dirname, "../..");
@@ -38,7 +39,7 @@ function resolveInstalled(from: string, name: string): string | undefined {
 }
 
 const documentation = /^(?:licen[sc]e|copying|copyright|notice|third[-_ ]party)/i;
-const development = /^(?:__tests__|test|tests|typings|\.github|\.vscode)$/;
+const development = /^(?:__tests__|test|tests|typings|docs?|man|\.github|\.vscode)$/i;
 const foreign = /^(?:linux|win32|android|freebsd|openbsd|sunos)(?:[-_]|$)|^darwin[-_]x64$|^x64$/;
 
 function runtimeFile(path: string): boolean {
@@ -47,7 +48,8 @@ function runtimeFile(path: string): boolean {
     documentation.test(part) ||
     (!development.test(part) &&
       !foreign.test(part) &&
-      !/\.(?:map|d\.[cm]?ts|test\.[cm]?[jt]s|spec\.[cm]?[jt]s)$/.test(part))
+      !/^(?:readme|changelog|history)(?:\.|$)/i.test(part) &&
+      !/\.(?:exe|dll|pdb|lib|map|d\.[cm]?ts|test\.[cm]?[jt]s|spec\.[cm]?[jt]s)$/.test(part))
   );
 }
 
@@ -152,3 +154,18 @@ NodeFS.cpSync(NodePath.join(server, "dist"), NodePath.join(stage, "server"), {
   recursive: true,
   filter: runtimeFile,
 });
+
+// Office tools in the server open these three engines by filename.
+const diskEngines = /^(?:docx_edit|pptx_wasm|xlsx_wasm)_bg-/;
+const assets = NodePath.join(stage, "server/client/assets");
+for (const file of NodeFS.readdirSync(assets, { withFileTypes: true })) {
+  if (!file.isFile() || diskEngines.test(file.name) || !/\.(?:m?js|css|wasm)$/.test(file.name))
+    continue;
+  const source = NodePath.join(assets, file.name);
+  const content = NodeFS.readFileSync(source);
+  if (content.byteLength < 4096) continue;
+  const compressed = NodeZlib.gzipSync(content, { level: 9 });
+  if (compressed.byteLength + 4096 >= content.byteLength) continue;
+  NodeFS.writeFileSync(source + ".fox-gzip", compressed);
+  NodeFS.unlinkSync(source);
+}
