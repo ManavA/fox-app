@@ -138,6 +138,10 @@ import AppKit
       y += 39
     }
 
+    func dismiss() {
+      alert.window.sheetParent?.endSheet(alert.window, returnCode: .cancel)
+    }
+
     func present(on window: NSWindow, onClose: @escaping () -> Void = {}, save: @escaping () -> String?) {
       error.textColor = .systemRed
       fields.put(error, 0, y, 390, 39)

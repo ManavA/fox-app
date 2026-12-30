@@ -52,7 +52,7 @@ struct AppearanceSettingsPictures {
     workspace.permissions = ["settings:write"]
     settings.appearanceTerminalHosts = ["current": .defaults]
     settings.appearanceTerminalLoaded = true
-    let scene = Surface(frame: frame), shadow = Surface(), border = Surface()
+    let scene = Surface(frame: frame), shadow = AppearanceCaptureShadow(), border = Surface()
     window.contentView = scene
     window.setContentSize(size)
     defer { window.close() }
@@ -92,13 +92,10 @@ struct AppearanceSettingsPictures {
           **Proof** · 2 checks passed
           """, createdAt: .now),
       ]))
-      scene.put(shadow, 180, 96, 1080, 760)
-      shadow.paint(style.canvas, 12)
-      shadow.layer?.shadowColor = NSColor.black.cgColor
-      shadow.layer?.shadowOpacity = style.dark ? 0.5 : 0.22
-      shadow.layer?.shadowRadius = 14
-      shadow.layer?.shadowOffset = CGSize(width: 0, height: -10)
-      shadow.put(border, 0, 0, 1080, 760)
+      scene.put(shadow, 154, 70, 1132, 822)
+      shadow.dark = style.dark
+      shadow.needsDisplay = true
+      shadow.put(border, 26, 26, 1080, 760)
       border.paint(style.canvas, 12, style.line.withAlphaComponent(0.65))
       border.layer?.masksToBounds = true
       border.put(settings, 1, 1, 1078, 758)
@@ -113,8 +110,8 @@ struct AppearanceSettingsPictures {
       #endif
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       let targetOffsets: [(String, CGFloat)] = [
-        ("Contrast", 263), ("Sidebar chat rows", 0),
-        ("Code colors", 287), ("Readable terminal colors", 28),
+        ("Contrast", 263), ("Sidebar chat rows", -5),
+        ("Code colors", 287), ("Readable terminal colors", 26),
       ]
       let gallery = try #require(settings.themeGallery())
       let themeStart = try #require(rows.scrollOffset(for: "Themes"))
@@ -164,5 +161,24 @@ struct AppearanceSettingsPictures {
     return unsafeBitCast(symbol, to: Capture.self)(.null,
       CGWindowListOption.optionIncludingWindow.rawValue, CGWindowID(window.windowNumber),
       CGWindowImageOption.boundsIgnoreFraming.rawValue)?.takeRetainedValue()
+  }
+}
+
+
+@MainActor
+private final class AppearanceCaptureShadow: Surface {
+  var dark = false
+
+  override func draw(_ dirtyRect: NSRect) {
+    NSGraphicsContext.saveGraphicsState()
+    let shadow = NSShadow()
+    shadow.shadowOffset = NSSize(width: 0, height: 10)
+    shadow.shadowBlurRadius = 20
+    shadow.shadowColor = NSColor.black.withAlphaComponent(dark ? 0.55 : 0.19)
+    shadow.set()
+    NSColor.black.setFill()
+    NSBezierPath(roundedRect: NSRect(x: 26, y: 26, width: 1080, height: 760),
+      xRadius: 12, yRadius: 12).fill()
+    NSGraphicsContext.restoreGraphicsState()
   }
 }

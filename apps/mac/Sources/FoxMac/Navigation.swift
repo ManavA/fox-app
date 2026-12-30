@@ -302,7 +302,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var shell = ShellState()
   var providers = [String: Provider]()
   var terminalCounts: [String: Int] = [:]
+  var isAppearanceSample = false
   var environmentName: String?
+  var environmentNamesByChat: [String: String] = [:]
   var branchNames: [String: String] = [:]
   private(set) var active: String?
   var visibleChats = Set<String>()
@@ -541,7 +543,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     guard !selecting, table.selectedRowIndexes.count == 1 else { return }
     let i = table.selectedRow
-    if entries.indices.contains(i), let chat = entries[i].chat, chat.id != active { choose?(chat) }
+    if entries.indices.contains(i), let chat = entries[i].chat, isAppearanceSample || chat.id != active { choose?(chat) }
   }
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
   {
@@ -675,7 +677,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     cell.put(cell.actions, w - 80, y - 3, 78, 26)
     cell.actions.autoresizingMask = [.minXMargin]
     cell.buildActions = { [weak cell, weak self] in
-      guard let self, let cell else { return }
+      guard let self, let cell, !isAppearanceSample else { return }
       let buttons = [
         s.button(pin ? "Unpin" : "Pin", pin ? "pin.slash" : "pin") { [weak self] in
           self?.togglePin(chat)
@@ -716,7 +718,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     switch AppearanceSidebarRows.id(token) {
     case "title": chat.title
     case "projectName": shell.projects.first { $0.id == chat.projectID }?.name
-    case "environment": token.hasSuffix(":compact") && environmentName != nil ? "▣" : environmentName
+    case "environment": (environmentNamesByChat[chat.id] ?? environmentName).map {
+      token.hasSuffix(":compact") ? "▣" : $0
+    }
     case "branch":
       (branchNames[chat.id] ?? chat.branch).map { token.hasSuffix(":compact") ? "⑂" : $0 }
     case "pullRequest": chat.sidebarPullRequests?.first.map {
@@ -773,7 +777,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
             field.lineBreakMode = .byWordWrapping
           }
           field.toolTip = text
-          if id == "pullRequest" || id == "issues" {
+          if !isAppearanceSample && (id == "pullRequest" || id == "issues") {
             let items = id == "pullRequest"
               ? chat.sidebarPullRequests?.map { ("#\($0.number)", $0.url) } ?? []
               : chat.sidebarIssues?.map { ($0.displayKey + " · " + $0.title, $0.url) } ?? []

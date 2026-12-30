@@ -104,12 +104,21 @@ enum AppearanceMath {
           append(String(input.removeFirst()))
         } else if ["frac", "dfrac", "tfrac", "binom"].contains(name),
           let numerator = argument(&tail), let denominator = argument(&tail) {
-          if name == "binom" { append("(") }
-          render(numerator, scale: 0.8, rise: 0.28)
-          append(name == "binom" ? " " : "⁄")
-          render(denominator, scale: 0.8, rise: -0.19)
-          if name == "binom" { append(")") }
+          var smaller = attributes
+          smaller[.font] = NSFontManager.shared.convert(font, toSize: font.pointSize * 0.8)
+          let rows = [numerator, denominator].map {
+            [typeset($0, attributes: smaller, depth: depth + 1)]
+          }
+          result.append(grid(rows, font: font, attributes: attributes,
+            delimiters: name == "binom" ? ("(", ")") : ("", ""), fraction: name != "binom"))
           input = tail
+        } else if name == "begin", let environment = argument(&tail),
+          let delimiters = matrixDelimiters[String(environment)],
+          let end = tail.range(of: "\\end{" + environment + "}"),
+          let cells = matrixCells(tail[..<end.lowerBound]) {
+          let rows = cells.map { row in row.map { typeset($0, attributes: attributes, depth: depth + 1) } }
+          result.append(grid(rows, font: font, attributes: attributes, delimiters: delimiters))
+          input = tail[end.upperBound...]
         } else if let accent = accents[name], let body = argument(&tail) {
           render(body)
           append(accent)
@@ -144,4 +153,102 @@ enum AppearanceMath {
     }
     return result
   }
+
+  private static let matrixDelimiters = [
+    "matrix": ("", ""), "pmatrix": ("(", ")"), "bmatrix": ("[", "]"),
+    "Bmatrix": ("{", "}"), "vmatrix": ("|", "|"), "Vmatrix": ("‖", "‖"),
+    "smallmatrix": ("", ""), "cases": ("{", ""), "aligned": ("", ""), "gathered": ("", ""),
+  ]
+
+  private static func matrixCells(_ body: Substring) -> [[Substring]]? {
+    var rows: [[Substring]] = [[]]
+    var cell = body.startIndex
+    var index = cell
+    var grouping = 0
+    while index < body.endIndex {
+      let next = body.index(after: index)
+      switch body[index] {
+      case "\\":
+        if next < body.endIndex {
+          if body[next] == "\\" && grouping == 0 {
+            rows[rows.count - 1].append(body[cell..<index])
+            rows.append([])
+            cell = body.index(after: next)
+            index = cell
+            continue
+          }
+          index = next
+        }
+      case "{": grouping += 1
+      case "}": grouping -= 1
+      case "&" where grouping == 0:
+        rows[rows.count - 1].append(body[cell..<index])
+        cell = next
+      default: break
+      }
+      index = body.index(after: index)
+    }
+    rows[rows.count - 1].append(body[cell...])
+    if rows.count > 1 && rows.last?.count == 1 && rows.last?[0].allSatisfy(\.isWhitespace) == true {
+      rows.removeLast()
+    }
+    guard grouping == 0, rows.count <= 24, rows.allSatisfy({ $0.count <= 24 }) else { return nil }
+    return rows
+  }
+
+  @MainActor
+  private static func grid(
+    _ rows: [[NSAttributedString]], font: NSFont, attributes: [NSAttributedString.Key: Any],
+    delimiters: (String, String), fraction: Bool = false
+  ) -> NSAttributedString {
+    let sizes = rows.map { $0.map { $0.size() } }
+    let heights = sizes.map { max(font.pointSize, $0.map(\.height).max() ?? 0) }
+    let columns = 0..<(sizes.map(\.count).max() ?? 0)
+    let widths = columns.map { column in
+      sizes.compactMap { $0.indices.contains(column) ? $0[column].width : nil }.max() ?? 0
+    }
+    let gap = fraction ? 3.0 : font.pointSize * 0.55
+    let contentWidth = widths.reduce(0, +) + gap * CGFloat(max(0, widths.count - 1))
+    let height = ceil(heights.reduce(0, +) + 3 * CGFloat(max(0, rows.count - 1)))
+    let delimiterWidth = ceil(font.pointSize * 0.48)
+    let leading = delimiters.0.isEmpty ? 2 : delimiterWidth
+    let trailing = delimiters.1.isEmpty ? 2 : delimiterWidth
+    let width = ceil(contentWidth + leading + trailing)
+    let ink = attributes[.foregroundColor] as? NSColor ?? .labelColor
+    let image = NSImage(size: NSSize(width: width, height: height), flipped: true) { _ in
+      var y: CGFloat = 0
+      for (row, cells) in rows.enumerated() {
+        var x = leading
+        for (column, cell) in cells.enumerated() {
+          let size = sizes[row][column]
+          cell.draw(at: NSPoint(x: x + (widths[column] - size.width) / 2, y: y + (heights[row] - size.height) / 2))
+          x += widths[column] + gap
+        }
+        y += heights[row] + 3
+      }
+      if fraction {
+        ink.setFill()
+        NSBezierPath(rect: CGRect(x: 1, y: heights[0] + 1, width: width - 2, height: 1)).fill()
+      }
+      for (glyph, x) in [(delimiters.0, CGFloat.zero), (delimiters.1, width - trailing)] where !glyph.isEmpty {
+        let text = NSAttributedString(string: glyph, attributes: [.font: font, .foregroundColor: ink])
+        let size = text.size()
+        NSGraphicsContext.saveGraphicsState()
+        let transform = AffineTransform(translationByX: x, byY: 0)
+        (transform as NSAffineTransform).concat()
+        let scale = AffineTransform(scaleByX: delimiterWidth / max(1, size.width), byY: height / size.height)
+        (scale as NSAffineTransform).concat()
+        text.draw(at: .zero)
+        NSGraphicsContext.restoreGraphicsState()
+      }
+      return true
+    }
+    let attachment = NSTextAttachment()
+    attachment.image = image
+    attachment.bounds = CGRect(x: 0, y: (font.pointSize * 0.45 - height) / 2, width: width, height: height)
+    let result = NSMutableAttributedString(attachment: attachment)
+    result.addAttributes(attributes, range: NSRange(location: 0, length: result.length))
+    return result
+  }
+
 }

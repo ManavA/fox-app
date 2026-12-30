@@ -142,6 +142,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   private var shortcutsScroll: NSScrollView?
   private var shortcutLayoutWidth: CGFloat = 0
   var appearancePromptSample: String?
+  lazy var appearanceTerminalSample = AppearanceTerminalSample()
   var appearancePreviewActive = false
   lazy var appearanceGhosttyLook = workspace.live ? GhosttyLook.local() : nil
   var themeGallerySlot: Mode = .system

@@ -99,7 +99,6 @@ extension Settings {
       [weak self] value in
       guard let self, let index = environments.firstIndex(of: value) else { return }
       appearanceTerminalEnvironment = index == 0 ? nil : targets[index - 1].id
-      appearanceTerminalProject = nil
       appearanceTerminalCheckout = nil
       redrawAppearance()
     }
@@ -109,7 +108,11 @@ extension Settings {
     }
     let candidates = selected.map { projectLists[$0] } ?? projectLists.flatMap { $0 }
     var seen: Set<String> = []
-    let projects = candidates.filter { seen.insert($0.repositoryKey ?? $0.id).inserted }
+    let selectedElsewhere = projectLists.lazy.flatMap { $0 }.first {
+      ($0.repositoryKey ?? $0.id) == appearanceTerminalProject
+    }
+    let visible = candidates + (selectedElsewhere.map { [$0] } ?? [])
+    let projects = visible.filter { seen.insert($0.repositoryKey ?? $0.id).inserted }
     let labels = ["All projects"] + distinctDisplayNames(projects.map(\.name))
     let projectIndex = projects.firstIndex { ($0.repositoryKey ?? $0.id) == appearanceTerminalProject }
     let project = Choice("Project", labels, labels[projectIndex.map { $0 + 1 } ?? 0]) {
@@ -123,9 +126,12 @@ extension Settings {
       style.label("Applying settings for", -2, style.muted), project,
       style.label(selected == nil ? "across" : "on", -2, style.muted), environment,
     ]
-    if selected != nil, let key = appearanceTerminalProject {
-      let checkouts = candidates.filter { ($0.repositoryKey ?? $0.id) == key }
-      if !checkouts.isEmpty {
+    if let key = appearanceTerminalProject {
+      let matchingGroups = projectLists.enumerated().filter { index, projects in
+        (selected == nil || selected == index) && projects.contains { ($0.repositoryKey ?? $0.id) == key }
+      }
+      let checkouts = matchingGroups.first?.element.filter { ($0.repositoryKey ?? $0.id) == key } ?? []
+      if matchingGroups.count == 1 && checkouts.count > 1 {
         let titles = ["All checkouts"] + distinctDisplayNames(checkouts.map {
           ($0.path as NSString).lastPathComponent
         })
@@ -249,8 +255,11 @@ final class AppearanceTerminalScopeBar: Surface {
     var y: CGFloat = 0
     for pair in pairs {
       let label = pair[0], picker = pair[1]
-      let labelWidth = ceil(label.intrinsicContentSize.width) + 5
-      let pickerWidth = min(max(111, picker.intrinsicContentSize.width + 10), max(111, width - labelWidth - 30))
+      let scopeLabel = (label as? NSTextField)?.stringValue == "Applying settings for"
+      let labelWidth = ceil(label.intrinsicContentSize.width) + (scopeLabel ? 11 : 5)
+      let minimum: CGFloat = (picker as? Choice)?.accessibilityLabel() == "Environment" ? 146 : 111
+      let pickerWidth = min(max(minimum, picker.intrinsicContentSize.width + 10),
+        max(minimum, width - labelWidth - 30))
       if x > left && x + labelWidth + gap + pickerWidth > width - 8 {
         x = left
         y += 33

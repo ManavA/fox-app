@@ -13,9 +13,33 @@ final class QuickTerminal {
   private var pane: PaneView?
   private var target: TerminalRef?
   private var opening = false
+  private(set) var registrationMessage: String?
+
+  static let occupiedShortcut = "This shortcut is already used by the system or another app."
+
+  static func conflict(for shortcut: AttentionShortcut) -> String? {
+    guard shortcut.modifiers.nonzeroBitCount == 1 else { return nil }
+    switch Int(shortcut.modifiers) {
+    case shiftKey:
+      return "Shift combinations are used for typing and text selection. Add another modifier."
+    case cmdKey:
+      let actions = ["a": "Select All", "c": "Copy", "f": "Find", "n": "New", "o": "Open",
+        "p": "Print", "q": "Quit", "s": "Save", "t": "New Tab", "v": "Paste",
+        "w": "Close Window", "x": "Cut", "z": "Undo"]
+      if let action = actions[shortcut.key] { return "This shortcut is \(action) in most apps." }
+      return ["l", " ", "tab"].contains(shortcut.key) ? occupiedShortcut : nil
+    case controlKey where ["c", "d", "z"].contains(shortcut.key):
+      return "This shortcut controls running commands in terminals."
+    case optionKey where shortcut.key == "tab":
+      return "The system uses Alt+Tab to switch apps."
+    default:
+      return nil
+    }
+  }
 
   func set(_ shortcut: AttentionShortcut?, owner: Application) -> Bool {
     self.owner = owner
+    registrationMessage = nil
     guard shortcut != binding else { return true }
     guard let shortcut else {
       if let registration { UnregisterEventHotKey(registration) }
@@ -24,11 +48,18 @@ final class QuickTerminal {
       panel?.orderOut(nil)
       return true
     }
-    guard shortcut.keyCode < 128, shortcut.modifiers != 0, prepare() else { return false }
+    if let message = Self.conflict(for: shortcut) {
+      registrationMessage = message
+      return false
+    }
+    guard shortcut.keyCode < 128, shortcut.modifiers != 0, prepare() else {
+      registrationMessage = Self.occupiedShortcut
+      return false
+    }
     var replacement: EventHotKeyRef?
     guard RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers,
       EventHotKeyID(signature: 0x464F_5854, id: 1), GetApplicationEventTarget(), 0, &replacement) == noErr
-    else { return false }
+    else { registrationMessage = Self.occupiedShortcut; return false }
     if let registration { UnregisterEventHotKey(registration) }
     registration = replacement
     binding = shortcut
@@ -129,14 +160,19 @@ extension Settings {
     let button = ShortcutButton(title: title, target: nil, action: nil)
     button.toolTip = title
     button.setAccessibilityLabel("Quick terminal shortcut")
-    let status = NSTextField(wrappingLabelWithString: "")
+    let initialMessage = workspace.owner?.root.quickTerminal.registrationMessage
+    let status = NSTextField(wrappingLabelWithString: initialMessage ?? "")
     status.font = workspace.s.font(-3)
-    status.textColor = workspace.s.muted
-    button.recordStatus = { [weak button, weak status] message in
-      status?.stringValue = message ?? (button?.isRecording == true ? "Press your shortcut. Esc cancels." : "")
-    }
+    status.textColor = initialMessage == nil ? workspace.s.muted : workspace.s.red
+    var shortcutError: String?
     button.recordEvent = { [weak self] event in
-      self?.saveQuickTerminalShortcut(event.flatMap(AttentionShortcut.init)) ?? false
+      guard let self else { return false }
+      let shortcut = event.flatMap(AttentionShortcut.init)
+      shortcutError = shortcut.flatMap(QuickTerminal.conflict)
+      if shortcutError != nil { return false }
+      let saved = saveQuickTerminalShortcut(shortcut)
+      if !saved { shortcutError = workspace.owner?.root.quickTerminal.registrationMessage }
+      return saved
     }
     let reset: ActionButton? = shortcut.map { _ in
       let control = workspace.s.button("", "arrow.counterclockwise") { [weak self] in
@@ -145,9 +181,20 @@ extension Settings {
       control.setAccessibilityLabel("Turn off the quick terminal")
       return control
     }
+    let hintColor = workspace.s.muted
+    let errorColor = workspace.s.red
     rows.item("Quick terminal",
       "A shortcut that drops a terminal over any app, in the project you have open. Press it again to hide the terminal. Off until you set a shortcut.",
       controls: [button], reset: reset, liveStatus: status)
+    button.recordStatus = { [weak button, weak status, weak rows] message in
+      let failed = message == "Could not set shortcut"
+      let displayed = failed ? shortcutError ?? QuickTerminal.occupiedShortcut : message
+      status?.stringValue = displayed ?? (button?.isRecording == true ? "Press your shortcut. Esc cancels." : "")
+      status?.textColor = failed ? errorColor : hintColor
+      rows?.needsLayout = true
+      rows?.layoutSubtreeIfNeeded()
+      if let status, !status.isHidden { status.scrollToVisible(status.bounds) }
+    }
   }
 
   func saveQuickTerminalShortcut(_ shortcut: AttentionShortcut?) -> Bool {

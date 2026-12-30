@@ -341,7 +341,7 @@ import AppKit
             return true
           }
           let modes: [Mode] = [.light, .dark].filter { owners[$0] == look.id }
-          let card = AppearanceCard(label: look.label, selected: preferences.look == look || !modes.isEmpty,
+          let card = AppearanceCard(label: look.label, selected: owners.isEmpty ? preferences.look == look : !modes.isEmpty,
             style: style, preview: preview, previewHeight: 42, selectedHalves: modes.count == 2 ? [] : modes) {
             [choose] in choose(look)
           }

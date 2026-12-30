@@ -66,13 +66,14 @@ extension Settings {
 }
 
 @MainActor
-private final class SidebarAppearanceEditor: Surface {
+final class SidebarAppearanceEditor: Surface {
   private let style: Style
   private var model: AppearanceSidebarRows
   private var lane = "top"
   private var index = 0
   private var changed: ((AppearanceSidebarRows) -> Void)?
   private var several = false
+  private var sampleSelection: String? = "sample-0"
   private var sampleWidth = 256
   private var sampleTitles = SidebarAppearanceEditor.titles
   private static let titles = [
@@ -265,9 +266,14 @@ private final class SidebarAppearanceEditor: Surface {
     let preview = SourceList(previewStyle)
     let decoder = JSONDecoder()
     let chats: [[String: Any]] = sampleTitles.enumerated().map { index, title in
-      ["id": "sample-\(index)", "projectID": index.isMultiple(of: 2) ? "trail-map" : "field-notes",
+      let isTrail = index.isMultiple(of: 2)
+      return ["id": "sample-\(index)", "projectID": index.isMultiple(of: 2) ? "trail-map" : "field-notes",
         "title": title, "status": ["idle", "working", "idle"][index % 3],
         "updatedAt": 0, "unread": index == 4,
+        "branch": isTrail ? "feat/distance" : "docs/observations",
+        "sidebarPullRequests": [["number": 12 + index, "url": "https://example.com/pull/\(12 + index)"]],
+        "sidebarIssues": [["displayKey": "MAP-\(24 + index)", "title": title,
+          "url": "https://example.com/issues/\(24 + index)"]],
         "model": ["instanceId": index.isMultiple(of: 2) ? "codex" : "claude",
           "model": index.isMultiple(of: 2) ? "gpt-5.4" : "claude-sonnet"]]
     }
@@ -276,7 +282,10 @@ private final class SidebarAppearanceEditor: Surface {
         ["id": "trail-map", "name": "trail-map", "path": "/sample/trail-map"],
         ["id": "field-notes", "name": "field-notes", "path": "/sample/field-notes"],
       ],
-      "chats": chats, "groups": [], "stale": false,
+      "chats": chats + [
+        ["id": "sample-worker", "parentID": "sample-0", "projectID": "trail-map",
+          "title": "Check the route", "status": "working", "updatedAt": 0, "unread": false],
+      ], "groups": [], "stale": false,
     ]
     let logos = """
       [{"instanceId":"codex","displayName":"Codex","driver":"codex","models":[]},
@@ -286,9 +295,20 @@ private final class SidebarAppearanceEditor: Surface {
       let shell = try? decoder.decode(ShellState.self, from: data),
       let providers = try? decoder.decode([Provider].self, from: Data(logos.utf8))
     else { return }
+    preview.isAppearanceSample = true
     preview.providers = Dictionary(uniqueKeysWithValues: providers.map { ($0.instanceId, $0) })
-    preview.environmentName = several ? "trail-map" : nil
-    preview.update(shell, "sample-0")
+    preview.terminalCounts = ["sample-0": 2, "sample-1": 1]
+    if several {
+      preview.environmentNamesByChat = Dictionary(uniqueKeysWithValues: sampleTitles.indices.map {
+        ("sample-\($0)", $0.isMultiple(of: 2) ? "trail-map" : "field-notes")
+      })
+    }
+    preview.choose = { [weak self, weak preview] chat in
+      guard let self else { return }
+      sampleSelection = sampleSelection == chat.id ? nil : chat.id
+      preview?.update(shell, sampleSelection)
+    }
+    preview.update(shell, sampleSelection)
     preview.paint(style.sidebar, 8, style.line)
     put(preview, 520, 62, CGFloat(sampleWidth), 322)
     previewView = preview

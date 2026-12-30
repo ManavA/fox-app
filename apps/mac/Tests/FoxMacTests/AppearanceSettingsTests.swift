@@ -229,7 +229,13 @@ extension AppearanceSettingsTests {
     func render(_ source: String) -> String {
       AppearanceMath.render(source, font: .systemFont(ofSize: 15), attributes: [:]).string
     }
-    #expect(render(#"\frac{\alpha}{x^2}"#) == "α⁄x2")
+    for equation in [#"\frac{\alpha}{x^2}"#, #"\begin{pmatrix}1&2\\3&4\end{pmatrix}"#] {
+      let result = AppearanceMath.render(equation, font: .systemFont(ofSize: 15), attributes: [:])
+      let attachment = result.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment
+      #expect(result.length == 1)
+      #expect(attachment?.image != nil)
+      #expect((attachment?.bounds.height ?? 0) > 20)
+    }
     #expect(render(#"\hat{x}"#) == "x\u{0302}")
     #expect(render(#"\unknown{a}"#) == #"\unknown{a}"#)
   }
@@ -394,6 +400,237 @@ extension AppearanceSettingsTests {
     settings.redrawAppearance()
     #expect(shows("Environment-wide setting. Select All projects to change it."))
     #expect(try !switchFor("Highlight terminal input").isEnabled)
+  }
+
+  @Test func appearanceSeparateOwnersDoNotSelectInactiveBase() throws {
+    var preferences = Preferences()
+    preferences.chooseTheme(.classic, for: .light)
+    preferences.chooseTheme(.oled, for: .dark)
+    let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    settings.select(.appearance)
+    let cards = descendants(settings).compactMap { $0 as? AppearanceCard }
+    for (name, state): (String, NSControl.StateValue) in [("Fox", .off), ("Classic", .on), ("OLED", .on)] {
+      #expect(try #require(cards.first { $0.accessibilityLabel() == name }).state == state)
+    }
+  }
+
+  @Test func appearanceTerminalMenuSelectsDuplicateNamesByIdentity() throws {
+    var preferences = Preferences()
+    preferences.customThemes = [CustomTheme(id: "trail-map", name: "Paper", light: Look.fox.light, dark: nil)]
+    let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    settings.select(.appearance)
+    let choice = try #require(descendants(settings).compactMap { $0 as? Choice }.first {
+      $0.accessibilityLabel() == "Terminal colors"
+    })
+    let paper = try #require(choice.itemArray.indices.filter { choice.itemArray[$0].title == "Paper" }.last)
+    choice.selectItem(at: paper)
+    choice.change()
+    #expect(settings.workspace.p.terminalThemeID == "trail-map")
+  }
+
+  @Test func appearanceTerminalFontChangeKeepsLiveInput() throws {
+    let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    settings.select(.appearance)
+    func input() throws -> AppearanceTerminalSample {
+      try #require(descendants(settings).compactMap { $0 as? AppearanceTerminalSample }.first)
+    }
+    let original = try input()
+    original.insertText("trail-map", replacementRange: original.selectedRange())
+    let size = try #require(descendants(settings).compactMap { $0 as? Choice }.first {
+      $0.accessibilityLabel() == "Monospace font size"
+    })
+    size.selectItem(withTitle: "18 px")
+    size.change()
+    #expect(try input() === original)
+    #expect(try input().string.hasSuffix("trail-map"))
+    #expect(try input().font?.pointSize == 18)
+  }
+
+  @Test func appearanceQuickTerminalShowsLiveHintAndConflict() throws {
+    let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    settings.select(.appearance)
+    settings.frame.size = NSSize(width: 1080, height: 760)
+    settings.layoutSubtreeIfNeeded()
+    let button = try #require(descendants(settings).compactMap { $0 as? ShortcutButton }.first)
+    func press(_ keyCode: UInt16, _ character: String, _ flags: NSEvent.ModifierFlags = []) throws {
+      let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+        timestamp: 0, windowNumber: 0, context: nil, characters: character,
+        charactersIgnoringModifiers: character, isARepeat: false, keyCode: keyCode))
+      button.keyDown(with: event)
+      settings.layoutSubtreeIfNeeded()
+    }
+    func status(_ message: String) throws -> NSTextField {
+      try #require(descendants(settings).compactMap { $0 as? NSTextField }.first { $0.stringValue == message })
+    }
+    try press(49, " ")
+    let hint = try status("Press your shortcut. Esc cancels.")
+    #expect(hint.frame.height >= 14)
+    #expect(!hint.isHidden)
+    try press(53, "\u{1b}")
+    #expect(hint.isHidden)
+    try press(49, " ")
+    try press(8, "c", .command)
+    let conflict = try status("This shortcut is Copy in most apps.")
+    #expect(conflict.frame.height >= 14)
+    #expect(!conflict.isHidden)
+    #expect(settings.workspace.p.quickTerminalShortcut == nil)
+    try press(49, " ")
+    try press(17, "t", [.control, .shift])
+    #expect(settings.workspace.p.quickTerminalShortcut?.key == "t")
+    let clear = try #require(descendants(settings).compactMap { $0 as? ActionButton }.first {
+      $0.accessibilityLabel() == "Turn off the quick terminal"
+    })
+    clear.run?()
+    #expect(settings.workspace.p.quickTerminalShortcut == nil)
+  }
+
+  @Test func appearanceTypographyStacksPickersAtMinimumWidth() throws {
+    let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    settings.select(.appearance)
+    settings.frame.size = NSSize(width: 750, height: 600)
+    settings.layoutSubtreeIfNeeded()
+    let choice = try #require(descendants(settings).compactMap { $0 as? Choice }.first {
+      $0.accessibilityLabel() == "Monospace font family"
+    })
+    let row = try #require(choice.superview)
+    let title = try #require(row.subviews.compactMap { $0 as? NSTextField }.first {
+      $0.stringValue == "Monospace font"
+    })
+    #expect(choice.frame.minY >= title.frame.maxY)
+    #expect(title.frame.width >= title.intrinsicContentSize.width)
+  }
+
+  @Test func appearanceTerminalEnvironmentChangeKeepsProject() throws {
+    let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    settings.select(.appearance)
+    settings.appearanceTerminalProject = "trail-map"
+    settings.appearanceTerminalCheckout = "field-notes"
+    settings.redrawAppearance()
+    let environment = try #require(descendants(settings).compactMap { $0 as? Choice }.first {
+      $0.accessibilityLabel() == "Environment"
+    })
+    environment.selectItem(at: 1)
+    environment.change()
+    #expect(settings.appearanceTerminalProject == "trail-map")
+    #expect(settings.appearanceTerminalCheckout == nil)
+  }
+
+  @Test func appearanceCommunityCatalogSearchesAndInstallsWithoutSelecting() async throws {
+    let package = try #require(Data(base64Encoded: "UEsDBBQAAAAIANZEnl0ypKMASQAAAF8AAAAaAAAAZXh0ZW5zaW9uL3RoZW1lcy9iYXNlLmpzb26r1tdX8MwrSS1KS0xOVUjOz8kvKuZSgtBKVtVKqSmZJflFemn5RanpRfmleSlKVkrKhuYgqKSjAJNOSkzORki7OYKgkk6tTi0AUEsDBBQAAAAIANZEnl0h06GXPQAAADwAAAAbAAAAZXh0ZW5zaW9uL3RoZW1lcy9saWdodC5qc29uq1bKzEvOKU1JVbJS0tNPSixO1csqzs9T0lFKzs/JLypWsqpWSstPLi12yi9KSS0CqlI2NDQycnZWqq0FAFBLAQIUAxQAAAAIANZEnl0ypKMASQAAAF8AAAAaAAAAAAAAAAAAAACAAQAAAABleHRlbnNpb24vdGhlbWVzL2Jhc2UuanNvblBLAQIUAxQAAAAIANZEnl0h06GXPQAAADwAAAAbAAAAAAAAAAAAAACAAYEAAABleHRlbnNpb24vdGhlbWVzL2xpZ2h0Lmpzb25QSwUGAAAAAAIAAgCRAAAA9wAAAAAA"))
+    let checksum = "12b1b65c874d121ae2e65a5bc0dbb0a4565b936e0e86923809eb814958edaecc"
+    let catalog = AppearanceThemeCatalog(fetch: { url, method, _ in
+      switch (url.path, method) {
+      case ("/api/-/search", "GET"):
+        let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        #expect(params?.contains(URLQueryItem(name: "query", value: "trail-map")) == true)
+        #expect(params?.contains(URLQueryItem(name: "sortBy", value: "rating")) == true)
+        return Data(#"{"extensions":[{"namespace":"trail-map","name":"field-notes"}]}"#.utf8)
+      case ("/api/trail-map/field-notes", "GET"):
+        return Data(#"""
+          {"namespace":"trail-map","name":"field-notes","version":"1.0.0","license":"MIT",
+          "files":{"manifest":"https://open-vsx.org/manifest","sha256":"https://open-vsx.org/checksum",
+          "download":"https://open-vsx.org/extension.vsix"}}
+          """#.utf8)
+      case ("/manifest", "GET"):
+        return Data(#"""
+          {"license":"MIT","contributes":{"themes":[
+          {"path":"./themes/light.json","label":"field-notes","uiTheme":"vs"}]}}
+          """#.utf8)
+      case ("/checksum", "GET"): return Data(checksum.utf8)
+      case ("/extension.vsix", "HEAD"): return Data()
+      case ("/extension.vsix", "GET"): return package
+      default: throw URLError(.badURL)
+      }
+    })
+    let entries = try await catalog.search("trail-map", sort: .rating)
+    let entry = try #require(entries.first)
+    let themes = try await catalog.install(entry)
+    let theme = try #require(themes.first)
+    #expect(theme.name == "field-notes")
+    #expect(theme.light?.accent == 0x1122CC)
+    #expect(theme.id.hasPrefix(entry.prefix))
+    var preferences = Preferences()
+    preferences.chooseTheme(.classic, for: .light)
+    preferences.chooseTheme(.oled, for: .dark)
+    preferences.replaceAppearanceThemeCollection(prefix: entry.prefix, themes: themes)
+    #expect(preferences.theme(for: .light) == .classic)
+    #expect(preferences.theme(for: .dark) == .oled)
+    preferences.chooseTheme(theme.look, for: .light)
+    preferences.replaceAppearanceThemeCollection(prefix: entry.prefix, themes: themes)
+    #expect(preferences.theme(for: .light).id == theme.id)
+  }
+
+  @Test func appearanceLibraryEditsDoNotClaimAThemeHalf() {
+    var preferences = Preferences()
+    preferences.chooseTheme(.classic, for: .light)
+    preferences.chooseTheme(.oled, for: .dark)
+    var theme = CustomTheme(id: "field-notes", name: "field-notes", light: Look.fox.light, dark: Look.fox.dark)
+    preferences.saveAppearanceTheme(theme, activate: false)
+    #expect(preferences.theme(for: .light) == .classic)
+    #expect(preferences.theme(for: .dark) == .oled)
+    preferences.chooseTheme(theme.look, for: .dark)
+    theme.dark?.text = 0xEEEEEE
+    preferences.saveAppearanceTheme(theme, activate: false)
+    #expect(preferences.theme(for: .dark).dark?.text == 0xEEEEEE)
+    #expect(preferences.theme(for: .light) == .classic)
+  }
+
+  @Test func appearanceTerminalSampleShowsStatusColorsInBothModes() throws {
+    for mode: Mode in [.light, .dark] {
+      var preferences = Preferences()
+      preferences.mode = mode
+      let preview = AppearanceSample(style: Style(preferences, offscreen: true), kind: .terminal)
+      let sample = try #require(descendants(preview).compactMap { $0 as? AppearanceTerminalSample }.first)
+      let buffer = sample.string as NSString
+      let storage = try #require(sample.textStorage)
+      let colors = ["85 passed", "2 warnings", "0 failed"].compactMap {
+        storage.attribute(.foregroundColor, at: buffer.range(of: $0).location, effectiveRange: nil) as? NSColor
+      }
+      #expect(Set(colors).count == 3)
+      #expect(storage.attribute(.backgroundColor, at: buffer.range(of: "READY").location, effectiveRange: nil) is NSColor)
+    }
+  }
+
+  @Test func appearancePanelAnimationStartsWithAllThreePanelsOpen() {
+    let preview = AppearancePanelAnimation(style: Style(Preferences(), offscreen: true), duration: 0)
+    preview.frame.size = NSSize(width: 112, height: 40)
+    preview.layoutSubtreeIfNeeded()
+    #expect(preview.panelsOpen)
+    #expect(preview.subviews.prefix(3).allSatisfy { $0.frame.width > 0 && $0.frame.height > 0 })
+    preview.performClick(nil)
+    #expect(!preview.panelsOpen)
+    #expect(preview.subviews.prefix(3).allSatisfy { $0.frame.width == 0 || $0.frame.height == 0 })
+    preview.performClick(nil)
+    #expect(preview.panelsOpen)
+  }
+
+  @Test func appearanceSidebarSamplesExerciseEveryMetadataChip() throws {
+    let layout = AppearanceSidebarRows([
+      "top": ["projectIcon", "branch:wide", "environment:wide", "agents"],
+      "middle": ["title"],
+      "bottom": ["terminals", "subagents", "pullRequest", "issues"],
+      "hidden": [],
+    ])
+    let editor = SidebarAppearanceEditor(Style(Preferences(), offscreen: true), layout: layout)
+    func labels() throws -> [String] {
+      let preview = try #require(descendants(editor).compactMap { $0 as? SourceList }.first)
+      let entries = 0..<preview.numberOfRows(in: preview.table)
+      return entries.flatMap { row in
+        (preview.tableView(preview.table, viewFor: nil, row: row).map(descendants) ?? [])
+          .compactMap { ($0 as? NSTextField)?.stringValue }
+      }
+    }
+    let first = try labels()
+    for value in ["feat/distance", "docs/observations", "›_ 2", "⬡ 1", "#12", "MAP-24"] {
+      #expect(first.contains(value), "Missing sample for \(value)")
+    }
+    let environments = try #require(descendants(editor).compactMap { $0 as? Choice }.first {
+      $0.accessibilityLabel() == "Preview environments"
+    })
+    environments.selectItem(withTitle: "Multiple environments")
+    environments.change()
+    let multi = try #require(descendants(editor).compactMap { $0 as? SourceList }.first)
+    #expect(Set(multi.environmentNamesByChat.values) == ["trail-map", "field-notes"])
   }
 
   private func descendants(_ view: NSView) -> [NSView] {

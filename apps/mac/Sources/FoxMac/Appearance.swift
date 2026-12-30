@@ -557,6 +557,7 @@ class Choice: NSPopUpButton {
   var choose: ((String) -> Void)?
   private var chevron: NSImageView?
   var shownTitle: String?
+  var chooseItem: ((NSMenuItem) -> Void)?
   init(
     _ name: String, _ options: [String], _ selected: String, _ choose: @escaping (String) -> Void
   ) {
@@ -570,7 +571,11 @@ class Choice: NSPopUpButton {
     action = #selector(change)
   }
   required init?(coder: NSCoder) { fatalError() }
-  @objc func change() { if let value = titleOfSelectedItem { choose?(value) } }
+  @objc func change() {
+    guard let item = selectedItem else { return }
+    if let chooseItem { chooseItem(item) }
+    else { choose?(item.title) }
+  }
 
   func useSettingsStyle(_ style: Style, general: Bool = false) {
     guard chevron == nil else { return }

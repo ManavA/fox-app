@@ -158,6 +158,25 @@ struct CustomTheme: Codable, Equatable, Identifiable {
 }
 
 extension Preferences {
+  mutating func saveAppearanceTheme(_ theme: CustomTheme, activate: Bool) {
+    var library = customThemes ?? []
+    if let index = library.firstIndex(where: { $0.id == theme.id }) {
+      library[index] = theme
+    } else {
+      library.append(theme)
+    }
+    customThemes = library
+    if activate { chooseTheme(theme.look, for: .system) }
+  }
+
+  mutating func replaceAppearanceThemeCollection(prefix: String, themes: [CustomTheme]) {
+    let library = (customThemes ?? []).filter { !$0.id.hasPrefix(prefix) }
+    customThemes = library + themes
+    let ids = Set(themes.map(\.id))
+    if let lightTheme, lightTheme.hasPrefix(prefix), !ids.contains(lightTheme) { self.lightTheme = nil }
+    if let darkTheme, darkTheme.hasPrefix(prefix), !ids.contains(darkTheme) { self.darkTheme = nil }
+  }
+
   func theme(for mode: Mode) -> Look {
     let selected = mode == .light ? lightTheme : darkTheme
     let fallback =
@@ -209,7 +228,7 @@ extension Settings {
   func showAppearanceCards(_ rows: SettingsRows) {
     let preferences = workspace.p
     let style = workspace.s
-    rows.section("Look", framed: false)
+    rows.section("Look", framed: false, gapAfter: 42)
     rows.block(
       SettingsLookCards(style: style, selection: preferences.appLook ?? (style.terminal ? .terminal : .standard)) {
         [weak self] look in self?.change { $0.appLook = look }
@@ -461,22 +480,14 @@ extension Settings {
       self?.installNativeTheme(CustomTheme(id: id, name: title,
         light: lightSelected || both ? lightWells.updatedColors() : existing?.light,
         dark: !lightSelected || both ? darkWells.updatedColors() : existing?.dark,
-        css: customCSS.isEmpty ? nil : customCSS))
+        css: customCSS.isEmpty ? nil : customCSS), activate: existing == nil || creating)
       return nil
     }
   }
 
-  private func installNativeTheme(_ theme: CustomTheme) {
+  private func installNativeTheme(_ theme: CustomTheme, activate: Bool = true) {
     change { preferences in
-      var library = preferences.customThemes ?? []
-      if let old = library.firstIndex(where: { $0.id == theme.id }) {
-        library[old] = theme
-      } else {
-        library.append(theme)
-      }
-      preferences.customThemes = library
-      if theme.light != nil { preferences.chooseTheme(theme.look, for: .light) }
-      if theme.dark != nil { preferences.chooseTheme(theme.look, for: .dark) }
+      preferences.saveAppearanceTheme(theme, activate: activate)
     }
   }
 
@@ -495,6 +506,16 @@ extension Settings {
   private func importNativeTheme() {
     guard let window else { return }
     let form = SettingsForm(title: "Add theme", verb: "Add theme")
+    let catalog = AppearanceThemeSearch(style: workspace.s)
+    catalog.isInstalled = { [weak self] entry in
+      self?.workspace.p.customThemes?.contains { $0.id.hasPrefix(entry.prefix) } == true
+    }
+    catalog.didInstall = { [weak self, weak form] entry, themes in
+      self?.change { $0.replaceAppearanceThemeCollection(prefix: entry.prefix, themes: themes) }
+      form?.dismiss()
+    }
+    form.block(catalog, height: 259)
+    form.block(workspace.s.label("or import a file", -3, workspace.s.muted), height: 18)
     let review = AppearanceThemeImportReview()
     let dropZone = AppearanceThemeDropZone(style: workspace.s)
     let json = NSTextView.scrollableTextView()
@@ -513,6 +534,8 @@ extension Settings {
         editor.string = review.source
         status.stringValue = ""
       } catch {
+        fileLabel.stringValue = "Drop a T3 Code, VS Code, Ghostty or iTerm2 file"
+        editor.string = ""
         status.stringValue = "That theme file is invalid."
       }
     }
@@ -532,7 +555,7 @@ extension Settings {
     form.add("Theme file", dropZone, height: 63)
     form.add("Theme JSON", json, height: 180)
     form.block(status, height: 19)
-    form.present(on: window) { [weak self] in
+    form.present(on: window, onClose: { catalog.cancel() }) { [weak self] in
       guard let themes = try? review.themes(for: editor.string), !themes.isEmpty else {
         return "That theme file is invalid."
       }
@@ -543,12 +566,18 @@ extension Settings {
 
   private func applyImports(_ themes: [CustomTheme]) {
     guard let first = themes.first else { return }
-    confirmNativeThemeImport(first) { [weak self] in self?.applyImports(Array(themes.dropFirst())) }
+    if themes.count == 1 { confirmNativeThemeImport(first, activate: true) }
+    else { importThemeBatch(themes[...]) }
   }
 
-  private func confirmNativeThemeImport(_ theme: CustomTheme, done: @escaping () -> Void = {}) {
+  private func importThemeBatch(_ themes: ArraySlice<CustomTheme>) {
+    guard let first = themes.first else { return }
+    confirmNativeThemeImport(first, activate: false) { [weak self] in self?.importThemeBatch(themes.dropFirst()) }
+  }
+
+  private func confirmNativeThemeImport(_ theme: CustomTheme, activate: Bool, done: @escaping () -> Void = {}) {
     guard let old = workspace.p.customThemes?.first(where: { $0.name.caseInsensitiveCompare(theme.name) == .orderedSame }),
-      let window else { installNativeTheme(theme); done(); return }
+      let window else { installNativeTheme(theme, activate: activate); done(); return }
     let alert = NSAlert()
     alert.messageText = "Already installed"
     alert.informativeText = theme.name
@@ -559,9 +588,9 @@ extension Settings {
       defer { done() }
       if result == .alertFirstButtonReturn {
         self?.installNativeTheme(CustomTheme(id: old.id, name: theme.name,
-          light: theme.light ?? old.light, dark: theme.dark ?? old.dark, css: theme.css ?? old.css))
+          light: theme.light ?? old.light, dark: theme.dark ?? old.dark, css: theme.css ?? old.css), activate: activate)
       } else if result == .alertSecondButtonReturn {
-        self?.installNativeTheme(CustomTheme(id: theme.id, name: theme.name + " copy", light: theme.light, dark: theme.dark, css: theme.css))
+        self?.installNativeTheme(CustomTheme(id: theme.id, name: theme.name + " copy", light: theme.light, dark: theme.dark, css: theme.css), activate: activate)
       }
     }
   }
@@ -576,6 +605,9 @@ final class AppearanceThemeImportReview {
   private static let maxBytes = 1_048_576
 
   func stage(_ urls: [URL]) throws {
+    imports = []
+    source = ""
+    name = "Imported theme"
     guard (1...24).contains(urls.count) else { throw CocoaError(.fileReadCorruptFile) }
     let parsed = try urls.map { url in
       let metadata = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])

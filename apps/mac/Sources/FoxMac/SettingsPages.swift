@@ -80,7 +80,7 @@ import FoxKit
         let gap: CGFloat
         if let override = section.gapAfter { gap = override }
         else if embedded { gap = 1 }
-        else if appearancePage && section.title.stringValue == "Color scheme" { gap = 27 }
+        else if appearancePage && section.title.stringValue == "Color scheme" { gap = 26 }
         else if !general { gap = 32 }
         else if sectionIndex == sections.count - 1 { gap = 48 }
         else { gap = sections[sectionIndex + 1].title.stringValue.isEmpty ? 30 : 36 }
@@ -327,7 +327,9 @@ import FoxKit
       let titleHeight = ceil(title.font?.boundingRectForFont.height ?? 16) + 2
       let stateHeight = ceil(state.font?.boundingRectForFont.height ?? 15) + 2
       let top: CGFloat = 12
-      let stacked = general && width < 450 && !controls.isEmpty
+      let fontPickers = appearancePage && controls.count == 2 &&
+        controls.allSatisfy { ($0 as? Choice)?.accessibilityLabel()?.hasPrefix(name + " ") == true }
+      let stacked = (general && width < 450 || fontPickers && width < 585) && !controls.isEmpty
       var right = width - 16
       separator.isHidden = !separated
       put(separator, 1, 0, width - 2, 0.5)
@@ -339,10 +341,12 @@ import FoxKit
         case "Navigation entries": choiceWidth = 229
         case "Project order": choiceWidth = 176
         case "Terminal colors": choiceWidth = 192
+        case _ where fontPickers && control === controls.first: choiceWidth = 176
         default: choiceWidth = 160
         }
         let preferredWidth: CGFloat
         if control is Choice { preferredWidth = choiceWidth }
+        else if control is AppearancePanelAnimation { preferredWidth = 112 }
         else if (control as? ActionButton)?.toolTip == "Customize Sidebar chat rows" { preferredWidth = 160 }
         else if (control as? NSTextField)?.stringValue == "Blink" { preferredWidth = 30 }
         else if control is NSTextField { preferredWidth = general ? 64 : 220 }
@@ -351,7 +355,8 @@ import FoxKit
         else { preferredWidth = intrinsic + 6 }
         let controlWidth = min(max(36, preferredWidth), max(36, floor(width * 0.40)))
         right -= controlWidth
-        let height = control is NSSwitch ? (general ? 22 : control.intrinsicContentSize.height) : 28
+        let height = control is NSSwitch ? (general ? 22 : control.intrinsicContentSize.height)
+          : control is AppearancePanelAnimation ? control.intrinsicContentSize.height : 28
         let controlContentWidth = control is NSSwitch ? (general ? 34 : intrinsic) : controlWidth
         positions.append((control, right + controlWidth - controlContentWidth + (general && control is NSSwitch ? 2 : 0), controlContentWidth, height))
         right -= 12
@@ -380,6 +385,7 @@ import FoxKit
         put(state, left, top + titleSize + (general ? 5 : 2), labelWidth, max(stateHeight, height))
         y += max(stateHeight, height) + 2
       }
+      if let status { status.isHidden = status.stringValue.isEmpty }
       if let status, !status.stringValue.isEmpty {
         let bounds = NSRect(x: 0, y: 0, width: labelWidth, height: 2000)
         let height = max(stateHeight, ceil(status.cell?.cellSize(forBounds: bounds).height ?? stateHeight))
@@ -406,7 +412,16 @@ import FoxKit
       if general && icon.image != nil { put(icon, 15, titleY + 3, 10, 10) }
       else { put(icon, 14, (rowHeight - 19) / 2, 19, 19) }
       for (control, x, controlWidth, height) in positions {
-        if stacked, controls.count == 1 {
+        if stacked, fontPickers {
+          let gap: CGFloat = 8
+          let sizeWidth = min(160, floor((labelWidth - gap) / 2))
+          let familyWidth = labelWidth - sizeWidth - gap
+          if control === controls.first {
+            put(control, left, y + 10, familyWidth, height)
+          } else {
+            put(control, left + familyWidth + gap, y + 10, sizeWidth, height)
+          }
+        } else if stacked, controls.count == 1 {
           put(control, left, y + 10, control is Choice ? labelWidth : controlWidth, height)
         } else {
           put(control, x, stacked ? y + 10 : round((rowHeight - height) / 2), controlWidth, height)

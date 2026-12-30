@@ -65,7 +65,7 @@ extension Settings {
       separate ? "Code blocks, diffs, and file previews." : "Code blocks, diffs, file previews, and the terminal.",
       \.fontFamilyCode, \.fontSizeCode, legacyFamily: p.terminalFont, installedDefault: "Menlo",
       defaultSize: p.terminalFontSize ?? 13, range: 10...18, fixed: true,
-      sample: AppearanceSample(style: workspace.s, kind: separate ? .diff : .diffAndTerminal, terminalTheme: p.appearanceTerminalTheme(workspace.s)))
+      sample: AppearanceSample(style: workspace.s, kind: separate ? .diff : .diffAndTerminal, terminalTheme: p.appearanceTerminalTheme(workspace.s), terminalInput: appearanceTerminalSample))
     appearanceChoice(rows, "Code colors", "Colors for code in chat, files and changes. Each has a light and a dark version.",
       \.codeTheme, default: "fox", options: AppearanceCodeColors.choices)
     appearanceToggle(rows, "Word wrap", "Wrap long lines in code blocks, diffs, and file previews by default.",
@@ -87,7 +87,7 @@ extension Settings {
       appearanceFont(rows, "Terminal font", "Terminal output, independent from code blocks and diffs.",
         \.fontFamilyTerminal, \.fontSizeTerminal, legacyFamily: p.terminalFont,
         installedDefault: workspace.s.monospaceFont ?? "Menlo", defaultSize: p.terminalFontSize ?? 12,
-        range: 8...20, fixed: true, sample: AppearanceSample(style: workspace.s, kind: .terminal, terminalTheme: p.appearanceTerminalTheme(workspace.s)))
+        range: 8...20, fixed: true, sample: AppearanceSample(style: workspace.s, kind: .terminal, terminalTheme: p.appearanceTerminalTheme(workspace.s), terminalInput: appearanceTerminalSample))
     }
     let ghosttyID = "native-ghostty-terminal"
     let ghostty = appearanceGhosttyLook
@@ -173,9 +173,18 @@ extension Settings {
     let selected = options.first { $0.0 == value }?.1 ?? [
       "pill": "Version pill", "none": "None",
     ][value] ?? options[0].1
-    let labels = options.map(\.1)
-    let control = Choice(title, labels.contains(selected) ? labels : [selected] + labels, selected) { [weak self] label in
-      guard let value = options.first(where: { $0.1 == label })?.0 else { return }
+    let control = Choice(title, [], "") { _ in }
+    if !options.contains(where: { $0.0 == value }) {
+      control.menu?.addItem(NSMenuItem(title: selected, action: nil, keyEquivalent: ""))
+    }
+    for (id, label) in options {
+      let item = NSMenuItem(title: label, action: nil, keyEquivalent: "")
+      item.representedObject = id
+      control.menu?.addItem(item)
+    }
+    control.select(control.itemArray.first { ($0.representedObject as? String) == value } ?? control.itemArray.first)
+    control.chooseItem = { [weak self] item in
+      guard let value = item.representedObject as? String else { return }
       self?.change {
         prepare?(&$0, value)
         $0[keyPath: key] = value
@@ -402,38 +411,67 @@ private final class AppearanceSliderCell: NSSliderCell {
   }
 }
 
-private final class AppearancePanelAnimation: Surface {
-  private let panel = Surface()
+final class AppearancePanelAnimation: ActionButton {
+  private let left = Surface()
+  private let right = Surface()
+  private let bottom = Surface()
+  private let lines = (0..<3).map { _ in Surface() }
   private let duration: Double
-  private var open = false
-  private let button: ActionButton
+  private(set) var panelsOpen = true
 
   init(style: Style, duration: Int) {
     self.duration = Double(duration) / 1000
-    button = style.button("", "sidebar.right") {}
     super.init(frame: .zero)
-    paint(style.canvas, 5, style.line)
-    panel.paint(style.pressed, 3, style.line)
-    button.setAccessibilityLabel("Play panel animation")
-    button.run = { [weak self] in self?.play() }
-    addSubview(panel)
-    addSubview(button)
+    isBordered = false
+    setAccessibilityLabel("Play panel animation")
+    target = self
+    action = #selector(invoke)
+    paint(style.canvas, 8, style.line)
+    left.paint(style.sidebar, 4)
+    right.paint(style.pressed, 4)
+    bottom.paint(style.panel, 3, style.line)
+    for (index, line) in lines.enumerated() {
+      line.paint(style.muted.withAlphaComponent(0.25 - Double(index) * 0.05), 1)
+    }
+    for view in [left, right, bottom] + lines {
+      view.wantsLayer = true
+      view.layer?.masksToBounds = true
+      addSubview(view)
+    }
+    run = { [weak self] in self?.play() }
   }
 
-  override var intrinsicContentSize: NSSize { NSSize(width: 92, height: 28) }
+  override var intrinsicContentSize: NSSize { NSSize(width: 112, height: 40) }
 
   override func layout() {
     super.layout()
-    put(panel, bounds.width - 32, 3, 28, 22)
-    panel.alphaValue = open ? 1 : 0
-    put(button, 2, 0, 29, 28)
+    for (view, frame) in paneFrames() { view.frame = frame }
+  }
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    isHidden || !frame.contains(point) ? nil : self
+  }
+
+  private func paneFrames() -> [(NSView, CGRect)] {
+    let leftWidth: CGFloat = panelsOpen ? 16 : 0
+    let rightWidth: CGFloat = panelsOpen ? 20 : 0
+    let bottomHeight: CGFloat = panelsOpen ? 8 : 0
+    let x = 8 + leftWidth
+    let middle = max(0, bounds.width - x - rightWidth - 8)
+    return [
+      (left, CGRect(x: 4, y: 4, width: leftWidth, height: bounds.height - 8)),
+      (right, CGRect(x: bounds.width - 4 - rightWidth, y: 4, width: rightWidth, height: bounds.height - 8)),
+      (bottom, CGRect(x: x, y: bounds.height - 4 - bottomHeight, width: middle, height: bottomHeight)),
+    ] + lines.enumerated().map { index, line in
+      (line, CGRect(x: x, y: 8 + CGFloat(index) * 5, width: middle * (1 - CGFloat(index) * 0.2), height: 2))
+    }
   }
 
   private func play() {
-    open.toggle()
+    panelsOpen.toggle()
     NSAnimationContext.runAnimationGroup { context in
       context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : duration
-      panel.animator().alphaValue = open ? 1 : 0
+      for (view, frame) in paneFrames() { view.animator().frame = frame }
     }
   }
 

@@ -9,9 +9,10 @@ final class AppearanceSample: Surface {
   private let prompt = Surface()
   private let diff = Surface()
   private let terminal = Surface()
+  private let diffTitle = Surface()
 
   init(style: Style, kind: Kind, terminalTheme: TerminalTheme? = nil,
-    promptText: String? = nil, promptChanged: ((String) -> Void)? = nil
+    terminalInput: AppearanceTerminalSample? = nil, promptText: String? = nil, promptChanged: ((String) -> Void)? = nil
   ) {
     self.style = style
     self.kind = kind
@@ -55,8 +56,19 @@ final class AppearanceSample: Surface {
       prompt.addSubview(scroll)
     }
     if kind == .diff || kind == .diffAndTerminal {
+      let file = NSImageView(image: NSImage(systemSymbolName: "document", accessibilityDescription: nil) ?? NSImage())
+      file.contentTintColor = style.blue
+      let path = style.label("src/formatUser.ts", -2, style.text, .medium)
+      let stats = style.label("", -3, style.muted)
+      let counts = NSMutableAttributedString(string: "−1", attributes: [.foregroundColor: style.red])
+      counts.append(NSAttributedString(string: "  +1", attributes: [.foregroundColor: style.green]))
+      stats.attributedStringValue = counts
+      stats.alignment = .right
+      diffTitle.put(file, 16, 6, 15, 15)
+      diffTitle.put(path, 39, 3, 280, 23)
+      diffTitle.put(stats, 0, 3, 44, 23)
       diff.subviews = [
-        style.label("◉  src/formatUser.ts", -2, style.text, .medium),
+        diffTitle,
         codeLine(" 1  export function formatUser(user: User) {"),
         codeLine("−2    return user.name.toUpperCase();", fill: style.codeRemoved),
         codeLine("+2    return `${user.name} <${user.email}>`; // 00 1lI", fill: style.codeAdded),
@@ -69,21 +81,12 @@ final class AppearanceSample: Surface {
       func ink(_ index: Int) -> NSColor {
         ansi.indices.contains(index) ? NSColor(rgb: Int(ansi[index])) : foreground
       }
-      let transcript = [
-        (AppearanceTerminalSample.prompt + "vpr dev", ink(6)), ("", foreground),
-        ("  VITE v7.1.1   ready in 1.24s", ink(2)), ("", foreground),
-        ("  →  Local:    http://127.0.0.1:5173/", ink(6)),
-        ("  →  Network:  http://192.0.2.1:5173/", ink(6)), ("", foreground),
-        ("  ✓ 85 passed    △ 2 warnings    ✗ 0 failed", ink(2)), ("", foreground),
-        ("  READY  watching for changes, press q to quit", ink(2)), ("", foreground),
-      ]
-      let sample = AppearanceTerminalSample()
-      sample.font = style.terminalFont()
-      sample.textColor = foreground
-      sample.insertionPointColor = NSColor(rgb: Int(palette.cursor))
-      sample.promptColor = ink(6)
-      sample.setTranscript(transcript, lineHeight: terminalLine)
+      let sample = terminalInput ?? AppearanceTerminalSample()
       let scroll = NSScrollView()
+      if let priorScroll = sample.enclosingScrollView { priorScroll.documentView = nil }
+      sample.configure(font: style.terminalFont(), foreground: foreground,
+        background: NSColor(rgb: Int(palette.background)), cursor: NSColor(rgb: Int(palette.cursor)),
+        colors: [ink(1), ink(2), ink(3), ink(4), ink(6)], lineHeight: terminalLine)
       scroll.drawsBackground = false
       scroll.documentView = sample
       sample.isVerticallyResizable = true
@@ -96,7 +99,13 @@ final class AppearanceSample: Surface {
   private func codeLine(_ text: String, fill: NSColor? = nil) -> NSTextField {
     let label = style.label("")
     label.attributedStringValue = style.highlight(text, language: "typescript")
-    if let fill { label.paint(style.panel.mixed(toward: fill, amount: 0.16)) }
+    if let fill {
+      label.paint(style.panel.mixed(toward: fill, amount: 0.16))
+      let mark = Surface()
+      mark.paint(fill)
+      label.addSubview(mark)
+      mark.frame = CGRect(x: 0, y: 0, width: 2, height: line)
+    }
     return label
   }
 
@@ -120,6 +129,9 @@ final class AppearanceSample: Surface {
 
   override func layout() {
     super.layout()
+    if let stats = diffTitle.subviews.last {
+      stats.frame.origin.x = max(0, bounds.width - 58)
+    }
     switch kind {
     case .prompt:
       put(prompt, 0, 0, bounds.width, bounds.height)
@@ -155,7 +167,22 @@ final class AppearanceTerminalSample: NSTextView {
   private var editableStart = 0
   private let lineStyle = NSMutableParagraphStyle()
 
-  func setTranscript(_ lines: [(String, NSColor)], lineHeight: CGFloat) {
+  private var transcriptLength = 0
+
+  func configure(font: NSFont, foreground: NSColor, background: NSColor,
+    cursor: NSColor, colors: [NSColor], lineHeight: CGFloat
+  ) {
+    let (red, green, yellow, blue, cyan) = (colors[0], colors[1], colors[2], colors[3], colors[4])
+    let buffer = string as NSString
+    let edited = buffer.substring(from: transcriptLength)
+    let selection = selectedRange()
+    let offset = editableStart - transcriptLength
+    let oldLength = transcriptLength
+    let quiet = foreground.mixed(toward: background, amount: 0.28).readable(on: [background])
+    self.font = font
+    textColor = foreground
+    insertionPointColor = cursor
+    promptColor = cyan
     drawsBackground = false
     isRichText = false
     isAutomaticQuoteSubstitutionEnabled = false
@@ -166,25 +193,81 @@ final class AppearanceTerminalSample: NSTextView {
     lineStyle.minimumLineHeight = lineHeight
     lineStyle.maximumLineHeight = lineHeight
     setAccessibilityLabel("Terminal font preview")
-    for (line, color) in lines { append(line + "\n", color: color) }
-    appendPrompt()
+    textStorage?.mutableString.setString("")
+    appendPromptText(colors: (green, cyan, blue, red, yellow))
+    append("vpr dev\n\n", color: foreground)
+    append("  VITE v7.1.1", color: green)
+    append("   ready in ", color: quiet)
+    append("1.24s\n\n", color: foreground)
+    for (label, url) in [("Local:    ", "http://127.0.0.1:5173/"), ("Network:  ", "http://192.0.2.1:5173/")] {
+      append("  →  ", color: green)
+      append(label, color: quiet)
+      append(url, color: cyan, underline: true)
+      append("\n", color: foreground)
+    }
+    append("\n  ✓ 85 passed", color: green)
+    append("    △ 2 warnings", color: yellow)
+    append("    ✗ 0 failed\n\n", color: red)
+    append("   ", color: foreground)
+    append(" READY ", color: background.readable(on: [green]), background: green)
+    append(" watching for changes, press ", color: quiet)
+    append("q", color: foreground)
+    append(" to quit\n\n", color: quiet)
+    appendPromptText(colors: (green, cyan, blue, red, yellow))
+    transcriptLength = (string as NSString).length
+    append(edited, color: foreground)
+    editableStart = transcriptLength + offset
+    let location = min((string as NSString).length, max(transcriptLength,
+      selection.location == NSNotFound ? editableStart : selection.location - oldLength + transcriptLength))
+    setSelectedRange(NSRange(location: location, length: min(selection.length, (string as NSString).length - location)))
+    resetTypingAttributes()
   }
 
-  private func append(_ text: String, color: NSColor) {
-    textStorage?.append(NSAttributedString(string: text, attributes: [
+  private func appendPromptText(colors: (NSColor, NSColor, NSColor, NSColor, NSColor)) {
+    for (text, color) in zip(["→ ", "trail-map ", "git:(", "main", ") ✗ "],
+      [colors.0, colors.1, colors.2, colors.3, colors.4]) {
+      append(text, color: color)
+    }
+  }
+
+  private func append(_ text: String, color: NSColor, background: NSColor? = nil, underline: Bool = false) {
+    var attributes: [NSAttributedString.Key: Any] = [
       .font: font ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
       .foregroundColor: color, .paragraphStyle: lineStyle,
-    ]))
+    ]
+    if let background { attributes[.backgroundColor] = background }
+    if underline { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+    textStorage?.append(NSAttributedString(string: text, attributes: attributes))
   }
 
   private func appendPrompt() {
     append(Self.prompt, color: promptColor)
     editableStart = (string as NSString).length
     setSelectedRange(NSRange(location: editableStart, length: 0))
+    resetTypingAttributes()
+  }
+
+  private func resetTypingAttributes() {
     typingAttributes = [
       .font: font ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
       .foregroundColor: textColor ?? NSColor.labelColor, .paragraphStyle: lineStyle,
     ]
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    let end = (string as NSString).length
+    guard window?.firstResponder !== self, end == editableStart, end > 0,
+      let container = textContainer, let manager = layoutManager
+    else { return }
+    let last = manager.glyphRange(forCharacterRange: NSRange(location: end - 1, length: 1),
+      actualCharacterRange: nil)
+    guard last.length > 0 else { return }
+    let glyph = manager.boundingRect(forGlyphRange: last, in: container)
+    let caret = CGRect(x: glyph.maxX + textContainerOrigin.x + 1,
+      y: glyph.minY + textContainerOrigin.y + 2, width: 5, height: max(8, glyph.height - 4))
+    insertionPointColor.setStroke()
+    NSBezierPath(rect: caret).stroke()
   }
 
   override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool {
