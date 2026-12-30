@@ -215,14 +215,21 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     invalidate()
     requests?.yield(.write(data))
   }
+  private var onScreen: Bool {
+    window?.isVisible == true && window?.isMiniaturized == false
+      && !isHiddenOrHasHiddenAncestor && !visibleRect.isEmpty
+  }
+  // A covered window keeps its last frame, which Mission Control and screenshots still show.
   private var visible: Bool {
-    window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
-      && !visibleRect.isEmpty
+    onScreen
+      && (window?.occlusionState.contains(.visible) == true
+        || metal == nil && layer?.contents == nil)
   }
   private func invalidate(force: Bool = true) {
     forceDisplay = forceDisplay || force
     pending = true
-    if visible { needsDisplay = true } else { releaseSurface() }
+    if !onScreen { releaseSurface() }
+    needsDisplay = true
   }
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
@@ -281,11 +288,11 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     Renderer.fallback?.bitmap(engine.access { DisplayFrame($0) }, viewport)
   }
   public override func updateLayer() {
-    guard visible else {
+    guard onScreen else {
       releaseSurface()
       return
     }
-    guard pending, !preparing else { return }
+    guard visible, pending, !preparing else { return }
     preparing = true
     pending = false
     Task.detached(priority: .userInitiated) { [weak self, engine] in

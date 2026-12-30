@@ -16,6 +16,7 @@ final class Welcome: Surface {
   let note = NSTextField(wrappingLabelWithString: Welcome.introduction)
   let local, pair, submit, back: ActionButton
   let heading: NSTextField
+  private let canvas: NSColor
   let log: ActionButton
   var showLog = false {
     didSet {
@@ -48,6 +49,7 @@ final class Welcome: Surface {
     back = s.button("Back") {}
     heading = s.label("Fox", 11, nil, .semibold)
     log = s.button("Show log") {}
+    canvas = s.canvas
     super.init(frame: .zero)
     paint(s.canvas)
     let path = iconFile ?? Bundle.main.resourceURL?.appending(path: "AppIcon.icns").path
@@ -68,6 +70,10 @@ final class Welcome: Surface {
     for b in [pair, back, log] { b.paint(s.panel, 10, s.line) }
   }
   required init?(coder: NSCoder) { fatalError() }
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    window?.tintTitleBar(canvas)
+  }
   override func layout() {
     super.layout()
     let x = floor(bounds.midX - 150)
@@ -264,7 +270,6 @@ final class Welcome: Surface {
     welcome.local.title = "Use Fox on this Mac"
     main.styleMask.remove(.fullSizeContentView)
     main.titleVisibility = .visible
-    main.titlebarAppearsTransparent = false
     main.title = clientName
     main.subtitle = ""
     NSApp.appearance = nil

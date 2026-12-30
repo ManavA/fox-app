@@ -149,12 +149,16 @@ extension Style {
           Self.numericCell.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil
         } ? .right : .left
     }
+    let followsText = body.length > 0
     for (row, cells) in rows.enumerated() {
       for (column, cell) in cells.enumerated() {
         let block = NSTextTableBlock(
           table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
         block.setWidth(8, type: .absoluteValueType, for: .padding)
-        block.setWidth(5, type: .absoluteValueType, for: .padding, edge: .minY)
+        if column == 0 { block.setWidth(0, type: .absoluteValueType, for: .padding, edge: .minX) }
+        block.setWidth(
+          row == 0 && followsText ? 17 : 5, type: .absoluteValueType, for: .padding,
+          edge: .minY)
         block.setWidth(5, type: .absoluteValueType, for: .padding, edge: .maxY)
         block.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
         block.setBorderColor(line.withAlphaComponent(0.45), for: .maxY)
@@ -167,6 +171,39 @@ extension Style {
           paragraph: paragraph, markdown: true, to: body)
       }
     }
+  }
+
+  private static let inlineShell = try! Regex(
+    #"^(?:(?:git|node|cd|ls|cat|rg|npm|pnpm|yarn|bun|python3?|cargo|docker)\s+\S|PS>|(?:Get|Set|New|Remove|Select|Invoke|Write|Import|ConvertTo)-[A-Z][A-Za-z]+(?:\s|$)|#!.*\b(?:ba|z)?sh\b|#!.*\bfish(?:\s|$)|\$\s+\S|(?:sudo|curl|mkdir|brew|grep|find|sed|awk|jq|head|tail)\s+(?:--?\w|[.~]?/)|npx\s+(?:run|test|install|build|exec)\b|export \w+=|find\s+\.(?:\s|$))"#
+  )
+  private static let inlineFileName = try! Regex(
+    #"(?i)^(?:\.[a-z][\w-]*|[\w.-]+\.[a-z][a-z0-9]{0,7})$"#)
+  private static let inlineAbsolutePath = try! Regex(#"^(?:/|~/|[A-Za-z]:/)"#)
+  private static let inlineFilePosition = try! Regex(
+    #"(?::[0-9]+(?::[0-9]+)?|#L[0-9]+(?:-L[0-9]+)?)$"#)
+
+  private static func isInlinePath(_ value: String) -> Bool {
+    let normalized = value.replacingOccurrences(of: "\\", with: "/")
+    let path = normalized.replacing(Self.inlineFilePosition, with: "")
+    guard !path.contains(where: { "`<>?#*".contains($0) }),
+      let leaf = path.split(separator: "/").last,
+      !path.split(separator: "/").contains(where: { $0 == "…" || $0 == "..." })
+    else { return false }
+    let absolute = path.firstMatch(of: Self.inlineAbsolutePath) != nil
+    let fileName = leaf.replacingOccurrences(of: " ", with: "-")
+    let fileShaped =
+      fileName.firstMatch(of: Self.inlineFileName) != nil
+      || ["README", "LICENSE", "Makefile", "Dockerfile", "CODEOWNERS", "CHANGELOG"].contains(
+        fileName)
+    if path.contains(where: \.isWhitespace) {
+      let folders = path.split(separator: "/").dropLast()
+      return absolute && fileShaped && !folders.contains("bin") && !folders.contains("sbin")
+        && (folders.contains(where: { $0.contains(" ") }) || path.hasPrefix("/Users/")
+          || path.hasPrefix("/home/") || !path.hasPrefix("/"))
+    }
+    if absolute || path.hasPrefix("./") || path.hasPrefix("../") { return true }
+    return fileShaped && !path.hasSuffix("/") && !path.hasPrefix("$")
+      && !path.contains(where: { "&',!%".contains($0) })
   }
 
   private func appendLine(
@@ -190,17 +227,35 @@ extension Style {
         if intent?.contains(.emphasized) == true, let chosen = attrs[.font] as? NSFont {
           attrs[.font] = NSFontManager.shared.convert(chosen, toHaveTrait: .italicFontMask)
         }
-        if intent?.contains(.code) == true {
-          attrs[.font] = font(-1, mono: true)
-          attrs[.foregroundColor] = inlineCode
-          attrs[.backgroundColor] = inlineCodeSurface
-          value = "\u{2009}" + value + "\u{2009}"
-        }
+        let isCode = intent?.contains(.code) == true
         if let link = run.link {
-          attrs[.foregroundColor] = attrs[.backgroundColor] == nil ? accent : inlineLink
+          attrs[.foregroundColor] = isCode ? inlineLink : accent
           attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
           attrs[.toolTip] = link.absoluteString
           if webAddress(link.absoluteString) != nil { attrs[.link] = link }
+        }
+        if isCode {
+          attrs[.font] = font(-1, mono: true)
+          attrs[.foregroundColor] = run.link == nil ? inlineCode : inlineLink
+          attrs[.backgroundColor] = inlineCodeSurface
+          let code = value.trimmingCharacters(in: .whitespacesAndNewlines)
+          value = "\u{2009}" + value + "\u{2009}"
+          if code.utf16.count <= 160, code.firstMatch(of: Self.inlineShell) != nil {
+            let tokens = highlight(value, language: "shell", inlineShell: true)
+            tokens.enumerateAttribute(
+              .foregroundColor, in: NSRange(location: 0, length: tokens.length)
+            ) { color, range, _ in
+              attrs[.foregroundColor] = (color as? NSColor ?? inlineCode).readable(on: [
+                inlineCodeSurface
+              ])
+              let token = (value as NSString).substring(with: range)
+              body.append(NSAttributedString(string: token, attributes: attrs))
+            }
+            continue
+          }
+          if code.utf16.count <= 160, Self.isInlinePath(code) {
+            attrs[.foregroundColor] = blue.readable(on: [inlineCodeSurface])
+          }
         }
         body.append(NSAttributedString(string: value, attributes: attrs))
       }

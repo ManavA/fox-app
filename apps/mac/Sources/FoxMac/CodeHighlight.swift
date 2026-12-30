@@ -1,7 +1,9 @@
 import AppKit
 
 extension Style {
-  func highlight(_ source: String, language: String) -> NSAttributedString {
+  func highlight(_ source: String, language: String, inlineShell: Bool = false)
+    -> NSAttributedString
+  {
     let value = NSMutableAttributedString(
       string: source,
       attributes: [
@@ -11,7 +13,7 @@ extension Style {
     let language =
       language.lowercased().split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
     if Self.shellLanguages.contains(language) {
-      highlightShell(source, value, range)
+      highlightShell(source, value, range, inline: inlineShell)
     } else if ["diff", "patch"].contains(language) {
       (source as NSString).enumerateSubstrings(in: range, options: .byLines) {
         line, lineRange, _, _ in
@@ -78,7 +80,7 @@ extension Style {
       #"\\.|\$(?:\{[^}]*\}|[\w@*#?$!\-]+)"#)
 
   private func highlightShell(
-    _ source: String, _ value: NSMutableAttributedString, _ range: NSRange
+    _ source: String, _ value: NSMutableAttributedString, _ range: NSRange, inline: Bool
   ) {
     let input = source as NSString
     var position = 0
@@ -123,10 +125,13 @@ extension Style {
         } else if position == 0 && starters.contains(token) {
           paint("keyword", match.range)
         } else if position == 0 {
-          paint("function", match.range)
+          paint(inline ? "property" : "function", match.range)
           position = 1
+        } else if inline, Double(token) != nil {
+          paint("number", match.range)
+          position = 2
         } else if token.contains("/") || token.hasPrefix("~") || token.contains(".") {
-          paint("string", match.range)
+          paint(inline ? "type" : "string", match.range)
           position = 2
         } else if position == 1 {
           paint("keyword", match.range)

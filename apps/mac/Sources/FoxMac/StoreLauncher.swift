@@ -91,7 +91,6 @@
       main.toolbar = nil
       main.styleMask.remove(.fullSizeContentView)
       main.titleVisibility = .visible
-      main.titlebarAppearsTransparent = false
       main.title = clientName
       main.subtitle = ""
       NSApp.appearance = nil

@@ -4,6 +4,7 @@
 
   final class StoreWelcome: Surface {
     let logo = NSImageView()
+    private let canvas: NSColor
     let heading, instructions, note: NSTextField
     let method = NSSegmentedControl(
       labels: ["Pairing link", "Address and code"], trackingMode: .selectOne, target: nil,
@@ -18,6 +19,7 @@
 
     init() {
       let s = Style(Preferences())
+      canvas = s.canvas
       heading = s.label("Welcome to FoxApp", 12, nil, .semibold)
       instructions = NSTextField(wrappingLabelWithString: "")
       note = NSTextField(wrappingLabelWithString: "")
@@ -116,6 +118,10 @@
       needsLayout = true
     }
 
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      window?.tintTitleBar(canvas)
+    }
     override func layout() {
       super.layout()
       let x = floor(bounds.midX - 176)

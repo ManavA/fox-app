@@ -39,10 +39,11 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     all = commands
     choices = commands
     super.init(frame: .zero)
-    paint(s.panel, 14, s.accent)
+    paint(s.panel, 14, s.line)
     layer?.shadowColor = NSColor.black.cgColor
-    layer?.shadowOpacity = 0.2
-    layer?.shadowRadius = 16
+    layer?.shadowOpacity = 0.24
+    layer?.shadowRadius = 20
+    layer?.shadowOffset = CGSize(width: 0, height: -6)
     field.focusRingType = .none
     field.delegate = self
     field.placeholderString = prompt
@@ -54,6 +55,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     table.style = .plain
     table.backgroundColor = .clear
     table.selectionHighlightStyle = .none
+    table.intercellSpacing = .zero
     table.rowHeight = max(31, s.size + 16)
     table.addTableColumn(NSTableColumn(identifier: .init("Results")))
     table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
@@ -65,20 +67,35 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     scroll.documentView = table
     scroll.hasVerticalScroller = true
     scroll.scrollerStyle = .overlay
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(alignScrolledRows), name: NSScrollView.didEndLiveScrollNotification,
+      object: scroll)
     empty.textColor = s.muted
     empty.alignment = .center
     filter()
   }
   required init?(coder: NSCoder) { fatalError() }
+  func height(fitting space: CGFloat) -> CGFloat {
+    let rows = max(0, min(9, choices.count, Int(floor((space - 68) / table.rowHeight))))
+    return 68 + (choices.isEmpty ? 28 : CGFloat(rows) * table.rowHeight)
+  }
   override func layout() {
     super.layout()
     put(field, 12, 12, bounds.width - 24, 34)
     put(scroll, 10, 56, bounds.width - 20, bounds.height - 68)
     put(empty, 10, 68, bounds.width - 20, 24)
   }
+  @objc private func alignScrolledRows() {
+    let clip = scroll.contentView
+    let origin = clip.bounds.origin
+    let height = table.rowHeight
+    clip.scroll(to: NSPoint(x: origin.x, y: (origin.y / height).rounded() * height))
+    scroll.reflectScrolledClipView(clip)
+  }
   func apply(_ style: Style) {
     s = style
-    paint(s.panel, 14, s.tabEdge)
+    paint(s.panel, 14, s.line)
+    superview?.needsLayout = true
     field.font = s.font()
     empty.textColor = s.muted
     table.rowHeight = max(31, s.size + 16)
@@ -108,7 +125,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     let rows = table.rows(in: table.visibleRect)
     for i in rows.location..<NSMaxRange(rows) {
       table.view(atColumn: 0, row: i, makeIfNecessary: false)?.paint(
-        i == table.selectedRow ? s.raised : .clear, 6)
+        i == table.selectedRow ? s.sidebarSelected : .clear, 6)
     }
   }
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -133,7 +150,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     let c = choices[row]
     let cell = Surface(
       frame: NSRect(x: 0, y: 0, width: tableColumn?.width ?? 300, height: table.rowHeight))
-    if row == table.selectedRow { cell.paint(s.raised, 6) }
+    if row == table.selectedRow { cell.paint(s.sidebarSelected, 6) }
     let label = s.label(c.title, -1)
     label.autoresizingMask = [.width]
     let detail = s.label(c.shortcut.isEmpty ? c.group : c.shortcut, -2, s.muted)

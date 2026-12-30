@@ -151,6 +151,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   required init?(coder: NSCoder) { fatalError() }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    window?.tintTitleBar(workspace.s.canvas)
     #if FOX_STORE
       window?.setContentSize(idealSize)
     #else
@@ -322,6 +323,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let p = workspace.p
     appearance = workspace.appearance
     paint(s.canvas)
+    window?.tintTitleBar(s.canvas)
     renderSelection()
     #if FOX_STORE
       addSubview(selection)

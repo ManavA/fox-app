@@ -10,7 +10,7 @@ final class Workspace: Surface {
   var shell = ShellState()
   var hasShell = false
   var drafts = [String: Draft]()
-  let canvas = Surface(), material = NSVisualEffectView()
+  let canvas = Surface()
   var panes = [Pane: PaneView](), parked = [Pane: PaneView]()
   var handles = [UUID: DragHandle]()
   var zoomed: Pane?
@@ -41,7 +41,9 @@ final class Workspace: Surface {
         options: p.settingOptions(agent: agent.instanceId, model: model.slug))
     #endif
   }
-  lazy var add = s.button("Add project", "folder.badge.plus") { [weak self] in self?.addProject() }
+  lazy var add = SidebarAction("Add project", "folder.badge.plus", s) { [weak self] in
+    self?.addProject()
+  }
   lazy var start = s.button("New Chat", "square.and.pencil") { [weak self] in self?.newChat() }
   var connected = true
   var warning = ""
@@ -52,7 +54,7 @@ final class Workspace: Surface {
     needsLayout = true
   }
   var sidebar: SourceList
-  let tint = Surface(), header = Surface(), headerRule = Surface()
+  let header = Surface(), headerRule = Surface()
   lazy var toggle = s.button("Toggle Sidebar", "sidebar.left") { [weak self] in
     self?.toggleSidebar()
   }
@@ -62,11 +64,16 @@ final class Workspace: Surface {
   lazy var shellButton = s.button("Split with Terminal", "terminal") { [weak self] in
     self?.addTerminal()
   }
-  let rail = Surface(), bar = OverlayScroll(), strip = Surface()
+  let rail = SidebarSurface(), bar = OverlayScroll(), strip = Surface()
   let divider = DragHandle()
-  var title: NSTextField
   var status: NSTextField
-  var settings, search, newTab: ActionButton
+  var settings, newTab: ActionButton
+  lazy var search = SidebarAction("Search", "magnifyingglass", s) { [weak self] in
+    self?.showPalette()
+  }
+  lazy var newChatAction = SidebarAction("New chat", "square.and.pencil", s) { [weak self] in
+    self?.newChat()
+  }
   var inspector: Inspector?
   #if !FOX_STORE
     var updater: Updater?
@@ -102,15 +109,13 @@ final class Workspace: Surface {
     let style = Style(p)
     s = style
     sidebar = SourceList(style)
-    title = style.label("Chats", -2, nil, .semibold)
     #if FOX_STORE
       status = style.label("Connecting…", -3, style.muted)
     #else
       status = style.label("", -3, style.muted)
     #endif
     settings = style.button("Settings", "gearshape") {}
-    search = style.button("Search", "magnifyingglass") {}
-    newTab = style.button("New chat", "plus") {}
+    newTab = style.button("New tab", "plus") {}
     super.init(frame: .zero)
     // This strip is already positioned inside the full-size title bar.
     bar.automaticallyAdjustsContentInsets = false
@@ -120,10 +125,6 @@ final class Workspace: Surface {
       self?.tabs.sideWidth = max(195, min(380, x))
       self?.needsLayout = true
     }
-    material.material = .sidebar
-    material.blendingMode = .behindWindow
-    material.state = .active
-    rail.subviews = [material, tint]
     shade.title = ""
     shade.paint(NSColor.black.withAlphaComponent(0.18))
     subviews = [
@@ -144,8 +145,7 @@ final class Workspace: Surface {
     divider.rule = s.line
     paint(s.canvas)
     rail.paint(s.sidebar)
-    material.isHidden = s.sidebarOpacity == 1
-    tint.paint(s.sidebar.withAlphaComponent(s.sidebarOpacity))
+    rail.t3Chat = p.look.id == "t3-chat"
     header.paint(s.sidebar)
     headerRule.paint(s.line)
     sidebar.pinned = { [weak self] in self?.changed?() }
@@ -158,35 +158,27 @@ final class Workspace: Surface {
     sidebar.archive = { [weak self] in self?.archive($0) }
     sidebar.create = { [weak self] in self?.newChat($0.id) }
     sidebar.choose = { [weak self] chat in self?.open(chat.id) }
-    title.font = s.font(-2, .semibold)
-    title.textColor = s.sidebarMuted
     status.font = s.font(-2, .medium)
     status.textColor = s.text
     status.lineBreakMode = .byTruncatingMiddle
-    for button in [toggle, shellButton, split, settings, search, newTab, add] {
+    for button in [toggle, shellButton, split, settings, newTab] {
       button.contentTintColor = s.text
       button.setInteraction(hover: s.hover, pressed: s.pressed)
     }
     #if !FOX_STORE
       updateRow.contentTintColor = s.accent
     #endif
-    for button in [search, newTab, add] {
-      button.imagePosition = .imageLeading
-      button.alignment = .left
-      button.font = s.font(-1, .medium)
-    }
+    for button in [search, newChatAction, add] { button.apply(s) }
     sidebarShortcuts()
     settings.run = { [weak self] in self?.performCommand("Settings…") }
-    search.run = { [weak self] in self?.showPalette() }
     newTab.run = { [weak self] in self?.newChat() }
   }
   private func sidebarShortcuts() {
-    for (button, label, command) in [
-      (search, "Search", "Search…"), (newTab, "New chat", "New Chat…"), (add, "Add project", "Add Project…"),
+    for (button, command) in [
+      (search, "Search…"), (newChatAction, "New Chat…"), (add, "Add Project…"),
     ] {
       let shortcut = commands.first { $0.title == command }?.shortcut ?? ""
-      button.title = "  " + label
-      button.setAccessibilityLabel(label)
+      let label = button.label.stringValue
       button.toolTip = shortcut.isEmpty ? label : "\(label) (\(shortcut))"
     }
   }
@@ -482,42 +474,34 @@ final class Workspace: Surface {
     rail.isHidden = rw == 0
     divider.isHidden = rw == 0
     put(rail, 0, 0, rw, h)
-    rail.put(material, 0, 0, rw, h)
     let lights: CGFloat = window?.styleMask.contains(.titled) == true ? 78 : 8
-    rail.put(tint, 0, 0, rw, h)
     put(toggle, lights, 6, 28, 28)
-    rail.put(search, 10, 44, rw - 20, 28)
-    rail.put(add, 10, 104, rw - 20, 28)
-    if rw > 0 {
-      newTab.imagePosition = .imageLeading
-      rail.put(newTab, 10, 74, rw - 20, 28)
-    } else {
-      newTab.imagePosition = .imageOnly
-      put(newTab, w - 102, 6, 28, 28)
+    for (index, button) in [search, newChatAction, add].enumerated() {
+      rail.put(button, 8, 44 + CGFloat(index * 30), rw - 16, 28)
     }
-    rail.put(title, 12, 140, rw - 24, 20)
     #if !FOX_STORE
       updateRow.isHidden = !readyUpdate
       if readyUpdate { rail.put(updateRow, 10, h - 68, rw - 20, 25) }
-      rail.put(sidebar, 8, 163, rw - 16, h - (readyUpdate ? 240 : 205))
+      rail.put(sidebar, 8, 138, rw - 16, h - (readyUpdate ? 215 : 180))
     #else
-      rail.put(sidebar, 8, 163, rw - 16, h - 205)
+      rail.put(sidebar, 8, 138, rw - 16, h - 180)
     #endif
     rail.put(settings, 10, h - 35, 28, 28)
     rail.put(status, 44, h - 31, rw - 56, 22)
     put(divider, rw - 3, 42, 6, h - 42)
     let room = w - sw
     let left = sw > 0 ? sw + 5 : lights + 38
-    let available = max(0, w - left - (rw > 0 ? 74 : 106))
+    let available = max(0, w - left - 106)
     put(header, sw, 0, room, 42)
     header.put(headerRule, 0, 41, room, 1)
-    put(bar, left, 6, available, 29)
     put(shellButton, w - 70, 6, 28, 28)
     put(split, w - 38, 6, 28, 28)
     let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
     tabWidth = max(146, min(240, fit))
-    strip.frame = NSRect(
-      x: 0, y: 0, width: max(available, tabWidth * CGFloat(tabs.ids.count)), height: 29)
+    let tabsWidth = tabWidth * CGFloat(tabs.ids.count)
+    put(bar, left, 6, min(available, tabsWidth), 29)
+    put(newTab, bar.frame.maxX, 6, 28, 28)
+    strip.frame = NSRect(x: 0, y: 0, width: tabsWidth, height: 29)
     for (i, cell) in strip.subviews.enumerated() {
       cell.frame = NSRect(x: CGFloat(i) * tabWidth, y: 0, width: tabWidth - 2, height: 29)
       cell.put(cell.subviews[0], 10, 1, tabWidth - 38, 27)
@@ -554,12 +538,9 @@ final class Workspace: Surface {
     start.paint(s.panel, 10, s.line)
     canvas.put(start, canvas.bounds.midX - 80, canvas.bounds.midY - 20, 160, 40)
     if let palette {
-      let pw = min(w - 50, 440)
-      put(
-        palette, (w - pw) / 2, 42, pw,
-        min(
-          205, floor(h * 0.36),
-          68 + CGFloat(max(1, palette.choices.count)) * (palette.table.rowHeight + 2)))
+      let width = min(w - 24, 560)
+      let x = min(w - width - 12, max(12, canvas.frame.midX - width / 2))
+      put(palette, floor(x), 52, width, palette.height(fitting: h - 64))
     }
   }
 }

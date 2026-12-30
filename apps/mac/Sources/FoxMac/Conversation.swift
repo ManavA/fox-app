@@ -101,7 +101,9 @@ final class Conversation: Surface, NSTextViewDelegate {
     let s = Style(p)
     self.s = s
     transcript = Transcript(s)
-    hint = s.label(s.terminal ? "> Ask \(clientName)…" : "Message \(clientName)…", 0, s.muted)
+    hint = s.label(
+      s.terminal ? "> Ask \(clientName)…" : "Message \(clientName)…", 0,
+      s.muted.readable(on: [s.panel], minimum: 4.55))
     attach = s.button("Attach files", "paperclip") {}
 
     send = s.button("Send", "arrow.up") {}
@@ -109,6 +111,12 @@ final class Conversation: Surface, NSTextViewDelegate {
     agent = Choice("Agent", [], "") { _ in }
     model = Choice("Model", [], "") { _ in }
     chooseAgent = s.button("Choose agent") {}
+    chooseAgent.attributedTitle = NSAttributedString(
+      string: chooseAgent.title,
+      attributes: [
+        .font: s.font(-2, .medium),
+        .foregroundColor: s.muted.readable(on: [s.panel], minimum: 4.55),
+      ])
     options = s.button("Model options", "slider.horizontal.3") {}
     super.init(frame: .zero)
     paint(s.canvas)

@@ -43,6 +43,33 @@ enum Block {
 }
 
 extension MessageRow {
+  private static let wrapLinesIcon: NSImage = {
+    let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
+      let lines = NSBezierPath()
+      lines.lineWidth = 1.3
+      lines.lineCapStyle = .round
+      lines.lineJoinStyle = .round
+      lines.move(to: NSPoint(x: 2, y: 4))
+      lines.line(to: NSPoint(x: 14, y: 4))
+      lines.move(to: NSPoint(x: 2, y: 8))
+      lines.line(to: NSPoint(x: 12, y: 8))
+      lines.curve(
+        to: NSPoint(x: 12, y: 13), controlPoint1: NSPoint(x: 15, y: 8),
+        controlPoint2: NSPoint(x: 15, y: 13))
+      lines.line(to: NSPoint(x: 8, y: 13))
+      lines.move(to: NSPoint(x: 10, y: 11))
+      lines.line(to: NSPoint(x: 8, y: 13))
+      lines.line(to: NSPoint(x: 10, y: 15))
+      lines.move(to: NSPoint(x: 2, y: 12))
+      lines.line(to: NSPoint(x: 5, y: 12))
+      NSColor.black.setStroke()
+      lines.stroke()
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }()
+
   func renderBlocks(_ item: ChatMessage, _ s: Style, _ width: CGFloat) -> Surface {
     let stack = Surface()
     var y: CGFloat = 0
@@ -94,15 +121,16 @@ extension MessageRow {
         text.textContainerInset = NSSize(width: 5, height: 4)
         scroll.backgroundColor = s.codeBackground
         text.textStorage?.setAttributedString(s.highlight(source, language: language))
-        let wrap = s.button("Wrap lines", "arrow.turn.down.left") {}
+        let wrap = s.button("Wrap lines") {}
         for control in [wrap, copy] {
           control.contentTintColor = s.codeMuted
           control.setInteraction(hover: s.hover, pressed: s.pressed)
         }
         let lines = source.utf8.reduce(1) { $0 + ($1 == 10 ? 1 : 0) }
         let height = min(380, ceil(CGFloat(lines) * (s.size + 3) + 10))
-        card.put(
-          s.label(language.isEmpty ? "Code" : language, -2, s.codeMuted), 12, 4, width - 82, 24)
+        let name = s.label(language.isEmpty ? "Code" : language, -2, s.codeMuted)
+        let nameHeight = ceil(name.fittingSize.height)
+        card.put(name, 12, floor((32 - nameHeight) / 2), width - 82, nameHeight)
         card.put(copy, width - 33, 4, 24, 24)
         card.put(wrap, width - 61, 4, 24, 24)
         card.put(scroll, 6, 31, width - 12, height)
@@ -128,9 +156,11 @@ extension MessageRow {
               height: max(visible.height, ceil(used.maxY + 2 * text.textContainerInset.height))))
           scroll.fitScrollers(horizontal: !wrapped, vertical: true)
           let title = wrapped ? "Unwrap lines" : "Wrap lines"
-          button.image = NSImage(
-            systemSymbolName: wrapped ? "arrow.left.and.right" : "arrow.turn.down.left",
-            accessibilityDescription: title)
+          button.image =
+            wrapped
+            ? NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: title)
+            : Self.wrapLinesIcon
+          button.imagePosition = .imageOnly
           button.toolTip = title
           button.setAccessibilityLabel(title)
           if wrapped {

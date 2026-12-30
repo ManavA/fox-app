@@ -90,14 +90,15 @@ struct ThemePictures {
       where environment["FOX_THEME_MODE"].map({ $0 == name }) ?? true {
         let prefix = "\(look.label)-\(name)"
         func shot(
-          _ state: String, on target: NSWindow = window, menu: NSMenu? = nil, anchor: NSView? = nil
+          _ state: String, on target: NSWindow = window, menu: NSMenu? = nil, anchor: NSView? = nil,
+          terminal: TerminalView? = nil
         )
           async throws
         {
           frameNumber += 1
           try await capture(
             target, prefix + "-" + state, style: workspace.s, frameNumber: frameNumber,
-            in: folder, bitmap: bitmap, menu: menu, anchor: anchor)
+            in: folder, bitmap: bitmap, menu: menu, anchor: anchor, terminal: terminal)
         }
         var p = workspace.p
         p.look = look
@@ -111,12 +112,14 @@ struct ThemePictures {
         #expect(workspace.bar.contentInsets.top == 0)
         #expect(workspace.bar.contentView.bounds.minY == 0)
         for button in [
-          workspace.toggle, workspace.search, workspace.newTab, workspace.shellButton,
+          workspace.toggle, workspace.newTab, workspace.shellButton,
           workspace.split,
         ] {
           #expect(button.image != nil && button.contentTintColor == workspace.s.text)
           #expect(!button.frame.isEmpty)
         }
+        #expect(workspace.search.icon.image != nil)
+        #expect(workspace.search.icon.contentTintColor == workspace.s.sidebarText)
         let id = try #require(workspace.tabs.active)
         let index = try #require(workspace.tabs.ids.firstIndex(of: id))
         let active = workspace.strip.subviews[index]
@@ -150,7 +153,7 @@ struct ThemePictures {
               size: terminal.terminalSize))
         }
         terminal.onTitle = nil
-        try await shot("terminal")
+        try await shot("terminal", terminal: terminal)
         terminal.disconnect()
         workspace.tabs.layouts["chat-0"] = original
         workspace.displayTab()
@@ -214,6 +217,26 @@ struct ThemePictures {
         }
       }
     }
+  }
+
+  @Test func terminalCaptureRejectsAFlatPane() throws {
+    let size = NSSize(width: 48, height: 36)
+    let rep = try #require(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 72, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0))
+    var background = [30, 27, 36, 255]
+    var foreground = [220, 218, 235, 255]
+    for y in 0..<rep.pixelsHigh {
+      for x in 0..<rep.pixelsWide { rep.setPixel(&background, atX: x, y: y) }
+    }
+    let area = NSRect(x: 6, y: 6, width: 36, height: 24)
+    rep.setPixel(&foreground, atX: 4, y: 4)
+    #expect(!hasPixelVariation(rep, in: area, size: size))
+    rep.setPixel(&foreground, atX: 28, y: 22)
+    #expect(hasPixelVariation(rep, in: area, size: size))
   }
 
   private func comparisonChat(at date: Date) -> [ChatMessage] {
@@ -302,33 +325,41 @@ struct ThemePictures {
     case idleTimeout, windowImageUnavailable
     case staleFrame(String, expected: String, actual: String)
     case menuUnavailable(String)
+    case blankTerminal(String)
   }
 
   private func capture(
     _ window: NSWindow, _ name: String, style: Style, frameNumber: Int, in folder: URL,
     bitmap: Bool,
-    menu: NSMenu?, anchor: NSView?
+    menu: NSMenu?, anchor: NSView?, terminal: TerminalView?
   ) async throws {
     let view = try #require(window.contentView)
     view.layoutSubtreeIfNeeded()
     let workspace = view as? Workspace
     let sample = NSPoint(
       x: (workspace?.canvas.frame.minX ?? view.bounds.maxX - 19) + 6, y: view.bounds.maxY - 7)
+    func hasTerminalText(_ rep: NSBitmapImageRep, real: Bool) -> Bool {
+      guard let terminal else { return true }
+      guard terminal.window === window, !terminal.isHiddenOrHasHiddenAncestor else { return false }
+      let rect = terminal.convert(terminal.bounds, to: real ? nil : view)
+      let size = real ? window.frame.size : view.bounds.size
+      let area = NSRect(
+        x: rect.minX, y: real ? size.height - rect.maxY : rect.minY,
+        width: rect.width, height: rect.height
+      ).insetBy(dx: 6, dy: 6)
+      return hasPixelVariation(rep, in: area, size: size)
+    }
     let rep: NSBitmapImageRep
     if bitmap {
       rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
       view.cacheDisplay(in: view.bounds, to: rep)
-      if let workspace {
-        for host in workspace.panes.values where !host.isHidden {
-          guard let term = host.content as? TerminalView, let image = term.offscreenBitmap()
-          else { continue }
-          var rect = term.convert(term.bounds, to: view)
-          rect.origin.y = view.bounds.height - rect.maxY
-          NSGraphicsContext.saveGraphicsState()
-          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-          NSImage(cgImage: image, size: rect.size).draw(in: rect)
-          NSGraphicsContext.restoreGraphicsState()
-        }
+      if let terminal, let image = terminal.offscreenBitmap() {
+        var rect = terminal.convert(terminal.bounds, to: view)
+        rect.origin.y = view.bounds.height - rect.maxY
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSImage(cgImage: image, size: rect.size).draw(in: rect)
+        NSGraphicsContext.restoreGraphicsState()
       }
       let pixel = view.isFlipped ? sample : NSPoint(x: sample.x, y: view.bounds.height - sample.y)
       let color = pixelColor(rep, at: pixel, size: view.bounds.size)
@@ -340,6 +371,10 @@ struct ThemePictures {
       try await waitForIdle()
       window.hidesOnDeactivate = false
       window.orderBack(nil)
+      if let workspace {
+        for case let term as TerminalView in workspace.panes.values.map(\.content)
+        where !term.isHiddenOrHasHiddenAncestor { term.viewDidUnhide() }
+      }
       defer { window.orderOut(nil) }
 
       // A unique color verifies the compositor has committed this state, even within the same theme.
@@ -364,6 +399,7 @@ struct ThemePictures {
       } else {
         var frame: NSBitmapImageRep?
         var lastColor: NSColor?
+        var blankTerminal = false
         for _ in 0..<40 {
           try #require(!NSApp.isActive && !window.isKeyWindow)
           if let candidate = windowImage(window) {
@@ -371,13 +407,19 @@ struct ThemePictures {
             if matches(lastColor, style.canvas),
               matches(pixelColor(candidate, at: stamp, size: window.frame.size), nonce, within: 7)
             {
-              frame = candidate
-              break
+              blankTerminal = !hasTerminalText(candidate, real: true)
+              if !blankTerminal {
+                frame = candidate
+                break
+              }
             }
           }
           try await Task.sleep(for: .milliseconds(50))
         }
         guard let frame else {
+          if blankTerminal {
+            throw CaptureFailure.blankTerminal(name)
+          }
           if lastColor == nil { throw CaptureFailure.windowImageUnavailable }
           throw CaptureFailure.staleFrame(
             name, expected: "\(style.canvas)", actual: "\(String(describing: lastColor))")
@@ -399,8 +441,33 @@ struct ThemePictures {
         }
       }
     }
+    if bitmap && !hasTerminalText(rep, real: false) { throw CaptureFailure.blankTerminal(name) }
     let png = try #require(rep.representation(using: .png, properties: [:]))
     try png.write(to: folder.appending(path: "\(name).png"))
+  }
+
+  private func hasPixelVariation(_ rep: NSBitmapImageRep, in rect: NSRect, size: NSSize) -> Bool {
+    let sx = CGFloat(rep.pixelsWide) / size.width
+    let sy = CGFloat(rep.pixelsHigh) / size.height
+    let x = max(0, Int(ceil(rect.minX * sx)))
+    let y = max(0, Int(ceil(rect.minY * sy)))
+    let right = min(rep.pixelsWide, Int(floor(rect.maxX * sx)))
+    let bottom = min(rep.pixelsHigh, Int(floor(rect.maxY * sy)))
+    guard x < right, y < bottom else { return false }
+    var background = [Int](repeating: 0, count: rep.samplesPerPixel)
+    var pixel = background
+    rep.getPixel(&background, atX: x, y: y)
+    for row in y..<bottom {
+      for column in x..<right {
+        rep.getPixel(&pixel, atX: column, y: row)
+        if abs(pixel[0] - background[0]) > 8 || abs(pixel[1] - background[1]) > 8
+          || abs(pixel[2] - background[2]) > 8
+        {
+          return true
+        }
+      }
+    }
+    return false
   }
 
   private func pixelColor(_ rep: NSBitmapImageRep, at point: NSPoint, size: NSSize) -> NSColor? {

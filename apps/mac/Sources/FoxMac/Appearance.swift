@@ -148,7 +148,6 @@ extension NSColor {
     red, amber, green, blue, sidebarText, sidebarMuted, tabEdge, hover, pressed,
     codeBackground, sidebarSelected, activeTab, codeMuted, codeAdded, codeRemoved,
     inlineCode, inlineLink, inlineCodeSurface: NSColor
-  let sidebarOpacity: CGFloat
   let code: [String: NSColor]
   var keyword: NSColor { code["keyword"] ?? text }
   let terminalTheme: TerminalTheme
@@ -176,7 +175,8 @@ extension NSColor {
       preconditionFailure("A built-in theme must have an appearance")
     }
     canvas = NSColor(rgb: colors.canvas)
-    sidebar = NSColor(rgb: colors.sidebar)
+    let sidebarBase = NSColor(rgb: colors.sidebar)
+    sidebar = sidebarBase
     panel = NSColor(rgb: colors.panel)
     raised = NSColor(rgb: colors.raised)
     message = NSColor(rgb: colors.message)
@@ -197,16 +197,17 @@ extension NSColor {
     amber = NSColor(rgb: colors.amber).readable(on: backgrounds)
     green = NSColor(rgb: colors.successForeground).readable(on: backgrounds)
     blue = NSColor(rgb: colors.infoForeground).readable(on: backgrounds)
-    let sidebarSurfaces = [sidebar, sidebarSelected, hover, pressed]
+    // The sidebar grain changes the base by at most four sRGB steps.
+    let sidebarSurfaces =
+      [sidebar, hover, pressed, sidebarSelected]
+      + [0, 0xffffff].map {
+        sidebarBase.mixed(toward: NSColor(rgb: $0), amount: 4.0 / 255)
+      }
     sidebarText = NSColor(rgb: colors.sidebarText).readable(on: sidebarSurfaces)
-    sidebarMuted = contrast ? sidebarText
+    sidebarMuted =
+      contrast
+      ? sidebarText
       : NSColor(rgb: colors.sidebarMuted).readable(on: sidebarSurfaces)
-    let sidebarSurface = sidebar
-    let blends = [0, 0xffffff].map { sidebarSurface.mixed(toward: NSColor(rgb: $0), amount: 0.12) }
-    let sidebarColors = [sidebarText, sidebarMuted, text, muted, accent, red, green, blue, amber]
-    sidebarOpacity = (!offscreen && NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
-      || sidebarColors.contains(where: { ink in blends.contains { ink.contrast(with: $0) < 4.5 } })
-      ? 1 : 0.88
     let codeSurface = NSColor(rgb: colors.codeBackground)
     codeBackground = codeSurface
     let codeSurfaces = [codeSurface, canvas, panel]
@@ -214,10 +215,10 @@ extension NSColor {
     codeMuted = NSColor(rgb: colors.muted).readable(on: [codeSurface, hover, pressed])
     codeAdded = NSColor(rgb: colors.addedForeground).readable(on: [codeSurface, canvas, panel])
     codeRemoved = NSColor(rgb: colors.removedForeground).readable(on: [codeSurface, canvas, panel])
-    let chip = canvas.mixed(toward: NSColor(rgb: colors.line), amount: 0.24)
+    let chip = canvas.mixed(toward: text, amount: 0.08)
     inlineCodeSurface = chip
     inlineLink = accent.readable(on: [chip])
-    inlineCode = NSColor(rgb: colors.code["foreground"] ?? colors.text).readable(on: [chip])
+    inlineCode = NSColor(rgb: dark ? 0xffb59b : 0xa8350c).readable(on: [chip])
 
     let terminalBackground = NSColor(rgb: colors.terminalBackground)
     let selection = NSColor(rgb: colors.terminalSelection)
@@ -332,5 +333,14 @@ extension NSView {
     if v.superview !== self { addSubview(v) }
     let rect = NSRect(x: x, y: y, width: max(0, w), height: max(0, h))
     if v.frame != rect { v.frame = rect }
+  }
+}
+
+extension NSWindow {
+  func tintTitleBar(_ color: NSColor) {
+    guard styleMask.contains(.titled) else { return }
+    backgroundColor = color
+    titlebarAppearsTransparent = true
+    titlebarSeparatorStyle = .none
   }
 }

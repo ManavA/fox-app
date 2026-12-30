@@ -254,7 +254,12 @@ import Testing
   #expect(w.primary?.frame.minX == 0)
   w.showPalette()
   w.layoutSubtreeIfNeeded()
-  #expect(w.palette!.frame.height < w.bounds.height * 0.4)
+  let palette = try #require(w.palette)
+  let visible = palette.table.visibleRect
+  let rows = palette.table.rows(in: visible)
+  #expect((8...10).contains(rows.length))
+  #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
+  #expect(w.bounds.contains(palette.frame))
 }
 
 @Test func splitLimitAndRestore() throws {

@@ -13,7 +13,9 @@ struct NativeThemeTests {
     let window = application.main
     defer { window.close() }
     let settings = Settings(application.workspace)
-    let preferences = NSWindow()
+    let preferences = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 720, height: 608),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
     preferences.isReleasedWhenClosed = false
     defer { preferences.close() }
     application.preferences = preferences
@@ -32,7 +34,13 @@ struct NativeThemeTests {
     application.workspace.apply(value)
     #expect(window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
     #expect(preferences.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
+    #expect(preferences.titlebarAppearsTransparent)
+    #expect(preferences.backgroundColor == application.workspace.s.canvas)
+    preferences.contentView = Welcome(application.workspace.s)
+    #expect(preferences.titlebarAppearsTransparent)
+    #expect(preferences.backgroundColor == application.workspace.s.canvas)
   }
+
   @Test func irisSwitchRepaintsAnOpenTerminalSplit() throws {
     _ = NSApplication.shared
     let app = Application(server: FixtureServer(), live: false)
@@ -68,6 +76,88 @@ struct NativeThemeTests {
     #expect(terminal.theme.background == workspace.s.terminalTheme.background)
     #expect(terminal.theme.background != lightTerminal)
     #expect(app.main.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+  }
+
+  @Test func commandPaletteFitsWholeRowsAndSelectsTheFirst() throws {
+    _ = NSApplication.shared
+    let app = Application(server: FixtureServer(), live: false)
+    defer { app.main.close() }
+    let workspace = app.workspace
+    workspace.setFrameSize(NSSize(width: 1440, height: 900))
+    workspace.update(
+      ShellState(
+        chats: (1...16).map {
+          .init(
+            id: "chat-\($0)", projectID: "project", title: "Chat \($0)",
+            status: .idle, updatedAt: .distantPast)
+        }))
+    workspace.showPalette()
+    let palette = try #require(workspace.palette)
+    for size in [NSSize(width: 1440, height: 900), NSSize(width: 700, height: 530)] {
+      workspace.setFrameSize(size)
+      workspace.layoutSubtreeIfNeeded()
+      #expect(palette.frame.width == 560)
+      #expect(abs(palette.frame.midX - workspace.canvas.frame.midX) <= 1)
+      let visible = palette.table.visibleRect
+      let rows = palette.table.rows(in: visible)
+      #expect((8...10).contains(rows.length))
+      #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
+      #expect(palette.table.selectedRow == 0)
+      let first = try #require(palette.table.view(atColumn: 0, row: 0, makeIfNecessary: true))
+      #expect(first.layer?.backgroundColor == workspace.s.sidebarSelected.cgColor)
+    }
+  }
+
+  @Test func sidebarActionsAlignAndTheTabButtonStaysVisible() throws {
+    _ = NSApplication.shared
+    let app = Application(server: FixtureServer(), live: false)
+    defer { app.main.close() }
+    let workspace = app.workspace
+    workspace.update(
+      ShellState(
+        projects: [.init(id: "project", name: "Trail Map", path: "/sample/trail")],
+        chats: (0..<7).map {
+          .init(
+            id: "chat-\($0)", projectID: "project", title: "Chat \($0)",
+            status: .done, updatedAt: .distantPast)
+        }))
+    for chat in workspace.shell.chats { workspace.open(chat.id) }
+    for width: CGFloat in [1440, 800, 700, 500] {
+      workspace.setFrameSize(NSSize(width: width, height: 800))
+      workspace.layoutSubtreeIfNeeded()
+      #expect(workspace.newTab.accessibilityLabel() == "New tab")
+      #expect(!workspace.newTab.isHiddenOrHasHiddenAncestor)
+      #expect(workspace.newTab.frame.minX == workspace.bar.frame.maxX)
+      #expect(workspace.newTab.frame.maxX <= workspace.shellButton.frame.minX)
+    }
+    workspace.setFrameSize(NSSize(width: 1440, height: 800))
+    workspace.layoutSubtreeIfNeeded()
+    let actions = workspace.rail.subviews.compactMap { $0 as? NSButton }
+      .filter { ["Search", "New chat", "Add project"].contains($0.accessibilityLabel() ?? "") }
+    #expect(actions.count == 3)
+    let columns = try actions.map { action in
+      let icon = try #require(action.subviews.compactMap { $0 as? NSImageView }.first)
+      let label = try #require(action.subviews.compactMap { $0 as? NSTextField }.first)
+      return [action.frame.minX + icon.frame.minX, action.frame.minX + label.frame.minX]
+    }
+    let actionColumns = try #require(columns.first)
+    #expect(Set(columns).count == 1)
+    let sidebar = workspace.sidebar
+    for row in [
+      try #require(sidebar.entries.firstIndex { $0.project != nil }),
+      try #require(sidebar.entries.firstIndex { $0.chat != nil }),
+    ] {
+      let cell = try #require(sidebar.table.view(atColumn: 0, row: row, makeIfNecessary: true))
+      cell.layoutSubtreeIfNeeded()
+      let rowAction = cell.subviews.compactMap { $0 as? SidebarAction }.first
+      let label = try #require(
+        rowAction?.label ?? cell.subviews.compactMap { $0 as? NSTextField }.first)
+      let icon = try #require(
+        rowAction?.icon ?? cell.subviews.compactMap { $0 as? NSImageView }.first)
+      #expect(icon.convert(.zero, to: workspace.rail).x == actionColumns[0])
+      #expect(label.convert(.zero, to: workspace.rail).x == actionColumns[1])
+    }
+    #expect(!workspace.rail.subviews.contains { ($0 as? NSTextField)?.stringValue == "Chats" })
   }
 
   @Test func themePickerShowsSelectionAndAppliesIt() throws {
@@ -113,6 +203,17 @@ extension NativeThemeTests {
         let ratio = text.contrast(with: background)
         #expect(ratio >= minimum, "\(name), \(role): \(ratio)")
       }
+      let conversation = Conversation("chat", Draft(p), p, FixtureServer(), live: false)
+      let chooser = conversation.chooseAgent
+      #expect(chooser.isEnabled)
+      let chooserInk = try #require(
+        chooser.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+      let hintInk = try #require(conversation.hint.textColor)
+      let composerColor = try #require(
+        conversation.composer.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)))
+      #expect(chooserInk == s.muted.readable(on: [composerColor], minimum: 4.55))
+      check("choose agent", chooserInk, composerColor)
+      check("composer hint", hintInk, composerColor)
       check("active tab", s.text, s.activeTab)
       check("inactive tab", s.muted, s.sidebar)
       check("tab edge", s.tabEdge, s.sidebar, 3)
@@ -121,9 +222,9 @@ extension NativeThemeTests {
         check("interactive tab", s.muted, background)
         check("interactive icon", s.text, background, 3)
       }
-      for desktop in [0, 0xffffff] {
+      for grain in [0, 0xffffff] {
         let renderedSidebar = s.sidebar.mixed(
-          toward: NSColor(rgb: desktop), amount: 1 - s.sidebarOpacity)
+          toward: NSColor(rgb: grain), amount: 4.0 / 255)
         check("sidebar title", s.sidebarText, renderedSidebar)
         check("sidebar muted text", s.sidebarMuted, renderedSidebar)
         check("sidebar icon", s.text, renderedSidebar, 3)
@@ -242,12 +343,12 @@ extension NativeThemeTests {
       .init(
         id: "table", role: .assistant,
         text:
-          "| Call | Result | Name | Note |\n| --- | --- | --- | ---: |\n| `distance()` | 5 | Map | Passed |",
+          "Result follows.\n\n| Call | Result | Name | Note |\n| --- | --- | --- | ---: |\n| `distance()` | 5 | Map | Passed |",
         createdAt: .distantPast))
     for (word, alignment) in [
       ("Result", NSTextAlignment.right), ("5", .right), ("Map", .left), ("Note", .right),
     ] {
-      let range = (value.string as NSString).range(of: word)
+      let range = (value.string as NSString).range(of: word, options: .backwards)
       let paragraph = try #require(
         value.attribute(.paragraphStyle, at: range.location, effectiveRange: nil)
           as? NSParagraphStyle)
@@ -258,10 +359,49 @@ extension NativeThemeTests {
       #expect(block.width(for: .border, edge: .minY) == 0)
       #expect(block.width(for: .border, edge: .maxY) == 1)
     }
+    let firstCell = (value.string as NSString).range(of: "Call")
+    let paragraph = try #require(
+      value.attribute(.paragraphStyle, at: firstCell.location, effectiveRange: nil)
+        as? NSParagraphStyle)
+    let block = try #require(paragraph.textBlocks.first)
+    #expect(block.width(for: .padding, edge: .minX) == 0)
+    #expect(block.width(for: .padding, edge: .minY) > 5)
     let inline = (value.string as NSString).range(of: "distance()")
     #expect(
       value.attribute(.backgroundColor, at: inline.location, effectiveRange: nil) as? NSColor
         == style.inlineCodeSurface)
+  }
+
+  @Test func inlineCommandsAndPathsUseTheThemeSyntaxColors() throws {
+    var preferences = Preferences()
+    preferences.look = try #require(Look(rawValue: "fox-tokyo-night"))
+    preferences.mode = .dark
+    let style = Style(preferences, offscreen: true)
+    let value = style.rich(
+      .init(
+        id: "code", role: .assistant,
+        text: """
+          Run `git diff 'clean' 42` in `Sources/file.swift`.
+          See `Math.abs(a - b)`, `origin/main`, `z-ai/glm-5.3`, `patches/subdir/`, and `/sample/My Docs/file.swift`.
+          """,
+        createdAt: .distantPast))
+    func ink(_ word: String, options: NSString.CompareOptions = []) throws -> NSColor {
+      let range = (value.string as NSString).range(of: word, options: options)
+      return try #require(
+        value.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor)
+    }
+    #expect(try ink("git") == style.code["property"]?.readable(on: [style.inlineCodeSurface]))
+    #expect(
+      try ink("'clean'")
+        == style.code["string"]?.readable(on: [style.inlineCodeSurface]))
+    #expect(try ink("42") == style.code["number"]?.readable(on: [style.inlineCodeSurface]))
+    for path in ["Sources/file.swift", "/sample/My Docs/file.swift"] {
+      #expect(try ink(path) == style.blue.readable(on: [style.inlineCodeSurface]))
+    }
+    #expect(style.inlineCode != style.text)
+    for value in ["Math.abs(a - b)", "origin/main", "z-ai/glm-5.3", "patches/subdir/"] {
+      #expect(try ink(value) == style.inlineCode)
+    }
   }
 
   @Test func scrollbarsOnlyForOverflowAndAlwaysOverlay() {

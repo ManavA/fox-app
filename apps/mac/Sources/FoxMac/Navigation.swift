@@ -56,6 +56,81 @@ private final class ChatCell: NSTableCellView {
   }
 }
 
+final class SidebarSurface: Surface {
+  private static let grain = makeGrain(size: 256, alpha: 4)
+  private static let t3ChatGrain = makeGrain(size: 128, alpha: 3)
+  var t3Chat = false {
+    didSet { if oldValue != t3Chat { needsDisplay = true } }
+  }
+
+  private static func makeGrain(size: Int, alpha: UInt8) -> CGImage? {
+    var seed: UInt32 = 1
+    let pixels = (0..<(size * size)).flatMap { _ -> [UInt8] in
+      seed = 1_664_525 &* seed &+ 1_013_904_223
+      let gray = UInt8(seed >> 24) % (alpha + 1)
+      return [gray, gray, gray, alpha]
+    }
+    guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+      let space = CGColorSpace(name: CGColorSpace.sRGB)
+    else { return nil }
+    return CGImage(
+      width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32,
+      bytesPerRow: size * 4, space: space,
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard let grain = t3Chat ? Self.t3ChatGrain : Self.grain,
+      let context = NSGraphicsContext.current?.cgContext
+    else { return }
+    context.saveGState()
+    defer { context.restoreGState() }
+    context.clip(to: bounds.intersection(dirtyRect))
+    context.draw(
+      grain, in: CGRect(x: 0, y: 0, width: grain.width, height: grain.height), byTiling: true)
+  }
+}
+
+final class SidebarAction: ActionButton {
+  static let iconX: CGFloat = 8
+  static let labelX: CGFloat = 30
+  let icon = NSImageView()
+  let label: NSTextField
+  init(_ title: String, _ symbol: String?, _ style: Style, _ action: @escaping () -> Void) {
+    label = style.label(title, -1, style.sidebarText, .medium)
+    super.init(frame: .zero)
+    isBordered = false
+    self.title = ""
+    target = self
+    self.action = #selector(ActionButton.invoke)
+    run = action
+    setAccessibilityLabel(title)
+    if let symbol {
+      icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    }
+    apply(style)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func apply(_ style: Style) {
+    label.font = style.font(-1, .medium)
+    label.textColor = style.sidebarText
+    icon.contentTintColor = style.sidebarText
+    setInteraction(hover: style.hover, pressed: style.pressed)
+  }
+  override func layout() {
+    super.layout()
+    let height = ceil(label.fittingSize.height)
+    put(icon, Self.iconX, floor((bounds.height - 16) / 2), 16, 16)
+    put(
+      label, Self.labelX, floor((bounds.height - height) / 2), bounds.width - Self.labelX - 26,
+      height)
+  }
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    super.hitTest(point) == nil ? nil : self
+  }
+}
+
 final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegate {
   let table = NSTableView()
   struct Entry {
@@ -223,26 +298,32 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     if let project = e.project {
       let open = opened.contains(project.id)
-      let b = s.button("  " + e.name, open ? "chevron.down" : "chevron.right") {
-        [weak self] in
+      let b = SidebarAction(e.name, nil, s) { [weak self] in
         self?.toggleProject(project.id)
       }
-      b.imagePosition = .imageLeading
-      b.alignment = .left
-      b.font = s.font(-1, .medium)
       b.setAccessibilityLabel((open ? "Collapse " : "Expand ") + project.name)
       b.autoresizingMask = [.width]
-      cell.put(b, 38, 0, w - 42, h)
+      cell.put(b, 0, 0, w, h)
       let badge = Surface()
       badge.paint(s.sidebarSelected, 4)
       let words = project.name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-      let initials = words.count > 1 ? words.prefix(2).compactMap(\.first).map(String.init).joined()
+      let initials =
+        words.count > 1
+        ? words.prefix(2).compactMap(\.first).map(String.init).joined()
         : String(words.first?.prefix(2) ?? project.name.prefix(2))
       let label = s.label(initials.uppercased(), -5, s.sidebarText, .semibold)
+      label.font = s.font(-5, .semibold).withSize(9)
       label.alignment = .center
       label.lineBreakMode = .byClipping
-      badge.put(label, 0, 1, 26, 17)
-      cell.put(badge, 8, floor((h - 19) / 2), 26, 19)
+      badge.put(label, -2, 2, 24, 14)
+      b.put(badge, SidebarAction.iconX - 2, floor((h - 16) / 2), 20, 16)
+      let chevron = NSImageView()
+      chevron.image = NSImage(
+        systemSymbolName: open ? "chevron.down" : "chevron.right",
+        accessibilityDescription: nil)
+      chevron.contentTintColor = s.sidebarMuted
+      chevron.autoresizingMask = [.minXMargin]
+      b.put(chevron, w - 24, floor((h - 12) / 2), 12, 12)
       return cell
     }
     guard let chat = e.chat else {
@@ -255,16 +336,16 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     let y = h - floor((max(33, s.size + 18) + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
-    var left: CGFloat = 10 + indent
+    let left = SidebarAction.labelX + indent
     if chat.status != .idle {
       let glyph = chat.unread && chat.status == .done ? "checkmark.circle.fill" : chat.status.symbol
       let icon = NSImageView(
         image: NSImage(systemSymbolName: glyph, accessibilityDescription: chat.status.title)!)
       icon.contentTintColor = chat.status.tint(s)
-      cell.put(icon, 8 + indent, y + 2, 16, 16)
-      left = 30 + indent
+      cell.put(icon, SidebarAction.iconX + indent, y + 2, 16, 16)
     }
-    let label = s.label(chat.title, -1, s.sidebarText, selected || chat.unread ? .semibold : .regular)
+    let label = s.label(
+      chat.title, -1, s.sidebarText, selected || chat.unread ? .semibold : .regular)
     label.autoresizingMask = [.width]
     label.setAccessibilityLabel("\(chat.title), \(chat.status.title)")
     cell.name = label
