@@ -52,7 +52,7 @@ final class TranscriptQuestionCard: Surface, NSTextFieldDelegate {
     primary.contentTintColor = style.onAccent
     answerHint = style.label("", -2, style.muted)
     super.init(frame: .zero)
-    paint(style.panel, 12, style.line)
+    paintChrome(style.panel, radius: Measures.cardRadius, edge: style.windowLine)
     let title = style.button(
       state.expanded ? "Hide question and options" : "Show question and options",
       state.expanded ? "chevron.down" : "chevron.right"

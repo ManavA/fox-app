@@ -9,6 +9,8 @@ import WebKit
 @testable import FoxMac
 
 @MainActor private final class CaptureWindow: NSWindow {
+  var fixtureBackingScale: CGFloat?
+  override var backingScaleFactor: CGFloat { fixtureBackingScale ?? super.backingScaleFactor }
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
 }
@@ -36,6 +38,178 @@ import WebKit
 @Suite(.serialized)
 @MainActor
 struct ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SHARED_LOOK_PICTURES"] != nil))
+  func captureSharedLook() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let root = URL(filePath: try #require(env["FOX_SHARED_LOOK_PICTURES"]))
+    let bitmap = env["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    let window = CaptureWindow(
+      contentRect: NSRect(x: 30, y: 35, width: 1440, height: 900),
+      styleMask: [.titled, .fullSizeContentView, .closable, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    if bitmap { window.fixtureBackingScale = 2 }
+    defer { window.close() }
+
+    let fixture = FixtureServer()
+    let app = Application(server: fixture, live: false, window: window)
+    let workspace = app.workspace
+    workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
+      [
+        {"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex",
+           "models":[{"slug":"gpt-5.4","name":"GPT-5.4","capabilities":{"optionDescriptors":[
+            {"id":"reasoningEffort","label":"Reasoning","type":"select","role":"reasoning","currentValue":"medium",
+             "options":[{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"}]}]}}]},
+        {"status":"ready","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude",
+           "models":[{"slug":"claude-opus-4-6","name":"Claude Opus 4.6"}]}
+      ]
+      """.utf8))
+    workspace.scratchRoot = "/sample/scratch"
+    workspace.status.stringValue = ""
+    workspace.hasShell = true
+    let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+    let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+    let start = Date.now.addingTimeInterval(-14_400)
+    let run = "distance"
+    let chat = Chat(id: "distance", projectID: trail.id, title: "Fix the distance function",
+      status: .idle, updatedAt: start, model: FoxModel(instanceId: "codex", model: "gpt-5.4"))
+    let messages: [ChatMessage] = [
+      .init(id: "prompt", role: .user, text: "Fix the distance function and check both argument orders.",
+        createdAt: start, runID: run),
+      .init(id: "failed", role: .tool, text: "node --input-type=module",
+        createdAt: start.addingTimeInterval(1), isCommand: true, runID: run, state: .failed,
+        detail: .tool(input: "node --input-type=module", output: """
+          AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+          -5 !== 5
+          {
+            generatedMessage: true,
+            code: 'ERR_ASSERTION',
+            actual: -5,
+            expected: 5,
+            operator: 'strictEqual',
+            diff: 'simple'
+          }
+
+          Node.js v26.15.1
+          """, exitCode: 1)),
+      .init(id: "edit", role: .diff, text: "trail-map/distance.ts",
+        createdAt: start.addingTimeInterval(2), additions: 1, deletions: 1, runID: run,
+        detail: .diff(path: "trail-map/distance.ts", patch: "-return a - b\n+return Math.abs(a - b)")),
+      .init(id: "diff", role: .tool, text: "git diff", createdAt: start.addingTimeInterval(3),
+        isCommand: true, runID: run, detail: .tool(input: "git diff", output: "", exitCode: 0)),
+      .init(id: "verify", role: .tool, text: "node --input-type=module",
+        createdAt: start.addingTimeInterval(4), duration: 2, isCommand: true, runID: run,
+        detail: .tool(input: #"node --input-type=module -e 'import assert from "node:assert/strict"; import {distance} from "./distance.ts"'"#,
+          output: "", exitCode: 0)),
+      .init(id: "answer", role: .assistant, text: """
+        ## Distance fix
+
+        - Updated `distance.ts:1` to use `Math.abs(a - b)`, so swapping the inputs gives the same non-negative distance.
+        - Ran `git diff`. The whitespace check, TypeScript type check, and four runtime assertions passed.
+
+        | Call | Result |
+        | --- | ---: |
+        | `distance(3, 8)` | 5 |
+        | `distance(8, 3)` | 5 |
+
+        ```typescript
+        export function distance(a: number, b: number) {
+          return Math.abs(a - b);
+        }
+        ```
+
+        ```sh
+        git diff
+        git diff --check
+        tsc --noEmit distance.ts
+        ```
+        """, createdAt: start.addingTimeInterval(5), runID: run),
+    ]
+    var frame = 0
+    for mode in [Mode.light, .dark] {
+      let folder = root.appending(path: mode.rawValue.lowercased())
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      func shot(_ name: String) async throws {
+        frame += 1
+        try await capture(window, name, style: workspace.s, frameNumber: frame, in: folder,
+          bitmap: bitmap, menu: nil, anchor: nil, terminal: nil, scale: 2)
+      }
+      workspace.closeTabs(workspace.tabs.ids)
+      workspace.tabs = Tabs()
+      var preferences = Preferences()
+      preferences.mode = mode
+      preferences.agent = "codex"
+      preferences.model = "gpt-5.4"
+      preferences.boringSidebarEnabled = false
+      preferences.sidebarAgentsByState = true
+      workspace.apply(preferences)
+      workspace.update(.init(projects: [trail]))
+      workspace.newChat(trail.id)
+      let draft = try #require(workspace.focused)
+      draft.draftBranchName = "main"
+      draft.refresh()
+      try await shot("new-chat")
+
+      workspace.closeTabs(workspace.tabs.ids)
+      preferences.boringSidebarEnabled = true
+      preferences.sidebarAgentsByState = false
+      workspace.apply(preferences)
+      if workspace.sidebar.s.sidebarAgentsByState {
+        workspace.rail.subviews.compactMap { $0 as? ActionButton }
+          .first { $0.accessibilityLabel() == "Show project folders" }?.invoke()
+      }
+      workspace.tabs.projectOrder = [notes.id, trail.id]
+      workspace.update(.init(projects: [notes, trail], chats: [chat]))
+      workspace.open(chat.id)
+      if mode == .dark { _ = workspace.tabs.reopen { _ in false } }
+      let conversation = try #require(workspace.focused)
+      conversation.existingCheckout = try JSONDecoder().decode(ComposerCheckout.self,
+        from: Data(#"{"branch":"main","runtimeMode":"full-access"}"#.utf8))
+      conversation.checkoutStatus = try JSONDecoder().decode(Checkout.self, from: Data("""
+        {"isRepo":true,"hasPrimaryRemote":true,"isDefaultRef":true,"refName":"main","workingTree":{"files":[
+          {"path":"distance.ts","insertions":9,"deletions":1},
+          {"path":"distance.test.ts","insertions":16,"deletions":0}
+        ]}}
+        """.utf8))
+      workspace.chromeChangesCount = 2
+      conversation.acceptChatUpdate(.snapshot(messages))
+      conversation.refresh()
+      let transcript = conversation.transcript
+      workspace.layoutSubtreeIfNeeded()
+      transcript.scrollToEnd()
+      try await shot("main-one-chat")
+
+      preferences.look = .oled
+      preferences.boringSidebarEnabled = false
+      preferences.sidebarAgentsByState = true
+      workspace.apply(preferences)
+      if !workspace.sidebar.s.sidebarAgentsByState {
+        workspace.rail.subviews.compactMap { $0 as? ActionButton }
+          .first { $0.accessibilityLabel() == "List agents by state" }?.invoke()
+      }
+      _ = workspace.tabs.reopen { _ in false }
+      workspace.layoutSubtreeIfNeeded()
+      let alternateChat = try #require(workspace.focused)
+      alternateChat.checkoutStatus = conversation.checkoutStatus
+      alternateChat.existingCheckout = conversation.existingCheckout
+      alternateChat.acceptChatUpdate(.snapshot(messages))
+      alternateChat.refresh()
+      let alternate = alternateChat.transcript
+      alternate.toggleRun(run)
+      alternate.toggleGroup("failed")
+      alternate.toggle("failed")
+      alternate.scrollToMessage("failed")
+      let offset = alternate.contentView.bounds.minY
+      alternate.contentView.scroll(to: NSPoint(x: 0, y: offset + 232))
+      alternate.reflectScrolledClipView(alternate.contentView)
+      try await shot("conversation-table-and-code")
+    }
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_COMPOSER_PICTURES"] != nil))
   func captureComposerParity() async throws {
     let environment = ProcessInfo.processInfo.environment
@@ -935,7 +1109,7 @@ struct ThemePictures {
   private func capture(
     _ window: NSWindow, _ name: String, style: Style, frameNumber: Int, in folder: URL,
     bitmap: Bool,
-    menu: NSMenu?, anchor: NSView?, terminal: TerminalView?
+    menu: NSMenu?, anchor: NSView?, terminal: TerminalView?, scale: CGFloat? = nil
   ) async throws {
     let view = try #require(window.contentView)
     view.layoutSubtreeIfNeeded()
@@ -964,7 +1138,15 @@ struct ThemePictures {
     }
     let rep: NSBitmapImageRep
     if bitmap {
-      rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      if let scale {
+        rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil,
+          pixelsWide: Int(view.bounds.width * scale), pixelsHigh: Int(view.bounds.height * scale),
+          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+          bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = view.bounds.size
+      } else {
+        rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      }
       view.cacheDisplay(in: view.bounds, to: rep)
       if let terminal, let image = terminal.offscreenBitmap() {
         var rect = terminal.convert(terminal.bounds, to: view)

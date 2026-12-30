@@ -529,7 +529,12 @@ import FoxKit
     add("View", "Search Project…", "f", [.command, .shift]) { _, w in
       if w.terminal == nil { w.findProjectFile(contents: true) }
     }
-    add("View", "FoxDB") { _, w in w.inspectDatabase() }
+    add("View", "FoxDB") { _, w in w.toggleFoxPanel() }
+    add("View", "Pull requests") { _, w in w.openReport(.pulls) }
+    add("View", "Usage") { _, w in w.openReport(.usage) }
+    add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
+    add("Chat", "First Message") { _, w in w.focused?.transcript.scrollToStart() }
+    add("Chat", "Latest Message") { _, w in w.focused?.transcript.scrollToEnd() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
     add("File", "Connect to Server…") { a, _ in a.disconnect?() }
     add("File", "Sign Out") { a, w in
@@ -761,6 +766,7 @@ import FoxKit
         w.addTerminal()
       }
     }
+    add("Pane", "Toggle Terminal Drawer") { _, w in w.toggleTerminalDrawer() }
     add("Pane", "Zoom Pane") { _, w in w.toggleZoom(w.selected) }
     #if !FOX_STORE
       add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showBrowser() }

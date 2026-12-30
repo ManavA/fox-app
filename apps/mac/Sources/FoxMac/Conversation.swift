@@ -90,7 +90,14 @@ final class Conversation: Surface, NSTextViewDelegate {
   weak var workspace: Workspace?
   var hasSnapshot = false
   var existingCheckout: ComposerCheckout?
-  var checkoutStatus: Checkout?
+  var checkoutStatus: Checkout? {
+    didSet {
+      if let workspace, workspace.current?.id == id {
+        let tree = checkoutStatus?.workingTree
+        workspace.chromeChangesCount = tree?.filesOmitted == true ? nil : tree?.files.count
+      }
+    }
+  }
   var contextUsage: ComposerContextUsage?
   var contextUsageTask: Task<Void, Never>?
   var checkoutTask: Task<Void, Never>?
@@ -198,7 +205,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   let scroll = OverlayScroll()
   let hint: NSTextField
   let attach, send, stop: ActionButton
-  lazy var composerOverflow = s.button("Composer actions", "ellipsis.circle") { [weak self] in
+  lazy var composerOverflow = s.button("Composer actions", "ellipsis") { [weak self] in
     self?.showComposerTools()
   }
   lazy var queueControl: ActionButton = s.button("Queued messages", "text.append") { [weak self] in
@@ -306,7 +313,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     transcript = Transcript(s)
     hint = s.label(
       s.terminal ? "> Ask \(clientName)…" : "Message \(clientName)…", 0,
-      s.muted.readable(on: [s.panel], minimum: 4.55))
+      s.muted.readable(on: [s.composerSurface], minimum: 4.55))
     attach = s.button("Attach files", "paperclip") {}
 
     send = s.button("Send", "arrow.up") {}
@@ -317,7 +324,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       string: chooseAgent.title,
       attributes: [
         .font: s.font(-2, .medium),
-        .foregroundColor: s.muted.readable(on: [s.panel], minimum: 4.55),
+        .foregroundColor: s.muted.readable(on: [s.composerSurface], minimum: 4.55),
       ])
     super.init(frame: .zero)
     paint(s.canvas)
@@ -326,7 +333,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     transcript.answers = draft.answers
     transcript.answer = { [weak self] key, value in self?.answer(key, value) }
-    composer.paint(s.panel, 14, s.line.withAlphaComponent(0.6))
+    composer.paintChrome(s.composerSurface, radius: Measures.composerRadius, edge: s.composerLine)
     editor.isRichText = true
     editor.importsGraphics = true
     editor.mention = { [weak self] chat, path in
@@ -360,10 +367,16 @@ final class Conversation: Surface, NSTextViewDelegate {
       transcript.rewind = { [weak self] message in self?.rewind(message) }
     #endif
     attach.run = { [weak self] in self?.showAttachmentMenu() }
+    attach.setChromeFocus(s.accent)
+    composerOverflow.setChromeFocus(s.accent)
     editor.registerForDraggedTypes(editor.registeredDraggedTypes + [ProjectFilesView.referenceType, .fileURL, .png, .tiff])
     editor.intake = { [weak self] in self?.intake($0) ?? false }
     transcript.thread = id
     transcript.remote = server as? any ProjectReader
+    send.interaction = { [weak self] hovering, pressing in
+      self?.paintSend(hovering: hovering, pressing: pressing)
+    }
+    send.setChromeFocus(s.accent)
     send.run = { [weak self] in self?.submit() }
     stop.run = { [weak self] in self?.stopRun() }
     stop.contentTintColor = s.red
@@ -495,6 +508,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     if case .upsert(let row) = change, row.role == .assistant, !row.streaming { loadContextUsage() }
     if hero != isHero || previous != queuedComposerItems || previousRequests != pendingComposerRequests
       || previousPlan != composerPlan { refresh() }
+    workspace?.refreshSupplement(for: self)
   }
   required init?(coder: NSCoder) { fatalError() }
   deinit { projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
@@ -514,7 +528,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     chooseAgent.title = isHero ? "Set up an agent" : "Choose agent"
     chooseAgent.attributedTitle = NSAttributedString(
       string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
-        .foregroundColor: s.muted.readable(on: [s.panel], minimum: 4.55)])
+        .foregroundColor: s.muted.readable(on: [s.composerSurface], minimum: 4.55)])
     chooseAgent.isHidden = !catalog.isEmpty
     modelControl.isHidden = catalog.isEmpty
     modelControl.isEnabled = online && !changingModel && !draft.sending
@@ -525,8 +539,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     } else { "Choose a model" }
     if let effort = draft.selection.flatMap({ currentModel?.effort($0) }) {
       let title = NSMutableAttributedString(string: modelControl.title,
-        attributes: [.font: s.font(-2, .medium), .foregroundColor: s.text])
-      title.addAttributes([.font: s.font(-2), .foregroundColor: s.muted],
+        attributes: [.font: s.font(-1), .foregroundColor: s.text])
+      title.addAttributes([.font: s.font(-1), .foregroundColor: s.muted],
         range: NSRange(location: title.length - effort.utf16.count, length: effort.utf16.count))
       modelControl.attributedTitle = title
     }
@@ -585,10 +599,20 @@ final class Conversation: Surface, NSTextViewDelegate {
     #endif
     editor.isEditable = draft.newChat == nil || (!draft.sending && draft.pendingFirstMessage == nil)
     attach.isEnabled = !draft.sending && draft.pendingFirstMessage == nil
-    send.paint(send.isEnabled ? s.accent : s.line.withAlphaComponent(0.42), 15)
-    send.contentTintColor = send.isEnabled ? s.onAccent : s.muted
+    send.refreshInteraction()
     previews()
     needsLayout = true
+  }
+  private func paintSend(hovering: Bool, pressing: Bool) {
+    let disabledFill = s.composerSurface.mixed(toward: s.text, amount: 0.12)
+    let fill = !send.isEnabled ? disabledFill
+      : pressing ? s.accent : hovering ? s.sendHover : s.accent
+    let highlight = send.isEnabled && !pressing ? NSColor.white.withAlphaComponent(0.16) : nil
+    send.paint(fill, Measures.sendSize / 2, highlight)
+    send.layer?.borderWidth = highlight == nil ? 0 : Measures.hairline(in: window)
+    send.contentTintColor = send.isEnabled
+      ? s.onAccent.readable(on: [fill], minimum: 3)
+      : s.muted.readable(on: [fill], minimum: 3)
   }
   func pick() {
     guard let window else { return }
@@ -721,7 +745,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   override func layout() {
     super.layout()
-    let w = min(isHero ? 1088 : s.column, bounds.width - (isHero ? 64 : 32))
+    let column = isHero ? Measures.column : s.column
+    let w = max(0, min(column, bounds.width - 2 * Measures.chatInset(for: bounds.width)))
     let queueHeight: CGFloat = queueControl.isHidden ? 0 : 26
     let sessionHeight: CGFloat = (draft.freshContext ? 25 : 0) + queueHeight
     let textWidth = ceil((draft.text as NSString).size(withAttributes: [.font: s.font()]).width)
@@ -736,10 +761,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     attachmentPersistence.isHidden = !warnsImage
     let warningHeight: CGFloat = warnsImage ? 18 : 0
     let attachmentHeight: CGFloat = draft.files.isEmpty || canInlineFile ? 0 : 56
-    let h: CGFloat = warningHeight + sessionHeight + attachmentHeight + (bounds.height < 355 ? 84 : 112)
+    let h: CGFloat = warningHeight + sessionHeight + attachmentHeight + (bounds.height < 355 ? Measures.compactComposerHeight : Measures.composerHeight)
     let statusHeight: CGFloat = isHero ? 0 : 29
     let awayHeight = isHero && bounds.height >= 470 ? awayRows.height : 0
-    let base = isHero ? max(118 + awayHeight, floor(bounds.midY - 78 + awayHeight / 2)) : bounds.height - h - 18 - statusHeight
+    let base = isHero ? max(118 + awayHeight, floor(bounds.midY - 80 + awayHeight / 2)) : bounds.height - h - 19 - statusHeight
     transcript.isHidden = isHero
     if isHero {
       let triage = draft.newChat?.triage != nil
@@ -749,7 +774,7 @@ final class Conversation: Surface, NSTextViewDelegate {
         : hasDraftProject ? "What should we build?" : "What should we work on?"
       let name = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
       heroProject.title = inline ? (name ?? "Project") + "?" : isScratchChat ? "No project" : name ?? "Open Folder…"
-      let projectFont = s.font(inline ? 15 : -1, .semibold)
+      let projectFont = s.font(inline ? 15 : -1, .medium)
       heroProject.font = projectFont
       let projectText = NSMutableAttributedString(string: heroProject.title,
         attributes: [.font: projectFont, .foregroundColor: s.text])
@@ -862,37 +887,40 @@ final class Conversation: Surface, NSTextViewDelegate {
     if !canInlineFile { composer.put(files, 12, 5 + sessionHeight, w - 24, 51) }
     if warnsImage { composer.put(attachmentPersistence, 13, 55 + sessionHeight, w - 26, 17) }
     let top: CGFloat = warningHeight + sessionHeight + (attachmentHeight == 0 ? 12 : 62)
-    composer.put(hint, 13, top, w - 26, s.size + 6)
-    composer.put(scroll, 10, top, w - 20, h - top - 41)
+    let textInset = Measures.composerTextInset
+    composer.put(hint, textInset, top + 4, w - 2 * textInset, s.size + 6)
+    composer.put(scroll, textInset - 5, top + 4, w - 2 * (textInset - 5), h - top - 41)
     if canInlineFile {
       composer.put(files, textWidth + 22, top, 182, 24)
       composer.addSubview(files, positioned: .above, relativeTo: scroll)
     }
-    let y = h - 38
+    let y = h - Measures.composerActionBaseline
+    let actionHeight = Measures.composerActionHeight
     let activeSend = working && !send.isHidden
     let extra: CGFloat = activeSend || canResume ? 25 : 0
-    composer.put(attach, 8, y, 28, 28)
+    composer.put(attach, Measures.composerActionInset, y, actionHeight, actionHeight)
     let right = w - (question ? 163 : activeSend ? 123 : 47) - extra
     #if !FOX_STORE
-      composer.put(microphone, right - 25, y, 24, 28)
+      composer.put(microphone, right - 25, y, 24, actionHeight)
       composer.put(voiceStatus, 43, y + 5, 119, 19)
-      composer.put(cancelVoiceDownload, 166, y, 113, 28)
+      composer.put(cancelVoiceDownload, 166, y, 113, actionHeight)
       let trailing = right - 53
     #else
       let trailing = right - 28
     #endif
-    composer.put(composerOverflow, trailing + 1, y, 26, 28)
+    composer.put(composerOverflow, trailing + 1, y, 26, actionHeight)
     composer.put(sendingStatus, 41, y + 5, max(0, trailing - 180), 19)
     composer.put(contextLabel, 43, y + 5, 120, 19)
     if !sendingStatus.isHidden { contextLabel.isHidden = true }
     let choice = catalog.isEmpty ? chooseAgent : modelControl
     let choiceWidth = max(0, min(trailing - 39, choice.intrinsicContentSize.width + 15))
-    composer.put(chooseAgent, trailing - choiceWidth, y, choiceWidth, 28)
-    composer.put(modelControl, trailing - choiceWidth, y, choiceWidth, 28)
-    composer.put(stop, w - (activeSend ? 72 + extra : 39), y, 28, 28)
-    composer.put(send, w - 39 - (activeSend ? extra : 0), y - 1, 30, 30)
-    composer.put(sendOptions, w - 34, y, 25, 28)
-    composer.put(resumeButton, w - 87, y, 78, 28)
+    composer.put(chooseAgent, trailing - choiceWidth, y, choiceWidth, actionHeight)
+    composer.put(modelControl, trailing - choiceWidth, y, choiceWidth, actionHeight)
+    composer.put(stop, w - (activeSend ? 72 + extra : 39), y, 28, actionHeight)
+    composer.put(send, w - Measures.sendSize - Measures.composerActionInset - (activeSend ? extra : 0),
+      y - 2, Measures.sendSize, Measures.sendSize)
+    composer.put(sendOptions, w - 34, y, 25, actionHeight)
+    composer.put(resumeButton, w - 87, y, 78, actionHeight)
     if question {
       let answerWidth: CGFloat = composerRequest.next.title == "Next" ? 77 : 137
       composer.put(composerRequest.answerField, 14, top + 1, w - 28, 27)

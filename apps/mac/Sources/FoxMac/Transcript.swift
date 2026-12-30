@@ -6,6 +6,7 @@ final class Transcript: OverlayScroll {
   var openWeb: (() -> Void)?
   weak var remote: (any ProjectReader)?
   var root: String?
+  var clipboardWriter: @MainActor (NSPasteboardItem) -> Bool = MessageRow.writeClipboard
   private(set) var agent = "Agent"
   private var agentLogo = ""
   func setAgent(_ name: String, driver: String, vendor: String?) {
@@ -145,6 +146,40 @@ final class Transcript: OverlayScroll {
       refresh(follow: following)
     }
   #endif
+  private var currentCommand: ChatMessage? {
+    items.last { $0.isCommand == true && $0.activityInProgress }
+  }
+
+  var hasLiveOutput: Bool { currentCommand != nil }
+
+  var liveOutput: String? {
+    guard let item = currentCommand, case .tool(let command, let output, _) = item.detail else { return nil }
+    return [command, output].compactMap { $0 }.joined(separator: "\n")
+  }
+
+  var previewURL: URL? {
+    for item in items.reversed() where item.isCommand == true {
+      guard case .tool(_, let output?, _) = item.detail else { continue }
+      for match in output.matches(of: #/https?://(?:localhost|127\.0\.0\.1):[0-9]+(?:/[^\s]*)?/#) {
+        if let url = webAddress(String(match.output)) { return url }
+      }
+    }
+    return nil
+  }
+
+  private var detailLevel = ChatDetailLevel.normal
+  private var terminalView = false
+  private var opensAllWork: Bool { detailLevel == .everything || terminalView }
+
+  func setDetail(_ level: ChatDetailLevel, terminal: Bool) {
+    guard level != detailLevel || terminal != terminalView else { return }
+    detailLevel = level
+    terminalView = terminal
+    changed.formUnion(items.indices)
+    regroup()
+    refresh(follow: following)
+  }
+
   private var openedGroups = Set<String>()
   private func quiet(_ item: ChatMessage) -> Bool {
     guard item.role == .tool && item.state == .completed && !item.streaming else { return false }
@@ -207,7 +242,7 @@ final class Transcript: OverlayScroll {
         let range = i..<cursor
         let steps = items[range]
         let finished = completedRuns[id] != nil || (answers[id] != nil && !active.contains(id))
-        let expanded = !finished || openedRuns.contains(id) || matchingRuns.contains(id)
+        let expanded = opensAllWork || !finished && detailLevel != .brief || openedRuns.contains(id) || matchingRuns.contains(id)
         if headed.insert(id).inserted {
           let start = starts[id] ?? items[i].createdAt
           let date = completedRuns[id] ?? answers[id] ?? Date()
@@ -225,7 +260,7 @@ final class Transcript: OverlayScroll {
         changed.insert(i)
         let commands = range.filter { items[$0].isCommand == true }
         let lastCommands = Set(commands.suffix(2))
-        let expandedGroup = openedGroups.contains(items[i].id) || matchingGroups.contains(items[i].id)
+        let expandedGroup = opensAllWork || openedGroups.contains(items[i].id) || matchingGroups.contains(items[i].id)
         indentedRows.formUnion(range)
         if !expandedGroup && range.count > 3 {
           for index in range.dropFirst()
@@ -246,7 +281,7 @@ final class Transcript: OverlayScroll {
       guard cursor > i + 1 else { continue }
       groupSizes[i] = cursor - i
       changed.insert(i)
-      if openedGroups.contains(items[i].id) || matchingGroups.contains(items[i].id) {
+      if opensAllWork || openedGroups.contains(items[i].id) || matchingGroups.contains(items[i].id) {
         let range = i..<cursor
         indentedRows.formUnion(range)
         changed.formUnion(range)
@@ -457,8 +492,9 @@ final class Transcript: OverlayScroll {
   private lazy var turnPreview = TranscriptTurnPreview(style: style)
   private var showingTurnPreview = false
   private lazy var jumpToEnd: ActionButton = {
-    let button = style.button("Scroll to end", "arrow.down") { [weak self] in self?.scrollToEnd() }
-    button.paint(style.canvas, 13, style.line)
+    let button = style.button("Scroll to end", "chevron.down") { [weak self] in self?.scrollToEnd() }
+    button.paint(style.canvas, Measures.jumpSize / 2, style.line)
+    button.layer?.borderWidth = Measures.hairline(in: window)
     button.contentTintColor = style.muted
     return button
   }()
@@ -630,14 +666,15 @@ final class Transcript: OverlayScroll {
   }
 
   private func positionNavigation(width: CGFloat, height: CGFloat) {
-    let gutter = MessageRow.gutter(width)
+    let gutter = Measures.chatInset(for: width)
     let column = max(0, min(style.column, width - 2 * gutter))
     let edge = (width - column) / 2
     turnNavigation.isHidden = turnIndices.count < 2 || width < 300
-    jumpToEnd.isHidden = following || width < 200
+    jumpToEnd.isHidden = following || conversation?.finding == true || width < 200
+    jumpToEnd.layer?.borderWidth = Measures.hairline(in: window)
     put(turnNavigation, max(0, edge - 26), max(0, height / 2 - 35), 24, 69)
-    let y = isFlipped ? max(0, height - 38) : 12
-    put(jumpToEnd, min(width - 28, (width + column) / 2 + 3), y, 26, 26)
+    let y = isFlipped ? max(0, height - Measures.jumpSize - Measures.jumpMargin) : Measures.jumpMargin
+    put(jumpToEnd, edge + column - Measures.jumpSize, y, Measures.jumpSize, Measures.jumpSize)
     if showingTurnPreview { positionTurnPreview(width: width, height: height) }
   }
 
@@ -738,7 +775,7 @@ final class Transcript: OverlayScroll {
           let id = item.id
           let proposal = proposedEdit(at: i)
           if let proposal, failures[proposal.id] == nil { load(proposal) }
-          let open = matchingDetails.contains(id)
+          let open = opensAllWork || matchingDetails.contains(id)
             || (lastActivityByID[id] ?? (expanded.contains(id) || item.workFailed))
           if open, failures[id] == nil { load(items[i]) }
           row.thread = thread
@@ -768,6 +805,8 @@ final class Transcript: OverlayScroll {
           row.savePlan = conversation?.server is RemoteServer
             ? { [weak self] path, markdown in self?.savePlan(path: path, markdown: markdown) } : nil
           row.codeWrapState = codeWrap
+          row.clipboardWriter = clipboardWriter
+          row.terminalTranscript = terminalView
           row.openDiff = { [weak self] path in
             guard let workspace = self?.conversation?.workspace else { return }
             workspace.inspectChanges()
@@ -794,14 +833,13 @@ final class Transcript: OverlayScroll {
           row.runCode = conversation?.server is RemoteServer
             ? { [weak self] command in self?.runSnippet(command) } : nil
           row.openFileLink = { [weak self] file in
-            guard let self else { return }
-            let path: String
-            if let root, file.path.hasPrefix(root + "/") {
-              path = String(file.path.dropFirst(root.count + 1))
-            } else {
-              path = file.path
-            }
-            conversation?.workspace?.inspectFiles(path: path, line: file.line)
+            self?.conversation?.workspace?.inspectFiles(path: file.workspaceRelative(to: self?.root), line: file.line)
+          }
+          row.fileLinkActions = { [weak self] file in
+            guard let self, let workspace = conversation?.workspace else { return nil }
+            let relative = file.workspaceRelative(to: root)
+            let changed = conversation?.checkoutStatus?.workingTree.files.contains { $0.path == relative } == true
+            return workspace.transcriptFileMenu(file, root: root, changed: changed)
           }
           let menu = NSMenu()
           if item.role == .user || item.role == .assistant {

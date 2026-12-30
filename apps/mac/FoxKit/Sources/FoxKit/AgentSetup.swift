@@ -170,6 +170,12 @@ extension RemoteServer {
         providerInstanceMutation: .init(operation: operation, instanceId: instanceId, instance: instance)))
   }
 
+  package func setUsageAccess(_ instanceId: String, driver: String, allowed: Bool) async throws {
+    try await updateSetupInstance(instanceId, driver: driver) {
+      $0["usageAccess"] = .string(allowed ? "allowed" : "denied")
+    }
+  }
+
   package func enableSetupAgent(_ instanceId: String, driver: String) async throws {
     try await updateSetupInstance(instanceId, driver: driver) { $0["enabled"] = .bool(true) }
   }

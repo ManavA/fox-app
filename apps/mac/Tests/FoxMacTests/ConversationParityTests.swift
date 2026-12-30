@@ -158,6 +158,28 @@ private func parityViews(_ view: NSView) -> [NSView] {
     parityViews(blocks).compactMap { $0 as? NSButton }
       .first { $0.accessibilityLabel() == "Copy table" })
   #expect(table.frame.maxX > 900)
+  let tableText = try #require(blocks.subviews.compactMap { $0 as? TranscriptText }.last)
+  let copy = try #require(table as? ActionButton)
+  var copied: NSPasteboardItem?
+  let sourceTable = "| Test | Count |\n| --- | --- |\n| Passed | 12 |"
+  let menu = MessageRow.tableCopyMenu(sourceTable, view: tableText, button: copy,
+    style: style) { copied = $0; return true }
+  #expect(menu.items.map(\.title) == [
+    "Copy as Markdown", "Copy as CSV", "Copy as HTML", "Copy for chat apps", "Copy as PNG",
+  ])
+  for (title, expected) in [
+    ("Copy as Markdown", sourceTable),
+    ("Copy as CSV", "Test,Count\r\nPassed,12"),
+    ("Copy for chat apps", "```\nTest    Count\n------  -----\nPassed     12\n```"),
+  ] {
+    try #require(menu.item(withTitle: title) as? ChatMenuItem).invokeChatAction()
+    #expect(copied?.string(forType: .string) == expected)
+    #expect(copy.accessibilityLabel() == "Copied")
+  }
+  try #require(menu.item(withTitle: "Copy as HTML") as? ChatMenuItem).invokeChatAction()
+  #expect(copied?.string(forType: .html)?.contains("<table>") == true)
+  try #require(menu.item(withTitle: "Copy as PNG") as? ChatMenuItem).invokeChatAction()
+  #expect(copied?.data(forType: .png)?.isEmpty == false)
   let rich = style.rich(item)
   let source = rich.string as NSString
   #expect(
@@ -346,4 +368,159 @@ private func parityViews(_ view: NSView) -> [NSView] {
       .contains {
         $0.string.contains("Searchable failure result") && !$0.isHiddenOrHasHiddenAncestor
       })
+}
+
+
+@Test @MainActor func workspaceSharedMenusUseCurrentState() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.frame.size = NSSize(width: 1440, height: 900)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+  let chat = Chat(id: "trail-chat", projectID: trail.id, title: "Distance", status: .idle, updatedAt: .now)
+  let other = Chat(id: "notes-chat", projectID: notes.id, title: "Milestones", status: .idle, updatedAt: .now)
+  workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
+    [{"instanceId":"codex","driver":"codex","displayName":"Codex","models":[{"slug":"gpt-5.4","name":"GPT-5.4"}]},
+     {"instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude","models":[{"slug":"opus","name":"Opus"}]}]
+    """.utf8))
+  workspace.update(.init(projects: [trail, notes], chats: [chat, other]))
+  workspace.open(chat.id)
+  workspace.sidebar.toggleScopeProject(trail.id)
+  workspace.sidebar.toggleScopeProject(notes.id)
+  #expect(Set(workspace.sidebar.entries.compactMap { $0.chat?.id }) == [chat.id, other.id])
+  workspace.sidebar.toggleScopeProject(trail.id)
+  #expect(workspace.sidebar.entries.compactMap { $0.chat?.id } == [other.id])
+  workspace.sidebar.scope = .all
+  workspace.sidebar.setSearch("content only", messageMatches: [chat.id])
+  #expect(workspace.sidebar.entries.compactMap { $0.chat?.id } == [chat.id])
+  workspace.sidebarQuery.stringValue = "content only"
+  workspace.rememberSidebarSearch()
+  let recent = workspace.sidebarHistoryMenu()
+  #expect(recent.item(withTitle: "content only") != nil)
+  try #require(recent.item(withTitle: "Clear history") as? ChatMenuItem).invokeChatAction()
+  #expect(workspace.p.sidebarRecentQueries == [])
+
+  for level in ChatDetailLevel.allCases {
+    let detail = workspace.chatDetailMenu()
+    try #require(detail.item(withTitle: level.title) as? ChatMenuItem).invokeChatAction()
+    #expect(workspace.p.chatDetail == level)
+    #expect(workspace.chatDetailMenu().item(withTitle: level.title)?.state == .on)
+  }
+  try #require(workspace.chatDetailMenu().item(withTitle: "Terminal view") as? ChatMenuItem).invokeChatAction()
+  #expect(workspace.terminalTranscriptChats == [chat.id])
+  try #require(workspace.chatDetailMenu().item(withTitle: "Terminal view") as? ChatMenuItem).invokeChatAction()
+  #expect(workspace.terminalTranscriptChats.isEmpty)
+
+  workspace.layout()
+  #expect(workspace.rightPanel.isHidden)
+  workspace.chromeChangesCount = 2
+  workspace.layout()
+  #expect(workspace.rightPanel.title == "Changes 2")
+  #expect(!workspace.rightPanel.isHidden)
+  workspace.toggleChanges()
+  workspace.layout()
+  #expect(workspace.rightPanel.isHidden)
+  #expect(workspace.splitMenu().item(withTitle: "Changes")?.state == .on)
+  try #require(workspace.splitMenu().item(withTitle: "Changes") as? ChatMenuItem).invokeChatAction()
+  workspace.foxMenu.performClick(nil)
+  workspace.layout()
+  #expect(workspace.foxPanelOpen && workspace.foxMenu.state == .on)
+  workspace.foxMenu.performClick(nil)
+  #expect(!workspace.foxPanelOpen)
+
+  let launch = workspace.tabLaunchMenu()
+  #expect(launch.items.map(\.title) == ["Chat", "Terminal", "Claude", "Codex"])
+  #expect(launch.item(withTitle: "Codex")?.image != nil)
+  try #require(launch.item(withTitle: "Codex") as? ChatMenuItem).invokeChatAction()
+  if case .terminal(let thread, let id) = workspace.selected {
+    #expect(TerminalRef(chatID: thread, terminalID: id).agent == .codex)
+  } else {
+    Issue.record("Codex did not open a terminal tab")
+  }
+
+  var copied: NSPasteboardItem?
+  let file = try #require(TranscriptFileLink("Sources/Distance.swift:12"))
+  let fileMenu = workspace.transcriptFileMenu(file, root: trail.path, changed: true) { copied = $0; return true }
+  #expect(fileMenu.items.map(\.title) == ["Open diff", "Open in editor", "Copy relative path", "Copy full path"])
+  try #require(fileMenu.item(withTitle: "Copy full path") as? ChatMenuItem).invokeChatAction()
+  #expect(copied?.string(forType: .string) == "/sample/trail-map/Sources/Distance.swift:12")
+}
+
+private struct TrailReports: WorkspaceReportReader {
+  func listPullRequests(_ preferences: PullRequestListPreferences) async throws -> WorkspacePullRequests {
+    #expect(preferences.state == "merged")
+    #expect(preferences.involvement == "authored")
+    return try JSONDecoder().decode(WorkspacePullRequests.self, from: Data("""
+      {"entries":[{"title":"Fix the distance function","url":"https://example.test/pull/12",
+      "repository":"trail-map","projectTitle":"trail-map","state":"merged","updatedAt":"2026-11-04",
+      "createdAt":"2026-11-03","number":12,"additions":2,"deletions":1,"isDraft":false}],
+      "errors":[],"truncated":false}
+      """.utf8))
+  }
+
+  func usageReport(days: Int) async throws -> WorkspaceUsage {
+    #expect(days == 7)
+    return try JSONDecoder().decode(WorkspaceUsage.self, from: Data("""
+      {"buckets":[{"provider":"codex","model":"GPT-5.4","costUsd":0.24,
+      "totals":{"uncachedInputTokens":20,"cachedInputTokens":10,"cacheCreationTokens":0,"outputTokens":4}}],
+      "sources":[{"status":"ok"}]}
+      """.utf8))
+  }
+}
+
+@Test @MainActor func workspaceFooterOpensReportWindowsWithSavedPreferences() async throws {
+  var preferences = Preferences()
+  var pullPreferences = PullRequestListPreferences()
+  pullPreferences.state = "merged"
+  pullPreferences.involvement = "authored"
+  preferences.pullRequestList = pullPreferences
+  preferences.usageReportDays = 7
+  let saved = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(preferences))
+  let workspace = Workspace(FixtureServer(), saved, Tabs(), live: false)
+  let buttons = workspace.footerButtons
+  for (index, report) in [(0, WorkspaceReport.pulls), (2, .usage)] {
+    buttons[index].performClick(nil)
+    let window = try #require(workspace.reportWindows[report])
+    defer { window.close() }
+    #expect(window.title == report.rawValue)
+    buttons[index].performClick(nil)
+    #expect(workspace.reportWindows[report] === window)
+    let view = WorkspaceReportView(report, workspace: workspace, reader: TrailReports())
+    await view.waitForReport()
+    if report == .pulls {
+      #expect(view.status.stringValue == "1 pull request")
+      #expect(view.rows.arrangedSubviews.contains { ($0 as? NSButton)?.title == "Fix the distance function" })
+    } else {
+      #expect(view.status.stringValue.contains("34 tokens"))
+      #expect(view.rows.arrangedSubviews.contains { ($0 as? NSTextField)?.stringValue.contains("GPT-5.4") == true })
+    }
+    workspace.connected = false
+    view.reload()
+    #expect(view.status.stringValue == "Disconnected")
+    workspace.connected = true
+  }
+}
+
+@Test @MainActor func workspaceInactiveTabRevealsCloseAndProofUsesWholeSummary() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let tab = WorkspaceTab(workspace, "field-notes")
+  tab.bind(workspace.s, name: "field-notes", active: false, count: 1,
+    tooltip: "field-notes", symbol: "text.bubble", tint: workspace.s.muted, status: nil, showsMark: false)
+  #expect(tab.close.isHidden)
+  #expect(tab.button.becomeFirstResponder())
+  #expect(!tab.close.isHidden)
+
+  var proof = TranscriptProof()
+  proof.record(ChatMessage(id: "edit", role: .diff, text: "distance.ts", createdAt: .now,
+    additions: 2, deletions: 1, state: .completed, detail: .diff(path: "distance.ts", patch: nil)))
+  proof.record(ChatMessage(id: "check", role: .tool, text: "git diff --check", createdAt: .now,
+    isCommand: true, state: .failed, detail: .tool(input: "git diff --check", output: "", exitCode: 2)))
+  var expanded = false
+  let collapsed = proof.view(style: workspace.s, width: 600, expanded: false) { expanded.toggle() }
+  let summary = try #require(collapsed.subviews.first as? ActionButton)
+  #expect(summary.frame.width == collapsed.bounds.width)
+  summary.performClick(nil)
+  #expect(expanded)
+  let opened = proof.view(style: workspace.s, width: 600, expanded: true) {}
+  let labels = opened.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
+  #expect(labels == ["Exit code 2  git diff --check", "distance.ts  +2 −1"])
 }

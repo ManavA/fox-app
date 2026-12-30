@@ -57,7 +57,7 @@ final class ChatFindBar: Surface, NSSearchFieldDelegate {
     close = s.button("Close Find", "xmark") { [weak chat] in chat?.hideFind() }
     retry = s.button("Retry", "arrow.clockwise") { [weak chat] in chat?.transcript.retryFind() }
     super.init(frame: .zero)
-    paint(s.panel, 0, s.line)
+    paintChrome(s.panel, radius: 0, edge: s.windowLine)
     field.delegate = self
     field.sendsSearchStringImmediately = true
     field.placeholderString = "Find in chat"

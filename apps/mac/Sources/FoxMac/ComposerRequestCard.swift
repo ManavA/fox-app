@@ -55,7 +55,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     cancelApproval = style.button("Cancel approval", "ellipsis.circle") {}
     implement = style.button("Plan actions", "ellipsis") {}
     super.init(frame: .zero)
-    paint(style.panel, 16, style.line)
+    paintChrome(style.panel, radius: Measures.composerRadius, edge: style.windowLine)
     disclosure.run = { [weak self] in self?.toggleDisclosure() }
     dismiss.run = { [weak self] in self?.dismissQuestion() }
     previous.run = { [weak self] in self?.stepBack() }

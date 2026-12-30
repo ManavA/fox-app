@@ -67,7 +67,7 @@ final class TranscriptTurnPreview: Surface {
     answer.maximumNumberOfLines = 2
     super.init(frame: .zero)
     setAccessibilityLabel("Turn preview")
-    paint(style.panel, 12, style.line)
+    paintChrome(style.panel, radius: Measures.cardRadius, edge: style.windowLine)
     layer?.shadowColor = NSColor.black.cgColor
     layer?.shadowOpacity = style.dark ? 0.4 : 0.22
     layer?.shadowOffset = CGSize(width: 0, height: -5)

@@ -311,7 +311,9 @@ import Testing
   panel.dismiss()
   state.chats = []
   workspace.update(state)
-  workspace.newChat(state.projects.first?.id)
+  let launch = workspace.tabLaunchMenu()
+  let launchChat = try #require(launch.item(withTitle: "Chat") as? ChatMenuItem)
+  launchChat.invokeChatAction()
   workspace.layout()
   let active = try #require(workspace.tabs.active.flatMap { workspace.tabCells[$0] })
   #expect(active.frame.height == 28)

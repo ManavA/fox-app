@@ -148,12 +148,22 @@
         result.sidebarProjectSortOrder = (settings["sidebarProjectSortOrder"] as? String).flatMap(ProjectSortOrder.init)
         result.timestampFormat = (settings["timestampFormat"] as? String).flatMap(TimestampFormat.init)
         result.attentionPanelEnabled = settings["attentionPanelEnabled"] as? Bool
+        result.wordWrap = settings["wordWrap"] as? Bool
+        result.chatDetail = (settings["chatDetail"] as? String).flatMap(ChatDetailLevel.init)
         result.diffLayout = (settings["diffLayout"] as? String).flatMap(DiffLayoutPreference.init)
         if let key = settings["sendShortcut"] as? String,
           ["enter", "mod-enter", "mod-enter-multiline"].contains(key)
         {
           result.sendReturn = key == "enter"
         }
+      }
+      if let stored = storage?["t3.pullRequests.preferences"],
+        let preferences = try? JSONDecoder().decode(PullRequestListPreferences.self, from: Data(stored.utf8)) {
+        result.pullRequestList = preferences
+      }
+      if let stored = storage?["t3code:usage-page-preferences:v1"],
+        let preferences = try? JSONSerialization.jsonObject(with: Data(stored.utf8)) as? [String: Any] {
+        result.usageReportDays = preferences["windowDays"] as? Int
       }
       return result
     }

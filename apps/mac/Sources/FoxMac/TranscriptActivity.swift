@@ -88,7 +88,7 @@ extension MessageRow {
     status: String? = nil
   ) -> Surface {
     let card = Surface()
-    card.paint(s.panel, 8, s.line)
+    card.paintChrome(s.panel, radius: Measures.controlRadius, edge: s.windowLine)
     let copy = s.button("Copy") {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(output, forType: .string)
@@ -244,12 +244,14 @@ extension Transcript {
 
 struct TranscriptProof {
   var files = Set<String>()
-  var checks = [String: Bool]()
+  var fileCounts = [String: (Int, Int)]()
+  var checks = [String: Int]()
   var checkOrder = [String]()
 
   mutating func record(_ item: ChatMessage) {
     if case .diff(let path, _) = item.detail, item.state == .completed {
       files.insert(path)
+      if let added = item.additions, let removed = item.deletions { fileCounts[path] = (added, removed) }
       checks.removeAll(keepingCapacity: true)
       checkOrder.removeAll(keepingCapacity: true)
     }
@@ -259,47 +261,73 @@ struct TranscriptProof {
         != nil
     else { return }
     if checks[command] == nil { checkOrder.append(command) }
-    checks[command] = exit == 0
+    checks[command] = exit
   }
 
   @MainActor
   func view(style s: Style, width: CGFloat, expanded: Bool, toggle: @escaping () -> Void) -> Surface
   {
     let card = Surface()
-    card.paint(s.panel, 8, s.line)
-    let header = s.button("Proof", expanded ? "chevron.down" : "chevron.right", toggle)
-    header.imagePosition = .imageLeading
-    header.alignment = .left
-    header.setAccessibilityLabel(expanded ? "Collapse proof" : "Expand proof")
-    card.put(header, 8, 3, 75, 24)
-    let passed = checks.values.filter { $0 }.count
+    card.paintChrome(s.canvas, radius: Measures.rowRadius, edge: s.codeLine)
+    let header = ProofSummary(frame: .zero)
+    header.isBordered = false
+    header.target = header
+    header.action = #selector(ActionButton.invoke)
+    header.run = toggle
+    header.title = ""
+    header.setAccessibilityRole(.disclosureTriangle)
+    header.setAccessibilityExpanded(expanded)
+    let passed = checks.values.filter { $0 == 0 }.count
     let failed = checks.count - passed
-    let state =
-      checks.isEmpty
-      ? "Result not known"
-      : failed == 0
-        ? "\(passed) passed" : "\(passed) passed · \(failed) failed"
-    let summary = s.label(state, -2, checks.isEmpty ? s.amber : failed == 0 ? s.green : s.red)
-    card.put(summary, 84, 7, width - 172, 19)
-    let changed = s.label("\(files.count) file\(files.count == 1 ? "" : "s")", -2, s.muted)
+    let state = checks.isEmpty ? "Result not known" : failed == 0 ? "Passed" : "Failed"
+    let count = "\(files.count) file\(files.count == 1 ? "" : "s")"
+    let totals = fileCounts.count == files.count && !files.isEmpty
+      ? " · +\(fileCounts.values.reduce(0) { $0 + $1.0 }) −\(fileCounts.values.reduce(0) { $0 + $1.1 })" : ""
+    header.setAccessibilityLabel("Proof, " + state + ", " + count + totals)
+    header.setInteraction(hover: s.hover, pressed: s.pressed)
+    header.setChromeFocus(s.accent)
+    let headerHeight: CGFloat = 32
+    card.put(header, 0, 0, width, headerHeight)
+    let chevron = NSImageView(image: s.symbol(expanded ? "chevron.down" : "chevron.right",
+      size: Measures.disclosureSymbol) ?? NSImage())
+    chevron.contentTintColor = s.muted
+    let label = s.label("Proof", -3, s.text, .semibold)
+    let summary = s.label(state, -3, checks.isEmpty || failed > 0 ? s.amber : s.muted)
+    let changed = s.label(count + totals, -3, s.muted)
     changed.alignment = .right
-    card.put(changed, width - 82, 7, 70, 19)
-    var height: CGFloat = 31
+    for view in [chevron, label, summary, changed] { view.setAccessibilityElement(false) }
+    header.put(chevron, 8, 10, 12, 12)
+    let labelWidth = ceil(label.fittingSize.width) + Measures.highlightRadius
+    header.put(label, 26, 8, labelWidth, 16)
+    header.put(summary, 26 + labelWidth + Measures.highlightRadius, 8, width - 195, 16)
+    header.put(changed, width - 126, 8, 118, 16)
+    var height = headerHeight
     if expanded {
-      for path in files.sorted() {
-        card.put(s.label(path, -2, s.muted), 14, height, width - 28, 20)
-        height += 20
-      }
+      let edge = Measures.hairline(in: card.window)
+      let line = Surface()
+      line.paint(s.windowLine)
+      card.put(line, 8, height, width - 16, edge)
+      height += 8
       for command in checkOrder {
-        let passed = checks[command] == true
-        let entry = s.label(
-          (passed ? "Passed" : "Failed") + " · " + command, -2, passed ? s.green : s.red)
-        card.put(entry, 14, height, width - 28, 20)
+        guard let exit = checks[command] else { continue }
+        let entry = s.label("Exit code \(exit)  " + command, -2, s.muted)
+        card.put(entry, 8, height, width - 16, 20)
         height += 20
       }
-      height += 5
+      for path in files.sorted() {
+        let changes = fileCounts[path].map { "  +\($0.0) −\($0.1)" } ?? ""
+        card.put(s.label(path + changes, -2, s.muted), 8, height, width - 16, 20)
+        height += 20
+      }
+      height += 8
     }
     card.frame.size = NSSize(width: width, height: height)
     return card
   }
+}
+
+
+private final class ProofSummary: ActionButton {
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 }

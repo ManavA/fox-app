@@ -121,7 +121,8 @@ final class WorkspaceTab: Surface {
   private let fade = CAGradientLayer()
   private var active = false
   private var hovering = false
-  private var showsClose: Bool { active || hovering }
+  private var keyboardFocused = false
+  private var showsClose: Bool { active || hovering || keyboardFocused }
 
   init(_ workspace: Workspace, _ id: String) {
     let s = workspace.s
@@ -131,6 +132,8 @@ final class WorkspaceTab: Surface {
     super.init(frame: .zero)
     button.workspace = workspace
     button.tabID = id
+    button.responderChanged = { [weak self] focused in self?.updateKeyboardFocus(focused) }
+    close.responderChanged = { [weak self] focused in self?.updateKeyboardFocus(focused) }
     button.isBordered = false
     button.title = ""
     button.target = button
@@ -152,22 +155,21 @@ final class WorkspaceTab: Surface {
 
   func bind(
     _ s: Style, name: String, active: Bool, count total: Int, tooltip: String,
-    symbol: String, tint: NSColor, status: String?
+    symbol: String, tint: NSColor, status: String?, showsMark: Bool
   ) {
     self.active = active
     close.isHidden = !showsClose
-    let background = active ? s.activeTab : s.sidebar
     let edge = active ? s.tabEdge : nil
-    paint(background, 7, edge)
+    paintChrome(s.chromeFill(selected: active, hovering: false), radius: Measures.rowRadius, edge: edge)
     button.interaction = { [weak self] hover, pressed in
-      self?.paint(pressed ? s.pressed : hover ? s.hover : background, 7, edge)
+      self?.paintChrome(s.chromeFill(selected: active, hovering: hover, pressing: pressed),
+        radius: Measures.rowRadius, edge: edge)
     }
     title.stringValue = name
     title.textColor = active ? s.text : s.muted
-    title.font = s.font(-2, active ? .semibold : .regular)
-    mark.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-      .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
-    mark.isHidden = name == "New chat" && status == nil
+    title.font = s.font(-2)
+    mark.image = s.symbol(symbol, size: Measures.disclosureSymbol)
+    mark.isHidden = !showsMark
     mark.contentTintColor = tint
     count.stringValue = total > 1 ? String(total) : ""
     count.font = s.font(-4, .medium)
@@ -182,7 +184,10 @@ final class WorkspaceTab: Surface {
     button.setAccessibilityRole(.radioButton)
     button.setAccessibilitySelected(active)
     close.setAccessibilityLabel("Close " + name)
+    close.image = s.symbol("xmark", size: Measures.disclosureSymbol)
     close.contentTintColor = s.muted
+    button.setChromeFocus(s.accent)
+    close.setChromeFocus(s.accent)
     close.setInteraction(hover: s.hover, pressed: s.pressed)
     needsLayout = true
   }
@@ -204,22 +209,40 @@ final class WorkspaceTab: Surface {
     needsLayout = true
   }
 
+  private func updateKeyboardFocus(_ focused: Bool) {
+    if focused {
+      keyboardFocused = true
+      close.isHidden = false
+      needsLayout = true
+      return
+    }
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      let firstResponder = window?.firstResponder
+      keyboardFocused = firstResponder === button || firstResponder === close
+      close.isHidden = !showsClose
+      needsLayout = true
+    }
+  }
+
   var preferredWidth: CGFloat {
-    let symbol: CGFloat = mark.isHidden ? 0 : 18
+    let symbol = mark.isHidden ? 0 : Measures.compactSymbol
     let badge: CGFloat = count.isHidden ? 0 : 19
-    return min(220, ceil(title.intrinsicContentSize.width) + 43 + symbol + badge)
+    return min(220, ceil(title.intrinsicContentSize.width) + Measures.tabPadding + Measures.tabCloseGap
+      + Measures.disclosureSymbol + Measures.tabPadding + symbol + badge)
   }
 
   override func layout() {
     super.layout()
     let w = bounds.width
     put(button, 0, 0, w, bounds.height)
-    put(close, w - 25, 3, 22, 23)
+    let closeSize = Measures.tabCloseSize
+    put(close, w - Measures.tabCloseSlot, Measures.tabCloseInset, closeSize.width, closeSize.height)
     button.put(mark, 8, 7, 14, 15)
     let badgeX = w - (showsClose ? 44 : 19)
-    let trailing = count.isHidden ? w - (showsClose ? 25 : 6) : badgeX - 3
+    let trailing = count.isHidden ? w - (showsClose ? Measures.tabCloseSlot : Measures.sidebarToggleY) : badgeX - 3
     let titleHeight = ceil(title.fittingSize.height)
-    let titleStart: CGFloat = mark.isHidden ? 12 : 26
+    let titleStart = Measures.tabPadding + (mark.isHidden ? 0 : Measures.compactSymbol)
     let titleWidth = max(0, trailing - titleStart)
     button.put(title, titleStart, floor((bounds.height - titleHeight) / 2), titleWidth, titleHeight)
     let natural = title.intrinsicContentSize.width
@@ -316,7 +339,8 @@ extension Workspace {
       tab.bind(
         s, name: paneTitle(pane), active: tabs.active == id, count: layout.leaves.count,
         tooltip: tooltip, symbol: priority?.symbol ?? pane.symbol,
-        tint: priority?.tint(s) ?? s.muted, status: priority?.label)
+        tint: priority?.tint(s) ?? s.muted, status: priority?.label,
+        showsMark: priority != nil || layout.leaves.count > 1 || pane.chatID == nil)
       let actions: [TabAction] = [.moveLeft, .moveRight]
       tab.button.setAccessibilityCustomActions(
         actions.filter { canPerform($0, on: id) }.map { action in
@@ -339,16 +363,16 @@ extension Workspace {
     if dragSession == nil && heldTabWidth == nil {
       tabSizes = Dictionary(uniqueKeysWithValues: tabs.ids.map { id in
         let ideal = tabCells[id]?.preferredWidth ?? tabWidth
-        return (id, titleSizedTab(id) ? ideal + 2 : tabWidth)
+        return (id, tabs.ids.count == 1 || titleSizedTab(id) ? ideal + 2 : tabWidth)
       })
     }
     let total = tabBoundary(tabs.ids.count, order: tabs.ids)
     let viewport = min(available, total)
     if viewport != lastTabViewport { scrollActiveTab = true }
     lastTabViewport = viewport
-    put(bar, left, 8, viewport, 28)
-    put(newTab, bar.frame.maxX, 8, 28, 28)
-    strip.frame = NSRect(x: 0, y: 0, width: total, height: 28)
+    put(bar, left, Measures.tabInset, viewport, Measures.tabHeight)
+    put(newTab, bar.frame.maxX, Measures.tabInset, Measures.tabHeight, Measures.tabHeight)
+    strip.frame = NSRect(x: 0, y: 0, width: total, height: Measures.tabHeight)
     placeTabs()
     if scrollActiveTab, dragSession?.moving != true {
       scrollActiveTab = false
@@ -372,7 +396,7 @@ extension Workspace {
         } else {
           x = tabBoundary(index, order: order)
         }
-        let rect = NSRect(x: x, y: 0, width: tabExtent(id) - 2, height: 28)
+        let rect = NSRect(x: x, y: 0, width: tabExtent(id) - 2, height: Measures.tabHeight)
         cell.layer?.zPosition = moving && drag?.inStrip == true ? 1 : 0
         cell.layer?.shadowColor = NSColor.black.cgColor
         cell.layer?.shadowRadius = 4

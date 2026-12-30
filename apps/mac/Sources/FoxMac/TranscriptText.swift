@@ -1,5 +1,6 @@
 import AppKit
 import FoxKit
+import UniformTypeIdentifiers
 
 struct TranscriptFileLink {
   let path: String
@@ -46,9 +47,33 @@ struct TranscriptFileLink {
   }
 }
 
+extension NSAttributedString.Key {
+  static let transcriptChip = Self("foxTranscriptChip")
+}
+
 @MainActor
 final class TranscriptText: NSTextView, NSTextViewDelegate {
   var openFile: ((TranscriptFileLink) -> Void)?
+  var fileActions: ((TranscriptFileLink) -> NSMenu?)?
+
+  override func menu(for event: NSEvent) -> NSMenu? {
+    let point = convert(event.locationInWindow, from: nil)
+    if let layoutManager, let textContainer, let textStorage {
+      let origin = textContainerOrigin
+      let location = NSPoint(x: point.x - origin.x, y: point.y - origin.y)
+      let index = layoutManager.glyphIndex(for: location, in: textContainer)
+      if index < layoutManager.numberOfGlyphs,
+        layoutManager.boundingRect(forGlyphRange: NSRange(location: index, length: 1),
+          in: textContainer).contains(location)
+      {
+        let character = layoutManager.characterIndexForGlyph(at: index)
+        if character < textStorage.length,
+          let url = textStorage.attribute(.link, at: character, effectiveRange: nil) as? URL,
+          let file = TranscriptFileLink(url: url), let menu = fileActions?(file) { return menu }
+      }
+    }
+    return super.menu(for: event)
+  }
 
   func bind(_ value: NSAttributedString, width: CGFloat) -> CGFloat {
     guard let container = textContainer, let manager = layoutManager else { return 0 }
@@ -61,9 +86,51 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
     container.containerSize = NSSize(width: max(1, width), height: .greatestFiniteMagnitude)
     linkTextAttributes = [.cursor: NSCursor.pointingHand]
     delegate = self
-    textStorage?.setAttributedString(value)
+    let content = NSMutableAttributedString(attributedString: value)
+    let all = NSRange(location: 0, length: value.length)
+    value.enumerateAttribute(.transcriptChip, in: all) { chip, range, _ in
+      guard let chip = chip as? NSColor else { return }
+      value.enumerateAttribute(.backgroundColor, in: range) { background, characters, _ in
+        if (background as? NSColor) == chip {
+          content.removeAttribute(.backgroundColor, range: characters)
+        }
+      }
+    }
+    textStorage?.setAttributedString(content)
     manager.ensureLayout(for: container)
     return ceil(manager.usedRect(for: container).height) + 2
+  }
+
+  override func drawBackground(in rect: NSRect) {
+    super.drawBackground(in: rect)
+    guard let textStorage, let layoutManager, let textContainer else { return }
+    let origin = textContainerOrigin
+    let visible = rect.offsetBy(dx: -origin.x, dy: -origin.y)
+    let glyphs = layoutManager.glyphRange(forBoundingRect: visible, in: textContainer)
+    let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+    textStorage.enumerateAttribute(.transcriptChip, in: characters) { value, range, _ in
+      guard let color = value as? NSColor else { return }
+      let font = textStorage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
+      guard let font else { return }
+      var fullRange = NSRange()
+      _ = textStorage.attribute(.transcriptChip, at: range.location, longestEffectiveRange: &fullRange,
+        in: NSRange(location: 0, length: textStorage.length))
+      let run = layoutManager.glyphRange(forCharacterRange: fullRange, actualCharacterRange: nil)
+      let visibleRun = NSIntersectionRange(run, glyphs)
+      guard visibleRun.length > 0 else { return }
+      layoutManager.enumerateLineFragments(forGlyphRange: visibleRun) {
+        _, _, _, line, _ in
+        let segment = NSIntersectionRange(run, line)
+        let box = layoutManager.boundingRect(forGlyphRange: segment, in: textContainer)
+        let baseline = box.minY + layoutManager.location(forGlyphAt: segment.location).y
+        let vertical = font.pointSize * Measures.inlineCodeVerticalPadding
+        let chip = NSRect(
+          x: origin.x + box.minX, y: origin.y + baseline - font.ascender - vertical,
+          width: box.width, height: font.ascender - font.descender + 2 * vertical)
+        color.setFill()
+        NSBezierPath(roundedRect: chip, xRadius: Measures.highlightRadius, yRadius: Measures.highlightRadius).fill()
+      }
+    }
   }
 
   func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
@@ -85,7 +152,7 @@ extension Style {
 }
 
 @MainActor final class TranscriptCodeWrap {
-  var enabled = Set<String>()
+  var overrides = [String: Bool]()
 }
 
 extension Block {
@@ -155,5 +222,96 @@ extension Style {
           ]))
     }
     return result
+  }
+}
+
+
+extension TranscriptFileLink {
+  func workspaceRelative(to root: String?) -> String {
+    if let root, path.hasPrefix(root + "/") { return String(path.dropFirst(root.count + 1)) }
+    return path
+  }
+}
+
+extension Workspace {
+  func transcriptFileMenu(
+    _ file: TranscriptFileLink, root: String?, changed: Bool, write: @escaping @MainActor (NSPasteboardItem) -> Bool = MessageRow.writeClipboard
+  ) -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    let path = file.workspaceRelative(to: root)
+    let absolute = file.path.hasPrefix("/") ? file.path : root.map { $0 + "/" + path }
+    let local = owner?.root.destination?.local == true
+    let fileName = (path as NSString).lastPathComponent
+    let fileType = UTType(filenameExtension: (fileName as NSString).pathExtension)
+    let insideWorkspace = !path.hasPrefix("/") && !path.split(separator: "/").contains("..")
+    let canFetchFile = canReadWorkspaceFiles && insideWorkspace && contextChat != nil && fileType != nil
+    if canFetchFile, fileType?.conforms(to: .image) == true || fileType?.conforms(to: .movie) == true
+      || fileType?.conforms(to: .audio) == true || fileType?.conforms(to: .pdf) == true {
+      menu.chatAction("Preview media") { [weak self] in self?.inspectFiles(path: path, line: file.line) }
+    }
+    if canReadWorkspaceFiles && changed {
+      menu.chatAction("Open diff") { [weak self] in
+        self?.inspectChanges()
+        self?.inspector?.selectedPath = path
+      }
+    }
+    if canReadWorkspaceFiles, let root, let reader = server as? any ProjectFilesReader,
+      insideWorkspace
+    {
+      menu.chatAction("Open in editor") { [weak self] in
+        Task { [weak self] in
+          do { try await reader.openProjectFile(cwd: root, path: path, line: file.line) }
+          catch { self?.report(error.localizedDescription) }
+        }
+      }
+    }
+    if canReadWorkspaceFiles, local, let absolute {
+      menu.chatAction("Reveal in Finder") {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: absolute)])
+      }
+    }
+    if canFetchFile, let reader = server as? any ProjectReader, let thread = contextChat?.id, let fileType {
+      let resource = ["_tag": "workspace-file", "threadId": thread, "path": path]
+      menu.chatAction("Download") { [weak self] in
+        guard let self, let window else { return }
+        let panel = NSSavePanel()
+        panel.appearance = appearance
+        panel.nameFieldStringValue = fileName
+        panel.beginSheetModal(for: window) { [weak self] result in
+          guard result == .OK, let url = panel.url else { return }
+          Task { [weak self] in
+            do {
+              let data = try await reader.asset(resource)
+              try data.write(to: url, options: .atomic)
+            } catch { self?.report(error.localizedDescription) }
+          }
+        }
+      }
+      menu.chatAction("Copy file") { [weak self] in
+        Task { [weak self] in
+          do {
+            let data = try await reader.asset(resource)
+            let item = NSPasteboardItem()
+            item.setData(data, forType: NSPasteboard.PasteboardType(fileType.identifier))
+            if fileType.conforms(to: .text), let text = String(data: data, encoding: .utf8) {
+              item.setString(text, forType: .string)
+            }
+            if !write(item) { self?.report("Could not copy this file.") }
+          } catch { self?.report(error.localizedDescription) }
+        }
+      }
+    }
+    func copy(_ title: String, _ value: String) {
+      menu.chatAction(title) {
+        let item = NSPasteboardItem()
+        item.setString(value, forType: .string)
+        _ = write(item)
+      }
+    }
+    let position = file.line.map { ":\($0)" } ?? ""
+    if !path.hasPrefix("/") { copy("Copy relative path", path + position) }
+    copy("Copy full path", (absolute ?? file.path) + position)
+    return menu
   }
 }

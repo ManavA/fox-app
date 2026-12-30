@@ -2,7 +2,7 @@ import AppKit
 import FoxKit
 
 extension Style {
-  func rich(_ message: ChatMessage, asMarkdown: Bool = false) -> NSAttributedString {
+  func rich(_ message: ChatMessage, asMarkdown: Bool = false, tableRule: CGFloat = Measures.hairline(in: nil)) -> NSAttributedString {
     if message.role == .diff { return highlight(message.text, language: "diff") }
     if message.isCommand == true || message.requestKind == "command" {
       return highlight(message.text, language: "shell")
@@ -33,7 +33,7 @@ extension Style {
           rows.append(cells)
           index += 1
         }
-        appendTable(rows, separators: separators, to: body)
+        appendTable(rows, separators: separators, rule: tableRule, to: body)
         gap = true
         continue
       }
@@ -191,7 +191,7 @@ extension Style {
   }
 
   private func appendTable(
-    _ rows: [[String]], separators: [String], to body: NSMutableAttributedString
+    _ rows: [[String]], separators: [String], rule: CGFloat, to body: NSMutableAttributedString
   ) {
     let table = NSTextTable()
     table.numberOfColumns = separators.count
@@ -215,14 +215,14 @@ extension Style {
       for (column, cell) in cells.enumerated() {
         let block = NSTextTableBlock(
           table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
-        block.setWidth(8, type: .absoluteValueType, for: .padding)
+        block.setWidth(Measures.tablePadding, type: .absoluteValueType, for: .padding)
         if column == 0 { block.setWidth(0, type: .absoluteValueType, for: .padding, edge: .minX) }
         block.setWidth(
-          row == 0 && followsText ? 17 : 8, type: .absoluteValueType, for: .padding,
+          row == 0 && followsText ? 17 : Measures.tablePadding, type: .absoluteValueType, for: .padding,
           edge: .minY)
-        block.setWidth(8, type: .absoluteValueType, for: .padding, edge: .maxY)
-        block.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
-        block.setBorderColor(canvas.mixed(toward: text, amount: dark ? 0.12 : 0.09), for: .maxY)
+        block.setWidth(Measures.tablePadding, type: .absoluteValueType, for: .padding, edge: .maxY)
+        block.setWidth(rule, type: .absoluteValueType, for: .border, edge: .maxY)
+        block.setBorderColor(windowLine, for: .maxY)
         let paragraph = NSMutableParagraphStyle()
         paragraph.textBlocks = [block]
         paragraph.alignment = alignments[column]
@@ -299,36 +299,50 @@ extension Style {
             attrs[.link] = file.url
             attrs[.foregroundColor] = blue.readable(on: [inlineCodeSurface])
             attrs[.backgroundColor] = inlineCodeSurface
+            attrs[.transcriptChip] = inlineCodeSurface
             attrs[.underlineStyle] = nil
             value = "\u{202F}" + file.label + "\u{202F}\u{2060}"
           }
         }
         if isCode {
-          attrs[.font] = font(-1, mono: true)
+          attrs[.font] = font(face.pointSize * Measures.inlineCodeScale - size, mono: true)
           attrs[.foregroundColor] = run.link == nil ? inlineCode : inlineLink
           attrs[.backgroundColor] = inlineCodeSurface
+          attrs[.transcriptChip] = inlineCodeSurface
           let code = value.trimmingCharacters(in: .whitespacesAndNewlines)
-          value = "\u{202F}" + value + "\u{202F}\u{2060}"
-          if code.utf16.count <= 160, code.firstMatch(of: Self.inlineShell) != nil {
-            let tokens = highlight(value, language: "shell", inlineShell: true)
-            tokens.enumerateAttribute(
-              .foregroundColor, in: NSRange(location: 0, length: tokens.length)
-            ) { color, range, _ in
-              attrs[.foregroundColor] = (color as? NSColor ?? inlineCode).readable(on: [
-                inlineCodeSurface
-              ])
-              let token = (value as NSString).substring(with: range)
-              body.append(NSAttributedString(string: token, attributes: attrs))
+          if code.utf16.count <= 160, Self.isInlinePath(code), let file = TranscriptFileLink(code) {
+            attrs[.link] = file.url
+            attrs[.toolTip] = code
+            attrs[.font] = font(face.pointSize - size, .medium)
+            attrs[.foregroundColor] = blue
+            attrs[.backgroundColor] = nil
+            attrs[.transcriptChip] = nil
+            value = file.label
+          } else {
+            let chipFont = attrs[.font] as? NSFont ?? face
+            let space = "\u{200A}"
+            let advance = (space as NSString).size(withAttributes: [.font: chipFont]).width
+            let padding = chipFont.pointSize * Measures.inlineCodeHorizontalPadding
+            var edge = attrs
+            edge[.kern] = padding - advance
+            body.append(NSAttributedString(string: space, attributes: edge))
+            if code.utf16.count <= 160, code.firstMatch(of: Self.inlineShell) != nil {
+              let tokens = highlight(value, language: "shell", inlineShell: true)
+              tokens.enumerateAttribute(
+                .foregroundColor, in: NSRange(location: 0, length: tokens.length)
+              ) { color, range, _ in
+                attrs[.foregroundColor] = (color as? NSColor ?? inlineCode).readable(on: [inlineCodeSurface])
+                let token = (value as NSString).substring(with: range)
+                body.append(NSAttributedString(string: token, attributes: attrs))
+              }
+            } else {
+              body.append(NSAttributedString(string: value, attributes: attrs))
             }
+            body.append(NSAttributedString(string: space, attributes: edge))
+            var separator = base
+            separator[.font] = chipFont
+            body.append(NSAttributedString(string: "\u{2060}", attributes: separator))
             continue
-          }
-          if code.utf16.count <= 160, Self.isInlinePath(code) {
-            attrs[.foregroundColor] = blue.readable(on: [inlineCodeSurface])
-            if let file = TranscriptFileLink(code) {
-              attrs[.link] = file.url
-              attrs[.toolTip] = code
-              value = "\u{202F}" + file.label + "\u{202F}\u{2060}"
-            }
           }
         }
         body.append(NSAttributedString(string: value, attributes: attrs))
@@ -483,7 +497,6 @@ private final class MessageCopyButton: ActionButton {
 }
 
 final class MessageRow: Surface {
-  static func gutter(_ width: CGFloat) -> CGFloat { width >= 700 ? 48 : 32 }
   var thread: String?
   var openWeb: (() -> Void)?
   var extraActions: [(String, String, () -> Void)] = []
@@ -495,7 +508,17 @@ final class MessageRow: Surface {
   var savePlan: ((String, String) -> Void)?
   var openFileLink: ((TranscriptFileLink) -> Void)?
   var runCode: ((String) -> Void)?
+  var fileLinkActions: ((TranscriptFileLink) -> NSMenu?)?
+  var clipboardWriter: @MainActor (NSPasteboardItem) -> Bool = MessageRow.writeClipboard
+
+  static func writeClipboard(_ item: NSPasteboardItem) -> Bool {
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    return pasteboard.writeObjects([item])
+  }
+
   var codeWrapState: TranscriptCodeWrap?
+  var terminalTranscript = false
   var questionCard: (([Question], CGFloat) -> TranscriptQuestionCard)?
   var activityActions: [(String, String, () -> Void)] = []
   var proof: TranscriptProof?
@@ -589,7 +612,7 @@ final class MessageRow: Surface {
     where child !== disclosureButton && child !== groupButton && child !== body {
       child.removeFromSuperview()
     }
-    let column = max(0, min(s.column, width - 2 * Self.gutter(width)))
+    let column = max(0, min(s.column, width - 2 * Measures.chatInset(for: width)))
     var w = column
     let left = floor((width - column) / 2)
 
@@ -614,9 +637,10 @@ final class MessageRow: Surface {
     let inset: CGFloat = user ? 12 : question ? 14 : 0
     var bubbleMessage = item
     if user { bubbleMessage.text = item.state == .queued ? "Queued\n" + item.promptText : item.promptText }
-    let userContent = user ? s.rich(bubbleMessage) : nil
+    let userContent = user ? (terminalTranscript
+      ? s.highlight(bubbleMessage.text, language: "text") : s.rich(bubbleMessage)) : nil
     var foldPrompt = false
-    let leadingPrompt = s.column > 780 || s.terminal
+    let leadingPrompt = s.column > Measures.narrowColumn || s.terminal || terminalTranscript
     if let userContent {
       let cap = leadingPrompt ? column : floor(column * 0.8)
       let natural = ceil(userContent.size().width) + 2 * inset + 6
@@ -649,8 +673,8 @@ final class MessageRow: Surface {
       box.put(header, 0, y, w, height)
       y += height + 8
       let rule = Surface()
-      rule.paint(s.line)
-      box.put(rule, 0, y, w, 0.5)
+      rule.paint(s.windowLine)
+      box.put(rule, 0, y, w, Measures.hairline(in: window))
       y += 7
       if !runHeader.expanded {
         body.isHidden = true
@@ -663,10 +687,10 @@ final class MessageRow: Surface {
       }
     }
     if item.isAnswer, !thinking {
-      let heading = s.label("Answer", -2, s.text, .semibold)
+      let heading = s.label("Answer", -2, s.text)
       let rule = Surface()
-      rule.paint(s.canvas.mixed(toward: s.text, amount: 0.11))
-      box.put(rule, 0, y, w, 0.5)
+      rule.paint(s.windowLine)
+      box.put(rule, 0, y, w, Measures.hairline(in: window))
       box.put(heading, 0, y + 8, w, 17)
       y += 28
     }
@@ -775,7 +799,7 @@ final class MessageRow: Surface {
       let card = planCard(item, width: w, style: s, open: open, toggle: toggle)
       box.put(card, 0, y, w, card.frame.height)
       y += card.frame.height
-    } else if !disclosure, item.role == .assistant,
+    } else if !terminalTranscript, !disclosure, item.role == .assistant,
       !item.text.isEmpty, !item.text.hasPrefix("<think>") {
       body.isHidden = true
       let blocks = renderBlocks(item, s, w - 2 * inset)
@@ -861,7 +885,7 @@ final class MessageRow: Surface {
         value.append(NSAttributedString(string: content.text,
           attributes: [.font: s.font(-1), .foregroundColor: s.amber]))
       } else if !content.text.isEmpty {
-        value.append(s.rich(content))
+        value.append(terminalTranscript ? s.highlight(content.text, language: "text") : s.rich(content))
       }
       if let proposal, case .diff(_, let patch) = proposal.detail {
         var edit = proposal
@@ -1018,9 +1042,10 @@ final class MessageRow: Surface {
     }
     if item.isAnswer, !thinking, !item.streaming {
       if let proof, let toggleProof {
+        y += Measures.proofTopGap
         let card = proof.view(style: s, width: w, expanded: proofOpened, toggle: toggleProof)
         box.put(card, 0, y, w, card.frame.height)
-        y += card.frame.height + 8
+        y += card.frame.height + Measures.proofBottomGap
       }
       if let tokens = item.contextTokens {
         let count = s.label(tokens.formatted() + " tokens", -2, s.muted)
@@ -1033,7 +1058,7 @@ final class MessageRow: Surface {
         details.alignment = .left
         details.contentTintColor = s.muted
         box.put(details, 0, y, 108, 24)
-        y += 24
+        y += 24 + Measures.detailsBottomGap
         if detailsOpened {
           let date = item.createdAt.formatted(date: .abbreviated, time: .shortened)
           let metadata = s.label(agent + " · " + date, -2, s.muted)

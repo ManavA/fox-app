@@ -28,7 +28,7 @@ extension MessageRow {
     toggle: @escaping () -> Void
   ) -> Surface {
     let card = Surface()
-    card.paint(s.panel, 12, s.line)
+    card.paintChrome(s.panel, radius: Measures.cardRadius, edge: s.windowLine)
     let heading = s.button(
       open ? "Collapse plan" : "Expand plan",
       open ? "chevron.down" : "chevron.right", toggle)

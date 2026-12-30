@@ -45,6 +45,8 @@ import SwiftUI
     agent.instanceId + "\u{1f}" + model.slug
   }
 
+  @Environment(\.displayScale) private var displayScale
+
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: 10)
     VStack(spacing: 0) {
@@ -81,7 +83,7 @@ import SwiftUI
     .foregroundStyle(Color(nsColor: style.text))
     .background(Color(nsColor: style.panel), in: shape)
     .clipShape(shape)
-    .overlay { shape.strokeBorder(Color(nsColor: style.line)) }
+    .overlay { shape.strokeBorder(Color(nsColor: style.windowLine), lineWidth: 1 / max(1, displayScale)) }
     .shadow(color: .black.opacity(0.24), radius: 10, y: 6)
     .onAppear { searchFocused = true }
   }

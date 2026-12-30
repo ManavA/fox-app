@@ -12,7 +12,7 @@ final class ComposerSuggestions: Surface {
   init(_ style: Style) {
     self.style = style
     super.init(frame: .zero)
-    paint(style.panel, 9, style.line)
+    paintChrome(style.panel, radius: Measures.controlRadius, edge: style.windowLine)
     rows.orientation = .vertical
     rows.alignment = .leading
     rows.spacing = 0
