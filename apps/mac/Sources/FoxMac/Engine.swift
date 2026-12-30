@@ -39,7 +39,13 @@
 
     private let resources: URL
     private let environment: [String: String]
-    private let session: URLSession
+    private lazy var session: URLSession = {
+      let config = URLSessionConfiguration.ephemeral
+      config.httpShouldSetCookies = false
+      config.urlCredentialStorage = nil
+      config.connectionProxyDictionary = [:]
+      return URLSession(configuration: config, delegate: EngineNoRedirect(), delegateQueue: nil)
+    }()
     private(set) var child: Process?
     private var bootstrap: String?
     private var backgroundOwner: LocalOwner?
@@ -58,21 +64,16 @@
     ) {
       self.resources = resources
       self.environment = environment
-      let config = URLSessionConfiguration.ephemeral
-      config.httpShouldSetCookies = false
-      config.urlCredentialStorage = nil
-      config.connectionProxyDictionary = [:]
-      session = URLSession(configuration: config, delegate: EngineNoRedirect(), delegateQueue: nil)
     }
 
     private var node: URL { resources.appending(path: "engine/bin/node") }
     private var entry: URL { resources.appending(path: "engine/server/bin.mjs") }
-    private var home: URL {
+    private nonisolated var home: URL {
       URL(filePath: environment["HOME"] ?? NSHomeDirectory(), directoryHint: .isDirectory)
         .resolvingSymlinksInPath().standardizedFileURL
     }
-    private var override: String? { environment["T3CODE_HOME"] }
-    private var data: URL {
+    private nonisolated var override: String? { environment["T3CODE_HOME"] }
+    private nonisolated var data: URL {
       get throws {
         try LocalOwner.stateDirectory(home: home, override: override).standardizedFileURL
       }
@@ -81,7 +82,7 @@
     var ownsRunningHost: Bool { child?.isRunning == true }
     var mayStopHost: Bool { ownsRunningHost || backgroundOwner != nil }
 
-    private func validate(_ directory: URL) throws {
+    private nonisolated func validate(_ directory: URL) throws {
       var info = stat()
       if lstat(directory.path, &info) == 0 {
         guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(),
@@ -96,7 +97,7 @@
       }
     }
 
-    private func prepare() throws -> URL {
+    private nonisolated func prepare() throws -> URL {
       let directory = try data
       guard directory.path.hasPrefix("/"),
         directory.deletingLastPathComponent().path != "/"
@@ -106,7 +107,7 @@
       return directory
     }
 
-    private func validateChild(_ directory: URL) throws {
+    private nonisolated func validateChild(_ directory: URL) throws {
       var info = stat()
       if lstat(directory.path, &info) == 0 {
         guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(),
@@ -119,7 +120,7 @@
         at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     }
 
-    private func ownerLockIsBusy(_ directory: URL) throws -> Bool {
+    private nonisolated func ownerLockIsBusy(_ directory: URL) throws -> Bool {
       let url = directory.appending(path: "server-owner.sqlite")
       let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
       if fd < 0 {
@@ -145,8 +146,12 @@
     }
 
     func start(expectedID: String? = nil) async throws -> Host {
-      let directory = try prepare()
-      if try ownsRunningHost || ownerLockIsBusy(directory) {
+      let (directory, occupied) = try await Task.detached(priority: .userInitiated) {
+        let directory = try self.prepare()
+        return (directory, try self.ownerLockIsBusy(directory))
+      }.value
+      try Task.checkCancellation()
+      if ownsRunningHost || occupied {
         return try await join(expectedID: expectedID)
       }
       // Only the server can reserve the directory. Exit 78 means another launcher won.
@@ -184,7 +189,7 @@
               base: base, environmentID: id, pid: process.processIdentifier,
               credential: .desktopBootstrap { Self.token(secret) })
           }
-          try await Task.sleep(for: .milliseconds(160))
+          try await Task.sleep(for: .milliseconds(80))
         }
         throw EngineError.timeout
       } catch {

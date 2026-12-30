@@ -32,6 +32,16 @@ The old app remains beside the new one in a private directory through the first 
 
 Before publishing, rehearse beta 5 → native and native → newer native on throwaway profiles with the correct Developer ID team. Check the real feed, ZIP, blockmaps, Gatekeeper, installs on macOS 14 and the current macOS, and the refusal on macOS 13. Check history, drafts, settings, main window position, active jobs and terminals, and local and remote reconnect. Exercise Accessibility, Screen Recording, notifications, microphone and Full Disk Access separately. Check a trial that never becomes ready, including its still-running server, and rehearse restoring the pre-upgrade profile. The ad-hoc fixture tests cover download verification and bundle exchange but cannot prove these signed handoffs.
 
+## Downloaded Mac bundle
+
+The downloaded app stages its browser client with `FOX_MAC_WEB=1`. Phone and tablet browsers, guest readers and web settings share this client. Device streams use the flat view without decorative device models. The build keeps the language catalogs and Office fonts. It keeps the three Office WebAssembly engines that server tools open directly by filename.
+
+The staging script stores selected browser assets as gzip. The static server streams that representation when accepted and inflates it asynchronously for clients that require identity. Assets are staged before signing. Startup and native windows do not need to read or unpack the browser payload.
+
+The launcher presents a window before starting engine discovery. If workspace restoration is enabled, the encrypted local snapshot supplies open tabs and their titles while the host connects. Live chat history and commands become available through the verified connection.
+
+Dictation loads its native runtime in the speech worker when a model is prepared or used. Cleanup loads ONNX in its inference worker when cleanup is needed. Math speech loads its rules on the first request. Keep these dependencies available offline in the current bundle. A future opt-in download can use a release manifest signed with the app distribution identity, with architecture, engine compatibility, expected byte size and SHA-256 for each payload. Verify the manifest, download into a temporary directory, check the size and hash, verify native code signatures and atomically install into a versioned directory under the selected data home. Activate only compatible payloads after verification. Keep the previous version until the new one loads, and let a failed download be retried from the feature.
+
 ## One home, one server
 
 **Share the environment by protocol.** Only the current Node host opens the application database for writing. Native is a separately paired client even on localhost. Never make a second instance of the desktop backend just to obtain its bootstrap credentials.

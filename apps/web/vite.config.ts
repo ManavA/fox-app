@@ -72,6 +72,7 @@ const configuredHostedAppUrl = (() => {
   return undefined;
 })();
 const sourcemapEnv = process.env.T3CODE_WEB_SOURCEMAP?.trim().toLowerCase();
+const nativeHost = process.env.FOX_MAC_WEB === "1";
 
 // `vp run dev --share --built` rebuilds on every change. The license manifest
 // is about 2 s of each build, and nothing in that mode reads it.
@@ -86,7 +87,7 @@ const bundledDev = bundledDevEnv === "1" || bundledDevEnv === "true";
 const rolldownWatchExclude = [/[\\/]node_modules[\\/]/];
 
 const buildSourcemap: boolean | "hidden" =
-  sourcemapEnv === "0" || sourcemapEnv === "false"
+  nativeHost || sourcemapEnv === "0" || sourcemapEnv === "false"
     ? false
     : sourcemapEnv === "hidden"
       ? "hidden"
@@ -369,6 +370,16 @@ function wholeCjkFontsOnlyPlugin(): Plugin {
   };
 }
 
+function flatDeviceStreamsPlugin(): Plugin {
+  return {
+    name: "fox:flat-device-streams",
+    load(id) {
+      if (!id.endsWith("/components/device/deviceModels.ts")) return;
+      return "export const deviceModel = () => null; export const deviceKeyboard = () => null;";
+    },
+  };
+}
+
 // Bundled dev never evicts emitted files from memory (vitejs/vite#23781), so hashed names keep
 // a copy of every changed chunk from every rebuild. Fixed names overwrite the previous copy.
 function bundledDevStableNamesPlugin(): Plugin {
@@ -449,6 +460,7 @@ export default defineConfig(({ command, mode }) => {
       chunkCycleGuardPlugin(),
       dropUnreferencedAssetsPlugin(),
       wholeCjkFontsOnlyPlugin(),
+      ...(nativeHost ? [flatDeviceStreamsPlugin()] : []),
       builtDev
         ? undefined
         : thirdPartyLicensesPlugin({

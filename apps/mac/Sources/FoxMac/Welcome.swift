@@ -93,6 +93,44 @@ final class Welcome: Surface {
 }
 
 #if !FOX_STORE
+@MainActor final class StartingWorkspace: Surface {
+  private let tabs: [NSTextField]
+  private let heading: NSTextField
+  private let status: NSTextField
+  private let divider = Surface()
+  private let selectionFill = Surface()
+  private let selected: Int?
+  init(_ style: Style, titles: [String], selection: String, selected: Int?) {
+    self.selected = selected
+    tabs = titles.map { style.label($0, -2, style.muted) }
+    heading = style.label(selection, 3, nil, .semibold)
+    status = style.label("Connecting…", -2, style.muted)
+    super.init(frame: .zero)
+    paint(style.canvas)
+    divider.paint(style.line)
+    selectionFill.paint(style.message, 6)
+    if let selected, tabs.indices.contains(selected) { tabs[selected].textColor = style.text }
+    for tab in tabs { tab.lineBreakMode = .byTruncatingTail }
+    heading.lineBreakMode = .byTruncatingTail
+    setAccessibilityLabel("Restoring workspace")
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func layout() {
+    super.layout()
+    let width = max(0, bounds.width - 48)
+    let tabWidth = min(180, width / CGFloat(max(1, tabs.count)))
+    if let selected {
+      put(selectionFill, 20 + CGFloat(selected) * tabWidth, 10, tabWidth, 28)
+    }
+    for (index, tab) in tabs.enumerated() {
+      put(tab, 28 + CGFloat(index) * tabWidth, 16, max(0, tabWidth - 16), 22)
+    }
+    put(divider, 0, 47, bounds.width, 1)
+    put(heading, 24, 72, width, 30)
+    put(status, 24, 108, width, 24)
+  }
+}
+
 @MainActor final class Launcher: NSObject, NSApplicationDelegate {
   let main = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 620, height: 510),
@@ -101,7 +139,7 @@ final class Welcome: Surface {
   let store = NativeKeychain()
   var app: Application?
   var task: Task<Void, Never>?
-  let engine = Engine()
+  lazy var engine = Engine()
   var localHost: Engine.Host?
   var retryCount = 0
   private lazy var updater = Updater()
@@ -109,6 +147,7 @@ final class Welcome: Surface {
   private var updateWorker: Process?
   private var startingUpdate = false
   private var handoffSettings: DesktopHandoff.Settings?
+  private var restoreTask: Task<Void, Never>?
   var saved: Destination? {
     UserDefaults.standard.data(forKey: "destination").flatMap {
       try? JSONDecoder().decode(Destination.self, from: $0)
@@ -119,8 +158,33 @@ final class Welcome: Surface {
     main.isReleasedWhenClosed = false
     main.contentMinSize = NSSize(width: 500, height: 430)
     main.center()
-    showWelcome()
+    main.contentView = welcome
     main.makeKeyAndOrderFront(nil)
+    welcome.local.run = { [weak self] in
+      guard let self else { return }
+      engine.resetRetryLimit()
+      retryCount = 0
+      connect(local: true, previous: saved?.local == true ? saved : nil)
+    }
+    welcome.log.run = { [weak self] in
+      if let url = self?.engine.logURL { NSWorkspace.shared.open(url) }
+    }
+    welcome.pair.run = { [weak self] in self?.askForLink() }
+    welcome.submit.run = { [weak self] in
+      guard let self else { return }
+      let value = welcome.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      welcome.field.stringValue = ""
+      guard let url = URL(string: value), value.utf8.count < 16384 else {
+        welcome.note.stringValue = "Check the link and try again."
+        return
+      }
+      connect(local: false, link: url)
+    }
+    welcome.back.run = { [weak self] in self?.showWelcome() }
+    Task { @MainActor [weak self] in self?.startAfterFirstWindow() }
+  }
+  private func startAfterFirstWindow() {
+    installWelcomeMenu()
     engine.onExit = { [weak self] in
       guard self?.startingUpdate == false else { return }
       self?.restartEngine()
@@ -148,31 +212,43 @@ final class Welcome: Surface {
     updater?.start()
     engine.computerWindow = { [weak self] in self?.app?.main }
     engine.computerPermissions = { [weak self] in self?.app?.localSetup?.explainComputerPermissions() }
-    welcome.local.run = { [weak self] in
-      guard let self else { return }
-      engine.resetRetryLimit()
-      retryCount = 0
-      connect(local: true, previous: saved?.local == true ? saved : nil)
+    let previous = saved
+    guard let previous else {
+      if handoffSettings?.localEnvironmentEnabled != false { connect(local: true) }
+      return
     }
-    welcome.log.run = { [weak self] in
-      if let url = self?.engine.logURL { NSWorkspace.shared.open(url) }
+    connect(local: previous.local, previous: previous)
+    restoreTask = Task { [weak self] in
+      guard let self,
+        let appearance = UserDefaults.standard.data(forKey: "appearance"),
+        let preferences = try? JSONDecoder().decode(Preferences.self, from: appearance),
+        preferences.restore,
+        let data = UserDefaults.standard.data(forKey: previous.key),
+        let key = try? await store.workspaceKey(previous)
+      else { return }
+      let snapshot = await Task.detached(priority: .userInitiated) {
+        guard let state = try? SavedWorkspace.open(data, using: key),
+          let active = state.tabs.active
+        else { return nil as (titles: [String], name: String, selected: Int?)? }
+        let titles = state.tabTitles ?? [:]
+        let first = max(0, (state.tabs.ids.firstIndex(of: active) ?? 0) - 7)
+        let visible = Array(state.tabs.ids.dropFirst(first).prefix(8))
+        return (visible.map { titles[$0] ?? "Chat" }, titles[active] ?? "Chat",
+          visible.firstIndex(of: active))
+      }.value
+      guard !Task.isCancelled, app == nil, main.contentView === welcome,
+        let snapshot
+      else { return }
+      main.contentMinSize = NSSize(width: 500, height: 530)
+      main.setContentSize(NSSize(width: 1230, height: 820))
+      if !main.setFrameUsingName("FoxWorkspace") { main.center() }
+      main.contentView = StartingWorkspace(
+        Style(preferences), titles: snapshot.titles, selection: snapshot.name,
+        selected: snapshot.selected)
     }
-    welcome.pair.run = { [weak self] in self?.askForLink() }
-    welcome.submit.run = { [weak self] in
-      guard let self else { return }
-      let value = welcome.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      welcome.field.stringValue = ""
-      guard let url = URL(string: value), value.utf8.count < 16384 else {
-        welcome.note.stringValue = "Check the link and try again."
-        return
-      }
-      connect(local: false, link: url)
-    }
-    welcome.back.run = { [weak self] in self?.showWelcome() }
-    if let saved { connect(local: saved.local, previous: saved) }
-    else if handoffSettings?.localEnvironmentEnabled != false { connect(local: true) }
   }
   func showWelcome() {
+    restoreTask?.cancel()
     task?.cancel()
     app?.save()
     for child in app?.children ?? [] { child.main.close() }
@@ -198,6 +274,9 @@ final class Welcome: Surface {
     }
     welcome.pairing = false
     welcome.note.stringValue = Welcome.introduction
+    installWelcomeMenu()
+  }
+  private func installWelcomeMenu() {
     let bar = NSMenu()
     for title in [clientName, "Edit"] {
       let menu = NSMenu(title: title)
@@ -218,6 +297,8 @@ final class Welcome: Surface {
   }
   func askForLink() {
     task?.cancel()
+    restoreTask?.cancel()
+    main.contentView = welcome
     welcome.pairing = true
     welcome.starting = false
     welcome.local.title = "Use Fox on this Mac"
@@ -257,6 +338,7 @@ final class Welcome: Surface {
         for await state in server.connection() {
           try Task.checkCancellation()
           if case .ready(let info) = state, app == nil {
+            restoreTask?.cancel()
             let destination = Destination(
               base: base, environmentID: info.environmentID, local: local)
             let key = try await store.workspaceKey(destination)
@@ -335,7 +417,7 @@ final class Welcome: Surface {
             }
             return
           case .failed(let text):
-            if local { showEngineError(text) } else { welcome.note.stringValue = text }
+            if local { showEngineError(text) } else { showConnectionError(text) }
             return
           case .waiting: welcome.note.stringValue = "Server unavailable. Retrying…"
           case .connecting, .ready: break
@@ -344,15 +426,20 @@ final class Welcome: Surface {
       } catch {
         guard !Task.isCancelled else { return }
         if local { showEngineError(error.localizedDescription) }
-        else { welcome.note.stringValue = error.localizedDescription }
+        else { showConnectionError(error.localizedDescription) }
       }
     }
   }
   func showEngineError(_ message: String) {
+    showConnectionError(message)
     welcome.starting = false
-    welcome.note.stringValue = message
     welcome.local.title = "Try again"
     welcome.showLog = true
+  }
+  private func showConnectionError(_ message: String) {
+    restoreTask?.cancel()
+    main.contentView = welcome
+    welcome.note.stringValue = message
   }
   func restartEngine() {
     guard app?.destination?.local == true || localHost != nil else { return }

@@ -19,6 +19,7 @@ done
 
 mkdir -p "$resources"/engine/{bin,lib/node_modules} "$resources"/foxdb/skill "$tools"
 install -m755 "$runtime/bin/node" "$resources/engine/bin/node"
+# Keep exported N-API symbols for bundled addons.
 xcrun strip -x "$resources/engine/bin/node"
 cp "$runtime/LICENSE" "$resources/engine/Node-LICENSE"
 # Existing agent setup commands can use npm and npx even on Macs without a Node installation.
@@ -34,6 +35,7 @@ for helper in terminal-host resource-monitor computer-control; do
   cargo build --locked --release --manifest-path "native/$helper/Cargo.toml" --target-dir "$target"
   mkdir -p "$resources/$helper"
   install -m755 "$target/release/$binary" "$resources/$helper/$binary"
+  xcrun strip -x "$resources/$helper/$binary"
 done
 for name in fox foxd; do
   [[ $(file -b "$foxdb/$name") == *"Mach-O 64-bit executable arm64"* ]]

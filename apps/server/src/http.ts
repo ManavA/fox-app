@@ -1198,6 +1198,21 @@ const SPA_FRAME_HEADERS = {
   "X-Frame-Options": "DENY",
 };
 
+function acceptsPackagedGzip(header: string | undefined) {
+  const codings = new Map(
+    (header ?? "")
+      .toLowerCase()
+      .split(",")
+      .map((entry) => {
+        const [coding, ...parameters] = entry.trim().split(";");
+        const weight = parameters.find((parameter) => parameter.trimStart().startsWith("q="));
+        return [coding?.trim(), weight === undefined ? 1 : Number(weight.trim().slice(2))] as const;
+      }),
+  );
+  const quality = codings.get("gzip") ?? codings.get("*") ?? 0;
+  return quality > 0 && quality <= 1;
+}
+
 const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
   function* (
     immutableBuildAssets: ReadonlySet<string>,
@@ -1246,6 +1261,9 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     const rawStaticRelativePath = staticRequestPath.replace(/^[/\\]+/, "");
     const hasRawLeadingParentSegment = rawStaticRelativePath.startsWith("..");
     const staticRelativePath = path.normalize(rawStaticRelativePath).replace(/^[/\\]+/, "");
+    if (staticRelativePath.endsWith(".fox-gzip")) {
+      return HttpServerResponse.empty({ status: 404 });
+    }
     const hasPathTraversalSegment = staticRelativePath.startsWith("..");
     if (
       staticRelativePath.length === 0 ||
@@ -1274,6 +1292,59 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     }
 
     let opened = yield* openStaticFile(filePath);
+    const packed =
+      !opened && staticRelativePath.startsWith("assets/")
+        ? yield* openStaticFile(filePath + ".fox-gzip")
+        : undefined;
+    if (packed) {
+      const contentType = Option.getOrElse(
+        Mime.getType(filePath),
+        () => "application/octet-stream",
+      );
+      const modified = Option.getOrUndefined(packed.info.mtime);
+      const etag = modified && weakFileEtag(packed.info.size, modified.getTime());
+      const headers = {
+        "Cache-Control": immutableBuildAssets.has(staticRelativePath)
+          ? "public, max-age=31536000, immutable"
+          : "no-cache",
+        Vary: "Accept-Encoding",
+        ...(etag && { ETag: etag }),
+      };
+      if (matchesConditionalHeaders({ ifNoneMatch: request.headers["if-none-match"], etag })) {
+        return HttpServerResponse.empty({ status: 304, headers });
+      }
+      if (acceptsPackagedGzip(request.headers["accept-encoding"])) {
+        if (request.method === "HEAD" || packed.file !== null) {
+          return HttpServerResponse.stream(
+            request.method === "HEAD" || packed.file === null
+              ? Stream.empty
+              : streamStaticFile(packed.file, packed.info.size),
+            {
+              headers: { ...headers, "Content-Encoding": "gzip" },
+              contentType,
+              contentLength: Number(packed.info.size),
+            },
+          );
+        }
+        const fs = yield* FileSystem.FileSystem;
+        return HttpServerResponse.uint8Array(yield* fs.readFile(filePath + ".fox-gzip"), {
+          headers: { ...headers, "Content-Encoding": "gzip" },
+          contentType,
+        });
+      }
+      if (request.method === "HEAD") {
+        return HttpServerResponse.empty({ headers: { ...headers, "Content-Type": contentType } });
+      }
+      const fs = yield* FileSystem.FileSystem;
+      const compressed = yield* fs.readFile(filePath + ".fox-gzip");
+      const bytes = yield* Effect.callback<Buffer, "invalid-packaged-gzip">((resume) => {
+        NodeZlib.gunzip(compressed, (error, value) => {
+          resume(error ? Effect.fail("invalid-packaged-gzip") : Effect.succeed(value));
+        });
+      }).pipe(Effect.orElseSucceed(() => undefined));
+      if (bytes === undefined) return HttpServerResponse.empty({ status: 500 });
+      return HttpServerResponse.uint8Array(bytes, { headers, contentType });
+    }
     if (!opened) {
       filePath = path.resolve(staticRoot, "index.html");
       opened = yield* openStaticFile(filePath);
