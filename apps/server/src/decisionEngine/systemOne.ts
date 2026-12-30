@@ -124,10 +124,7 @@ export function readChoice(body: unknown, request: DecisionRequest) {
     confidence === undefined ||
     Math.abs(sum - 1) > 0.03 ||
     confidence < Math.max(...values) ||
-    (answer?.confidence !== undefined &&
-      (typeof answer.confidence !== "number" ||
-        !Number.isFinite(answer.confidence) ||
-        Math.abs(answer.confidence - confidence) > 0.03))
+    (answer?.confidence !== undefined && !probability(answer.confidence))
   ) {
     return undefined;
   }
