@@ -305,3 +305,6 @@ export const make = Effect.gen(function* () {
 export const layer = Layer.effect(TextGeneration, make).pipe(
   Layer.provideMerge(TextGenerators.layer),
 );
+export const layerWithLocalGeneration = Layer.effect(TextGeneration, make).pipe(
+  Layer.provideMerge(TextGenerators.layerWithDecisionEngine),
+);

@@ -16,8 +16,12 @@ import * as TextGenerators from "./TextGenerators.ts";
 
 const ID = ProviderInstanceId.make("router");
 
-const layer = (generator: Partial<TextGeneratorConfig>, policy?: ManagedPolicySummary) =>
-  TextGenerators.layer.pipe(
+const layer = (
+  generator: Partial<TextGeneratorConfig>,
+  policy?: ManagedPolicySummary,
+  generateText?: TextGenerators.GenerateLocalText,
+) =>
+  TextGenerators.layerWithLocalGeneration(generateText).pipe(
     Layer.provideMerge(
       ServerSettings.layerTest(
         {
@@ -40,6 +44,31 @@ const request = {
   outputSchema: Schema.Struct({ title: Schema.String }),
   modelSelection: { instanceId: ID, model: "some/model" },
 } as const;
+
+it.effect("uses the installed model only for a configured local text generator", () =>
+  Effect.gen(function* () {
+    const generateText = vi.fn(async () => '{"title":"Fix login"}');
+    const generators = yield* TextGenerators.TextGenerators.pipe(
+      Effect.provide(layer({ kind: "local", baseUrl: "" }, undefined, generateText)),
+    );
+
+    const modelList = yield* generators.listModels({ id: ID });
+    expect(modelList.models).toEqual([{ id: "qwen3.5-4b", name: "Qwen3.5-4B" }]);
+    expect(generateText).not.toHaveBeenCalled();
+    expect(yield* generators.runner(ProviderInstanceId.make("local"))).toBeUndefined();
+
+    const run = yield* generators.runner(ID);
+    const result = yield* run!({
+      ...request,
+      modelSelection: { instanceId: ID, model: "qwen3.5-4b" },
+    });
+    expect(result).toEqual({ title: "Fix login" });
+    expect(generateText).toHaveBeenCalledExactlyOnceWith(
+      { prompt: "Name this thread." },
+      expect.any(AbortSignal),
+    );
+  }),
+);
 
 it.effect.each([
   {

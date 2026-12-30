@@ -15,6 +15,7 @@ import * as PhoneAddress from "./phoneAlerts/PhoneAddress.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as PhoneAlertsHttp from "./phoneAlerts/http.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
+import * as DecisionEngine from "./decisionEngine/DecisionEngine.ts";
 import * as LessonMemory from "./savedSkills/LessonMemoryService.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
@@ -589,7 +590,12 @@ const layerGitManager = GitManager.layer.pipe(
   Layer.provideMerge(WorktreeSetupTracker.layer),
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provideMerge(layerSourceControlProviderRegistry),
-  Layer.provideMerge(TextGeneration.layer.pipe(Layer.provide(layerSourceControlProviderRegistry))),
+  Layer.provideMerge(
+    TextGeneration.layerWithLocalGeneration.pipe(
+      Layer.provide(layerSourceControlProviderRegistry),
+      Layer.provide(DecisionEngine.layer),
+    ),
+  ),
 );
 
 const layerGit = Layer.empty.pipe(
@@ -1015,7 +1021,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       layerComputerControl,
       layerFolderPrograms,
       layerFoxAgents,
-      LessonMemory.layer,
+      LessonMemory.layer.pipe(Layer.provide(DecisionEngine.layer)),
+      DecisionEngine.layer,
     ),
   ),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
@@ -1097,7 +1104,7 @@ const layerFoxProjectQueries = Layer.mergeAll(
   Fox.layer,
   FoxRead.layer,
   FoxCodeGraph.layer,
-  FoxCheck.layer,
+  FoxCheck.layer.pipe(Layer.provide(DecisionEngine.layer)),
 ).pipe(
   Layer.provideMerge(FoxWorkspace.layer),
   Layer.provide(ProcessRunner.layer),
@@ -1246,6 +1253,7 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.merge(
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
       Swarms.layer.pipe(
+        Layer.provide(DecisionEngine.layer),
         Layer.provide(FoxWorkspace.layer),
         Layer.provide(ProcessRunner.layer),
         Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),

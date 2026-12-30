@@ -287,6 +287,7 @@ export function offerLessons(
   prompt: string,
   now: number,
   random = Math.random,
+  match: "exact" | "unmatched" = "exact",
 ): ReadonlyArray<LessonOffer> {
   return state.lessons
     .filter(
@@ -295,7 +296,7 @@ export function offerLessons(
         lesson.on === true &&
         !lesson.disabled &&
         now - lesson.seenAt < expiry &&
-        fits(lesson.command, prompt),
+        fits(lesson.command, prompt) === (match === "exact"),
     )
     .toSorted((a, b) => value(b) - value(a) || b.seenAt - a.seenAt)
     .slice(0, 3)

@@ -14644,5 +14644,169 @@
   "6756d30d1612e335": "Os submódulos não voltaram atrás",
   "36dcbdfecc0d78f1": ["Estes ainda têm suas alterações: ", ["names"], ". Confira você mesmo."],
   "f98f2bbd187874ad": ["Estes ainda têm suas alterações: ", ["names"], ". Para desfazê-las, primeiro pare todos os agentes nesta pasta e depois execute isto em um terminal. Os arquivos adicionados desde então permanecem."],
-  "4546893ce077a93f": ["O Fox não executou os hooks de commit: ", ["hooks"]]
+  "4546893ce077a93f": ["O Fox não executou os hooks de commit: ", ["hooks"]],
+  "b447d6cc43e835b5": "Ativar",
+  "080bfd8ab68f8753": ["Retomar download de ", ["name"]],
+  "61a3d1ef248832b0": ["Baixar ", ["name"]],
+  "c2a488045eec8479": "Executor parado",
+  "de96cc6fbc338c32": "Iniciando o executor",
+  "19d94b4e3e88878c": "Executor em execução",
+  "f3d9a0cce375b85d": "Executor parado por falta de memória",
+  "8b4db583d77c6f90": "Falha no executor",
+  "82fe21373a47c6d4": "Caminho para llama-server neste ambiente",
+  "aef2746f31c9e8dd": "Perguntas dos agentes",
+  "ec0ae6cb84726832": "Relevância das lições",
+  "6f8daf6beea4fade": "Foco da verificação",
+  "273622efb0e3f3f7": ["Desativar ", ["name"]],
+  "45cb3e35e8555473": ["Ativar ", ["name"]],
+  "abb8511262e82967": "download pesos modelo executor llama-server",
+  "57ae503cbfec1210": "teste regras decisões perguntas agentes relevância lições foco verificação",
+  "de8cbd37f5925139": ["Pausar download de ", ["name"]],
+  "03352e2b7cf40fc2": ["Reconecte ", ["label"], " para gerenciar estas configurações."],
+  "e4023c8d12b78021": "Conecte um ambiente para gerenciar estas configurações.",
+  "66687fdbd48e08ad": "Não foi possível carregar as configurações do mecanismo de decisão.",
+  "9585523d5f445cd4": "Modelos locais",
+  "b98fdda42706325c": "Teste em andamento…",
+  "201d23b39a70d0df": "Retomar",
+  "f6787af5ba4d63dc": "Mecanismo de decisão",
+  "bdba05d639fa6e2f": "Usar modelos locais para tomar decisões",
+  "213de9b6d1465ad6": "Ainda não há testes.",
+  "05d5a0a146c495af": "Tipos de decisão",
+  "d65273cff3b1ce41": "Decisões recentes",
+  "814b2b1f76713514": "Ainda não há decisões.",
+  "343fa1dc6bd9f620": ["Usar resultado do teste para ", ["kind"]],
+  "19258413196059b0": "Usar resultado do teste",
+  "f39d879d3d5ea5b9": "Neste computador",
+  "ce0558b3d242cb2c": "Atualize este ambiente para usar o gerador de texto integrado.",
+  "fa26305507cc6941": "Chip Apple",
+  "0addddbe685982af": [
+    [
+      "memory"
+    ],
+    " GB de memória"
+  ],
+  "ac5c0699f2bf9135": [
+    [
+      "free"
+    ],
+    " GB livres"
+  ],
+  "185a03928db1db14": [
+    "Este computador: ",
+    [
+      "hardware"
+    ]
+  ],
+  "762d4363369e82da": "Este computador: informações de hardware indisponíveis",
+  "02b06b6febd20125": "Pequenas decisões",
+  "ee0a00dc1e620f5e": "Títulos e mensagens de commit",
+  "e82067a461de0090": "Requer um computador mais potente",
+  "f266ab1b05b6bb80": "Testar neste Mac",
+  "cee55f65dad23097": "Testar neste computador",
+  "990bfca747769ae2": "Escreve títulos de conversas, mensagens de commit e textos de pull requests neste computador.",
+  "ad0c2496f53ad505": "Ajuda a identificar perguntas de agentes, encontrar lições salvas e priorizar verificações de quem chama o código.",
+  "c9208c87980a3e8f": [
+    [
+      "size"
+    ],
+    " GB, ",
+    [
+      "license"
+    ]
+  ],
+  "2cbf081562042e0c": [
+    [
+      "tryLabel"
+    ],
+    ": ",
+    [
+      "name"
+    ]
+  ],
+  "263a68303cccdf1c": [
+    "Ações para ",
+    [
+      "name"
+    ]
+  ],
+  "0296cd31e7e43dfc": [
+    [
+      "progress"
+    ],
+    " por cento"
+  ],
+  "114b17de5d4b8a92": "Verificando o arquivo",
+  "11fbf275fa170b96": "Escolha Neste computador em Configurações → Provedores para cada tarefa de texto que quiser atribuir a ele.",
+  "c0c04933e2aa4ab4": "Melhor que as regras neste computador",
+  "47771db4092b22c6": "Sem melhora, ativado manualmente",
+  "427a4bec79d391c0": "Sem melhora, continua desativado",
+  "e0a9260c1efeb5b6": "Falta o programa que executa os modelos locais",
+  "f7fa329011e13dd6": "Um agente que pergunta indiretamente aparece em Precisa de você.",
+  "67c38c6964043315": "No início de uma conversa, o agente pode receber uma lição salva que combine com a tarefa.",
+  "e2defbdf3150c84b": "As verificações dos chamadores mais relevantes aparecem primeiro.",
+  "15dca4b4f0a4f51e": [
+    [
+      "wrong"
+    ],
+    " incorretas, ",
+    [
+      "unsure"
+    ],
+    " incertas, ",
+    [
+      "harmful"
+    ],
+    " prejudiciais"
+  ],
+  "c8671ca8f057c183": [
+    [
+      "calls"
+    ],
+    " chamadas ao modelo, mediana de ",
+    [
+      "median"
+    ],
+    " ms"
+  ],
+  "e8f853ea51321f6c": "o modelo",
+  "ce1ed92f705dc093": "Ativado pelo teste",
+  "9d1287db888f6bcb": "Mantido desativado pelo teste",
+  "e75d06659574f1b5": [
+    "Com as regras: ",
+    [
+      "right"
+    ],
+    " de ",
+    [
+      "total"
+    ],
+    "."
+  ],
+  "975a55ff9e4a0abc": [
+    "Com ",
+    [
+      "model"
+    ],
+    ": ",
+    [
+      "right"
+    ],
+    " de ",
+    [
+      "total"
+    ],
+    "."
+  ],
+  "be6d19e415f0572e": "Detalhes do teste",
+  "1df1e192a1af0cd3": "Primeiro conjunto",
+  "42c31bba1d3d79aa": "Conjunto independente",
+  "8ecb3d65dd6a4bb5": "As regras foram suficientes",
+  "b188f740991dcfb2": [
+    "Modelo, ",
+    [
+      "confidence"
+    ],
+    " por cento de confiança"
+  ],
+  "6d1433c7ab71db75": "Sem certeza, ficou como estava"
 }

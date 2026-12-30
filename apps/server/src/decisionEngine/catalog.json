@@ -1,0 +1,134 @@
+[
+  {
+    "id": "clef-flash",
+    "name": "Clef-Flash",
+    "purpose": "Helps Fox classify worker questions, match saved lessons, and prioritize caller checks.",
+    "quantization": "Q4_K_M",
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/ggml-org/Clef-Flash-GGUF",
+    "revision": "c3d925454595d792d5333da8b35f3c09911f7568",
+    "files": [
+      {
+        "name": "Clef-Flash-Q4_K_M.gguf",
+        "role": "weights",
+        "bytes": 6732781824,
+        "sha256": "eef2968c238a80d49d340430f22410ea3db9934ad1c6fdb233a503cbf9a9b54e"
+      }
+    ],
+    "minimumMemoryBytes": 9915977280,
+    "platforms": ["apple-silicon", "linux-graphics"],
+    "ready": true,
+    "unavailableReason": null
+  },
+  {
+    "id": "clef",
+    "name": "Clef",
+    "purpose": "Helps Fox classify worker questions, match saved lessons, and prioritize caller checks.",
+    "quantization": "Q4_K_M",
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/ggml-org/Clef-GGUF",
+    "revision": "415c1d23f2355fb087cfd4cdb2c04ff6422f4970",
+    "files": [
+      {
+        "name": "Clef-Q4_K_M.gguf",
+        "role": "weights",
+        "bytes": 19540136096,
+        "sha256": "06a819954debafc9664ac6bf3898818185d21d7efe36d0f01009d9958bf6e1fd"
+      }
+    ],
+    "minimumMemoryBytes": 25925170120,
+    "platforms": ["apple-silicon", "linux-graphics"],
+    "ready": true,
+    "unavailableReason": null
+  },
+  {
+    "id": "clef-2",
+    "name": "Clef-2",
+    "purpose": "Helps Fox classify worker questions, match saved lessons, and prioritize caller checks.",
+    "quantization": "Q4_K_M",
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/ggml-org/Clef-2-GGUF",
+    "revision": "0f829642292033e265c970c513f618e83ae95078",
+    "files": [
+      {
+        "name": "Clef-2-Q4_K_M.gguf",
+        "role": "weights",
+        "bytes": 33014210912,
+        "sha256": "3ec0af46ba4bec685f87e26980a3a3e76504f415673ad13d8318d78de63ea66b"
+      },
+      {
+        "name": "mmproj-Clef-2-Q8_0.gguf",
+        "role": "projector",
+        "bytes": 614194400,
+        "sha256": "55bb5028c727402742f3b0169939fa7d7a9e15a498e64151a6b67fd88b3d6557"
+      }
+    ],
+    "minimumMemoryBytes": 43535506640,
+    "platforms": ["apple-silicon", "linux-graphics"],
+    "ready": true,
+    "unavailableReason": null
+  },
+  {
+    "id": "qwen3.5-4b",
+    "name": "Qwen3.5-4B",
+    "purpose": "Writes chat titles, commit messages, and pull request text on this computer.",
+    "quantization": "Q4_K_M",
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF",
+    "revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c",
+    "files": [
+      {
+        "name": "Qwen3.5-4B-Q4_K_M.gguf",
+        "role": "weights",
+        "bytes": 3032091584,
+        "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"
+      }
+    ],
+    "minimumMemoryBytes": 5290114480,
+    "platforms": ["apple-silicon", "linux-graphics"],
+    "ready": true,
+    "unavailableReason": null
+  },
+  {
+    "id": "qwen3-reranker-0.6b",
+    "name": "Qwen3-Reranker-0.6B",
+    "purpose": "Ranks documents by relevance to a query.",
+    "quantization": "Q8_0",
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF",
+    "revision": "a02f48bb4f057028298c21fa033da2b30d7742d5",
+    "files": [
+      {
+        "name": "qwen3-reranker-0.6b-q8_0.gguf",
+        "role": "weights",
+        "bytes": 639153184,
+        "sha256": "22c9979ce4fbcdc5acdc310c6641c32797eff1aa980b8f7a2db8a8ea23429a48"
+      }
+    ],
+    "minimumMemoryBytes": 2298941480,
+    "platforms": ["apple-silicon", "linux-graphics"],
+    "ready": false,
+    "unavailableReason": "Fox has no local reranking consumer for this model."
+  },
+  {
+    "id": "qwen3-embedding-0.6b",
+    "name": "Qwen3-Embedding-0.6B",
+    "purpose": "Produces text embeddings for semantic retrieval.",
+    "quantization": "Q8_0",
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF",
+    "revision": "370f27d7550e0def9b39c1f16d3fbaa13aa67728",
+    "files": [
+      {
+        "name": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+        "role": "weights",
+        "bytes": 639150592,
+        "sha256": "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439"
+      }
+    ],
+    "minimumMemoryBytes": 2298938240,
+    "platforms": ["apple-silicon", "linux-graphics"],
+    "ready": false,
+    "unavailableReason": "Fox has no local embedding consumer for this model."
+  }
+]

@@ -8066,5 +8066,7 @@
   "18c5dacff2dfe02b": ["Commit hooks not run: ", ["hooks"]],
   "125e23451a487f44": "Not signed",
   "4f1819c14a3f6d80": "Needs you",
-  "0484217642b48861": "Computer not reachable"
+  "0484217642b48861": "Computer not reachable",
+  "f39d879d3d5ea5b9": "On this computer",
+  "ce0558b3d242cb2c": "Update this environment to use its built-in text generator."
 }

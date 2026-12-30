@@ -30,6 +30,8 @@
     "./desktopAppActivation": "./src/desktopAppActivation.ts",
     "./desktopBootstrap": "./src/desktopBootstrap.ts",
     "./desktopBrowser": "./src/desktopBrowser.ts",
+    "./decisionEngine": "./src/decisionEngine.ts",
+    "./localModels": "./src/localModels.ts",
     "./computerControl": "./src/computerControl.ts",
     "./phoneAlerts": "./src/phoneAlerts.ts",
     "./savedSkills": "./src/savedSkills.ts",

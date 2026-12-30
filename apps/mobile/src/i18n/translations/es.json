@@ -8580,5 +8580,7 @@
   "18c5dacff2dfe02b": ["Hooks de commit no ejecutados: ", ["hooks"]],
   "125e23451a487f44": "Sin firmar",
   "4f1819c14a3f6d80": "Te necesita",
-  "0484217642b48861": "No se puede conectar con el ordenador"
+  "0484217642b48861": "No se puede conectar con el ordenador",
+  "f39d879d3d5ea5b9": "En este equipo",
+  "ce0558b3d242cb2c": "Actualiza este entorno para usar su generador de texto integrado."
 }

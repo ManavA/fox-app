@@ -1234,8 +1234,10 @@ export const UsageLimitSourceConfig = Schema.Struct({
 });
 export type UsageLimitSourceConfig = typeof UsageLimitSourceConfig.Type;
 
-export const TextGeneratorKind = Schema.Literals(["openaiCompatible", "anthropic"]);
+export const TextGeneratorKind = Schema.Literals(["openaiCompatible", "anthropic", "local"]);
 export type TextGeneratorKind = typeof TextGeneratorKind.Type;
+
+export const LOCAL_TEXT_GENERATOR_MODEL = { id: "qwen3.5-4b", name: "Qwen3.5-4B" } as const;
 
 const TextGeneratorBaseUrl = TrimmedNonEmptyString.check(
   Schema.isMaxLength(2048),
@@ -1259,10 +1261,14 @@ const TextGeneratorBaseUrl = TrimmedNonEmptyString.check(
 export const TextGeneratorConfig = Schema.Struct({
   kind: TextGeneratorKind,
   label: Schema.optional(TrimmedNonEmptyString),
-  baseUrl: TextGeneratorBaseUrl,
+  baseUrl: Schema.Union([TextGeneratorBaseUrl, Schema.Literal("")]),
   apiKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed("")), secretSetting),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-});
+}).check(
+  Schema.makeFilter(({ kind, baseUrl, apiKey }) =>
+    kind === "local" ? baseUrl === "" && (apiKey === "" || apiKey === undefined) : baseUrl !== "",
+  ),
+);
 export type TextGeneratorConfig = typeof TextGeneratorConfig.Type;
 
 /** Replaces a generator only while it exists, so an edit cannot bring back one removed meanwhile. */

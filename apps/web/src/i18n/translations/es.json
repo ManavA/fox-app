@@ -14643,5 +14643,169 @@
   "6756d30d1612e335": "Los submódulos no volvieron atrás",
   "36dcbdfecc0d78f1": ["Estos conservan sus cambios: ", ["names"], ". Revísalos tú mismo."],
   "f98f2bbd187874ad": ["Estos conservan sus cambios: ", ["names"], ". Para deshacerlos, detén primero todos los agentes de esta carpeta y luego ejecuta esto en un terminal. Los archivos añadidos desde entonces se quedan."],
-  "4546893ce077a93f": ["Fox no ejecutó los hooks de commit: ", ["hooks"]]
+  "4546893ce077a93f": ["Fox no ejecutó los hooks de commit: ", ["hooks"]],
+  "b447d6cc43e835b5": "Activar",
+  "080bfd8ab68f8753": ["Reanudar descarga de ", ["name"]],
+  "61a3d1ef248832b0": ["Descargar ", ["name"]],
+  "c2a488045eec8479": "Ejecutor detenido",
+  "de96cc6fbc338c32": "Iniciando el ejecutor",
+  "19d94b4e3e88878c": "Ejecutor en ejecución",
+  "f3d9a0cce375b85d": "Ejecutor detenido por falta de memoria",
+  "8b4db583d77c6f90": "Falló el ejecutor",
+  "82fe21373a47c6d4": "Ruta a llama-server en este entorno",
+  "aef2746f31c9e8dd": "Preguntas de agentes",
+  "ec0ae6cb84726832": "Relevancia de las lecciones",
+  "6f8daf6beea4fade": "Enfoque de la comprobación",
+  "273622efb0e3f3f7": ["Desactivar ", ["name"]],
+  "45cb3e35e8555473": ["Activar ", ["name"]],
+  "abb8511262e82967": "descarga pesos modelo ejecutor llama-server",
+  "57ae503cbfec1210": "prueba reglas decisiones preguntas agentes relevancia lecciones enfoque comprobación",
+  "de8cbd37f5925139": ["Pausar descarga de ", ["name"]],
+  "03352e2b7cf40fc2": ["Vuelve a conectar ", ["label"], " para gestionar estos ajustes."],
+  "e4023c8d12b78021": "Conecta un entorno para gestionar estos ajustes.",
+  "66687fdbd48e08ad": "No se pudo cargar la configuración del motor de decisiones.",
+  "9585523d5f445cd4": "Modelos locales",
+  "b98fdda42706325c": "Prueba en curso…",
+  "201d23b39a70d0df": "Reanudar",
+  "f6787af5ba4d63dc": "Motor de decisiones",
+  "bdba05d639fa6e2f": "Usar modelos locales para tomar decisiones",
+  "213de9b6d1465ad6": "Aún no hay pruebas.",
+  "05d5a0a146c495af": "Tipos de decisión",
+  "d65273cff3b1ce41": "Decisiones recientes",
+  "814b2b1f76713514": "Aún no hay decisiones.",
+  "343fa1dc6bd9f620": ["Usar el resultado de la prueba para ", ["kind"]],
+  "19258413196059b0": "Usar el resultado de la prueba",
+  "f39d879d3d5ea5b9": "En este equipo",
+  "ce0558b3d242cb2c": "Actualiza este entorno para usar su generador de texto integrado.",
+  "fa26305507cc6941": "Chip de Apple",
+  "0addddbe685982af": [
+    [
+      "memory"
+    ],
+    " GB de memoria"
+  ],
+  "ac5c0699f2bf9135": [
+    [
+      "free"
+    ],
+    " GB libres"
+  ],
+  "185a03928db1db14": [
+    "Este equipo: ",
+    [
+      "hardware"
+    ]
+  ],
+  "762d4363369e82da": "Este equipo: datos del hardware no disponibles",
+  "02b06b6febd20125": "Pequeñas decisiones",
+  "ee0a00dc1e620f5e": "Títulos y mensajes de commit",
+  "e82067a461de0090": "Requiere un equipo más potente",
+  "f266ab1b05b6bb80": "Probar en este Mac",
+  "cee55f65dad23097": "Probar en este equipo",
+  "990bfca747769ae2": "Escribe títulos de chats, mensajes de commit y textos de pull requests en este equipo.",
+  "ad0c2496f53ad505": "Ayuda a detectar preguntas de agentes, encontrar lecciones guardadas y priorizar comprobaciones de llamadas.",
+  "c9208c87980a3e8f": [
+    [
+      "size"
+    ],
+    " GB, ",
+    [
+      "license"
+    ]
+  ],
+  "2cbf081562042e0c": [
+    [
+      "tryLabel"
+    ],
+    ": ",
+    [
+      "name"
+    ]
+  ],
+  "263a68303cccdf1c": [
+    "Acciones para ",
+    [
+      "name"
+    ]
+  ],
+  "0296cd31e7e43dfc": [
+    [
+      "progress"
+    ],
+    " por ciento"
+  ],
+  "114b17de5d4b8a92": "Comprobando el archivo",
+  "11fbf275fa170b96": "Elige En este equipo en Ajustes → Proveedores para cada tarea de texto que quieras asignarle.",
+  "c0c04933e2aa4ab4": "Mejor que las reglas en este equipo",
+  "47771db4092b22c6": "Sin mejora, activado manualmente",
+  "427a4bec79d391c0": "Sin mejora, sigue desactivado",
+  "e0a9260c1efeb5b6": "Falta el programa que ejecuta los modelos locales",
+  "f7fa329011e13dd6": "Un agente que pregunta de forma indirecta aparece en Requiere tu atención.",
+  "67c38c6964043315": "Al iniciar un chat se puede ofrecer al agente una lección guardada pertinente para la tarea.",
+  "e2defbdf3150c84b": "Las comprobaciones de llamadas más relevantes aparecen primero.",
+  "15dca4b4f0a4f51e": [
+    [
+      "wrong"
+    ],
+    " incorrectas, ",
+    [
+      "unsure"
+    ],
+    " dudosas, ",
+    [
+      "harmful"
+    ],
+    " perjudiciales"
+  ],
+  "c8671ca8f057c183": [
+    [
+      "calls"
+    ],
+    " llamadas al modelo, mediana de ",
+    [
+      "median"
+    ],
+    " ms"
+  ],
+  "e8f853ea51321f6c": "el modelo",
+  "ce1ed92f705dc093": "Activado por la prueba",
+  "9d1287db888f6bcb": "Desactivado tras la prueba",
+  "e75d06659574f1b5": [
+    "Con reglas: ",
+    [
+      "right"
+    ],
+    " de ",
+    [
+      "total"
+    ],
+    "."
+  ],
+  "975a55ff9e4a0abc": [
+    "Con ",
+    [
+      "model"
+    ],
+    ": ",
+    [
+      "right"
+    ],
+    " de ",
+    [
+      "total"
+    ],
+    "."
+  ],
+  "be6d19e415f0572e": "Detalles de la prueba",
+  "1df1e192a1af0cd3": "Primer conjunto",
+  "42c31bba1d3d79aa": "Conjunto independiente",
+  "8ecb3d65dd6a4bb5": "Las reglas fueron suficientes",
+  "b188f740991dcfb2": [
+    "Modelo, ",
+    [
+      "confidence"
+    ],
+    " por ciento de confianza"
+  ],
+  "6d1433c7ab71db75": "Sin certeza, se dejó como estaba"
 }

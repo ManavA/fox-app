@@ -34,6 +34,8 @@ export type SettingsPath =
   | "/settings/providers"
   | "/settings/tools"
   | "/settings/learning"
+  | "/settings/local-models"
+  | "/settings/decision-engine"
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/computer-control"
@@ -124,6 +126,8 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/tools": msg("Tools"),
   "/settings/learning": msg("Learning"),
+  "/settings/local-models": msg("Local models"),
+  "/settings/decision-engine": msg("Decision engine"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
@@ -176,6 +180,8 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/threads",
       "/settings/tools",
       "/settings/learning",
+      "/settings/local-models",
+      "/settings/decision-engine",
       "/settings/computer-control",
     ],
   },
@@ -983,6 +989,20 @@ const SETTINGS_ROWS = [
     to: "/settings/learning",
     scope: "environment-defaults",
     searchTerms: [msg("learn rules failed checks suggested undo improve skills")],
+  },
+  {
+    id: "local-models",
+    title: msg("Local models"),
+    to: "/settings/local-models",
+    scope: "environment-defaults",
+    searchTerms: [msg("download model weights runner llama-server")],
+  },
+  {
+    id: "decision-engine",
+    title: msg("Decision engine"),
+    to: "/settings/decision-engine",
+    scope: "environment-defaults",
+    searchTerms: [msg("trial rules decisions worker questions lesson relevance check focus")],
   },
   {
     id: "learning-tests",
@@ -2420,6 +2440,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/scheduled-tasks": null,
   "/settings/tools": null,
   "/settings/learning": "environment-defaults",
+  "/settings/local-models": "environment-defaults",
+  "/settings/decision-engine": "environment-defaults",
   "/settings/maintenance": null,
   "/settings/labs": null,
   "/settings/about": null,

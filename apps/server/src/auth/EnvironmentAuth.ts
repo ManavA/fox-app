@@ -3,6 +3,7 @@ import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthRelayWriteScope,
+  AuthSettingsWriteScope,
   AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
   AuthAdministrativeClientScopes,
@@ -171,6 +172,12 @@ export const isPersonsClient = ({
   origin === undefined &&
   pairedSessionId === undefined &&
   deviceType !== "bot";
+
+export const mayManageLocalModels = (session: AuthenticatedSession) =>
+  isPersonsClient(session) &&
+  (session.subject === "desktop-bootstrap" ||
+    session.subject === INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT) &&
+  session.scopes.includes(AuthSettingsWriteScope);
 
 /** Only the person here says which programs end; a paired computer or an agent must not. */
 export const mayAnswerForPrograms = (

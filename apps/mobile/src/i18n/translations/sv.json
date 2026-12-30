@@ -8352,5 +8352,7 @@
   "18c5dacff2dfe02b": ["Commit-hooks som inte kördes: ", ["hooks"]],
   "125e23451a487f44": "Inte signerad",
   "4f1819c14a3f6d80": "Behöver dig",
-  "0484217642b48861": "Datorn kan inte nås"
+  "0484217642b48861": "Datorn kan inte nås",
+  "f39d879d3d5ea5b9": "På den här datorn",
+  "ce0558b3d242cb2c": "Uppdatera den här miljön för att använda den inbyggda textgeneratorn."
 }

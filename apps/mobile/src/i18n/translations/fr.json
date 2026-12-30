@@ -8618,5 +8618,7 @@
   "18c5dacff2dfe02b": ["Hooks de commit non exécutés : ", ["hooks"]],
   "125e23451a487f44": "Non signé",
   "4f1819c14a3f6d80": "Attend ton action",
-  "0484217642b48861": "Ordinateur injoignable"
+  "0484217642b48861": "Ordinateur injoignable",
+  "f39d879d3d5ea5b9": "Sur cet ordinateur",
+  "ce0558b3d242cb2c": "Mettez cet environnement à jour pour utiliser son générateur de texte intégré."
 }

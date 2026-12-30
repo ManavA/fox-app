@@ -1,3 +1,6 @@
+import { workerQuestionRequest, workerQuestionText } from "../decisionEngine/requests.ts";
+import * as DecisionEngine from "../decisionEngine/DecisionEngine.ts";
+import * as Clock from "effect/Clock";
 import {
   CommandId,
   EnvironmentId,
@@ -334,19 +337,6 @@ const lastLineOf = (text: string | undefined) => {
   return line ? graphemePrefix(line, LAST_LINE_KEPT) : null;
 };
 
-const ASKS_BACK =
-  /\?|\b(?:need|require|await|wait(?:ing)? for)\b.{0,60}\b(?:authori[sz]ation|approval|permission|confirmation|go-ahead)\b/iu;
-/** The last paragraph of an answer that asks for something instead of ending the work. */
-const questionIn = (text: string | undefined) => {
-  const last = text
-    ?.trim()
-    .split(/\n\s*\n/u)
-    .at(-1);
-  return last !== undefined && ASKS_BACK.test(last)
-    ? graphemePrefix(oneLine(last), LAST_LINE_KEPT)
-    : null;
-};
-
 const endedStateOf = (
   status: OrchestrationV2Subagent["status"] | OrchestratorMcpDelegatedTaskStatus,
 ): SwarmStore.EndedState | undefined => {
@@ -389,6 +379,7 @@ const countsOf = (workers: ReadonlyArray<SwarmWorker>): SwarmCounts => {
 };
 
 const make = Effect.gen(function* () {
+  const engine = Option.getOrUndefined(yield* Effect.serviceOption(DecisionEngine.DecisionEngine));
   const store = yield* SwarmStore.SwarmStore;
   const guard = Option.getOrUndefined(
     yield* Effect.serviceOption(CollisionGuard.CollisionGuardService),
@@ -641,48 +632,85 @@ const make = Effect.gen(function* () {
     return depth + (delegated.swarmWorker === true ? (delegated.swarmDepth ?? 1) : 1);
   });
 
-  /** What each ended task asks back, until a follow-up ends it again. */
-  const questions = new Map<string, string | null>();
+  const questions = new Map<
+    string,
+    {
+      request: ReturnType<typeof workerQuestionRequest>;
+      direct: string | null;
+      promoted: string | null;
+      revision: number;
+      retryAt: number;
+      pending: boolean;
+    }
+  >();
+  let refiningQuestions = 0;
   const questionOf = Effect.fnUntraced(
     function* (row: SwarmStore.WorkerRow) {
       if (row.taskId === null) return null;
       const key = `${row.taskId}\0${row.endedAt}`;
-      const known = questions.get(key);
-      if (known !== undefined) return known;
-      const { subagents } = yield* threads.getThreadRecords(row.parentThreadId, ["subagents"], {
-        subagentIds: [row.taskId],
-      });
-      const question = questionIn(subagents[0]?.result ?? undefined);
-      if (questions.size >= 512) questions.clear();
-      questions.set(key, question);
-      return question;
+      let entry = questions.get(key);
+      if (!entry) {
+        const { subagents } = yield* threads.getThreadRecords(row.parentThreadId, ["subagents"], {
+          subagentIds: [row.taskId],
+        });
+        const result = subagents[0]?.result;
+        if (!result) return null;
+        const direct = workerQuestionText(result);
+        entry = questions.get(key) ?? {
+          request: workerQuestionRequest(result),
+          direct: direct ? graphemePrefix(oneLine(direct), LAST_LINE_KEPT) : null,
+          promoted: null,
+          revision: -1,
+          retryAt: 0,
+          pending: false,
+        };
+        if (questions.size >= 512) {
+          const oldest = questions.keys().next();
+          if (!oldest.done) questions.delete(oldest.value);
+        }
+        questions.set(key, entry);
+      }
+      if (entry.direct !== null) return entry.direct;
+      if (!engine || entry.promoted !== null) return entry.promoted;
+      const revision = yield* engine.revision;
+      const now = yield* Clock.currentTimeMillis;
+      const cached = entry;
+      if (
+        (cached.revision !== revision || now >= cached.retryAt) &&
+        !cached.pending &&
+        refiningQuestions < 4
+      ) {
+        cached.pending = true;
+        refiningQuestions++;
+        yield* engine.decide(cached.request).pipe(
+          Effect.tap((decision) =>
+            Effect.sync(() => {
+              if (decision.by === "model" && decision.choice === "question") {
+                cached.promoted = graphemePrefix(
+                  oneLine(cached.request.state.text ?? ""),
+                  LAST_LINE_KEPT,
+                );
+              }
+              cached.revision = revision;
+              cached.retryAt = decision.by === "fallback" ? now + 30_000 : Infinity;
+            }),
+          ),
+          Effect.tap((decision) =>
+            decision.by === "model" && decision.choice === "question" ? announce : Effect.void,
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              refiningQuestions--;
+              cached.pending = false;
+            }),
+          ),
+          Effect.forkIn(layerScope),
+        );
+      }
+      return cached.promoted;
     },
     Effect.orElseSucceed(() => null),
   );
-  /** Whether an ended worker has anything to show in its checkout, or that cannot be told. */
-  const leftWork = Effect.fnUntraced(function* (
-    row: SwarmStore.WorkerRow,
-    shell: OrchestrationV2ThreadShell | null,
-  ) {
-    if (row.environmentId === hereId) {
-      if (shell?.worktreePath == null) return true;
-      const files = yield* Cache.get(
-        changedFiles,
-        `${row.baseCommit ?? ""}\0${shell.worktreePath}`,
-      );
-      return files === null || files.count > 0;
-    }
-    if (!row.resultChecked || row.baseCommit === null || row.reason !== null) return true;
-    if (row.returnedBranch === null) return false;
-    const project = yield* shellOf(row.parentThreadId);
-    const cwd = project === null ? undefined : yield* folderOf(project);
-    if (cwd === undefined) return true;
-    return yield* git.resolveCommit({ cwd, revision: row.returnedBranch }).pipe(
-      Effect.map(({ commitSha }) => commitSha !== row.baseCommit),
-      Effect.orElseSucceed(() => true),
-    );
-  });
-
   const lastMessageAt = (shell: OrchestrationV2ThreadShell) => {
     const at = shell.latestUserAuthoredMessageAt ?? shell.latestUserMessageAt;
     return at === null ? null : DateTime.formatIso(at);
@@ -718,11 +746,7 @@ const make = Effect.gen(function* () {
     const answered =
       shell !== null &&
       (shell.activeRunId !== null || (lastMessageAt(shell) ?? "") > (row.endedAt ?? ""));
-    const question =
-      row.state === "done" && !answered && row.raceTarget === null && row.task.shared !== true
-        ? yield* questionOf(row)
-        : null;
-    const unanswered = question !== null && !(yield* leftWork(row, shell)) ? question : null;
+    const question = row.endedAt !== null && !answered ? yield* questionOf(row) : null;
     const activity =
       local && row.state === "running" && row.threadId !== null
         ? activityLines.get(row.threadId)
@@ -740,30 +764,32 @@ const make = Effect.gen(function* () {
     return {
       workerId: row.workerId,
       title: titleOf(row.task),
-      state: row.pendingStop
-        ? row.threadId === null
-          ? "queued"
-          : "working"
-        : row.state === "running"
-          ? blocked
-            ? "blocked"
-            : "working"
-          : row.state === "starting"
-            ? "working"
-            : unanswered !== null
-              ? "blocked"
-              : row.state,
-      reason: row.pendingStop
-        ? "Stop not confirmed"
-        : [
-            unanswered,
-            row.raceTarget !== null && shell?.lastErrorClass === "usage_limit"
+      state:
+        question !== null
+          ? "blocked"
+          : row.pendingStop
+            ? row.threadId === null
+              ? "queued"
+              : "working"
+            : row.state === "running"
+              ? blocked
+                ? "blocked"
+                : "working"
+              : row.state === "starting"
+                ? "working"
+                : row.state,
+      reason:
+        [
+          question,
+          row.pendingStop
+            ? "Stop not confirmed"
+            : row.raceTarget !== null && shell?.lastErrorClass === "usage_limit"
               ? (shell.lastError ?? row.reason)
               : row.reason,
-            row.placementReason,
-          ]
-            .filter((reason) => reason !== null)
-            .join("\n") || null,
+          row.placementReason,
+        ]
+          .filter((reason) => reason !== null)
+          .join("\n") || null,
       depth: row.depth,
       parentThreadId: row.parentThreadId,
       environmentId: row.environmentId,

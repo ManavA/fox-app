@@ -20,8 +20,10 @@ export class TextGeneratorRequestError extends Schema.TaggedError<TextGeneratorR
   { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {}
 
+type HttpTextGeneratorKind = Exclude<TextGeneratorKind, "local">;
+
 export interface TextGeneratorDriver {
-  readonly kind: TextGeneratorKind;
+  readonly kind: HttpTextGeneratorKind;
   readonly generate: (
     connection: TextGeneratorConnection,
     model: string,
@@ -266,7 +268,8 @@ const anthropic: TextGeneratorDriver = {
   ),
 };
 
-export const TEXT_GENERATOR_DRIVERS: Readonly<Record<TextGeneratorKind, TextGeneratorDriver>> = {
-  openaiCompatible: openAICompatible,
-  anthropic,
-};
+export const TEXT_GENERATOR_DRIVERS: Readonly<Record<HttpTextGeneratorKind, TextGeneratorDriver>> =
+  {
+    openaiCompatible: openAICompatible,
+    anthropic,
+  };

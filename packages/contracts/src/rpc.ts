@@ -460,6 +460,7 @@ import {
   SkillImprovementMode,
   SkillImprovementView,
 } from "./savedSkills.ts";
+import { DecisionAction, DecisionSettingsError, DecisionStatus } from "./decisionEngine.ts";
 import {
   ComputerControlError,
   ComputerControlStatus,
@@ -792,6 +793,8 @@ export const WS_METHODS = {
   skillLearningSetMode: "skillLearning.setMode",
   skillLearningAct: "skillLearning.act",
   skillLearningSuggestion: "skillLearning.suggestion",
+  decisionStatus: "decisionEngine.status",
+  decisionAction: "decisionEngine.action",
   computerControlStatus: "computerControl.status",
   computerControlRequestPermission: "computerControl.requestPermission",
   computerControlStop: "computerControl.stop",
@@ -2809,6 +2812,17 @@ const WsDeviceListRpc = Rpc.make(WS_METHODS.deviceList, {
   error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
 });
 
+const WsDecisionStatusRpc = Rpc.make(WS_METHODS.decisionStatus, {
+  payload: Schema.Struct({}),
+  success: DecisionStatus,
+  error: Schema.Union([DecisionSettingsError, EnvironmentAuthorizationError]),
+});
+const WsDecisionActionRpc = Rpc.make(WS_METHODS.decisionAction, {
+  payload: DecisionAction,
+  success: DecisionStatus,
+  error: Schema.Union([DecisionSettingsError, EnvironmentAuthorizationError]),
+});
+
 const WsComputerControlStatusRpc = Rpc.make(WS_METHODS.computerControlStatus, {
   payload: Schema.Struct({}),
   success: ComputerControlStatus,
@@ -3824,6 +3838,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSkillLearningSetModeRpc,
   WsSkillLearningActRpc,
   WsSkillLearningSuggestionRpc,
+  WsDecisionStatusRpc,
+  WsDecisionActionRpc,
   WsComputerControlStatusRpc,
   WsComputerControlRequestPermissionRpc,
   WsComputerControlStopRpc,

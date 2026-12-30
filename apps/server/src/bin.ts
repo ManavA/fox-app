@@ -75,6 +75,9 @@ if (
   const launcherOptions = launcher?.parseServiceLauncherArgs(process.argv.slice(3));
   if (launcher !== undefined && launcherOptions !== undefined) {
     await launcher.runServiceLauncherCli(launcherOptions);
+  } else if (process.argv[2] === "__local-model-supervisor") {
+    const { localModelSupervisorSource } = await import("./decisionEngine/modelSupervisor.ts");
+    await import(`data:text/javascript,${encodeURIComponent(localModelSupervisorSource)}`);
   } else if (process.argv[2] === "__process-launcher") {
     // Single executables host the launcher here; other builds run it with `node -e`.
     const { run } = await import("@effect/platform-node-shared/NodeChildProcessProxy");

@@ -8714,5 +8714,7 @@
   "18c5dacff2dfe02b": ["Commit-Hooks nicht ausgeführt: ", ["hooks"]],
   "125e23451a487f44": "Nicht signiert",
   "4f1819c14a3f6d80": "Braucht dich",
-  "0484217642b48861": "Computer nicht erreichbar"
+  "0484217642b48861": "Computer nicht erreichbar",
+  "f39d879d3d5ea5b9": "Auf diesem Computer",
+  "ce0558b3d242cb2c": "Aktualisiere diese Umgebung, um den integrierten Textgenerator zu verwenden."
 }
