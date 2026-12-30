@@ -336,11 +336,12 @@ import FoxKit
   func installMenus() {
     let bar = NSMenu()
     func menu(_ title: String) -> NSMenu {
-      let m = NSMenu(title: title)
-      bar.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = m
+      let displayedTitle = NativeStrings.text(title)
+      let m = NSMenu(title: displayedTitle)
+      bar.addItem(withTitle: displayedTitle, action: nil, keyEquivalent: "").submenu = m
       for (index, c) in workspace.commands.enumerated() where c.group == title {
         let item = m.addItem(
-          withTitle: c.title, action: #selector(command(_:)), keyEquivalent: c.menuKey)
+          withTitle: NativeStrings.text(c.title), action: #selector(command(_:)), keyEquivalent: c.menuKey)
         item.keyEquivalentModifierMask = c.flags
         item.target = self
         item.tag = index
@@ -366,7 +367,7 @@ import FoxKit
     ] {
       edit.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
     }
-    for group in ["View", "Chat", "Tab", "Pane"] { _ = menu(group) }
+    for group in ["View", "Chat", "Tab", "Pane", "Terminal"] { _ = menu(group) }
     let windows = menu("Window")
     windows.addItem(
       withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
@@ -404,6 +405,23 @@ import FoxKit
       if w.terminal != nil { w.addTerminal() } else { w.toggleChanges() }
     }
     add("View", "Changes") { _, w in w.toggleChanges() }
+    for scope in ChangesScope.allCases {
+      add("View", "Changes: " + scope.rawValue) { _, w in
+        if w.inspector?.showingChanges != true { w.inspectChanges() }
+        if let panel = w.inspector {
+          panel.scopeControl.selectItem(withTitle: scope.rawValue)
+          panel.setScope(scope)
+        }
+      }
+    }
+    add("View", "Unified Diff") { _, w in
+      if w.inspector?.showingChanges == true { w.inspector?.setSideBySide(false) }
+    }
+    add("View", "Side-by-Side Diff") { _, w in
+      if w.inspector?.showingChanges == true { w.inspector?.setSideBySide(true) }
+    }
+    add("View", "Files") { _, w in w.inspectFiles() }
+    add("File", "Open Inspected File in Editor") { _, w in w.openInspectedFile() }
     add("File", "Find File…", "p") { _, w in if w.terminal == nil { w.findProjectFile() } }
     add("View", "Search Project…", "f", [.command, .shift]) { _, w in
       if w.terminal == nil { w.findProjectFile(contents: true) }
@@ -448,7 +466,21 @@ import FoxKit
       if let chat = w.shell.chats.first(where: { $0.id == w.selected?.chatID }) { w.rename(chat) }
     }
     add("Chat", "Archive Chat") { _, w in
-      if let chat = w.shell.chats.first(where: { $0.id == w.selected?.chatID }) { w.archive(chat) }
+      w.performSidebarAction("Archive", chats: w.sidebarActionChats)
+    }
+    for action in ["Mark as Read", "New Group…", "Add to Group…", "Remove from Group",
+      "Snooze…", "Wake", "Unsettle", "Delete…"]
+    {
+      add("Chat", action) { _, w in w.performSidebarAction(action, chats: w.sidebarActionChats) }
+    }
+    add("Chat", "Settle", "s", [.shift, .command]) { _, w in
+      w.performSidebarAction("Settle", chats: w.sidebarActionChats)
+    }
+    for action in ["Rename Group…", "Dissolve Group"] {
+      add("Chat", action) { _, w in
+        guard let group = w.sidebarActionChats.first?.namedGroup else { return }
+        w.performSidebarAction(action, chats: w.shell.chats.filter { $0.namedGroup?.id == group.id }, group: group)
+      }
     }
     add("Chat", "Restore Last Archived Chat") { _, w in w.restoreLast() }
     add("Pane", "Codex Terminal") { _, w in w.addTerminal(agent: .codex) }
@@ -477,7 +509,9 @@ import FoxKit
     }
     add("File", "Close Window", "w", [.shift, .command]) { _, _ in NSApp.keyWindow?.close() }
     add("Edit", "Find…", "f") { _, w in
-      if let key = w.selected, w.terminal != nil {
+      if let browser = w.focusedBrowser {
+        browser.showFind()
+      } else if let key = w.selected, w.terminal != nil {
         w.panes[key]?.search(true)
       } else {
         w.focused?.showFind()
@@ -486,12 +520,16 @@ import FoxKit
     add("Edit", "Find Next", "g") { _, w in w.stepFind(1) }
     add("Edit", "Find Previous", "g", [.command, .shift]) { _, w in w.stepFind(-1) }
     add("File", "Reopen Closed Tab", "t", [.command, .shift]) { _, w in w.reopenClosedTab() }
-    add("Pane", "Clear Terminal Search") { _, w in
+    add("Terminal", "Clear Screen", "l", [.control]) { _, w in w.terminal?.clearScreen(nil) }
+    add("Terminal", "Clear History", "k") { _, w in
+      if let terminal = w.terminal { terminal.clearHistory(nil) } else { w.showPalette() }
+    }
+    add("Terminal", "Clear Terminal Search") { _, w in
       if let key = w.selected { w.panes[key]?.search(false) }
     }
-    add("Pane", "Terminal Copy Mode") { _, w in w.terminal?.enterCopyMode(nil) }
+    add("Terminal", "Terminal Copy Mode") { _, w in w.terminal?.enterCopyMode(nil) }
     add("View", "Command Palette…", "p", [.command, .shift]) { _, w in w.showPalette() }
-    add("View", "Search…", "k") { a, w in
+    add("View", "Search…") { a, w in
       a.main.makeKeyAndOrderFront(nil)
       w.showPalette()
     }
@@ -500,6 +538,17 @@ import FoxKit
       ("Larger Text", "=", 1), ("Smaller Text", "-", -1), ("Actual Size", "0", 0),
     ] {
       add("View", title, key) { _, w in
+        if let terminal = w.terminal {
+          var value = w.p
+          value.terminalFontSize = step == 0 ? 14 : min(32, max(9, terminal.fontSize + step))
+          #if FOX_STORE
+            w.apply(value)
+          #else
+            w.applySettings(value)
+          #endif
+          return
+        }
+        if let browser = w.focusedBrowser { browser.zoomPage(step); return }
         var value = w.p
         value.size = step == 0 ? 15 : min(22, max(12, value.size + step))
         w.apply(value)
@@ -531,7 +580,10 @@ import FoxKit
         w.selectTabNumber(n)
       }
     }
-    add("Chat", "Focus Composer", "l") { a, w in a.main.makeFirstResponder(w.focused?.editor) }
+    add("Chat", "Focus Composer", "l") { a, w in
+      if let browser = w.focusedBrowser { a.main.makeFirstResponder(browser.address) }
+      else { a.main.makeFirstResponder(w.focused?.editor) }
+    }
     add("Chat", "First Message", String(UnicodeScalar(NSUpArrowFunctionKey)!).lowercased()) {
       _, w in w.focused?.transcript.scrollToStart()
     }
@@ -561,6 +613,7 @@ import FoxKit
       if let chat = w.focused { w.markUnread(chat.id) }
     }
     add("Chat", "Copy Message") { _, w in w.focused?.transcript.copyFocusedMessage() }
+    add("Chat", "Open Worker Request") { _, w in w.focused?.workerApprovals.openFirst() }
     add("Chat", "Resume Chat") { _, w in w.focused?.resume() }
     add("Chat", "Previous Prompt") { _, w in _ = w.focused?.navigateHistory(-1) }
     add("Chat", "Next Prompt") { _, w in _ = w.focused?.navigateHistory(1) }
@@ -621,10 +674,9 @@ import FoxKit
       add("Pane", "Reload Preview", "r") { _, w in
         if let key = w.selected { (w.panes[key]?.content as? Browser)?.page?.reload() }
       }
-      add("Pane", "Back in Browser") { _, w in
-        let browser = w.selected?.isBrowser == true ? w.selected : w.leaves.first(where: \.isBrowser)
-        if let browser { (w.panes[browser]?.content as? Browser)?.page?.goBack() }
-      }
+      add("Pane", "Back in Browser", "[") { _, w in w.focusedBrowser?.back.performClick(nil) }
+      add("Pane", "Forward in Browser", "]") { _, w in w.focusedBrowser?.forward.performClick(nil) }
+
     #else
       add(clientName, "Privacy Policy…") { _, _ in StoreWelcome.privacy() }
       if root.destination == nil { items.removeAll { $0.title == "Sign Out" } }

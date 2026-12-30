@@ -294,7 +294,8 @@ extension WireThread {
       requestID: pendingRuntimeRequest?.id,
       resultID: latestRunId,
       interrupted: status == "interrupted",
-      resultAt: completion.map(date))
+      resultAt: completion.map(date), namedGroup: group, settledOverride: settledOverride,
+      snoozedUntil: snoozedUntil.map(date), snoozedAt: snoozedAt.map(date))
   }
 }
 extension WireProject {

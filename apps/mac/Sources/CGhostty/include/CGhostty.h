@@ -22,6 +22,7 @@ void ft_clean(FoxVT *);
 size_t ft_link(FoxVT *, int x, int y, uint8_t *, size_t);
 GhosttyTerminalScrollbar ft_scroll(FoxVT *, int delta);
 bool ft_tracking(FoxVT *);
+bool ft_alternate_screen(FoxVT *v);
 bool ft_bracketed(FoxVT *);
 size_t ft_key(FoxVT *, uint16_t code, int action, int mods, int consumed,
               uint32_t base, const uint8_t *text, size_t len, uint8_t *out,

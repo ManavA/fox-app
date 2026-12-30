@@ -35,6 +35,18 @@ indirect enum Layout: Codable, Equatable {
     return rect.divided(atDistance: floor(length * ratio), from: down ? .minYEdge : .minXEdge)
   }
 
+  func presentation(in rect: CGRect, focused: Pane?) -> Self {
+    let panes = leaves
+    guard panes.count > 1,
+      panes.contains(where: {
+        guard let frame = frame(of: $0, in: rect) else { return false }
+        return frame.width < 300 || frame.height < 190
+      }),
+      let first = panes.first
+    else { return self }
+    return .pane(focused.flatMap { panes.contains($0) ? $0 : nil } ?? first)
+  }
+
   func frame(of pane: Pane, in rect: CGRect) -> CGRect? {
     switch self {
     case .pane(let value): return value == pane ? rect : nil
@@ -84,11 +96,12 @@ struct Tabs: Codable {
   var layout: Layout? { active.flatMap { layouts[$0] } }
   var sideWidth: CGFloat = 288
   var sidebar = true
+  var projectOrder = [String]()
 
   init() {}
 
   private enum CodingKeys: String, CodingKey {
-    case ids, active, layouts, focus, sideWidth, sidebar, recentlyClosed
+    case ids, active, layouts, focus, sideWidth, sidebar, recentlyClosed, projectOrder
   }
 
   init(from decoder: Decoder) throws {
@@ -98,6 +111,7 @@ struct Tabs: Codable {
     let trees = try values.decodeIfPresent([String: Layout].self, forKey: .layouts) ?? [:]
     sideWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sideWidth) ?? 288
     sidebar = try values.decodeIfPresent(Bool.self, forKey: .sidebar) ?? true
+    projectOrder = try values.decodeIfPresent([String].self, forKey: .projectOrder) ?? []
     let savedFocus = try values.decodeIfPresent([String: Pane].self, forKey: .focus)
     for previous in order {
       let id = savedFocus == nil ? UUID().uuidString : previous

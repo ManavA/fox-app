@@ -69,6 +69,7 @@ enum Mode: String, CaseIterable, Codable {
 struct Preferences: Codable {
   var look = Look.fox
   var mode = Mode.system
+  var language: String?
   var shortcuts: [String: Binding]?
   var quick: Bool?
   var alerts: Bool?
@@ -90,6 +91,8 @@ struct Preferences: Codable {
       agentOptions?[agent]?[model]
     }
   #endif
+  var terminalFont: String?
+  var terminalFontSize: Int?
   var terminalPrefix: Bool?
   var optionMeta: Bool?
   var origin = ""

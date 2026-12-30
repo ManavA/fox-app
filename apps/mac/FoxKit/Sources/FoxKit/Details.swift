@@ -113,8 +113,14 @@ public struct Provider: Decodable, Sendable {
   public let instanceId, driver: String
   public let displayName: String?
   public let models: [Model]
-  package struct SlashCommand: Decodable, Sendable { package let name: String }
-  package struct Skill: Decodable, Sendable { package let name: String }
+  package struct SlashCommand: Decodable, Sendable {
+    package let name: String
+    package let description: String?
+  }
+  package struct Skill: Decodable, Sendable {
+    package let name: String
+    package let description: String?
+  }
   package var slashCommands: [SlashCommand]?
   package var skills: [Skill]?
   package var supportsConversationRollback: Bool?
@@ -133,6 +139,14 @@ public struct Provider: Decodable, Sendable {
     public let options: [Choice]?
   }
   public struct Choice: Decodable, Sendable, Equatable { public let id, label: String }
+}
+package protocol ServerFolderReader: FoxServer {
+  func browseFolders(_ path: String) async throws -> ServerFolders
+}
+
+package struct ServerFolders: Decodable, Sendable {
+  package let parentPath: String
+  package let entries: [ServerFolder]
 }
 public struct ServerFolder: Decodable, Sendable { public let name, fullPath: String }
 public enum NativeAgent: String, Sendable, CaseIterable {

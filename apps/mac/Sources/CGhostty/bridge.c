@@ -203,6 +203,12 @@ bool ft_tracking(FoxVT *v) {
                        &active);
   return active;
 }
+bool ft_alternate_screen(FoxVT *v) {
+  GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+  return ghostty_terminal_get(v->terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN,
+                              &screen) == GHOSTTY_SUCCESS &&
+         screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
+}
 bool ft_bracketed(FoxVT *v) {
   GhosttyTerminalModeConfig config = {.mode = GHOSTTY_MODE_BRACKETED_PASTE};
   ghostty_terminal_get(v->terminal, GHOSTTY_TERMINAL_DATA_MODE, &config);

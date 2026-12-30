@@ -60,7 +60,13 @@ extension Conversation {
 }
 
 extension Workspace {
+  var focusedBrowser: Browser? { selected.flatMap { panes[$0]?.content as? Browser } }
+
   func stepFind(_ direction: Int) {
+    if let browser = focusedBrowser {
+      browser.stepFind(direction)
+      return
+    }
     if let terminal {
       terminal.findNext(older: direction > 0)
     } else if let chat = focused {
@@ -89,6 +95,10 @@ extension Workspace {
     }
     if overlay {
       toggleSidebar()
+      return true
+    }
+    if let browser = focusedBrowser, browser.finding {
+      browser.showFind(false)
       return true
     }
     guard terminal == nil, selected?.isBrowser != true else { return false }
@@ -173,29 +183,7 @@ extension Workspace {
   }
 
   private func previewProjectFile(_ path: String, chat: String, line: Int? = nil) {
-    let name = (path as NSString).lastPathComponent
-    guard contextChat?.id == chat, let remote = server as? RemoteServer,
-      let panel = inspector(name)
-    else { return }
-    panel.titleLabel.stringValue = name
-    panel.previewLanguage = (path as NSString).pathExtension
-    panel.reloadAction = { [weak panel] in
-      guard let panel else { return }
-      panel.run {
-        let file = try await remote.projectFile(path, chat: chat)
-        panel.status.stringValue = path + (file.truncated ? " · Truncated" : "")
-        panel.show(file.text)
-        if let line, let text = panel.detail.documentView as? NSTextView {
-          let source = text.string as NSString
-          var offset = 0
-          for _ in 1..<line {
-            if offset >= source.length { break }
-            offset = NSMaxRange(source.lineRange(for: NSRange(location: offset, length: 0)))
-          }
-          text.scrollRangeToVisible(NSRange(location: offset, length: 0))
-        }
-      }
-    }
-    panel.reload()
+    guard contextChat?.id == chat else { return }
+    inspectFiles(path: path, line: line)
   }
 }

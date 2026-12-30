@@ -191,10 +191,10 @@ final class Renderer {
   private let queue: MTLCommandQueue?
   private let pipeline: MTLRenderPipelineState?
   private let atlas: GlyphAtlas
-  init(device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
+  init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), family: String = "Menlo") throws {
     self.device = device
     queue = device?.makeCommandQueue()
-    atlas = GlyphAtlas(device)
+    atlas = GlyphAtlas(device, family: family)
     guard let device else {
       pipeline = nil
       return
@@ -230,7 +230,7 @@ final class Renderer {
   }
   @discardableResult func draw(
     _ screen: DisplayFrame, _ view: Viewport, to target: MTLTexture, scale: Float,
-    drawable: CAMetalDrawable? = nil
+    drawable: CAMetalDrawable? = nil, cellScale: SIMD2<Float> = [1, 1]
   ) -> Bool {
     guard let device, let pipeline, let command = queue?.makeCommandBuffer() else { return false }
     let paints = view.paints(screen)
@@ -243,7 +243,7 @@ final class Renderer {
     a.clearColor = MTLClearColorMake(Double(bg.x), Double(bg.y), Double(bg.z), 1)
     guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return false }
     encoder.setRenderPipelineState(pipeline)
-    var size = SIMD2<Float>(Float(target.width), Float(target.height)) * 2 / scale
+    var size = SIMD2<Float>(Float(target.width), Float(target.height)) * 2 / scale / cellScale
     encoder.setVertexBytes(&size, length: 8, index: 1)
     batches(paints) { batch in
       let image = batch.first?.image

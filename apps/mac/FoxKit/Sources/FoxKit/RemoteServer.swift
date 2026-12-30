@@ -114,7 +114,7 @@ enum TerminalSink: Sendable {
   }
 }
 
-private struct RemoteTerminal: GridSession {
+private struct RemoteTerminal: GridSession, TerminalHistorySession {
   let server: RemoteServer
   let ref: TerminalRef
   let size: TerminalSize
@@ -159,6 +159,10 @@ private struct RemoteTerminal: GridSession {
         WireWrite(threadId: ref.chatID, terminalId: ref.terminalID, data: chunk, reply: reply))
     }
   }
+  func clearHistory() async throws {
+    try await server.link.call("terminal.clear", ["threadId": ref.chatID, "terminalId": ref.terminalID])
+  }
+
   func resize(_ size: TerminalSize) async throws {
     try await server.link.resize(ref, size)
   }
@@ -353,11 +357,12 @@ extension RemoteServer {
     return item?.row
   }
   public func folders(_ partialPath: String) async throws -> [ServerFolder] {
-    struct Folders: Decodable { let entries: [ServerFolder] }
-    let data = try await link.response(Wire.browse, ["partialPath": partialPath])
-    guard let result = try? JSONDecoder().decode(ResultFrame<Folders>.self, from: data) else {
-      throw FoxClientError.invalidFrame
-    }
-    return result.exit.value.entries
+    try await browseFolders(partialPath).entries
+  }
+
+  package func browseFolders(_ partialPath: String) async throws -> ServerFolders {
+    try await read(Wire.browse, ["partialPath": partialPath])
   }
 }
+
+extension RemoteServer: ServerFolderReader {}

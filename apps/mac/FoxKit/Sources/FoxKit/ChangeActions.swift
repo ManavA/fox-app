@@ -51,3 +51,61 @@ extension RemoteServer {
       "git.editIndex", Input(cwd: cwd, expectedBranch: branch, path: path, staged: staged))
   }
 }
+
+package struct ReviewCommit: Decodable, Sendable {
+  package let sha, subject: String
+}
+
+extension RemoteServer {
+  package func reviewCommits(cwd: String, base: String?) async throws -> [ReviewCommit] {
+    struct Input: Encodable, Sendable { let cwd: String; let baseRef: String? }
+    struct Result: Decodable, Sendable { let commits: [ReviewCommit] }
+    let result: Result = try await read("review.getBranchCommits", Input(cwd: cwd, baseRef: base))
+    return result.commits
+  }
+
+  package func reviewPatch(cwd: String, base: String?, commit: String?) async throws -> String {
+    struct Input: Encodable, Sendable {
+      let cwd: String
+      let baseRef, commitSha, sourceKind: String?
+    }
+    struct Result: Decodable, Sendable {
+      struct Source: Decodable { let diff: String; let truncated: Bool }
+      let sources: [Source]
+    }
+    let result: Result = try await read("review.getDiffPreview", Input(
+      cwd: cwd, baseRef: base, commitSha: commit, sourceKind: commit == nil ? "branch-range" : nil))
+    return result.sources.map { $0.diff + ($0.truncated ? "\n[truncated]" : "") }.joined(separator: "\n")
+  }
+
+  package func reviewChatPatch(chat: String, wholeChat: Bool) async throws -> String {
+    struct ProjectionInput: Encodable, Sendable {
+      let threadId: String
+      let fields = ["checkpoints"]
+      let omitCheckpointFiles = true
+      let acceptPrunedOffWindowMessages = true
+    }
+    struct Projection: Decodable, Sendable {
+      struct Checkpoint: Decodable { let appRunOrdinal: Int?; let status: String; let runId: String? }
+      let checkpoints: [Checkpoint]
+    }
+    struct Input: Encodable, Sendable { let threadId: String; let fromTurnCount, toTurnCount: Int }
+    struct Result: Decodable, Sendable {
+      struct Repository: Decodable { let name, diff: String }
+      let diff: String
+      let repositories: [Repository]?
+    }
+    let projection: Projection = try await read("orchestration.getThreadProjection", ProjectionInput(threadId: chat))
+    let latest = projection.checkpoints.compactMap { checkpoint in
+      checkpoint.status == "stale" || checkpoint.runId == nil ? nil : checkpoint.appRunOrdinal
+    }.max()
+    guard let latest else { return "" }
+    let previous = wholeChat ? 0 : max(0, latest - 1)
+    let result: Result = try await read("orchestration.getTurnDiff",
+      Input(threadId: chat, fromTurnCount: previous, toTurnCount: latest))
+    let repositories = (result.repositories ?? []).filter { !$0.diff.isEmpty }.map {
+      $0.name + "\n" + $0.diff
+    }
+    return ([result.diff] + repositories).filter { !$0.isEmpty }.joined(separator: "\n")
+  }
+}

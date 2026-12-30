@@ -119,26 +119,7 @@ extension Conversation {
         choices.filter({ $0.label == label }).count == 1
       else { return }
       let command = FoxCommand.approve(id, requestID: request, decision: choice.decision)
-      if choice.decision == .acceptAlways || choice.decision == .acceptForSession
-        || choice.warning != nil
-      {
-        guard let window else { return }
-        let alert = NSAlert()
-        alert.messageText = choice.label
-        alert.informativeText = [
-          choice.decision == .acceptForSession
-            ? "Allow future requests of this kind for the current agent session?" : nil,
-          choice.scope, choice.warning,
-        ].compactMap { $0 }.joined(
-          separator: "\n")
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: choice.label)
-        alert.beginSheetModal(for: window) { [weak self] result in
-          if result == .alertSecondButtonReturn { self?.respond(row, label, command) }
-        }
-      } else {
-        respond(row, label, command)
-      }
+      confirmApproval(choice, in: window) { [weak self] in self?.respond(row, label, command) }
     case .questions(let list):
       if list.count == 1, let q = list.first, !q.multiple,
         let choice = q.choices.first(where: { $0.label == label })
@@ -294,5 +275,27 @@ extension Conversation {
         report?(error.localizedDescription)
       }
     }
+  }
+}
+
+
+@MainActor
+func confirmApproval(_ choice: ApprovalChoice, in window: NSWindow?, run: @escaping () -> Void) {
+  guard choice.decision == .acceptAlways || choice.decision == .acceptForSession || choice.warning != nil else {
+    run()
+    return
+  }
+  guard let window else { return }
+  let alert = NSAlert()
+  alert.messageText = choice.label
+  alert.informativeText = [
+    choice.decision == .acceptForSession
+      ? "Allow future requests of this kind for the current agent session?" : nil,
+    choice.scope, choice.warning,
+  ].compactMap { $0 }.joined(separator: "\n")
+  alert.addButton(withTitle: "Cancel")
+  alert.addButton(withTitle: choice.label)
+  alert.beginSheetModal(for: window) { result in
+    if result == .alertSecondButtonReturn { run() }
   }
 }

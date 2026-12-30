@@ -29,7 +29,7 @@ final class Inspector: Surface {
   private(set) var s: Style
   let titleLabel, status: NSTextField
   let close, refresh: ActionButton
-  let list = OverlayScroll(), detail = OverlayScroll.forText()
+  let list = OverlayScroll(), detail = OverlayScroll.forText(wrap: false)
   let doc = Surface()
   let controls = NSStackView()
   var revision = 0
@@ -38,6 +38,7 @@ final class Inspector: Surface {
   var selectedPath: String?
   #if !FOX_STORE
     var localIndex: LocalGitIndex?
+    var unstagedPaths: Set<String>?
     var serverIndex: (server: RemoteServer, root: String, branch: String)?
     var hasIndex: Bool { localIndex != nil || serverIndex != nil }
     var showStaged = false
@@ -49,6 +50,24 @@ final class Inspector: Surface {
   var reloadAction: (() -> Void)?
   var previewLanguage = "diff"
   var showingChanges = false
+  var changesScope = ChangesScope.uncommitted
+  var baseRef: String?
+  var selectedCommit: String?
+  var forceLoadScope: Task<Void, Never>?
+  var patchText = ""
+  private var syncingDiff = false
+  var sideBySide = false
+  let oldDetail = OverlayScroll.forText(wrap: false)
+  lazy var scopeControl = Choice("Changes scope", ChangesScope.allCases.map(\.rawValue), changesScope.rawValue) {
+    [weak self] value in
+    if let scope = ChangesScope(rawValue: value) { self?.setScope(scope) }
+  }
+  lazy var layoutControl = Choice("Diff layout", ["Unified", "Side by Side"], "Unified") { [weak self] value in
+    guard let self else { return }
+    setSideBySide(value == "Side by Side")
+  }
+
+  var files: ProjectFilesView?
   init(_ title: String, _ chat: String, _ server: any ProjectReader, _ workspace: Workspace) {
     self.chat = chat
     remote = server
@@ -73,6 +92,18 @@ final class Inspector: Surface {
     text?.isEditable = false
     text?.backgroundColor = s.canvas
     text?.textContainerInset = NSSize(width: 8, height: 8)
+    if let old = oldDetail.documentView as? NSTextView {
+      old.isEditable = false
+      old.backgroundColor = s.canvas
+      old.textContainerInset = NSSize(width: 8, height: 8)
+      old.setAccessibilityLabel("Before")
+    }
+    oldDetail.contentView.postsBoundsChangedNotifications = true
+    detail.contentView.postsBoundsChangedNotifications = true
+    for view in [oldDetail, detail] {
+      NotificationCenter.default.addObserver(self, selector: #selector(syncDiffScroll),
+        name: NSView.boundsDidChangeNotification, object: view.contentView)
+    }
   }
   required init?(coder: NSCoder) { fatalError() }
   func apply(_ style: Style) {
@@ -82,10 +113,11 @@ final class Inspector: Surface {
     titleLabel.font = s.font(2, .semibold)
     status.textColor = s.muted
     status.font = s.font(-2)
+    files?.apply(style)
     for button in [close, refresh] { button.contentTintColor = s.text }
     if let view = detail.documentView as? NSTextView {
       view.backgroundColor = s.canvas
-      show(view.string)
+      show(patchText)
     }
     for row in doc.subviews {
       let selected = row.subviews.first?.identifier?.rawValue == selectedPath && selectedPath != nil
@@ -103,16 +135,52 @@ final class Inspector: Surface {
   func dismiss() {
     revision += 1
     previewTask?.cancel()
+    forceLoadScope?.cancel()
+    loadTask?.cancel()
     removeFromSuperview()
     workspace?.inspector = nil
     workspace?.needsLayout = true
   }
-  func show(_ value: String) {
-    let result = s.highlight(String(value.prefix(250000)), language: previewLanguage)
-    let text = detail.documentView as? NSTextView
-    text?.textStorage?.setAttributedString(result)
-    text?.scrollToBeginningOfDocument(nil)
+  @objc private func syncDiffScroll(_ notification: Notification) {
+    guard sideBySide, !syncingDiff, let source = notification.object as? NSClipView else { return }
+    let target = source === oldDetail.contentView ? detail : oldDetail
+    let y = source.bounds.minY
+    guard target.contentView.bounds.minY != y else { return }
+    syncingDiff = true
+    defer { syncingDiff = false }
+    target.contentView.scroll(to: NSPoint(x: target.contentView.bounds.minX, y: y))
+    target.reflectScrolledClipView(target.contentView)
   }
+
+  func show(_ value: String) {
+    patchText = String(value.prefix(250_000))
+    let text = detail.documentView as? NSTextView
+    if showingChanges && sideBySide {
+      let columns = SplitDiff.columns(patchText)
+      let old = oldDetail.documentView as? NSTextView
+      old?.backgroundColor = s.canvas
+      old?.textStorage?.setAttributedString(s.highlight(columns.old, language: previewLanguage))
+      old?.scrollToBeginningOfDocument(nil)
+      text?.setAccessibilityLabel("After")
+      text?.textStorage?.setAttributedString(s.highlight(columns.new, language: previewLanguage))
+    } else {
+      text?.setAccessibilityLabel("Diff")
+      text?.textStorage?.setAttributedString(s.highlight(patchText, language: previewLanguage))
+    }
+    text?.scrollToBeginningOfDocument(nil)
+    for scroll in [oldDetail, detail] {
+      scroll.contentView.scroll(to: .zero)
+      scroll.reflectScrolledClipView(scroll.contentView)
+    }
+  }
+  func setSideBySide(_ split: Bool) {
+    sideBySide = split
+    layoutControl.selectItem(withTitle: split ? "Side by Side" : "Unified")
+    workspace?.needsLayout = true
+    show(patchText)
+    needsLayout = true
+  }
+
   func reset() {
     revision += 1
     doc.subviews = []
@@ -145,6 +213,10 @@ final class Inspector: Surface {
       reloadAction()
       return
     }
+    if showingChanges, !changesScope.readsWorkingTree {
+      loadReviewScope()
+      return
+    }
     reset()
     run { [self] in
       guard let root = await remote.directory(chat) else { throw FoxClientError.disconnected }
@@ -157,6 +229,18 @@ final class Inspector: Surface {
     }
   }
   func render(_ value: Checkout) {
+    guard !showingChanges || changesScope.readsWorkingTree else { return }
+    if showingChanges, changesScope == .staged || changesScope == .unstaged {
+      #if !FOX_STORE
+        if localIndex == nil {
+          status.stringValue = "This scope requires access to the local Git index."
+          return
+        }
+      #else
+        status.stringValue = "This scope requires access to the local Git index."
+        return
+      #endif
+    }
     guard value.isRepo else {
       status.stringValue = "No repository in this folder"
       return
@@ -168,9 +252,14 @@ final class Inspector: Surface {
       var files = value.workingTree.files.map {
         (path: $0.path, insertions: $0.insertions, deletions: $0.deletions)
       }
+      if showingChanges, changesScope == .staged { files = files.filter { staged.contains($0.path) } }
+      if showingChanges, changesScope == .unstaged, let unstagedPaths {
+        files = files.filter { unstagedPaths.contains($0.path) }
+      }
       let shown = Set(files.map(\.path))
       if hasIndex {
-        files += staged.subtracting(shown).sorted().map { ($0, 0, 0) }
+        let additional = showingChanges && changesScope == .unstaged ? unstagedPaths ?? [] : staged
+        files += additional.subtracting(shown).sorted().map { ($0, 0, 0) }
       } else {
         staged.formIntersection(shown)
       }
@@ -224,8 +313,8 @@ final class Inspector: Surface {
       check.toolTip = "Stage for this commit"
       check.setAccessibilityLabel("Stage " + file.path + " for this commit")
       check.isEnabled = canWrite
+      check.isHidden = !canWrite
       #if !FOX_STORE
-        check.isHidden = !canWrite
         if hasIndex {
           check.toolTip = "Stage or unstage this file in Git"
           check.setAccessibilityLabel("Staged changes in " + file.path)
@@ -339,7 +428,7 @@ final class Inspector: Surface {
     previewTask?.cancel()
     show("Loading " + path + "…")
     #if !FOX_STORE
-      if let index = localIndex {
+      if let index = localIndex, !showingChanges || changesScope != .uncommitted {
         showLocalPatch(index, path: path, revision: token)
         return
       }
@@ -357,9 +446,28 @@ final class Inspector: Surface {
     put(titleLabel, 16, 9, w - 100, 26)
     put(close, w - 40, 8, 28, 28)
     put(refresh, w - 74, 8, 28, 28)
-    put(status, 16, 39, w - 32, 22)
-    put(controls, 12, 66, w - 24, 32)
-    let top: CGFloat = controls.arrangedSubviews.isEmpty ? 66 : 104
+    if let files {
+      put(files, 0, 39, w, h - 39)
+      return
+    }
+    let offset: CGFloat = showingChanges ? 31 : 0
+    if showingChanges {
+      scopeControl.menu?.autoenablesItems = false
+      #if FOX_STORE
+        let canReadIndex = false
+      #else
+        let canReadIndex = localIndex != nil
+      #endif
+      for scope in [ChangesScope.staged, .unstaged] {
+        scopeControl.item(withTitle: scope.rawValue)?.isEnabled = canReadIndex
+      }
+      let split = floor(w / 2)
+      put(scopeControl, 12, 37, split - 16, 26)
+      put(layoutControl, split, 37, w - split - 12, 26)
+    }
+    put(status, 16, 39 + offset, w - 32, 22)
+    put(controls, 12, 66 + offset, w - 24, 32)
+    let top: CGFloat = (controls.arrangedSubviews.isEmpty ? 66 : 104) + offset
     put(list, 12, top, w - 24, l)
     doc.frame.size = NSSize(width: list.contentSize.width, height: CGFloat(doc.subviews.count) * 30)
     for (i, row) in doc.subviews.enumerated() {
@@ -375,12 +483,20 @@ final class Inspector: Surface {
     }
     let detailTop = top + l + 6
     #if FOX_STORE
-      put(detail, 1, detailTop, w - 2, h - detailTop - 1)
+      layoutDiff(at: detailTop)
     #else
       let hasPatchControls = !patchControls.arrangedSubviews.isEmpty
       let inset = CGFloat(patchControls.arrangedSubviews.count) * 32
       if hasPatchControls { put(patchControls, 12, detailTop, w - 24, inset - 5) }
-      put(detail, 1, detailTop + inset, w - 2, h - detailTop - inset - 1)
+      layoutDiff(at: detailTop + inset)
     #endif
   }
+  private func layoutDiff(at y: CGFloat) {
+    let side = showingChanges && sideBySide
+    oldDetail.isHidden = !side
+    let left = side ? floor(bounds.width / 2) : 1
+    if side { put(oldDetail, 1, y, left - 2, bounds.height - y - 1) }
+    put(detail, left, y, bounds.width - left - 1, bounds.height - y - 1)
+  }
+
 }

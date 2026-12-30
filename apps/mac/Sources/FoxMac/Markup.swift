@@ -424,6 +424,28 @@ final class ActivityRow: ActionButton {
   }
 }
 
+private final class MessageCopyButton: ActionButton {
+  var rowHovered = false { didSet { updateVisibility() } }
+
+  override var acceptsFirstResponder: Bool { true }
+
+  override func becomeFirstResponder() -> Bool {
+    guard super.becomeFirstResponder() else { return false }
+    alphaValue = 1
+    return true
+  }
+
+  override func resignFirstResponder() -> Bool {
+    guard super.resignFirstResponder() else { return false }
+    alphaValue = rowHovered ? 1 : 0
+    return true
+  }
+
+  private func updateVisibility() {
+    alphaValue = rowHovered || window?.firstResponder === self ? 1 : 0
+  }
+}
+
 final class MessageRow: Surface {
   var thread: String?
   var openWeb: (() -> Void)?
@@ -433,7 +455,7 @@ final class MessageRow: Surface {
   private let disclosureButton = ActivityRow()
   private let groupButton = ActivityRow()
   private var tinted = false
-  private var copyButton: ActionButton?
+  private var copyButton: MessageCopyButton?
   private var hovering = false
   private var clipboard: (() -> Void)?
   var searchQuery = ""
@@ -478,12 +500,12 @@ final class MessageRow: Surface {
 
   override func mouseEntered(with event: NSEvent) {
     hovering = true
-    copyButton?.alphaValue = 1
+    copyButton?.rowHovered = true
   }
 
   override func mouseExited(with event: NSEvent) {
     hovering = false
-    copyButton?.alphaValue = 0.1
+    copyButton?.rowHovered = false
   }
 
 
@@ -715,10 +737,18 @@ final class MessageRow: Surface {
         board.clearContents()
         board.writeObjects([s.messageClipboard(item)])
       }
-      let copy = s.button(user ? "Copy prompt" : "Copy answer", "doc.on.doc") { [weak self] in
-        self?.copyMessage()
-      }
-      copy.alphaValue = hovering || NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0.1
+      let label = user ? "Copy prompt" : "Copy answer"
+      let copy = MessageCopyButton(title: label, target: nil, action: nil)
+      copy.setAccessibilityLabel(label)
+      copy.toolTip = label
+      copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+      copy.imagePosition = .imageOnly
+      copy.isBordered = false
+      copy.contentTintColor = s.text
+      copy.target = copy
+      copy.action = #selector(ActionButton.invoke)
+      copy.run = { [weak self] in self?.copyMessage() }
+      copy.rowHovered = hovering
       copyButton = copy
       body.menu = menu
       box.menu = menu

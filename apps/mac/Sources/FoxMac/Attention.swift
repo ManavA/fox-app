@@ -105,6 +105,7 @@ extension Preferences {
       let row = current[notice.chat.id]
       if workspace.p.alerts != true || !workspace.p.alertKindEnabled(notice.kind)
         || row == nil || front == notice.chat.id
+        || (notice.kind != .request && row.map { Self.snoozedForCompletion($0) } == true)
         || (notice.kind == .request && (row?.requestID != notice.chat.requestID || row?.needsYou != true))
       {
         remove(id)
@@ -112,14 +113,49 @@ extension Preferences {
     }
     let old = observations
     observations = current
+    if let front, let chat = current[front], let view = NSApp.keyWindow?.contentView,
+      NSWorkspace.shared.isVoiceOverEnabled
+    {
+      for announcement in Self.runAnnouncements(previous: old[front], current: chat) {
+        NSAccessibility.post(element: view, notification: .announcementRequested,
+          userInfo: [.announcement: announcement, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+      }
+    }
     guard workspace.p.alerts == true, center != nil else { return }
     for chat in chats where chat.id != front {
       if let kind = AttentionKind.outcome(previous: old[chat.id], current: chat),
-        workspace.p.alertKindEnabled(kind)
+        workspace.p.alertKindEnabled(kind), kind == .request || !Self.snoozedForCompletion(chat)
       {
         post(chat, kind: kind, workspace: workspace)
       }
     }
+  }
+
+  static func snoozedForCompletion(_ chat: Chat, now: Date = .now) -> Bool {
+    guard let wake = chat.snoozedUntil else { return false }
+    if now < wake { return true }
+    guard let finish = chat.resultAt, let began = chat.snoozedAt else { return false }
+    return began <= finish && finish < wake
+  }
+
+  static func runAnnouncements(previous: Chat?, current: Chat) -> [String] {
+    guard let previous else { return [] }
+    var messages = [String]()
+    if current.status == .working, let id = current.activeRunID, previous.activeRunID != id {
+      messages.append(NativeStrings.text("Run started"))
+    }
+    switch AttentionKind.outcome(previous: previous, current: current) {
+    case .request: messages.append(NativeStrings.text("Needs your answer"))
+    case .finished: messages.append(NativeStrings.text("Run finished"))
+    case .failed: messages.append(NativeStrings.text("Run failed"))
+    case nil:
+      if previous.activeRunID != nil, current.activeRunID == nil,
+        previous.status == .working, current.status != .working
+      {
+        messages.append(NativeStrings.text("Run ended"))
+      }
+    }
+    return messages
   }
 
   private func setWaiting(_ chats: [Chat]) {

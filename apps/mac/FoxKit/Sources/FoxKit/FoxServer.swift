@@ -16,6 +16,10 @@ public protocol TerminalSession: Sendable {
   func resize(_ size: TerminalSize) async throws
 }
 
+package protocol TerminalHistorySession: TerminalSession {
+  func clearHistory() async throws
+}
+
 public typealias ChatID = String
 public typealias ProjectID = String
 
@@ -60,6 +64,10 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var resultID: String?
   package var interrupted: Bool?
   package var resultAt: Date?
+  package var namedGroup: NamedChatGroup?
+  package var settledOverride: String?
+  package var snoozedUntil: Date?
+  package var snoozedAt: Date?
   public var needsYou: Bool { status == .needsYou }
 }
 

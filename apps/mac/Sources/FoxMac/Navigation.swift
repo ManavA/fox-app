@@ -139,6 +139,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     let name: String
     var chat: Chat?
     var project: Project?
+    var group: NamedChatGroup?
     var fold: String?
     var summary: String?
     var depth: Int?
@@ -153,6 +154,22 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
   }
   var entries = [Entry]()
+  var projectOrder = [String]()
+  var projectMoved: ((String, String) -> Void)?
+  var groupMoved: (([Chat], NamedChatGroup) -> Void)?
+  var sidebarAction: ((String, [Chat], NamedChatGroup?) -> Void)?
+  private let dragType = NSPasteboard.PasteboardType("com.foxapp.sidebar")
+  private var foldedGroups = Set<String>()
+
+  var selectedChats: [Chat] {
+    var seen = Set<String>()
+    return table.selectedRowIndexes.compactMap { index in
+      guard entries.indices.contains(index), let chat = entries[index].chat,
+        seen.insert(chat.id).inserted else { return nil }
+      return chat
+    }
+  }
+
   var stopGroup: ((Chat) -> Void)?
   var rename: ((Chat) -> Void)?
   var archive: ((Chat) -> Void)?
@@ -173,15 +190,27 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     return date.formatted(.dateTime.month(.abbreviated).day())
   }
   private var minute: Timer?
+  private var wakeTimer: Timer?
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     minute?.invalidate()
+    wakeTimer?.invalidate()
     if window != nil {
+      scheduleWake()
       minute = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
         MainActor.assumeIsolated { self?.table.reloadData() }
       }
     }
   }
+  private func scheduleWake() {
+    wakeTimer?.invalidate()
+    let now = Date()
+    guard window != nil, let next = shell.chats.compactMap(\.snoozedUntil).filter({ $0 > now }).min() else { return }
+    wakeTimer = Timer.scheduledTimer(withTimeInterval: next.timeIntervalSince(now), repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { if let self { self.update(self.shell, self.active) } }
+    }
+  }
+
   func togglePin(_ chat: Chat) {
     pins.formSymmetricDifference([chat.id])
     update(shell, active)
@@ -202,6 +231,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     table.style = .plain
     table.focusRingType = .none
     table.selectionHighlightStyle = .none
+    table.allowsMultipleSelection = true
+    table.registerForDraggedTypes([dragType])
+    table.setDraggingSourceOperationMask(.move, forLocal: true)
     table.headerView = nil
     table.backgroundColor = .clear
     table.intercellSpacing = .zero
@@ -218,8 +250,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   }
   required init?(coder: NSCoder) { fatalError() }
   func update(_ shell: ShellState, _ active: String?) {
+    let retainedSelection = table.selectedRowIndexes.count > 1 ? Set(selectedChats.map(\.id)) : []
     self.shell = shell
     self.active = active
+    scheduleWake()
     entries = []
     let sorted = shell.chats.sorted { $0.updatedAt > $1.updatedAt }
     let rootChats = sorted.filter { $0.parentID == nil }
@@ -257,14 +291,34 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
             fold: key))
       }
     }
+    let now = Date()
+    let snoozed = rootChats.filter { $0.snoozedUntil.map { $0 > now } == true }
+    let snoozedIDs = Set(snoozed.map(\.id))
+    let settled = rootChats.filter { $0.settledOverride == "settled" && !snoozedIDs.contains($0.id) }
+    let setAside = snoozedIDs.union(settled.map(\.id))
+    let groups = Dictionary(grouping: rootChats.filter {
+      $0.namedGroup != nil && !setAside.contains($0.id)
+    }, by: { $0.namedGroup?.id ?? "" })
+    let ordinary = rootChats.filter { $0.namedGroup == nil && !setAside.contains($0.id) }
     for state in ChatStatus.allCases {
       if state == .done {
-        section("Pinned", rootChats.filter { !$0.needsYou && pins.contains($0.id) })
+        section("Pinned", ordinary.filter { !$0.needsYou && pins.contains($0.id) })
       }
       section(
         state.title,
-        rootChats.filter { $0.status == state && ($0.needsYou || !pins.contains($0.id)) })
+        ordinary.filter { $0.status == state && ($0.needsYou || !pins.contains($0.id)) })
     }
+    for (_, members) in groups.sorted(by: {
+      ($0.value.first?.namedGroup?.name ?? "").localizedStandardCompare($1.value.first?.namedGroup?.name ?? "") == .orderedAscending
+    }) {
+      guard let group = members.first?.namedGroup else { continue }
+      entries.append(Entry(name: group.name, group: group, count: members.count))
+      for chat in members where !foldedGroups.contains(group.id) || chat.id == active {
+        entries.append(Entry(name: chat.title, chat: chat, depth: 1))
+      }
+    }
+    section("Snoozed", snoozed)
+    section("Settled", settled)
     let tree = shell.agentTree
     let grouped = Set(tree.map { $0.0.id })
     let ungrouped = sorted.filter { $0.parentID != nil && !grouped.contains($0.id) }
@@ -278,14 +332,25 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }
     }
     entries.append(Entry(name: "Projects"))
-    for p in shell.projects {
+    let positions = Dictionary(projectOrder.enumerated().map { ($0.element, $0.offset) },
+      uniquingKeysWith: { first, _ in first })
+    let projects = shell.projects.sorted { (positions[$0.id] ?? Int.max) < (positions[$1.id] ?? Int.max) }
+    for p in projects {
       section(
         p.name, rootChats.filter { $0.projectID == p.id }, project: p)
     }
     selecting = true
     defer { selecting = false }
     table.reloadData()
-    if let i = entries.firstIndex(where: { $0.chat?.id == active && active != nil }) {
+    if !retainedSelection.isEmpty {
+      let ids = Set(entries.compactMap(\.chat).map(\.id))
+      let restored = retainedSelection.intersection(ids)
+      var found = Set<String>()
+      table.selectRowIndexes(IndexSet(entries.indices.filter {
+        guard let id = entries[$0].chat?.id else { return false }
+        return restored.contains(id) && found.insert(id).inserted
+      }), byExtendingSelection: false)
+    } else if let i = entries.firstIndex(where: { $0.chat?.id == active && active != nil }) {
       table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
     } else {
       table.deselectAll(nil)
@@ -305,6 +370,13 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   }
   func tableViewSelectionDidChange(_ notification: Notification) {
     guard !selecting else { return }
+    let visible = table.rows(in: table.visibleRect)
+    if visible.location != NSNotFound {
+      for row in visible.location..<NSMaxRange(visible) {
+        (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? ChatCell)?.tint?(false)
+      }
+    }
+    guard table.selectedRowIndexes.count == 1 else { return }
     let i = table.selectedRow
     if entries.indices.contains(i), let chat = entries[i].chat, chat.id != active { choose?(chat) }
   }
@@ -335,6 +407,19 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let width = ceil(count.intrinsicContentSize.width) + 2
       view.put(count, w - rightInset - width, y, width, height)
       return width + 8
+    }
+    if let group = e.group {
+      let open = !foldedGroups.contains(group.id)
+      let button = SidebarAction(group.name, open ? "chevron.down" : "chevron.right", s) { [weak self] in
+        guard let self else { return }
+        foldedGroups.formSymmetricDifference([group.id])
+        update(shell, active)
+      }
+      button.setAccessibilityLabel(e.accessibilityName)
+      button.setAccessibilityHelp(open ? "Collapse group" : "Expand group")
+      cell.put(button, 0, 0, w, h)
+      button.trailingInset = 12 + addCount(to: button, rightInset: 12, y: 8, height: 18)
+      return cell
     }
     if let project = e.project {
       let open = opened.contains(project.id)
@@ -380,9 +465,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       cell.put(label, 8, 3, w - 17 - countWidth, 18)
       return cell
     }
-    let selected = chat.id == active
+    let selected = chat.id == active || table.selectedRowIndexes.contains(row)
     let inLayout = visibleChats.contains(chat.id)
-    cell.tint = { [weak cell, style = s] hovering in
+    cell.tint = { [weak self, weak cell, style = s] hovering in
+      let selected = self?.active == chat.id || self?.table.selectedRowIndexes.contains(row) == true
       cell?.paint(hovering ? style.hover : selected ? style.sidebarSelected : .clear, 8)
     }
     let y = h - floor((max(33, s.size + 18) + s.size + 4) / 2)
@@ -518,9 +604,14 @@ func webAddress(_ input: String) -> URL? {
   else { return nil }
   return url
 }
-final class Browser: Surface, NSTextFieldDelegate {
+final class Browser: Surface, NSSearchFieldDelegate {
   let address = NSTextField()
-  let back, go, reload: ActionButton
+  let back, forward, go, reload: ActionButton
+  let findField = NSSearchField()
+  let findResult = NSTextField(labelWithString: "")
+  let findPrevious, findNext, closeFind: ActionButton
+  private(set) var finding = false
+  private var findRevision = 0
   let empty: NSTextField
   var page: WKWebView?
   var titleChanged: (() -> Void)?
@@ -539,7 +630,11 @@ final class Browser: Surface, NSTextFieldDelegate {
   #endif
   init(_ s: Style, _ initial: String = "") {
     reload = s.button("Reload", "arrow.clockwise") {}
-    back = s.button("Back", "chevron.left") {}
+    back = s.button(NativeStrings.text("Back"), "chevron.left") {}
+    forward = s.button(NativeStrings.text("Forward"), "chevron.right") {}
+    findPrevious = s.button(NativeStrings.text("Previous Match"), "chevron.up") {}
+    findNext = s.button(NativeStrings.text("Next Match"), "chevron.down") {}
+    closeFind = s.button("Close Find", "xmark") {}
     go = s.button("Open page", "arrow.right") {}
     empty = s.label("Enter a web address to begin", -1, s.muted)
     super.init(frame: .zero)
@@ -554,6 +649,19 @@ final class Browser: Surface, NSTextFieldDelegate {
     reload.run = { [weak self] in self?.page?.reload() }
     reload.isEnabled = false
     back.run = { [weak self] in self?.page?.goBack() }
+    forward.run = { [weak self] in self?.page?.goForward() }
+    back.isEnabled = false
+    forward.isEnabled = false
+    findField.placeholderString = NativeStrings.text("Find in Page")
+    findField.setAccessibilityLabel(NativeStrings.text("Find in Page"))
+    findField.delegate = self
+    findField.target = self
+    findField.action = #selector(findFromField)
+    findPrevious.run = { [weak self] in self?.stepFind(-1) }
+    findNext.run = { [weak self] in self?.stepFind(1) }
+    closeFind.run = { [weak self] in self?.showFind(false) }
+    findResult.textColor = s.muted
+    findResult.font = s.font(-3)
     #if !FOX_STORE
       previewStyle = s
       toolbarRule.paint(s.line.withAlphaComponent(0.3))
@@ -583,7 +691,11 @@ final class Browser: Surface, NSTextFieldDelegate {
     paint(style.canvas)
     empty.textColor = style.muted
     empty.font = style.font(-1)
-    for button in [back, go, reload] { button.contentTintColor = style.text }
+    for button in [back, forward, go, reload, findPrevious, findNext, closeFind] {
+      button.contentTintColor = style.text
+    }
+    findResult.textColor = style.muted
+    findResult.font = style.font(-3)
     #if !FOX_STORE
       previewStyle = style
       toolbarRule.paint(style.line.withAlphaComponent(0.3))
@@ -630,18 +742,67 @@ final class Browser: Surface, NSTextFieldDelegate {
       page?.load(URLRequest(url: url))
     #endif
   }
+  func showFind(_ visible: Bool = true) {
+    guard let page else { return }
+    finding = visible
+    findRevision += 1
+    needsLayout = true
+    layoutSubtreeIfNeeded()
+    window?.makeFirstResponder(visible ? findField : page)
+  }
+
+  @objc private func findFromField() { stepFind(1) }
+
+  func stepFind(_ direction: Int) {
+    guard let page else { return }
+    if !finding { showFind(); return }
+    findRevision += 1
+    let revision = findRevision
+    let query = findField.stringValue
+    findResult.stringValue = ""
+    guard !query.isEmpty else { return }
+    let options = WKFindConfiguration()
+    options.backwards = direction < 0
+    options.wraps = true
+    page.find(query, configuration: options) { [weak self] result in
+      guard let self, findRevision == revision else { return }
+      findResult.stringValue = result.matchFound ? "" : NativeStrings.text("No matches")
+    }
+  }
+
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    guard control === findField, selector == #selector(cancelOperation(_:)) else { return false }
+    showFind(false)
+    return true
+  }
+
+  func zoomPage(_ step: Int) {
+    guard let page else { return }
+    page.pageZoom = step == 0 ? 1 : min(3, max(0.5, page.pageZoom + Double(step) * 0.1))
+  }
+
   override func layout() {
     super.layout()
     let width = bounds.width
     let height = bounds.height
     put(back, 6, 7, 26, 26)
-    put(reload, 35, 7, 26, 26)
-    let header: CGFloat = 40
+    put(forward, 34, 7, 26, 26)
+    put(reload, 62, 7, 26, 26)
+    back.isEnabled = page?.canGoBack == true
+    forward.isEnabled = page?.canGoForward == true
+    for view in [findField, findResult, findPrevious, findNext, closeFind] { view.isHidden = !finding }
+    if finding {
+      put(findField, 8, 43, width - 179, 25)
+      put(findResult, width - 164, 43, 79, 25)
+      put(findPrevious, width - 83, 42, 25, 26)
+      put(findNext, width - 56, 42, 25, 26)
+      put(closeFind, width - 29, 42, 25, 26)
+    }
+    let header: CGFloat = finding ? 74 : 40
     #if !FOX_STORE
       if usesPreviewControls {
         let logHeight = consoleOpen ? min(145, floor(height / 3)) : 0
         let consoleWidth: CGFloat = width < 365 ? 54 : 100
-        back.isEnabled = page?.canGoBack == true
         if let consoleButton, let style = previewStyle {
           consoleButton.paint(consoleOpen ? style.raised : .clear, 6)
           consoleButton.setAccessibilitySelected(consoleOpen)
@@ -657,7 +818,7 @@ final class Browser: Surface, NSTextFieldDelegate {
           put(sendButton, width - 34, 7, 26, 26)
         }
         go.isHidden = true
-        put(address, 65, 8, width - 110 - consoleWidth, 24)
+        put(address, 92, 8, width - 137 - consoleWidth, 24)
         put(empty, 10, (header + height - logHeight) / 2 - 12, width - 20, 24)
         if let page { put(page, 0, header, width, height - header - logHeight) }
         put(toolbarRule, 0, header - 1, width, 1)
@@ -672,7 +833,7 @@ final class Browser: Surface, NSTextFieldDelegate {
         return
       }
     #endif
-    put(address, 65, 8, width - 101, 24)
+    put(address, 92, 8, width - 128, 24)
     put(go, width - 32, 7, 26, 26)
     put(empty, 10, bounds.midY, width - 20, 24)
     if let page { put(page, 0, header, width, height - header) }
@@ -688,12 +849,16 @@ extension SourceList: NSMenuDelegate {
     populate(menu, entries[index])
   }
   private func populate(_ menu: NSMenu, _ entry: Entry) {
-    guard entry.chat != nil || entry.project != nil else { return }
-    var titles =
-      entry.chat.map { [pins.contains($0.id) ? "Unpin" : "Pin", "Rename…", "Mark as Unread", "Archive"] } ?? [
-        "New Chat"
-      ]
-    if entry.depth != nil { titles.append("Stop Agent Group…") }
+    guard entry.chat != nil || entry.project != nil || entry.group != nil else { return }
+    var titles = entry.chat.map {
+      let snoozed = $0.snoozedUntil.map { $0 > Date() } == true
+      return [pins.contains($0.id) ? "Unpin" : "Pin", "Rename…", "Mark as Unread", "Mark as Read",
+        "Archive", "New Group…", "Add to Group…", "Remove from Group",
+        snoozed ? "Wake" : "Snooze…", $0.settledOverride == "settled" ? "Unsettle" : "Settle", "Delete…"]
+    } ?? (entry.group == nil ? ["New Chat"] : ["Rename Group…", "Dissolve Group"])
+    if entry.chat?.parentID != nil || entry.depth != nil && entry.chat?.namedGroup == nil {
+      titles.append("Stop Agent Group…")
+    }
     for title in titles {
       let item = menu.addItem(withTitle: title, action: #selector(contextAction), keyEquivalent: "")
       item.target = self
@@ -709,13 +874,54 @@ extension SourceList: NSMenuDelegate {
         togglePin(chat)
       } else if sender.title == "Mark as Unread" {
         markUnread?(chat)
-      } else if sender.title == "Archive" {
-        archive?(chat)
-      } else {
+      } else if sender.title == "Rename…" {
         rename?(chat)
+      } else {
+        let selection = selectedChats
+        let target = selection.contains { $0.id == chat.id } ? selection : [chat]
+        sidebarAction?(sender.title, target, chat.namedGroup)
       }
     } else if let project = entry.project {
       create?(project)
+    } else if let group = entry.group {
+      sidebarAction?(sender.title, shell.chats.filter { $0.namedGroup?.id == group.id }, group)
     }
   }
+
+  func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+    let entry = entries[row]
+    guard let value = entry.chat.map({ "chat:" + $0.id }) ?? entry.project.map({ "project:" + $0.id }) else { return nil }
+    let item = NSPasteboardItem()
+    item.setString(value, forType: dragType)
+    return item
+  }
+
+  func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int,
+    proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation
+  {
+    guard info.draggingSource as? NSTableView === table, entries.indices.contains(row),
+      let items = info.draggingPasteboard.pasteboardItems, let value = items.first?.string(forType: dragType),
+      (entries[row].group != nil && value.hasPrefix("chat:") || entries[row].project != nil && value.hasPrefix("project:"))
+    else { return [] }
+    tableView.setDropRow(row, dropOperation: .on)
+    return .move
+  }
+
+  func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int,
+    dropOperation operation: NSTableView.DropOperation) -> Bool
+  {
+    guard entries.indices.contains(row), let items = info.draggingPasteboard.pasteboardItems else { return false }
+    let values = items.compactMap { $0.string(forType: dragType) }
+    if let group = entries[row].group {
+      let ids = Set(values.filter { $0.hasPrefix("chat:") }.map { String($0.dropFirst(5)) })
+      groupMoved?(shell.chats.filter { ids.contains($0.id) }, group)
+      return !ids.isEmpty
+    }
+    if let project = entries[row].project, let value = values.first, value.hasPrefix("project:") {
+      projectMoved?(String(value.dropFirst(8)), project.id)
+      return true
+    }
+    return false
+  }
+
 }

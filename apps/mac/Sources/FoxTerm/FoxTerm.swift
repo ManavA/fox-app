@@ -31,6 +31,38 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       invalidate()
     }
   }
+  public private(set) var fontSize = 14
+  private var fontFamily = "Menlo"
+  private var cell = NSSize(width: 9, height: 19)
+  private var cellScale: SIMD2<Float> { [Float(cell.width / 9), Float(cell.height / 19)] }
+
+  public func setTypography(family: String, size: Int) {
+    let points = min(32, max(9, size))
+    let requested = NSFont(name: family, size: CGFloat(points))
+    let face = requested?.isFixedPitch == true ? requested!.fontName : "Menlo"
+    guard face != fontFamily || points != fontSize else { return }
+    let font = NSFont(name: face, size: CGFloat(points))
+      ?? NSFont.monospacedSystemFont(ofSize: CGFloat(points), weight: .regular)
+    let width = ("M" as NSString).size(withAttributes: [.font: font]).width
+    cell = NSSize(width: max(1, ceil(width)), height: ceil(font.ascender - font.descender + font.leading + 2))
+    if face == "Menlo", points == 14 { cell = NSSize(width: 9, height: 19) }
+    fontFamily = face
+    fontSize = points
+    renderer = nil
+    resizeGrid()
+    invalidate()
+  }
+
+  @objc public func clearScreen(_ sender: Any?) { send(Data([12])) }
+
+  @objc public func clearHistory(_ sender: Any?) {
+    if !engine.access({ ft_alternate_screen($0.vt) }) {
+      requests?.yield(.clearHistory)
+    } else {
+      clearScreen(sender)
+    }
+  }
+
   public private(set) var terminalSize = TerminalSize(cols: 80, rows: 24)
   public var gridSize: TerminalSize { engine.access { $0.size } }
   private var engine = Engine(.init(cols: 80, rows: 24))
@@ -71,6 +103,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     case reply(Data)
     case takeOver(TerminalSize)
     case resize(TerminalSize)
+    case clearHistory
   }
   private var requests: AsyncStream<Request>.Continuation?
   public override var acceptsFirstResponder: Bool { true }
@@ -135,6 +168,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
             if let grid { try await grid.reply(data) } else { try await session.write(data) }
           case .takeOver(let size): try await grid?.takeOver(size)
           case .resize(let size): try await session.resize(size)
+          case .clearHistory:
+            if let history = session as? any TerminalHistorySession { try await history.clearHistory() }
+            try await session.write(Data([12]))
           }
         } catch { if !Task.isCancelled { self?.onError?(error) } }
       }
@@ -274,8 +310,8 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
   private func resizeGrid() {
     let size = TerminalSize(
-      cols: min(1000, max(1, Int(bounds.width / 9))),
-      rows: min(500, max(1, Int(bounds.height / 19))))
+      cols: min(1000, max(1, Int(bounds.width / cell.width))),
+      rows: min(500, max(1, Int(bounds.height / cell.height))))
     guard size != terminalSize else { return }
     terminalSize = size
     clearSelection()
@@ -285,7 +321,8 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   @objc public func useMySize(_ sender: Any?) { requests?.yield(.takeOver(terminalSize)) }
 
   package func offscreenBitmap() -> CGImage? {
-    Renderer.fallback?.bitmap(engine.access { DisplayFrame($0) }, viewport)
+    let renderer = fontFamily == "Menlo" ? Renderer.fallback : try? Renderer(device: nil, family: fontFamily)
+    return renderer?.bitmap(engine.access { DisplayFrame($0) }, viewport)
   }
   public override func updateLayer() {
     guard onScreen else {
@@ -307,8 +344,10 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       screen.revision != drawnRevision || forceDisplay
     else { return }
     if renderer == nil {
-      do { renderer = try Renderer.shared.get() } catch {
-        renderer = Renderer.fallback
+      do {
+        renderer = try fontFamily == "Menlo" ? Renderer.shared.get() : Renderer(family: fontFamily)
+      } catch {
+        renderer = try? Renderer(device: nil, family: fontFamily)
         onError?(error)
       }
     }
@@ -352,7 +391,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       }
       guard let drawable = metal.nextDrawable(),
         renderer.draw(
-          screen, viewport, to: drawable.texture, scale: Float(scale), drawable: drawable)
+          screen, viewport, to: drawable.texture, scale: Float(scale), drawable: drawable, cellScale: cellScale)
       else {
         invalidate()
         return
@@ -360,7 +399,13 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     } else {
       layer.contentsGravity = .topLeft
       layer.contentsScale = 2
-      layer.contents = renderer.bitmap(screen, viewport)
+      if let bitmap = renderer.bitmap(screen, viewport) {
+        layer.contents = bitmap
+        layer.contentsGravity = .resize
+        layer.contentsRect = CGRect(x: 0, y: 0,
+          width: bounds.width / CGFloat(screen.size.cols) / cell.width,
+          height: bounds.height / CGFloat(screen.size.rows) / cell.height)
+      }
     }
   }
 
@@ -551,7 +596,8 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       col += width
     }
     let r = NSRect(
-      x: (col - viewport.panX) * 9, y: (row - viewport.panY) * 19, width: 9, height: 19)
+      x: CGFloat(col - viewport.panX) * cell.width, y: CGFloat(row - viewport.panY) * cell.height,
+      width: cell.width, height: cell.height)
     actualRange?.pointee = range
     return window?.convertToScreen(convert(r, to: nil)) ?? .zero
   }
@@ -725,6 +771,8 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     item("Paste", #selector(paste(_:)))
     item("Select All", #selector(selectAll(_:)))
     item("Copy Mode", #selector(enterCopyMode(_:)))
+    item("Clear Screen", #selector(clearScreen(_:)))
+    item("Clear History", #selector(clearHistory(_:)))
     if remoteGrid && gridSize != terminalSize { item("Use My Size", #selector(useMySize(_:))) }
     return menu
   }
@@ -735,9 +783,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   private func cell(at event: NSEvent) -> Int {
     let p = convert(event.locationInWindow, from: nil)
     return engine.access { screen in
-      let x = min(screen.size.cols - 1, max(0, Int(p.x / 9) + viewport.panX))
+      let x = min(screen.size.cols - 1, max(0, Int(p.x / cell.width) + viewport.panX))
       let y = min(
-        screen.size.rows - 1, max(0, Int((p.y - CGFloat(viewport.offset) / 2) / 19) + viewport.panY)
+        screen.size.rows - 1, max(0, Int(p.y / cell.height - CGFloat(viewport.offset) / 38) + viewport.panY)
       )
       return (screen.top + y) * screen.size.cols + x
     }
@@ -749,8 +797,8 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       guard ft_tracking(screen.vt) else { return false }
       var bytes = [UInt8](repeating: 0, count: 128)
       let count = ft_mouse(
-        screen.vt, action, button, modifiers(event), Float(p.x) + Float(viewport.panX * 9),
-        Float(p.y) + Float(viewport.panY * 19),
+        screen.vt, action, button, modifiers(event), Float(p.x / cell.width * 9) + Float(viewport.panX * 9),
+        Float(p.y / cell.height * 19) + Float(viewport.panY * 19),
         Int32(screen.size.cols * 9), Int32(screen.size.rows * 19), &bytes, 128)
       if count > 0 { requests?.yield(.write(Data(bytes.prefix(count)))) }
       return true

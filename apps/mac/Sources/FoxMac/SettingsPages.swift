@@ -135,18 +135,6 @@
   }
 
   @MainActor
-  private final class SettingsSwitch: NSSwitch {
-    var change: (() -> Void)?
-    init() {
-      super.init(frame: .zero)
-      target = self
-      action = #selector(invoke)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    @objc private func invoke() { change?() }
-  }
-
-  @MainActor
   private final class SettingsItem: Surface {
     private let icon = NSImageView()
     private let title: NSTextField
@@ -174,10 +162,12 @@
         return field
       }
       self.controls = controls
+      let disabled = !controls.isEmpty && controls.allSatisfy { ($0 as? NSControl)?.isEnabled == false }
+      if disabled { title.textColor = style.muted }
       super.init(frame: .zero)
-      icon.image = image ?? NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+      icon.image = image ?? (symbol.isEmpty ? nil : NSImage(systemSymbolName: symbol, accessibilityDescription: nil))
       icon.imageScaling = .scaleProportionallyDown
-      icon.contentTintColor = style.accent
+      icon.contentTintColor = disabled ? style.muted : style.accent
       icon.setAccessibilityElement(false)
       separator.paint(style.line.withAlphaComponent(0.23))
       subviews = [separator, icon, title, state] + controls + self.details
@@ -189,7 +179,7 @@
         put(preview, 7, 5, width - 14, 136)
         return 147
       }
-      let left: CGFloat = 43
+      let left: CGFloat = icon.image == nil ? 13 : 43
       let hasState = !state.stringValue.isEmpty
       let titleHeight = ceil(title.font?.boundingRectForFont.height ?? 16) + 2
       let stateHeight = ceil(state.font?.boundingRectForFont.height ?? 15) + 2

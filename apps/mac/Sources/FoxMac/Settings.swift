@@ -2,6 +2,30 @@ import AppKit
 import FoxKit
 import UserNotifications
 
+final class SettingsSwitch: NSSwitch {
+  var change: (() -> Void)?
+  init() {
+    super.init(frame: .zero)
+    target = self
+    action = #selector(invoke)
+  }
+  convenience init(_ label: String, on: Bool, enabled: Bool = true,
+    change: @escaping (Bool) -> Void
+  ) {
+    self.init()
+    setAccessibilityLabel(label)
+    state = on ? .on : .off
+    isEnabled = enabled
+    alphaValue = enabled ? 1 : 0.6
+    self.change = { [weak self] in
+      guard let self else { return }
+      change(state == .on)
+    }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  @objc private func invoke() { change?() }
+}
+
 final class Settings: Surface, NSSearchFieldDelegate {
   enum Page: String, CaseIterable {
     case general = "General"
@@ -33,6 +57,10 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var web: Browser?
   let origin = NSTextField()
   let selection = Surface()
+  let shortcutSearch = NSSearchField()
+  private var shortcutsScroll: NSScrollView?
+  private var shortcutLayoutWidth: CGFloat = 0
+  private let shortcutGroups = ["Chat", "Tabs and panes", "Terminal", "Window"]
   #if !FOX_STORE
     let search = NSSearchField()
     let navigation = NSScrollView()
@@ -106,9 +134,6 @@ final class Settings: Surface, NSSearchFieldDelegate {
     @objc func openSearchResult() {
       if let first = visiblePages.first { select(first) }
     }
-    func controlTextDidChange(_ notification: Notification) {
-      if notification.object as? NSSearchField === search { renderSelection() }
-    }
     func select(_ item: Page) {
       page = item
       if Self.advancedPages.contains(item) { advancedExpanded = true }
@@ -119,6 +144,12 @@ final class Settings: Surface, NSSearchFieldDelegate {
   #if FOX_STORE
     private var generalScroll: OverlayScroll?
   #endif
+  func controlTextDidChange(_ notification: Notification) {
+    if notification.object as? NSSearchField === shortcutSearch { filterShortcuts() }
+    #if !FOX_STORE
+      if notification.object as? NSSearchField === search { renderSelection() }
+    #endif
+  }
   var idealSize: NSSize {
     #if !FOX_STORE
       if page != .more { return NSSize(width: 720, height: 608) }
@@ -149,6 +180,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
       NotificationCenter.default.addObserver(
         self, selector: #selector(refreshGitHub), name: .nativeGitHubStatusNeedsRefresh, object: nil)
     #endif
+    shortcutSearch.placeholderString = NativeStrings.text("Search Shortcuts")
+    shortcutSearch.setAccessibilityLabel(NativeStrings.text("Search Shortcuts"))
+    shortcutSearch.delegate = self
     render()
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -317,6 +351,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
   }
   func render() {
+    shortcutsScroll = nil
+    shortcutLayoutWidth = 0
     #if !FOX_STORE
       hostTask?.cancel()
       hostGeneration += 1
@@ -338,7 +374,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       navigation.paint(s.sidebar)
       addSubview(navigation)
     #endif
-    addSubview(s.label(page.rawValue, 5, nil, .semibold))
+    addSubview(s.label(NativeStrings.text(page.rawValue), 5, nil, .semibold))
     #if !FOX_STORE
       let nativeRows: SettingsRows?
       switch page {
@@ -359,6 +395,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
             "Reopen tabs and panes": "macwindow.on.rectangle", "Send message with": "return",
             "Theme": "paintpalette", "Mode": "circle.lefthalf.filled",
             "Text size": "textformat.size", "Terminal colors": "terminal",
+            "Terminal font": "textformat", "Terminal font size": "textformat.size",
+            "Terminal prefix key": "command", "Quick Entry (⌃⌥⌘Space)": "bolt",
+            "Language": "globe",
             "Default permissions": "lock.shield", "Agent": "person.crop.circle",
             "Model": "cpu", "Option as Meta": "option",
           ]
@@ -369,13 +408,14 @@ final class Settings: Surface, NSSearchFieldDelegate {
             "Default permissions": "Used when a new chat starts.",
           ]
           nativeRows.item(
-            name, states[name] ?? "", icon: icons[name] ?? "keyboard", controls: [control])
+            NativeStrings.text(name), states[name] ?? "", icon: icons[name] ?? "keyboard", controls: [control])
           return
         }
       #endif
       let container = Surface()
       container.paint(s.panel, 8)
-      container.subviews = [s.label(name, -1), control]
+      let ink = (control as? NSControl)?.isEnabled == false ? s.muted : s.text
+      container.subviews = [s.label(NativeStrings.text(name), -1, ink), control]
       #if FOX_STORE
         if page == .general {
           if generalScroll == nil {
@@ -401,7 +441,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
       #endif
       let v = NSTextField(wrappingLabelWithString: text)
       v.font = s.font(-2)
-      v.textColor = s.text
+      v.textColor = s.muted
+      #if FOX_STORE
+        if page == .general, let doc = generalScroll?.documentView {
+          doc.addSubview(v)
+          return
+        }
+      #endif
       addSubview(v)
     }
     switch page {
@@ -411,11 +457,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
       #endif
       row(
         "Background alerts",
-        Choice("Background alerts", ["On", "Off"], p.alerts == true ? "On" : "Off") {
-          [weak self] value in
+        SettingsSwitch("Background alerts", on: p.alerts == true) { [weak self] value in
           Task { @MainActor in
-            let allowed =
-              value == "On"
+            let allowed = value
               ? try? await UNUserNotificationCenter.current().requestAuthorization(options: [
                 .alert, .badge, .sound,
               ]) : false
@@ -423,23 +467,34 @@ final class Settings: Surface, NSSearchFieldDelegate {
           }
         })
       for kind in AttentionKind.allCases {
-        row(kind.title, Choice(kind.title, ["On", "Off"], p.alertKindEnabled(kind) ? "On" : "Off") {
+        row(kind.title, SettingsSwitch(kind.title, on: p.alertKindEnabled(kind), enabled: p.alerts == true) {
           [weak self] value in
           self?.change {
             var kinds = $0.alertKinds ?? [:]
-            kinds[kind.rawValue] = value == "On"
+            kinds[kind.rawValue] = value
             $0.alertKinds = kinds
           }
         })
       }
-      row("Notification sound", Choice(
+      let sound = Choice(
         "Notification sound", ["Default", "Glass", "Pop", "Silent"], p.alertSound ?? "Default"
       ) { [weak self] value in
         self?.change { $0.alertSound = value }
-      })
+      }
+      sound.isEnabled = p.alerts == true
+      row("Notification sound", sound)
       #if !FOX_STORE
         nativeRows?.section("Workspace")
       #endif
+      let system = NativeStrings.text("System")
+      let languages = NativeStrings.languages.map {
+        (id: $0, label: Locale(identifier: $0).localizedString(forIdentifier: $0) ?? $0)
+      }
+      let label = NativeStrings.text("Language")
+      row(label, Choice(label, [system] + languages.map(\.label),
+        languages.first { $0.id == p.language }?.label ?? system) { [weak self] selected in
+          self?.change { $0.language = languages.first { $0.label == selected }?.id }
+        })
       row(
         "Chat width",
         Choice("Chat width", ["Wide", "Standard"], p.wide == false ? "Standard" : "Wide") {
@@ -447,8 +502,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
         })
       row(
         "Reopen tabs and panes",
-        Choice("Restore workspace", ["Yes", "No"], p.restore ? "Yes" : "No") { [weak self] choice in
-          self?.change { $0.restore = choice == "Yes" }
+        SettingsSwitch("Reopen tabs and panes", on: p.restore) { [weak self] value in
+          self?.change { $0.restore = value }
         })
       #if FOX_STORE
         row(
@@ -531,6 +586,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         addSubview(list)
       #endif
     case .terminal:
+      terminalTypography(row: row)
       row(
         "Prefix key",
         Choice("Prefix key", ["Off", "⌃B"], p.terminalPrefix == true ? "⌃B" : "Off") {
@@ -539,9 +595,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
         })
       row(
         "Option as Meta",
-        Choice("Option as Meta", ["Yes", "No"], p.optionMeta == true ? "Yes" : "No") {
+        SettingsSwitch("Option as Meta", on: p.optionMeta == true) {
           [weak self] value in
-          self?.change { $0.optionMeta = value == "Yes" }
+          self?.change { $0.optionMeta = value }
         })
       note(
         "⌘F searches history. ⇧⌘C starts copy mode. Enable ⌃B for pane shortcuts. Press it twice to send it to the shell."
@@ -550,6 +606,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       showShortcuts(row: row)
     #if !FOX_STORE
       case .keyboard:
+        terminalTypography(row: row)
         row(
           "Terminal prefix key",
           Choice(
@@ -564,8 +621,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
           })
         row(
           "Option as Meta",
-          Choice("Option as Meta", ["Yes", "No"], p.optionMeta == true ? "Yes" : "No") {
-            [weak self] value in self?.change { $0.optionMeta = value == "Yes" }
+          SettingsSwitch("Option as Meta", on: p.optionMeta == true) {
+            [weak self] value in self?.change { $0.optionMeta = value }
           })
         showShortcuts(row: row)
       case .maintenance, .learning, .computers, .tools, .scheduling, .worktrees,
@@ -709,9 +766,23 @@ final class Settings: Surface, NSSearchFieldDelegate {
         : "These defaults apply to new chats. Change the model for an existing chat in its composer."
     )
   }
+  private func terminalTypography(row: (String, NSView) -> Void) {
+    let p = workspace.p
+    let mono = NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask) ?? []
+    let families = mono.compactMap { NSFont(name: $0, size: 14)?.familyName }
+    let selected = p.terminalFont ?? "Menlo"
+    let fonts = Set(families + ["Menlo", selected]).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    let size = p.terminalFontSize ?? 14
+    row("Terminal font", Choice("Terminal font", fonts, selected) {
+      [weak self] font in self?.change { $0.terminalFont = font }
+    })
+    row("Terminal font size", Choice("Terminal font size", (9...32).map(String.init), String(size)) {
+      [weak self] size in self?.change { $0.terminalFontSize = Int(size) }
+    })
+  }
+
   private func showShortcuts(row: (String, NSView) -> Void) {
     let p = workspace.p
-    let s = workspace.s
     row(
       "Quick Entry (⌃⌥⌘Space)",
       Choice("Global shortcut", ["Off", "Quick Entry"], p.quick == true ? "Quick Entry" : "Off") {
@@ -719,57 +790,67 @@ final class Settings: Surface, NSSearchFieldDelegate {
         let on = $0 == "Quick Entry"
         self?.change { $0.quick = on }
       })
-    let context = "Use ↑ and ↓ to recall prompts at the composer’s first and last lines. In suggestions, use ↑ and ↓ to move, Return or Tab to choose, and Esc to close. ⌃Tab cycles tabs or panes."
-    #if !FOX_STORE
-      if let rows = subviews.compactMap({ $0 as? SettingsRows }).first {
-        rows.text(context)
-        let filtered = commandMatches
-        let shortcuts = (filtered.isEmpty ? workspace.commands : filtered)
-          .sorted { !$0.key.isEmpty && $1.key.isEmpty }
-        rows.section("Commands")
-        if shortcuts.isEmpty {
-          rows.item("Commands", "Keyboard shortcuts appear here.", icon: "keyboard")
-        }
-        for command in shortcuts {
-          let button = ShortcutButton()
-          button.title = command.shortcut.isEmpty ? "Set…" : command.shortcut
-          button.toolTip = button.title
-          button.setAccessibilityLabel(command.title + " shortcut. Delete resets.")
-          button.isBordered = false
-          button.alignment = .right
-          button.contentTintColor = s.accent
-          button.record = { [weak self] in self?.assign($0, to: command) ?? false }
-          rows.item(command.title, icon: "keyboard", controls: [button])
-        }
-        return
-      }
-    #endif
-    let help = NSTextField(wrappingLabelWithString: context)
-    help.font = s.font(-2)
-    help.textColor = s.muted
-    help.identifier = .init("Shortcut scopes")
-    addSubview(help)
-    let list = NSScrollView()
-    let doc = Surface()
-    let shortcuts = workspace.commands.sorted { !$0.key.isEmpty && $1.key.isEmpty }
-    doc.frame = NSRect(x: 0, y: 0, width: 365, height: CGFloat(shortcuts.count) * 32)
-    doc.autoresizingMask = [.width]
-    for (i, command) in shortcuts.enumerated() {
-      let y = CGFloat(i) * 32
-      doc.put(s.label(command.title, -2), 8, y, 235, 30)
-      let button = ShortcutButton()
-      button.title = command.shortcut.isEmpty ? "Set…" : command.shortcut
-      button.toolTip = button.title
-      button.setAccessibilityLabel(command.title + " shortcut. Delete resets.")
-      button.isBordered = false
-      button.contentTintColor = s.accent
-      button.record = { [weak self] in self?.assign($0, to: command) ?? false }
-      doc.put(button, 242, y, 112, 30)
-    }
-    list.documentView = doc
-    list.hasVerticalScroller = true
+    let list = OverlayScroll()
+    list.documentView = Surface()
     list.drawsBackground = false
+    list.hasVerticalScroller = true
+    shortcutsScroll = list
+    addSubview(shortcutSearch)
     addSubview(list)
+    filterShortcuts()
+  }
+
+  private func filterShortcuts() {
+    guard let list = shortcutsScroll, let doc = list.documentView as? Surface else { return }
+    let query = shortcutSearch.stringValue.split(whereSeparator: \.isWhitespace)
+    let s = workspace.s
+    let matching = workspace.commands.filter { command in
+      let index = NativeStrings.text(command.title) + " " + command.shortcut + " " + NativeStrings.text(shortcutGroup(command))
+      return query.allSatisfy { index.localizedStandardContains(String($0)) }
+    }
+    doc.subviews = []
+    var y: CGFloat = 0
+    let width = max(280, list.bounds.width)
+    shortcutLayoutWidth = list.bounds.width
+    for group in shortcutGroups {
+      let commands = matching.filter { shortcutGroup($0) == group }
+      guard !commands.isEmpty else { continue }
+      let heading = s.label(NativeStrings.text(group), -1, s.muted, .semibold)
+      doc.put(heading, 8, y + 5, width - 16, 24)
+      heading.autoresizingMask = [.width]
+      y += 31
+      for command in commands {
+        let name = s.label(NativeStrings.text(command.title), -2)
+        name.toolTip = NativeStrings.text(command.title)
+        name.autoresizingMask = [.width]
+        doc.put(name, 8, y, width - 125, 30)
+        let button = ShortcutButton()
+        button.title = command.shortcut.isEmpty ? "Set…" : command.shortcut
+        button.toolTip = button.title
+        button.setAccessibilityLabel(command.title + " shortcut. Delete resets.")
+        button.isBordered = false
+        button.alignment = .right
+        button.contentTintColor = s.accent
+        button.autoresizingMask = [.minXMargin]
+        button.record = { [weak self] in self?.assign($0, to: command) ?? false }
+        doc.put(button, width - 114, y, 102, 30)
+        y += 31
+      }
+    }
+    if matching.isEmpty {
+      doc.put(s.label(NativeStrings.text("No matching shortcuts"), -2, s.muted), 8, 5, width - 16, 26)
+      y = 36
+    }
+    doc.frame.size = NSSize(width: width, height: y)
+    list.contentView.scroll(to: .zero)
+  }
+
+  private func shortcutGroup(_ command: Command) -> String {
+    if command.group == "Terminal" || command.title.localizedStandardContains("Terminal") { return "Terminal" }
+    if ["Tab", "Pane"].contains(command.group) || command.title.localizedStandardContains("Tab") {
+      return "Tabs and panes"
+    }
+    return command.group == "Chat" ? "Chat" : "Window"
   }
   var routeName = "general"
   func navigate(_ route: String) {
@@ -814,6 +895,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
         if let web {
           put(rows, x, 62, width, 166)
           put(web, x + 6, 229, width - 12, bounds.height - 245)
+        } else if let shortcutsScroll {
+          let controlsHeight: CGFloat = page == .keyboard ? 252 : 65
+          put(rows, x, 62, width, controlsHeight)
+          let y = 66 + controlsHeight
+          put(shortcutSearch, x + 7, y, width - 14, 26)
+          put(shortcutsScroll, x + 7, y + 33, width - 14, bounds.height - y - 41)
+          if shortcutLayoutWidth != shortcutsScroll.bounds.width { filterShortcuts() }
         } else {
           put(rows, x, 62, width, bounds.height - 69)
         }
@@ -828,13 +916,20 @@ final class Settings: Surface, NSSearchFieldDelegate {
       if let generalScroll, let doc = generalScroll.documentView {
         put(generalScroll, left, 61, w - left - 15, bounds.height - 69)
         let width = generalScroll.contentSize.width
-        doc.frame.size = NSSize(width: width, height: CGFloat(doc.subviews.count) * 54)
-        for (index, row) in doc.subviews.enumerated() {
-          doc.put(row, 0, CGFloat(index) * 54, width, 50)
-          let middle = floor(width / 2)
-          row.put(row.subviews[0], 12, 12, middle - 16, 26)
-          row.put(row.subviews[1], middle, 12, middle - 12, 26)
+        var offset: CGFloat = 0
+        for row in doc.subviews {
+          if row is NSTextField {
+            doc.put(row, 10, offset + 3, width - 20, 31)
+            offset += 35
+          } else {
+            doc.put(row, 0, offset, width, 50)
+            let middle = floor(width / 2)
+            row.put(row.subviews[0], 12, 12, middle - 16, 26)
+            row.put(row.subviews[1], middle, 12, middle - 12, 26)
+            offset += 54
+          }
         }
+        doc.frame.size = NSSize(width: width, height: offset)
         return
       }
     #endif
@@ -847,8 +942,12 @@ final class Settings: Surface, NSSearchFieldDelegate {
           continue
         }
       #endif
-      if v is NSScrollView || v is Browser {
+      if v === shortcutSearch {
+        put(shortcutSearch, left, y, w - left - 20, 26)
+        y += 33
+      } else if v is NSScrollView || v is Browser {
         put(v, left, y, w - left - 20, bounds.height - y - 16)
+        if v === shortcutsScroll && shortcutLayoutWidth != v.bounds.width { filterShortcuts() }
       } else if v is NSButton {
         put(v, w - 180, y, 148, 30)
         y += 40

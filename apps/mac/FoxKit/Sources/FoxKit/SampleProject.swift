@@ -14,6 +14,15 @@ struct SampleProject {
     +    center = anchor + offset * scale
      }
     """
+  static let mapPreview = Data(base64Encoded: """
+    iVBORw0KGgoAAAANSUhEUgAAAHgAAABQCAIAAABd+SbeAAABeElEQVR42u3YvU3EQBCG4a+XK4GYCk4UQEgpxGSEVxANUAk5
+    AcFJBPxIZ3t39puZV3pzjx6t7PHq8fVCAQkCoIEmoIEGGgWggSaggQYaBaCBJqDH9Pn+/DugpxMf5wZ6m/Jua6CBdlXeZw00
+    0EADDTTQQOMLNHs00EBz18HtHazcRwNNQAMNNApAA52lu6eHa0BHKDtYqwOxA7daKS+0VivihdzqqRxvrZ7E8dxqrhxmrebE
+    YdxK+tcwXHm2teIPnSfxbG7lWmYDlCdZK8syG0Y8iVsO701P5bHWMt+xFhKP5ZbzjmWiPMRazl9/w0KhexIftBbEMdyCOMZa
+    Y4k/3l6uwb0B+sjjW4nvhx44RB/xbdDz5uggfhN02DTlxf+FXjVQYfE/oB3GqipuB11Y3BS6qrgvdD1xnc73KfoWzzLwj5Ru
+    4qTiSnpA0oknhs4lXgE6hXgpaGfxmtCG4sWhfcS7QC8Xbwe9SrwvdLA40EHiQAeJAx0k/gULhopRiuWAHgAAAABJRU5ErkJg
+    gg==
+    """, options: .ignoreUnknownCharacters) ?? Data()
   static let report = Data(
     "Sample field report · North Ridge\nPinch near the trail marker. The marker drifts toward the edge of the screen."
       .utf8)
@@ -185,6 +194,7 @@ struct SampleProject {
 extension FixtureServer: ProjectReader {
   package func directory(_ id: String) -> String? { "/sample/trail-atlas" }
   package func asset(_ resource: [String: String]) throws -> Data {
+    if resource["_tag"] == "workspace-file" && resource["path"] == "Preview.png" { return SampleProject.mapPreview }
     guard resource["attachmentId"] == "field-report" else { throw FoxClientError.invalidFrame }
     return SampleProject.report
   }
@@ -242,5 +252,62 @@ extension FixtureServer: ProjectReader {
       query.isEmpty
       || [entry.title, entry.body ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
     return Decisions(entries: match ? [entry] : [], nextCursor: nil)
+  }
+}
+
+
+extension FixtureServer: ProjectFilesReader {
+  package func projectEntries(cwd: String, directory: String?, query: String) -> ProjectFileEntries {
+    let directories = ["Sources", "Tests"]
+    let files = ["Preview.png", "Sources/MapCamera.swift", "Tests/MapCameraTests.swift"]
+    let entries: [ProjectFileEntry]
+    if !query.isEmpty {
+      entries = files.filter { $0.localizedStandardContains(query) }.map {
+        .init(path: $0, kind: "file", ignored: nil)
+      }
+    } else if let directory {
+      entries = files.filter { $0.hasPrefix(directory + "/") }.map {
+        .init(path: $0, kind: "file", ignored: nil)
+      }
+    } else {
+      entries = directories.map { .init(path: $0, kind: "directory", ignored: nil) }
+        + [.init(path: "Preview.png", kind: "file", ignored: nil)]
+    }
+    return .init(entries: entries, truncated: false)
+  }
+
+  package func projectFile(_ path: String, chat: String) -> (text: String, truncated: Bool) {
+    ("""
+    import CoreGraphics
+
+    struct MapCamera {
+      var center: CGPoint
+
+      mutating func zoom(by scale: CGFloat, at anchor: CGPoint) {
+        let offset = center - anchor
+        center = anchor + offset * scale
+      }
+    }
+    """, false)
+  }
+
+  package func openProjectFile(cwd: String, path: String, line: Int?) throws {
+    throw FoxClientError.rejected("The sample project has no editor.")
+  }
+}
+
+
+extension FixtureServer: ServerFolderReader {
+  package func browseFolders(_ path: String) -> ServerFolders {
+    switch path {
+    case "~", "~/", "/sample/":
+      return .init(parentPath: "/sample",
+        entries: [.init(name: "trail-atlas", fullPath: "/sample/trail-atlas")])
+    case "/sample/trail-atlas/":
+      return .init(parentPath: "/sample/trail-atlas",
+        entries: [.init(name: "Sources", fullPath: "/sample/trail-atlas/Sources")])
+    default:
+      return .init(parentPath: "/sample", entries: [])
+    }
   }
 }

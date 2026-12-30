@@ -152,6 +152,8 @@ struct WireThread: Codable, Sendable {
   let latestRunCompletedAt: String?
   let latestRunQuiet: Bool?
   let lastResultAt: String?
+  let group: NamedChatGroup?
+  let settledOverride, snoozedUntil, snoozedAt: String?
 }
 
 struct WireSnapshot: Codable, Sendable {

@@ -5,6 +5,7 @@
   extension Inspector {
     func refreshIndex(_ checkout: Checkout) async {
       localIndex = nil
+      unstagedPaths = nil
       serverIndex = nil
       guard checkout.isRepo, let root = checkout.workingTree.rootPath,
         let branch = checkout.refName,
@@ -19,10 +20,12 @@
       // Local hunk staging also works with hosts that predate the index RPC.
       guard workspace?.owner?.root.destination?.local == true, root.hasPrefix("/") else { return }
       let index = LocalGitIndex(root: URL(filePath: root), branch: branch)
-      guard let files = try? await Task.detached(operation: { try index.stagedPaths() }).value
-      else { return }
+      guard let files = try? await Task.detached(operation: {
+        (staged: try index.stagedPaths(), unstaged: try index.unstagedPaths())
+      }).value else { return }
       localIndex = index
-      staged = files
+      staged = files.staged
+      unstagedPaths = files.unstaged
     }
 
     func clearPatchControls() {
@@ -55,16 +58,8 @@
     }
 
     private func addPatchControls(_ index: LocalGitIndex, path: String) {
-      let scope = Choice(
-        "Changes to show", ["Unstaged", "Staged"], showStaged ? "Staged" : "Unstaged"
-      ) {
-        [weak self] selected in
-        guard let self else { return }
-        showStaged = selected == "Staged"
-        diff(path)
-      }
       patchControls.spacing = 6
-      let fileRow = NSStackView(views: [scope])
+      let fileRow = NSStackView()
       fileRow.spacing = 6
       patchControls.orientation = .vertical
       patchControls.alignment = .leading
