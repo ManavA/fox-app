@@ -5,6 +5,7 @@ enum Block {
   case prose(String)
   case code(String, String)
   case picture(String, String)
+  case table(String)
   static func split(_ text: String) -> [Block] {
     var parts = [Block]()
     var lines = [String]()
@@ -18,11 +19,25 @@ enum Block {
       }
       lines = []
     }
-    for line in text.components(separatedBy: "\n") {
+    let source = text.components(separatedBy: "\n")
+    var index = 0
+    while index < source.count {
+      let line = source[index]
+      index += 1
       if line.hasPrefix("```") {
         flush()
         language =
           language == nil ? String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces) : nil
+      } else if language == nil, index < source.count,
+        let header = Style.tableCells(line), let rules = Style.tableCells(source[index]),
+        header.count == rules.count, rules.allSatisfy(Style.isTableSeparator) {
+        flush()
+        let start = index - 1
+        index += 1
+        while index < source.count, Style.tableCells(source[index])?.count == header.count {
+          index += 1
+        }
+        parts.append(.table(source[start..<index].joined(separator: "\n")))
       } else if language == nil, line.contains("![") {
         var tail = line[...]
         while let range = tail.range(of: #"!\[[^\]]*\]\([^)]+\)"#, options: .regularExpression) {
@@ -73,20 +88,28 @@ extension MessageRow {
   func renderBlocks(_ item: ChatMessage, _ s: Style, _ width: CGFloat) -> Surface {
     let stack = Surface()
     var y: CGFloat = 0
-    for part in Block.split(item.text) {
+    for (index, part) in Block.split(item.text).enumerated() {
       switch part {
-      case .prose(let value):
+      case .prose(let value), .table(let value):
         var segment = item
         segment.text = value
-        let label = NSTextField(wrappingLabelWithString: "")
-        label.attributedStringValue = decorate(s.rich(segment), in: label, style: s)
-        label.isSelectable = true
-        let height =
-          ceil(
-            label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1_000_000))
-              .height) + 2
-        stack.put(label, 0, y, width, height)
-        y += height + 12
+        let table: Bool
+        if case .table = part { table = true } else { table = false }
+        let measure = table ? width : min(width, s.readingMeasure)
+        let prose = TranscriptText()
+        prose.openFile = openFileLink
+        let height = prose.bind(decorate(s.rich(segment), in: prose, style: s), width: measure)
+        stack.put(prose, 0, y, measure, height)
+        y += height
+        if table {
+          let copy = s.button("Copy table", "doc.on.doc") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(value, forType: .string)
+          }
+          stack.put(copy, width - 25, y + 2, 25, 24)
+          y += 26
+        }
+        y += 10
       case .picture(let alt, let path):
         let button = PreviewButton(alt.isEmpty ? "Image" : alt, style: s)
         stack.put(button, 0, y, width, 142)
@@ -110,9 +133,22 @@ extension MessageRow {
       case .code(let language, let source):
         let card = Surface()
         card.paint(s.codeBackground, 8, s.line)
-        let copy = s.button("Copy code", "doc.on.doc") {
+        let bar = Surface()
+        bar.paint(s.canvas.mixed(toward: s.codeBackground, amount: s.dark ? 0.4 : 0.22), 7)
+        card.put(bar, 1, 1, width - 2, 30)
+        let copy = s.button("Copy code", "doc.on.doc") {}
+        copy.run = { [weak copy] in
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(source, forType: .string)
+          copy?.setAccessibilityLabel("Copied")
+          copy?.toolTip = "Copied"
+          copy?.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
+          Task { @MainActor [weak copy] in
+            try? await Task.sleep(for: .seconds(2))
+            copy?.setAccessibilityLabel("Copy code")
+            copy?.toolTip = "Copy code"
+            copy?.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+          }
         }
         let scroll = OverlayScroll.forText()
         let text = scroll.documentView as! NSTextView
@@ -128,12 +164,16 @@ extension MessageRow {
         }
         let lines = source.utf8.reduce(1) { $0 + ($1 == 10 ? 1 : 0) }
         let height = min(380, ceil(CGFloat(lines) * (s.size + 3) + 10))
-        let name = s.label(language.isEmpty ? "Code" : language, -2, s.codeMuted)
+        let languages = ["typescript": "TS", "ts": "TS", "javascript": "JS", "js": "JS",
+          "swift": "SW", "bash": "$", "sh": "$", "zsh": "$", "shell": "$", "python": "PY"]
+        let name = s.label(languages[language.lowercased()] ?? (language.isEmpty ? "Code" : language),
+          -3, s.codeMuted, .medium)
+        name.setAccessibilityLabel(language.isEmpty ? "Code" : language)
         let nameHeight = ceil(name.fittingSize.height)
         card.put(name, 12, floor((32 - nameHeight) / 2), width - 82, nameHeight)
         card.put(copy, width - 33, 4, 24, 24)
         card.put(wrap, width - 61, 4, 24, 24)
-        card.put(scroll, 6, 31, width - 12, height)
+        card.put(scroll, 8, 32, width - 16, height + 3)
         func update(_ wrapped: Bool, text: NSTextView, scroll: OverlayScroll, button: ActionButton)
         {
           guard let container = text.textContainer, let manager = text.layoutManager else { return }
@@ -167,10 +207,19 @@ extension MessageRow {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY))
           }
         }
-        update(false, text: text, scroll: scroll, button: wrap)
+        let wrapKey = item.id + ":" + String(index)
+        let wrapState = codeWrapState
+        update(wrapState?.enabled.contains(wrapKey) == true, text: text, scroll: scroll, button: wrap)
         wrap.run = { [weak text, weak scroll, weak wrap] in
           guard let text, let scroll, let wrap else { return }
-          update(text.isHorizontallyResizable, text: text, scroll: scroll, button: wrap)
+          let wrapped = text.isHorizontallyResizable
+          if wrapped { wrapState?.enabled.insert(wrapKey) } else { wrapState?.enabled.remove(wrapKey) }
+          update(wrapped, text: text, scroll: scroll, button: wrap)
+        }
+        if let command = Block.shellCommand(language, source: source), !item.streaming, let runCode {
+          let run = s.button("Run in terminal", "play") { runCode(command) }
+          run.contentTintColor = s.codeMuted
+          card.put(run, width - 89, 4, 24, 24)
         }
         var h = height + 37
         if language.lowercased() == "mermaid" {

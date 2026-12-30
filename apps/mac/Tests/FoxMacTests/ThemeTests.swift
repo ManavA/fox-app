@@ -422,6 +422,7 @@ extension NativeThemeTests {
         createdAt: .distantPast))
     func ink(_ word: String, options: NSString.CompareOptions = []) throws -> NSColor {
       let range = (value.string as NSString).range(of: word, options: options)
+      try #require(range.location != NSNotFound)
       return try #require(
         value.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor)
     }
@@ -430,9 +431,12 @@ extension NativeThemeTests {
       try ink("'clean'")
         == style.code["string"]?.readable(on: [style.inlineCodeSurface]))
     #expect(try ink("42") == style.code["number"]?.readable(on: [style.inlineCodeSurface]))
-    for path in ["Sources/file.swift", "/sample/My Docs/file.swift"] {
-      #expect(try ink(path) == style.blue.readable(on: [style.inlineCodeSurface]))
+    #expect(try ink("SW file.swift") == style.blue.readable(on: [style.inlineCodeSurface]))
+    var paths = [String]()
+    value.enumerateAttribute(.link, in: NSRange(location: 0, length: value.length)) { link, _, _ in
+      if let url = link as? URL, let file = TranscriptFileLink(url: url) { paths.append(file.path) }
     }
+    #expect(paths == ["Sources/file.swift", "/sample/My Docs/file.swift"])
     #expect(style.inlineCode != style.text)
     for value in ["Math.abs(a - b)", "origin/main", "z-ai/glm-5.3", "patches/subdir/"] {
       #expect(try ink(value) == style.inlineCode)
@@ -468,8 +472,8 @@ extension NativeThemeTests {
         proposal: nil, groupCount: nil, showGroup: false, toggleGroup: {}, failure: nil,
         toggle: {}, respond: { _ in })
       let bubble = row.subviews[0].frame
-      #expect(bubble.maxX == 584)
-      let cap: CGFloat = (width - 32) * 0.75
+      #expect(bubble.minX == MessageRow.gutter(width))
+      let cap = width - 2 * MessageRow.gutter(width)
       #expect(short ? bubble.width < 140 : bubble.width == cap)
     }
   }

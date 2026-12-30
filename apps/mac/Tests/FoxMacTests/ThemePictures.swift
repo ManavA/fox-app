@@ -1020,3 +1020,220 @@ struct ThemePictures {
     return NSBitmapImageRep(cgImage: image)
   }
 }
+
+extension ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_CONVERSATION_PICTURES"] != nil))
+  func captureConversationParity() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let root = URL(filePath: try #require(env["FOX_CONVERSATION_PICTURES"]))
+    let bitmap = env["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    let fixture = FixtureServer(sample: true)
+    var shell = fixture.shell().makeAsyncIterator()
+    let state = try #require(try await shell.next())
+    let window = CaptureWindow(contentRect: NSRect(x: 40, y: 40, width: 1440, height: 900),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
+      defer: false)
+    let app = Application(server: fixture, live: false, window: window)
+    defer { window.close() }
+    let workspace = app.workspace
+    workspace.providers = await fixture.providers()
+    workspace.update(state)
+    let started = Date().addingTimeInterval(-39)
+    let run = "route-check"
+    let prompt = ChatMessage(id: "prompt", role: .user,
+      text: "Fix the distance result so it stays nonnegative, run git diff, then explain the result in Markdown with a table and a code example.",
+      createdAt: started, runID: run)
+    let failedOutput = (["AssertionError: values do not match", "-5 !== 5", "",
+      "    at checkDistance (Tests/DistanceTests.swift:14)", ""] +
+      (1...26).map { "Fixture case \($0): expected a nonnegative result" }).joined(separator: "\n")
+    let commands = ["git status --short", "git status --short", "cat Sources/Distance.swift",
+      "cat Tests/DistanceTests.swift README.md", "swift test --filter DistanceTests",
+      "git diff --check", "swift test --filter DistanceTests"].enumerated().map { index, command in
+      ChatMessage(id: "command-\(index)", role: .tool, text: command,
+        createdAt: started.addingTimeInterval(Double(index) * 4 + 2), duration: 2, isCommand: true,
+        runID: run, state: index == 4 ? .failed : .completed,
+        detail: .tool(input: command, output: index == 4 ? failedOutput : index == 6
+          ? "Tests: 4 passed, 0 failed" : "", exitCode: index == 4 ? 1 : 0))
+    }
+    let edit = ChatMessage(id: "edit", role: .diff, text: "Sources/Distance.swift",
+      createdAt: started.addingTimeInterval(23), additions: 1, deletions: 1, runID: run,
+      detail: .diff(path: "Sources/Distance.swift",
+        patch: "@@ -1,3 +1,3 @@\n func distance(_ a: Int, _ b: Int) -> Int {\n-  return a - b\n+  return abs(a - b)\n }"))
+    let work = (commands + [edit]).sorted { $0.createdAt < $1.createdAt }
+    let answer = ChatMessage(id: "answer", role: .assistant, text: """
+      ## Distance fix
+      - Updated `Sources/Distance.swift:1` to use `abs(a - b)`, so swapping the inputs gives the same nonnegative distance.
+      - Ran `git diff --check`. The test suite passed all four fixture cases.
+
+      | Call | Result |
+      | --- | ---: |
+      | `distance(3, 8)` | 5 |
+      | `distance(8, 3)` | 5 |
+
+      ```swift
+      func distance(_ a: Int, _ b: Int) -> Int {
+        return abs(a - b)
+      }
+      ```
+
+      ```bash
+      git diff --check
+      ```
+      """, createdAt: started.addingTimeInterval(39), runID: run)
+    var frame = 0
+    for mode in [Mode.light, .dark] {
+      let folder = root.appending(path: mode.rawValue.lowercased())
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      var preferences = Preferences()
+      preferences.mode = mode
+      preferences.look = .fox
+      workspace.apply(preferences)
+      window.setContentSize(NSSize(width: 1440, height: 900))
+      workspace.layoutSubtreeIfNeeded()
+      let chat = try #require(workspace.focused)
+      let transcript = chat.transcript
+      func views(_ view: NSView) -> [NSView] {
+        view.subviews + view.subviews.flatMap(views)
+      }
+      func shot(_ name: String) async throws {
+        frame += 1
+        try await capture(window, name, style: workspace.s, frameNumber: frame, in: folder,
+          bitmap: bitmap, menu: nil, anchor: nil, terminal: nil)
+      }
+      var thinking = ChatMessage(id: "thinking", role: .tool,
+        text: "I’ll check both directions and the zero-distance case.",
+        createdAt: .now, runID: run, state: .running, detail: .thinking)
+      transcript.accept(.snapshot([prompt] + work + [thinking]))
+      transcript.toggle("thinking")
+      chat.working = true
+      chat.activeRunID = run
+      transcript.scrollToEnd()
+      try await shot("conversation-running")
+      var running = try #require(commands.last)
+      running.state = .running
+      running.detail = .tool(input: "swift test --filter DistanceTests", output: nil, exitCode: nil)
+      transcript.accept(.upsert(running))
+      transcript.flush()
+      try await shot("composer-running")
+      chat.working = false
+      chat.activeRunID = nil
+      thinking.state = .completed
+      thinking.duration = 3
+      transcript.accept(.snapshot([prompt] + work + [answer]))
+      transcript.scrollToStart()
+      try await shot("conversation-finished-collapsed")
+      transcript.toggleRun(run)
+      transcript.toggleGroup(try #require(work.first?.id))
+      transcript.scrollToStart()
+      try await shot("conversation-finished-expanded")
+      transcript.scrollToMessage("command-4")
+      try await shot("conversation-long-command-output")
+      transcript.toggle("edit")
+      transcript.scrollToMessage("edit")
+      try await shot("conversation-diff-expanded")
+      transcript.scrollToEnd()
+      try await shot("conversation-table-and-code")
+      if let event = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+        trackingNumber: 1, userData: nil) {
+        transcript.sheet.subviews.compactMap { $0 as? MessageRow }.first { row in
+          views(row).contains { $0.accessibilityLabel() == "Copy answer" }
+        }?.mouseEntered(with: event)
+      }
+      try await shot("conversation-message-actions-hover")
+      chat.showFind()
+      chat.findBar.field.stringValue = "distance"
+      chat.findBar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+      try await shot("conversation-find-in-chat")
+      chat.hideFind()
+      var worker = ChatMessage(id: "worker", role: .tool, text: "Review fixtures", createdAt: started,
+        duration: 4, runID: "worker-run", state: .completed,
+        detail: .tool(input: "Review the fixture coverage.", output: "Both directions are covered.", exitCode: nil),
+        activityVerb: "Subagent", activitySubject: "Fixture review", targetChatID: "worker-fixture",
+        activityDriver: "codex")
+      let activeWorker = ChatMessage(id: "worker-active", role: .tool, text: "Review route labels",
+        createdAt: Date().addingTimeInterval(-2), runID: "worker-run", state: .running,
+        detail: .tool(input: "Review route labels", output: nil, exitCode: nil),
+        activityVerb: "Subagent", activitySubject: "Route labels", activityDriver: "claudeAgent")
+      transcript.accept(.snapshot([prompt, answer, worker, activeWorker]))
+      transcript.scrollToEnd()
+      try await shot("conversation-subagents")
+      worker.state = .failed
+      worker.text = "Usage limit reached"
+      worker.activityVerb = nil
+      worker.activitySubject = nil
+      worker.failureClass = "usage_limit"
+      worker.retryAt = Date().addingTimeInterval(1800)
+      worker.detail = .tool(input: nil, output: "Retry after 4:30 PM.", exitCode: nil)
+      transcript.accept(.snapshot([prompt, answer, worker]))
+      transcript.scrollToEnd()
+      try await shot("conversation-error")
+      var attachment = prompt
+      attachment.attachments = [
+        .init(type: .file, id: "field-report", name: "route-notes.txt", mimeType: "text/plain", sizeBytes: 128),
+        .init(type: .image, id: "sample-route", name: "route-preview.png", mimeType: "image/png", sizeBytes: 128),
+      ]
+      transcript.accept(.snapshot([attachment] + work + [answer]))
+      transcript.toggle("prompt")
+      transcript.scrollToStart()
+      let preview = try #require(views(transcript).compactMap { $0 as? PreviewButton }
+        .first(where: { $0.accessibilityLabel() == "Preview route-preview.png" }))
+      preview.show(SampleProject.mapPreview)
+      try await shot("conversation-attachment")
+      let request = ChatMessage(id: "question", role: .question, text: "Which checks should run?",
+        createdAt: .now, requestID: "question-request", state: .waiting, detail: .questions([
+          .init(id: "checks", text: "Which checks should run?", choices: [
+            .init(label: "Unit tests", value: "unit", description: "Validate the distance function."),
+            .init(label: "UI tests", value: "ui", description: "Open the route preview."),
+          ], allowsText: true, multiple: true),
+        ]))
+      transcript.accept(.snapshot([prompt, answer, request]))
+      transcript.scrollToEnd()
+      try await shot("question-card")
+      let approval = ChatMessage(id: "approval", role: .question, text: "Run tests?",
+        createdAt: .now, requestKind: "command-execution", requestID: "approval-request", state: .waiting,
+        detail: .approval(prompt: "Run tests?", command: "swift test --filter DistanceTests", choices: [
+          .init(decision: .accept, label: "Allow once", warning: nil, scope: nil),
+          .init(decision: .acceptForSession, label: "Allow for this chat", warning: nil, scope: nil),
+          .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
+        ], decision: nil))
+      transcript.accept(.snapshot([prompt, answer, approval]))
+      transcript.scrollToEnd()
+      try await shot("approval-card")
+      let plan = ChatMessage(id: "plan", role: .assistant,
+        text: "## Proposed plan\n\n1. Reproduce the reversed coordinates.\n2. Update the distance function.\n3. Run the fixture tests.",
+        createdAt: .now, proposedPlan: true)
+      transcript.accept(.snapshot([prompt, answer, plan]))
+      transcript.toggle("plan")
+      transcript.scrollToEnd()
+      try await shot("plan-card")
+      transcript.toggle("plan")
+      try await shot("plan-card-collapsed")
+      let history = (0..<16).flatMap { index in
+        [ChatMessage(id: "prompt-\(index)", role: .user,
+          text: "Check fixture case \(index + 1).", createdAt: started),
+          ChatMessage(id: "answer-\(index)", role: .assistant,
+            text: "The route preview passed fixture case \(index + 1).", createdAt: .now)]
+      }
+      transcript.accept(.snapshot(history))
+      transcript.scrollToStart()
+      transcript.setTurnPreview(true)
+      try await shot("conversation-minimap")
+      transcript.setTurnPreview(false)
+      transcript.accept(.snapshot([prompt] + work + [answer]))
+      transcript.scrollToStart()
+      try await shot("conversation-scroll-to-end")
+      for width in [700, 900] {
+        window.setContentSize(NSSize(width: width, height: 700))
+        workspace.layoutSubtreeIfNeeded()
+        transcript.scrollToStart()
+        try await shot("workspace-\(width)x700")
+      }
+    }
+  }
+}

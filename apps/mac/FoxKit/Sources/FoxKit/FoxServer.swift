@@ -115,11 +115,29 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   package var proposedPlan: Bool?
   package var activityVerb: String?
   package var activitySubject: String?
+  package var scheduledTaskID: String?
+  package var inputIntent: String?
+  package var deliveryState: RowState?
+  package var sending: Bool?
+  package var responseCapability: String?
+  package var failureClass: String?
+  package var retryAt: Date?
+  package var verificationURL: String?
+  package var localBaseRef: String?
+  package var retryPreparation: Bool?
+  package var targetChatID: String?
+  package var activityDriver: String?
+  package var contextTokens: Int?
+  package var assistantPhase: String?
+  package var projectedItemID: String?
+  package var runState: String?
+  package var runStartedAt: Date?
+  package var runCompletedAt: Date?
 }
 
 extension ChatMessage {
   package static func outgoing(id: String, text: String, attachments: [Attachment]) -> Self {
-    Self(id: id, role: .user, text: text, createdAt: .now, attachments: attachments)
+    Self(id: id, role: .user, text: text, createdAt: .now, attachments: attachments, sending: true)
   }
 }
 

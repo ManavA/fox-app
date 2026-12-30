@@ -101,6 +101,30 @@ final class Transcript: OverlayScroll {
   private var expanded = Set<String>()
   private var groupSizes = [Int: Int]()
   private var indentedRows = Set<Int>()
+  private var foldedRows = Set<Int>()
+  private var runs = [Int: TranscriptRun]()
+  private var openedRuns = Set<String>()
+  private var groupTitles = [Int: String]()
+  private var lastActivityByID = [String: Bool]()
+  private var outputStates = [String: TranscriptOutputState]()
+  private let codeWrap = TranscriptCodeWrap()
+  private lazy var speech: TranscriptSpeech = {
+    let value = TranscriptSpeech()
+    value.changed = { [weak self] id in self?.invalidate(id) }
+    return value
+  }()
+  private var details = Set<String>()
+  private var proofs = [String: TranscriptProof]()
+  private var openProofs = Set<String>()
+  private var questionDrafts = [String: TranscriptQuestionDraft]()
+  private var latestAnswerID: String?
+  private func suppress(_ item: ChatMessage) -> Bool {
+    item.streaming && emptyAnswer(item)
+  }
+  private func emptyAnswer(_ item: ChatMessage) -> Bool {
+    item.isAnswer && item.attachments.isEmpty
+      && item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
   #if !FOX_STORE
     var rewind: ((ChatMessage) -> Void)?
     private(set) var showToolDetails = false
@@ -112,8 +136,10 @@ final class Transcript: OverlayScroll {
       }
       if enabled {
         openedGroups.formUnion(groupSizes.keys.map { items[$0].id })
+        openedRuns.formUnion(runs.values.map(\.id))
       } else {
         openedGroups.removeAll()
+        openedRuns.removeAll()
       }
       regroup()
       refresh(follow: following)
@@ -130,17 +156,89 @@ final class Transcript: OverlayScroll {
     }
   }
   private func regroup() {
-    for (i, count) in groupSizes {
-      for j in i..<(i + count) where heights[j] == 0 { heights[j] = ActivityRow.minimumHeight }
-      changed.insert(i)
-    }
+    for index in foldedRows where heights[index] == 0 { heights[index] = ActivityRow.minimumHeight }
+    changed.formUnion(groupSizes.keys)
+    changed.formUnion(runs.keys)
+    changed.formUnion(foldedRows)
     changed.formUnion(indentedRows)
+    foldedRows.removeAll(keepingCapacity: true)
+    runs.removeAll(keepingCapacity: true)
+    groupTitles.removeAll(keepingCapacity: true)
     indentedRows.removeAll(keepingCapacity: true)
     groupSizes.removeAll(keepingCapacity: true)
+    var answers = [String: Date]()
+    var evidence = [String: TranscriptProof]()
+    var starts = [String: Date]()
+    var active = Set<String>()
+    var completedRuns = [String: Date]()
+    let matchingRuns = Set(matchingGroups.compactMap { indices[$0].flatMap { items[$0].runID } })
+    let previousAnswer = latestAnswerID
+    latestAnswerID = items.last(where: { $0.isAnswer && !$0.streaming && !emptyAnswer($0) })?.id
+    if previousAnswer != latestAnswerID {
+      if let previousAnswer, let index = indices[previousAnswer] { changed.insert(index) }
+      if let latestAnswerID, let index = indices[latestAnswerID] { changed.insert(index) }
+    }
+    for item in items {
+      guard let run = item.runID else { continue }
+      if let started = item.runStartedAt { starts[run] = started }
+      else if starts[run] == nil { starts[run] = item.createdAt }
+      if let ended = item.runCompletedAt, item.runState == "completed" { completedRuns[run] = ended }
+      if item.activityInProgress || item.streaming { active.insert(run) }
+      if item.isTranscriptWork { evidence[run, default: TranscriptProof()].record(item) }
+      if item.isAnswer, !item.streaming, !item.text.isEmpty || !item.attachments.isEmpty {
+        answers[run] = item.createdAt
+      }
+    }
+    for index in items.indices where !items[index].streaming && emptyAnswer(items[index]) {
+      if let run = items[index].runID, active.contains(run), completedRuns[run] == nil {
+        foldedRows.insert(index)
+      }
+    }
+    proofs = evidence.filter { !$0.value.files.isEmpty }
+    var headed = Set<String>()
     var cursor = 0
     while cursor < items.count {
       let i = cursor
       cursor += 1
+      if let id = items[i].runID, items[i].isTranscriptWork {
+        while cursor < items.count && items[cursor].runID == id && items[cursor].isTranscriptWork {
+          cursor += 1
+        }
+        let range = i..<cursor
+        let steps = items[range]
+        let finished = completedRuns[id] != nil || (answers[id] != nil && !active.contains(id))
+        let expanded = !finished || openedRuns.contains(id) || matchingRuns.contains(id)
+        if headed.insert(id).inserted {
+          let start = starts[id] ?? items[i].createdAt
+          let date = completedRuns[id] ?? answers[id] ?? Date()
+          let elapsed = max(0, date.timeIntervalSince(start))
+          runs[i] = TranscriptRun(id: id, started: start, elapsed: elapsed,
+            finished: finished, expanded: expanded, ended: date)
+        }
+        if !expanded {
+          for index in range where runs[index] == nil { foldedRows.insert(index) }
+          groupSizes[i] = range.count
+          continue
+        }
+        groupSizes[i] = range.count
+        groupTitles[i] = ChatMessage.workSummary(steps)
+        changed.insert(i)
+        let commands = range.filter { items[$0].isCommand == true }
+        let lastCommands = Set(commands.suffix(2))
+        let expandedGroup = openedGroups.contains(items[i].id) || matchingGroups.contains(items[i].id)
+        indentedRows.formUnion(range)
+        if !expandedGroup && range.count > 3 {
+          for index in range.dropFirst()
+          where !lastCommands.contains(index) && !items[index].workFailed
+            && items[index].role != .diff && !items[index].activityInProgress
+            && items[index].activityVerb != "Subagent" {
+            foldedRows.insert(index)
+          }
+          let omitted = commands.filter { foldedRows.contains($0) }.count
+          if omitted > 0 { groupTitles[i, default: ""] += " · +\(omitted)" }
+        }
+        continue
+      }
       guard quiet(items[i]) else { continue }
       while cursor < items.count && items[cursor].runID == items[i].runID && quiet(items[cursor]) {
         cursor += 1
@@ -154,12 +252,21 @@ final class Transcript: OverlayScroll {
         changed.formUnion(range)
       } else {
         for j in (i + 1)..<cursor {
-          heights[j] = 0
-          visible.removeValue(forKey: j)?.removeFromSuperview()
+          foldedRows.insert(j)
         }
       }
     }
+    for index in foldedRows {
+      heights[index] = 0
+      visible.removeValue(forKey: index)?.removeFromSuperview()
+    }
     reindex(0)
+  }
+  func toggleRun(_ id: String) {
+    let follow = following
+    openedRuns.formSymmetricDifference([id])
+    regroup()
+    refresh(follow: follow)
   }
   func toggleGroup(_ id: String) {
     let follow = following
@@ -173,6 +280,10 @@ final class Transcript: OverlayScroll {
   private var matchingDetails = Set<String>()
   private var matches = [(id: String, occurrence: Int)]()
   private var selectedMatch: Int?
+  private var serverMatch: TranscriptSearchResult?
+  private var searchTask: Task<Void, Never>?
+  private var searchGeneration = 0
+  var searchStateChanged: ((TranscriptFindState) -> Void)?
   private var destinationMessage: String?
   var matchChanged: ((Int?, Int) -> Void)?
 
@@ -195,8 +306,48 @@ final class Transcript: OverlayScroll {
     let term = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
     let changedQuery = term != query
     query = term
-    if changedQuery { selectedMatch = nil }
-    indexMatches(reveal: changedQuery)
+    if changedQuery {
+      selectedMatch = nil
+      serverMatch = nil
+      searchTask?.cancel()
+      searchGeneration += 1
+    }
+    if !query.isEmpty, conversation?.server is RemoteServer {
+      if changedQuery || serverMatch == nil { searchServer(at: 0) }
+      indexMatches()
+    } else {
+      searchStateChanged?(.ready)
+      indexMatches(reveal: changedQuery)
+    }
+  }
+
+  func retryFind() { searchServer(at: serverMatch?.activeIndex ?? 0) }
+
+  private func searchServer(at index: Int) {
+    guard let chat = conversation, let remote = chat.server as? RemoteServer, !query.isEmpty else { return }
+    searchTask?.cancel()
+    searchGeneration += 1
+    let generation = searchGeneration
+    let term = query
+    let id = chat.id
+    let dark = style.dark
+    searchStateChanged?(.loading)
+    searchTask = Task { [weak self] in
+      do {
+        let result = try await remote.searchTranscript(chat: id, query: term, index: index, dark: dark)
+        guard let self, !Task.isCancelled, generation == searchGeneration else { return }
+        serverMatch = result
+        searchStateChanged?(.ready)
+        indexMatches()
+        if let match = result.match {
+          if let row = indices[match.entryId], items[row].needsBody { load(items[row]) }
+          revealDestination(match.entryId)
+        }
+      } catch {
+        guard let self, !Task.isCancelled, generation == searchGeneration else { return }
+        searchStateChanged?(.failed)
+      }
+    }
   }
 
   private func indexMatches(reveal: Bool = false) {
@@ -220,10 +371,16 @@ final class Transcript: OverlayScroll {
         let count = segments.reduce(0) { $0 + ChatFind.ranges(in: $1, query: query).count }
         if count > 0 {
           if let group { groups.insert(items[group].id) }
-          if item.role == .tool || item.role == .diff || item.text.hasPrefix("<think>") {
+          if item.role == .tool || item.role == .diff || item.role == .user || item.text.hasPrefix("<think>") {
             details.insert(item.id)
           }
           matches.append(contentsOf: (0..<count).map { (item.id, $0) })
+        }
+      }
+      if let hit = serverMatch?.match, let index = indices[hit.entryId] {
+        details.insert(hit.entryId)
+        if let group = groupSizes.keys.first(where: { $0 <= index && index < $0 + groupSizes[$0, default: 0] }) {
+          groups.insert(items[group].id)
         }
       }
     } else {
@@ -238,11 +395,19 @@ final class Transcript: OverlayScroll {
       matches.firstIndex { $0.id == match.id && $0.occurrence == match.occurrence }
     } ?? 0
     changed.formUnion(visible.keys)
-    matchChanged?(selectedMatch, matches.count)
+    if let serverMatch {
+      matchChanged?(serverMatch.totalMatches == 0 ? nil : serverMatch.activeIndex, serverMatch.totalMatches)
+    } else {
+      matchChanged?(selectedMatch, matches.count)
+    }
     if reveal { revealMatch() } else { refresh(follow: false) }
   }
 
   func stepMatch(_ offset: Int) {
+    if let serverMatch, serverMatch.totalMatches > 0 {
+      searchServer(at: (serverMatch.activeIndex + offset + serverMatch.totalMatches) % serverMatch.totalMatches)
+      return
+    }
     guard let selectedMatch, !matches.isEmpty else { return }
     self.selectedMatch = (selectedMatch + offset + matches.count) % matches.count
     changed.formUnion(visible.keys)
@@ -251,10 +416,15 @@ final class Transcript: OverlayScroll {
   }
 
   private func revealMatch() {
-    guard let selectedMatch, let row = indices[matches[selectedMatch].id] else {
+    guard let selectedMatch else {
       refresh(follow: false)
       return
     }
+    revealDestination(matches[selectedMatch].id)
+  }
+
+  private func revealDestination(_ id: String) {
+    guard let row = indices[id] else { return }
     refresh(follow: false)
     let top = max(0, offsets[row] - 12)
     if offsets[row] < contentView.bounds.minY || offsets[row + 1] > contentView.bounds.maxY {
@@ -283,6 +453,16 @@ final class Transcript: OverlayScroll {
   private var rendering = false
   private var lastWidth: CGFloat = 0
   private var lastHeight: CGFloat = 0
+  private lazy var turnNavigation = TranscriptNavigation(self)
+  private lazy var turnPreview = TranscriptTurnPreview(style: style)
+  private var showingTurnPreview = false
+  private lazy var jumpToEnd: ActionButton = {
+    let button = style.button("Scroll to end", "arrow.down") { [weak self] in self?.scrollToEnd() }
+    button.paint(style.canvas, 13, style.line)
+    button.contentTintColor = style.muted
+    return button
+  }()
+  private var turnIndices = [Int]()
   private var groupingChanged = false
   private var pending = [String: ChatMessage]()
   private var flushTask: Task<Void, Never>?
@@ -321,10 +501,12 @@ final class Transcript: OverlayScroll {
     for row in visible.values { row.removeFromSuperview() }
     visible.removeAll()
     changed.removeAll()
-    heights = items.map { $0.role == .tool ? ActivityRow.minimumHeight : 64 }
+    heights = items.map { suppress($0) ? 0 : $0.role == .tool ? ActivityRow.minimumHeight : 64 }
     offsets = Array(repeating: 0, count: items.count + 1)
+    turnIndices = items.indices.filter { items[$0].role == .user }
     groupSizes.removeAll()
     indentedRows.removeAll()
+    foldedRows.removeAll()
     regroup()
   }
   private func reindex(_ start: Int) {
@@ -351,6 +533,11 @@ final class Transcript: OverlayScroll {
       pending[id] = nil
       loading.removeValue(forKey: id)?.cancel()
       failures[id] = nil
+      outputStates[id] = nil
+      lastActivityByID[id] = nil
+      questionDrafts[id] = nil
+      details.remove(id)
+      openProofs.remove(id)
       guard let i = indices.removeValue(forKey: id) else { return }
       let follow = following
       items.remove(at: i)
@@ -360,11 +547,13 @@ final class Transcript: OverlayScroll {
       if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
     case .upsert(let row):
       if indices[row.id] == nil {
-        if quiet(row) { groupingChanged = true }
+        if quiet(row) || row.runID != nil || row.role == .assistant { groupingChanged = true }
         indices[row.id] = items.count
+        if row.role == .user { turnIndices.append(items.count) }
         items.append(row)
-        heights.append(60)
-        offsets.append((offsets.last ?? 0) + 60)
+        let height: CGFloat = suppress(row) ? 0 : 60
+        heights.append(height)
+        offsets.append((offsets.last ?? 0) + height)
       }
       pending[row.id] = row
       if flushTask == nil {
@@ -382,7 +571,13 @@ final class Transcript: OverlayScroll {
     let follow = following
     for (id, row) in pending {
       guard let i = indices[id] else { continue }
-      if quiet(row) != quiet(items[i]) { groupingChanged = true }
+      let previous = items[i]
+      if quiet(row) != quiet(previous) || row.state != previous.state || row.runID != previous.runID
+        || row.runState != previous.runState || row.assistantPhase != previous.assistantPhase
+        || (row.streaming != previous.streaming && row.role == .assistant)
+        || (row.role == .assistant && row.text.isEmpty != previous.text.isEmpty) {
+        groupingChanged = true
+      }
       if row != items[i] {
         loading.removeValue(forKey: id)?.cancel()
         failures[id] = nil
@@ -391,6 +586,10 @@ final class Transcript: OverlayScroll {
       let refreshPreview =
         row.role == .diff && row.state == .completed && row.needsBody
         && items[i].state != .completed && !items[i].needsBody
+      if suppress(row) != suppress(items[i]) {
+        heights[i] = suppress(row) ? 0 : 64
+        reindex(i)
+      }
       items[i] = row
       if refreshPreview { load(row) }
       if visible[i] != nil { changed.insert(i) }
@@ -418,12 +617,60 @@ final class Transcript: OverlayScroll {
   func scrollToStart() {
     contentView.scroll(to: .zero)
     reflectScrolledClipView(contentView)
+    refresh(follow: false)
+  }
+  func stepTurn(_ direction: Int) {
+    flush()
+    let top = contentView.bounds.minY
+    let target = direction < 0
+      ? turnIndices.last { offsets[$0] < top - 2 }
+      : turnIndices.first { offsets[$0] > top + 2 }
+    guard let target else { return }
+    scrollToMessage(items[target].id)
+  }
+
+  private func positionNavigation(width: CGFloat, height: CGFloat) {
+    let gutter = MessageRow.gutter(width)
+    let column = max(0, min(style.column, width - 2 * gutter))
+    let edge = (width - column) / 2
+    turnNavigation.isHidden = turnIndices.count < 2 || width < 300
+    jumpToEnd.isHidden = following || width < 200
+    put(turnNavigation, max(0, edge - 26), max(0, height / 2 - 35), 24, 69)
+    let y = isFlipped ? max(0, height - 38) : 12
+    put(jumpToEnd, min(width - 28, (width + column) / 2 + 3), y, 26, 26)
+    if showingTurnPreview { positionTurnPreview(width: width, height: height) }
+  }
+
+  func setTurnPreview(_ show: Bool) {
+    showingTurnPreview = show
+    if show { positionTurnPreview(width: contentSize.width, height: contentSize.height) }
+    else { turnPreview.removeFromSuperview() }
+  }
+
+  private func positionTurnPreview(width: CGFloat, height: CGFloat) {
+    let middle = contentView.bounds.midY
+    guard !turnNavigation.isHidden, let position = turnIndices.lastIndex(where: { offsets[$0] <= middle })
+    else {
+      turnPreview.removeFromSuperview()
+      return
+    }
+    let index = turnIndices[position]
+    let end = position + 1 < turnIndices.count ? turnIndices[position + 1] : items.count
+    let item = items[index]
+    let heading = item.promptText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    let response = items[index..<end].last(where: { $0.isAnswer && !emptyAnswer($0) })
+      .map { String($0.text.prefix(220)).split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    let cardWidth = min(280, max(1, width - turnNavigation.frame.maxX - 10))
+    turnPreview.bind(heading.isEmpty ? item.attachments.first?.name ?? "Message" : heading,
+      answer: response, width: cardWidth)
+    put(turnPreview, turnNavigation.frame.maxX + 3, max(0, height / 2 - 32),
+      cardWidth, response == nil ? 37 : 70)
   }
   func answered(_ id: String, _ value: String?) {
     answers[id] = value
     invalidate(id)
   }
-  private func invalidate(_ id: String) {
+  func invalidate(_ id: String) {
     guard let i = indices[id] else { return }
     visible.removeValue(forKey: i)?.removeFromSuperview()
     refresh(follow: following)
@@ -491,23 +738,127 @@ final class Transcript: OverlayScroll {
           let id = item.id
           let proposal = proposedEdit(at: i)
           if let proposal, failures[proposal.id] == nil { load(proposal) }
-          let open = expanded.contains(id) || matchingDetails.contains(id)
+          let open = matchingDetails.contains(id)
+            || (lastActivityByID[id] ?? (expanded.contains(id) || item.workFailed))
           if open, failures[id] == nil { load(items[i]) }
           row.thread = thread
           row.openWeb = openWeb
           row.remote = remote
+          row.extraActions.removeAll()
+          row.activityActions.removeAll()
+          row.proof = item.isAnswer ? item.runID.flatMap { proofs[$0] } : nil
+          row.proofOpened = openProofs.contains(id)
+          row.toggleProof = { [weak self] in
+            self?.openProofs.formSymmetricDifference([id])
+            self?.invalidate(id)
+          }
+          row.detailsOpened = details.contains(id)
+          row.toggleDetails = item.id == latestAnswerID ? { [weak self] in
+            self?.details.formSymmetricDifference([id])
+            self?.invalidate(id)
+          } : nil
+          row.runHeader = runs[i]
+          row.workSummary = groupTitles[i]
+          row.toggleRun = { [weak self] run in self?.toggleRun(run) }
+          if open && item.isCommand == true, outputStates[id] == nil {
+            outputStates[id] = TranscriptOutputState()
+          }
+          row.outputState = outputStates[id]
+          row.resizeOutput = { [weak self] in self?.invalidate(id) }
+          row.savePlan = conversation?.server is RemoteServer
+            ? { [weak self] path, markdown in self?.savePlan(path: path, markdown: markdown) } : nil
+          row.codeWrapState = codeWrap
+          row.openDiff = { [weak self] path in
+            guard let workspace = self?.conversation?.workspace else { return }
+            workspace.inspectChanges()
+            workspace.inspector?.selectedPath = path
+          }
+          if case .questions = item.detail, questionDrafts[id] == nil {
+            questionDrafts[id] = TranscriptQuestionDraft()
+          }
+          if let draft = questionDrafts[id] {
+            let s = style
+            row.questionCard = { [weak self] list, width in
+              let remote = self?.conversation?.server is RemoteServer
+              return TranscriptQuestionCard(list, state: draft, style: s, width: width, submit: {
+                [weak self] answers in self?.submitQuestion(item, answers: answers, files: draft.files)
+              }, dismiss: remote && list.allSatisfy({ $0.required == false }) ? { [weak self] in
+                self?.dismissQuestion(item)
+              } : nil, attach: remote ? { [weak self] question in
+                self?.attachToQuestion(question, draft: draft, row: item)
+              } : nil, refresh: { [weak self] in self?.invalidate(id) })
+            }
+          } else {
+            row.questionCard = nil
+          }
+          row.runCode = conversation?.server is RemoteServer
+            ? { [weak self] command in self?.runSnippet(command) } : nil
+          row.openFileLink = { [weak self] file in
+            guard let self else { return }
+            let path: String
+            if let root, file.path.hasPrefix(root + "/") {
+              path = String(file.path.dropFirst(root.count + 1))
+            } else {
+              path = file.path
+            }
+            conversation?.workspace?.inspectFiles(path: path, line: file.line)
+          }
           let menu = NSMenu()
           if item.role == .user || item.role == .assistant {
             menu.chatAction("Copy Message") { [weak row] in row?.copyMessage() }
+          }
+          if item.isAnswer, !item.text.isEmpty, !item.streaming {
+            let speaking = speech.message == id
+            let speechTitle = speaking ? speech.paused ? "Resume reading" : "Pause reading" : "Read aloud"
+            row.extraActions.append((speechTitle, speaking ? "pause" : "speaker.wave.2", { [weak self] in
+              self?.speech.read(id, text: item.text)
+            }))
+            if speaking {
+              row.extraActions.append(("Stop reading", "stop", { [weak self] in self?.speech.stop() }))
+            }
+            if item.runID != nil, conversation?.server is RemoteServer {
+              row.extraActions.append(("Fork from this response", "arrow.triangle.branch", { [weak self] in
+                self?.forkResponse(item)
+              }))
+            }
+            row.extraActions.append(("Reply to this response", "arrowshape.turn.up.left", { [weak self] in
+              self?.replyToResponse(item)
+            }))
+          }
+          if let url = TranscriptRecovery.verificationURL(item.verificationURL) {
+            row.activityActions.append(("Verify Google account", "arrow.up.right", {
+              NSWorkspace.shared.open(url)
+            }))
+          }
+          if item.runID != nil && item.retryPreparation == true {
+            row.activityActions.append(("Retry", "arrow.clockwise", { [weak self] in self?.retryActivity(item, local: false) }))
+            if item.retryPreparation == true, item.localBaseRef != nil {
+              row.activityActions.append(("Use the copy on this computer", "internaldrive", { [weak self] in
+                self?.retryActivity(item, local: true)
+              }))
+            }
+          }
+          if let target = item.targetChatID {
+            let title = item.activityVerb == "Subagent" ? "Open subagent" : "Open chat"
+            row.activityActions.append((title, "arrow.up.right", { [weak self] in
+              self?.conversation?.workspace?.open(target)
+            }))
           }
           #if !FOX_STORE
             if item.role == .user, item.state != .queued, let rewind {
               let source = item
               menu.chatAction("Edit from here…") { rewind(source) }
+              row.extraActions.append(("Edit from here…", "pencil", { rewind(source) }))
             }
           #endif
+          if item.role == .user, let task = item.automationID {
+            row.extraActions.append(("Open automation", "calendar.badge.clock", { [weak self] in
+              self?.openAutomation(task)
+            }))
+          }
           row.menu = menu.items.isEmpty ? nil : menu
-          let current = selectedMatch.map { matches[$0] }
+          let current = serverMatch?.match.map { (id: $0.entryId, occurrence: $0.occurrence) }
+            ?? selectedMatch.map { matches[$0] }
           row.searchQuery = query
           row.selectedOccurrence = current?.id == id ? current?.occurrence : nil
           let previous = i > 0 ? items[i - 1].role : nil
@@ -522,7 +873,16 @@ final class Transcript: OverlayScroll {
             insideGroup: indentedRows.contains(i),
             toggleGroup: { [weak self] in self?.toggleGroup(id) },
             failure: failures[proposal?.id ?? id],
-            toggle: { [weak self] in self?.toggle(id) },
+            toggle: { [weak self] in
+              if item.workFailed {
+                guard let self else { return }
+                lastActivityByID[id] = !open
+                if !open, let index = indices[id] { load(items[index]) }
+                invalidate(id)
+              } else {
+                self?.toggle(id)
+              }
+            },
             respond: { [weak self] value in self?.answer?(id, value) }, topGap: gap)
           if height != heights[i] {
             heights[i] = height
@@ -547,6 +907,7 @@ final class Transcript: OverlayScroll {
         contentView.scroll(to: NSPoint(x: 0, y: top))
         reflectScrolledClipView(contentView)
       }
+      positionNavigation(width: w, height: h)
       break
     }
   }
