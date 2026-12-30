@@ -457,6 +457,7 @@ Platform boundary · WSL backend, distro, path and paste conversion, Windows foc
 - Launch the Store edition separately and verify pairing and chat still work.
 
 ## What still opens a web page
+
 This covers the directly downloaded Swift app. Use the Web settings page or linked chat reader for the remaining web flows. The Store edition keeps its existing Settings and workspace behavior.
 
 | Area                           | Native now                                                                                                          | Remaining web or host work                                                                                                            |
@@ -467,7 +468,7 @@ This covers the directly downloaded Swift app. Use the Web settings page or link
 | Maintenance                    | Cleanup, database size, restart continuation, terminal persistence and wake policy                                  | Restart and update workflows, database reclaim and detailed retention                                                                 |
 | Learning                       | Rule text, before/after, available test results, use/undo and saved skills                                          | Trial management, discovery and richer evidence                                                                                       |
 | Sharing and Environments       | Authorized clients, revocation, guest-link management, pairing, access and FoxDB sync                               | Creating shares, guest reader, device and relay onboarding, remote route administration and multi-host preferences                    |
-| Tools and About                | MCP setup/removal and discovery, skills, version, bundled licences and app updates                                 | Editing or importing MCP configs, project overlays, secret-backed tools and CLI preferences                                  |
+| Tools and About                | MCP setup/removal and discovery, skills, version, bundled licences and app updates                                  | Editing or importing MCP configs, project overlays, secret-backed tools and CLI preferences                                           |
 | Scheduling                     | Create and edit interval tasks, pause/resume, run, remove and see last run                                          | Fixed-time, one-off and webhook editing, templates, longer history and delivery detail                                                |
 | Archived                       | Title search and restore                                                                                            | Cross-environment archive search and permanent delete                                                                                 |
 | Worktrees                      | Host directory, cleanup switches and retention, confirmed cleanup                                                   | Full checkout inventory, manual per-worktree removal, scoped policies and scripts                                                     |
