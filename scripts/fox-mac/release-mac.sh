@@ -47,6 +47,8 @@ out=$(cd "$2" && pwd)
 version=$(plutil -extract FoxReleaseVersion raw "$source/Contents/Info.plist") ||
   die "Fox.app is missing its release version."
 executable=$(plutil -extract CFBundleExecutable raw "$source/Contents/Info.plist")
+icon=$(plutil -extract CFBundleIconFile raw "$source/Contents/Info.plist")
+[[ -f $source/Contents/Resources/$icon ]] || die "Fox.app is missing its icon."
 arch=$(lipo -archs "$source/Contents/MacOS/$executable")
 [[ $arch == arm64 ]] || die "Fox.app must be built for Apple silicon."
 name=Fox-$version-$arch${test:+-TEST-DO-NOT-PUBLISH}
@@ -110,7 +112,7 @@ tiffutil -cathidpicheck "$work/background.png" "$work/background@2x.png" -out "$
 cat >"$work/settings.json" <<JSON
 {
   "title": "Fox",
-  "icon": "$app/Contents/Resources/icon.icns",
+  "icon": "$app/Contents/Resources/$icon",
   "background": "$work/background.tiff",
   "window": { "position": { "x": 400, "y": 300 }, "size": { "width": 640, "height": 432 } },
   "icon-size": 120,
