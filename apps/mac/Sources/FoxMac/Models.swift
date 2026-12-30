@@ -54,7 +54,7 @@ extension Provider.Model {
 
 extension Conversation {
   func configureModels(_ providers: [Provider], _ selected: FoxModel?) {
-    let usable = providers.filter { !$0.models.isEmpty }
+    let usable = providers.filter(\.acceptsMessages)
     let selected = selected ?? draft.selection
     if catalog.elementsEqual(usable, by: {
       $0.instanceId == $1.instanceId && $0.driver == $1.driver && $0.title == $1.title
@@ -111,7 +111,11 @@ extension Conversation {
     changeModel(FoxModel(instanceId: p.instanceId, model: p.models[j].slug))
   }
   func changeModel(_ value: FoxModel) {
-    guard online, !changingModel else { return }
+    guard online, !changingModel, !draft.sending, draft.pendingFirstMessage == nil else { return }
+    if draft.newChat != nil {
+      configureModels(catalog, value)
+      return
+    }
     changingModel = true
     refresh()
     Task {

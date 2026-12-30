@@ -143,7 +143,7 @@ extension Conversation {
         Array(Set(appCommands + commands + skills)).sorted().filter {
           $0.localizedStandardContains(token)
         })
-    } else if let remote = server as? RemoteServer {
+    } else if draft.newChat == nil, let remote = server as? RemoteServer {
       let id = self.id
       suggestionTask = Task { [weak self] in
         do {

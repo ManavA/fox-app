@@ -118,6 +118,15 @@ public struct Provider: Decodable, Sendable {
   package var slashCommands: [SlashCommand]?
   package var skills: [Skill]?
   package var supportsConversationRollback: Bool?
+  public struct Auth: Decodable, Sendable { public let status: String }
+  public var auth: Auth?
+  public var enabled: Bool?
+
+  package var acceptsMessages: Bool {
+    !models.isEmpty && enabled != false && auth?.status != "unauthenticated"
+      && status != "disabled" && status != "error"
+  }
+
   public struct Model: Decodable, Sendable, Equatable {
     public var shortName: String? = nil
     public var subProvider: String? = nil

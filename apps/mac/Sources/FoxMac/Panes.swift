@@ -594,7 +594,9 @@ extension Workspace {
           driver: provider?.driver ?? instance, vendor: provider?.vendor)
         chat.transcript.root = shell.projects.first { $0.id == info?.projectID }?.path
         chat.openAgentSettings = { [weak self] in self?.owner?.openSettings(.agents) }
-        chat.configureModels(providers, info?.model)
+        chat.configureModels(providers, info?.model ?? (chat.draft.newChat != nil
+          ? chat.draft.selection ?? defaultModel : nil))
+        chat.refresh()
         chat.working = info?.status == .working
         chat.updateResume(info)
         chat.markUnread = { [weak self] in self?.markUnread(key.chatID ?? "") }

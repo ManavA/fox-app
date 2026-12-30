@@ -15,6 +15,56 @@ import FoxKit
   let workspace: Workspace
   let main: NSWindow
   var preferences: NSWindow?
+  var firstRun: FirstRunPage?
+  private var pendingFirstRun: FirstRunProgress?
+  @objc private func resumePermissionStatus() {
+    #if !FOX_STORE
+      firstRun?.checkPermissions()
+    #endif
+  }
+  func offerFirstRun(upgraded: Bool = false) {
+    let progress = FirstRunProgress(.standard)
+    if upgraded && !progress.hasRecord { progress.finish() }
+    guard !progress.isComplete else { return }
+    if progress.hasRecord { showFirstRun(progress: progress) }
+    else if workspace.hasShell && !workspace.shell.stale {
+      openFirstRunIfFresh(progress, shell: workspace.shell)
+    } else {
+      pendingFirstRun = progress
+    }
+  }
+  private func openFirstRunIfFresh(_ progress: FirstRunProgress, shell: ShellState) {
+    pendingFirstRun = nil
+    if progress.shouldOpen(for: shell) {
+      progress.move(to: .look)
+      showFirstRun(progress: progress)
+    } else {
+      progress.finish()
+    }
+  }
+  func showFirstRun(progress: FirstRunProgress? = nil) {
+    pendingFirstRun = nil
+    if firstRun != nil { main.makeKeyAndOrderFront(nil); return }
+    let state = progress ?? FirstRunProgress(.standard)
+    if progress == nil { state.project = nil; state.move(to: .look) }
+    preferences?.close()
+    let page = FirstRunPage(self, progress: state)
+    firstRun = page
+    main.contentView = page
+    main.tintTitleBar(workspace.s.canvas)
+    main.makeKeyAndOrderFront(nil)
+  }
+  func closeFirstRun(project: String?) {
+    #if !FOX_STORE
+      localSetup?.leaveFirstRunAgents()
+    #endif
+    firstRun = nil
+    main.contentView = workspace
+    if project != nil || workspace.focused?.draft.newChat == nil { workspace.newChat(project) }
+    else { workspace.focus(workspace.selected) }
+    refreshProviders()
+    save()
+  }
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
   deinit {
@@ -81,7 +131,7 @@ import FoxKit
       if let workspaceKey, let data = defaults.data(forKey: destination.key) {
         if let saved = try? SavedWorkspace.open(data, using: workspaceKey) {
           saved.restore(workspace)
-          if workspace.p.restore { restoredWindows = saved.windows ?? [] }
+          restoredWindows = saved.windows ?? []
         }
       }
     }
@@ -132,6 +182,11 @@ import FoxKit
       localSetup?.applyAppearance(workspace.s)
       settings?.remoteSetup?.applyAppearance(workspace.s)
     #endif
+    if let page = firstRun, page.step == .look {
+      let refreshed = FirstRunPage(self, progress: page.progress, step: page.step)
+      firstRun = refreshed
+      main.contentView = refreshed
+    }
     if refreshSettings { settings?.render() }
   }
   private var quickEntry: QuickEntry?
@@ -156,6 +211,9 @@ import FoxKit
         self, selector: #selector(appearanceChanged), name: .init("AppleInterfaceThemeChangedNotification"),
         object: nil, suspensionBehavior: .deliverImmediately)
     }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(resumePermissionStatus),
+      name: NSApplication.didBecomeActiveNotification, object: nil)
     if !hidden {
       attention.start(self)
       if workspace.p.quick == true { quick.configure(self, enabled: true) }
@@ -182,6 +240,7 @@ import FoxKit
           guard !Task.isCancelled else { return }
           workspace?.update(shell)
           if let self {
+            if let pendingFirstRun, !shell.stale { openFirstRunIfFresh(pendingFirstRun, shell: shell) }
             #if !FOX_STORE
               if persistImportedDrafts != nil { save() }
               if !shell.stale {
@@ -231,6 +290,16 @@ import FoxKit
       app.workspace.apply(app.workspace.p)
     }
   }
+  func refreshProviders() {
+    Task { [weak workspace] in
+      guard let workspace else { return }
+      do {
+        workspace.providers = try await workspace.server.providers()
+        if let owner = workspace.owner { owner.children.forEach(owner.sync) }
+        if workspace.hasShell { workspace.displayTab() }
+      } catch { workspace.report(error.localizedDescription) }
+    }
+  }
   var machine = "Server"
   func connection(_ state: ConnectionState) {
     let w = workspace
@@ -247,15 +316,7 @@ import FoxKit
       w.status.stringValue = machine + " (Connected)"
       w.status.toolTip = info.name + " " + info.version
       w.report("")
-      Task { [weak w] in
-        do {
-          if let list = try await w?.server.providers() {
-            w?.providers = list
-            if let owner = w?.owner { owner.children.forEach(owner.sync) }
-            if w?.hasShell == true { w?.displayTab() }
-          }
-        } catch { w?.report(error.localizedDescription) }
-      }
+      refreshProviders()
     } else {
       w.connected = false
       #if !FOX_STORE
@@ -296,14 +357,14 @@ import FoxKit
     for child in children {
       saved.drafts.merge(SavedWorkspace(child.workspace).drafts) { original, _ in original }
     }
-    if workspace.p.restore {
-      saved.windows = children.map { child in
-        var result = SavedWorkspace(child.workspace)
-        result.drafts = [:]
-        result.frame = child.main.frameDescriptor
-        return result
-      }
+    let windows = children.compactMap { child -> SavedWorkspace? in
+      var result = SavedWorkspace(child.workspace)
+      guard workspace.p.restore || !result.tabs.ids.isEmpty else { return nil }
+      result.drafts = [:]
+      result.frame = child.main.frameDescriptor
+      return result
     }
+    saved.windows = windows.isEmpty ? nil : windows
     if let workspaceKey, let data = try? saved.sealed(using: workspaceKey) {
       defaults.set(data, forKey: destination.key)
       #if !FOX_STORE
@@ -376,6 +437,7 @@ import FoxKit
       withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
     windows.addItem(
       withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+    NSApp.helpMenu = menu("Help")
     NSApp.windowsMenu = windows
     NSApp.mainMenu = bar
   }
@@ -435,7 +497,7 @@ import FoxKit
       a.root.quick.show(a.workspace.selected?.chatID)
     }
     add("File", "New Chat…", "n") { _, w in
-      if w.terminal != nil { w.addTerminal(tab: true) } else { w.newChat() }
+      w.newChat()
     }
     #if !FOX_STORE
       if !root.workspace.recoveredDrafts.isEmpty {
@@ -629,6 +691,7 @@ import FoxKit
       add(clientName, "Privacy Policy…") { _, _ in StoreWelcome.privacy() }
       if root.destination == nil { items.removeAll { $0.title == "Sign Out" } }
     #endif
+    add("Help", "Set Up Fox…") { a, _ in a.root.showFirstRun() }
     add("Pane", "Close Split", "w", [.option, .command]) { _, w in w.showPanel(nil) }
     return items.map { c in
       guard let b = workspace.p.shortcuts?[c.title] else { return c }

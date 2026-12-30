@@ -257,7 +257,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
             fold: key))
       }
     }
-    for state in ChatStatus.allCases {
+    let states = [ChatStatus.needsYou, .done, .idle, .working]
+    for state in states {
       if state == .done {
         section("Pinned", rootChats.filter { !$0.needsYou && pins.contains($0.id) })
       }
@@ -277,7 +278,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
             summary: chat.parentID == nil ? "Lead chat" : "Worker chat", depth: depth))
       }
     }
-    entries.append(Entry(name: "Projects"))
+    if shell.chats.isEmpty {
+      entries.append(Entry(name: shell.projects.isEmpty ? "No projects yet" : "No chats yet"))
+    }
     for p in shell.projects {
       section(
         p.name, rootChats.filter { $0.projectID == p.id }, project: p)

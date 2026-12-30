@@ -57,6 +57,34 @@ public final class RemoteServer: FoxServer {
   #endif
 
   public func pairingToken() async throws -> String { try await link.pairingToken() }
+
+  package func phonePairingAddress() async throws -> URL? {
+    struct Address: Decodable, Sendable { let state: String; let url: URL? }
+    let address: Address = try await read("phoneAlerts.address", [String: String]())
+    guard address.state == "ready", let url = address.url, url.scheme == "https",
+      url.host?.hasSuffix(".ts.net") == true, url.user == nil, url.password == nil,
+      url.query == nil, url.fragment == nil
+    else { return nil }
+    return url
+  }
+
+  package func phonePairingLink(at base: URL) async throws -> (id: String, url: URL) {
+    let credential = try await link.phoneCredential()
+    var parts = URLComponents(url: base.appending(path: "pair"), resolvingAgainstBaseURL: false)
+    var token = URLComponents()
+    token.queryItems = [URLQueryItem(name: "token", value: credential.credential)]
+    parts?.percentEncodedFragment = token.percentEncodedQuery
+    guard let url = parts?.url else {
+      try? await link.revokePhoneCredential(credential.id)
+      throw FoxClientError.invalidEndpoint
+    }
+    return (credential.id, url)
+  }
+
+  package func closePhonePairingLink(_ id: String) async throws {
+    try await link.revokePhoneCredential(id)
+  }
+
   public func signOut() async throws { try await link.signOut() }
   public func revoke(sessionID: String) async throws { try await link.revoke(sessionID) }
   public func refresh() async throws { try await link.refresh() }
@@ -204,6 +232,8 @@ extension Link {
   func dispatch(_ command: FoxCommand) async throws {
     let key = UUID().uuidString
     switch command {
+    case .firstMessage(let input):
+      try await call("orchestration.launchThread", input)
     case .newChat(let project, let id, let title):
       try await call(
         Wire.dispatch,
@@ -212,11 +242,11 @@ extension Link {
           createdBy: "user", creationSource: "web", modelSelection: model,
           runtimeMode: "approval-required", interactionMode: "default", branch: WireNull(),
           worktreePath: WireNull()))
-    case .newProject(let id, let title, let path):
+    case .newProject(let id, let title, let path, let commandID):
       try await call(
         Wire.mutate,
         [
-          "type": "project.create", "commandId": key, "projectId": id, "title": title,
+          "type": "project.create", "commandId": commandID ?? key, "projectId": id, "title": title,
           "workspaceRoot": path,
         ])
     case .selectModel(let id, let selection):

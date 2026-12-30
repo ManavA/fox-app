@@ -406,6 +406,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
     switch page {
     case .general:
+      row("Setup", s.button("Set Up Fox…") { [weak self] in
+        self?.workspace.owner?.root.showFirstRun()
+      })
       #if !FOX_STORE
         nativeRows?.section("Notifications")
       #endif

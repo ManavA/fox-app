@@ -95,6 +95,7 @@ struct Preferences: Codable {
   var origin = ""
   var agent = "codex"
   var model = ""
+  var lastDraftPermission: String?
 }
 
 extension NSColor {

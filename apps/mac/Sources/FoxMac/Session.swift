@@ -127,10 +127,14 @@ struct SavedWorkspace: Codable {
     let text: String
     let files: [Attachment]
     var freshContext: Bool? = nil
+    var newChat: NewChatChoices? = nil
+    var selection: FoxModel? = nil
+    var pendingFirstMessage: FirstMessage? = nil
   }
   var windows: [SavedWorkspace]?
   var frame: String?
   var pins: Set<String>?
+  var recentDraftFolders: [String]?
   #if !FOX_STORE
     var tabTitles: [String: String]?
   #endif
@@ -144,7 +148,17 @@ struct SavedWorkspace: Codable {
       recoveredDrafts = w.recoveredDrafts.isEmpty ? nil : w.recoveredDrafts
     #endif
     pins = w.sidebar.pins
-    tabs = w.p.restore ? w.tabs : Tabs()
+    recentDraftFolders = w.recentDraftFolders
+    tabs = w.tabs
+    if !w.p.restore {
+      for id in tabs.ids {
+        var tree = tabs.layouts[id]
+        for pane in tree?.leaves ?? [] where pane.chatID.flatMap({ w.drafts[$0]?.newChat }) == nil {
+          tree = tree?.removing(pane)
+        }
+        if let tree { tabs.replace(id, with: tree) } else { tabs.close(id) }
+      }
+    }
     #if !FOX_STORE
       if w.p.restore {
         let snapshot = tabs
@@ -155,8 +169,10 @@ struct SavedWorkspace: Codable {
       }
     #endif
     drafts = w.drafts.compactMapValues {
-      $0.text.isEmpty && $0.files.isEmpty && !$0.freshContext ? nil :
-        Message(text: $0.text, files: $0.files, freshContext: $0.freshContext ? true : nil)
+      $0.text.isEmpty && $0.files.isEmpty && !$0.freshContext && $0.newChat == nil ? nil :
+        Message(text: $0.text, files: $0.files, freshContext: $0.freshContext ? true : nil,
+          newChat: $0.newChat, selection: $0.newChat == nil ? nil : $0.selection,
+          pendingFirstMessage: $0.pendingFirstMessage)
     }
   }
   @MainActor func restore(_ w: Workspace) {
@@ -164,7 +180,8 @@ struct SavedWorkspace: Codable {
       w.recoveredDrafts = recoveredDrafts ?? []
     #endif
     w.sidebar.pins = pins ?? []
-    if w.p.restore {
+    w.recentDraftFolders = recentDraftFolders ?? []
+    if w.p.restore || !tabs.ids.isEmpty {
       w.tabs = tabs
       w.restoredTabs = true
     }
@@ -173,6 +190,9 @@ struct SavedWorkspace: Codable {
       draft.text = item.text
       draft.files = item.files
       draft.freshContext = item.freshContext == true
+      draft.newChat = item.newChat
+      draft.selection = item.selection
+      draft.pendingFirstMessage = item.pendingFirstMessage
       return draft
     }
   }

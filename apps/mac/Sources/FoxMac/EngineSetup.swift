@@ -30,6 +30,7 @@
     private var terminalRow: SetupRow?
     private var fromSettings = false
     private var firstRun = false
+    private var embeddedDisplay: ((NSView) -> Void)?
 
     init(_ controller: Application, server: RemoteServer, local: Bool) {
       self.controller = controller
@@ -42,7 +43,23 @@
       model.runCommand = { [weak self] command, row in self?.run(command, for: row) }
     }
 
-    func start() { agents(firstRun: true) }
+    func firstRunAgents(show: @escaping (NSView) -> Void) -> NSView {
+      embeddedDisplay = show
+      fromSettings = false
+      model.style = controller?.workspace.s
+      return NSHostingView(rootView: AgentSetupPage(model: model, embedded: true))
+    }
+
+    func leaveFirstRunAgents() {
+      guard embeddedDisplay != nil else { return }
+      embeddedDisplay = nil
+      dismissTerminal()
+    }
+
+    private func displayAfterCommand() {
+      if let show = embeddedDisplay { show(firstRunAgents(show: show)) }
+      else { displayPage() }
+    }
 
     func agents(firstRun: Bool = false) {
       fromSettings = false
@@ -97,13 +114,19 @@
           window.close()
         } else {
           dismissTerminal()
-          displayPage()
+          displayAfterCommand()
         }
       }
-      window.title = row.title + " Setup Terminal"
-      window.contentView = stack
-      window.makeKeyAndOrderFront(nil)
-      window.makeFirstResponder(view)
+      if let embeddedDisplay {
+        embeddedDisplay(stack)
+        controller?.main.contentView?.layoutSubtreeIfNeeded()
+        controller?.main.makeFirstResponder(view)
+      } else {
+        window.title = row.title + " Setup Terminal"
+        window.contentView = stack
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(view)
+      }
       let size = view.terminalSize
       let session = server.terminal(ref, size: size)
 
@@ -127,7 +150,7 @@
             controller?.workspace.report("Couldn’t run the command in Fox.")
           } else {
             model.failure = "Couldn’t run the command in Fox."
-            displayPage()
+            displayAfterCommand()
           }
         } catch {}
       }

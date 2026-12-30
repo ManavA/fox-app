@@ -3,13 +3,79 @@
   import AVFoundation
   import UserNotifications
 
-  @MainActor final class EnginePermissions {
+  @MainActor protocol FirstRunPermissionHelping: AnyObject {
+    func states() async -> [String: String]
+    func open(start: String?)
+  }
+
+  @MainActor final class EnginePermissions: FirstRunPermissionHelping {
+    struct Row {
+      let id, source, name, purpose, symbol, page: String
+    }
+
+    static func rows(system: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> [Row] {
+      let privacy = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
+      let control = if system.majorVersion < 27 {
+        "Accessibility"
+      } else if system.majorVersion > 27 || system.minorVersion >= 3 {
+        "System & App Protection Override"
+      } else {
+        "Device Control and Data Access"
+      }
+      return [
+        .init(id: "accessibility", source: "accessibility", name: control,
+          purpose: "Agents can click and type in your apps.", symbol: "accessibility",
+          page: privacy + "Accessibility"),
+        .init(id: "notifications", source: "app", name: "Notifications",
+          purpose: "Fox tells you when an agent needs you or is done.", symbol: "bell.badge",
+          page: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id="
+            + (Bundle.main.bundleIdentifier ?? "")),
+        .init(id: "full-disk-access", source: "disk", name: "Full Disk Access",
+          purpose: "Agents can read folders that macOS protects, without a question each time.",
+          symbol: "internaldrive", page: privacy + "AllFiles"),
+        .init(id: "microphone", source: "app", name: "Microphone",
+          purpose: "Only for dictation. You can leave this out.", symbol: "mic",
+          page: privacy + "Microphone"),
+        .init(id: "screen-recording", source: "screen",
+          name: system.majorVersion >= 15 ? "Screen & System Audio Recording" : "Screen Recording",
+          purpose: "Agents can see the app they work in. If macOS asks to quit Fox, choose Later.",
+          symbol: "rectangle.dashed.badge.record", page: privacy + "ScreenCapture"),
+      ]
+    }
+
     private var process: Process?
     private var input: FileHandle?
     private var events: Task<Void, Never>?
     private let marker = "permission-card-open"
+    var onChange: (() -> Void)?
+    var onFinished: (() -> Void)?
+    var onFocus: ((String) -> Void)?
+    var advanceAutomatically = false
+    var resumeFocus: String?
+    var restart: (() -> Void)?
 
-    func open() {
+    func states() async -> [String: String] {
+      let answers: Answers?
+      if let helper = Bundle.main.resourceURL?.appending(path: "computer-control/t3-computer-control") {
+        answers = await Self.check(helper)
+      } else { answers = nil }
+      let notification = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+      let microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+      func label(_ allowed: Bool?, denied: Bool = false) -> String {
+        if denied { return "Refused" }
+        guard let allowed else { return "Unknown" }
+        return allowed ? "Granted" : "Not granted"
+      }
+      return [
+        "accessibility": label(answers?.accessibility),
+        "notifications": label(notification == .authorized || notification == .provisional, denied: notification == .denied),
+        "full-disk-access": label(answers?.disk),
+        "microphone": label(microphone == .authorized, denied: microphone == .denied),
+        "screen-recording": label(answers?.screen),
+      ]
+    }
+
+    func open(start: String? = nil) {
       guard process?.isRunning != true,
         let base = Bundle.main.resourceURL,
         let icon = NSImage(contentsOf: base.appending(path: "AppIcon.icns"))?.tiffRepresentation,
@@ -19,55 +85,29 @@
       events?.cancel()
       events = Task { [weak self] in
         guard let self else { return }
-        let answers = await Self.check(helper)
+        var states = await states()
+        var activePermission = start
+        let rows = Self.rows()
+        @MainActor func advance(after id: String) {
+          states[id] = "Granted"
+          guard advanceAutomatically, activePermission == id,
+            let next = rows.first(where: { $0.id != "microphone" && states[$0.id] == "Not granted" })
+          else { return }
+          activePermission = next.id
+          send(["type": "start", "id": next.id])
+        }
         let center = UNUserNotificationCenter.current()
-        let notifications = await center.notificationSettings().authorizationStatus
-        let mic = AVCaptureDevice.authorizationStatus(for: .audio)
-        let system = ProcessInfo.processInfo.operatingSystemVersion
-        let privacy = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
-        let accessibility: String
-        if system.majorVersion < 27 {
-          accessibility = "Accessibility"
-        } else if system.majorVersion > 27 || system.minorVersion >= 3 {
-          accessibility = "System & App Protection Override"
-        } else {
-          accessibility = "Device Control and Data Access"
-        }
-        func row(
-          _ id: String, _ source: String, _ name: String, _ purpose: String, _ symbol: String,
-          _ page: String, _ granted: Bool, refused: Bool = false, optional: Bool = false
-        ) -> [String: Any] {
-          [
-            "id": id, "source": source, "name": name, "purpose": purpose, "symbol": symbol,
-            "page": page, "granted": granted, "refused": refused, "optional": optional,
-          ]
-        }
         let setup: [String: Any] = [
           "subject": Bundle.main.bundlePath, "icon": png.base64EncodedString(),
-          "start": NSNull(),
-          "rows": [
-            row(
-              "accessibility", "accessibility", accessibility, "Allow agents to click and type.",
-              "accessibility", privacy + "Accessibility", answers?.accessibility == true),
-            row(
-              "notifications", "app", "Notifications", "Hear when an agent needs you.",
-              "bell.badge",
-              "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id="
-                + (Bundle.main.bundleIdentifier ?? ""), notifications == .authorized,
-              refused: notifications == .denied),
-            row(
-              "full-disk-access", "disk", "Full Disk Access", "Allow access to protected folders.",
-              "internaldrive", privacy + "AllFiles", answers?.disk == true),
-            row(
-              "microphone", "app", "Microphone", "Enable dictation.", "microphone",
-              privacy + "Microphone", mic == .authorized, refused: mic == .denied, optional: true),
-            row(
-              "screen-recording", "screen",
-              system.majorVersion >= 15
-                ? "Screen & System Audio Recording" : "Screen Recording",
-              "Allow agents to see the apps they work with.", "rectangle.dashed.badge.record",
-              privacy + "ScreenCapture", answers?.screen == true),
-          ],
+          "start": start.map { $0 as Any } ?? NSNull(),
+          "focus": resumeFocus.map { $0 as Any } ?? NSNull(),
+          "rows": rows.map { row in
+            [
+              "id": row.id, "source": row.source, "name": row.name, "purpose": row.purpose,
+              "symbol": row.symbol, "page": row.page, "granted": states[row.id] == "Granted",
+              "refused": states[row.id] == "Refused", "optional": row.id == "microphone",
+            ] as [String: Any]
+          },
           "text": [
             "title": "Allow Fox on this Mac", "grant": "Grant", "notNow": "Not now",
             "granted": "Granted", "drag": "Drag this icon into the list",
@@ -90,12 +130,13 @@
         do { try child.run() } catch { return }
         process = child
         input = stdin.fileHandleForWriting
-        child.terminationHandler = { [weak self] _ in
+        child.terminationHandler = { [weak self] ended in
           Task { @MainActor in
-            self?.input = nil
-            self?.process = nil
-            self?.events?.cancel()
-            UserDefaults.standard.removeObject(forKey: self?.marker ?? "")
+            guard let self, self.process === ended else { return }
+            self.input = nil
+            self.process = nil
+            UserDefaults.standard.removeObject(forKey: self.marker)
+            self.onChange?()
           }
         }
         UserDefaults.standard.set(Date(), forKey: marker)
@@ -106,18 +147,31 @@
               let event = try? JSONDecoder().decode(CardEvent.self, from: data)
             else { continue }
             switch (event.event, event.id) {
+            case ("focus", let id?):
+              activePermission = id
+              onFocus?(id)
             case ("ask", "notifications"):
               _ = try? await center.requestAuthorization(options: [.alert, .badge])
               let status = await center.notificationSettings().authorizationStatus
+              onChange?()
               send([
                 "type": "state", "id": "notifications", "granted": status == .authorized,
                 "refused": status == .denied,
               ])
+              if status == .authorized { advance(after: "notifications") }
             case ("ask", "microphone"):
               let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+              onChange?()
               send(["type": "state", "id": "microphone", "granted": allowed, "refused": !allowed])
+              if allowed { advance(after: "microphone") }
+            case ("read", let id?):
+              if event.granted == true { advance(after: id) }
+              onChange?()
+            case ("end", _):
+              if event.done == true { onFinished?() }
+              onChange?()
             case ("restart", _):
-              NSApp.terminate(nil)
+              if let restart { restart() } else { NSApp.terminate(nil) }
             default: break
             }
           }
@@ -135,6 +189,7 @@
     private struct CardEvent: Decodable {
       let event: String
       let id: String?
+      let granted, done: Bool?
     }
     struct Answers: Decodable, Sendable {
       let accessibility, screen, disk: Bool

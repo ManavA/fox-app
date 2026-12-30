@@ -8,6 +8,10 @@ import UniformTypeIdentifiers
   var files = [Attachment]()
   var answers = [String: String]()
   var selection: FoxModel?
+  var newChat: NewChatChoices?
+  var launched = false
+  var registeredFolder = false
+  var pendingFirstMessage: FirstMessage?
   var loadingFiles = 0
   var sending = false
   weak var visible: Conversation?
@@ -64,6 +68,55 @@ final class Conversation: Surface, NSTextViewDelegate {
   var historyDraft = ""
   var applyingHistory = false
   let composer = Surface()
+  weak var workspace: Workspace?
+  var hasSnapshot = false
+  var existingCheckout: ComposerCheckout?
+  var checkoutTask: Task<Void, Never>?
+  var isHero: Bool {
+    draft.newChat != nil || (!draft.launched && hasSnapshot && transcript.items.isEmpty)
+  }
+  lazy var heroHeading = s.label("", 15)
+  lazy var heroSuffix = s.label("?", 15)
+  lazy var heroProject: ActionButton = {
+    let button = s.button("Open Folder", "chevron.down") { [weak self] in self?.showDraftProjects() }
+    button.imagePosition = .imageTrailing
+    button.font = s.font(2, .medium)
+    return button
+  }()
+  lazy var noAgent = s.label("No agent is signed in.", -2, s.muted)
+  lazy var branch: ActionButton = {
+    let button = s.button("Branch", "arrow.triangle.branch") { [weak self] in self?.showDraftBranches() }
+    button.imagePosition = .imageLeading
+    return button
+  }()
+  lazy var permission = Choice("Permissions", NewChatChoices.permissionNames, "") { [weak self] title in
+    guard let self, let index = NewChatChoices.permissionNames.firstIndex(of: title) else { return }
+    let mode = NewChatChoices.permissions[index]
+    if draft.newChat != nil {
+      draft.newChat?.permission = mode
+      refresh()
+    }
+    #if !FOX_STORE
+      if draft.newChat == nil, let remote = server as? RemoteServer {
+        let apply = {
+          self.changeChat {
+            try await remote.configureChat(self.id, permissions: mode)
+            self.existingCheckout = try await remote.composerCheckout(self.id)
+            self.refresh()
+          }
+        }
+        if mode == "approval-required" { apply() }
+        else {
+          confirmChat("Change permissions to \(title.lowercased())?",
+            "This sets permissions for agent work in this chat.", action: "Change Permissions", apply)
+        }
+      }
+    #endif
+  }
+  lazy var checkout = Choice("Workspace", ["Project folder", "New worktree"], "Project folder") { [weak self] title in
+    self?.draft.newChat?.worktree = title == "New worktree"
+    self?.refresh()
+  }
   let editor = Editor()
   let scroll = OverlayScroll()
   let hint: NSTextField
@@ -208,18 +261,27 @@ final class Conversation: Surface, NSTextViewDelegate {
       choice.isBordered = false
       choice.contentTintColor = s.text
     }
+    heroHeading.alignment = .center
     refresh()
     draft.visible = self
   }
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    if live && window != nil {
+    if live && window != nil && draft.newChat == nil {
       listen()
     } else {
       stream?.cancel()
       stream = nil
     }
+  }
+
+  func finishDraftLaunch(text: String, messageID: String, attachments: [FoxKit.Attachment]) {
+    transcript.accept(.snapshot([
+      .outgoing(id: messageID, text: text, attachments: attachments)
+    ]))
+    refresh()
+    if live && window != nil && stream == nil { listen() }
   }
 
   private func listen() {
@@ -228,13 +290,32 @@ final class Conversation: Surface, NSTextViewDelegate {
       do {
         for try await change in server.chat(id) {
           if Task.isCancelled { return }
-          self?.transcript.accept(change)
+          guard let self else { return }
+          acceptChatUpdate(change)
         }
       } catch { if !Task.isCancelled { self?.report?(error.localizedDescription) } }
     }
   }
+  func acceptChatUpdate(_ change: ChatUpdate) {
+    let hero = isHero
+    if case .snapshot = change {
+      hasSnapshot = true
+      if existingCheckout == nil, checkoutTask == nil, draft.newChat == nil,
+        let remote = server as? RemoteServer {
+        checkoutTask = Task { [weak self, id] in
+          let context = try? await remote.composerCheckout(id)
+          guard let self else { return }
+          existingCheckout = context
+          checkoutTask = nil
+          refresh()
+        }
+      }
+    }
+    transcript.accept(change)
+    if hero != isHero { refresh() }
+  }
   required init?(coder: NSCoder) { fatalError() }
-  deinit { stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel() }
+  deinit { stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel() }
   func textDidChange(_ notification: Notification) {
     draft.text = editor.string
     if !applyingHistory { historyPosition = nil }
@@ -243,7 +324,11 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   func refresh() {
     edited?()
+    refreshDraftControls()
     hint.isHidden = !draft.text.isEmpty
+    chooseAgent.title = isHero ? "Set up an agent" : "Choose agent"
+    chooseAgent.attributedTitle = NSAttributedString(
+      string: chooseAgent.title, attributes: [.font: s.font(-2, .medium), .foregroundColor: s.text])
     chooseAgent.isHidden = !catalog.isEmpty
     agent.isHidden = catalog.isEmpty
     model.isHidden = provider == nil || model.numberOfItems == 0
@@ -254,6 +339,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     stop.isEnabled = online
     send.isEnabled =
       online && !changingModel && !draft.sending && draft.loadingFiles == 0
+      && (draft.newChat == nil || draft.pendingFirstMessage != nil || (hasDraftProject && currentModel != nil))
       && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty)
     send.isHidden = canResume
@@ -262,7 +348,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     sendOptions.isEnabled = send.isEnabled
     freshSessionButton.isHidden = !draft.freshContext
     stop.isEnabled = online && working
-    attach.isEnabled = !draft.sending
+    editor.isEditable = draft.newChat == nil || (!draft.sending && draft.pendingFirstMessage == nil)
+    attach.isEnabled = !draft.sending && draft.pendingFirstMessage == nil
     send.paint(send.isEnabled ? s.accent : .clear, 15)
     send.contentTintColor = send.isEnabled ? s.onAccent : s.muted
     previews()
@@ -330,6 +417,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       return
     }
     let urls = draft.files
+    let choices = draft.newChat
     dismissSuggestions()
     let mode = delivery ?? (working || queue ? .queue : .immediate)
     let enqueue: Bool
@@ -343,7 +431,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
       do {
         var refs = [FoxKit.Attachment]()
-        for file in urls {
+        for file in draft.pendingFirstMessage == nil ? urls : [] {
           if let remote = server as? RemoteServer {
             refs.append(try await remote.upload(name: file.name, mime: file.mime, data: file.data))
           } else {
@@ -353,8 +441,12 @@ final class Conversation: Surface, NSTextViewDelegate {
                 sizeBytes: file.data.count))
           }
         }
-        try await server.send(
-          .deliver(id, text: text, attachments: refs, mode: mode, freshContext: clear ? true : nil))
+        if let choices {
+          try await sendFirstMessage(choices, text: text, attachments: refs)
+        } else {
+          try await server.send(
+            .deliver(id, text: text, attachments: refs, mode: mode, freshContext: clear ? true : nil))
+        }
         // A newly queued run can arrive without a run.updated event. Refresh its queue position from the snapshot.
         if enqueue, let view = draft.visible, view.stream != nil { view.listen() }
         if draft.files == urls { draft.files = [] }
@@ -372,7 +464,45 @@ final class Conversation: Surface, NSTextViewDelegate {
     let w = min(s.column, bounds.width - 32)
     let sessionHeight: CGFloat = draft.freshContext ? 25 : 0
     let h: CGFloat = sessionHeight + (draft.files.isEmpty ? 0 : 56) + (bounds.height < 355 ? 84 : 110)
-    let base = bounds.height - h - 14
+    let statusHeight: CGFloat = isHero || branch.isHidden ? 0 : 29
+    let base = isHero ? max(80, floor(bounds.midY - 80)) : bounds.height - h - 14 - statusHeight
+    transcript.isHidden = isHero
+    if !isHero { heroSuffix.isHidden = true }
+    if isHero {
+      let inline = hasDraftProject && (workspace?.bounds.width ?? bounds.width) >= 1024
+        && bounds.width >= 650
+      heroSuffix.isHidden = !inline
+      heroHeading.stringValue = inline ? "What should we build in"
+        : hasDraftProject ? "What should we build?" : "Add a project to start"
+      let projectFont = s.font(inline ? 15 : 2, .medium)
+      heroProject.font = projectFont
+      let projectWidth = max(100, min(290, ceil((heroProject.title as NSString)
+        .size(withAttributes: [.font: projectFont]).width) + 33))
+      if inline {
+        let headingWidth = ceil((heroHeading.stringValue as NSString)
+          .size(withAttributes: [.font: s.font(15)]).width) + 12
+        let start = floor(bounds.midX - (headingWidth + projectWidth + 23) / 2)
+        put(heroHeading, start, base - 55, headingWidth, 38)
+        put(heroProject, start + headingWidth, base - 51, projectWidth, 30)
+        put(heroSuffix, start + headingWidth + projectWidth, base - 55, 23, 38)
+      } else {
+        put(heroHeading, 8, base - 76, bounds.width - 16, 38)
+        put(heroProject, bounds.midX - projectWidth / 2, base - 39, projectWidth, 27)
+      }
+      let statusY = base + h + (draft.newChat == nil ? 8 : 43)
+      let statusWidth = ceil((noAgent.stringValue as NSString)
+        .size(withAttributes: [.font: s.font(-2)]).width) + 12
+      let statusX = floor(bounds.midX - (statusWidth + 128) / 2)
+      put(noAgent, statusX, statusY, statusWidth, 24)
+      if catalog.isEmpty { put(chooseAgent, statusX + statusWidth + 4, statusY, 124, 24) }
+    }
+    if !checkout.isHidden || !branch.isHidden || !permission.isHidden {
+      let x = floor((bounds.width - w) / 2)
+      let widths = min(142, w / 3)
+      put(checkout, x, base + h + 6, widths, 28)
+      put(branch, x + widths, base + h + 6, widths, 28)
+      put(permission, x + w - widths, base + h + 6, widths, 28)
+    }
     let findHeight: CGFloat = finding ? 38 : 0
     put(transcript, 0, findHeight, bounds.width, max(0, base - 6 - findHeight))
     if finding { put(findBar, 0, 0, bounds.width, findHeight) }
@@ -391,11 +521,14 @@ final class Conversation: Surface, NSTextViewDelegate {
       let available = w - (working ? 151 : 119) - extra - (options.isHidden ? 0 : 30)
       composer.put(chatActions, w - (working ? 105 : 73) - extra, y, 28, 28)
     #endif
-    let a = max(0, min(124, model.isHidden ? available : floor(available * 0.45)))
-    composer.put(chooseAgent, 39, y, a, 28)
-    composer.put(agent, 39, y, a, 28)
-    composer.put(model, 39 + a, y, min(156, available - a), 28)
-    composer.put(options, 41 + a + min(156, available - a), y, 28, 28)
+    let a = max(0, min(catalog.isEmpty ? 130 : 124, model.isHidden ? available : floor(available * 0.45)))
+    let m = model.isHidden ? 0 : max(0, min(156, available - a))
+    let right = w - (working ? 120 : 87) - extra - (options.isHidden ? 0 : 30)
+    let x = max(39, right - a - m)
+    if !isHero || !catalog.isEmpty { composer.put(chooseAgent, x, y, a, 28) }
+    composer.put(agent, x, y, a, 28)
+    composer.put(model, x + a, y, m, 28)
+    composer.put(options, x + a + m, y, 28, 28)
     composer.put(stop, w - 72 - extra, y, 28, 28)
     composer.put(send, w - 39 - (working ? extra : 0), y - 1, 30, 30)
     composer.put(sendOptions, w - 34, y, 25, 28)

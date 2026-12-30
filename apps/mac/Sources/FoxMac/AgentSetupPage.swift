@@ -310,6 +310,7 @@
     @ObservedObject var model: AgentSetupModel
     var firstRun = false
     var focusedOnly = false
+    var embedded = false
     @Environment(\.colorScheme) private var colorScheme
     var done: (() -> Void)?
     var openProject: (() -> Void)?
@@ -317,7 +318,7 @@
 
     var body: some View {
       VStack(alignment: .leading, spacing: 0) {
-        if !focusedOnly {
+        if !focusedOnly && !embedded {
           HStack {
             VStack(alignment: .leading, spacing: 4) {
               Text(firstRun ? "Set up agents" : "Agents").font(.title2.weight(.semibold))

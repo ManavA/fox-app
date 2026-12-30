@@ -193,12 +193,27 @@ actor SignIn {
     }
   #endif
 
+  struct PhoneCredential: Decodable, Sendable { let id, credential: String }
+
   func pairingToken() async throws -> String {
     struct Pair: Decodable { let credential: String }
     guard let grant else { throw FoxClientError.disconnected }
     let response: Pair = try await fetch(
       "api/auth/pairing-token", token: grant.token, json: Data("{}".utf8))
     return response.credential
+  }
+
+  func phoneCredential() async throws -> PhoneCredential {
+    guard let grant else { throw FoxClientError.disconnected }
+    return try await fetch(
+      "api/auth/pairing-token", token: grant.token, json: Data("{}".utf8))
+  }
+
+  func revokePhoneCredential(_ id: String) async throws {
+    struct Revoked: Decodable { let revoked: Bool }
+    guard let grant else { throw FoxClientError.disconnected }
+    let _: Revoked = try await fetch(
+      "api/auth/pairing-links/revoke", token: grant.token, json: JSONEncoder().encode(["id": id]))
   }
   func revoke(_ id: String) async throws {
     struct Revoked: Decodable { let revoked: Bool }

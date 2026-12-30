@@ -12,6 +12,7 @@ final class Workspace: Surface {
   var hasShell = false
   var restoredTabs = false
   var drafts = [String: Draft]()
+  var recentDraftFolders = [String]()
   let canvas = Surface()
   var panes = [Pane: PaneView](), parked = [Pane: PaneView]()
   var handles = [UUID: DragHandle]()
@@ -25,6 +26,17 @@ final class Workspace: Surface {
     return bounds.width < 800
   }
   let notice = NSTextField(labelWithString: "")
+  lazy var sidebarName = s.label(clientName, -1, s.sidebarText, .medium)
+  lazy var changesButton: ActionButton = {
+    let button = s.button("Changes", "doc.badge.plus") { [weak self] in self?.toggleChanges() }
+    button.imagePosition = .imageLeading
+    return button
+  }()
+  lazy var projectButton: ActionButton = {
+    let button = s.button("Project", "chevron.down") { [weak self] in self?.openProjectMenu() }
+    button.imagePosition = .imageTrailing
+    return button
+  }()
   var terminals = [TerminalInfo]() {
     didSet {
       guard terminals != oldValue else { return }
@@ -43,7 +55,8 @@ final class Workspace: Surface {
   var pendingChats = Set<String>()
   var unreadSubmitted = Set<String>()
   var defaultModel: FoxModel? {
-    let list = providers.filter { !$0.models.isEmpty }
+    let p = owner?.root.workspace.p ?? self.p
+    let list = providers.filter(\.acceptsMessages)
     guard let agent = list.first(where: { $0.instanceId == p.agent }) ?? list.first,
       let model = agent.models.first(where: { $0.slug == p.model }) ?? agent.models.first
     else { return nil }
@@ -186,6 +199,7 @@ final class Workspace: Surface {
       updateRow.contentTintColor = s.accent
     #endif
     for button in [search, newChatAction, add] { button.apply(s) }
+    for button in [changesButton, projectButton] { button.contentTintColor = s.text }
     sidebarShortcuts()
     settings.run = { [weak self] in self?.performCommand("Settings…") }
     newTab.run = { [weak self] in self?.newChat() }
@@ -254,7 +268,7 @@ final class Workspace: Surface {
     for id in tabs.ids {
       var tree = tabs.layouts[id]
       for pane in tree?.leaves ?? [] {
-        if let chat = pane.chatID, !ids.contains(chat), !pendingChats.contains(chat) {
+        if let chat = pane.chatID, !ids.contains(chat), !pendingChats.contains(chat), drafts[chat]?.newChat == nil {
           tree = tree?.removing(pane)
         }
       }
@@ -268,6 +282,7 @@ final class Workspace: Surface {
         tabs.open(first.id)
       }
     }
+    if tabs.active == nil && initial && state.chats.isEmpty { newChat(); return }
     displayTab()
   }
   func open(_ id: String) {
@@ -311,7 +326,7 @@ final class Workspace: Surface {
     let others = (owner?.root.children ?? []).map(\.workspace).filter { $0 !== self }
     let rootWorkspace = owner?.root.workspace
     let reopened = tabs.reopen { pane in
-      if let id = pane.chatID, !chats.contains(id) { return false }
+      if let id = pane.chatID, !chats.contains(id), drafts[id]?.newChat == nil { return false }
       if rootWorkspace !== self, rootWorkspace?.tabs.containing(pane) != nil { return false }
       return !others.contains { $0.tabs.containing(pane) != nil }
     }
@@ -341,32 +356,18 @@ final class Workspace: Surface {
     changed?()
   }
   func newChat(_ project: String? = nil) {
-    guard connected else { return }
-    guard let project = project ?? contextChat?.projectID ?? shell.projects.first?.id else {
-      addProject()
-      return
-    }
-    guard let model = defaultModel else {
-      report("Connect a provider in Settings to start a chat.")
-      return
-    }
-    if let remote = server as? RemoteServer {
-      NewChat(self, remote, project).present(self)
-      return
-    }
     let id = UUID().uuidString
-    pendingChats.insert(id)
-    Task {
-      do {
-        try await server.send(.newChat(projectID: project, id: id, title: "New chat"))
-        try await server.send(.selectModel(id, model))
-        open(id)
-      } catch {
-        pendingChats.remove(id)
-        report(error.localizedDescription)
-      }
-    }
+    let draft = Draft(p)
+    draft.newChat = NewChatChoices(
+      projectID: project ?? current?.projectID ?? focused?.draft.newChat?.projectID
+        ?? shell.projects.first?.id,
+      permission: lastDraftPermission)
+    draft.selection = defaultModel
+    drafts[id] = draft
+    owner?.root.workspace.drafts[id] = draft
+    open(id)
   }
+
   func conversation(_ id: String) -> Conversation {
     let draft = owner?.root.workspace.drafts[id] ?? drafts[id] ?? Draft(p)
     owner?.root.workspace.drafts[id] = draft
@@ -395,6 +396,7 @@ final class Workspace: Surface {
         browser.loadPage()
       #endif
     }
+    view.workspace = self
     view.edited = { [weak self] in self?.changed?() }
     view.report = { [weak self] in self?.report($0) }
   }
@@ -430,6 +432,7 @@ final class Workspace: Surface {
         }
         + options
     } else {
+      options.append(Command("Chat", "New chat") { [weak self] in self?.newChat() })
       options += shell.projects.map { project in
         Command("Project", "New chat in " + project.name) { [weak self] in self?.newChat(project.id)
         }
@@ -526,11 +529,26 @@ final class Workspace: Surface {
     put(divider, rw - 3, 42, 6, h - 42)
     let room = w - sw
     let left = sw > 0 ? sw + 5 : lights + 38
-    let available = max(0, w - left - 106)
+    let projectName = focused?.draftProject?.name
+    let projectWidth: CGFloat = projectName != nil && room >= 580 ? 125 : 0
+    let changesWidth: CGFloat = current != nil && room >= 580 ? 78 : 0
+    let available = max(0, w - left - (changesWidth > 0 ? 108 : 137) - projectWidth - changesWidth)
     put(header, sw, 0, room, 42)
     header.put(headerRule, 0, 41, room, 1)
-    put(shellButton, w - 70, 6, 28, 28)
-    put(split, w - 38, 6, 28, 28)
+    sidebarName.textColor = s.sidebarText
+    sidebarName.isHidden = rw < 180
+    rail.put(sidebarName, lights + 36, 6, rw - lights - 40, 27)
+    shellButton.isHidden = changesWidth > 0
+    put(shellButton, w - 105, 6, 28, 28)
+    changesButton.isHidden = changesWidth == 0
+    put(changesButton, w - 75 - changesWidth, 6, changesWidth, 28)
+    split.title = "Split"
+    split.imagePosition = .imageLeading
+    put(split, w - 68, 6, 61, 28)
+    projectButton.title = projectName ?? "Project"
+    projectButton.setAccessibilityLabel(projectButton.title)
+    projectButton.isHidden = projectWidth == 0
+    put(projectButton, w - 79 - changesWidth - projectWidth, 6, projectWidth, 28)
     layoutTabs(left: left, available: available)
     notice.isHidden = warning.isEmpty
     put(notice, sw + 10, 44, room - 20, 22)
@@ -557,7 +575,7 @@ final class Workspace: Surface {
       }
     #endif
     start.isHidden = !hasShell || !leaves.isEmpty || !connected
-    start.title = shell.projects.isEmpty ? "Add Project" : "New Chat"
+    start.title = "New chat"
     start.imagePosition = .imageLeading
     start.paint(s.panel, 10, s.line)
     canvas.put(start, canvas.bounds.midX - 80, canvas.bounds.midY - 20, 160, 40)

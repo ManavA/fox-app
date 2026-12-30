@@ -258,3 +258,21 @@ extension RemoteServer {
     return run.id
   }
 }
+
+package struct ComposerCheckout: Decodable, Sendable {
+  package let branch, worktreePath, runtimeMode: String?
+}
+
+extension RemoteServer {
+  package func composerCheckout(_ chat: String) async throws -> ComposerCheckout {
+    struct Input: Encodable {
+      let threadId: String
+      let fields = [String]()
+    }
+    struct Result: Decodable, Sendable {
+      let thread: ComposerCheckout
+    }
+    let result: Result = try await read("orchestration.getThreadProjection", Input(threadId: chat))
+    return result.thread
+  }
+}
