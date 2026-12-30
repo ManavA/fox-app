@@ -36,7 +36,7 @@ const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
   ],
   [
     "See www.example.com/a_(b), https://x.dev/path?q=1. and me@example.com!",
-    '<p dir="ltr">See <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><a href="http://www.example.com/a_(b)">www.example.com/a_(b)</a>,</span> <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><a href="https://x.dev/path?q=1">https://x.dev/path?q=1</a>.</span> and <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><a href="mailto:me@example.com">me@example.com</a>!</span></p>',
+    '<p dir="ltr">See <span class="chat-markdown-chip-punctuation"><a href="http://www.example.com/a_(b)">www.example.com/a_(b)</a>,</span> <span class="chat-markdown-chip-punctuation"><a href="https://x.dev/path?q=1">https://x.dev/path?q=1</a>.</span> and <span class="chat-markdown-chip-punctuation"><a href="mailto:me@example.com">me@example.com</a>!</span></p>',
   ],
   [
     "**已返回总部工作。**据美联社报道\n\n**英伟达宣布恢复其总裁、CEO 和董事职务。**公司于美国当地时间11月23日发布公告",
@@ -60,7 +60,7 @@ const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
   ],
   [
     "Open [a.ts](./a.ts) and /Users/me/b.ts:3. Run `src/b.ts`.",
-    '<p dir="ltr">Open <a href="./a.ts">a.ts</a> and <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><a href="/Users/me/b.ts:3">/Users/me/b.ts:3</a>.</span> Run <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><code data-inline-code="" dir="ltr">src/b.ts</code>.</span></p>',
+    '<p dir="ltr">Open <a href="./a.ts">a.ts</a> and <span class="chat-markdown-chip-punctuation"><a href="/Users/me/b.ts:3">/Users/me/b.ts:3</a>.</span> Run <span class="chat-markdown-chip-punctuation"><code data-inline-code="" dir="ltr">src/b.ts</code>.</span></p>',
   ],
   [
     "[.gitignore](.gitignore:3) and [README.md](README.md:3) and [report](file:2026/report.md)",
@@ -72,7 +72,7 @@ const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
   ],
   [
     'Read :codex-file-citation[a.ts]{path="src/a.ts" line_range_start="3"} and [x :codex-file-citation[b]{path="b.ts"}](u).',
-    '<p dir="ltr">Read <a href="src/a.ts#L3">a.ts</a> and <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><a href="u">x :codex-file-citation[b]{path="b.ts"}</a>.</span></p>',
+    '<p dir="ltr">Read <a href="src/a.ts#L3">a.ts</a> and <span class="chat-markdown-chip-punctuation"><a href="u">x :codex-file-citation[b]{path="b.ts"}</a>.</span></p>',
   ],
   [
     "[file](C:\\work\\a.ts) and C:\\Users\\me\\.t3\\shot.png and \\*kept\\*",
@@ -97,7 +97,7 @@ const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
   ],
   [
     "Changed **`a.ts`**: and *[b.ts](/b.ts)*, done",
-    '<p dir="ltr">Changed <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><strong><code data-inline-code="" dir="ltr">a.ts</code></strong>:</span> and <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><em><a href="/b.ts">b.ts</a></em>,</span> done</p>',
+    '<p dir="ltr">Changed <span class="chat-markdown-chip-punctuation"><strong><code data-inline-code="" dir="ltr">a.ts</code></strong>:</span> and <span class="chat-markdown-chip-punctuation"><em><a href="/b.ts">b.ts</a></em>,</span> done</p>',
   ],
   [
     "**Moved it into `src/retry.ts`**.",
@@ -105,7 +105,7 @@ const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
   ],
   [
     "See „`a.ts`“ and «`b.ts`» now",
-    '<p dir="ltr">See „<span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><code data-inline-code="" dir="ltr">a.ts</code>“</span> and «<span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><code data-inline-code="" dir="ltr">b.ts</code>»</span> now</p>',
+    '<p dir="ltr">See „<span class="chat-markdown-chip-punctuation"><code data-inline-code="" dir="ltr">a.ts</code>“</span> and «<span class="chat-markdown-chip-punctuation"><code data-inline-code="" dir="ltr">b.ts</code>»</span> now</p>',
   ],
   [
     "From <A> to <A> keeps /tmp/a.ts",
@@ -640,7 +640,7 @@ describe("wordsHast", () => {
       '<pre><code class="language-math">x^2\n</code></pre>',
     );
     expect(toHtml(wordsHast("Set $HOME,$PATH and $FOO to `$BAR`.", options))).toBe(
-      '<p dir="ltr">Set $HOME,$PATH and $FOO to <span class="has-[[data-slot=context-chip-label]]:whitespace-nowrap"><code data-inline-code="" dir="ltr">$BAR</code>.</span></p>',
+      '<p dir="ltr">Set $HOME,$PATH and $FOO to <span class="chat-markdown-chip-punctuation"><code data-inline-code="" dir="ltr">$BAR</code>.</span></p>',
     );
     expect(
       toHtml(

@@ -2621,7 +2621,7 @@ it("does not make an empty server chat's outer column a scroll container", async
   expect(column.scrollHeight).toBe(column.clientHeight);
 });
 
-it("keeps the composer foot opaque and puts the scroll button at the right edge", async () => {
+it("keeps the composer backdrop opaque and puts the scroll button outside the content lane", async () => {
   await page.viewport(1100, 780);
   const thread = threadWithHistory("scroll-layout", 24);
   using _environment = installFakeEnvironment([thread]);
@@ -2638,16 +2638,16 @@ it("keeps the composer foot opaque and puts the scroll button at the right edge"
   const overlay = document.querySelector<HTMLElement>("[data-chat-composer-overlay]")!;
   const bounds = button.getBoundingClientRect();
   expect(bounds.width).toBeCloseTo(bounds.height, 0);
-  expect(bounds.right).toBeCloseTo(composer.getBoundingClientRect().right, 0);
+  expect(bounds.left).toBeGreaterThanOrEqual(composer.getBoundingClientRect().right);
+  expect(bounds.right).toBeLessThanOrEqual(overlay.getBoundingClientRect().right);
   expect(bounds.bottom).toBeLessThanOrEqual(composer.getBoundingClientRect().top);
   expect(getComputedStyle(button).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
-  expect(getComputedStyle(overlay, "::after").backgroundColor).toBe(
+  expect(getComputedStyle(overlay).backgroundColor).toBe(
     getComputedStyle(
       overlay.closest("[data-chat-canvas]")!.querySelector("[data-workspace-area=conversation]")!,
     ).backgroundColor,
   );
 });
-
 it("splits an empty chat without a scrollbar and closes the split with Escape", async () => {
   await page.viewport(1400, 900);
   const first = threadWithHistory("draft-split", 1);
