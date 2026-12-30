@@ -3,7 +3,9 @@ import FoxKit
 
 final class Welcome: Surface {
   let field = NSSecureTextField()
-  let note = NSTextField(wrappingLabelWithString: "Connect to an existing Fox server.")
+  static let introduction =
+    "Chat with agents and run terminals in a native Mac window.\nOpen Fox to start a local server, or pair with a remote server."
+  let note = NSTextField(wrappingLabelWithString: Welcome.introduction)
   let local, pair, submit, back: ActionButton
   let heading: NSTextField
   let logo = NSImageView()
@@ -37,9 +39,9 @@ final class Welcome: Surface {
     super.layout()
     let x = floor(bounds.midX - 150)
     let y = floor(bounds.midY - 170)
-    put(logo, bounds.midX - 40, y, 80, 80)
+    put(logo, bounds.midX - 45, y - 8, 90, 90)
     put(heading, x, y + 87, 300, 36)
-    put(note, x - 60, y + 136, 420, 58)
+    put(note, x - 80, y + 136, 460, 62)
     local.isHidden = pairing
     pair.isHidden = pairing
     field.isHidden = !pairing
@@ -96,13 +98,15 @@ final class Welcome: Surface {
     app?.preferences?.close()
     app = nil
     localOwner = nil
-    main.toolbar = nil
+    main.styleMask.remove(.fullSizeContentView)
+    main.titleVisibility = .visible
+    main.titlebarAppearsTransparent = false
     main.title = "Fox Native"
     main.subtitle = ""
     main.contentView = welcome
     welcome.field.stringValue = ""
     welcome.pairing = false
-    welcome.note.stringValue = "Connect to an existing Fox server."
+    welcome.note.stringValue = Welcome.introduction
     let bar = NSMenu()
     for title in ["Fox Native", "Edit"] {
       let menu = NSMenu(title: title)

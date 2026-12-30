@@ -42,6 +42,34 @@ extension WireMessage {
   }
 }
 extension WireItem {
+  private var patch: String? {
+    if let diffStr, !diffStr.isEmpty { return diffStr }
+    guard let oldStr, let newStr, oldStr != newStr else { return nil }
+    // Trim common edges in linear time. A replacement may contain unchanged interior lines.
+    func lines(_ text: String) -> [Substring] {
+      if text.isEmpty { return [] }
+      var result = text.split(separator: "\n", omittingEmptySubsequences: false)
+      if result.last == "" { result.removeLast() }
+      return result
+    }
+    let a = lines(oldStr)
+    let b = lines(newStr)
+    var start = 0
+    while start < min(a.count, b.count), a[start] == b[start] { start += 1 }
+    var end = 0
+    while end < min(a.count, b.count) - start, a[a.count - end - 1] == b[b.count - end - 1] {
+      end += 1
+    }
+    var result = a[..<start].suffix(3).map { " " + $0 }
+    result += a[start..<(a.count - end)].map { "-" + $0 }
+    result += b[start..<(b.count - end)].map { "+" + $0 }
+    result += a.suffix(end).prefix(3).map { " " + $0 }
+    if oldStr.hasSuffix("\n") != newStr.hasSuffix("\n") {
+      result.append(newStr.hasSuffix("\n") ? "+ Final newline" : "- Final newline")
+    }
+    return result.joined(separator: "\n")
+  }
+
   var row: ChatMessage? {
     guard let id else { return nil }
     let time = date(startedAt ?? updatedAt ?? "")
@@ -58,7 +86,7 @@ extension WireItem {
     case "file_change":
       row = ChatMessage(
         id: id, role: .diff, text: diffStr ?? fileName ?? "", createdAt: time, runID: runId,
-        state: row.state, detail: .diff(path: fileName ?? "", patch: diffStr))
+        state: row.state, detail: .diff(path: fileName ?? "", patch: patch))
     case "checkpoint":
       guard let scopeId, let checkpointId else { return nil }
       row.detail = .checkpoint(scopeID: scopeId, checkpointID: checkpointId)
@@ -66,6 +94,8 @@ extension WireItem {
       let choices =
         options ?? [
           .init(decision: .accept, label: "Allow once", warning: nil, scope: nil),
+          .init(
+            decision: .acceptForSession, label: "Allow for this chat", warning: nil, scope: nil),
           .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
         ]
       let question = prompt ?? title ?? "Allow this action?"
@@ -89,6 +119,16 @@ extension WireItem {
         state: row.state, detail: .questions(list))
     default: return nil
     }
+    row.requestKind = requestKind
+    row.reason = reason
+    row.directory = command?.cwd
+    row.additions = additions
+    row.deletions = deletions
+    row.outputOmitted = outputOmitted
+    row.isCommand = type == "command_execution"
+    if let completedAt, startedAt != nil {
+      row.duration = max(0, date(completedAt).timeIntervalSince(time))
+    }
     return row
   }
 }
@@ -109,6 +149,7 @@ extension WireThread {
       id: id, projectID: projectId, title: title, status: state, updatedAt: date(updatedAt),
       parentID: lineage.relationshipToParent == "subagent" ? lineage.parentThreadId : nil,
       model: modelSelection, activeRunID: activeRunId,
+      pendingSummary: pendingRuntimeRequest?.summary,
       unread: status != "cancelled" && status != "interrupted" && lastVisitedAt != nil
         && date(completion ?? "") > date(lastVisitedAt ?? ""))
   }

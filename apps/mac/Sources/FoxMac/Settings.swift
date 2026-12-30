@@ -6,7 +6,10 @@ final class Settings: Surface {
     case general = "General"
     case appearance = "Appearance"
     case chat = "Chat"
+    case agents = "Agents"
+    case terminal = "Terminal"
     case keys = "Shortcuts"
+    case permissions = "Access"
     case more = "More"
   }
   var page: Page = .general
@@ -18,7 +21,7 @@ final class Settings: Surface {
     NSSize(
       width: web == nil ? 570 : 880,
       height: web != nil
-        ? 650 : page == .keys ? 450 : page == .appearance || page == .more ? 327 : 275)
+        ? 650 : page == .keys || page == .agents ? 450 : 350)
   }
   init(_ workspace: Workspace) {
     self.workspace = workspace
@@ -47,7 +50,11 @@ final class Settings: Surface {
     paint(s.canvas)
     selection.subviews = []
     selection.paint(s.sidebar)
-    let icons = ["gearshape", "circle.lefthalf.filled", "bubble.left", "keyboard", "globe"]
+    selection.setAccessibilityLabel("Settings sections")
+    let icons = [
+      "gearshape", "circle.lefthalf.filled", "bubble.left", "person.2", "terminal", "keyboard",
+      "lock.shield", "globe",
+    ]
     for (i, item) in Page.allCases.enumerated() {
       let b = s.button("  " + item.rawValue, icons[i]) { [weak self] in
         self?.page = item
@@ -56,7 +63,7 @@ final class Settings: Surface {
       }
       b.alignment = .left
       b.imagePosition = .imageLeading
-      b.font = NSFont.systemFont(ofSize: 13, weight: item == page ? .medium : .regular)
+      b.font = s.font(-2, item == page ? .semibold : .regular)
       b.setAccessibilitySelected(item == page)
       if item == page {
         b.paint(s.accent.withAlphaComponent(0.2), 7)
@@ -133,6 +140,44 @@ final class Settings: Surface {
           ? "No providers available. Manage providers in More."
           : "These defaults apply to new chats. Change the model for an existing chat in its composer."
       )
+    case .agents:
+      if workspace.providers.isEmpty {
+        note("No agents reported. Check the connection or open More → providers.")
+        break
+      }
+      let list = NSScrollView()
+      let doc = Surface()
+      doc.frame = NSRect(x: 0, y: 0, width: 365, height: CGFloat(workspace.providers.count) * 44)
+      doc.autoresizingMask = [.width]
+      for (i, provider) in workspace.providers.enumerated() {
+        let y = CGFloat(i) * 44
+        doc.put(s.label(provider.title, -1), 6, y, 225, 32)
+        let state = provider.status ?? "Unknown"
+        let value = s.label(
+          state.capitalized, -2, state == "ready" ? s.green : state == "error" ? s.red : s.muted)
+        value.alignment = .right
+        doc.put(value, 235, y, 115, 32)
+      }
+      list.documentView = doc
+      list.hasVerticalScroller = true
+      list.drawsBackground = false
+      addSubview(list)
+    case .terminal:
+      row(
+        "Prefix key",
+        Choice("Prefix key", ["Off", "⌃B"], p.terminalPrefix == true ? "⌃B" : "Off") {
+          [weak self] value in
+          self?.change { $0.terminalPrefix = value == "⌃B" }
+        })
+      row(
+        "Option as Meta",
+        Choice("Option as Meta", ["Yes", "No"], p.optionMeta == true ? "Yes" : "No") {
+          [weak self] value in
+          self?.change { $0.optionMeta = value == "Yes" }
+        })
+      note(
+        "⌘F searches history. ⇧⌘C starts copy mode. Enable ⌃B for pane shortcuts. Press it twice to send it to the shell."
+      )
     case .keys:
       let list = NSScrollView()
       let doc = Surface()
@@ -143,6 +188,26 @@ final class Settings: Surface {
         let y = CGFloat(i) * 32
         doc.put(s.label(command.title, -2), 8, y, 235, 30)
         doc.put(s.label(command.shortcut, -2, s.accent), 248, y, 100, 30)
+      }
+      list.documentView = doc
+      list.hasVerticalScroller = true
+      list.drawsBackground = false
+      addSubview(list)
+    case .permissions:
+      let list = NSScrollView()
+      let doc = Surface()
+      let scopes = workspace.permissions.sorted()
+      if scopes.isEmpty {
+        note(
+          workspace.connected
+            ? "The server reported no access scopes." : "Reconnect to see session permissions.")
+        break
+      }
+      doc.frame = NSRect(x: 0, y: 0, width: 365, height: CGFloat(scopes.count) * 30 + 40)
+      doc.autoresizingMask = [.width]
+      doc.put(s.label("Granted by this server for the current session", -2, s.muted), 6, 0, 350, 26)
+      for (i, scope) in scopes.enumerated() {
+        doc.put(s.label(scope, -2), 6, 36 + CGFloat(i) * 30, 350, 26)
       }
       list.documentView = doc
       list.hasVerticalScroller = true

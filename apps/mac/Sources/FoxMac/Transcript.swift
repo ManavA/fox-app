@@ -3,6 +3,83 @@ import FoxKit
 
 final class Transcript: NSScrollView {
   var root: String?
+  var agent = "Agent" {
+    didSet {
+      if agent != oldValue {
+        for i in visible.keys where items[i].role == .question { changed.insert(i) }
+        refresh(follow: following)
+      }
+    }
+  }
+  var activity: ((String?) -> Void)?
+  private var lastCommand: String?
+  private func reportActivity() {
+    let command = items.suffix(32).last { $0.isCommand == true && $0.state == .running }
+    let input: String?
+    if case .tool(let text, _, _) = command?.detail { input = text } else { input = nil }
+    if input != lastCommand {
+      lastCommand = input
+      activity?(input)
+    }
+  }
+  func approveVisible(_ index: Int) -> Bool {
+    let candidates = visible.keys.filter { i in
+      if pending[items[i].id] == nil, case .approval(_, _, _, nil) = items[i].detail,
+        let view = visible[i],
+        view.frame.maxY <= contentView.bounds.maxY + 1, answers[items[i].id] == nil,
+        !items[i].responses.isEmpty
+      {
+        return true
+      }
+      return false
+    }
+    guard candidates.count == 1, let i = candidates.first,
+      items[i].responses.indices.contains(index)
+    else { return false }
+    answer?(items[i].id, items[i].responses[index])
+    return true
+  }
+  var fetch: ((String) async throws -> ChatMessage?)?
+  private var loading = [String: Task<Void, Never>]()
+  func waitForDetail(_ id: String) async { await loading[id]?.value }
+  private var failures = [String: String]()
+  private func load(_ item: ChatMessage) {
+    let id = item.id
+    guard item.needsBody, let fetch, loading[id] == nil else { return }
+    failures[id] = nil
+    loading[id] = Task { [weak self] in
+      let result = try? await fetch(id)
+      guard let self, !Task.isCancelled else { return }
+      loading[id] = nil
+      guard let i = indices[id], items[i] == item, pending[id] == nil || pending[id] == item else {
+        return
+      }
+      if let result, result.runID == item.runID, result.role == item.role, !result.needsBody,
+        result.state == item.state
+      {
+        pending[id] = nil
+        items[i] = result
+      } else {
+        failures[id] = "No preview available. Reopen to retry."
+      }
+      if i + 1 < items.count { changed.insert(i + 1) }
+      invalidate(id)
+    }
+  }
+  func toggle(_ id: String) {
+    guard let i = indices[id] else { return }
+    expanded.formSymmetricDifference([id])
+    if expanded.contains(id) { load(items[i]) }
+    invalidate(id)
+  }
+  func proposedEdit(at i: Int) -> ChatMessage? {
+    guard i > 0, case .approval(let prompt, _, _, nil) = items[i].detail,
+      items[i].requestKind == "file-change", let run = items[i].runID,
+      items[i - 1].runID == run, case .diff(let path, _) = items[i - 1].detail,
+      prompt == path, [.running, .pending, .waiting].contains(items[i - 1].state)
+    else { return nil }
+    return items[i - 1]
+  }
   let sheet = Surface()
   let style: Style
   private(set) var items = [ChatMessage]()
@@ -12,11 +89,54 @@ final class Transcript: NSScrollView {
   private var visible = [Int: MessageRow]()
   private var changed = Set<Int>()
   private var expanded = Set<String>()
+  private var groupSizes = [Int: Int]()
+  private var openedGroups = Set<String>()
+  private func quiet(_ item: ChatMessage) -> Bool {
+    guard item.role == .tool && item.state == .completed && !item.streaming else { return false }
+    switch item.detail {
+    case .thinking: return true
+    case .tool(_, _, let code): return code == nil || code == 0
+    default: return false
+    }
+  }
+  private func regroup() {
+    for (i, count) in groupSizes {
+      for j in i..<(i + count) where heights[j] == 0 { heights[j] = 36 }
+      changed.insert(i)
+    }
+    groupSizes.removeAll(keepingCapacity: true)
+    var cursor = 0
+    while cursor < items.count {
+      let i = cursor
+      cursor += 1
+      guard quiet(items[i]) else { continue }
+      while cursor < items.count && items[cursor].runID == items[i].runID && quiet(items[cursor]) {
+        cursor += 1
+      }
+      guard cursor > i + 1 else { continue }
+      groupSizes[i] = cursor - i
+      changed.insert(i)
+      if !openedGroups.contains(items[i].id) {
+        for j in (i + 1)..<cursor {
+          heights[j] = 0
+          visible.removeValue(forKey: j)?.removeFromSuperview()
+        }
+      }
+    }
+    reindex(0)
+  }
+  func toggleGroup(_ id: String) {
+    let follow = following
+    openedGroups.formSymmetricDifference([id])
+    regroup()
+    refresh(follow: follow)
+  }
   var answers = [String: String]()
   var answer: ((String, String) -> Void)?
   private var rendering = false
   private var lastWidth: CGFloat = 0
   private var lastHeight: CGFloat = 0
+  private var groupingChanged = false
   private var pending = [String: ChatMessage]()
   private var flushTask: Task<Void, Never>?
   var mounted: Int { visible.count }
@@ -57,7 +177,8 @@ final class Transcript: NSScrollView {
     changed.removeAll()
     heights = items.map { $0.role == .tool ? 36 : 64 }
     offsets = Array(repeating: 0, count: items.count + 1)
-    reindex(0)
+    groupSizes.removeAll()
+    regroup()
   }
   private func reindex(_ start: Int) {
     for i in start..<items.count { offsets[i + 1] = offsets[i] + heights[i] }
@@ -67,21 +188,29 @@ final class Transcript: NSScrollView {
     case .snapshot(let rows):
       let follow = items.isEmpty || following
       pending.removeAll()
+      for task in loading.values { task.cancel() }
+      loading.removeAll()
+      failures.removeAll()
       items = rows
+      reportActivity()
       indices.removeAll()
       for (i, row) in rows.enumerated() { indices[row.id] = i }
       resetRows()
       refresh(follow: follow)
     case .remove(let id):
       pending[id] = nil
+      loading.removeValue(forKey: id)?.cancel()
+      failures[id] = nil
       guard let i = indices.removeValue(forKey: id) else { return }
       let follow = following
       items.remove(at: i)
+      reportActivity()
       for n in i..<items.count { indices[items[n].id] = n }
       resetRows()
       refresh(follow: follow)
     case .upsert(let row):
       if indices[row.id] == nil {
+        if quiet(row) { groupingChanged = true }
         indices[row.id] = items.count
         items.append(row)
         heights.append(60)
@@ -102,10 +231,25 @@ final class Transcript: NSScrollView {
     let follow = following
     for (id, row) in pending {
       guard let i = indices[id] else { continue }
+      if quiet(row) != quiet(items[i]) { groupingChanged = true }
+      if row != items[i] {
+        loading.removeValue(forKey: id)?.cancel()
+        failures[id] = nil
+        if i + 1 < items.count && items[i].role == .diff { changed.insert(i + 1) }
+      }
+      let refreshPreview =
+        row.role == .diff && row.state == .completed && row.needsBody
+        && items[i].state != .completed && !items[i].needsBody
       items[i] = row
+      if refreshPreview { load(row) }
       if visible[i] != nil { changed.insert(i) }
     }
+    if groupingChanged {
+      regroup()
+      groupingChanged = false
+    }
     pending.removeAll(keepingCapacity: true)
+    reportActivity()
     refresh(follow: follow)
   }
   func scrollToEnd() {
@@ -160,6 +304,10 @@ final class Transcript: NSScrollView {
       var y = offsets[first]
       var dirty: Int?
       while i < items.count && y < top + h {
+        if heights[i] == 0 {
+          i += 1
+          continue
+        }
         let row: MessageRow
         if let existing = visible[i], !changed.contains(i) {
           row = existing
@@ -177,12 +325,17 @@ final class Transcript: NSScrollView {
             }
           }
           let id = item.id
+          let proposal = proposedEdit(at: i)
+          if let proposal, failures[proposal.id] == nil { load(proposal) }
+          if expanded.contains(id), failures[id] == nil { load(items[i]) }
           let height = row.bind(
             item, width: w, style: style, open: expanded.contains(id), answer: answers[id],
-            toggle: { [weak self] in
-              self?.expanded.formSymmetricDifference([id])
-              self?.invalidate(id)
-            }, respond: { [weak self] value in self?.answer?(id, value) })
+            agent: agent, root: root, proposal: proposal,
+            groupCount: groupSizes[i], showGroup: openedGroups.contains(id),
+            toggleGroup: { [weak self] in self?.toggleGroup(id) },
+            failure: failures[proposal?.id ?? id],
+            toggle: { [weak self] in self?.toggle(id) },
+            respond: { [weak self] value in self?.answer?(id, value) })
           if height != heights[i] {
             heights[i] = height
             dirty = dirty ?? i

@@ -9,6 +9,7 @@ enum Wire {
   static let access = "urn:ietf:params:oauth:token-type:access_token"
   static let shell = "orchestration.subscribeShell"
   static let chat = "orchestration.subscribeThread"
+  static let turnItem = "orchestration.getTurnItem"
   static let dispatch = "orchestration.dispatchCommand"
   static let config = "server.getConfig"
   static let browse = "filesystem.browse"
@@ -129,6 +130,7 @@ struct WireLineage: Codable, Sendable {
 
 struct WirePending: Codable, Sendable {
   let id: String
+  let summary: String?
 }
 
 struct WireThread: Codable, Sendable {
@@ -241,6 +243,14 @@ struct WireItem: Codable, Sendable {
   let toolName: String?
   let command: WireCommandText?
   let exitCode: Int?
+  let completedAt: String?
+  let requestKind: String?
+  let oldStr: String?
+  let newStr: String?
+  let additions: Int?
+  let deletions: Int?
+  let outputOmitted: Bool?
+  let reason: String?
 }
 
 struct WireHistory: Codable, Sendable {

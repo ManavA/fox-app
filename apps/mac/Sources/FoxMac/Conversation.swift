@@ -108,6 +108,9 @@ final class Conversation: Surface, NSTextViewDelegate {
     options = s.button("Model options", "slider.horizontal.3") {}
     super.init(frame: .zero)
     paint(s.canvas)
+    if let remote = server as? RemoteServer {
+      transcript.fetch = { try await remote.turnItem(id, id: $0) }
+    }
     transcript.answers = draft.answers
     transcript.answer = { [weak self] key, value in self?.answer(key, value) }
     composer.paint(s.panel, s.terminal ? 0 : 14, s.line.withAlphaComponent(0.6))

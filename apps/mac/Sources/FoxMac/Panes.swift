@@ -2,7 +2,95 @@ import AppKit
 import FoxKit
 import FoxTerm
 
-final class PaneView: Surface {
+extension NSColor {
+  var terminalRGB: UInt32 {
+    let rgb = usingColorSpace(.sRGB) ?? self
+    return UInt32((rgb.redComponent * 255).rounded()) << 16
+      | UInt32((rgb.greenComponent * 255).rounded()) << 8
+      | UInt32((rgb.blueComponent * 255).rounded())
+  }
+}
+
+final class PaneView: Surface, NSSearchFieldDelegate {
+  private let state = Surface()
+  private let find = NSSearchField()
+  private let tools = Surface()
+  private let hints = NSTextField(wrappingLabelWithString: "")
+  private var finding = false
+  private var prefix = false
+  private var copying = false
+  private var stopped = false
+  private var palette: Style?
+  var folder = ""
+  var program = "Shell"
+  func terminalTitle(_ name: String, stopped: Bool = false) {
+    program = name
+    self.stopped = stopped
+    label.stringValue = name + (folder.isEmpty ? "" : "   ·   " + folder)
+    label.toolTip = label.stringValue
+    if let palette { state.paint(stopped ? palette.amber : palette.green, 4) }
+    state.setAccessibilityLabel(stopped ? name : "Connected")
+  }
+  func configure(_ s: Style, _ prefs: Preferences) {
+    guard let term = content as? TerminalView else { return }
+    palette = s
+    term.theme = TerminalTheme(
+      foreground: s.text.terminalRGB, background: s.canvas.terminalRGB, cursor: s.accent.terminalRGB
+    )
+    term.prefixEnabled = prefs.terminalPrefix == true
+    term.optionAsMeta = prefs.optionMeta == true
+    paint(s.canvas)
+    label.textColor = s.text
+    label.font = s.font(-2, .medium)
+    for b in [close, zoom] { b.contentTintColor = s.muted }
+    hints.font = s.font(-3, .medium, mono: true)
+    hints.textColor = s.accent
+    hints.paint(s.panel, s.terminal ? 0 : 6)
+    hints.alignment = .center
+    find.delegate = self
+    find.placeholderString = "Find in history"
+    find.setAccessibilityLabel("Find in terminal history")
+    tools.subviews = [
+      s.button("Find in history", "magnifyingglass") { [weak self] in self?.search(true) },
+      s.button("Previous match", "chevron.up") { [weak term] in term?.findNext() },
+      s.button("Next match", "chevron.down") { [weak term] in term?.findNext(older: false) },
+      s.button("Close search", "xmark.circle") { [weak self] in self?.search(false) },
+    ]
+    term.modeChanged = { [weak self] prefix, copy in
+      self?.prefix = prefix
+      self?.copying = copy
+      self?.needsLayout = true
+    }
+    terminalTitle(program, stopped: stopped)
+    needsLayout = true
+  }
+  func search(_ enabled: Bool) {
+    guard let term = content as? TerminalView else { return }
+    finding = enabled
+    if !enabled {
+      find.stringValue = ""
+      term.searchText = ""
+    }
+    needsLayout = true
+    layoutSubtreeIfNeeded()
+    window?.makeFirstResponder(enabled ? find as NSView : term)
+    if enabled { find.selectText(nil) }
+  }
+  func controlTextDidChange(_ obj: Notification) {
+    (content as? TerminalView)?.searchText = find.stringValue
+  }
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    if selector == #selector(cancelOperation(_:)) {
+      search(false)
+      return true
+    }
+    if selector == #selector(insertNewline(_:)) {
+      (content as? TerminalView)?.findNext(
+        older: NSApp.currentEvent?.modifierFlags.contains(.shift) != true)
+      return true
+    }
+    return false
+  }
   let content: NSView
   let label: NSTextField
   let close, zoom: ActionButton
@@ -29,7 +117,44 @@ final class PaneView: Surface {
     put(label, 12, 4, w - 78, 20)
     put(close, w - 29, 1, 26, 26)
     put(zoom, w - 56, 1, 26, 26)
-    put(content, 0, top, w, bounds.height - top)
+    guard content is TerminalView else {
+      put(content, 0, top, w, bounds.height - top)
+      return
+    }
+    put(state, 13, 14, 8, 8)
+    put(label, 28, 8, w - 124, 20)
+    put(close, w - 31, 5, 26, 26)
+    put(zoom, w - 58, 5, 26, 26)
+    label.isHidden = finding || copying
+    state.isHidden = finding || copying
+    put(tools, finding ? w - 139 : w - 85, 5, 81, 26)
+    for (i, b) in tools.subviews.enumerated() {
+      b.isHidden = (i == 0) == finding
+      tools.put(b, CGFloat(max(0, i - 1) * 26), 0, 26, 26)
+    }
+    find.isHidden = !finding
+    put(find, 11, 6, w - 153, 24)
+    let start: CGFloat = 40
+    hints.isHidden = !prefix && (!copying || finding)
+    if !hints.isHidden {
+      hints.stringValue =
+        prefix
+        ? "C tab   % right   \" down   Z zoom   X close\nN/P cycle   1–9 tab   [ copy   / find   ⌃B send"
+        : "Copy mode   ↑↓ move   V select   Y copy   Esc exit"
+      let height =
+        ceil(
+          hints.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(30, w - 24), height: 200))
+            .height) + 6
+      if prefix {
+        put(hints, 12, start, w - 24, height)
+      } else {
+        hints.stringValue =
+          w > 490
+          ? "Copy mode    ↑↓ move    v select    y copy    Esc exit" : "Copy mode · Esc exit"
+        put(hints, 10, 7, w - 106, 23)
+      }
+    }
+    put(content, 12, start, w - 24, bounds.height - start - 10)
   }
 }
 
@@ -145,11 +270,39 @@ extension Workspace {
     case .terminal(let chat, let id):
       let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 580, height: 360))
       host = PaneView(view, "Terminal", s)
+      let project = shell.chats.first { $0.id == chat }?.projectID
+      let metadata = terminals.first { $0.threadId == chat && $0.terminalId == id }
+      host.folder =
+        metadata.map { ($0.cwd as NSString).lastPathComponent } ?? shell.projects.first {
+          $0.id == project
+        }?.name ?? ""
+      let program = TerminalRef(chatID: chat, terminalID: id).agent?.rawValue.capitalized ?? "Shell"
+      host.program = program
+      host.configure(s, p)
       view.onTitle = { [weak host] title in
-        host?.label.stringValue = title == id ? "Terminal" : title
+        host?.terminalTitle(title == id || title.isEmpty ? program : title)
       }
-      view.onError = { [weak host] _ in host?.label.stringValue = "Terminal disconnected" }
-      view.onExit = { [weak host] code in host?.label.stringValue = "Exited (\(code))" }
+      view.onError = { [weak host] error in
+        host?.terminalTitle(error.localizedDescription, stopped: true)
+      }
+      view.onExit = { [weak host] code in host?.terminalTitle("Exited (\(code))", stopped: true) }
+      view.prefixAction = { [weak self, weak host] keyName in
+        guard let self, selected == key else { return }
+        switch keyName.lowercased() {
+        case "c": addTerminal(tab: true)
+        case "%", "s": addTerminal()
+        case "\"": addTerminal(down: true)
+        case "z": toggleZoom(key)
+        case "x": closePane(key)
+        case "n": cycle(1)
+        case "p": cycle(-1)
+        case "/": host?.search(true)
+        default:
+          if let number = Int(keyName), (1...9).contains(number), number <= tabs.ids.count {
+            open(tabs.ids[number - 1])
+          }
+        }
+      }
       if live {
         view.connect(server.terminal(.init(chatID: chat, terminalID: id), size: view.terminalSize))
       }
@@ -162,6 +315,7 @@ extension Workspace {
     let wanted = Set(leaves)
     let retained = Set(tabs.layouts.values.flatMap(\.leaves))
     for (key, host) in panes where !wanted.contains(key) {
+      if case .chat(let id) = key { sidebar.running[id] = nil }
       host.removeFromSuperview()
       if !(host.content is Conversation) { parked[key] = host }
       panes[key] = nil
@@ -177,6 +331,9 @@ extension Workspace {
         host.label.stringValue = info?.title ?? "New chat"
         chat.online = connected
         chat.activeRunID = info?.activeRunID
+        chat.transcript.agent =
+          providers.first { $0.instanceId == info?.model?.instanceId }?.title
+          ?? info?.model?.instanceId.capitalized ?? "Agent"
         chat.transcript.root = shell.projects.first { $0.id == info?.projectID }?.path
         chat.configureModels(providers, info?.model)
         chat.working = info?.status == .working

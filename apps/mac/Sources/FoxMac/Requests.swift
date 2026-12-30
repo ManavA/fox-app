@@ -2,6 +2,41 @@ import AppKit
 import FoxKit
 
 extension ChatMessage {
+  var needsBody: Bool {
+    if case .diff(_, nil) = detail { return true }
+    return outputOmitted == true
+  }
+  func approvalHeading(_ agent: String) -> String {
+    guard case .approval(let prompt, let command, _, nil) = detail else { return "" }
+    let name = (prompt as NSString).lastPathComponent
+    switch requestKind {
+    case "file-change": return agent + " wants to edit " + name
+    case "file-read": return agent + " wants to read " + name
+    default: return agent + (command == nil ? " needs permission" : " wants to run a command")
+    }
+  }
+  var toolTitle: String {
+    let settled = state == .completed
+    var title: String
+    switch detail {
+    case .diff(let path, let patch):
+      title = (settled ? "Edited " : "Edit ") + path
+      let lines = patch?.split(separator: "\n")
+      let plus = additions ?? lines?.filter { $0.hasPrefix("+") && !$0.hasPrefix("+++ ") }.count
+      let minus = deletions ?? lines?.filter { $0.hasPrefix("-") && !$0.hasPrefix("--- ") }.count
+      if let plus, let minus { title += "   +\(plus) −\(minus)" }
+    case .tool(let input, _, let code) where isCommand == true:
+      title = (settled ? "Ran " : "Run ") + (input ?? text)
+      title = String(title.prefix { !$0.isNewline })
+      if let code { title += "   exit \(code)" } else if settled { title += "   ✓" }
+    case .thinking: title = "Thinking"
+    default: title = text.hasPrefix("<think>") ? "Thinking" : text
+    }
+    title = String(title.prefix { !$0.isNewline })
+    if !settled { title += "   ·   " + state.rawValue.capitalized }
+    if let duration { title += String(format: "   ·   %.1f s", duration) }
+    return title
+  }
   var responses: [String] {
     if [.completed, .cancelled, .interrupted, .failed].contains(state), requestID != nil {
       return []
@@ -19,7 +54,7 @@ extension ChatMessage {
     if state == .queued { return "Queued  ·  " + text }
     switch detail {
     case .tool(let input, let output, let code):
-      return [text, input, output, code.map { "Exit \($0)" }].compactMap { $0 }.joined(
+      return [input ?? text, output, code.map { "Exit \($0)" }].compactMap { $0 }.joined(
         separator: "\n")
     case .diff(let path, let patch):
       return [path, patch].compactMap { $0 }.joined(separator: "\n")
@@ -29,7 +64,8 @@ extension ChatMessage {
         return (accepted ? "Approved" : "Declined") + "  ·  "
           + (prompt as NSString).lastPathComponent
       }
-      return [prompt, command].compactMap { $0 }.joined(separator: "\n")
+      return [prompt == command ? nil : prompt, reason, directory, command].compactMap { $0 }
+        .joined(separator: "\n")
     case .checkpoint: return "Checkpoint"
     default: return text + attachments.map { "\n📎 " + $0.name }.joined()
     }
@@ -38,13 +74,16 @@ extension ChatMessage {
 
 extension Conversation {
   func answer(_ key: String, _ label: String) {
+    transcript.flush()
     guard online, draft.answers[key] == nil,
       let row = transcript.items.first(where: { $0.id == key }),
       let request = row.requestID
     else { return }
     switch row.detail {
     case .approval(_, _, let choices, nil):
-      guard let choice = choices.first(where: { $0.label == label }) else { return }
+      guard !row.responses.isEmpty, let choice = choices.first(where: { $0.label == label }),
+        choices.filter({ $0.label == label }).count == 1
+      else { return }
       let command = FoxCommand.approve(id, requestID: request, decision: choice.decision)
       if choice.decision == .acceptAlways || choice.decision == .acceptForSession
         || choice.warning != nil
@@ -52,7 +91,11 @@ extension Conversation {
         guard let window else { return }
         let alert = NSAlert()
         alert.messageText = choice.label
-        alert.informativeText = [choice.scope, choice.warning].compactMap { $0 }.joined(
+        alert.informativeText = [
+          choice.decision == .acceptForSession
+            ? "Allow future requests of this kind for the current agent session?" : nil,
+          choice.scope, choice.warning,
+        ].compactMap { $0 }.joined(
           separator: "\n")
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: choice.label)

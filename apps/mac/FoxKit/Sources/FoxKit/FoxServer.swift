@@ -53,6 +53,7 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   public var parentID: ChatID?
   public var model: FoxModel?
   public var activeRunID: String?
+  public var pendingSummary: String?
   public var unread = false
   public var needsYou: Bool { status == .needsYou }
 }
@@ -82,6 +83,14 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   public let createdAt: Date
   public var options: [String] = []
   public var streaming = false
+  public var requestKind: String?
+  public var reason: String?
+  public var directory: String?
+  public var additions: Int?
+  public var deletions: Int?
+  public var duration: TimeInterval?
+  public var outputOmitted: Bool?
+  public var isCommand: Bool?
   public var requestID: String?
   public var runID: String?
   public var state: RowState = .completed

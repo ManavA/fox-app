@@ -10,15 +10,16 @@ if [[ "${FOX_DIRECT_BUILD:-0}" == 1 ]]; then
   obj="$PWD/.build/native-objects"
   mkdir -p "$obj" "$out"
   export TMPDIR="$obj" CLANG_MODULE_CACHE_PATH="$obj/cache"
-  flags=(-Xfrontend -disable-sandbox -target arm64-apple-macosx14 -swift-version 6 -O -whole-module-optimization -I "$obj" -I Sources/CGhostty/include)
+  flags=(-Xfrontend -disable-sandbox -target arm64-apple-macosx14 -swift-version 6 -package-name Fox -O -whole-module-optimization -I "$obj" -I Sources/CGhostty/include)
   clang -target arm64-apple-macosx14 -O2 -I Sources/CGhostty/include -c Sources/CGhostty/bridge.c -o "$obj/bridge.o"
   swiftc "${flags[@]}" -emit-module -emit-object -module-name FoxKit FoxKit/Sources/FoxKit/*.swift -o "$obj/FoxKit.o"
   swiftc "${flags[@]}" -emit-module -emit-object -module-name FoxTerm Sources/FoxTerm/*.swift -o "$obj/FoxTerm.o"
   swiftc "${flags[@]}" -module-name FoxMac Sources/FoxMac/*.swift "$obj"/{bridge,FoxKit,FoxTerm}.o -LVendor/Ghostty -lghostty-vt -lz -o "$obj/FoxMac"
   binary="$obj/FoxMac"
 else
-  swift build --disable-sandbox --build-system native -c release --product FoxMac
-  binary="$out/FoxMac"
+  flags=(--disable-sandbox --build-system native --scratch-path "${TMPDIR:-/tmp}/fox-mac-bundle" -c release)
+  swift build "${flags[@]}" --product FoxMac
+  binary="$(swift build "${flags[@]}" --show-bin-path)/FoxMac"
 fi
 bundle="$out/Fox Native.app"
 contents="$bundle/Contents"

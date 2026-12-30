@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import FoxKit
 import FoxTerm
+import TestShell
 import Testing
 
 @testable import FoxMac
@@ -99,7 +100,9 @@ import Testing
               out.yield(event)
               if case .snapshot = event {
                 try await session.write(
-                  Data("PS1='work $ '; clear; echo Shell $((100 + \(index))) ready\r".utf8))
+                  Data(
+                    "PS1='work $ '; printf '\\033[2J\\033[H'; echo Shell $((100 + \(index))) ready\r"
+                      .utf8))
               }
               if case .output(let data) = event, !signaled {
                 bytes.append(data)
@@ -128,8 +131,8 @@ import Testing
     view.layoutSubtreeIfNeeded()
     let image = try #require(
       NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width) * 2,
-        pixelsHigh: Int(view.bounds.height) * 2, bitsPerSample: 8, samplesPerPixel: 4,
+        bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width),
+        pixelsHigh: Int(view.bounds.height), bitsPerSample: 8, samplesPerPixel: 4,
         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
         bitsPerPixel: 32))
     image.size = view.bounds.size
@@ -137,9 +140,7 @@ import Testing
     if let w = view as? Workspace {
       for host in w.panes.values where !host.isHidden {
         guard let term = host.content as? TerminalView else { continue }
-        term.updateLayer()
-        if let pixels = term.layer?.contents {
-          let pixels = pixels as! CGImage
+        if let pixels = term.offscreenBitmap() {
           var rect = term.convert(term.bounds, to: w)
           rect.origin.y = w.bounds.height - rect.maxY
           NSGraphicsContext.saveGraphicsState()
@@ -240,10 +241,36 @@ import Testing
               break
             }
           }
-          try snap(w, "approval")
+          let edit = try #require(c.transcript.items.last { $0.role == .diff })
+          await c.transcript.waitForDetail(edit.id)
+          let full = try #require(c.transcript.items.first { $0.id == edit.id })
+          #expect(full.displayText.contains("clamp"))
+          if ProcessInfo.processInfo.environment["FOX_MAC_PICTURES"] != nil {
+            for look in Look.allCases {
+              var style = prefs
+              style.look = look
+              let preview = Workspace(server, style, w.tabs, live: false)
+              let scene = CaptureWindow(
+                contentRect: w.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+              scene.contentView = preview
+              preview.providers = providers
+              preview.status.stringValue = "Local Replay"
+              preview.update(w.shell)
+              preview.layoutSubtreeIfNeeded()
+              let view = try #require(preview.primary)
+              view.transcript.accept(.snapshot(c.transcript.items))
+              for width in [1180, 700] {
+                scene.setContentSize(NSSize(width: width, height: width == 700 ? 720 : 800))
+                try snap(preview, "\(look.rawValue)-\(width)")
+              }
+            }
+          }
           let choice = try #require(options.first { $0.decision == .accept })
           try #require(row.requestID != nil)
-          c.answer(row.id, choice.label)
+          #expect(!c.transcript.approveVisible(12))
+          let index = try #require(row.responses.firstIndex(of: choice.label))
+          try #require(c.transcript.approveVisible(index))
+          #expect(!c.transcript.approveVisible(index))
           approved = true
         }
         if row.role == .assistant && !row.streaming && row.text.contains("Done") {
@@ -261,6 +288,19 @@ import Testing
     }
     c.editor.string = "Add a test for the lower bound too."
     c.textDidChange(Notification(name: NSText.didChangeNotification))
+    let changed = try #require(c.transcript.items.last { $0.role == .diff })
+    await c.transcript.waitForDetail(changed.id)
+    c.transcript.toggle(changed.id)
+    await c.transcript.waitForDetail(changed.id)
+    let change = try #require(c.transcript.items.first { $0.id == changed.id })
+    #expect(change.toolTitle.contains("+4"))
+    #expect(change.displayText.contains("clamp"))
+    c.transcript.toggle(changed.id)
+    let tool = try #require(c.transcript.items.last { $0.outputOmitted == true })
+    c.transcript.toggle(tool.id)
+    await c.transcript.waitForDetail(tool.id)
+    #expect(c.transcript.items.first { $0.id == tool.id }?.needsBody == false)
+    window.setContentSize(NSSize(width: 1180, height: 980))
     try snap(w, "chat")
     c.transcript.scrollToStart()
     try snap(w, "history")
@@ -272,7 +312,7 @@ import Testing
     w.toggleSidebar()
     try snap(w, "overlay")
     w.toggleSidebar()
-    window.setContentSize(NSSize(width: 1300, height: 815))
+    window.setContentSize(NSSize(width: 1520, height: 870))
     let settings = Settings(w)
     settings.page = .appearance
     settings.render()
@@ -291,7 +331,7 @@ import Testing
     try snap(intro, "welcome")
     var sessions: [any TerminalSession] = []
     for i in 1...6 {
-      if i == 2 { window.setContentSize(NSSize(width: 1510, height: 920)) }
+      if i == 2 { window.setContentSize(NSSize(width: 1520, height: 920)) }
       w.addTerminal(tab: i > 3, down: i == 2)
       w.layoutSubtreeIfNeeded()
       guard case .terminal(let thread, let terminal) = w.leaves.last else {
@@ -309,12 +349,28 @@ import Testing
       }
       term.onError = { _ in signal.continuation.finish() }
       term.onExit = { _ in signal.continuation.finish() }
+      #expect(term.theme.background == w.s.canvas.terminalRGB)
       term.connect(EchoSession(session: session, index: i))
       for await _ in signal.stream {}
       let contents = term.accessibilityValue() as? String ?? ""
       #expect(contents.contains("Shell \(100+i) ready"))
 
-      if i == 1 { try snap(w, "terminal") }
+      if i == 1 {
+        let rows = c.transcript.items
+        for look in Look.allCases {
+          prefs.look = look
+          w.apply(prefs)
+          w.layoutSubtreeIfNeeded()
+          w.primary?.transcript.accept(.snapshot(rows))
+          w.primary?.transcript.toggle(tool.id)
+          #expect(term.theme.background == w.s.canvas.terminalRGB)
+          try snap(w, "\(look.rawValue)-1520")
+        }
+        prefs.look = .fox
+        w.apply(prefs)
+        w.layoutSubtreeIfNeeded()
+        w.primary?.transcript.accept(.snapshot(rows))
+      }
       if i == 3 {
         #expect(w.panes.count == 4)
         try snap(w, "four-panes")
@@ -324,6 +380,9 @@ import Testing
       }
     }
     #expect(sessions.count == 6)
+    print(
+      "Replay test process footprint MiB (20 created chats, six connected shells, offscreen)",
+      Double(footprint()) / 1_048_576)
 
     try await server.send(.rename(id, title: "Clamp tests"))
     try await server.send(.archive(id))
