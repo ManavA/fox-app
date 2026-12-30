@@ -58,6 +58,7 @@ import {
   terminalEnvironment,
   useAttachedTerminalSession,
   useKnownTerminalSessions,
+  setTerminalColors,
 } from "../../state/terminal.ts";
 import {
   environmentThreadDetails,
@@ -370,6 +371,13 @@ function ThreadTerminal(props: {
       },
     }),
   );
+  useLayoutEffect(() => {
+    setTerminalColors({
+      foreground: terminalTheme.foreground,
+      background: terminalTheme.background,
+    });
+    terminalSessionDriver.reportColors();
+  }, [terminalSessionDriver, terminalTheme.background, terminalTheme.foreground]);
   const launchLocation = useInitialTerminalLaunchLocation({
     targetKey: terminalKey,
     pendingLaunch,

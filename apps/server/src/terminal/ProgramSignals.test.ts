@@ -16,6 +16,9 @@ function read(signals: ProgramSignals, data: string, now = 0, isProgramRunning =
   return readProgramSignals(signals, data, { now, isProgramRunning, hostname: "studio.local" });
 }
 
+const PAPER = { foreground: "#27272a", background: "#fcfcfc" };
+const INK = { foreground: "#f5f5f5", background: "#0a0a0a" };
+
 const noticeKind = (signals: ProgramSignals) => signals.notice?.kind;
 
 describe("readProgramSignals", () => {
@@ -50,6 +53,30 @@ describe("readProgramSignals", () => {
     assert.equal(noticeKind(signals), "done");
     read(signals, "\x1b]7501;state=clear\x07");
     assert.isNull(programStatus(signals));
+  });
+
+  it("answers what a program asks about the colours, in the way it asked", () => {
+    const signals = makeProgramSignals();
+    const ask = (data: string, colors: typeof PAPER | null = PAPER) =>
+      readProgramSignals(signals, data, { now: 0, isProgramRunning: true, hostname: "", colors });
+    const foreground = "10;rgb:2727/2727/2a2a";
+    const background = "11;rgb:fcfc/fcfc/fcfc";
+    assert.deepEqual(ask("\x1b]10;?\x1b\\\x1b]11;?\x07"), [
+      `\x1b]${foreground}\x1b\\`,
+      `\x1b]${background}\x07`,
+    ]);
+    assert.deepEqual(ask("\x1b]10;?;?\x07"), [`\x1b]${foreground}\x07`, `\x1b]${background}\x07`]);
+    assert.deepEqual(ask("text\x1b[?99"), []);
+    assert.deepEqual(ask("6n\x1b[?2031$"), ["\x1b[?997;2n"]);
+    assert.deepEqual(ask("p\x1b[?25;2031h\x1b[?2031$p"), ["\x1b[?2031;2$y", "\x1b[?2031;1$y"]);
+    assert.isTrue(signals.colorReports);
+    assert.deepEqual(ask("\x1b[?996n", INK), ["\x1b[?997;1n"]);
+    assert.deepEqual(ask("\x1b]11;?\x07\x1b[?996n", null), []);
+
+    assert.deepEqual(ask("\x1b]11;rgb:0/0/0\x07\x1b]11;?\x07"), []);
+    assert.deepEqual(ask("\x1b]111\x07\x1b]11;?\x07"), [`\x1b]${background}\x07`]);
+    endProgram(signals);
+    assert.isFalse(signals.colorReports);
   });
 
   it("discards a status report that breaks the protocol's rules", () => {

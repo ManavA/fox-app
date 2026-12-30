@@ -1,5 +1,14 @@
 import * as NodeUtil from "node:util";
-import type { TerminalNotice, TerminalProgramStatus } from "@t3tools/contracts/terminal";
+import type {
+  TerminalColors,
+  TerminalNotice,
+  TerminalProgramStatus,
+} from "@t3tools/contracts/terminal";
+import {
+  parseThemeColor,
+  themeOklchToRgb,
+  themeRelativeLuminance,
+} from "@t3tools/shared/themeColors";
 
 /**
  * Reads what a program says about itself in its output: status (OSC 7501), progress (OSC 9;4),
@@ -16,8 +25,12 @@ interface ProgramRecord extends TerminalProgramStatus {
 export interface ProgramSignals {
   /** A string sequence whose end is in a later chunk. `text` is null once it is of no use. */
   open: { readonly isCommand: boolean; text: string | null } | null;
-  /** The last chunk ended in ESC. */
-  escape: boolean;
+  /** The start of a sequence that the last chunk ended in. */
+  tail: string;
+  /** The program wants to hear when the colours change (DEC mode 2031). */
+  colorReports: boolean;
+  /** The program set the foreground or background itself, so only a renderer knows them. */
+  ownColors: boolean;
   readonly records: Map<string, ProgramRecord>;
   progress: ProgramRecord | null;
   title: string | null;
@@ -42,7 +55,9 @@ const RECORD_ID = /^[\w.+-]{1,32}(?:\/[\w.+-]{1,32}){0,7}$/;
 
 export const makeProgramSignals = (): ProgramSignals => ({
   open: null,
-  escape: false,
+  tail: "",
+  colorReports: false,
+  ownColors: false,
   records: new Map(),
   progress: null,
   title: null,
@@ -135,6 +150,67 @@ interface ReadContext {
   /** Reports about another computer, such as the far side of ssh, say nothing about this one. */
   readonly hostname: string;
   readonly reportResume?: (body: string) => void;
+  /**
+   * What clients show the terminal in; null while none has said. Codex waits 250 ms for them at its
+   * start, when no client may be attached, and then takes the terminal for a dark one.
+   */
+  readonly colors?: TerminalColors | null;
+}
+
+const UNFINISHED_START = /\x1b(?:\[(?:\?[\d;]{0,32}\$?)?)?$/;
+
+const rgbReply = (color: string) =>
+  `rgb:${[1, 3, 5]
+    .map((at) =>
+      color
+        .slice(at, at + 2)
+        .toLowerCase()
+        .repeat(2),
+    )
+    .join("/")}`;
+
+/** Tells a program (DEC 996, 2031) whether the colours are dark or light. */
+export function colorSchemeReport({ background }: TerminalColors): string {
+  const rgb = parseThemeColor(background);
+  const isDark = rgb !== null && themeRelativeLuminance(themeOklchToRgb(rgb.color)) < 0.179;
+  return `\x1b[?997;${isDark ? 1 : 2}n`;
+}
+
+const COLOR_REPLIES =
+  /\x1b\]1[01];rgb:[\da-f/]+(?:\x07|\x1b\\)|\x1b\[\?(?:997;[12]n|2031;[0-4]\$y)/gi;
+
+/** What a renderer replies, without the answers that `readProgramSignals` has given already. */
+export const withoutColorReplies = (data: string): string => data.replace(COLOR_REPLIES, "");
+
+function answerMode(
+  signals: ProgramSignals,
+  [, parameters = "", action]: RegExpExecArray,
+  colors: TerminalColors | null,
+): string | null {
+  const modes = parameters.split(";");
+  if (action === "n") return colors && modes.includes("996") ? colorSchemeReport(colors) : null;
+  if (!modes.includes("2031")) return null;
+  if (action === "$p") return colors && `\x1b[?2031;${signals.colorReports ? 1 : 2}$y`;
+  signals.colorReports = action === "h";
+  return null;
+}
+
+function answerColors(
+  signals: ProgramSignals,
+  command: string,
+  colors: TerminalColors | null,
+): ReadonlyArray<string> {
+  const [code, ...values] = command.split(";");
+  if (code === "110" || code === "111") signals.ownColors = false;
+  if (code !== "10" && code !== "11") return [];
+  if (values.some((value) => value !== "?")) {
+    signals.ownColors = true;
+    return [];
+  }
+  if (colors === null || signals.ownColors) return [];
+  const all = [`10;${rgbReply(colors.foreground)}`, `11;${rgbReply(colors.background)}`];
+  const first = Number(code) - 10;
+  return all.slice(first, first + values.length);
 }
 
 /** Takes in one chunk of output. Returns what the terminal must answer. */
@@ -143,13 +219,14 @@ export function readProgramSignals(
   chunk: string,
   context: ReadContext,
 ): ReadonlyArray<string> {
-  const data = signals.escape ? `\x1b${chunk}` : chunk;
-  signals.escape = data.endsWith("\x1b");
+  const data = signals.tail + chunk;
+  signals.tail = UNFINISHED_START.exec(data)?.[0] ?? "";
+  const colors = context.colors ?? null;
   const answers: string[] = [];
   let at = 0;
   while (at < data.length) {
     if (signals.open === null) {
-      const start = /\x07|\x1b[\]PX^_c]/g;
+      const start = /\x07|\x1b[\]PX^_c]|\x1b\[\?([\d;]*)([hln]|\$p)/g;
       start.lastIndex = at;
       const match = start.exec(data);
       if (match === null) break;
@@ -161,6 +238,11 @@ export function readProgramSignals(
       } else if (match[0] === "\x1bc") {
         signals.records.clear();
         signals.progress = null;
+        signals.colorReports = false;
+        signals.ownColors = false;
+      } else if (match[2] !== undefined) {
+        const answer = answerMode(signals, match, colors);
+        if (answer !== null) answers.push(answer);
       } else {
         const isCommand = match[0] === "\x1b]";
         signals.open = { isCommand, text: isCommand ? "" : null };
@@ -185,8 +267,11 @@ export function readProgramSignals(
     at = terminator === "\x1b" ? stop : stop + 1;
     if (whole !== null && (terminator === "\x07" || terminator === "\x1b")) {
       const answer = readCommand(signals, whole, context);
-      if (answer !== null) {
-        answers.push(`\x1b]${answer}${terminator === "\x07" ? "\x07" : "\x1b\\"}`);
+      for (const body of [
+        ...(answer === null ? [] : [answer]),
+        ...answerColors(signals, whole, colors),
+      ]) {
+        answers.push(`\x1b]${body}${terminator === "\x07" ? "\x07" : "\x1b\\"}`);
       }
     }
   }
@@ -263,6 +348,7 @@ export function endProgram(signals: ProgramSignals): void {
   }
   signals.progress = null;
   signals.title = null;
+  signals.colorReports = false;
 }
 
 function readDirectory(text: string, hostname: string): string | null {

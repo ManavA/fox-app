@@ -80,6 +80,7 @@ import {
   type TerminalTabInfo,
   type TerminalOpenInput,
   type TerminalObserveInput,
+  type TerminalColors,
   type TerminalResizeInput,
   type TerminalSessionSnapshot,
   type TerminalSessionStatus,
@@ -145,7 +146,9 @@ import {
 } from "./LastState.ts";
 import {
   endProgram,
+  colorSchemeReport,
   makeProgramSignals,
+  withoutColorReplies,
   programStatus,
   readProgramSignals,
   readClaudeTrustPrompt,
@@ -549,6 +552,7 @@ interface TerminalSessionState {
   lastState: string | null;
   finishedCommand: TerminalFinishedCommand | null;
   programSignals: ProgramSignals;
+  colors: TerminalColors | null;
   nativeSessionId: string | null;
   nativeModelSelection: TerminalOpenInput["nativeModelSelection"];
   nativeReportTime: number;
@@ -572,6 +576,7 @@ interface TerminalGrid {
 /** One client connection attached to a terminal, possibly through several streams. */
 interface TerminalViewer {
   streams: number;
+  colors?: TerminalColors;
   grid: TerminalGrid | null;
   readonly handheld: boolean;
   readonly pans: boolean;
@@ -3312,6 +3317,39 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     });
   });
 
+  /** What a terminal is shown in when no client says so, such as one that an agent starts. */
+  let lastColors: TerminalColors | null = null;
+
+  /**
+   * A terminal has the colours of its only viewer. Among several, one that joins changes nothing
+   * for the others, and the last whose theme changed decides.
+   */
+  const showColors = Effect.fnUntraced(function* (
+    {
+      threadId,
+      terminalId,
+      colors,
+    }: Pick<TerminalResizeInput, "threadId" | "terminalId" | "colors">,
+    viewerId?: string,
+  ) {
+    if (colors === undefined) return;
+    lastColors = colors;
+    const viewers = terminalViewers.get(toSessionKey(threadId, terminalId));
+    const viewer = viewerId === undefined ? undefined : viewers?.get(viewerId);
+    const isNewTheme = viewer?.colors !== undefined && !Equal.equals(viewer.colors, colors);
+    if (viewer) viewer.colors = colors;
+    if (!isNewTheme && (viewers?.size ?? 0) > (viewer ? 1 : 0)) return;
+    const session = Option.getOrUndefined(yield* getSession(threadId, terminalId));
+    if (session === undefined || Equal.equals(session.colors, colors)) return;
+    session.colors = colors;
+    const { process, programSignals } = session;
+    if (!process || !programSignals.colorReports) return;
+    // A process that is going away refuses it; its exit event follows.
+    yield* Effect.sync(() =>
+      process.write(PtyAdapter.ptyInput(colorSchemeReport(colors), false)),
+    ).pipe(Effect.ignoreCause);
+  });
+
   const applySharedGrid = Effect.fnUntraced(function* (threadId: string, terminalId: string) {
     const session = yield* getSession(threadId, terminalId);
     if (Option.isNone(session)) return;
@@ -3470,6 +3508,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     running: commandTimer?.running ?? null,
     promptAt: commandTimer?.promptAt ?? null,
     typed: commandTimer?.typed ?? "nothing",
+    ...(programSignals.colorReports ? { colorReports: true } : {}),
   });
   /** How far into a lasting terminal's output its history reaches. */
   const historyMarks = new WeakMap<
@@ -4338,6 +4377,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             now: clock.currentTimeMillisUnsafe(),
             isProgramRunning: hasForegroundWork(session) || session.commandTimer?.running != null,
             hostname,
+            colors: session.colors,
           });
           if (session.commandTimer !== null) {
             const { position, programSignals } = session;
@@ -5378,6 +5418,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     lastState: null,
     finishedCommand: null,
     programSignals: makeProgramSignals(),
+    colors: lastColors,
     nativeSessionId: null,
     nativeModelSelection: undefined,
     nativeReportTime: -1,
@@ -5396,6 +5437,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   ) {
     const terminalId = requestedInput.terminalId;
     if (!restoreNative) yield* assertValidCwd(requestedInput.cwd);
+    yield* showColors(requestedInput);
 
     const sessionKey = toSessionKey(requestedInput.threadId, terminalId);
     const input = withSharedGrid(sessionKey, requestedInput);
@@ -6288,7 +6330,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           : null,
         handheld,
       );
-      return openOrAttachForStream(input);
+      return Effect.andThen(showColors(input, viewer), openOrAttachForStream(input));
     });
     return streamSession(
       input,
@@ -6515,15 +6557,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   };
 
   const writeInput = Effect.fnUntraced(function* (
-    input: TerminalWriteInput,
+    requested: TerminalWriteInput,
     viewerId: string | undefined,
     hold: { release?: (written: boolean) => void },
     canWrite: Effect.Effect<boolean> | undefined,
   ) {
-    const terminalId = input.terminalId;
+    const { threadId, terminalId } = requested;
+    const found = yield* getSession(threadId, terminalId);
+    const shown = Option.getOrUndefined(found);
+    const isAnswered = shown?.colors != null && !shown.programSignals.ownColors;
+    const data = isAnswered ? withoutColorReplies(requested.data) : requested.data;
+    if (data === "" && requested.data !== "") return;
+    const input = requested.reply ? { ...requested, data } : requested;
     const phase = input.bracketedPaste ?? input.plainWrite;
     const bracketed = input.bracketedPaste !== undefined;
-    const found = yield* getSession(input.threadId, terminalId);
     if (Option.isNone(found)) {
       if (input.expectedPid !== undefined || input.expectedSessionGeneration !== undefined) {
         return yield* new TerminalProcessChangedError();
@@ -6804,6 +6851,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
     const viewer =
       viewerId === undefined ? undefined : terminalViewers.get(sessionKey)?.get(viewerId);
+    yield* showColors(input, viewerId);
     if (viewer) {
       viewer.grid = { cols: input.cols, rows: input.rows };
       if (input.takeOver) {
@@ -7287,6 +7335,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         ...makeProgramSignals(),
         title: saved.state?.title ?? null,
         currentDirectory: saved.state?.directory ?? null,
+        colorReports: saved.state?.colorReports ?? false,
       },
       position: makeShellPosition(last?.state?.directory ?? null),
       lastState: last?.text ?? null,

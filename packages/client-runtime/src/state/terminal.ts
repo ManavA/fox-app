@@ -11,6 +11,7 @@ import {
   type TerminalAttachStreamEvent,
   type TerminalCloseInput,
   type TerminalOpenInput,
+  type TerminalColors,
   type TerminalResizeInput,
   type TerminalSummary,
   type TerminalWriteInput,
@@ -121,7 +122,13 @@ export function mobileTerminalPrimaryAction(terminalId: string, canOperate: bool
 
 export function createTerminalEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  /** What this client shows terminals in now. */
+  readColors: () => TerminalColors | undefined = () => undefined,
 ) {
+  const withColors = <Input extends object>(input: Input) => {
+    const colors = readColors();
+    return colors === undefined ? input : { ...input, colors };
+  };
   const lifecycleScheduler = createAtomCommandScheduler();
   const resizeScheduler = createAtomCommandScheduler();
   const terminalThreadKey = ({
@@ -216,7 +223,7 @@ export function createTerminalEnvironmentAtoms<R, E>(
         const opened = Deferred.makeUnsafe<void>();
         const pending = pendingOpens.get(key) ?? new Set();
         pendingOpens.set(key, pending.add(opened));
-        return openCommand.run(registry, target).pipe(
+        return openCommand.run(registry, { ...target, input: withColors(target.input) }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
               pending.delete(opened);
@@ -226,6 +233,17 @@ export function createTerminalEnvironmentAtoms<R, E>(
           ),
         );
       }),
+  };
+  const resizeCommand = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:terminal:resize",
+    tag: WS_METHODS.terminalResize,
+    scheduler: resizeScheduler,
+    concurrency: { mode: "latest", key: terminalSessionKey },
+  });
+  const resize: typeof resizeCommand = {
+    ...resizeCommand,
+    run: (registry, target) =>
+      resizeCommand.run(registry, { ...target, input: withColors(target.input) }),
   };
   const subscribeTerminalBuffer = <Input, StreamError>(
     cacheKey: string,
@@ -344,7 +362,7 @@ export function createTerminalEnvironmentAtoms<R, E>(
           cacheKey,
           resumable,
           (latest) => ({
-            ...input,
+            ...withColors(input),
             ...(replied ? { resume: true } : {}),
             ...incrementalCursor(latest),
             maxHistoryBytes: input.maxHistoryBytes ?? DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
@@ -380,12 +398,7 @@ export function createTerminalEnvironmentAtoms<R, E>(
       label: "environment-data:terminal:write",
       tag: WS_METHODS.terminalWrite,
     }),
-    resize: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:terminal:resize",
-      tag: WS_METHODS.terminalResize,
-      scheduler: resizeScheduler,
-      concurrency: { mode: "latest", key: terminalSessionKey },
-    }),
+    resize,
     clear: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:terminal:clear",
       tag: WS_METHODS.terminalClear,
@@ -554,6 +567,8 @@ export interface TerminalSession {
   readonly driver: (mode: TerminalSessionMode | null) => Atom.Atom<void>;
   /** The surface measured a new grid; the shell is resized while it runs. */
   readonly reportGridSize: (size: TerminalGridSize) => void;
+  /** The client's theme changed; a resize carries its colours. */
+  readonly reportColors: () => void;
 }
 
 /**
@@ -779,6 +794,7 @@ export function createTerminalSession(
       gridSize = size;
       sendResize();
     },
+    reportColors: () => sendResize(),
   };
 }
 

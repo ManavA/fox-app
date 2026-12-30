@@ -29,6 +29,8 @@ export interface ShellState {
   readonly running: CommandTimer["running"];
   readonly promptAt: number | null;
   readonly typed: CommandTimer["typed"];
+  /** The program wants to hear when the colours change. */
+  readonly colorReports?: boolean;
 }
 
 const ShellState = Schema.fromJsonString(
@@ -45,6 +47,7 @@ const ShellState = Schema.fromJsonString(
     ),
     promptAt: Schema.NullOr(Schema.Finite),
     typed: Schema.Literals(["nothing", "text", "line"]),
+    colorReports: Schema.optionalKey(Schema.Boolean),
   }),
 );
 const decodeShellState = Schema.decodeUnknownOption(ShellState);

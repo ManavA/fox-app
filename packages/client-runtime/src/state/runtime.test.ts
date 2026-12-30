@@ -1973,10 +1973,12 @@ describe("environment query lifecycle", () => {
       };
       const sent = {
         ...input,
+        colors: { foreground: "#27272a", background: "#fcfcfc" },
         maxHistoryBytes: DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
         supportsSnapshotSequenceState: true,
       };
-      const atoms = createTerminalEnvironmentAtoms(harness.runtime);
+      let colors = sent.colors;
+      const atoms = createTerminalEnvironmentAtoms(harness.runtime, () => colors);
       const registry = AtomRegistry.make();
       const atom = atoms.attach({ environmentId: QUERY_ENVIRONMENT.environmentId, input });
       const unmount = registry.subscribe(
@@ -2008,8 +2010,9 @@ describe("environment query lifecycle", () => {
       yield* SubscriptionRef.set(harness.supervisorSession, Option.some({ ...firstSession }));
       expect(yield* Queue.take(inputs)).toEqual({ ...sent, resume: true });
       // Catalog replacements rerun the same stream through followStream's switchMap.
+      colors = { foreground: "#f5f5f5", background: "#0a0a0a" };
       yield* SubscriptionRef.update(harness.streamGeneration, (generation) => generation + 1);
-      expect(yield* Queue.take(inputs)).toEqual({ ...sent, resume: true });
+      expect(yield* Queue.take(inputs)).toEqual({ ...sent, colors, resume: true });
 
       unmount();
       registry.dispose();
@@ -2021,7 +2024,7 @@ describe("environment query lifecycle", () => {
           remountedRegistry.dispose();
         }),
       );
-      expect(yield* Queue.take(inputs)).toEqual(sent);
+      expect(yield* Queue.take(inputs)).toEqual({ ...sent, colors });
     }),
   );
 

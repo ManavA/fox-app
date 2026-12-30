@@ -343,8 +343,18 @@ const TerminalSessionInput = Schema.Struct({
 });
 export type TerminalSessionInput = typeof TerminalSessionInput.Encoded;
 
+const TerminalColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/i));
+
+/** What a client shows its terminals in. Programs ask for it to choose colours that can be read. */
+export const TerminalColors = Schema.Struct({
+  foreground: TerminalColor,
+  background: TerminalColor,
+});
+export type TerminalColors = typeof TerminalColors.Type;
+
 export const TerminalOpenInput = Schema.Struct({
   ...TerminalSessionInput.fields,
+  colors: Schema.optionalKey(TerminalColors),
   cwd: NonBlankString,
   worktreePath: Schema.optional(Schema.NullOr(NonBlankString)),
   cols: Schema.optional(TerminalColsSchema),
@@ -373,6 +383,7 @@ export type TerminalObserveInput = typeof TerminalObserveInput.Encoded;
 
 export const TerminalAttachInput = Schema.Struct({
   ...TerminalObserveInput.fields,
+  colors: Schema.optionalKey(TerminalColors),
   cwd: Schema.optional(NonBlankString),
   worktreePath: Schema.optional(Schema.NullOr(NonBlankString)),
   cols: Schema.optional(TerminalColsSchema),
@@ -438,6 +449,8 @@ export function terminalWritePhase(index: number, count: number) {
 }
 
 export const TerminalResizeInput = Schema.Struct({
+  /** A viewer whose theme changed sends its size again with the new colours. */
+  colors: Schema.optionalKey(TerminalColors),
   ...TerminalSessionInput.fields,
   cols: TerminalColsSchema,
   rows: TerminalRowsSchema,

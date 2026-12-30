@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/state/terminal";
 import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { TerminalAttachInput } from "@t3tools/contracts/terminal";
+import type { TerminalAttachInput, TerminalColors } from "@t3tools/contracts/terminal";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -24,7 +24,16 @@ import { useEnvironmentScope } from "./server.ts";
 export const displayedTerminalAtom = Atom.make<
   (ScopedThreadRef & { readonly terminalId: string }) | null
 >(null).pipe(Atom.keepAlive);
-export const terminalEnvironment = createTerminalEnvironmentAtoms(connectionAtomRuntime);
+
+let shownColors: TerminalColors | undefined;
+/** Tells terminals what the app shows them in. */
+export const setTerminalColors = ({ foreground, background }: TerminalColors) => {
+  shownColors = { foreground, background };
+};
+export const terminalEnvironment = createTerminalEnvironmentAtoms(
+  connectionAtomRuntime,
+  () => shownColors,
+);
 
 const NO_RESULT = Atom.make(AsyncResult.initial<never, never>(false)).pipe(
   Atom.withLabel("nitro:terminal:none"),

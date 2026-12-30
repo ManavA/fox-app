@@ -73,7 +73,11 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { useEnvironmentPresentation } from "../../state/presentation";
-import { displayedTerminalAtom, terminalEnvironment } from "../../state/terminal";
+import {
+  displayedTerminalAtom,
+  setTerminalColors,
+  terminalEnvironment,
+} from "../../state/terminal";
 import { environmentSession, readEnvironmentScope } from "../../state/session";
 import { useEnvironmentQuery } from "../../state/query";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -614,6 +618,15 @@ function ThreadTerminal(props: {
       },
     }),
   );
+  const terminalTheme = getMobileTerminalTheme(themeId, appearanceScheme);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells programs in the terminal which colours the app's theme shows them in
+  useLayoutEffect(() => {
+    setTerminalColors({
+      foreground: terminalTheme.foreground,
+      background: terminalTheme.background,
+    });
+    terminalSessionDriver.reportColors();
+  }, [terminalSessionDriver, terminalTheme.background, terminalTheme.foreground]);
   const surfaceRef = useRef<TerminalSurfaceHandle>(null);
   const [keyboardFocusRequest, setKeyboardFocusRequest] = useState(0);
   const [pendingModifier, setPendingModifier] = useState<PendingModifier | null>(null);
@@ -717,7 +730,6 @@ function ThreadTerminal(props: {
     [hostOs, selectedEnvironmentConnection?.environmentLabel],
   );
 
-  const terminalTheme = getMobileTerminalTheme(themeId, appearanceScheme);
   const headerSubtitle = selectedThreadProject?.title ?? "";
   const terminalToolbarActions = useMemo<ReadonlyArray<TerminalToolbarAction>>(() => {
     const modifierActions: ReadonlyArray<TerminalToolbarAction> =

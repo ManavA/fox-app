@@ -3381,6 +3381,64 @@ it.layer(
       }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("answers colour questions itself, before any viewer and after a theme change", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const paper = { foreground: "#27272a", background: "#fcfcfc" };
+      const ink = { foreground: "#f5f5f5", background: "#0a0a0a" };
+      const query = "\u001b]11;?\u001b\\";
+      const onPaper = "\u001b]11;rgb:fcfc/fcfc/fcfc\u001b\\";
+      const onInk = "\u001b]11;rgb:0a0a/0a0a/0a0a\u001b\\";
+      const emitAndWait = Effect.fnUntraced(function* (
+        process: (typeof ptyAdapter.processes)[number],
+        data: string,
+      ) {
+        const seen = yield* Deferred.make<void>();
+        const stop = yield* manager.subscribe((event) =>
+          event.type === "output" && event.data === data
+            ? Deferred.succeed(seen, undefined).pipe(Effect.asVoid)
+            : Effect.void,
+        );
+        process.emitData(data);
+        yield* Deferred.await(seen).pipe(Effect.ensuring(Effect.sync(stop)));
+      });
+
+      const input = openInput();
+      yield* manager.open({ ...input, colors: paper });
+      const process = ptyAdapter.processes[0]!;
+      yield* emitAndWait(process, query);
+      expect(process.writes).toEqual([onPaper]);
+
+      const viewer = yield* Stream.toPull(
+        manager.attachOutputStream({ ...input, colors: paper }, "laptop"),
+      );
+      yield* viewer;
+      const phone = yield* Stream.toPull(
+        manager.attachOutputStream({ ...input, colors: ink }, "phone"),
+      );
+      yield* phone;
+      yield* emitAndWait(process, `\u001b[?2031h${query}`);
+      const target = { threadId: input.threadId, terminalId: input.terminalId };
+      yield* manager.write({ ...target, data: onInk, reply: true }, "phone");
+      yield* manager.write({ ...target, data: onInk }, "phone");
+      expect(process.writes).toEqual([onPaper, onPaper]);
+      yield* manager.write({ ...target, data: `\u001b[?62;22c${onInk}`, reply: true }, "laptop");
+      expect(process.writes.splice(0)).toEqual([onPaper, onPaper, "\u001b[?62;22c"]);
+
+      const size = { ...target, cols: 100, rows: 24 };
+      yield* manager.resize({ ...size, colors: ink }, "phone");
+      yield* manager.resize({ ...size, colors: paper }, "laptop");
+      expect(process.writes).toEqual([]);
+      yield* manager.resize({ ...size, colors: ink }, "laptop");
+      yield* emitAndWait(process, query);
+      expect(process.writes).toEqual(["\u001b[?997;1n", onInk]);
+
+      yield* manager.open(openInput({ terminalId: "started-by-an-agent" }));
+      yield* emitAndWait(ptyAdapter.processes[1]!, query);
+      expect(ptyAdapter.processes[1]!.writes).toEqual([onInk]);
+    }),
+  );
+
   // Native mobile terminals answer queries with ordinary writes, not marked replies.
   it.effect("does not resend a query another viewer answered with an unmarked write", () =>
     Effect.gen(function* () {

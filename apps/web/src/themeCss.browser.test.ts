@@ -1,5 +1,5 @@
 import "~/index.css";
-import { terminalThemeFromApp } from "./components/ThreadTerminalDrawer";
+import { terminalThemeFromApp } from "./terminalTheme";
 import { APP_THEMES } from "@t3tools/shared/themeCollection";
 import { themeContrastRatio } from "@t3tools/shared/themeColors";
 import { BASIC_THEME_ID, FOX_THEME_ID } from "@t3tools/shared/themePalettes";
