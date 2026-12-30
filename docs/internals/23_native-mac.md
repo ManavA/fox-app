@@ -30,6 +30,8 @@ The native updater uses `latest-mac.yml` for Stable and considers both `beta-mac
 
 The old app remains beside the new one in a private directory through the first startup. A worker from the old app waits for exit, exchanges the bundles atomically and waits for the new app to show a usable workspace. A failed trial restores the older bundle. Automatic downloads skip a version that already rolled back until the person checks again. Bundle rollback cannot undo a database migration. Keep a compatible profile backup before a forward-only migration.
 
+Beta 5 opens the new version through `Squirrel.framework/Resources/ShipIt` inside the new app. `build-app.sh` puts `open-after-update.c` there. Keep it as long as people can update from an Electron Fox. For native → newer native, `FOX_UPDATE_FEED=http://127.0.0.1:PORT/` in the app’s environment reads the feed from this Mac.
+
 Before publishing, rehearse beta 5 → native and native → newer native on throwaway profiles with the correct Developer ID team. Check the real feed, ZIP, blockmaps, Gatekeeper, installs on macOS 14 and the current macOS, and the refusal on macOS 13. Check history, drafts, settings, main window position, active jobs and terminals, and local and remote reconnect. Exercise Accessibility, Screen Recording, notifications, microphone and Full Disk Access separately. Check a trial that never becomes ready, including its still-running server, and rehearse restoring the pre-upgrade profile. The ad-hoc fixture tests cover download verification and bundle exchange but cannot prove these signed handoffs.
 
 ## Downloaded Mac bundle

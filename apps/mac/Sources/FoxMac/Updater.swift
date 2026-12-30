@@ -548,7 +548,9 @@
     var install: ((UpdateStage, Bool) async throws -> Bool)?
     private let current: FoxVersion
     private let trust: UpdateTrust
-    private let source = UpdateSource(local: nil)
+    // A rehearsal can serve its feed on 127.0.0.1. Downloads still need Fox's signature and Apple's ticket.
+    private let source = UpdateSource(
+      local: ProcessInfo.processInfo.environment["FOX_UPDATE_FEED"].flatMap(URL.init(string:)))
     private let defaults: UserDefaults
     private let root: URL
     private var work: Task<Void, Never>?

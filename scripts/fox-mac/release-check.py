@@ -95,6 +95,9 @@ def check_app(root, app):
                       "Fox-LICENSE", "Ghostty-LICENSE"):
             if not (resources / name).is_file():
                 raise ValueError(f"missing Contents/Resources/{name}")
+        opener = app / "Contents/Frameworks/Squirrel.framework/Resources/ShipIt"
+        if not opener.is_file() or not os.access(opener, os.X_OK):
+            raise ValueError("missing Squirrel.framework/Resources/ShipIt, which opens Fox after an update from beta 5")
     else:
         archive = resources / "app.asar"
         package = json.loads(permission_check["read_asar_file"](archive, "package.json"))

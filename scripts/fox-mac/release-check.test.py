@@ -106,6 +106,11 @@ class ReleaseCheckTest(unittest.TestCase):
             resource = self.resources / name
             resource.parent.mkdir(parents=True, exist_ok=True)
             resource.write_text("Native resource.\n")
+        self.check("ShipIt")
+        opener = self.info.parent / "Frameworks/Squirrel.framework/Resources/ShipIt"
+        opener.parent.mkdir(parents=True)
+        opener.write_text("Opener.\n")
+        opener.chmod(0o755)
         self.check()
         info["CFBundleIdentifier"] = "com.foxapp.native"
         self.info.write_bytes(plistlib.dumps(info))

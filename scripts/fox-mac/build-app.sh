@@ -61,6 +61,27 @@ if [[ -n $release_version ]]; then
   mkdir -p "$contents/Resources/engine"
   "$repo/scripts/node_modules/.bin/esbuild" "$scripts/import-desktop.ts" --bundle --platform=node \
     --format=esm --target=node26 --outfile="$contents/Resources/engine/import-desktop.mjs"
+  framework="$contents/Frameworks/Squirrel.framework"
+  mkdir -p "$framework/Versions/A/Resources"
+  clang_flags=(-arch arm64 -mmacosx-version-min=14.0 -Os)
+  xcrun clang "${clang_flags[@]}" -framework CoreServices "$scripts/open-after-update.c" \
+    -o "$framework/Versions/A/Resources/ShipIt"
+  xcrun clang "${clang_flags[@]}" -dynamiclib -x c /dev/null -o "$framework/Versions/A/Squirrel" \
+    -install_name @rpath/Squirrel.framework/Squirrel
+  cat >"$framework/Versions/A/Resources/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Squirrel</string>
+<key>CFBundleIdentifier</key><string>com.foxapp.desktop.open-after-update</string>
+<key>CFBundlePackageType</key><string>FMWK</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>$version</string>
+</dict></plist>
+PLIST
+  ln -s A "$framework/Versions/Current"
+  ln -s Versions/Current/Resources "$framework/Resources"
+  ln -s Versions/Current/Squirrel "$framework/Squirrel"
 fi
 plutil -lint "$contents/Info.plist"
 (
