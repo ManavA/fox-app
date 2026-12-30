@@ -88,8 +88,11 @@ final class Conversation: Surface, NSTextViewDelegate {
   lazy var heroHeading = s.label("", 15)
   lazy var heroProject: ActionButton = {
     let button = s.button("Open Folder", "chevron.down") { [weak self] in self?.showDraftProjects() }
-    button.imagePosition = .imageTrailing
+    button.imagePosition = .noImage
     button.image = button.image?.withSymbolConfiguration(.init(pointSize: 8, weight: .semibold))
+    button.interaction = { [weak button] hover, _ in
+      button?.imagePosition = hover ? .imageTrailing : .noImage
+    }
     button.font = s.font(2, .medium)
     return button
   }()
@@ -124,9 +127,13 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
     #endif
   }
-  lazy var checkout = Choice("Workspace", ["Project folder", "New worktree"], "Project folder") { [weak self] title in
+  lazy var checkout = Choice("Workspace", ["Current checkout", "New worktree"], "Current checkout") { [weak self] title in
     self?.draft.newChat?.worktree = title == "New worktree"
     self?.refresh()
+  }
+  lazy var draftFolder = s.button("Open Folder…", "folder") { [weak self] in
+    guard let self else { return }
+    workspace?.chooseDraftFolder(self)
   }
   let editor = Editor()
   let scroll = OverlayScroll()
@@ -218,6 +225,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     attach = s.button("Attach files", "paperclip") {}
 
     send = s.button("Send", "arrow.up") {}
+    send.alignment = .center
     stop = s.button("Stop", "stop.fill") {}
     chooseAgent = s.button("Choose agent") {}
     chooseAgent.attributedTitle = NSAttributedString(
@@ -279,7 +287,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     for (index, name) in ["folder", "arrow.triangle.branch"].enumerated() {
       checkout.item(at: index)?.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
     }
-    for (index, name) in ["hand.raised", "pencil", "shield.lefthalf.filled", "lock.open"].enumerated() {
+    for (index, name) in ["hand.raised", "pencil", "shield.lefthalf.filled", "lock.slash"].enumerated() {
       permission.item(at: index)?.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
     }
     heroHeading.alignment = .center
@@ -363,6 +371,13 @@ final class Conversation: Surface, NSTextViewDelegate {
       [currentModel.triggerName(driver: provider.driver), currentModel.effort(selection)]
         .compactMap { $0 }.joined(separator: " ")
     } else { "Choose a model" }
+    if let effort = draft.selection.flatMap({ currentModel?.effort($0) }) {
+      let title = NSMutableAttributedString(string: modelControl.title,
+        attributes: [.font: s.font(-2, .medium), .foregroundColor: s.text])
+      title.addAttributes([.font: s.font(-2), .foregroundColor: s.muted],
+        range: NSRange(location: title.length - effort.utf16.count, length: effort.utf16.count))
+      modelControl.attributedTitle = title
+    }
     modelControl.image = provider?.icon(s, model: draft.selection?.model).withSymbolConfiguration(
       .init(pointSize: 13, weight: .medium)) ?? provider?.icon(s, model: draft.selection?.model)
     modelControl.toolTip = modelControl.title
@@ -508,23 +523,33 @@ final class Conversation: Surface, NSTextViewDelegate {
     if isHero {
       let inline = hasDraftProject && (workspace?.bounds.width ?? bounds.width) >= 1024
         && bounds.width >= 650
-      heroHeading.stringValue = inline ? "What should we build in"
+      heroHeading.stringValue = inline ? "What should we build in "
         : hasDraftProject ? "What should we build?" : "What should we work on?"
       let name = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
       heroProject.title = inline ? (name ?? "Project") + "?" : isScratchChat ? "No project" : name ?? "Open Folder…"
-      let projectFont = s.font(inline ? 15 : -1, .medium)
+      let projectFont = s.font(inline ? 15 : -1, .semibold)
       heroProject.font = projectFont
-      let projectWidth = max(52, min(290, ceil((heroProject.title as NSString)
-        .size(withAttributes: [.font: projectFont]).width) + 24))
+      let projectText = NSMutableAttributedString(string: heroProject.title,
+        attributes: [.font: projectFont, .foregroundColor: s.text])
+      if inline, projectText.length > 0 {
+        projectText.addAttribute(.font, value: s.font(15),
+          range: NSRange(location: projectText.length - 1, length: 1))
+      }
+      heroProject.attributedTitle = projectText
+      let projectWidth = min(290, ceil(projectText.size().width))
       if inline {
         let headingWidth = ceil((heroHeading.stringValue as NSString)
-          .size(withAttributes: [.font: s.font(15)]).width) + 14
+          .size(withAttributes: [.font: s.font(15)]).width)
         let start = floor(bounds.midX - (headingWidth + projectWidth) / 2)
-        put(heroHeading, start, base - 86, headingWidth, 38)
-        put(heroProject, start + headingWidth, base - 82, projectWidth, 30)
+        heroHeading.alignment = .left
+        heroProject.alignment = .left
+        put(heroHeading, start, base - 84, headingWidth + 2, 38)
+        put(heroProject, start + headingWidth, base - 84, projectWidth + 18, 38)
       } else {
+        heroHeading.alignment = .center
+        heroProject.alignment = .center
         put(heroHeading, 8, base - 76, bounds.width - 16, 38)
-        put(heroProject, bounds.midX - projectWidth / 2, base - 39, projectWidth, 27)
+        put(heroProject, bounds.midX - (projectWidth + 18) / 2, base - 39, projectWidth + 18, 27)
       }
       put(scratchLink, bounds.midX - 116, base - (inline ? 42 : 20), 232, 22)
       if !inline && !scratchLink.isHidden {
@@ -532,12 +557,20 @@ final class Conversation: Surface, NSTextViewDelegate {
         heroProject.frame.origin.y -= 14
       }
     }
-    if !checkout.isHidden || !branch.isHidden || !permission.isHidden {
+    draftFolder.isHidden = draft.newChat == nil
+    draftFolder.contentTintColor = s.muted
+    draftFolder.isEnabled = !draft.sending && draft.pendingFirstMessage == nil
+    if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden {
       let x = floor((bounds.width - w) / 2)
-      let widths = min(145, w / 3)
-      put(checkout, x, base + h + 4, widths, 26)
-      put(branch, x + w - widths * 2, base + h + 4, widths, 26)
-      put(permission, x + w - widths, base + h + 4, widths, 26)
+      let rowY = base + h + 4
+      let choiceWidth = min(135, max(102, w / 4))
+      let folderWidth: CGFloat = draftFolder.isHidden ? 0 : 30
+      let branchWidth = min(125, branch.intrinsicContentSize.width + 6)
+      branch.alignment = .left
+      put(checkout, x + 7, rowY, choiceWidth, 26)
+      put(draftFolder, x + w - folderWidth - 8, rowY, folderWidth, 26)
+      put(permission, x + w - folderWidth - choiceWidth - 12, rowY, choiceWidth, 26)
+      put(branch, permission.frame.minX - branchWidth - 5, rowY, branchWidth, 26)
     }
     let findHeight: CGFloat = finding ? 38 : 0
     put(transcript, 0, findHeight, bounds.width, max(0, base - 6 - findHeight))

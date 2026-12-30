@@ -97,6 +97,10 @@ export const generateLogos = Effect.gen(function* () {
   const gemini = yield* fs.readFile(path("apps/web/src/components/mcp/logos/gemini.png"));
   images.push(`    "antigravity": .png("${antigravity}"),`);
   images.push(`    "gemini": .png("${Buffer.from(gemini).toString("base64")}"),`);
+  const fox = yield* fs.readFileString(path("assets/fox/icon.svg"));
+  images.push(
+    `    "fox-app": .svg(${JSON.stringify(fox.replace("<svg ", '<svg width="120" height="120" ').trim())}, nil),`,
+  );
   const families = providerClients.definitions.flatMap(({ driverKind, modelFamilies }) =>
     modelFamilies?.length ? [`    "${driverKind}": ${JSON.stringify(modelFamilies)},`] : [],
   );

@@ -25,14 +25,17 @@ extension Workspace {
   }
 
   func openProjectMenu() {
-    if let focused, focused.draft.newChat != nil { focused.showDraftProjects(); return }
+    if let focused, focused.draft.newChat != nil {
+      focused.showDraftProjects(anchor: projectMenu)
+      return
+    }
     let menu = NSMenu()
     menu.appearance = appearance
-    if let project = current?.projectID {
+    if let project = chromeProject?.id {
       menu.chatAction("New chat in this project") { [weak self] in self?.newChat(project) }
     }
     menu.chatAction("Add project") { [weak self] in self?.addProject() }
-    menu.popUp(positioning: nil, at: .zero, in: foxMenu)
+    menu.popUp(positioning: nil, at: .zero, in: projectMenu)
   }
 
   func chooseDraftFolder(_ chat: Conversation) {
@@ -166,7 +169,7 @@ extension Conversation {
     #endif
   }
 
-  func showDraftProjects() {
+  func showDraftProjects(anchor: NSView? = nil) {
     guard let workspace, draft.newChat != nil else { return }
     if workspace.shell.projects.isEmpty && workspace.recentDraftFolders.isEmpty && workspace.scratchRoot == nil {
       workspace.chooseDraftFolder(self)
@@ -195,7 +198,7 @@ extension Conversation {
       menu.chatAction("Start without a project") { [weak self] in self?.startWithoutProject() }
     }
     menu.addItem(withTitle: "Open Folder…", action: #selector(openDraftFolder), keyEquivalent: "").target = self
-    menu.popUp(positioning: nil, at: .zero, in: heroProject)
+    menu.popUp(positioning: nil, at: .zero, in: anchor ?? heroProject)
   }
 
   @objc private func openDraftFolder() { workspace?.chooseDraftFolder(self) }

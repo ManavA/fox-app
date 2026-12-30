@@ -317,6 +317,24 @@
     }
   }
 
+  private struct OnboardingOutlineButton: ButtonStyle {
+    let style: Style?
+
+    func makeBody(configuration: Configuration) -> some View {
+      let outline = RoundedRectangle(cornerRadius: 6)
+      configuration.label
+        .font(.callout.weight(.medium))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background {
+          outline.fill(Color(nsColor: configuration.isPressed
+            ? style?.pressed ?? .controlBackgroundColor : style?.panel ?? .windowBackgroundColor))
+        }
+        .overlay { outline.strokeBorder(Color(nsColor: style?.line ?? .separatorColor)) }
+        .contentShape(outline)
+    }
+  }
+
   struct AgentSetupPage: View {
     @ObservedObject var model: AgentSetupModel
     var firstRun = false
@@ -329,7 +347,7 @@
     @State private var reload = 0
     @State private var moreAgents = false
     @State private var catalog: OnboardingAgentCatalog?
-    private let featured = ["claudeAgent", "codex", "antigravity", "grokBuild", "cursor"]
+    private let featured = ["claudeAgent", "codex", "antigravity", "cursor"]
 
     private var featuredAgents: [SetupRow] {
       let first = featured.flatMap { driver in model.agents.filter { $0.driver == driver } }
@@ -342,6 +360,12 @@
 
 
     var body: some View {
+      let contents = setupContents
+      if embedded { contents.buttonStyle(OnboardingOutlineButton(style: model.style)) }
+      else { contents }
+    }
+
+    private var setupContents: some View {
       VStack(alignment: .leading, spacing: 0) {
         if !focusedOnly && !embedded {
           HStack {
@@ -367,32 +391,47 @@
               if embedded {
                 ForEach(featuredAgents) { row in line(row) }
                 if !additionalAgents.isEmpty || model.loaded {
-                  DisclosureGroup(isExpanded: $moreAgents) {
-                    ForEach(additionalAgents) { row in line(row) }
-                    if model.githubLoaded { line(SetupRow(github: model.github)) }
+                  Button {
+                    moreAgents.toggle()
+                  } label: {
+                    HStack(spacing: 6) {
+                      Label("Add more agents", systemImage: "plus")
+                      if !moreAgents {
+                        ForEach(additionalAgents) { row in icon(row) }
+                      }
+                      Spacer(minLength: 4)
+                      Image(systemName: moreAgents ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 9, weight: .medium))
+                    }
+                    .contentShape(Rectangle())
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 11)
+                  }
+                  .buttonStyle(.plain)
+                  .accessibilityValue(moreAgents ? "Expanded" : "Collapsed")
+                  if moreAgents {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 0) {
+                      ForEach(additionalAgents) { row in line(row) }
+                      if model.githubLoaded { line(SetupRow(github: model.github)) }
+                    }
                     if model.agents.contains(where: { $0.driver == "claudeAgent" && $0.found }) {
                       catalogRow(.openrouter, symbol: "link.circle")
                       catalogRow(.deepseek, symbol: "circle.hexagongrid")
                       catalogRow(.opencode, symbol: "terminal")
                     }
                     catalogRow(.registry, symbol: "infinity")
-                  } label: {
-                    HStack(spacing: 7) {
-                      Label("Add more agents", systemImage: "plus")
-                      if !moreAgents {
-                        ForEach(Array(additionalAgents.prefix(6))) { row in icon(row) }
-                        Spacer()
-                        if featuredAgents.contains(where: { !$0.ready }) {
-                          Button("Set up all") {
-                            model.onboardingQueue = featuredAgents.filter { !$0.ready }
-                            advanceSetup()
-                          }
-                        }
-                      }
-                    }
-                    .font(.callout)
                   }
-                  .padding(.vertical, 9)
+                  if model.loaded && !featuredAgents.contains(where: \.ready) && !featuredAgents.isEmpty {
+                    HStack {
+                      Spacer()
+                      Button("Set up all") {
+                        model.onboardingQueue = featuredAgents.filter { !$0.ready }
+                        advanceSetup()
+                      }
+                      .buttonStyle(OnboardingOutlineButton(style: model.style))
+                    }
+                  }
                 }
               } else {
                 ForEach(model.agents) { row in line(row) }
@@ -405,7 +444,8 @@
                 Text("No agents are configured on this computer.").padding()
               }
             }
-            .padding(.horizontal, embedded ? 14 : 20)
+            .padding(.horizontal, embedded ? 17 : 20)
+            .padding(.vertical, embedded ? 12 : 0)
           }
         }
         if let error = model.failure {
@@ -487,23 +527,38 @@
           icon(row)
           VStack(alignment: .leading, spacing: 3) {
             Text(row.title).fontWeight(.medium)
-            Text(embedded ? row.onboardingState : row.status).foregroundStyle(.secondary).font(.callout)
+            if !embedded {
+              Text(row.status).foregroundStyle(.secondary).font(.callout)
+            } else if row.driver == "cursor" {
+              Text("Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if row.driver == "antigravity" && !row.ready {
+              Text("Use Gemini models with your Google account.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if !row.found {
+              Text("Not set up").font(.caption).foregroundStyle(.secondary)
+            }
           }
           Spacer()
-          if !row.enabled {
-            Button("Turn on") { model.enable(row) }.disabled(model.busy)
-          }
-          if embedded && row.ready {
-            Image(systemName: "checkmark.circle.fill")
-              .foregroundStyle(.green)
-              .accessibilityLabel("Ready")
+          if embedded {
+            if row.ready {
+              Label("Ready", systemImage: "checkmark")
+                .font(.callout.weight(.medium))
+                .foregroundStyle(Color(nsColor: model.style?.green ?? .systemGreen))
+            } else {
+              Button(row.found || row.driver == "cursor" ? "Sign in" : "Set up") { model.select(row) }
+                .buttonStyle(OnboardingOutlineButton(style: model.style))
+                .disabled(model.busy)
+            }
           } else {
-            Button(row.actionTitle) { model.select(row) }
-              .disabled(model.busy)
+            if !row.enabled {
+              Button("Turn on") { model.enable(row) }.disabled(model.busy)
+            }
+            Button(row.actionTitle) { model.select(row) }.disabled(model.busy)
           }
         }
-        .padding(.vertical, embedded ? 7 : 10)
-        Divider()
+        .padding(.vertical, embedded ? 8 : 10)
+        if !embedded { Divider() }
       }
     }
 

@@ -4,6 +4,7 @@
   import Darwin
   import Foundation
   import FoxKit
+  import SystemConfiguration
 
   enum EngineError: LocalizedError {
     case unsafeHome, occupied, missingBundle, timeout
@@ -48,6 +49,32 @@
     }()
     private(set) var child: Process?
     private var bootstrap: String?
+    var allowLocalNetwork = false
+    private(set) var localNetworkPID: Int32?
+
+    static func localNetworkAddress() -> String? {
+      let global = SCDynamicStoreCopyValue(nil, "State:/Network/Global/IPv4" as CFString)
+        as? [String: Any]
+      guard let name = global?["PrimaryInterface"] as? String else { return nil }
+      let settings = SCDynamicStoreCopyValue(nil, "State:/Network/Interface/\(name)/IPv4" as CFString)
+        as? [String: Any]
+      let addresses = settings?["Addresses"] as? [String] ?? []
+      return addresses.first(where: Self.isPrivateIPv4)
+    }
+
+    static func isPrivateIPv4(_ address: String) -> Bool {
+      let fields = address.split(separator: ".", omittingEmptySubsequences: false)
+      let bytes = fields.compactMap { UInt8($0) }
+      guard fields.count == 4, bytes.count == 4 else { return false }
+      return bytes[0] == 10 || (bytes[0] == 172 && (16...31).contains(bytes[1]))
+        || (bytes[0] == 192 && bytes[1] == 168)
+    }
+
+    func localNetworkURL(for host: Host) -> URL? {
+      guard ownsRunningHost, child?.processIdentifier == host.pid, localNetworkPID == host.pid,
+        let address = Self.localNetworkAddress(), let port = host.base.port else { return nil }
+      return URL(string: "http://\(address):\(port)")
+    }
     private var backgroundOwner: LocalOwner?
     private var starts: [ContinuousClock.Instant] = []
     private var stopping = false
@@ -162,7 +189,9 @@
       let port = try availablePort()
       let secret = UUID().uuidString + UUID().uuidString
       let readiness = UUID().uuidString + UUID().uuidString
-      let process = try launch(directory, port, secret: secret, readiness: readiness)
+      let exposing = allowLocalNetwork && Self.localNetworkAddress() != nil
+      let process = try launch(directory, port, secret: secret, readiness: readiness,
+        bindHost: exposing ? "0.0.0.0" : "127.0.0.1")
       let cutoff = clock.now + .seconds(35)
       do {
         let base = URL(string: "http://127.0.0.1:\(port)")!
@@ -185,6 +214,7 @@
                 self.onExit?()
               }
             }
+            localNetworkPID = exposing ? process.processIdentifier : nil
             return Host(
               base: base, environmentID: id, pid: process.processIdentifier,
               credential: .desktopBootstrap { Self.token(secret) })
@@ -273,7 +303,7 @@
       return env
     }
 
-    private func launch(_ directory: URL, _ port: Int, secret: String, readiness: String) throws
+    private func launch(_ directory: URL, _ port: Int, secret: String, readiness: String, bindHost: String) throws
       -> Process
     {
       guard FileManager.default.isExecutableFile(atPath: node.path),
@@ -301,7 +331,7 @@
       process.executableURL = node
       process.arguments = [
         entry.path, "serve", "--bootstrap-fd", "0", "--no-browser",
-        "--host", "127.0.0.1", "--port", String(port),
+        "--host", bindHost, "--port", String(port),
       ]
       process.currentDirectoryURL = home
       process.environment = childEnvironment(directory)

@@ -16,6 +16,10 @@ import FoxKit
   let main: NSWindow
   var preferences: NSWindow?
   var firstRun: FirstRunPage?
+  #if !FOX_STORE
+    var phoneNetworkURL: (() -> URL?)?
+    var allowPhoneNetwork: (() async throws -> Void)?
+  #endif
   private var pendingFirstRun: FirstRunProgress?
   @objc private func resumePermissionStatus() {
     #if !FOX_STORE
@@ -168,8 +172,7 @@ import FoxKit
       guard let self else { return }
       scheduleSave()
       main.title = workspace.selected.map(workspace.paneTitle) ?? clientName
-      main.subtitle =
-        workspace.shell.projects.first { $0.id == workspace.current?.projectID }?.name ?? ""
+
     }
     applyChromeAppearance()
   }

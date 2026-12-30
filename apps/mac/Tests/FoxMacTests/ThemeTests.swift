@@ -129,7 +129,10 @@ struct NativeThemeTests {
       #expect(workspace.newTab.accessibilityLabel() == "New tab")
       #expect(!workspace.newTab.isHiddenOrHasHiddenAncestor)
       #expect(workspace.newTab.frame.minX == workspace.bar.frame.maxX)
-      #expect(workspace.newTab.frame.maxX <= workspace.shellButton.frame.minX)
+      let firstToolbarButton = workspace.projectMenu.isHidden ? workspace.foxMenu : workspace.projectMenu
+      let lastTabButton = workspace.undoClose.isHidden ? workspace.newTab : workspace.undoClose
+      #expect(lastTabButton.frame.maxX <= firstToolbarButton.frame.minX)
+      #expect(!workspace.subviews.contains { $0.accessibilityLabel() == "Split with Terminal" })
     }
     workspace.setFrameSize(NSSize(width: 1440, height: 800))
     workspace.layoutSubtreeIfNeeded()
@@ -155,10 +158,14 @@ struct NativeThemeTests {
       let rowAction = cell.subviews.compactMap { $0 as? SidebarAction }.first
       let label = try #require(
         rowAction?.label ?? cell.subviews.compactMap { $0 as? NSTextField }.first)
-      let icon = try #require(
-        rowAction?.icon ?? cell.subviews.compactMap { $0 as? NSImageView }.first)
-      #expect(icon.convert(.zero, to: workspace.rail).x == actionColumns[0])
-      #expect(label.convert(.zero, to: workspace.rail).x == actionColumns[1])
+      if let rowAction {
+        let icon = try #require(rowAction.subviews.compactMap { $0 as? NSImageView }.first { $0.image != nil })
+        #expect(icon.convert(.zero, to: workspace.rail).x == actionColumns[0])
+        #expect(label.convert(.zero, to: workspace.rail).x == actionColumns[1])
+      } else {
+        #expect(cell.subviews.compactMap { $0 as? NSImageView }.isEmpty)
+        #expect(label.convert(.zero, to: workspace.rail).x > actionColumns[1])
+      }
     }
     #expect(!workspace.rail.subviews.contains { ($0 as? NSTextField)?.stringValue == "Chats" })
   }

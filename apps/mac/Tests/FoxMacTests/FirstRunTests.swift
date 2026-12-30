@@ -130,9 +130,14 @@ import SwiftUI
     #expect(relaunched.step == .permissions)
     let helper = StandInPermissionCard()
     relaunched.permissionHelper = helper
+    try pressSetup("Turn on", on: relaunched)
     try pressSetup("Allow screen control", on: relaunched)
     #expect(helper.requested == ["accessibility"])
     try pressSetup("Back", on: relaunched)
+    relaunched.layoutSubtreeIfNeeded()
+    let close = try #require(allViews(relaunched).compactMap { $0 as? ActionButton }
+      .first { $0.accessibilityLabel() == "Close setup" })
+    close.performClick(nil)
     #expect(initial.step == .agents)
     try pressSetup("Skip this step", on: relaunched)
     #expect(initial.step == .work)
@@ -158,23 +163,39 @@ import SwiftUI
   let folder = URL(filePath: path)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   let real = ProcessInfo.processInfo.environment["FOX_FIRST_REAL"] == "1"
+  let directDraw = ProcessInfo.processInfo.environment["FOX_FIRST_DIRECT_DRAW"] == "1"
   let server = FixtureServer()
-  let providers = await server.providers()
+  let providers = try JSONDecoder().decode([Provider].self, from: Data("""
+    [
+      {"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex",
+        "models":[{"slug":"gpt-5.4","name":"GPT-5.4","capabilities":{"optionDescriptors":[
+          {"id":"reasoningEffort","label":"Reasoning","type":"select","role":"reasoning","currentValue":"medium",
+            "options":[{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},
+              {"id":"xhigh","label":"Extra High"},{"id":"max","label":"Max"}]},
+          {"id":"ultracode","label":"Ultracode","type":"boolean","currentValue":false}]}},
+          {"slug":"gpt-5.4-mini","name":"GPT-5.4 mini"}]},
+      {"status":"ready","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude",
+        "models":[{"slug":"claude-opus-4-6","name":"Claude Opus 4.6"}]},
+      {"status":"ready","instanceId":"antigravity","driver":"antigravity","displayName":"Antigravity",
+        "models":[{"slug":"gemini-3-pro","name":"Gemini 3 Pro"}]}
+    ]
+    """.utf8))
   var feed = server.shell().makeAsyncIterator()
   let fixture = try #require(try await feed.next())
   let originalProject = try #require(fixture.projects.first)
   let project = Project(id: originalProject.id, name: "trail-map", path: originalProject.path)
   let importable = try JSONDecoder().decode([AgentImportCandidate].self, from: Data(
-    #"[{"path":"/sample/field-notes","title":"field-notes","sources":["claudeAgent"],"threadCount":3,"alreadyImported":false},{"path":"/sample/trail-map","title":"trail-map","sources":["codex"],"threadCount":8,"alreadyImported":false}]"#.utf8))
+    #"[{"path":"/sample/field-notes","title":"field-notes","sources":["claudeAgent"],"threadCount":3,"lastActiveAt":"2026-12-30T12:32:00.000Z","alreadyImported":false},{"path":"/sample/trail-map","title":"trail-map","sources":["codex"],"threadCount":8,"lastActiveAt":"2026-12-30T12:32:00.000Z","alreadyImported":false}]"#.utf8))
   #if !FOX_STORE
     func setups(ready: Bool) throws -> [SetupAgent] {
       let agents = [("claudeAgent", "Claude"), ("codex", "Codex"), ("antigravity", "Antigravity"),
-        ("cursor", "Grok Build"), ("openCode", "OpenCode"), ("kiro", "Kiro"), ("githubCopilot", "GitHub Copilot")]
+        ("cursor", "Grok Build"), ("openCode", "OpenCode"), ("kiro", "Kiro"),
+        ("githubCopilot", "GitHub Copilot"), ("pi", "Pi"), ("museCode", "Muse Code"), ("fx", "fx")]
       let json = agents.enumerated().map { index, agent in
-        let installed = ready && index < 2
+        let installed = ready && index < 4
         return ["instanceId": agent.0, "driver": agent.0, "displayName": agent.1,
           "enabled": index < 4, "installed": installed,
-          "auth": ["status": installed ? "authenticated" : "unauthenticated"]] as [String: Any]
+          "auth": ["status": ready && index < 3 ? "authenticated" : "unauthenticated"]] as [String: Any]
       }
       return try JSONDecoder().decode([SetupAgent].self, from: JSONSerialization.data(withJSONObject: json))
     }
@@ -200,7 +221,12 @@ import SwiftUI
           pixelsWide: 2880, pixelsHigh: 1800, bitsPerSample: 8, samplesPerPixel: 4,
           hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         bitmap.size = size
-        view.cacheDisplay(in: view.bounds, to: bitmap)
+        if directDraw {
+          let context = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+          view.displayIgnoringOpacity(view.bounds, in: context)
+        } else {
+          view.cacheDisplay(in: view.bounds, to: bitmap)
+        }
       }
       let data = try #require(bitmap.representation(using: .png, properties: [:]))
       let output = folder.appending(path: mode.rawValue.lowercased(), directoryHint: .isDirectory)
@@ -214,15 +240,42 @@ import SwiftUI
     prefs.mode = mode
     prefs.look = .fox
     app.workspace.apply(prefs)
+    #if FOX_STORE
+      let storeWelcome = StoreWelcome()
+      storeWelcome.appearance = app.workspace.appearance
+      try await shot("launcher-store-link", app, storeWelcome)
+      storeWelcome.method.selectedSegment = 1
+      storeWelcome.change()
+      try await shot("launcher-store-code", app, storeWelcome)
+    #else
+      let launcher = Welcome(app.workspace.s)
+      launcher.appearance = app.workspace.appearance
+      try await shot("launcher-welcome", app, launcher)
+      launcher.starting = true
+      launcher.showProgress = true
+      try await shot("launcher-progress", app, launcher)
+      launcher.starting = false
+      launcher.pairing = true
+      try await shot("launcher-pairing", app, launcher)
+      launcher.pairing = false
+      launcher.showLog = true
+      launcher.note.stringValue = "Fox didn’t start in time."
+      launcher.local.title = "Try again"
+      try await shot("launcher-retry", app, launcher)
+    #endif
     app.workspace.providers = providers
     app.workspace.update(ShellState(projects: [project]))
     app.workspace.scratchRoot = "/sample/scratch"
-    if let chat = app.workspace.primary { await chat.draftBranchTask?.value }
+    if let chat = app.workspace.primary {
+      await chat.draftBranchTask?.value
+      chat.draftBranchName = "main"
+      chat.refresh()
+    }
     try await shot("new-chat", app, app.workspace)
     if let chat = app.workspace.primary {
       let preview = NSHostingView(rootView: chat.modelPicker())
       let anchor = chat.modelControl.convert(chat.modelControl.bounds, to: app.workspace)
-      app.workspace.put(preview, max(0, anchor.maxX - 536), max(0, anchor.minY - 374), 536, 364)
+      app.workspace.put(preview, max(0, anchor.maxX - 550), max(0, anchor.minY - 400), 550, 390)
       try await shot("new-chat-agent-model-menu", app, app.workspace)
       preview.removeFromSuperview()
     }
@@ -250,12 +303,23 @@ import SwiftUI
       existing.title = "Fix the distance function"
       existing.status = .done
       existing.pendingSummary = nil
-      existing.model = providers.first?.models.first.map { .init(instanceId: "devReplay", model: $0.slug) }
-      app.workspace.update(ShellState(projects: [project], chats: [existing]))
+      existing.updatedAt = .now.addingTimeInterval(-14400)
+      existing.model = providers.first?.models.first.map { .init(instanceId: "codex", model: $0.slug) }
+      let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+      app.workspace.update(ShellState(projects: [notes, project], chats: [existing]))
       app.workspace.open(existing.id)
-      var chat = server.chat(existing.id).makeAsyncIterator()
-      if let change = try await chat.next() { app.workspace.primary?.acceptChatUpdate(change) }
+      app.workspace.primary?.acceptChatUpdate(.snapshot(ThemePictures.comparisonChat(at: existing.updatedAt)))
+      app.workspace.primary?.existingCheckout = try JSONDecoder().decode(ComposerCheckout.self,
+        from: Data(#"{"branch":"main","runtimeMode":"full-access"}"#.utf8))
+      app.workspace.primary?.refresh()
+      app.workspace.layoutSubtreeIfNeeded()
+      app.workspace.chromeChangesCount = 2
       try await shot("main-one-chat", app, app.workspace)
+      app.workspace.newChat(project.id)
+      app.workspace.open(existing.id)
+      app.workspace.addTerminal(tab: true)
+      app.workspace.open(existing.id)
+      try await shot("tab-strip-three-tabs", app, app.workspace)
     }
 
     for (step, name) in [
@@ -270,7 +334,15 @@ import SwiftUI
       let page = FirstRunPage(app, progress: progress, step: step, preview: true)
       #if !FOX_STORE
         if step == .agents {
-          page.showAgentPreview(try setups(ready: name == "agents-some-ready"), more: name == "agents-more-open")
+          page.showAgentPreview(try setups(ready: name != "agents-none"), more: name == "agents-more-open")
+          if name == "agents-some-ready" {
+            try await shot("setup-permissions-none", app, page)
+            page.showPermissionPreview(granted: ["accessibility", "screen-recording"])
+            try await shot("setup-permissions-some", app, page)
+            page.showPermissionPreview(granted: ["accessibility", "screen-recording", "microphone", "notifications"])
+            try await shot("setup-permissions-all", app, page)
+            page.showPermissionPreview()
+          }
         }
       #endif
       if name == "work-empty" { page.showImportPreview([]) }
@@ -279,7 +351,8 @@ import SwiftUI
         progress.project = project.id
         page.showImportPreview([], summary: ["trail-map · 8 chats", "field-notes · 8 chats"])
       }
-      try await shot("setup-" + name, app, page)
+      if step == .permissions { try await shot("setup-permission-computer-control", app, page) }
+      else { try await shot("setup-" + name, app, page) }
       #if !FOX_STORE
         if name == "work" {
           let route = PhonePairingCard(style: app.workspace.s, tailscaleReady: false)
@@ -313,16 +386,28 @@ import SwiftUI
       #if !FOX_STORE
         if step == .permissions {
           page.permissionHelper = StandInPermissionCard()
-          for _ in 0..<4 {
+          try pressSetup("Turn on", on: page)
+          for name in ["permission-accessibility", "permission-screen-recording", "permission-notifications"] {
+            try await shot("setup-" + name, app, page)
             try pressSetup("Skip", on: page)
-            let suffix = switch progress.permission {
-            case "notifications": "permission-notifications"
-            case "microphone": "permission-microphone"
-            case "screen-recording": "permission-screen-recording"
-            default: "self-test"
-            }
-            try await shot("setup-" + suffix, app, page)
           }
+          try await shot("setup-self-test", app, page)
+          page.showPermissionPreview(permission: "microphone")
+          try await shot("setup-permission-microphone", app, page)
+          page.showPermissionPreview(system: .init(majorVersion: 14, minorVersion: 0, patchVersion: 0),
+            permission: "screen-recording")
+          try await shot("setup-permission-screen-recording-legacy", app, page)
+          page.showPermissionPreview(system: .init(majorVersion: 26, minorVersion: 0, patchVersion: 0),
+            permission: "accessibility")
+          try await shot("setup-permission-accessibility", app, page)
+          page.showPermissionPreview(system: .init(majorVersion: 27, minorVersion: 0, patchVersion: 0),
+            permission: "accessibility")
+          try await shot("setup-permission-device-control", app, page)
+          page.showPermissionPreview(system: .init(majorVersion: 27, minorVersion: 3, patchVersion: 0),
+            permission: "accessibility")
+          try await shot("setup-permission-system-protection-override", app, page)
+          page.showPermissionPreview(granted: ["accessibility", "screen-recording"], summary: true)
+          try await shot("setup-permissions-guide-done", app, page)
         }
       #endif
     }
@@ -520,6 +605,7 @@ private actor DraftServerProbe: FoxServer {
     try pressSetup("Grant", on: page)
     #expect(page.step == .permissions)
     #expect(helper.requested.isEmpty)
+    try pressSetup("Turn on", on: page)
     page.layoutSubtreeIfNeeded()
     #expect(allViews(page).contains { $0.accessibilityLabel() == "System Settings permission illustration" })
     try pressSetup("Allow screen control", on: page)
@@ -599,7 +685,7 @@ private actor DraftServerProbe: FoxServer {
   workspace.layoutSubtreeIfNeeded()
   let controls = allViews(workspace.canvas).compactMap { $0 as? ActionButton }
   #expect(controls.contains { $0.title == "Add project" && !$0.isHiddenOrHasHiddenAncestor })
-  #expect(controls.contains { $0.title == "Start without a project" && !$0.isHiddenOrHasHiddenAncestor })
+  #expect(controls.contains { $0.title == "Chat without a project" && !$0.isHiddenOrHasHiddenAncestor })
   #expect(workspace.primary == nil)
 }
 
@@ -607,10 +693,65 @@ private actor DraftServerProbe: FoxServer {
   @Test @MainActor func phonePairingOffersRoutesAndDrawsAnAccessibleCode() throws {
     let style = Style(Preferences())
     let routes = PhonePairingCard(style: style, tailscaleReady: true)
-    #expect(routes.connection?.titleOfSelectedItem == "Tailscale, from anywhere")
+    #expect(routes.route == .tailscale)
     let url = try #require(URL(string: "https://example.invalid/pair#token=preview"))
     let code = PhonePairingCard(style: style, url: url)
     #expect(code.code?.accessibilityLabel() == "Phone pairing QR code")
     #expect(code.code?.image != nil || code.copyLink?.accessibilityLabel() == "Copy pairing link")
+  }
+#endif
+
+@Test @MainActor func firstRunOffersClassicAsASeparatePersistentTheme() throws {
+  let classic = try #require(Look(rawValue: "classic"))
+  #expect(classic.label == "Classic")
+  #expect(classic != .fox)
+  #expect(classic.hasModes)
+  #expect(try JSONDecoder().decode(Look.self, from: JSONEncoder().encode(classic)) == classic)
+}
+
+@Test @MainActor func workspaceKeepsItsSingleChatTabVisible() async throws {
+  let server = FixtureServer()
+  let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+  var shell = server.shell().makeAsyncIterator()
+  let fixture = try #require(try await shell.next())
+  let chat = try #require(fixture.chats.first)
+  workspace.update(fixture)
+  workspace.open(chat.id)
+  workspace.frame = NSRect(x: 0, y: 0, width: 1440, height: 900)
+  workspace.layout()
+  #expect(workspace.tabs.ids.count == 1)
+  #expect(!workspace.bar.isHidden)
+}
+
+@Test @MainActor func importSelectionControlsThePrimaryAction() throws {
+  let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+  let app = Application(server: FixtureServer(), live: false)
+  defer { app.main.close() }
+  let page = FirstRunPage(app, progress: FirstRunProgress(defaults), step: .work, preview: true)
+  let candidates = try JSONDecoder().decode([AgentImportCandidate].self, from: Data(
+    #"[{"path":"/sample/trail","title":"trail","sources":["codex"],"threadCount":1,"alreadyImported":false}]"#.utf8))
+  page.showImportPreview(candidates)
+  func canImport() -> Bool {
+    allViews(page).compactMap { $0 as? ActionButton }
+      .first { $0.title == "Import chats" }?.isEnabled == true
+  }
+  page.frame.size = NSSize(width: 1440, height: 900)
+  page.layoutSubtreeIfNeeded()
+  #expect(canImport())
+  try pressSetup("Select none", on: page)
+  #expect(!canImport())
+  try pressSetup("Select all", on: page)
+  #expect(canImport())
+}
+
+#if !FOX_STORE
+  @Test @MainActor func phoneNetworkUsesOnlyAPrivateIPv4Advertisement() {
+    for local in ["10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.0.1"] {
+      #expect(Engine.isPrivateIPv4(local))
+    }
+    for other in ["127.0.0.1", "169.254.0.1", "172.15.0.1", "172.32.0.1", "100.64.0.1",
+      "8.8.8.8", "192.168.0.999", "192..168.0.1", "192.168.0.1:80", "::1"] {
+      #expect(!Engine.isPrivateIPv4(other))
+    }
   }
 #endif

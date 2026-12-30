@@ -55,15 +55,15 @@
           let y = 56 + CGFloat(row) * 43
           if row == 1 {
             rect(17, y, bounds.width - 34, 43, style.accent.withAlphaComponent(0.12))
-            let image = NSImage(systemSymbolName: "app.fill", accessibilityDescription: nil)
-            image?.draw(in: NSRect(x: 29, y: y + 9, width: 23, height: 23),
+            let image = ProviderLogo.image("fox-app", name: "Fox", ink: style.text, dark: style.dark)
+            image.draw(in: NSRect(x: 29, y: y + 9, width: 23, height: 23),
               from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             label("Fox", at: .init(x: 66, y: y + 12), ink: style.text, size: 14)
           } else {
-            rect(28, y + 8, 24, 23, style.line, 5)
-            rect(65, y + 16, row == 0 ? 79 : 113, 8, style.line, 4)
+            rect(28, y + 8, 24, 23, style.line.withAlphaComponent(0.42), 5)
+            rect(65, y + 16, row == 0 ? 79 : 113, 8, style.line.withAlphaComponent(0.42), 4)
           }
-          rect(bounds.width - 66, y + 11, 35, 20, row == 1 ? style.accent : style.line, 10)
+          rect(bounds.width - 66, y + 11, 35, 20, row == 1 ? style.accent : style.line.withAlphaComponent(0.42), 10)
           if row == 1 { rect(bounds.width - 49, y + 13, 16, 16, style.onAccent, 8) }
         }
       }

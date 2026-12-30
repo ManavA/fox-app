@@ -41,19 +41,52 @@ final class Workspace: Surface {
   lazy var sidebarFilter = s.button("Filter chats", "line.3.horizontal.decrease") { [weak self] in
     self?.showSidebarFilters()
   }
-  lazy var foxMenu = s.button("Fox", "ellipsis.circle") { [weak self] in self?.showFoxMenu() }
-  lazy var details = s.button("Chat details", "info.circle") { [weak self] in self?.showChatDetails() }
-  private func showChatDetails() {
-    guard let chat = current else { return }
+  lazy var foxMenu = s.button("Fox") { [weak self] in self?.showFoxMenu() }
+  lazy var details = s.button("Chat outline", "list.bullet.indent") { [weak self] in self?.showChatOutline() }
+
+  private func showChatOutline() {
+    guard let transcript = focused?.transcript else { return }
     let menu = NSMenu()
     menu.appearance = appearance
-    menu.chatAction("Rename chat") { [weak self] in self?.rename(chat) }
-    menu.chatAction("Mark unread") { [weak self] in self?.markUnread(chat.id) }
-    menu.chatAction("Archive chat") { [weak self] in self?.archive(chat) }
+    let prompts = transcript.items.filter { $0.role == .user && !$0.text.isEmpty }.suffix(120)
+    for message in prompts {
+      let line = message.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? message.text
+      menu.chatAction(String(line.prefix(100))) { [weak transcript] in
+        transcript?.scrollToMessage(message.id)
+      }
+    }
+    if !prompts.isEmpty { menu.addItem(.separator()) }
+    menu.chatAction("First message") { [weak transcript] in transcript?.scrollToStart() }
+    menu.chatAction("Latest message") { [weak transcript] in transcript?.scrollToEnd() }
     menu.popUp(positioning: nil, at: .zero, in: details)
   }
-  lazy var rightPanel = s.button("Right panel", "sidebar.right") { [weak self] in self?.toggleChanges() }
-  lazy var chromeTitle = s.label("", -2, s.muted, .medium)
+  lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
+  lazy var projectMenu = s.button("Project") { [weak self] in self?.openProjectMenu() }
+  lazy var undoClose = s.button("Reopen Closed Tab", "arrow.uturn.backward") { [weak self] in
+    self?.reopenClosedTab()
+  }
+  var chromeProject: Project? {
+    focused?.draftProject ?? shell.projects.first { $0.id == current?.projectID }
+  }
+  private var changesChat: String?
+  private var changesTask: Task<Void, Never>?
+  var chromeChangesCount: Int? {
+    didSet { if chromeChangesCount != oldValue { needsLayout = true } }
+  }
+
+  private func updateChromeChanges(for chat: String?) {
+    guard changesChat != chat else { return }
+    changesChat = chat
+    changesTask?.cancel()
+    chromeChangesCount = nil
+    guard let chat, let reader = server as? any ProjectReader else { return }
+    changesTask = Task { [weak self] in
+      guard let path = await reader.directory(chat),
+        let checkout = try? await reader.checkout(path), !Task.isCancelled,
+        checkout.workingTree.filesOmitted != true else { return }
+      self?.chromeChangesCount = checkout.workingTree.files.count
+    }
+  }
 
   let canvas = Surface()
   var panes = [Pane: PaneView](), parked = [Pane: PaneView]()
@@ -105,8 +138,7 @@ final class Workspace: Surface {
   }
   lazy var start = s.button("New Chat", "square.and.pencil") { [weak self] in self?.newChat() }
   private let emptyProjectActions = Surface()
-  private lazy var emptyHeading = s.label("What should we work on?", 15, nil, .semibold)
-  private lazy var emptyHint = s.label("Add a project, or start without one.", 0, s.muted)
+  private lazy var emptyHeading = s.label("Add a project", 15, nil, .semibold)
   private lazy var emptyAdd = s.button("Add project", "folder.badge.plus") { [weak self] in
     self?.addProject()
   }
@@ -115,7 +147,7 @@ final class Workspace: Surface {
       self?.openWorkLibrary(.importing)
     }
   #endif
-  private lazy var emptyScratch = s.button("Start without a project", "square.dashed") { [weak self] in
+  private lazy var emptyScratch = s.button("Chat without a project", "square.dashed") { [weak self] in
     guard let self else { return }
     newChat()
     focused?.startWithoutProject()
@@ -136,9 +168,6 @@ final class Workspace: Surface {
   lazy var split = s.button("Split pane", "rectangle.split.2x1") { [weak self] in
     self?.showPalette(panes: true)
   }
-  lazy var shellButton = s.button("Split with Terminal", "terminal") { [weak self] in
-    self?.addTerminal()
-  }
   let rail = SidebarSurface(), bar = TabScroll(), strip = TabStrip()
   let divider = DragHandle()
   var status: NSTextField
@@ -149,7 +178,7 @@ final class Workspace: Surface {
       s.button("Source control", "arrow.triangle.branch") { [weak self] in
         self?.owner?.openSettings(.sourceControl)
       },
-      s.button("Needs you", "circle.dotted") { [weak self] in self?.openWorkLibrary(.needs) },
+      s.button("Needs you", "dot.circle") { [weak self] in self?.openWorkLibrary(.needs) },
       s.button("Diagnostics", "chart.bar") { [weak self] in self?.owner?.openSettings(.diagnostics) },
     ]
   #else
@@ -215,7 +244,7 @@ final class Workspace: Surface {
     shade.title = ""
     shade.paint(NSColor.black.withAlphaComponent(0.18))
     subviews = [
-      canvas, header, bar, split, shellButton, notice, shade, rail, divider, toggle,
+      canvas, header, bar, split, notice, shade, rail, divider, toggle,
     ]
     notice.alignment = .center
     notice.lineBreakMode = .byTruncatingTail
@@ -254,6 +283,15 @@ final class Workspace: Surface {
     menu.appearance = appearance
     menu.chatAction("Command palette") { [weak self] in self?.showPalette() }
     menu.chatAction("Settings…") { [weak self] in self?.performCommand("Settings…") }
+    menu.addItem(.separator())
+    menu.chatAction("Back", enabled: back.isEnabled) { [weak self] in self?.navigateHistory(-1) }
+    menu.chatAction("Forward", enabled: forward.isEnabled) { [weak self] in self?.navigateHistory(1) }
+    menu.chatAction("Split with Terminal") { [weak self] in self?.addTerminal() }
+    if let chat = current {
+      menu.chatAction("Rename chat") { [weak self] in self?.rename(chat) }
+      menu.chatAction("Mark unread") { [weak self] in self?.markUnread(chat.id) }
+      menu.chatAction("Archive chat") { [weak self] in self?.archive(chat) }
+    }
     menu.popUp(positioning: nil, at: .zero, in: foxMenu)
   }
 
@@ -307,6 +345,29 @@ final class Workspace: Surface {
     sidebar.markUnread = { [weak self] in self?.markUnread($0.id) }
     sidebar.rename = { [weak self] in self?.rename($0) }
     sidebar.archive = { [weak self] in self?.archive($0) }
+    sidebar.popOut = { [weak self] chat in
+      guard let self, let owner else { return }
+      open(chat.id)
+      if let tab = tabs.containing(.chat(chat.id)) { owner.detach(tab, .chat(chat.id)) }
+    }
+    if let reader = server as? any ProjectReader {
+      sidebar.copyChatLocation = { [weak self] chat, branch in
+        Task {
+          do {
+            guard let path = await reader.directory(chat.id) else { throw FoxClientError.disconnected }
+            if branch {
+              guard let name = try await reader.checkout(path).refName else {
+                self?.report("This checkout has no branch.")
+                return
+              }
+              SourceList.copy(name)
+            } else {
+              SourceList.copy(path)
+            }
+          } catch { self?.report(error.localizedDescription) }
+        }
+      }
+    }
     if let remote = server as? RemoteServer {
       sidebar.settle = { [weak self] chat in
         Task {
@@ -327,8 +388,16 @@ final class Workspace: Surface {
     status.font = s.font(-2, .medium)
     status.textColor = s.text
     status.lineBreakMode = .byTruncatingMiddle
-    let chrome = [toggle, shellButton, split, settings, newTab, back, forward, sidebarFilter, foxMenu,
-      details, rightPanel] + footerButtons
+    foxMenu.image = ProviderLogo.image("fox-app", name: "Fox", ink: s.text, dark: s.dark)
+    foxMenu.imagePosition = .imageOnly
+    split.title = "Split"
+    split.imagePosition = .imageLeading
+    projectMenu.imagePosition = .imageLeading
+    (sidebarQuery.cell as? NSSearchFieldCell)?.searchButtonCell?.image = NSImage(systemSymbolName: "magnifyingglass",
+      accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+    sidebarQuery.font = s.font(-1)
+    let chrome = [toggle, split, settings, newTab, undoClose, back, forward, sidebarFilter, foxMenu,
+      details, rightPanel, projectMenu] + footerButtons
     for button in chrome {
       button.image = button.image?.withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
       button.contentTintColor = s.text
@@ -657,7 +726,7 @@ final class Workspace: Surface {
     sidebarMaterial.frame = rail.bounds
     let lights: CGFloat = window?.styleMask.contains(.titled) == true ? 78 : 8
     put(toggle, lights, 6, 28, 28)
-    rail.put(sidebarQuery, 10, 46, rw - 52, 24)
+    rail.put(sidebarQuery, 10, 49, rw - 52, 24)
     rail.put(sidebarFilter, rw - 37, 44, 27, 28)
     for (index, button) in [newChatAction, add].enumerated() {
       rail.put(button, 8, 74 + CGFloat(index * 30), rw - 16, 28)
@@ -678,40 +747,46 @@ final class Workspace: Surface {
     put(divider, rw - 3, 42, 6, h - 42)
     let room = w - sw
     let nav = sw > 0 ? sw + 5 : lights + 38
-    let navInSidebar = rw > lights + 132 && !overlay
-    let left = navInSidebar ? nav : nav + 57
-    let compactToolbar = room < 680
-    let projectName = focused?.draftProject?.name
-    let context = current?.title
-    chromeTitle.stringValue = [projectName, context].compactMap { $0 }.joined(separator: "  /  ")
-    chromeTitle.toolTip = chromeTitle.stringValue
-    chromeTitle.textColor = s.muted
-    let titleAtStart = tabs.ids.count == 1 && current != nil
-    let titleWidth: CGFloat = chromeTitle.stringValue.isEmpty
-      || compactToolbar && !titleAtStart ? 0 : min(300, room - 220)
-    let available = max(0, w - left - 155 - (titleAtStart ? 0 : titleWidth))
+    let left = nav
+    let scratch = focused?.isScratchChat == true
+    let projectName = scratch ? "No project" : chromeProject?.name ?? focused?.draft.newChat?.folder.map {
+      ($0 as NSString).lastPathComponent
+    }
+    projectMenu.title = projectName.map { $0 + "  ⌄" } ?? "Project"
+    projectMenu.setAccessibilityLabel(projectName.map { "Project menu for \($0)" } ?? "Project menu")
+    projectMenu.image = scratch ? NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil)
+      : projectName.map { ProjectMark.image($0, style: s) }
+    projectMenu.isHidden = projectName == nil
+    updateChromeChanges(for: current?.id)
+    rightPanel.title = chromeChangesCount.map { "Changes \($0)" } ?? "Changes"
+    let projectWidth = projectName == nil ? 0 : min(180, projectMenu.intrinsicContentSize.width + 14)
+    let changesWidth = current == nil ? 0 : rightPanel.intrinsicContentSize.width + 10
+    let detailsWidth: CGFloat = current == nil ? 0 : 28
+    let hasWorkspaceTab = !tabs.ids.isEmpty
+    let controls: [(ActionButton, CGFloat)] = [
+      (projectMenu, projectWidth), (foxMenu, hasWorkspaceTab && !scratch ? 28 : 0), (details, detailsWidth),
+      (rightPanel, changesWidth), (split, hasWorkspaceTab ? 66 : 0),
+    ]
+    let toolbarLeft = w - 6 - controls.reduce(0) { $0 + $1.1 }
     put(header, sw, 0, room, 42)
     header.put(headerRule, 0, 41, room, 1)
     sidebarName.textColor = s.sidebarText
     sidebarName.isHidden = rw < 180
-    rail.put(sidebarName, lights + 36, 6, rw - lights - 40, 27)
+    let sidebarNameHeight = ceil(sidebarName.fittingSize.height)
+    rail.put(sidebarName, lights + 36, floor((40 - sidebarNameHeight) / 2), rw - lights - 40, sidebarNameHeight)
     back.isEnabled = backStack.contains { tabs.layouts[$0] != nil }
     forward.isEnabled = forwardStack.contains { tabs.layouts[$0] != nil }
-    let historyX = navInSidebar ? lights + 65 : nav
-    put(back, historyX, 6, 26, 28)
-    put(forward, historyX + 27, 6, 26, 28)
-    put(chromeTitle, titleAtStart ? left + 10 : w - 152 - titleWidth, 9, titleWidth, 24)
-    chromeTitle.isHidden = titleWidth == 0
-    for (index, button) in [foxMenu, details, shellButton, rightPanel, split].enumerated() {
-      put(button, w - 147 + CGFloat(index * 28), 6, 27, 28)
+    back.isHidden = true
+    forward.isHidden = true
+    var x = toolbarLeft
+    for (button, width) in controls {
+      button.isHidden = width == 0
+      put(button, x, 6, width, 28)
+      x += width
     }
-    split.title = ""
-    split.imagePosition = .imageOnly
-    details.isEnabled = current != nil
-    rightPanel.isEnabled = current != nil
-    layoutTabs(left: left, available: available)
-    bar.isHidden = titleAtStart
-    if titleAtStart { put(newTab, left + titleWidth + 15, 6, 28, 28) }
+    undoClose.isHidden = tabs.recentlyClosed.isEmpty
+    layoutTabs(left: left, available: max(0, toolbarLeft - left - (undoClose.isHidden ? 28 : 56)))
+    put(undoClose, newTab.frame.maxX, 6, 28, 28)
     notice.isHidden = warning.isEmpty
     put(notice, sw + 10, 44, room - 20, 22)
     let top: CGFloat = warning.isEmpty ? 42 : 70
@@ -747,14 +822,10 @@ final class Workspace: Surface {
     if empty {
       let width = min(520, canvas.bounds.width - 24)
       let center = floor((canvas.bounds.width - width) / 2)
-      canvas.put(emptyProjectActions, center, max(0, canvas.bounds.midY - 46), width, 142)
+      canvas.put(emptyProjectActions, center, max(0, canvas.bounds.midY - 42), width, 86)
       emptyHeading.alignment = .center
       emptyHeading.textColor = s.text
-      emptyHint.alignment = .center
-      emptyHint.textColor = s.muted
-      emptyHint.stringValue = scratchRoot == nil ? "Add a project to start." : "Add a project, or start without one."
       emptyProjectActions.put(emptyHeading, 0, 0, width, 38)
-      emptyProjectActions.put(emptyHint, 0, 38, width, 25)
       #if !FOX_STORE
         let available = [emptyAdd, emptyImport] + (scratchRoot == nil ? [] : [emptyScratch])
       #else
@@ -767,7 +838,7 @@ final class Workspace: Surface {
       for (button, size) in zip(available, sizes) {
         button.contentTintColor = button === emptyAdd ? s.onAccent : s.text
         button.paint(button === emptyAdd ? s.accent : s.panel, 7, button === emptyAdd ? nil : s.line)
-        emptyProjectActions.put(button, x, 78, size, 29)
+        emptyProjectActions.put(button, x, 46, size, 29)
         x += size + 8
       }
     }

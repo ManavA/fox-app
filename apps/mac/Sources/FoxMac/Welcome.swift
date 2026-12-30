@@ -156,6 +156,7 @@ final class Welcome: Surface {
   private var permissionRestartPipe: Pipe?
   private var handoffSettings: DesktopHandoff.Settings?
   private var restoreTask: Task<Void, Never>?
+  private var resumePhonePairing = false
   var saved: Destination? {
     UserDefaults.standard.data(forKey: "destination").flatMap {
       try? JSONDecoder().decode(Destination.self, from: $0)
@@ -395,6 +396,16 @@ final class Welcome: Surface {
             if local {
               controller.localSetup = EngineSetup(controller, server: server, local: true)
               controller.localSetup?.hasComputerChannel = engine.allowsComputerControl
+              controller.phoneNetworkURL = { [weak self] in
+                guard let self, let host = localHost else { return nil }
+                return engine.localNetworkURL(for: host)
+              }
+              if engine.ownsRunningHost {
+                controller.allowPhoneNetwork = { [weak self, weak controller] in
+                  guard let self, let controller, app === controller else { throw FoxClientError.disconnected }
+                  try await allowPhonePairing(controller, server: server, destination: destination)
+                }
+              }
               controller.localSetup?.permissions.restart = { [weak self] in
                 self?.permissionRestart = true
                 NSApp.terminate(nil)
@@ -415,6 +426,10 @@ final class Welcome: Surface {
             let upgraded = handoff.completedOnboarding ||
               (defaults.bool(forKey: "nativeDesktopSettingsImported") && defaults.bool(forKey: "nativeSetupOffered"))
             controller.offerFirstRun(upgraded: upgraded)
+            if resumePhonePairing {
+              resumePhonePairing = false
+              controller.firstRun?.pairPhone()
+            }
             continue
           }
           if let app {
@@ -443,6 +458,32 @@ final class Welcome: Surface {
       }
     }
   }
+  private func allowPhonePairing(
+    _ controller: Application, server: RemoteServer, destination: Destination
+  ) async throws {
+    guard destination.local, engine.ownsRunningHost, Engine.localNetworkAddress() != nil else {
+      throw FoxClientError.rejected("Connect this Mac to a private network and try again.")
+    }
+    let handoff = UUID()
+    guard await server.reserveDesktopHandoff(handoff) else {
+      throw FoxClientError.rejected("Fox is busy. Try again after current work finishes.")
+    }
+    guard app === controller, engine.ownsRunningHost else {
+      await server.releaseDesktopHandoff(handoff)
+      throw FoxClientError.disconnected
+    }
+    do { try await engine.stop() }
+    catch {
+      await server.releaseDesktopHandoff(handoff)
+      throw error
+    }
+    engine.allowLocalNetwork = true
+    engine.resetRetryLimit()
+    resumePhonePairing = true
+    showWelcome()
+    connect(local: true, previous: destination)
+  }
+
   func showEngineError(_ message: String) {
     showConnectionError(message)
     welcome.starting = false

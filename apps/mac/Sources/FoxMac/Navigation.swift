@@ -92,6 +92,37 @@ final class SidebarSurface: Surface {
   }
 }
 
+@MainActor enum ProjectMark {
+  static func image(_ name: String, style: Style) -> NSImage {
+    let normalized = name.precomposedStringWithCompatibilityMapping
+      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let colors = [
+      0x6b7280, 0xef4444, 0xf97316, 0xf59e0b, 0xeab308, 0x84cc16,
+      0x22c55e, 0x10b981, 0x14b8a6, 0x06b6d4, 0x0ea5e9, 0x3b82f6,
+      0x6366f1, 0x8b5cf6, 0xa855f7, 0xd946ef, 0xec4899, 0xf43f5e,
+    ]
+    let seed = normalized.isEmpty ? "project" : normalized
+    let index = seed.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % colors.count }
+    let color = NSColor(rgb: colors[index])
+    let words = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+    let initials = (words.count > 1
+      ? String(words.prefix(2).compactMap(\.first))
+      : String(words.first?.prefix(2) ?? name.prefix(2))).uppercased()
+    let ink = color.readable(on: [style.sidebar])
+    return NSImage(size: NSSize(width: 16, height: 14), flipped: true) { rect in
+      color.withAlphaComponent(0.2).setFill()
+      NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.alignment = .center
+      (initials as NSString).draw(in: rect.offsetBy(dx: 0, dy: 2), withAttributes: [
+        .font: NSFont.systemFont(ofSize: 8, weight: .semibold),
+        .paragraphStyle: paragraph, .foregroundColor: ink,
+      ])
+      return true
+    }
+  }
+}
+
 final class SidebarAction: ActionButton {
   static let iconX: CGFloat = 8
   static let labelX: CGFloat = 30
@@ -142,6 +173,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var fold: String?
     var summary: String?
     var depth: Int?
+    var underProject = false
     var count: Int?
     var countLabel: String? {
       guard let count, count > 0 else { return nil }
@@ -190,13 +222,21 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var snooze: ((Chat) -> Void)?
   var archive: ((Chat) -> Void)?
   var markUnread: ((Chat) -> Void)?
+  var popOut: ((Chat) -> Void)?
+  var copyChatLocation: ((Chat, Bool) -> Void)?
+
+  static func copy(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+  }
+
   var create: ((Project) -> Void)?
   var choose: ((Chat) -> Void)?
   var running = [String: String]()
   var pins = Set<String>()
   var pinned: (() -> Void)?
   private var expanded = Set<String>()
-  private static func age(_ date: Date) -> String {
+  static func age(_ date: Date) -> String {
     if date == .distantPast { return "" }
     let minutes = Int(-date.timeIntervalSinceNow / 60)
     if minutes < 1 { return "now" }
@@ -294,7 +334,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         entries.append(
           Entry(
             name: chat.title, chat: chat,
-            summary: summary == chat.title || summary == "" ? nil : summary))
+            summary: summary == chat.title || summary == "" ? nil : summary, underProject: project != nil))
       }
       if rows.count > 6 {
         entries.append(
@@ -332,7 +372,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }
     }
     if entries.isEmpty {
-      entries.append(Entry(name: query.isEmpty && filter == .all ? "No chats yet" : "No matching chats"))
+      let empty = shell.projects.contains { $0.path != scratchRoot } ? "No chats yet" : "No projects yet"
+      entries.append(Entry(name: query.isEmpty && filter == .all ? empty : "No matching chats"))
     }
     selecting = true
     defer { selecting = false }
@@ -405,19 +446,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       b.setAccessibilityHelp(open ? "Collapse project" : "Expand project")
       b.autoresizingMask = [.width]
       cell.put(b, 0, 0, w, h)
-      let badge = Surface()
-      badge.paint(s.sidebarSelected, 4)
-      let words = project.name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-      let initials =
-        words.count > 1
-        ? words.prefix(2).compactMap(\.first).map(String.init).joined()
-        : String(words.first?.prefix(2) ?? project.name.prefix(2))
-      let label = s.label(initials.uppercased(), -5, s.sidebarText, .semibold)
-      label.font = s.font(-5, .semibold).withSize(9)
-      label.alignment = .center
-      label.lineBreakMode = .byClipping
-      badge.put(label, -2, 2, 24, 14)
-      b.put(badge, SidebarAction.iconX - 2, floor((h - 16) / 2), 20, 16)
+      let badge = NSImageView(image: ProjectMark.image(project.name, style: s))
+      badge.setAccessibilityElement(false)
+      b.put(badge, SidebarAction.iconX, floor((h - 14) / 2), 16, 14)
       let chevron = NSImageView()
       chevron.image = NSImage(
         systemSymbolName: open ? "chevron.down" : "chevron.right",
@@ -435,6 +466,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     guard let chat = e.chat else {
       let countWidth = addCount(to: cell, rightInset: 9, y: 3, height: 18)
       let label = s.label(e.name, -3, s.sidebarMuted, .semibold)
+      if ["No projects yet", "No chats yet", "No matching chats"].contains(e.name) {
+        label.alignment = .center
+        label.font = s.font(-3)
+      }
       label.setAccessibilityLabel(e.accessibilityName)
       label.autoresizingMask = [.width]
       cell.put(label, 8, 3, w - 17 - countWidth, 18)
@@ -443,11 +478,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     let selected = chat.id == active
     let inLayout = visibleChats.contains(chat.id)
     cell.tint = { [weak cell, style = s] hovering in
-      cell?.paint(hovering ? style.hover : selected ? style.sidebarSelected : .clear, 8)
+      cell?.paint(hovering ? style.hover : selected ? style.sidebarSelected : .clear, 6,
+        selected ? style.tabEdge : nil)
     }
     let y = h - floor((max(33, s.size + 18) + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
-    let left = SidebarAction.labelX + indent
+    let left = SidebarAction.labelX + indent + (e.underProject ? 6 : 0)
     if chat.status == .needsYou || chat.status == .working || chat.unread || chat.failed == true {
       let glyph =
         chat.failed == true ? "exclamationmark.circle.fill"
@@ -457,7 +493,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       icon.contentTintColor = chat.failed == true ? s.red : chat.status.tint(s)
       icon.setAccessibilityElement(false)
       cell.put(icon, SidebarAction.iconX + indent, y + 2, 16, 16)
-    } else {
+    } else if !e.underProject {
       let id = chat.model?.instanceId ?? ""
       let provider = providers[id]
       let name = provider?.title ?? (id.isEmpty ? "Agent" : id)
@@ -472,7 +508,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       "\(chat.title), \(chat.failed == true ? "Failed" : chat.status.title)"
         + (selected ? ", focused pane" : inLayout ? ", visible pane" : ""))
     cell.name = label
-    cell.put(label, left, y, w - left - 53, s.size + 4)
+    cell.put(label, left, y, w - left - 35, s.size + 4)
     if let summary = e.summary {
       let detail = s.label(summary, -3, s.sidebarMuted)
       detail.autoresizingMask = [.width]
@@ -751,7 +787,7 @@ extension SourceList: NSMenuDelegate {
     guard entry.chat != nil || entry.project != nil else { return }
     var titles =
       entry.chat.map { [pins.contains($0.id) ? "Unpin" : "Pin", "Rename…", "Mark as Unread", "Archive"] } ?? [
-        "New Chat"
+        "New Chat", "Copy Project Path"
       ]
     if let chat = entry.chat {
       if settle != nil { titles.append(chat.settledOverride == "settled" ? "Move to active" : "Settle") }
@@ -760,6 +796,11 @@ extension SourceList: NSMenuDelegate {
       }
     }
     if entry.depth != nil { titles.append("Stop Agent Group…") }
+    if entry.chat != nil {
+      titles.append("Copy Chat ID")
+      if copyChatLocation != nil { titles += ["Copy Chat Branch", "Copy Chat Path"] }
+      if popOut != nil { titles.append("Pop Out into Window") }
+    }
     for title in titles {
       let item = menu.addItem(withTitle: title, action: #selector(contextAction), keyEquivalent: "")
       item.target = self
@@ -769,7 +810,13 @@ extension SourceList: NSMenuDelegate {
   @objc private func contextAction(_ sender: NSMenuItem) {
     guard let entry = sender.representedObject as? Entry else { return }
     if let chat = entry.chat {
-      if sender.title == "Stop Agent Group…" {
+      if sender.title == "Copy Chat ID" {
+        Self.copy(chat.id)
+      } else if sender.title == "Copy Chat Branch" || sender.title == "Copy Chat Path" {
+        copyChatLocation?(chat, sender.title == "Copy Chat Branch")
+      } else if sender.title == "Pop Out into Window" {
+        popOut?(chat)
+      } else if sender.title == "Stop Agent Group…" {
         stopGroup?(chat)
       } else if ["Pin", "Unpin"].contains(sender.title) {
         togglePin(chat)
@@ -785,7 +832,8 @@ extension SourceList: NSMenuDelegate {
         rename?(chat)
       }
     } else if let project = entry.project {
-      create?(project)
+      if sender.title == "Copy Project Path" { Self.copy(project.path) }
+      else { create?(project) }
     }
   }
 }

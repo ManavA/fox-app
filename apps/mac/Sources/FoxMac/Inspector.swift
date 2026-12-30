@@ -157,6 +157,9 @@ final class Inspector: Surface {
     }
   }
   func render(_ value: Checkout) {
+    if workspace?.current?.id == chat, value.workingTree.filesOmitted != true {
+      workspace?.chromeChangesCount = value.workingTree.files.count
+    }
     guard value.isRepo else {
       status.stringValue = "No repository in this folder"
       return

@@ -723,7 +723,8 @@ func workspaceMouse(
     state.chats.forEach { w.tabs.open($0.id) }
     w.update(state)
     w.layoutSubtreeIfNeeded()
-    let available = w.bounds.width - w.bar.frame.minX - 106
+    let rightEdge = w.projectMenu.isHidden ? w.foxMenu.frame.minX : w.projectMenu.frame.minX
+    let available = rightEdge - w.bar.frame.minX - (w.undoClose.isHidden ? 28 : 56)
     let expected = max(110, min(220, floor(available / CGFloat(count))))
     #expect(w.tabWidth == expected)
     #expect(w.strip.subviews.count == count)

@@ -95,7 +95,17 @@ extension Conversation {
     }, setUp: { [weak self] in
       self?.modelPopover?.close()
       self?.openAgentSettings?()
-    }, selection: draft.selection)
+    }, saveFavorites: { [weak self] favorites in
+      guard let workspace = self?.workspace else { return }
+      let root = workspace.owner?.root.workspace ?? workspace
+      root.p.favoriteModels = favorites.sorted()
+      root.changed?()
+    }, permissionNames: permission.isEnabled ? NewChatChoices.permissionNames : [],
+      changePermission: { [weak self] name in
+        self?.permission.selectItem(withTitle: name)
+        self?.permission.change()
+      }, favorites: Set((workspace?.owner?.root.workspace ?? workspace)?.p.favoriteModels ?? []),
+      permission: permission.titleOfSelectedItem ?? "Permissions", selection: draft.selection)
   }
 
   func changeModel(_ value: FoxModel) {

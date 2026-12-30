@@ -267,7 +267,7 @@ struct ThemePictures {
         #expect(workspace.bar.contentInsets.top == 0)
         #expect(workspace.bar.contentView.bounds.minY == 0)
         for button in [
-          workspace.toggle, workspace.newTab, workspace.shellButton,
+          workspace.toggle, workspace.newTab, workspace.split,
           workspace.split,
         ] {
           #expect(button.image != nil && button.contentTintColor == workspace.s.text)
@@ -289,7 +289,7 @@ struct ThemePictures {
           continue
         }
         let transcript = try #require(workspace.primary?.transcript)
-        transcript.accept(.snapshot(comparisonChat(at: timestamp)))
+        transcript.accept(.snapshot(Self.comparisonChat(at: timestamp)))
         transcript.flush()
         transcript.scrollToEnd()
         try await shot("chat")
@@ -373,7 +373,7 @@ struct ThemePictures {
             try await shot("welcome", on: welcome)
           }
           let liveTranscript = try #require(workspace.primary?.transcript)
-          liveTranscript.accept(.snapshot(comparisonChat(at: timestamp)))
+          liveTranscript.accept(.snapshot(Self.comparisonChat(at: timestamp)))
           liveTranscript.flush()
           window.setContentSize(NSSize(width: 700, height: 860))
           window.contentView?.layoutSubtreeIfNeeded()
@@ -406,7 +406,7 @@ struct ThemePictures {
     #expect(hasPixelVariation(rep, in: area, size: size))
   }
 
-  private func comparisonChat(at date: Date) -> [ChatMessage] {
+  static func comparisonChat(at date: Date) -> [ChatMessage] {
     [
       .init(
         id: "prompt", role: .user,
@@ -444,7 +444,7 @@ struct ThemePictures {
 
   private func captureTabs(
     in w: Workspace, fixture: FixtureServer,
-    shot: (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
+    shot: @MainActor (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
   ) async throws {
     let window = try #require(w.window)
     let saved = w.tabs
@@ -472,7 +472,7 @@ struct ThemePictures {
     w.tabs.active = selected
     w.update(expanded)
     if let transcript = w.primary?.transcript {
-      transcript.accept(.snapshot(comparisonChat(at: .distantPast)))
+      transcript.accept(.snapshot(Self.comparisonChat(at: .distantPast)))
       transcript.scrollToEnd()
     }
     defer {
@@ -540,7 +540,7 @@ struct ThemePictures {
 
   private func captureRealRun(
     in workspace: Workspace,
-    shot: (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
+    shot: @MainActor (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
   ) async throws {
     let transcript = try #require(workspace.primary?.transcript)
     var cursor = Cursor()

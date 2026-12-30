@@ -8,7 +8,8 @@ import AppKit
     super.init(frame: .zero)
     title = ""
     isBordered = false
-    setButtonType(.radio)
+    setButtonType(.momentaryChange)
+    setAccessibilityRole(.radioButton)
     state = selected ? .on : .off
     setAccessibilityLabel(label)
     setAccessibilityValue(selected ? 1 : 0)
@@ -19,16 +20,14 @@ import AppKit
     let picture = AppearanceCardPicture(label, style, preview, previewHeight)
     picture.autoresizingMask = [.width, .height]
     addSubview(picture)
-    func update(_ color: NSColor) {
-      self.paint(color, 8, selected ? style.accent : style.line)
-      self.layer?.borderWidth = selected ? 2 : 1
+    if selected {
+      paint(.clear, 8, style.accent)
+      layer?.borderWidth = 2
+    } else if previewHeight > 46 {
+      paint(.clear, 8, style.line)
     }
-    update(style.canvas)
     interaction = { [weak self] hovering, pressing in
-      guard let self else { return }
-      self.paint(pressing ? style.pressed : hovering ? style.hover : style.canvas,
-        8, selected ? style.accent : style.line)
-      self.layer?.borderWidth = selected ? 2 : 1
+      self?.layer?.backgroundColor = (pressing ? style.pressed : hovering ? style.hover : .clear).cgColor
     }
   }
 
@@ -70,7 +69,7 @@ import AppKit
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = height > 46 ? .center : .left
     paragraph.lineBreakMode = .byTruncatingTail
-    (label as NSString).draw(in: NSRect(x: 8, y: height + 10, width: bounds.width - 16, height: 17),
+    (label as NSString).draw(in: NSRect(x: 8, y: height + 9, width: bounds.width - 16, height: 17),
       withAttributes: [.font: style.font(-2, .medium), .foregroundColor: style.text,
         .paragraphStyle: paragraph])
   }
@@ -199,7 +198,6 @@ import AppKit
     hasVerticalScroller = true
     scrollerStyle = .overlay
     verticalScrollElasticity = .none
-    paint(style.canvas, 15, style.line)
     let content = NSStackView()
     content.orientation = .vertical
     content.alignment = .leading
@@ -211,6 +209,9 @@ import AppKit
     for id in ["fox", "t3-code", "classics", "vivid", "terminal", "accessible"] {
       guard let looks = groups[id] else { continue }
       let title = style.label(names[id] ?? id, -3, style.muted, .medium)
+      if let previous = content.arrangedSubviews.last {
+        content.setCustomSpacing(14, after: previous)
+      }
       content.addArrangedSubview(title)
       for start in stride(from: 0, to: looks.count, by: 3) {
         let cards = looks[start..<min(start + 3, looks.count)].map { look in
@@ -224,9 +225,14 @@ import AppKit
             background.fill()
             colors.line.setStroke()
             background.stroke()
-            ("Aa" as NSString).draw(at: NSPoint(x: 10, y: 12),
-              withAttributes: [.font: colors.font(-1, .semibold), .foregroundColor: colors.text])
-            for (index, color) in [colors.red, colors.amber, colors.green, colors.blue, colors.accent].enumerated() {
+            let font = colors.font(-1, .semibold)
+            let letters = NSMutableAttributedString(string: "Aa",
+              attributes: [.font: font, .foregroundColor: colors.text])
+            letters.addAttribute(.foregroundColor, value: colors.accent, range: NSRange(location: 1, length: 1))
+            letters.draw(at: NSPoint(x: 10, y: 12))
+            let palette = colors.terminalTheme.ansi ?? []
+            for (index, entry) in [1, 3, 2, 4, 5].enumerated() where palette.indices.contains(entry) {
+              let color = NSColor(rgb: Int(palette[entry]))
               color.setFill()
               NSBezierPath(ovalIn: NSRect(x: 80 + CGFloat(index) * 12, y: 17, width: 8, height: 8)).fill()
             }
@@ -235,7 +241,7 @@ import AppKit
           return AppearanceCard(label: look.label, selected: preferences.look == look,
             style: style, preview: preview, previewHeight: 42) { choose(look) }
         }
-        let row = AppearanceCardGrid(cards, height: 66)
+        let row = AppearanceCardGrid(cards, height: 72)
         content.addArrangedSubview(row)
         row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24).isActive = true
       }

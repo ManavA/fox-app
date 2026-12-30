@@ -3,7 +3,20 @@
   import CoreImage.CIFilterBuiltins
 
   final class PhonePairingCard: Surface {
-    let connection: Choice?
+    enum Route: String, CaseIterable {
+      case local = "Same network"
+      case tailscale = "Tailscale, from anywhere"
+
+      var icon: String { self == .local ? "wifi" : "point.3.connected.trianglepath.dotted" }
+    }
+    private(set) var route: Route?
+    private var routeButtons = [Route: PhoneRouteButton]()
+    private var localReady = false
+    private var tailscaleReady = false
+    private var canEnableLocal = false
+    private var confirm: ActionButton?
+    private var cancel: ActionButton?
+    private var accept: ((Route) -> Void)?
     let code: NSImageView?
     let copyLink: ActionButton?
     private let computer = NSImageView(), phone = NSImageView()
@@ -12,24 +25,71 @@
     private let note: NSTextField
     private let instructions: NSTextField
     private let title: NSTextField
+    private lazy var connectionTitle = style.label("Connection", -1, nil, .semibold)
     private let style: Style
 
-    init(style: Style, tailscaleReady: Bool) {
-      let choices = ["Same network", "Tailscale, from anywhere"]
-      connection = Choice("Connection", choices, choices[tailscaleReady ? 1 : 0]) { _ in }
+    init(style: Style, tailscaleReady: Bool, localReady: Bool = false, canEnableLocal: Bool = true,
+      accept: ((Route) -> Void)? = nil, close: (() -> Void)? = nil
+    ) {
+      route = localReady || !tailscaleReady ? .local : .tailscale
       code = nil
       copyLink = nil
       title = style.label("Pair a phone or tablet", 4, nil, .semibold)
-      instructions = style.label("Choose how it reaches this computer.", -1, style.muted)
-      note = style.label(tailscaleReady ? "A shared Tailscale address is ready."
-        : "This Mac currently listens only on its own address.", -2, style.muted)
+      instructions = NSTextField(wrappingLabelWithString: "Choose how it reaches this computer. You need no account with Fox.")
+      note = NSTextField(wrappingLabelWithString: "")
       self.style = style
-      super.init(frame: NSRect(x: 0, y: 0, width: 378, height: 190))
-      buildDevices(reachable: tailscaleReady)
+      self.localReady = localReady
+      self.tailscaleReady = tailscaleReady
+      self.canEnableLocal = canEnableLocal
+      self.accept = accept
+      super.init(frame: NSRect(x: 0, y: 0, width: 444, height: 526))
+      for route in Route.allCases {
+        let button = PhoneRouteButton(route, style: style) { [weak self] in self?.select(route) }
+        routeButtons[route] = button
+      }
+      confirm = style.button("Continue") { [weak self] in
+        guard let self, let route else { return }
+        self.accept?(route)
+      }
+      confirm?.keyEquivalent = "\r"
+      cancel = style.button("Close", "xmark") { close?() }
+      cancel?.keyEquivalent = "\u{1b}"
+      buildDevices(reachable: localReady || tailscaleReady)
+      if let route { select(route) }
+    }
+
+    private func select(_ route: Route) {
+      self.route = route
+      let ready = route == .local ? localReady : tailscaleReady
+      for (kind, button) in routeButtons {
+        button.paint(style.canvas, 10, kind == route ? style.accent : style.line)
+        button.layer?.borderWidth = kind == route ? 2 : 1
+        button.setAccessibilityValue(kind == route ? 1 : 0)
+      }
+      let action: String
+      if route == .local && !localReady {
+        note.stringValue = canEnableLocal
+          ? "Only this computer can open Fox now. If you allow it, devices on your network can reach Fox too, and only those you pair get in. Fox restarts and then comes back here."
+          : "The server owner needs to allow access from the local network first."
+        action = "Allow and restart Fox"
+      } else if route == .tailscale && !tailscaleReady {
+        note.stringValue = "Sign in to Tailscale and share this computer before pairing a phone from anywhere."
+        action = "Continue"
+      } else {
+        note.stringValue = route == .local ? "Connect your phone to the same network as this Mac."
+          : "Connect your phone to the same Tailscale network as this Mac."
+        action = "Continue"
+      }
+      confirm?.title = action
+      confirm?.setAccessibilityLabel(action)
+      confirm?.isEnabled = ready || (route == .local && canEnableLocal)
+      confirm?.paint(style.accent, 8)
+      confirm?.contentTintColor = style.onAccent
+      needsLayout = true
     }
 
     init(style: Style, url: URL, previewImage: NSImage? = nil) {
-      connection = nil
+      route = nil
       let image = NSImageView()
       let filter = CIFilter.qrCodeGenerator()
       filter.message = Data(url.absoluteString.utf8)
@@ -49,11 +109,11 @@
         }
       } else { copyLink = nil }
       title = style.label("Open Fox on the phone", 4, nil, .semibold)
-      instructions = style.label("Scan this with the camera. Fox opens in the browser.", -1, style.muted)
-      note = style.label(copyLink == nil ? "Waiting for the phone…"
-        : "The QR code is unavailable. Open the pairing link on your phone.", -2, style.muted)
+      instructions = NSTextField(wrappingLabelWithString: "Scan this with the camera. Fox opens in the browser.")
+      note = NSTextField(wrappingLabelWithString: copyLink == nil ? "Waiting for the phone…"
+        : "The QR code is unavailable. Open the pairing link on your phone.")
       self.style = style
-      super.init(frame: NSRect(x: 0, y: 0, width: 378, height: 333))
+      super.init(frame: NSRect(x: 0, y: 0, width: 444, height: 475))
       buildDevices(reachable: true)
     }
 
@@ -67,25 +127,75 @@
         image.contentTintColor = reachable ? style.accent : style.muted
       }
       line.paint(reachable ? style.accent : style.line, 1)
-      note.alignment = .center
+      for label in [instructions, note] {
+        label.font = style.font(-1)
+        label.textColor = style.muted
+      }
+      note.alignment = route == nil ? .center : .left
     }
 
     override func layout() {
       super.layout()
       let w = bounds.width
-      put(title, 10, 0, w - 20, 28)
-      put(instructions, 10, 33, w - 20, 24)
-      put(computer, w / 2 - 102, 65, 49, 49)
-      put(line, w / 2 - 42, 89, 84, 2)
-      put(phone, w / 2 + 53, 65, 49, 49)
-      if let connection { put(connection, 10, 126, w - 20, 27) }
-      if let copyLink { put(copyLink, 10, 179, w - 20, 30) }
-      if let code, code.image != nil {
-        codeBackground.paint(.white, 12)
-        put(codeBackground, w / 2 - 91, 130, 182, 175)
-        codeBackground.put(code, 10, 6, 162, 162)
+      put(title, 24, 21, w - 72, 28)
+      put(instructions, 24, 58, w - 48, 45)
+      put(computer, w / 2 - 108, 115, 54, 54)
+      put(line, w / 2 - 39, 141, 78, 2)
+      put(phone, w / 2 + 54, 115, 54, 54)
+      if route != nil {
+        put(connectionTitle, 24, 192, w - 48, 21)
+        let width = (w - 58) / 2
+        for (index, route) in Route.allCases.enumerated() {
+          if let button = routeButtons[route] { put(button, 24 + CGFloat(index) * (width + 10), 220, width, 92) }
+        }
+        if let cancel { put(cancel, w - 47, 15, 26, 26) }
+        if let confirm {
+          let width = confirm.intrinsicContentSize.width + 20
+          put(confirm, w - width - 24, bounds.height - 59, width, 32)
+        }
+        put(note, 24, 335, w - 48, 105)
+      } else {
+        if let copyLink { put(copyLink, 24, 218, w - 48, 30) }
+        if let code, code.image != nil {
+          codeBackground.paint(.white, 10)
+          put(codeBackground, w / 2 - 108, 190, 216, 216)
+          codeBackground.put(code, 9, 9, 198, 198)
+        }
+        put(note, 24, bounds.height - 48, w - 48, 24)
       }
-      put(note, 0, bounds.height - 19, w, 19)
+    }
+  }
+  @MainActor private final class PhoneRouteButton: ActionButton {
+    private let mark: NSImageView
+    private let label: NSTextField
+
+    init(_ route: PhonePairingCard.Route, style: Style, choose: @escaping () -> Void) {
+      label = style.label(route.rawValue, -2, nil, .medium)
+      mark = NSImageView(image: NSImage(systemSymbolName: route.icon, accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 21, weight: .medium)) ?? NSImage())
+      super.init(frame: .zero)
+      title = ""
+      isBordered = false
+      target = self
+      action = #selector(invoke)
+      run = choose
+      label.alignment = .center
+      mark.contentTintColor = style.muted
+      setAccessibilityRole(.radioButton)
+      setAccessibilityLabel(route.rawValue)
+      mark.setAccessibilityElement(false)
+      label.setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+      super.hitTest(point) == nil ? nil : self
+    }
+    override func layout() {
+      super.layout()
+      put(mark, bounds.midX - 13, 21, 26, 26)
+      put(label, 5, bounds.height - 35, bounds.width - 10, 20)
     }
   }
 #endif
