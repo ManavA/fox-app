@@ -38,11 +38,17 @@ enum Wire {
   static let checkpointRollback = "checkpoint.rollback"
 }
 
+struct WireShellCapabilities: Codable, Sendable {
+  let shellOlderSettled: Bool?
+  let shellThreadFamilies: Bool?
+}
+
 struct WireDescriptor: Codable, Sendable {
   let environmentId: String
   let label: String
   let serverVersion: String
   let orchestrationProtocolVersion: Int?
+  let capabilities: WireShellCapabilities?
 }
 
 struct WireToken: Codable, Sendable {
@@ -56,6 +62,7 @@ struct WireTicket: Codable, Sendable {
 }
 
 struct WireShellInput: Codable, Sendable {
+  let omitOlderSettled: Bool?
   let afterSequence: Int?
   let eventLogId: String?
   let requestCompletionMarker: Bool?
@@ -165,6 +172,11 @@ struct WireThread: Codable, Sendable {
   let snoozedAt: String?
   let pullRequests: [ComposerPullRequest]?
   let pinnedAt: String?
+  let pinOrderKey: String?
+  let activeOrderKey: String?
+  let settledAt: String?
+  let unsettledAt: String?
+  let createdAt: String?
 }
 
 struct WireSnapshot: Codable, Sendable {
@@ -172,6 +184,7 @@ struct WireSnapshot: Codable, Sendable {
   let eventLogId: String?
   let projects: [WireProject]
   let threads: [WireThread]
+  let olderSettled: OlderSettledShelf?
 }
 
 struct WireShell: Codable, Sendable {

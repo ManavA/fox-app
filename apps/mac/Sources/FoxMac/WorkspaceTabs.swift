@@ -331,7 +331,7 @@ extension Workspace {
       tabCells.removeValue(forKey: id)?.removeFromSuperview()
     }
     for id in tabs.ids {
-      guard let pane = tabs.focused(in: id), let layout = tabs.layouts[id] else { continue }
+      guard let pane = tabActionTarget(id), let layout = tabs.layouts[id] else { continue }
       let tab = tabCells[id] ?? WorkspaceTab(self, id)
       if tab.superview == nil { strip.addSubview(tab) }
       tabCells[id] = tab
@@ -342,10 +342,10 @@ extension Workspace {
         [paneTitle(leaf), attention(for: leaf)?.label].compactMap { $0 }.joined(separator: " · ")
       }.joined(separator: "\n")
       tab.bind(
-        s, name: paneTitle(pane), active: tabs.active == id, count: layout.leaves.count,
+        s, name: paneTitle(pane), active: tabs.active == id, count: pane.isConversation ? 1 : layout.leaves.count,
         tooltip: tooltip, symbol: muted ? "bell.slash" : priority?.symbol ?? pane.symbol,
         tint: muted ? s.muted : priority?.tint(s) ?? s.muted, status: muted ? "Muted" : priority?.label,
-        showsMark: muted || priority != nil || layout.leaves.count > 1 || pane.chatID == nil)
+        showsMark: muted || priority != nil)
       let actions: [TabAction] = [.moveLeft, .moveRight]
       tab.button.setAccessibilityCustomActions(
         actions.filter { canPerform($0, on: id) }.map { action in
@@ -471,20 +471,48 @@ extension Workspace {
     }
   }
 
+  func tabActionTarget(_ id: String) -> Pane? {
+    guard let leaves = tabs.layouts[id]?.leaves else { return nil }
+    return leaves.first(where: \.isConversation) ?? leaves.first {
+      if case .terminal = $0 { return true }
+      return false
+    } ?? tabs.focused(in: id)
+  }
+
+  private func tabProjectScope(_ id: String) -> String? {
+    let chats = Set(tabs.layouts[id]?.leaves.compactMap(\.chatID) ?? [])
+    var projects = Set<String>()
+    for chat in chats {
+      if let draft = drafts[chat]?.newChat {
+        projects.insert(draft.projectID ?? draft.folder ?? scratchRoot ?? "")
+      } else if let project = shell.chats.first(where: { $0.id == chat })?.projectID {
+        projects.insert(project)
+      } else {
+        return nil
+      }
+    }
+    return projects.count == 1 ? projects.first : nil
+  }
+
+  private func otherTabsInProject(_ id: String) -> [String] {
+    guard let project = tabProjectScope(id) else { return [] }
+    return tabs.ids.filter { $0 != id && tabProjectScope($0) == project }
+  }
+
   func canPerform(_ action: TabAction, on id: String) -> Bool {
     guard let index = tabs.ids.firstIndex(of: id) else { return false }
     switch action {
     case .close: return true
-    case .closeOthers: return tabs.ids.count > 1
+    case .closeOthers: return !otherTabsInProject(id).isEmpty
     case .detach: return owner != nil
     case .moveLeft: return index > 0
     case .closeRight, .moveRight: return index < tabs.ids.count - 1
-    case .mute, .markUnread: return tabs.focused(in: id) != nil
+    case .mute, .markUnread: return tabActionTarget(id) != nil
     case .closeUnused:
-      guard case .terminal = tabs.focused(in: id) else { return false }
+      guard case .terminal = tabActionTarget(id) else { return false }
       return connected && (!live || permissions.contains("terminal:read"))
     case .rename:
-      switch tabs.focused(in: id) {
+      switch tabActionTarget(id) {
       case .chat(let chat):
         return drafts[chat]?.newChat != nil
           || sidebar.canWriteSidebar && shell.chats.contains { $0.id == chat }
@@ -550,7 +578,8 @@ extension Workspace {
     guard !closingOtherTabs, tabs.layouts[target] != nil else { return }
     closingOtherTabs = true
     defer { closingOtherTabs = false }
-    let others = tabs.ids.filter { $0 != target }.compactMap { id in tabs.layouts[id].map { (id, $0) } }
+    let project = tabProjectScope(target)
+    let others = otherTabsInProject(target).compactMap { id in tabs.layouts[id].map { (id, $0) } }
     let canOperate = connected && (!live || permissions.contains("terminal:operate"))
     let terminals = others.compactMap { id, _ -> (String, TerminalRef, Bool)? in
       guard canOperate, let ref = standaloneTerminal(in: id) else { return nil }
@@ -566,10 +595,10 @@ extension Workspace {
       }
       guard await confirmSidebarTerminalClose(labels) else { return }
     }
-    guard tabs.layouts[target] != nil else { return }
+    guard tabs.layouts[target] != nil, tabProjectScope(target) == project else { return }
     let approved = Set(busy.map { $0.0 })
     let closing = others.compactMap { id, layout -> String? in
-      guard tabs.layouts[id] == layout else { return nil }
+      guard tabs.layouts[id] == layout, tabProjectScope(id) == project else { return nil }
       if canOperate, let ref = standaloneTerminal(in: id), terminalStatus(ref) == .busy, !approved.contains(id) {
         return nil
       }
@@ -617,13 +646,13 @@ extension Workspace {
     case .detach: owner?.detach(id, nil)
     case .markUnread:
       tabs.unreadTabs.insert(id)
-      if id != tabs.active, let chat = tabs.layouts[id]?.leaves.compactMap(\.chatID).first { markUnread(chat) }
+      if id != tabs.active, case .chat(let chat) = tabActionTarget(id) { markUnread(chat) }
       rebuildStrip()
       changed?()
     case .closeUnused:
       Task { await closeUnusedWorkspaceTabs() }
     case .mute:
-      guard let pane = tabs.focused(in: id) else { return }
+      guard let pane = tabActionTarget(id) else { return }
       guard case .chat(let chat) = pane, drafts[chat]?.newChat == nil else {
         tabs.mutedPanes.formSymmetricDifference([pane])
         rebuildStrip()
@@ -645,7 +674,7 @@ extension Workspace {
         changed?()
       }
     case .rename:
-      guard let pane = tabs.focused(in: id) else { return }
+      guard let pane = tabActionTarget(id) else { return }
       switch pane {
       case .chat(let chat):
         if drafts[chat]?.newChat != nil {
@@ -682,7 +711,7 @@ extension Workspace {
     for action in actions {
       if action == .close { menu.addItem(.separator()) }
       let binding = commands.first { $0.title == action.title }
-      let muted = isTabMuted(tabs.focused(in: id))
+      let muted = isTabMuted(tabActionTarget(id))
       let title = action == .mute && muted ? "Unmute" : action == .closeOthers ? "Close others" : action.title
       let item = menu.addItem(
         withTitle: title, action: #selector(TabButton.runTabAction(_:)),
@@ -697,6 +726,11 @@ extension Workspace {
 }
 
 extension Pane {
+  var isConversation: Bool {
+    if case .chat = self { return true }
+    return false
+  }
+
   var symbol: String {
     switch self {
     case .chat: "bubble.left"

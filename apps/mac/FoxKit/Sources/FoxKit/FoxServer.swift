@@ -29,6 +29,7 @@ public struct ServerInfo: Sendable, Equatable {
   public var protocolVersion = 2
   public var permissions: Set<String> = []
   public var sessionID: String?
+  package var pagedSettledChats = false
 }
 
 public enum ConnectionState: Sendable, Equatable {
@@ -78,6 +79,8 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var readyToMerge: Bool?
   package var pinnedAt: Date?
   package var pendingRequestKind: String?
+  package var pinOrderKey, activeOrderKey: String?
+  package var settledAt, unsettledAt, createdAt: Date?
   public var needsYou: Bool { status == .needsYou }
 }
 
@@ -91,6 +94,7 @@ public struct ShellState: Codable, Sendable, Equatable {
   public var projects: [Project]
   public var chats: [Chat]
   public var groups: [ChatGroup]
+  package var olderSettled: OlderSettledShelf?
   public init(projects: [Project] = [], chats: [Chat] = [], groups: [ChatGroup] = []) {
     self.projects = projects
     self.chats = chats

@@ -1681,6 +1681,11 @@ extension ThemePictures {
         frame += 1
         let prefix = "\(edition)-\(mode.rawValue.lowercased())"
         workspace.layoutSubtreeIfNeeded()
+        if workspace.current != nil {
+          let count = mode == .dark && name == "sidebar-many-chats" ? 0 : 2
+          workspace.chromeChangesCount = count
+          workspace.layoutSubtreeIfNeeded()
+        }
         var snapshotMenu: WindowFrameMenu?
         if bitmap, let menu, let anchor {
           let isFilter = name == "sidebar-filter-menu"
@@ -1749,13 +1754,11 @@ extension ThemePictures {
       }
 
       _ = workspace.tabs.reopen { _ in false }
-      if mode == .dark {
-        preferences.look = .oled
-        workspace.apply(preferences)
-        workspace.chromeChangesCount = 2
-        workspace.focused?.acceptChatUpdate(.snapshot(messages))
-        workspace.focused?.transcript.scrollToEnd()
-      }
+      preferences.look = mode == .dark ? .oled : Look(rawValue: "classic")!
+      workspace.apply(preferences)
+      workspace.chromeChangesCount = 2
+      workspace.focused?.acceptChatUpdate(.snapshot(messages))
+      workspace.focused?.transcript.scrollToEnd()
       workspace.sidebarListSwitch.invoke()
       var rows = [chat]
       func row(_ title: String, _ status: ChatStatus, summary: String? = nil,
@@ -1798,10 +1801,8 @@ extension ThemePictures {
       try await shot("sidebar-snoozed-chats")
 
       workspace.sidebar.expandedShelves = []
-      if mode == .dark {
-        preferences.look = .fox
-        workspace.apply(preferences)
-      }
+      preferences.look = .fox
+      workspace.apply(preferences)
       workspace.focused?.acceptChatUpdate(.snapshot(messages))
       workspace.chromeChangesCount = 2
       workspace.sidebar.pins = []
@@ -1819,10 +1820,8 @@ extension ThemePictures {
       workspace.closeTabs(workspace.tabs.ids.filter { $0 != chatTab })
       _ = workspace.tabs.reopen { _ in false }
       do {
-        if mode == .dark {
-          preferences.look = .oled
-          workspace.apply(preferences)
-        }
+        preferences.look = mode == .dark ? .oled : Look(rawValue: "classic")!
+        workspace.apply(preferences)
         workspace.tabs.layouts[chatTab] = .split(UUID(), false, 0.595, .pane(.chat(chat.id)), .pane(pane))
         workspace.displayTab()
         if let focused = workspace.focused {

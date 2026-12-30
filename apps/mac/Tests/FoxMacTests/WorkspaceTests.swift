@@ -965,7 +965,7 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     let event = try workspaceMouse(.leftMouseDown, .init(x: 45, y: 45), in: host)
     _ = w.route(event)
     #expect(w.selected == pane)
-    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(pane))
+    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(chat))
     #expect(w.sidebar.active == pane.chatID)
     #expect(w.sidebar.visibleChats == Set([chat.chatID!, second.chatID!]))
   }

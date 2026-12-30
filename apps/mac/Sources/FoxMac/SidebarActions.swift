@@ -1,7 +1,112 @@
 import AppKit
 import FoxKit
 
+struct SidebarUndo {
+  let summary: String
+  let operations: [@MainActor () async throws -> Void]
+}
+
 extension Workspace {
+  var sidebarUndoLabel: String? {
+    sidebarUndo.map { notice in
+      notice.operations.count == 1 ? "\(notice.summary), Undo" : "\(notice.summary) \(notice.operations.count), Undo"
+    }
+  }
+
+  func presentSidebarUndo(_ summary: String, operations: [@MainActor () async throws -> Void]) {
+    guard !operations.isEmpty else { return }
+    sidebarUndoExpiry?.cancel()
+    sidebarUndo = SidebarUndo(summary: summary, operations: operations)
+    sidebarUndoExpiry = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(5))
+      if !Task.isCancelled { self?.sidebarUndo = nil }
+    }
+  }
+
+  func presentUnpinUndo(_ chat: Chat, local: Bool = false) {
+    presentSidebarUndo("Unpinned", operations: [{ [weak self] in
+      guard let self else { return }
+      if local {
+        sidebar.pins.insert(chat.id)
+        updateSidebar()
+        changed?()
+      } else {
+        if let request = sidebarOrderWrite { try await request("thread.pin", chat.id, chat.pinOrderKey) }
+        else if let pin = sidebar.sharedPin { try await pin(chat, true) }
+        if let until = chat.snoozedUntil, until > .now {
+          try await sidebarShelfRequest?("thread.snooze", chat.id, until)
+        }
+      }
+    }])
+  }
+
+  private func undoSidebarSettle(_ chat: Chat) async throws {
+    if let restore = sidebarRestoreSettle {
+      try await restore(chat.id, chat.unsettledAt)
+    } else {
+      try await sidebarShelfRequest?("thread.unsettle", chat.id, nil)
+    }
+    if let key = chat.activeOrderKey {
+      try await sidebarOrderWrite?("thread.active.reorder", chat.id, key)
+    }
+    if chat.pinnedAt != nil {
+      try await sidebarOrderWrite?("thread.pin", chat.id, chat.pinOrderKey)
+    }
+    if let until = chat.snoozedUntil, until > .now {
+      try await sidebarShelfRequest?("thread.snooze", chat.id, until)
+    }
+  }
+
+  func undoSidebarAction() async {
+    guard sidebar.canWriteSidebar, let notice = sidebarUndo else { return }
+    sidebarUndo = nil
+    sidebarUndoExpiry?.cancel()
+    for operation in notice.operations.reversed() {
+      do { try await operation() }
+      catch { report(error.localizedDescription) }
+    }
+  }
+
+  func resetOlderSidebarPage() {
+    sidebarOlderTask?.cancel()
+    sidebarOlderTask = nil
+    sidebarOlderCursor = nil
+    sidebar.olderSettledLoading = false
+    sidebar.olderSettledFailed = false
+    sidebar.olderSettledExhausted = false
+  }
+
+  func loadOlderSidebarChats() async {
+    defer { if !Task.isCancelled { sidebarOlderTask = nil } }
+    guard connected, !sidebar.olderSettledLoading,
+      let shelf = shell.olderSettled, let read = sidebarOlderRead else { return }
+    let projects = sidebar.scope == .all ? nil : shelf.counts.map(\.projectId).filter { id in
+      let scratch = shell.projects.first { $0.id == id }?.path == scratchRoot
+      return sidebar.scopeContains(scratch ? nil : id)
+    }
+    guard projects?.isEmpty != true else { return }
+    sidebar.olderSettledLoading = true
+    updateSidebar()
+    do {
+      let page = try await read(shelf, sidebarOlderCursor ?? OlderSettledCursor(settledAt: shelf.before), projects, 6)
+      guard !Task.isCancelled, shell.olderSettled == shelf else { return }
+      sidebarOlderCursor = page.next
+      sidebar.olderSettledExhausted = page.next == nil
+      sidebar.olderSettledLoading = false
+      sidebar.olderSettledFailed = false
+      var updated = shell
+      var known = Set(updated.chats.map(\.id))
+      for chat in page.chats where known.insert(chat.id).inserted { updated.chats.append(chat) }
+      update(updated)
+      sidebar.showLoadedSettled(page.chats.count)
+    } catch {
+      guard !Task.isCancelled else { return }
+      sidebar.olderSettledLoading = false
+      sidebar.olderSettledFailed = true
+      updateSidebar()
+    }
+  }
+
   var sidebarActionChats: [Chat] {
     let selection = sidebar.selectedChats
     if window?.firstResponder === sidebar.table, !selection.isEmpty { return selection }
@@ -50,9 +155,16 @@ extension Workspace {
       let archive = { [weak self] in
         guard let self else { return }
         runSidebarRequest {
+          var operations: [@MainActor () async throws -> Void] = []
+          defer { self.presentSidebarUndo("Archived", operations: operations) }
           for chat in chats {
             try await self.server.send(.archive(chat.id))
             self.archived.append(chat.id)
+            operations.append { [weak self] in
+              guard let self else { return }
+              try await server.send(.unarchive(chat.id))
+              archived.removeAll { $0 == chat.id }
+            }
           }
         }
       }
@@ -171,9 +283,21 @@ extension Workspace {
     } else {
       next = []
     }
+    var undo: [@MainActor () async throws -> Void] = []
     for chat in chats {
       do {
         try await request(action, chat.id, until)
+        if action == "thread.settle" {
+          undo.append { [weak self] in try await self?.undoSidebarSettle(chat) }
+        } else if action == "thread.snooze" {
+          undo.append {
+            if let previous = chat.snoozedUntil, previous > .now {
+              try await request("thread.snooze", chat.id, previous)
+            } else {
+              try await request("thread.unsnooze", chat.id, nil)
+            }
+          }
+        }
         if let origin, chat.id == origin.id, tabs.active == originTab, current?.id == origin.id {
           if let target = next.first(where: { id in
             shell.chats.contains { $0.id == id && !SourceList.Filter.snoozed.includes($0)
@@ -188,9 +312,10 @@ extension Workspace {
         report(error.localizedDescription)
       }
     }
+    presentSidebarUndo(action == "thread.settle" ? "Settled" : "Snoozed", operations: undo)
   }
 
-  private func showSidebarChoices(_ actions: [Command], title: String) {
+  func showSidebarChoices(_ actions: [Command], title: String) {
     palette?.removeFromSuperview()
     let view = Palette(s, actions, title)
     view.dismiss = { [weak self] in self?.hidePalette() }
@@ -222,18 +347,63 @@ extension Workspace {
       }
       menu.items.last?.image = s.symbol(pin ? "pin" : "pin.slash")
     }
-    #if !FOX_STORE
-      menu.chatAction("Project settings", enabled: owner != nil) { [weak self] in
-        self?.owner?.root.openSettings(.projects, project: project.id)
-      }
-      menu.items.last?.image = s.symbol("gearshape")
-    #endif
+    menu.chatAction("Project settings", enabled: owner != nil) { [weak self] in
+      self?.showSidebarProjectSettings(project)
+    }
+    menu.items.last?.image = s.symbol("gearshape")
     return menu
+  }
+
+  private func showSidebarProjectSettings(_ project: Project) {
+    #if FOX_STORE
+      guard let window, window.attachedSheet == nil else { return }
+      let alert = NSAlert()
+      alert.messageText = "Project settings"
+      alert.informativeText = project.path
+      alert.icon = ProjectMark.image(project, style: s)
+      let name = NSTextField(string: project.name)
+      name.frame.size.width = 260
+      name.sizeToFit()
+      name.frame.size.width = 260
+      name.setAccessibilityLabel("Project name")
+      let canRename = sidebar.canWriteSidebar && server is RemoteServer
+      name.isEditable = canRename
+      alert.accessoryView = name
+      if canRename { alert.addButton(withTitle: "Save") }
+      alert.addButton(withTitle: canRename ? "Cancel" : "Done")
+      let web = owner?.root.destination.map { Self.sidebarProjectWebURL(project, destination: $0) }
+      if web != nil { alert.addButton(withTitle: "Open Project Settings in Browser") }
+      if canRename { alert.window.initialFirstResponder = name }
+      alert.beginSheetModal(for: window) { [weak self] response in
+        if let web, response == (canRename ? .alertThirdButtonReturn : .alertSecondButtonReturn) {
+          NSWorkspace.shared.open(web)
+          return
+        }
+        guard let self, canRename, response == .alertFirstButtonReturn,
+          sidebar.canWriteSidebar, let remote = server as? RemoteServer else { return }
+        let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title != project.name else { return }
+        runSidebarRequest { try await remote.updatePaletteProject(project.id, title: title) }
+      }
+    #else
+      owner?.root.openSettings(.projects, project: project.id)
+    #endif
+  }
+
+  static func sidebarProjectWebURL(_ project: Project, destination: Destination) -> URL {
+    let path = project.path.trimmingCharacters(in: .whitespacesAndNewlines)
+    let root = path.drop(while: { $0 == "/" }).isEmpty ? path : String(path.reversed().drop(while: { $0 == "/" }).reversed())
+    let key = project.repositoryKey ?? destination.environmentID + ":" + root
+    // A route key can contain a colon and forward slashes, so encode it as one segment.
+    let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+    var components = URLComponents(url: destination.base.appending(path: "projects"), resolvingAgainstBaseURL: false)!
+    components.percentEncodedPath += "/" + (key.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")
+    return components.url!
   }
 
   func openSidebarProjectTabs(_ project: Project) {
     if let tab = ([tabs.active].compactMap { $0 } + Array(tabs.ids.reversed())).first(where: { id in
-      guard case .chat(let chat) = tabs.focused(in: id) else { return false }
+      guard case .chat(let chat) = tabActionTarget(id) else { return false }
       return drafts[chat]?.newChat?.projectID == project.id
         || shell.chats.contains { $0.id == chat && $0.projectID == project.id }
     }) {

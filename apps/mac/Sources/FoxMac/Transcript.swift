@@ -18,6 +18,7 @@ final class Transcript: OverlayScroll {
     refresh(follow: following)
   }
   var activity: ((String?) -> Void)?
+  var workspaceChanged: (() -> Void)?
   private var lastCommand: String?
   private func reportActivity() {
     let command = items.suffix(32).last { $0.isCommand == true && $0.state == .running }
@@ -558,6 +559,7 @@ final class Transcript: OverlayScroll {
       failures.removeAll()
       searchCache.removeAll(keepingCapacity: true)
       items = rows
+      if rows.contains(where: { $0.role == .diff || $0.role == .tool }) { workspaceChanged?() }
       reportActivity()
       indices.removeAll()
       for (i, row) in rows.enumerated() { indices[row.id] = i }
@@ -583,6 +585,7 @@ final class Transcript: OverlayScroll {
       if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
     case .upsert(let row):
       if indices[row.id] == nil {
+        if (row.role == .diff || row.role == .tool) && !row.activityInProgress { workspaceChanged?() }
         if quiet(row) || row.runID != nil || row.role == .assistant { groupingChanged = true }
         indices[row.id] = items.count
         if row.role == .user { turnIndices.append(items.count) }
@@ -634,7 +637,10 @@ final class Transcript: OverlayScroll {
       regroup()
       groupingChanged = false
     }
+    let changedWorkspace = pending.values.contains { ($0.role == .diff || $0.role == .tool)
+      && !$0.activityInProgress }
     pending.removeAll(keepingCapacity: true)
+    if changedWorkspace { workspaceChanged?() }
     reportActivity()
     if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
     revealDestinationMessage()

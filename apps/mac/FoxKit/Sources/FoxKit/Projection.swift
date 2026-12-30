@@ -314,7 +314,9 @@ extension WireThread {
       resultAt: completion.map(date), namedGroup: group, snoozedAt: snoozedAt.map(date),
       requestAt: (pendingRuntimeRequest?.createdAt).map(date), visitedAt: lastVisitedAt.map(date),
       readyToMerge: pullRequests?.contains(where: \.readyToMerge), pinnedAt: pinnedAt.map(date),
-      pendingRequestKind: pendingRuntimeRequest?.kind)
+      pendingRequestKind: pendingRuntimeRequest?.kind, pinOrderKey: pinOrderKey,
+      activeOrderKey: activeOrderKey, settledAt: settledAt.map(date),
+      unsettledAt: unsettledAt.map(date), createdAt: createdAt.map(date))
   }
 }
 extension WireProject {
@@ -367,10 +369,24 @@ struct ShellProjection {
   var cursor = Cursor()
   var state = ShellState()
   var worktrees: [String: String] = [:]
+  private var changedRows: [String: Int] = [:]
   func directory(_ id: String) -> String? {
     let project = state.chats.first { $0.id == id }?.projectID
     return worktrees[id] ?? state.projects.first { $0.id == project }?.path
   }
+  mutating func mergeOlderSettled(_ page: OlderSettledPage) -> [Chat] {
+    var rows = Dictionary(state.chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    return page.threads.compactMap { item in
+      if let row = rows[item.id] { return row }
+      guard (changedRows[item.id] ?? 0) <= page.snapshotSequence else { return nil }
+      let row = item.row
+      rows[item.id] = row
+      state.chats.append(row)
+      worktrees[item.id] = item.worktreePath
+      return row
+    }
+  }
+
   mutating func apply(_ item: WireShell) -> Bool {
     if item.kind == "synchronized" {
       if let log = item.eventLogId { cursor.log = log }
@@ -384,6 +400,8 @@ struct ShellProjection {
       guard item.resolvedRepositoryIdentityRoots == nil else { return false }
       cursor = Cursor(sequence: s.snapshotSequence, log: s.eventLogId)
       state = ShellState(projects: s.projects.map(\.row), chats: s.threads.map(\.row))
+      state.olderSettled = s.olderSettled
+      changedRows.removeAll(keepingCapacity: true)
       worktrees.removeAll(keepingCapacity: true)
       for thread in s.threads { worktrees[thread.id] = thread.worktreePath }
     } else {
@@ -393,6 +411,7 @@ struct ShellProjection {
         guard item.location == "active", let id = item.threadId ?? item.thread?.id else {
           return false
         }
+        if state.olderSettled != nil { changedRows[id] = item.sequence }
         worktrees[id] = item.thread?.worktreePath
         if let i = state.chats.firstIndex(where: { $0.id == id }) {
           if let t = item.thread { state.chats[i] = t.row } else { state.chats.remove(at: i) }

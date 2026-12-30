@@ -33,6 +33,33 @@ extension RemoteServer {
     try await link.call(Wire.dispatch, input)
   }
 
+  package func undoSidebarSettle(_ chat: String, unsettledAt: Date?) async throws {
+    struct Input: Encodable, Sendable {
+      let type = "thread.unsettle"
+      let reason = "user"
+      let commandId = UUID().uuidString
+      let threadId: String
+      let restoreUnsettledAt: String?
+      func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(type, forKey: .type)
+        try values.encode(reason, forKey: .reason)
+        try values.encode(commandId, forKey: .commandId)
+        try values.encode(threadId, forKey: .threadId)
+        try values.encode(restoreUnsettledAt, forKey: .restoreUnsettledAt)
+      }
+      enum CodingKeys: String, CodingKey { case type, reason, commandId, threadId, restoreUnsettledAt }
+    }
+    try await link.call(Wire.dispatch,
+      Input(threadId: chat, restoreUnsettledAt: unsettledAt?.formatted(.iso8601.time(includingFractionalSeconds: true))))
+  }
+
+  package func writeSidebarOrder(_ action: String, chat: String, orderKey: String?) async throws {
+    var input = ["type": action, "threadId": chat, "commandId": UUID().uuidString]
+    input["orderKey"] = orderKey
+    try await link.call(Wire.dispatch, input)
+  }
+
   package func groupChat(_ chat: String, group: NamedChatGroup?, expected: NamedChatGroup?) async throws {
     struct Input: Encodable, Sendable {
       let threadId: String
@@ -282,5 +309,63 @@ extension RemoteServer {
       let deleteHistory = true
     }
     try await link.call(Wire.close, Input(threadId: ref.chatID, terminalId: ref.terminalID))
+  }
+}
+
+package struct OlderSettledShelf: Codable, Sendable, Equatable {
+  package struct Count: Codable, Sendable, Equatable {
+    package let projectId: String
+    package let count: Int
+  }
+  package let before: String
+  package let asOfSequence: Int
+  package let counts: [Count]
+}
+
+package struct OlderSettledCursor: Codable, Sendable, Equatable {
+  package let settledAt: String
+  package let threadId: String?
+
+  package init(settledAt: String, threadId: String? = nil) {
+    self.settledAt = settledAt
+    self.threadId = threadId
+  }
+
+  package var date: Date {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.date(from: settledAt) ?? ISO8601DateFormatter().date(from: settledAt) ?? .distantPast
+  }
+}
+
+struct OlderSettledPage: Decodable, Sendable {
+  let snapshotSequence: Int
+  let threads: [WireThread]
+}
+
+extension RemoteServer {
+  package func recoverOlderSidebarChat(_ id: String, shelf: OlderSettledShelf) async throws -> Chat? {
+    let page: OlderSettledPage = try await read("orchestration.getThreadFamily", ["threadId": id])
+    try Task.checkCancellation()
+    let merged = try await link.mergeOlderSettled(page, for: shelf)
+    return merged.first { $0.id == id }
+  }
+
+  package func olderSidebarChats(
+    shelf: OlderSettledShelf, before: OlderSettledCursor, projectIDs: [String]?, limit: Int
+  ) async throws -> (chats: [Chat], next: OlderSettledCursor?) {
+    struct Input: Encodable, Sendable {
+      let before: OlderSettledCursor
+      let projectIds: [String]?
+      let limit: Int
+    }
+    let page: OlderSettledPage = try await read("orchestration.getOlderSettledThreads",
+      Input(before: before, projectIds: projectIDs, limit: limit))
+    try Task.checkCancellation()
+    let rows = try await link.mergeOlderSettled(page, for: shelf)
+    let next = page.threads.count == limit ? page.threads.last.flatMap { thread in
+      thread.settledAt.map { OlderSettledCursor(settledAt: $0, threadId: thread.id) }
+    } : nil
+    return (rows, next)
   }
 }

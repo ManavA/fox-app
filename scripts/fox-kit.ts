@@ -146,13 +146,26 @@ export const generate = Effect.gen(function* () {
         .map(([k, v]) => `  static let ${k} = ${JSON.stringify(v)}`)
         .join("\n")}\n}`,
       record(
+        "ShellCapabilities",
+        document(env.ExecutionEnvironmentCapabilities),
+        "shellOlderSettled shellThreadFamilies",
+      ),
+      record(
         "Descriptor",
-        shapes.Descriptor,
-        "environmentId label serverVersion orchestrationProtocolVersion",
+        {
+          ...shapes.Descriptor,
+          required: shapes.Descriptor.required?.filter((key) => key !== "capabilities") ?? [],
+        },
+        "environmentId label serverVersion orchestrationProtocolVersion capabilities",
+        { capabilities: "WireShellCapabilities" },
       ),
       record("Token", shapes.Token, "access_token token_type expires_in"),
       record("Ticket", shapes.Ticket, "ticket"),
-      record("ShellInput", shapes.ShellInput, "afterSequence eventLogId requestCompletionMarker"),
+      record(
+        "ShellInput",
+        shapes.ShellInput,
+        "omitOlderSettled afterSequence eventLogId requestCompletionMarker",
+      ),
       record(
         "ChatInput",
         shapes.ChatInput,
@@ -211,9 +224,12 @@ export const generate = Effect.gen(function* () {
         "Thread",
         {
           ...shapes.Thread,
-          required: shapes.Thread.required?.filter((k) => k !== "modelSelection") ?? [],
+          required:
+            shapes.Thread.required?.filter(
+              (k) => !["modelSelection", "createdAt", "settledAt"].includes(k),
+            ) ?? [],
         },
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestRunQuiet lastResultAt group snoozedAt pullRequests pinnedAt",
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestRunQuiet lastResultAt group snoozedAt pullRequests pinnedAt pinOrderKey activeOrderKey settledAt unsettledAt createdAt",
         {
           modelSelection: "FoxModel",
           lineage: "WireLineage",
@@ -223,10 +239,16 @@ export const generate = Effect.gen(function* () {
           pullRequests: "[ComposerPullRequest]",
         },
       ),
-      record("Snapshot", shapes.Snapshot, "snapshotSequence eventLogId projects threads", {
-        projects: "[WireProject]",
-        threads: "[WireThread]",
-      }),
+      record(
+        "Snapshot",
+        shapes.Snapshot,
+        "snapshotSequence eventLogId projects threads olderSettled",
+        {
+          olderSettled: "OlderSettledShelf",
+          projects: "[WireProject]",
+          threads: "[WireThread]",
+        },
+      ),
       record(
         "Shell",
         shapes.Shell,

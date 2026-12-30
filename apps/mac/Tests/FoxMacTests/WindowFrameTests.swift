@@ -350,3 +350,221 @@ import Testing
     #expect(wire.row.sidebarAttentionReason == reason)
   }
 }
+
+@Test @MainActor func windowFrameCloseOthersLeavesOtherProjectsAlone() async throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+  let first = Chat(id: "first", projectID: trail.id, title: "Trail labels", status: .idle, updatedAt: .now)
+  let second = Chat(id: "second", projectID: trail.id, title: "Trail distances", status: .idle, updatedAt: .now)
+  let other = Chat(id: "notes", projectID: notes.id, title: "Field notes", status: .idle, updatedAt: .now)
+  workspace.update(.init(projects: [trail, notes], chats: [first, second, other]))
+  let keep = workspace.tabs.insert(.pane(.chat(first.id)))
+  let close = workspace.tabs.insert(.pane(.chat(second.id)))
+  let external = workspace.tabs.insert(.pane(.terminal(other.id, "notes-shell")))
+  let mixed = workspace.tabs.insert(.split(UUID(), false, 0.5, .pane(.chat(first.id)), .pane(.terminal(other.id, "notes-shell"))))
+  workspace.sidebarTerminalClose = { _ in Issue.record("Closed a terminal in another project") }
+  await workspace.closeOtherWorkspaceTabs(keeping: keep)
+  #expect(workspace.tabs.layouts[close] == nil)
+  #expect(workspace.tabs.layouts[external] != nil)
+  #expect(workspace.tabs.layouts[mixed] != nil)
+  #expect(!workspace.canPerform(.closeOthers, on: keep))
+  #expect(!workspace.canPerform(.closeOthers, on: mixed))
+}
+
+@Test @MainActor func windowFrameSplitTabActionsFollowTheChat() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let chat = Chat(id: "chat", projectID: trail.id, title: "Fix the distance function", status: .idle, updatedAt: .now)
+  workspace.update(.init(projects: [trail], chats: [chat]))
+  let id = workspace.tabs.insert(.pane(.chat(chat.id)))
+  let terminal = Pane.terminal(chat.id, "shell")
+  workspace.tabs.replace(id, with: .split(UUID(), false, 0.5, .pane(.chat(chat.id)), .pane(terminal)))
+  workspace.tabs.remember(terminal, in: id)
+  #expect(workspace.tabs.focused(in: id) == terminal)
+  workspace.updateSidebar()
+  #expect(!workspace.sidebar.entries.contains { $0.terminalTab == id })
+  workspace.perform(.mute, on: id)
+  #expect(workspace.p.mutedChats == [chat.id])
+  #expect(workspace.tabs.mutedPanes.isEmpty)
+  #expect(workspace.tabMenu(id).item(withTitle: "Unmute") != nil)
+}
+
+@Test @MainActor func windowFrameNewChatUsesScopeOrAsksForAProject() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+  let chat = Chat(id: "chat", projectID: trail.id, title: "Fix the distance function", status: .idle, updatedAt: .now)
+  workspace.update(.init(projects: [trail, notes], chats: [chat]))
+  workspace.newChatAction.invoke()
+  #expect(workspace.palette != nil)
+  #expect(workspace.current?.id == chat.id)
+  workspace.hidePalette()
+  workspace.selectSidebarProject(notes.id, extending: false)
+  workspace.newChatAction.invoke()
+  #expect(workspace.focused?.draft.newChat?.projectID == notes.id)
+}
+
+@Test @MainActor func windowFrameShowsRecentSearchesAndScopedEmptyState() throws {
+  var preferences = Preferences()
+  preferences.sidebarRecentQueries = ["Distances", "Route labels"]
+  let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+  workspace.update(.init(projects: [trail, notes]))
+  workspace.selectSidebarProject(trail.id, extending: false)
+  #expect(workspace.sidebar.entries.map(\.name) == ["No chats in trail-map yet", "Show all projects"])
+  (workspace as any NSTextFieldDelegate).controlTextDidBeginEditing?(Notification(name: NSControl.textDidBeginEditingNotification, object: workspace.sidebarQuery))
+  #expect(workspace.sidebar.entries.map(\.name) == ["Recent searches", "Distances", "Route labels", "Clear search history"])
+  workspace.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: workspace.sidebarQuery))
+  #expect(workspace.sidebar.entries.map(\.name) == ["No chats in trail-map yet", "Show all projects"])
+}
+
+@Test @MainActor func windowFrameSidebarUndoReversesOnlySuccessfulActions() async throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let chat = Chat(id: "chat", projectID: trail.id, title: "Trail labels", status: .idle, updatedAt: .now,
+    pinnedAt: .now, pinOrderKey: "n", activeOrderKey: "q")
+  workspace.update(.init(projects: [trail], chats: [chat]))
+  var calls = [String]()
+  workspace.sidebarOrderWrite = { action, chat, key in calls.append([action, chat, key].compactMap { $0 }.joined(separator: ":")) }
+  workspace.sidebarShelfRequest = { action, chat, _ in
+    calls.append(action + ":" + chat)
+    if action == "thread.snooze" { throw FoxClientError.disconnected }
+  }
+  await workspace.saveSidebarShelf("thread.snooze", chats: [chat], until: .now.addingTimeInterval(3600))
+  #expect(workspace.sidebarUndoLabel == nil)
+  await workspace.saveSidebarShelf("thread.settle", chats: [chat])
+  #expect(workspace.sidebarUndoLabel == "Settled, Undo")
+  await workspace.undoSidebarAction()
+  #expect(workspace.sidebarUndoLabel == nil)
+  #expect(calls == ["thread.snooze:chat", "thread.settle:chat", "thread.unsettle:chat",
+    "thread.active.reorder:chat:q", "thread.pin:chat:n"])
+}
+
+@Test @MainActor func windowFrameChangesRefreshForTheSameChat() async {
+  let workspace = Workspace(FixtureServer(sample: true), Preferences(), Tabs(), live: false)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let chat = Chat(id: "chat", projectID: trail.id, title: "Trail labels", status: .idle, updatedAt: .now)
+  var count = 1
+  workspace.sidebarChangesRead = { _ in count }
+  workspace.update(.init(projects: [trail], chats: [chat]))
+  workspace.updateChromeChanges(for: chat.id)
+  await workspace.changesTask?.value
+  #expect(workspace.chromeChangesCount == 1)
+  count = 3
+  workspace.primary?.transcript.accept(.upsert(.init(id: "edit", role: .diff, text: "", createdAt: .now,
+    state: .completed, detail: .diff(path: "distance.ts", patch: nil))))
+  workspace.primary?.transcript.flush()
+  await workspace.changesTask?.value
+  #expect(workspace.chromeChangesCount == 3)
+}
+
+@Test @MainActor func windowFrameOffersProjectSettingsAndThePreviewSplitInBothEditions() {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let chat = Chat(id: "chat", projectID: trail.id, title: "Trail labels", status: .idle, updatedAt: .now)
+  workspace.update(.init(projects: [trail], chats: [chat]))
+  #expect(workspace.sidebarProjectMenu(trail).item(withTitle: "Project settings") != nil)
+  #expect(workspace.splitMenu().item(withTitle: "Preview") != nil)
+}
+
+@Test @MainActor func windowFrameLoadsOlderSettledChatsAndRetries() async throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+  let date = Date(timeIntervalSince1970: 1_760_000_000)
+  let older = Chat(id: "older", projectID: trail.id, title: "Old trail labels", status: .done, updatedAt: date,
+    settledOverride: "settled", settledAt: date)
+  let shelf = try JSONDecoder().decode(OlderSettledShelf.self, from: Data("""
+    {"before":"2026-10-10T10:20:00.000Z","asOfSequence":42,
+     "counts":[{"projectId":"trail","count":1},{"projectId":"notes","count":2}]}
+    """.utf8))
+  var shell = ShellState(projects: [trail, notes])
+  shell.olderSettled = shelf
+  workspace.sidebar.expandedShelves = ["Settled"]
+  workspace.update(shell)
+  workspace.selectSidebarProject(trail.id, extending: false)
+  var requests = 0
+  workspace.sidebarOlderRead = { received, cursor, projectIDs, limit in
+    #expect(received == shelf)
+    #expect(cursor.settledAt == shelf.before)
+    #expect(projectIDs == [trail.id])
+    #expect(limit == 6)
+    #expect(workspace.sidebar.entries.contains { $0.name == "Loading" && !$0.quickActionEnabled })
+    requests += 1
+    if requests == 1 { throw FoxClientError.disconnected }
+    return ([older], nil)
+  }
+  #expect(workspace.sidebar.entries.first { $0.name == "Settled" }?.count == 1)
+  let load = try #require(workspace.sidebar.entries.first { $0.name == "Show 1 more" }?.quickAction)
+  load()
+  await workspace.sidebarOlderTask?.value
+  let retry = try #require(workspace.sidebar.entries.first { $0.name == "Could not load older chats. Retry" }?.quickAction)
+  retry()
+  await workspace.sidebarOlderTask?.value
+  #expect(requests == 2)
+  #expect(workspace.sidebar.entries.contains { $0.chat?.id == older.id })
+  #expect(workspace.shell.chats.contains { $0.id == older.id })
+  workspace.selectSidebarProject(notes.id, extending: false)
+  #expect(workspace.sidebar.entries.contains { $0.name == "Show 2 more" })
+}
+
+@Test @MainActor func windowFrameSidebarDropUsesHostOrderKeysAndShelfActions() async throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  var first = Chat(id: "first", projectID: trail.id, title: "Trail labels", status: .idle, updatedAt: .now)
+  let second = Chat(id: "second", projectID: trail.id, title: "Trail distances", status: .idle, updatedAt: .now)
+  let settled = Chat(id: "older", projectID: trail.id, title: "Old trail labels", status: .done, updatedAt: .now,
+    settledOverride: "settled")
+  first.pinnedAt = .now
+  first.pinOrderKey = "n"
+  workspace.update(.init(projects: [trail], chats: [first, second, settled]))
+  var calls: [String] = []
+  workspace.sidebarOrderWrite = { method, chat, key in calls.append([method, chat, key].compactMap { $0 }.joined(separator: ":")) }
+  workspace.sidebarShelfRequest = { method, chat, _ in calls.append(method + ":" + chat) }
+  let pinnedRow = try #require(workspace.sidebar.entries.firstIndex { $0.chat?.id == first.id })
+  let pin = try #require(workspace.sidebar.dropTarget(for: second, row: pinnedRow, operation: .above))
+  await workspace.moveSidebarChat(second, to: pin)
+  #expect(calls == ["thread.pin:second:h"])
+  let settledRow = try #require(workspace.sidebar.entries.firstIndex { $0.name == "Settled" })
+  let settle = try #require(workspace.sidebar.dropTarget(for: second, row: settledRow, operation: .on))
+  await workspace.moveSidebarChat(second, to: settle)
+  #expect(calls.last == "thread.settle:second")
+  let activeRow = try #require(workspace.sidebar.entries.firstIndex { $0.chat?.id == second.id })
+  let activate = try #require(workspace.sidebar.dropTarget(for: settled, row: activeRow, operation: .above))
+  await workspace.moveSidebarChat(settled, to: activate)
+  #expect(calls.dropLast().last == "thread.unsettle:older")
+  let written = try #require(calls.last?.split(separator: ":").last)
+  #expect(String(written) < SidebarDrop.activeKey(second))
+}
+
+@Test @MainActor func windowFrameProjectSettingsRouteKeepsTheProjectKeyInOneSegment() throws {
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let base = try #require(URL(string: "https://example.test/fox"))
+  let destination = Destination(base: base, environmentID: "sample", local: false)
+  #expect(Workspace.sidebarProjectWebURL(trail, destination: destination).absoluteString
+    == "https://example.test/fox/projects/sample%3A%2Fsample%2Ftrail-map")
+}
+
+@Test @MainActor func windowFrameCanDropIntoAnEmptyPinnedOrActiveSection() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  var chat = Chat(id: "chat", projectID: trail.id, title: "Trail labels", status: .idle, updatedAt: .now)
+  workspace.update(.init(projects: [trail], chats: [chat]))
+  let top = try #require(workspace.sidebar.entries.firstIndex { $0.agentSection })
+  if case .pinned(let neighbors, let index) = workspace.sidebar.dropTarget(for: chat, row: top, operation: .above) {
+    #expect(neighbors.isEmpty && index == 0)
+  } else {
+    Issue.record("The first chat cannot be pinned by dropping at the top")
+  }
+  chat.settledOverride = "settled"
+  workspace.update(.init(projects: [trail], chats: [chat]))
+  if case .active(let neighbors, let index) = workspace.sidebar.dropTarget(
+    for: chat, row: workspace.sidebar.entries.count, operation: .above
+  ) {
+    #expect(neighbors.isEmpty && index == 0)
+  } else {
+    Issue.record("The first active chat cannot be restored by dropping after the list")
+  }
+}
