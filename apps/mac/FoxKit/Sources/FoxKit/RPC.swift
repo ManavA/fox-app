@@ -135,6 +135,8 @@ actor Link {
   }
   private var stopped: FoxClientError?
   private var serial = 0
+  private var lastChunk = [String: Data]()
+  func directory(_ id: String) -> String? { shell.directory(id) }
   private var pending: [String: CheckedContinuation<Data, Error>] = [:]
   private var awaitingPong = false
 
@@ -271,6 +273,7 @@ actor Link {
   }
 
   private func fail(_ id: String) {
+    lastChunk[id] = nil
     pending.removeValue(forKey: id)?.resume(throwing: FoxClientError.disconnected)
   }
   func notify(_ signal: ServerSignal) async {
@@ -403,10 +406,14 @@ actor Link {
       if frame._tag == "Exit" {
         let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : .rejected("RPC")
         if let c = pending.removeValue(forKey: id) {
-          if let error { c.resume(throwing: error) } else { c.resume(returning: data) }
+          let result = lastChunk.removeValue(forKey: id) ?? data
+          if let error { c.resume(throwing: error) } else { c.resume(returning: result) }
         } else if let key = feeds.first(where: { $0.value.id == id })?.key {
           finish(key, error)
         }
+      } else if frame._tag == "Chunk", pending[id] != nil {
+        lastChunk[id] = data
+        try await ws.send(.string(#"{"_tag":"Ack","requestId":"\#(id)"}"#))
       } else if frame._tag == "Chunk", let (key, sub) = feeds.first(where: { $0.value.id == id }) {
         do { try sub.apply(data, shell: &shell, observers: observers) } catch {
           finish(key, error)
@@ -454,5 +461,11 @@ actor Link {
     for c in listeners.values { c.finish() }
     feeds.removeAll()
     listeners.removeAll()
+  }
+}
+
+extension Link {
+  func transfer(_ path: String, bytes: Data? = nil, mime: String? = nil) async throws -> Data {
+    try await auth.transfer(path, bytes: bytes, mime: mime)
   }
 }

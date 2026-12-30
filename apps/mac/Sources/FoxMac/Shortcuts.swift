@@ -1,0 +1,173 @@
+import AppKit
+import Carbon.HIToolbox
+import FoxKit
+
+struct Binding: Codable {
+  let key: String
+  let flags: UInt
+}
+
+final class ShortcutButton: NSButton {
+  var record: ((Binding?) -> Bool)?
+  override var acceptsFirstResponder: Bool { true }
+  override func mouseDown(with event: NSEvent) {
+    window?.makeFirstResponder(self)
+    title = "Press keys…"
+  }
+  override func resignFirstResponder() -> Bool {
+    title = toolTip ?? "Set…"
+    return true
+  }
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard window?.firstResponder === self else { return false }
+    keyDown(with: event)
+    return true
+  }
+  override func keyDown(with event: NSEvent) {
+    let flags = event.modifierFlags.intersection([.control, .command, .option, .shift])
+    if event.keyCode == 53 {
+      window?.makeFirstResponder(nil)
+      return
+    }
+    if event.keyCode == 51 {
+      if record?(nil) != true { title = "In use" }
+      return
+    }
+    guard let key = event.charactersIgnoringModifiers?.lowercased(), key.count == 1,
+      !flags.intersection([.control, .command]).isEmpty
+    else {
+      title = "Use ⌘ or ⌃"
+      return
+    }
+    if record?(Binding(key: key, flags: flags.rawValue)) != true { title = "In use" }
+  }
+}
+
+extension Settings {
+  func assign(_ binding: Binding?, to command: Command) -> Bool {
+    if let binding {
+      let flags = NSEvent.ModifierFlags(rawValue: binding.flags)
+      if workspace.commands.contains(where: {
+        $0.title != command.title && $0.key == binding.key && $0.flags == flags
+      }) {
+        return false
+      }
+      if flags == .command && "qmhzxacv".contains(binding.key) { return false }
+      if flags == [.option, .command] && "123456789".contains(binding.key) { return false }
+    }
+    var keys = workspace.p.shortcuts ?? [:]
+    keys[command.title] = binding
+    change { $0.shortcuts = keys }
+    return true
+  }
+}
+
+@MainActor final class QuickEntry: NSObject {
+  weak var app: Application?
+  var registration: EventHotKeyRef?
+  var handler: EventHandlerRef?
+  static weak var active: QuickEntry?
+  let panel = NSPanel(
+    contentRect: NSRect(x: 0, y: 0, width: 500, height: 120),
+    styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
+  let field = NSTextField()
+  let chat = NSPopUpButton()
+  var ids = [String]()
+  var sending = false
+  override init() {
+    super.init()
+    panel.title = "Quick Entry"
+    panel.isReleasedWhenClosed = false
+    panel.isFloatingPanel = true
+    panel.hidesOnDeactivate = true
+    let view = Surface()
+    panel.contentView = view
+    view.put(chat, 14, 12, 470, 30)
+    field.placeholderString = "Send a message or queue it if busy"
+    field.target = self
+    field.action = #selector(send)
+    view.put(field, 16, 58, 372, 32)
+    let button = NSButton(title: "Send", target: self, action: #selector(send))
+    view.put(button, 395, 58, 92, 32)
+  }
+  func configure(_ app: Application?, enabled: Bool) {
+    self.app = app
+    if let registration {
+      UnregisterEventHotKey(registration)
+      self.registration = nil
+    }
+    if let handler {
+      RemoveEventHandler(handler)
+      self.handler = nil
+    }
+    guard enabled else { return }
+    Self.active = self
+    var type = EventTypeSpec(
+      eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    let target = GetApplicationEventTarget()
+    let status = InstallEventHandler(
+      target,
+      { _, event, _ in
+        var id = EventHotKeyID()
+        guard
+          GetEventParameter(
+            event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+            MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr, id.signature == 0x464f_584d
+        else { return OSStatus(eventNotHandledErr) }
+        Task { @MainActor in QuickEntry.active?.show() }
+        return noErr
+      }, 1, &type, nil, &handler)
+    if status != noErr
+      || RegisterEventHotKey(
+        UInt32(kVK_Space), UInt32(cmdKey | optionKey | controlKey),
+        EventHotKeyID(signature: 0x464f_584d, id: 1), target, 0, &registration) != noErr
+    {
+      app?.workspace.p.quick = false
+      app?.workspace.report("Quick Entry shortcut is unavailable.")
+    }
+  }
+  func show(_ selection: String? = nil) {
+    guard let w = app?.workspace else { return }
+    let previous =
+      ids.indices.contains(chat.indexOfSelectedItem) ? ids[chat.indexOfSelectedItem] : nil
+    ids = w.shell.chats.map(\.id)
+    chat.removeAllItems()
+    for row in w.shell.chats {
+      chat.menu?.addItem(withTitle: row.title, action: nil, keyEquivalent: "").toolTip =
+        w.shell.projects.first { $0.id == row.projectID }?.name
+    }
+    let target =
+      field.stringValue.isEmpty
+      ? (selection ?? app?.children.first { $0.main.isKeyWindow }?.workspace.selected?.chatID
+        ?? w.selected?.chatID) : previous
+    chat.selectItem(at: ids.firstIndex { $0 == target } ?? (field.stringValue.isEmpty ? 0 : -1))
+    panel.center()
+    NSApp.activate()
+    panel.makeKeyAndOrderFront(nil)
+    panel.makeFirstResponder(field)
+  }
+  @objc func send() {
+    guard !sending, let w = app?.workspace, w.connected,
+      ids.indices.contains(chat.indexOfSelectedItem),
+      let row = w.shell.chats.first(where: { $0.id == ids[chat.indexOfSelectedItem] }),
+      !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else {
+      NSSound.beep()
+      return
+    }
+    sending = true
+    let value = field.stringValue
+    Task {
+      defer { sending = false }
+      do {
+        try await w.server.send(
+          .deliver(row.id, text: value, mode: row.status == .working ? .queue : .immediate))
+        panel.title = "Quick Entry"
+        if field.stringValue == value {
+          field.stringValue = ""
+          panel.orderOut(nil)
+        }
+      } catch { panel.title = "Send failed · Try again" }
+    }
+  }
+}

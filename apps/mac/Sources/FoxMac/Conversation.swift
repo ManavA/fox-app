@@ -2,36 +2,12 @@ import AppKit
 import FoxKit
 import UniformTypeIdentifiers
 
-struct Attachment: Codable, Sendable, Equatable {
-  let name: String
-  let text: String
-
-  static func read(_ urls: [URL], remaining: Int) throws -> [Self] {
-    var bytes = remaining
-    return try urls.map { url in
-      let name = url.lastPathComponent
-      guard url.isFileURL, !name.hasPrefix("."),
-        ["txt", "md", "swift", "ts", "tsx", "js", "css", "rs", "py", "go", "csv", "html"].contains(
-          url.pathExtension.lowercased()),
-        try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
-      else { throw CocoaError(.fileReadUnsupportedScheme) }
-      let handle = try FileHandle(forReadingFrom: url)
-      defer { try? handle.close() }
-      let data = try handle.read(upToCount: bytes + 1) ?? Data()
-      guard data.count <= bytes, let text = String(data: data, encoding: .utf8),
-        !text.contains("\0")
-      else { throw CocoaError(.fileReadInapplicableStringEncoding) }
-      bytes -= data.count
-      return Self(name: name, text: text)
-    }
-  }
-}
-
 @MainActor final class Draft {
   var text = ""
   var files = [Attachment]()
   var answers = [String: String]()
   var selection: FoxModel?
+  var loadingFiles = 0
   var sending = false
   weak var visible: Conversation?
   init(_ p: Preferences) {
@@ -40,6 +16,17 @@ struct Attachment: Codable, Sendable, Equatable {
 }
 
 final class Editor: NSTextView {
+  var intake: ((NSPasteboard) -> Bool)?
+  override func paste(_ sender: Any?) { if intake?(.general) != true { super.paste(sender) } }
+  override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    if sender.draggingPasteboard.availableType(from: [.fileURL, .png, .tiff]) != nil {
+      return .copy
+    }
+    return super.draggingEntered(sender)
+  }
+  override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+    intake?(sender.draggingPasteboard) == true || super.performDragOperation(sender)
+  }
   let edits = UndoManager()
   override var undoManager: UndoManager? { edits }
   var submit: (() -> Void)?
@@ -67,7 +54,9 @@ final class Conversation: Surface, NSTextViewDelegate {
   let editor = Editor()
   let scroll = NSScrollView()
   let hint: NSTextField
-  let attach, send, stop, files: ActionButton
+  let attach, send, stop: ActionButton
+  let files = NSScrollView()
+  var displayed = [Attachment]()
   let agent, model: Choice
   let options: ActionButton
   var online = true { didSet { if online != oldValue { refresh() } } }
@@ -100,7 +89,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     transcript = Transcript(s)
     hint = s.label(s.terminal ? "> Ask Fox…" : "Message Fox…", 0, s.muted)
     attach = s.button("Attach files", "paperclip") {}
-    files = s.button("Attachments") {}
+
     send = s.button("Send", "arrow.up") {}
     stop = s.button("Stop", "stop.fill") {}
     agent = Choice("Agent", [], "") { _ in }
@@ -136,7 +125,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     hint.isHidden = !draft.text.isEmpty
     editor.submit = { [weak self] in self?.submit() }
     attach.run = { [weak self] in self?.pick() }
-    files.run = { [weak self] in self?.clearFiles() }
+    editor.registerForDraggedTypes(editor.registeredDraggedTypes + [.fileURL, .png, .tiff])
+    editor.intake = { [weak self] in self?.intake($0) ?? false }
+    transcript.thread = id
+    transcript.remote = server as? RemoteServer
     send.run = { [weak self] in self?.submit() }
     stop.run = { [weak self] in self?.stopRun() }
     stop.contentTintColor = s.red
@@ -179,40 +171,22 @@ final class Conversation: Surface, NSTextViewDelegate {
     options.isEnabled = model.isEnabled
     stop.isEnabled = online
     send.isEnabled =
-      online && !changingModel && !draft.sending
+      online && !changingModel && !draft.sending && draft.loadingFiles == 0
       && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty)
+    attach.isEnabled = !draft.sending
     send.paint(send.isEnabled ? s.accent : s.raised, s.terminal ? 0 : 15)
     send.contentTintColor = send.isEnabled ? s.canvas : s.muted
-    files.title = "×  " + draft.files.map(\.name).joined(separator: "  ·  ")
-    files.lineBreakMode = .byTruncatingTail
-    files.alignment = .left
-    files.toolTip = "Remove all attached text files"
-    files.isHidden = draft.files.isEmpty
+    previews()
     needsLayout = true
   }
   func pick() {
     guard let window else { return }
     let picker = NSOpenPanel()
     picker.allowsMultipleSelection = true
-    picker.allowedContentTypes = [.plainText, .sourceCode, .commaSeparatedText, .html]
-    picker.message =
-      "Include the contents of UTF-8 text or source files in your message (128 KB total)."
+    picker.message = "Attach pictures or files to this message."
     picker.beginSheetModal(for: window) { [weak self] result in
-      guard let self, result == .OK else { return }
-      let urls = picker.urls
-      let previous = draft.files
-      let remaining = 131072 - previous.reduce(0) { $0 + $1.text.utf8.count }
-      Task {
-        do {
-          let values = try await Task.detached(priority: .userInitiated) {
-            try Attachment.read(urls, remaining: remaining)
-          }.value
-          guard draft.files == previous else { return }
-          draft.files += values
-          refresh()
-        } catch { report?("Choose UTF-8 text or source files under 128 KB total.") }
-      }
+      if result == .OK { self?.add(picker.urls) }
     }
   }
   func clearFiles() {
@@ -252,8 +226,6 @@ final class Conversation: Surface, NSTextViewDelegate {
     guard send.isEnabled else { return }
     let text = draft.text
     let urls = draft.files
-    let payload = ([text] + urls.map { "File: " + $0.name + "\n" + $0.text }).joined(
-      separator: "\n")
     let enqueue = working || queue
     draft.sending = true
     refresh()
@@ -263,12 +235,24 @@ final class Conversation: Surface, NSTextViewDelegate {
         draft.visible?.refresh()
       }
       do {
-        try await server.send(.deliver(id, text: payload, mode: enqueue ? .queue : .immediate))
+        var refs = [FoxKit.Attachment]()
+        for file in urls {
+          if let remote = server as? RemoteServer {
+            refs.append(try await remote.upload(name: file.name, mime: file.mime, data: file.data))
+          } else {
+            refs.append(
+              .init(
+                type: .file, id: UUID().uuidString, name: file.name, mimeType: file.mime,
+                sizeBytes: file.data.count))
+          }
+        }
+        try await server.send(
+          .deliver(id, text: text, attachments: refs, mode: enqueue ? .queue : .immediate))
         // A newly queued run can arrive without a run.updated event. Refresh its queue position from the snapshot.
         if enqueue, let view = draft.visible, view.stream != nil { view.listen() }
-        if draft.text == text && draft.files == urls {
+        if draft.files == urls { draft.files = [] }
+        if draft.text == text {
           draft.text = ""
-          draft.files = []
           draft.visible?.editor.string = ""
           draft.visible?.editor.edits.removeAllActions()
         }
@@ -277,13 +261,13 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   override func layout() {
     super.layout()
-    let w = min(780, bounds.width - 32)
-    let h: CGFloat = (draft.files.isEmpty ? 0 : 28) + (bounds.height < 355 ? 84 : 110)
+    let w = min(s.column, bounds.width - 32)
+    let h: CGFloat = (draft.files.isEmpty ? 0 : 56) + (bounds.height < 355 ? 84 : 110)
     let base = bounds.height - h - 14
     put(transcript, 0, 0, bounds.width, base - 6)
     put(composer, floor((bounds.width - w) / 2), base, w, h)
-    composer.put(files, 12, 5, w - 24, 24)
-    let top: CGFloat = draft.files.isEmpty ? 12 : 36
+    composer.put(files, 12, 5, w - 24, 51)
+    let top: CGFloat = draft.files.isEmpty ? 12 : 62
     composer.put(hint, 13, top, w - 26, s.size + 6)
     composer.put(scroll, 10, top, w - 20, h - top - 41)
     let y = h - 38

@@ -2,9 +2,17 @@ import AppKit
 import FoxKit
 
 final class Welcome: Surface {
-  let field = NSSecureTextField()
+  lazy var field: NSSecureTextField = {
+    let field = NSSecureTextField()
+    field.placeholderString = "Pairing link"
+    field.setAccessibilityLabel("Pairing link")
+    field.target = submit
+    field.action = #selector(ActionButton.invoke)
+    field.controlSize = .large
+    return field
+  }()
   static let introduction =
-    "Chat with agents and run terminals in a native Mac window.\nOpen Fox to start a local server, or pair with a remote server."
+    "Review code, answer agents and run terminals side by side.\nOpen Fox on this Mac to connect locally. For another computer, copy a link from its Fox Settings → Access."
   let note = NSTextField(wrappingLabelWithString: Welcome.introduction)
   let local, pair, submit, back: ActionButton
   let heading: NSTextField
@@ -18,21 +26,18 @@ final class Welcome: Surface {
     heading = s.label("Fox Native", 11, nil, .semibold)
     super.init(frame: .zero)
     paint(s.canvas)
-    logo.image = NSApp.applicationIconImage
+    logo.image =
+      Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(
+        NSImage.init(contentsOf:)) ?? NSApp.applicationIconImage
     heading.alignment = .center
     note.font = s.font(-1)
     note.alignment = .center
-    note.textColor = s.muted
+    note.textColor = s.text
     for b in [local, submit] {
       b.paint(s.accent, 10)
       b.contentTintColor = s.canvas
     }
     for b in [pair, back] { b.paint(s.panel, 10, s.line) }
-    field.placeholderString = "Pairing link"
-    field.setAccessibilityLabel("Pairing link")
-    field.target = submit
-    field.action = #selector(ActionButton.invoke)
-    field.controlSize = .large
   }
   required init?(coder: NSCoder) { fatalError() }
   override func layout() {
@@ -40,16 +45,16 @@ final class Welcome: Surface {
     let x = floor(bounds.midX - 150)
     let y = floor(bounds.midY - 170)
     put(logo, bounds.midX - 45, y - 8, 90, 90)
-    put(heading, x, y + 87, 300, 36)
-    put(note, x - 80, y + 136, 460, 62)
+    put(heading, x, y + 81, 300, 36)
+    put(note, x - 80, y + 128, 460, 70)
     local.isHidden = pairing
     pair.isHidden = pairing
-    field.isHidden = !pairing
+    if pairing { field.isHidden = false }
     submit.isHidden = !pairing
     back.isHidden = !pairing
     put(local, x, y + 204, 300, 40)
     put(pair, x, y + 254, 300, 40)
-    put(field, x, y + 204, 300, 36)
+    if pairing { put(field, x, y + 204, 300, 36) }
     put(back, x, y + 252, 99, 38)
     put(submit, x + 108, y + 252, 192, 38)
   }
@@ -94,6 +99,9 @@ final class Welcome: Surface {
   func showWelcome() {
     task?.cancel()
     app?.save()
+    for child in app?.children ?? [] { child.main.close() }
+    app?.closeQuickEntry()
+    app?.attention.stop()
     app?.shellTask?.cancel()
     app?.preferences?.close()
     app = nil
@@ -104,7 +112,10 @@ final class Welcome: Surface {
     main.title = "Fox Native"
     main.subtitle = ""
     main.contentView = welcome
-    welcome.field.stringValue = ""
+    if welcome.pairing {
+      welcome.field.stringValue = ""
+      welcome.field.removeFromSuperview()
+    }
     welcome.pairing = false
     welcome.note.stringValue = Welcome.introduction
     let bar = NSMenu()

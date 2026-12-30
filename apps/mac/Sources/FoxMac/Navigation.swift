@@ -62,8 +62,10 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     var project: Project?
     var fold: String?
     var summary: String?
+    var depth: Int?
   }
   var entries = [Entry]()
+  var stopGroup: ((Chat) -> Void)?
   var rename: ((Chat) -> Void)?
   var archive: ((Chat) -> Void)?
   var create: ((Project) -> Void)?
@@ -129,7 +131,7 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
       if rows.isEmpty && project == nil { return }
       let key = project.map { "project:" + $0.id } ?? name
       entries.append(
-        Entry(name: project == nil ? name + "   " + String(rows.count) : name, project: project))
+        Entry(name: name + "   " + String(rows.count), project: project))
       if let project, !opened.contains(project.id) { return }
       var shown = rows
       if rows.count > 6 && !expanded.contains(key) {
@@ -162,10 +164,19 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
       section(
         state.title, sorted.filter { $0.status == state && ($0.needsYou || !pins.contains($0.id)) })
     }
+    if !shell.groups.isEmpty {
+      entries.append(Entry(name: "Agent groups"))
+      for (chat, depth) in shell.agentTree {
+        entries.append(
+          Entry(
+            name: chat.title, chat: chat,
+            summary: (depth == 0 ? "Lead" : "Worker") + " · " + chat.status.title, depth: depth))
+      }
+    }
     entries.append(Entry(name: "Projects"))
     for p in shell.projects {
       section(
-        p.name, opened.contains(p.id) ? sorted.filter { $0.projectID == p.id } : [], project: p)
+        p.name, sorted.filter { $0.projectID == p.id }, project: p)
     }
     table.reloadData()
     if let i = entries.firstIndex(where: { $0.chat?.id == active && active != nil }) {
@@ -207,12 +218,13 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     }
     if let project = e.project {
       let open = opened.contains(project.id)
-      let b = s.button("  " + project.name, open ? "chevron.down" : "chevron.right") {
+      let b = s.button("  " + e.name, open ? "chevron.down" : "chevron.right") {
         [weak self] in
         self?.toggleProject(project.id)
       }
       b.imagePosition = .imageLeading
       b.alignment = .left
+      b.font = s.font(-1, .medium)
       b.setAccessibilityLabel((open ? "Collapse " : "Expand ") + project.name)
       b.autoresizingMask = [.width]
       cell.put(b, 24, 0, w - 28, h)
@@ -229,14 +241,15 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     let selected = chat.id == active
     if selected { cell.paint(s.accent.withAlphaComponent(0.16), s.terminal ? 0 : 8) }
     let y = h - floor((max(33, s.size + 18) + s.size + 4) / 2)
-    var left: CGFloat = 10
+    let indent = CGFloat(min(4, e.depth ?? 0)) * 16
+    var left: CGFloat = 10 + indent
     if chat.status != .idle {
       let glyph = chat.unread && chat.status == .done ? "checkmark.circle.fill" : chat.status.symbol
       let icon = NSImageView(
         image: NSImage(systemSymbolName: glyph, accessibilityDescription: chat.status.title)!)
       icon.contentTintColor = chat.status.tint(s)
-      cell.put(icon, 8, y + 2, 16, 16)
-      left = 30
+      cell.put(icon, 8 + indent, y + 2, 16, 16)
+      left = 30 + indent
     }
     let label = s.label(chat.title, -1, s.text, selected ? .semibold : .regular)
     label.autoresizingMask = [.width]
@@ -251,7 +264,7 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     let stamp =
       Calendar.current.isDateInToday(date)
       ? Self.time.string(from: date) : date.formatted(.dateTime.month(.abbreviated).day())
-    let time = s.label(date == .distantPast ? "" : stamp, -4, s.muted)
+    let time = s.label(date == .distantPast ? "" : stamp, -3, s.muted)
     time.alignment = .right
     time.autoresizingMask = [.minXMargin]
     cell.time = time
@@ -300,20 +313,15 @@ final class DragHandle: Surface {
 }
 
 final class TabButton: NSButton {
-  var move: ((CGFloat) -> Void)?
+  var drop: ((NSPoint) -> Void)?
   var select: (() -> Void)?
-  private var start: CGFloat = 0
-  override func mouseDown(with event: NSEvent) { start = event.locationInWindow.x }
-  override func mouseDragged(with event: NSEvent) { alphaValue = 0.6 }
+  private var start = NSPoint.zero
+  override func mouseDown(with event: NSEvent) { start = event.locationInWindow }
+  override func mouseDragged(with event: NSEvent) { alphaValue = 0.55 }
   override func mouseUp(with event: NSEvent) {
     alphaValue = 1
-    if abs(event.locationInWindow.x - start) > 5 {
-      if let strip = superview?.superview {
-        move?(strip.convert(event.locationInWindow, from: nil).x)
-      }
-    } else {
-      select?()
-    }
+    let p = event.locationInWindow
+    if hypot(p.x - start.x, p.y - start.y) > 5 { drop?(p) } else { select?() }
   }
   @objc func activateTab() { select?() }
 }
@@ -386,10 +394,11 @@ extension SourceList: NSMenuDelegate {
   }
   private func populate(_ menu: NSMenu, _ entry: Entry) {
     guard entry.chat != nil || entry.project != nil else { return }
-    let titles =
+    var titles =
       entry.chat.map { [pins.contains($0.id) ? "Unpin" : "Pin", "Rename…", "Archive"] } ?? [
         "New Chat"
       ]
+    if entry.depth != nil { titles.append("Stop Agent Group…") }
     for title in titles {
       let item = menu.addItem(withTitle: title, action: #selector(contextAction), keyEquivalent: "")
       item.target = self
@@ -399,7 +408,9 @@ extension SourceList: NSMenuDelegate {
   @objc private func contextAction(_ sender: NSMenuItem) {
     guard let entry = sender.representedObject as? Entry else { return }
     if let chat = entry.chat {
-      if ["Pin", "Unpin"].contains(sender.title) {
+      if sender.title == "Stop Agent Group…" {
+        stopGroup?(chat)
+      } else if ["Pin", "Unpin"].contains(sender.title) {
         togglePin(chat)
       } else if sender.title == "Archive" {
         archive?(chat)

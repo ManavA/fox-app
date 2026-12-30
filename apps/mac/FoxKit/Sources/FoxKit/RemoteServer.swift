@@ -306,7 +306,7 @@ struct TerminalChange: Decodable {
   let terminal: TerminalInfo?
   let threadId, terminalId: String?
 }
-private struct ResultFrame<Value: Decodable>: Decodable {
+struct ResultFrame<Value: Decodable>: Decodable {
   struct Exit: Decodable { let value: Value }
   let exit: Exit
 }

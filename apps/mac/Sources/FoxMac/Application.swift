@@ -3,6 +3,9 @@ import CryptoKit
 import FoxKit
 
 @MainActor final class Application: NSObject {
+  weak var parent: Application?
+  var children = [Application]()
+  var restoredWindows = [SavedWorkspace]()
   let workspace: Workspace
   let main: NSWindow
   var preferences: NSWindow?
@@ -34,7 +37,10 @@ import FoxKit
     if let destination {
       workspace.p.origin = destination.base.absoluteString
       if let workspaceKey, let data = defaults.data(forKey: destination.key) {
-        (try? SavedWorkspace.open(data, using: workspaceKey))?.restore(workspace)
+        if let saved = try? SavedWorkspace.open(data, using: workspaceKey) {
+          saved.restore(workspace)
+          if workspace.p.restore { restoredWindows = saved.windows ?? [] }
+        }
       }
     }
     main =
@@ -45,6 +51,8 @@ import FoxKit
         defer: false
       )
     super.init()
+    workspace.owner = self
+    main.delegate = self
     main.isReleasedWhenClosed = false
     main.contentMinSize = NSSize(width: 500, height: 530)
     main.contentView = workspace
@@ -66,7 +74,22 @@ import FoxKit
         workspace.shell.projects.first { $0.id == workspace.current?.projectID }?.name ?? ""
     }
   }
+  private var quickEntry: QuickEntry?
+  var quick: QuickEntry {
+    if let quickEntry { return quickEntry }
+    let entry = QuickEntry()
+    quickEntry = entry
+    return entry
+  }
+  func closeQuickEntry() {
+    quickEntry?.configure(nil, enabled: false)
+    quickEntry?.panel.close()
+    quickEntry = nil
+  }
+  let attention = Attention()
   func start() {
+    attention.start(self)
+    if workspace.p.quick == true { quick.configure(self, enabled: true) }
     main.setContentSize(NSSize(width: 1230, height: 820))
     installMenus()
     main.center()
@@ -79,12 +102,18 @@ import FoxKit
     center.addObserver(
       self, selector: #selector(accessibilityChanged),
       name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
-    shellTask = Task { [weak workspace] in
+    shellTask = Task { [weak workspace, weak attention, weak self] in
       guard let server = workspace?.server else { return }
       do {
         for try await shell in server.shell() {
           guard !Task.isCancelled else { return }
           workspace?.update(shell)
+          if let self {
+            children.forEach(sync)
+            for saved in restoredWindows { spawn(saved, nil) }
+            restoredWindows = []
+          }
+          attention?.refresh()
         }
       } catch { if workspace?.connected == true { workspace?.report(error.localizedDescription) } }
     }
@@ -112,18 +141,23 @@ import FoxKit
     workspace.apply(workspace.p)
     (preferences?.contentView as? Settings)?.render()
   }
+  var machine = "Server"
   func connection(_ state: ConnectionState) {
     let w = workspace
     if case .ready(let info) = state {
       w.connected = true
       w.permissions = info.permissions
-      w.status.stringValue = info.name
+      machine =
+        ["localhost", "127.0.0.1", "::1"].contains(destination?.base.host ?? "")
+        ? (Host.current().localizedName ?? info.name) : info.name
+      w.status.stringValue = machine + "  ·  Connected"
       w.status.toolTip = info.name + " · " + info.version
       w.report("")
       Task { [weak w] in
         do {
           if let list = try await w?.server.providers() {
             w?.providers = list
+            if let owner = w?.owner { owner.children.forEach(owner.sync) }
             if w?.hasShell == true { w?.displayTab() }
           }
         } catch { w?.report(error.localizedDescription) }
@@ -131,7 +165,7 @@ import FoxKit
     } else {
       w.connected = false
       w.permissions.removeAll()
-      w.status.stringValue = "Offline"
+      w.status.stringValue = machine + "  ·  Offline"
       switch state {
       case .connecting: if w.warning.isEmpty { w.report("Connecting…") }
       case .waiting: w.report("Connection lost. Retrying… Your drafts are saved.")
@@ -140,9 +174,15 @@ import FoxKit
       case .ready: break
       }
     }
+    attention.refresh()
+    children.forEach(sync)
     for host in w.panes.values { (host.content as? Conversation)?.online = w.connected }
   }
   func scheduleSave() {
+    if let parent {
+      parent.scheduleSave()
+      return
+    }
     guard destination != nil else { return }
     saveTask?.cancel()
     saveTask = Task { [weak self] in
@@ -154,7 +194,20 @@ import FoxKit
     guard let destination else { return }
     let defaults = UserDefaults.standard
     defaults.set(try? JSONEncoder().encode(workspace.p), forKey: "appearance")
-    if let workspaceKey, let data = try? SavedWorkspace(workspace).sealed(using: workspaceKey) {
+    guard workspace.hasShell else { return }
+    var saved = SavedWorkspace(workspace)
+    for child in children {
+      saved.drafts.merge(SavedWorkspace(child.workspace).drafts) { original, _ in original }
+    }
+    if workspace.p.restore {
+      saved.windows = children.map { child in
+        var result = SavedWorkspace(child.workspace)
+        result.drafts = [:]
+        result.frame = child.main.frameDescriptor
+        return result
+      }
+    }
+    if let workspaceKey, let data = try? saved.sealed(using: workspaceKey) {
       defaults.set(data, forKey: destination.key)
     }
   }
@@ -229,7 +282,17 @@ import FoxKit
           action(self, self.workspace)
         })
     }
-    add("Fox", "Settings…", ",") { a, _ in a.showSettings() }
+    add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) }
+    }
+    add("Pane", "Move Pane to New Tab") { _, w in
+      if let tab = w.tabs.active { w.separate(tab, w.selected) }
+    }
+    add("Pane", "Move Pane to New Window") { a, w in
+      if let tab = w.tabs.active { a.detach(tab, w.selected) }
+    }
+    add("View", "Changes", "g", [.command, .shift]) { _, w in w.inspectChanges() }
+    add("View", "FoxDB") { _, w in w.inspectDatabase() }
+    add("Fox", "Settings…", ",") { a, _ in a.root.showSettings() }
     add("File", "Connect to Server…") { a, _ in a.disconnect?() }
     add("File", "Sign Out") { a, w in
       guard let server = w.server as? RemoteServer else { return }
@@ -241,10 +304,15 @@ import FoxKit
         } catch { w.report(error.localizedDescription) }
       }
     }
-    add("File", "New Chat", "n") { _, w in
+    add("File", "Quick Entry…") { a, _ in
+      a.root.quick.app = a.root
+      a.root.quick.show(a.workspace.selected?.chatID)
+    }
+    add("File", "New Chat…", "n") { _, w in
       if w.terminal != nil { w.addTerminal(tab: true) } else { w.newChat() }
     }
     add("File", "Add Project…") { _, w in w.addProject() }
+    add("Chat", "Stop Agent Group…") { _, w in if let id = w.selected?.chatID { w.stopGroup(id) } }
     add("Chat", "Rename Chat…") { _, w in
       if let chat = w.shell.chats.first(where: { $0.id == w.selected?.chatID }) { w.rename(chat) }
     }
@@ -399,6 +467,9 @@ import FoxKit
     }
     add("Pane", "Back in Browser") { _, w in (w.secondary as? Browser)?.page?.goBack() }
     add("Pane", "Close Split", "w", [.option, .command]) { _, w in w.showPanel(nil) }
-    return items
+    return items.map { c in
+      guard let b = workspace.p.shortcuts?[c.title] else { return c }
+      return Command(c.group, c.title, b.key, .init(rawValue: b.flags), c.run)
+    }
   }
 }

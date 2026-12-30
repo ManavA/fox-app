@@ -7,7 +7,7 @@ if [[ ! -x apps/server/node_modules/.bin/vp || ! -d infra/relay/node_modules/@t3
 fi
 (cd apps/server && node_modules/.bin/vp pack > ../mac/.build/check-server.log)
 cd apps/mac
-scratch="${TMPDIR%/}/fox-app-round3"
+scratch="${TMPDIR%/}/fox-app-round4-release"
 flags=(--disable-sandbox --build-system native --scratch-path "$scratch" -c release)
 swift build "${flags[@]}" --product FoxMac
 bin=$(swift build "${flags[@]}" --show-bin-path)
@@ -18,6 +18,7 @@ with subprocess.Popen([sys.argv[1], "--measure-welcome"], stdout=subprocess.PIPE
     if child.stdout.readline().strip() != b"welcome rendered":
         raise SystemExit("Launch probe failed")
     print("Launch to first offscreen welcome bitmap (ms)", round((time.perf_counter()-start)*1000, 2))
+    print(child.stdout.readline().decode().strip())
     if child.wait(timeout=10):
         raise SystemExit("Launch probe failed to exit")
 PY

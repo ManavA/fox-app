@@ -41,7 +41,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     term.optionAsMeta = prefs.optionMeta == true
     paint(s.canvas)
     label.textColor = s.text
-    label.font = s.font(-2, .medium)
+    label.font = s.font(0, .semibold)
+    label.lineBreakMode = .byTruncatingMiddle
     for b in [close, zoom] { b.contentTintColor = s.muted }
     hints.font = s.font(-3, .medium, mono: true)
     hints.textColor = s.accent
@@ -91,6 +92,23 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     }
     return false
   }
+  var drop: ((NSPoint) -> Void)?
+  var dragged = false
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let view = super.hitTest(point)
+    return view === label ? self : view
+  }
+  override func mouseDragged(with event: NSEvent) {
+    dragged = true
+    label.alphaValue = 0.55
+  }
+  override func mouseUp(with event: NSEvent) {
+    if dragged {
+      dragged = false
+      label.alphaValue = 1
+      drop?(event.locationInWindow)
+    }
+  }
   let content: NSView
   let label: NSTextField
   let close, zoom: ActionButton
@@ -121,8 +139,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       put(content, 0, top, w, bounds.height - top)
       return
     }
-    put(state, 13, 14, 8, 8)
-    put(label, 28, 8, w - 124, 20)
+    put(state, 12, 13, 10, 10)
+    let full = program + (folder.isEmpty ? "" : "  ·  " + folder)
+    label.stringValue = full
+    if label.intrinsicContentSize.width > w - 118 { label.stringValue = program }
+    put(label, 26, 8, w - 116, 20)
     put(close, w - 31, 5, 26, 26)
     put(zoom, w - 58, 5, 26, 26)
     label.isHidden = finding || copying
@@ -217,7 +238,19 @@ extension Workspace {
       }
     }
     if live {
-      dispatch(.openTerminal(ref, cwd: folder.path, size: .init(cols: 90, rows: 28)), then: mount)
+      Task {
+        let path: String
+        if let remote = server as? RemoteServer {
+          guard let directory = await remote.directory(chat.id) else {
+            report("Checkout unavailable.")
+            return
+          }
+          path = directory
+        } else {
+          path = folder.path
+        }
+        dispatch(.openTerminal(ref, cwd: path, size: .init(cols: 90, rows: 28)), then: mount)
+      }
     } else {
       mount()
     }
@@ -307,11 +340,18 @@ extension Workspace {
         view.connect(server.terminal(.init(chatID: chat, terminalID: id), size: view.terminalSize))
       }
     }
+    host.drop = { [weak self] point in
+      guard let self, let id = tabs.active else { return }
+      drop(point, tab: id, pane: key)
+    }
     host.close.run = { [weak self] in self?.closePane(key) }
     host.zoom.run = { [weak self] in self?.toggleZoom(key) }
     return host
   }
   func displayTab() {
+    if let inspector, !leaves.contains(where: { $0.chatID == inspector.chat }) {
+      inspector.dismiss()
+    }
     let wanted = Set(leaves)
     let retained = Set(tabs.layouts.values.flatMap(\.leaves))
     for (key, host) in panes where !wanted.contains(key) {

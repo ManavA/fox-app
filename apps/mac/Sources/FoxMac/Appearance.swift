@@ -14,6 +14,10 @@ enum Mode: String, CaseIterable, Codable {
 struct Preferences: Codable {
   var look = Look.fox
   var mode = Mode.system
+  var shortcuts: [String: Binding]?
+  var quick: Bool?
+  var alerts: Bool?
+  var wide: Bool?
   var size = 15
   var sendReturn = true
   var restore = true
@@ -34,9 +38,11 @@ extension NSColor {
 @MainActor struct Style {
   let canvas, sidebar, panel, raised, line, text, muted, accent, message, red, amber, green,
     keyword: NSColor
+  let column: CGFloat
   let size: CGFloat
   let terminal, dark: Bool
   init(_ p: Preferences) {
+    column = p.wide == false ? 780 : 1120
     size = CGFloat(p.size)
     terminal = p.look == .terminal
     let night =
