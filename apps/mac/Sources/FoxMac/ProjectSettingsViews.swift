@@ -1,0 +1,299 @@
+import AppKit
+import FoxKit
+
+final class ProjectScopeBar: Surface {
+  private let pairs: [(NSTextField, Choice)]
+
+  init(_ values: [(String, Choice)], style: Style) {
+    pairs = values.map { text, choice in
+      let label = style.label(text, -0.5, style.muted)
+      label.lineBreakMode = .byClipping
+      return (label, choice)
+    }
+    super.init(frame: .zero)
+    for (label, choice) in pairs {
+      choice.useSettingsStyle(style, general: true)
+      choice.paint(style.panel, 8, style.muted.withAlphaComponent(0.7))
+      addSubview(label)
+      addSubview(choice)
+    }
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  private func fit(width: CGFloat, place: Bool) -> CGFloat {
+    let inset: CGFloat = 16
+    var x = inset
+    var y: CGFloat = 0
+    for (label, choice) in pairs {
+      let textWidth = (label.stringValue as NSString).size(withAttributes: [.font: label.font ?? .systemFont(ofSize: 14)]).width
+      let labelWidth = ceil(textWidth) + (label.stringValue == "Applying settings for" ? 6 : 4)
+      let title = choice.titleOfSelectedItem ?? ""
+      let choiceTextWidth = (title as NSString).size(withAttributes: [.font: choice.font ?? .systemFont(ofSize: 14)]).width
+      let icon: CGFloat = choice.selectedItem?.image != nil ? 15 : 0
+      let controlWidth = min(max(105, ceil(choiceTextWidth) + 38 + icon), max(75, width - 2 * inset - labelWidth - 6))
+      if x > inset && x + labelWidth + controlWidth + 6 > width - inset {
+        x = inset
+        y += 34
+      }
+      if place {
+        put(label, x, y + 4, labelWidth, 21)
+        put(choice, x + labelWidth + 6, y, controlWidth, 28)
+      }
+      x += labelWidth + controlWidth + 12
+    }
+    return y + 28
+  }
+
+  func height(for width: CGFloat) -> CGFloat { fit(width: width, place: false) }
+
+  override func layout() {
+    super.layout()
+    _ = fit(width: bounds.width, place: true)
+  }
+}
+
+final class ProjectEmptyChoice: Surface {
+  private let mark = Surface()
+  private let markLeft = Surface()
+  private let markRight = Surface()
+  private let icon: NSImageView
+  private let title, summary: NSTextField
+  private let add: NSButton
+
+  init(_ style: Style, add: NSButton) {
+    self.add = add
+    title = style.label("Choose a project", -1, style.text, .semibold)
+    summary = style.label("Choose a project to manage its name, icon, checkouts and actions.", -1, style.muted)
+    icon = NSImageView(image: ProjectLucideArtwork.image("folder-open") ??
+      NSImage(systemSymbolName: "folder", accessibilityDescription: nil) ?? NSImage())
+    super.init(frame: .zero)
+    title.alignment = .center
+    summary.alignment = .center
+    mark.paint(style.panel, 6, style.line)
+    markLeft.paint(style.panel, 6, style.line)
+    markRight.paint(style.panel, 6, style.line)
+    markLeft.frameCenterRotation = 8
+    markRight.frameCenterRotation = -8
+    icon.contentTintColor = style.text
+    mark.addSubview(icon)
+    subviews = [markLeft, markRight, mark, title, summary, add]
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func layout() {
+    super.layout()
+    put(markLeft, round(bounds.midX - 22), 12, 34, 30)
+    put(markRight, round(bounds.midX - 12), 12, 34, 30)
+    put(mark, round(bounds.midX - 18), 8, 36, 36)
+    mark.put(icon, 9, 9, 18, 18)
+    put(title, 0, 72, bounds.width, 22)
+    put(summary, 0, 98, bounds.width, 22)
+    put(add, round(bounds.midX - 59), 146, 118, 28)
+  }
+}
+
+final class ProjectNotice: Surface {
+  private let icon: NSImageView
+  private let label: NSTextField
+
+  init(_ style: Style, text: String) {
+    label = style.label(text, -1, style.muted)
+    icon = NSImageView(image: NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil) ?? NSImage())
+    super.init(frame: .zero)
+    paint(style.canvas.mixed(toward: style.blue, amount: 0.04), 12, style.blue.withAlphaComponent(0.4))
+    icon.contentTintColor = style.blue
+    subviews = [icon, label]
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func layout() {
+    super.layout()
+    put(icon, 16, 15, 15, 15)
+    put(label, 39, 12, bounds.width - 52, 22)
+  }
+}
+
+final class ProjectSettingsMark: Surface {
+  private let size: CGFloat
+
+  override var intrinsicContentSize: NSSize { NSSize(width: size, height: size) }
+
+  init(_ project: Project, scratch: Bool, style: Style, size: CGFloat, image: NSImage? = nil) {
+    self.size = size
+    super.init(frame: .zero)
+    let value = project.projectIcon?.fields ?? [:]
+    let fallback = project.name.split(whereSeparator: { $0 == "-" || $0 == " " }).prefix(2).compactMap(\.first)
+    let color = Self.palette(style)[value["color"]?.string ?? ""] ??
+      (fallback.first?.lowercased() == "f" ? NSColor.systemPink : NSColor.systemPurple)
+    if let image, value.isEmpty {
+      let view = NSImageView(image: image)
+      view.imageScaling = .scaleProportionallyUpOrDown
+      put(view, 0, 0, size, size)
+      return
+    }
+    let defaultScratch = scratch && (value.isEmpty || project.projectIcon == ProjectSettingsValues.scratchIcon)
+    if defaultScratch || value["kind"]?.string == "lucide" {
+      let symbol = ProjectLucideArtwork.image(value["name"]?.string ?? "message-square-dashed", size: size - 4)
+        ?? NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil)
+      if let symbol {
+        let view = NSImageView(image: symbol)
+        view.contentTintColor = defaultScratch ? style.muted : color
+        put(view, 1, 1, size - 2, size - 2)
+      }
+    } else {
+      let label = style.label(value["emoji"]?.string ?? value["text"]?.string ?? String(fallback).uppercased(),
+        size == 16 ? -6 : -3, color, .semibold)
+      label.alignment = .center
+      label.lineBreakMode = .byClipping
+      label.font = .systemFont(ofSize: size == 16 ? 8 : 11, weight: .semibold)
+      put(label, 0, (size - label.intrinsicContentSize.height) / 2, size, label.intrinsicContentSize.height)
+    }
+    if !defaultScratch && value["kind"] != .string("emoji") { paint(color.withAlphaComponent(style.dark ? 0.22 : 0.16), size / 4) }
+  }
+
+  static func palette(_ style: Style) -> [String: NSColor] {
+    [
+      "gray": style.muted, "red": style.red, "orange": .systemOrange, "amber": style.amber,
+      "yellow": .systemYellow, "lime": .systemGreen, "green": style.green, "emerald": .systemGreen,
+      "teal": .systemTeal, "cyan": .systemCyan, "sky": .systemCyan, "blue": style.blue,
+      "indigo": .systemIndigo, "violet": .systemPurple, "purple": .systemPurple,
+      "fuchsia": .systemPink, "pink": .systemPink, "rose": .systemPink,
+    ]
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+}
+
+@MainActor enum ProjectLucideArtwork {
+  static let shapes: [String: String] = {
+    load(Bundle.main.url(forResource: "Lucide", withExtension: "json", subdirectory: "ProjectArtwork")
+      ?? Bundle.module.url(forResource: "Lucide", withExtension: "json", subdirectory: "ProjectArtwork"))
+  }()
+
+  static func load(_ url: URL?) -> [String: String] {
+    guard let url, let data = try? Data(contentsOf: url) else { return [:] }
+    return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+  }
+
+  static func image(_ name: String, size: CGFloat = 16) -> NSImage? {
+    guard let shape = shapes[name] else { return nil }
+    let markup = """
+      <svg xmlns="http://www.w3.org/2000/svg" width="\(size)" height="\(size)" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">\(shape)</svg>
+      """
+    let image = NSImage(data: Data(markup.utf8))
+    image?.isTemplate = true
+    return image
+  }
+}
+
+final class ProjectListEntry: Surface {
+  private let mark: ProjectSettingsMark
+  private let open: ActionButton
+  private let name, path: NSTextField
+  private let arrow: NSImageView
+  private let remove: ActionButton?
+  private let line = Surface()
+  private var tracking: NSTrackingArea?
+  private var hovered = false
+
+  init(_ style: Style, member: ProjectSettingsState.Member, image: NSImage?,
+    open: ActionButton, remove: ActionButton?
+  ) {
+    self.open = open
+    self.remove = remove
+    mark = ProjectSettingsMark(member.project, scratch: member.scratch, style: style, size: 16, image: image)
+    name = style.label(member.project.name, -1, style.text)
+    path = style.label(member.project.path, -2.5, style.muted)
+    path.lineBreakMode = .byTruncatingMiddle
+    path.toolTip = member.project.path
+    arrow = NSImageView(image: NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) ?? NSImage())
+    arrow.contentTintColor = style.muted
+    super.init(frame: .zero)
+    line.paint(style.line.withAlphaComponent(0.55))
+    open.isTransparent = true
+    open.paint(.clear)
+    subviews = [line, mark, name, path, arrow, open] + (remove.map { [$0] } ?? [])
+    remove?.alphaValue = 0
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func updateTrackingAreas() {
+    if let tracking { removeTrackingArea(tracking) }
+    let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+      owner: self, userInfo: nil)
+    addTrackingArea(area)
+    tracking = area
+    super.updateTrackingAreas()
+  }
+
+  override func mouseEntered(with event: NSEvent) { hovered = true; remove?.alphaValue = 1 }
+  override func mouseExited(with event: NSEvent) { hovered = false; remove?.alphaValue = 0 }
+
+  override func layout() {
+    super.layout()
+    put(line, 0, 44.5, bounds.width, 0.5)
+    put(mark, 16, 15, 16, 16)
+    let width = ceil(name.intrinsicContentSize.width) + 8
+    put(name, 44, 13, width, 21)
+    put(path, 46 + width, 15, max(0, bounds.width - 100 - width), 19)
+    put(arrow, bounds.width - 28, 17, 9, 11)
+    put(open, 0, 0, bounds.width - (hovered && remove != nil ? 62 : 0), bounds.height)
+    if let remove { put(remove, bounds.width - 62, 9, 27, 27) }
+  }
+}
+
+final class ProjectNameField: NSTextField, NSTextFieldDelegate {
+  private let initial: String
+  private let save: (String) -> Void
+
+  init(_ value: String, style: Style, enabled: Bool, save: @escaping (String) -> Void) {
+    initial = value
+    self.save = save
+    super.init(frame: .zero)
+    cell = ProjectNameCell(textCell: value)
+    stringValue = value
+    delegate = self
+    font = style.font(-1)
+    textColor = style.text
+    isBezeled = false
+    isBordered = false
+    drawsBackground = false
+    isEditable = enabled
+    isSelectable = enabled
+    isEnabled = enabled
+    (cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
+    paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas, 8, style.muted.withAlphaComponent(0.7))
+    setAccessibilityLabel("Project name")
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  func controlTextDidEndEditing(_ notification: Notification) {
+    let title = stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    if title != initial { save(title) }
+  }
+
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    if selector == #selector(NSResponder.cancelOperation(_:)) {
+      textView.string = initial
+      stringValue = initial
+      window?.makeFirstResponder(nil)
+      return true
+    }
+    if selector == #selector(NSResponder.insertNewline(_:)) {
+      window?.makeFirstResponder(nil)
+      return true
+    }
+    return false
+  }
+}
+
+private final class ProjectNameCell: NSTextFieldCell {
+  override func drawingRect(forBounds rect: NSRect) -> NSRect {
+    super.drawingRect(forBounds: rect.insetBy(dx: 9, dy: 4))
+  }
+}

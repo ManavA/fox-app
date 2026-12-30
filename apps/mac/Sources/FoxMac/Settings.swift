@@ -175,8 +175,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var targetRow: String?
   private var activeResult = 0
   var scopeBar: NSView?
+  var projectSettings = ProjectSettingsState()
   #if !FOX_STORE
-    var projectSelection: String?
     var scopeProjectID: String?
     var scopeCheckoutID: String?
     @objc private func refreshGitHub() {
@@ -226,6 +226,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
       select(match.page, target: match.row)
     }
   }
+  @objc private func projectNavigationChanged() {
+    guard page == .projects else { return }
+    let scrolled = navigation.contentView.bounds.minY > 60
+    search.isHidden = scrolled
+    searchHint.isHidden = scrolled
+  }
+
   func select(_ item: Page, target: String? = nil) {
     page = item
     if item == .appearance {
@@ -244,6 +251,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       appearanceTerminalLoad = nil
     }
     if item != .general { stopGeneralObservers() }
+    if item == .projects && workspace.live { loadProjectSettings() }
     targetRow = target
     if Self.advancedPages.contains(item) { advancedExpanded = true }
     if target == nil { search.stringValue = "" }
@@ -326,6 +334,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     navigation.hasVerticalScroller = true
     navigation.autohidesScrollers = true
     navigation.documentView = selection
+    navigation.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(self, selector: #selector(projectNavigationChanged),
+      name: NSView.boundsDidChangeNotification, object: navigation.contentView)
     #if !FOX_STORE
       NotificationCenter.default.addObserver(
         self, selector: #selector(refreshGitHub), name: .nativeGitHubStatusNeedsRefresh, object: nil
@@ -410,15 +421,16 @@ final class Settings: Surface, NSSearchFieldDelegate {
     if page == .general { NativeStrings.choice = workspace.p.language }
     defer { NativeStrings.choice = priorLanguage }
     let s = workspace.s
-    let compact = [.general, .appearance].contains(page)
+    let compact = [.general, .appearance, .projects].contains(page)
     let searching = !search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    search.isHidden = false
     searchHint.isHidden = page == .general && searching
     clearGeneralSearch.isHidden = page != .general || !searching
     selection.subviews = []
     selection.paint(s.sidebar)
     selection.setAccessibilityLabel("Settings sections")
     let width = Self.sidebarWidth
-    var y: CGFloat = compact ? 0 : 3
+    var y: CGFloat = page == .projects ? 48 : compact ? 0 : 3
     var selectedButton: NSView?
     func addItem(
       _ title: String, icon: String, selected: Bool, subtitle: String? = nil,
@@ -455,7 +467,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         button.put(detail, 34, 23, width - 54, 16)
       }
       let height: CGFloat = subtitle == nil ? 36 : 44
-      selection.put(button, 8, y, width - 16, height - (page == .general ? 4 : 2))
+      selection.put(button, 8, y, width - 16, height - (page == .general || page == .projects ? 4 : 2))
       y += height
     }
 
@@ -473,7 +485,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
           if !advancedExpanded { continue }
         } else if let heading = group.heading {
           selection.put(s.label(page == .general ? NativeStrings.text(heading) : heading, -3, s.muted, .medium), 16, y + 2, width - 32, 19)
-          y += page == .general ? 21 : 23
+          y += page == .general || page == .projects ? 21 : 23
         }
         for item in group.pages where pageIsAvailable(item) {
           addItem(item.rawValue, icon: item.icon, selected: item == page.sidebarPage) {
@@ -497,7 +509,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       }
     }
     selection.frame.size = NSSize(width: width, height: max(navigation.contentSize.height, y + 24))
-    if page == .appearance && !searching {
+    if [.appearance, .projects].contains(page) && !searching {
       navigation.contentView.scroll(to: .zero)
       navigation.reflectScrolledClipView(navigation.contentView)
     } else if let selectedButton {
@@ -526,10 +538,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
     window?.tintTitleBar(s.canvas)
     renderSelection()
     navigation.paint(s.sidebar)
+    navigation.drawsBackground = page == .projects
+    navigation.backgroundColor = s.sidebar
+    if page == .projects { navigation.contentInsets = NSEdgeInsets() }
     addSubview(navigation)
     title.font = s.font(0, .semibold)
     title.textColor = s.text
-    if [.general, .appearance].contains(page) {
+    if [.general, .appearance, .projects].contains(page) {
       let breadcrumb = NSMutableAttributedString(string: NativeStrings.text("Settings") + " / ", attributes: [
         .font: s.font(-1, .medium), .foregroundColor: s.muted,
       ])
@@ -548,8 +563,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     (search.cell as? NSSearchFieldCell)?.cancelButtonCell = page == .general ? nil : cancelCell
     search.placeholderString = page == .general ? NativeStrings.text("Search") : "Search"
     search.setAccessibilityLabel(page == .general ? NativeStrings.text("Search Settings") : "Search Settings")
-    search.isBezeled = ![.general, .appearance].contains(page)
-    search.drawsBackground = page != .general
+    search.isBezeled = ![.general, .appearance, .projects].contains(page)
+    search.drawsBackground = ![.general, .projects].contains(page)
+    navigation.automaticallyAdjustsContentInsets = page != .projects
     search.focusRingType = page == .general ? .none : .default
     restore.title = NativeStrings.text("Restore device defaults")
     restore.image = NSImage(
@@ -574,11 +590,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
 
     let nativeRows = SettingsRows(s, general: [.general, .appearance].contains(page), appearancePage: page == .appearance)
     switch page {
-    case .access, .archived, .about, .voice, .browser, .secrets, .labs:
+    case .access, .archived, .about, .voice, .browser, .secrets, .labs, .projects:
       break
     #if !FOX_STORE
       case .agents, .maintenance, .learning, .computers, .tools, .scheduling, .worktrees,
-        .sourceControl, .diagnostics, .projects, .threads, .snapshots, .licenses, .permissions:
+        .sourceControl, .diagnostics, .threads, .snapshots, .licenses, .permissions:
         break
     #endif
     default:
@@ -681,11 +697,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
       case .maintenance, .learning, .computers, .tools, .scheduling, .worktrees,
         .sourceControl, .diagnostics:
         showHostPage()
-      case .projects, .threads, .snapshots, .licenses:
+      case .threads, .snapshots, .licenses:
         showAdditionalPage()
     #endif
     #if FOX_STORE
-      case .projects, .threads, .learning, .computers, .tools, .sourceControl:
+      case .threads, .learning, .computers, .tools, .sourceControl:
         nativeRows.section(page.rawValue)
         if let base = workspace.owner?.destination?.base {
           let url = base.appending(path: "settings/" + page.route)
@@ -696,6 +712,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
           nativeRows.text("Connect to your Fox environment first.")
         }
     #endif
+    case .projects:
+      showProjectSettings()
     case .voice, .browser, .secrets, .labs, .access, .archived:
       showCommonFeaturePage()
     case .about:
@@ -720,7 +738,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       #endif
     }
     sidebarHead.paint(s.sidebar)
-    addSubview(sidebarHead)
+    if page != .projects { addSubview(sidebarHead) }
     addSubview(search)
     searchHint.textColor = s.muted
     searchHint.alignment = .center
@@ -970,19 +988,25 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let w = bounds.width
     let sidebar = Self.sidebarWidth
     let top: CGFloat = 48
-    put(sidebarHead, 0, 0, sidebar, top)
-    put(search, 12, 13, sidebar - 50, 26)
-    put(searchHint, sidebar - 31, 16, 20, 20)
+    if page != .projects { put(sidebarHead, 0, 0, sidebar, top) }
+    if page == .projects {
+      put(search, 12, 11, sidebar - 50, 26)
+      put(searchHint, sidebar - 36, 14, 20, 20)
+      projectNavigationChanged()
+    } else {
+      put(search, 12, 13, sidebar - 50, 26)
+      put(searchHint, sidebar - 31, 16, 20, 20)
+    }
     if page == .general { put(clearGeneralSearch, sidebar - 31, 16, 20, 20) }
-    put(navigation, 0, top, sidebar, bounds.height - top)
+    put(navigation, 0, page == .projects ? 0 : top, sidebar, bounds.height - (page == .projects ? 0 : top))
     put(header, sidebar, 0, w - sidebar, top)
-    header.put(title, 20, [.general, .appearance].contains(page) ? 15 : 10, max(0, w - sidebar - 234), 27)
+    header.put(title, 20, [.general, .appearance, .projects].contains(page) ? 15 : 10, max(0, w - sidebar - 234), 27)
     header.put(restore, w - sidebar - 211, 10, 171, 27)
     header.put(closeButton, w - sidebar - 36, 10, 27, 27)
     put(headerLine, sidebar, top - 1, w - sidebar, 1)
     selection.frame.size.height = max(navigation.contentSize.height, selection.frame.height)
     if let rows = subviews.compactMap({ $0 as? SettingsRows }).first {
-      if [.general, .appearance].contains(page) {
+      if [.general, .appearance, .projects].contains(page) {
         put(rows, sidebar, top, w - sidebar, bounds.height - top)
         put(generalSidebarLine, sidebar - 0.5, 0, 0.5, bounds.height)
         revealSearchTarget(in: rows)

@@ -240,7 +240,7 @@ enum TimelineEvent: Sendable {
   case stale(Bool)
 }
 enum Feed: Sendable {
-  case setup(String, SetupInput, AsyncThrowingStream<Data, Error>.Continuation)
+  case decoded(String, any Encodable & Sendable, reconnect: Bool, AsyncThrowingStream<Data, Error>.Continuation)
   case timeline(String, AsyncThrowingStream<TimelineEvent, Error>.Continuation)
   case terminals(AsyncThrowingStream<[TerminalInfo], Error>.Continuation)
   case shell(AsyncThrowingStream<ShellState, Error>.Continuation)
@@ -249,7 +249,7 @@ enum Feed: Sendable {
 
   func finish(_ error: Error?) {
     switch self {
-    case .setup(_, _, let c): c.finish(throwing: error)
+    case .decoded(_, _, _, let c): c.finish(throwing: error)
     case .terminals(let c): c.finish(throwing: error)
     case .shell(let c): c.finish(throwing: error)
     case .timeline(_, let c): c.finish(throwing: error)

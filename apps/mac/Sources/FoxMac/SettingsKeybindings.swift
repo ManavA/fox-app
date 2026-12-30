@@ -52,10 +52,11 @@ extension Workspace {
     let context = keybindingContext
     for rule in config.keybindings.reversed() {
       guard rule.whenAst?.matches(context) != false, let binding = rule.shortcut.binding,
-        binding.key == key, binding.flags == flags.rawValue,
-        let title = keybindingCommand(rule.command),
-        let command = commands.first(where: { $0.title == title })
+        binding.key == key, binding.flags == flags.rawValue
       else { continue }
+      if runProjectShortcut(rule.command) { return true }
+      guard let title = keybindingCommand(rule.command),
+        let command = commands.first(where: { $0.title == title }) else { continue }
       command.run()
       return true
     }

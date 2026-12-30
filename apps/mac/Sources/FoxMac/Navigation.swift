@@ -93,6 +93,24 @@ final class SidebarSurface: Surface {
 }
 
 @MainActor enum ProjectMark {
+  static func image(_ project: Project, style: Style, fileImage: NSImage? = nil) -> NSImage {
+    let icon = project.projectIcon?.fields ?? [:]
+    if let fileImage, project.faviconPath != nil, icon.isEmpty { return fileImage }
+    if let name = icon["name"]?.string, let image = ProjectLucideArtwork.image(name) { return image }
+    if let text = icon["emoji"]?.string ?? icon["text"]?.string {
+      return NSImage(size: NSSize(width: 16, height: 16), flipped: true) { rect in
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        (text as NSString).draw(in: rect.offsetBy(dx: 0, dy: 1), withAttributes: [
+          .font: NSFont.systemFont(ofSize: icon["kind"] == .string("emoji") ? 12 : 9, weight: .semibold),
+          .paragraphStyle: paragraph, .foregroundColor: style.text,
+        ])
+        return true
+      }
+    }
+    return image(project.name, style: style)
+  }
+
   static func image(_ name: String, style: Style) -> NSImage {
     let normalized = name.precomposedStringWithCompatibilityMapping
       .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -593,7 +611,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       b.setAccessibilityHelp(open ? "Collapse project" : "Expand project")
       b.autoresizingMask = [.width]
       cell.put(b, 0, 0, w, h)
-      let badge = NSImageView(image: ProjectMark.image(project.name, style: s))
+      let badge = NSImageView(image: ProjectMark.image(project, style: s))
       badge.setAccessibilityElement(false)
       b.put(badge, SidebarAction.iconX, floor((h - 14) / 2), 16, 14)
       let chevron = NSImageView()
@@ -758,7 +776,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           continue
         case "projectIcon":
           guard let project else { continue }
-          view = NSImageView(image: ProjectMark.image(project.name, style: s))
+          view = NSImageView(image: ProjectMark.image(project, style: s))
           preferred = 15
         case "agents":
           guard let provider else { continue }

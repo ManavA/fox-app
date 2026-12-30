@@ -53,6 +53,7 @@ final class SettingsWindow: NSWindow {
     makeKeyAndOrderFront(nil)
     if settings.page == .general { settings.loadGeneralHost() }
     if settings.page == .appearance { settings.refreshAppearanceTerminalHosts() }
+    if settings.page == .projects { settings.loadProjectSettings() }
   }
 
   override func sendEvent(_ event: NSEvent) {

@@ -1,0 +1,169 @@
+import Foundation
+
+package protocol ProjectSettingsHost: Sendable {
+  func projectSettingsRequest(_ method: String, _ input: [String: JSONValue]) async throws -> JSONValue
+  func changeProject(_ command: [String: JSONValue]) async throws
+}
+
+extension RemoteServer: ProjectSettingsHost {
+  package func projectSettingsRequest(_ method: String, _ input: [String: JSONValue]) async throws -> JSONValue {
+    try await read(method, input)
+  }
+
+  package func importProjectChatPeriod(_ input: [String: JSONValue]) -> AsyncThrowingStream<ProjectImportProgress, Error> {
+    decodedStream("agentSessions.importPeriod", input, reconnect: false) { data in
+      try JSONDecoder().decode(Chunk<ProjectImportProgress>.self, from: data).values
+    }
+  }
+
+  package func changeProject(_ command: [String: JSONValue]) async throws {
+    try await link.call(Wire.dispatch, command)
+  }
+}
+
+package struct ProjectImportProgress: Decodable, Sendable {
+  package var total, done, importedCount, continuedCount, skippedCount: Int
+}
+
+extension JSONValue {
+  package var fields: [String: Self] {
+    if case .object(let value) = self { return value }
+    return [:]
+  }
+
+  package var elements: [Self] {
+    if case .array(let value) = self { return value }
+    return []
+  }
+
+  package var string: String? {
+    if case .string(let value) = self { return value }
+    return nil
+  }
+
+  package func decode<T: Decodable>(_ type: T.Type) -> T? {
+    guard let data = try? JSONEncoder().encode(self) else { return nil }
+    return try? JSONDecoder().decode(type, from: data)
+  }
+
+  package static func encoded<T: Encodable>(_ value: T) throws -> Self {
+    try JSONDecoder().decode(Self.self, from: JSONEncoder().encode(value))
+  }
+}
+
+package enum ProjectSettingsValues {
+  package static func overrides(_ project: String, in settings: [String: JSONValue]) -> [String: JSONValue] {
+    settings["projectSettingsOverrides"]?.fields[project]?.fields ?? [:]
+  }
+
+  package static func effective(_ key: String, project: String?, in settings: [String: JSONValue]) -> JSONValue? {
+    project.flatMap { overrides($0, in: settings)[key] } ?? settings[key]
+  }
+
+  package static func patch(
+    _ key: String, value: JSONValue?, project: String?, in settings: [String: JSONValue]
+  ) -> [String: JSONValue] {
+    guard let project else { return [key: value ?? .null] }
+    var entry = overrides(project, in: settings)
+    entry[key] = value
+    return ["projectSettingsOverrides": .object([project: entry.isEmpty ? .null : .object(entry)])]
+  }
+
+  package static func scripts(for project: Project?, in settings: [String: JSONValue]) -> [JSONValue] {
+    let defaults = settings["defaultProjectScripts"]?.elements ?? []
+    guard let project else { return defaults }
+    if let scripts = overrides(project.id, in: settings)["defaultProjectScripts"] { return scripts.elements }
+    if settings["projectSettingsFolded"] == .bool(true) { return defaults }
+    if let legacy = settings["projectScriptOverrides"]?.fields[project.id] {
+      return legacy == .null ? defaults : legacy.elements
+    }
+    guard let scripts = project.scripts, !scripts.isEmpty else { return defaults }
+    return scripts
+  }
+
+  package static func command(_ type: String, project: String, fields: [String: JSONValue]) -> [String: JSONValue] {
+    var command = fields
+    command["type"] = .string(type)
+    command["projectId"] = .string(project)
+    command["commandId"] = .string(UUID().uuidString)
+    return command
+  }
+
+  package static func removal(project: String, chats: [String], sequence: Int? = nil) -> [String: JSONValue] {
+    var fields: [String: JSONValue] = [
+      "force": .bool(true), "expectedThreadIds": .array(chats.sorted().map(JSONValue.string)),
+    ]
+    fields["snapshotSequence"] = sequence.map { .number(Double($0)) }
+    return command("project.delete", project: project, fields: fields)
+  }
+
+  package static func workspaceMode(for project: Project?, in settings: [String: JSONValue],
+    file: [String: JSONValue]?
+  ) -> String {
+    let override = project.flatMap { overrides($0.id, in: settings)["defaultThreadEnvMode"]?.string }
+    let legacy = settings["projectSettingsFolded"] == .bool(true) ? nil : project?.defaultThreadEnvMode
+    return override ?? legacy ?? settings["defaultThreadEnvMode"]?.string
+      ?? file?["defaultThreadEnvMode"]?.string ?? "local"
+  }
+
+  package static let scratchIcon: JSONValue = .object([
+    "kind": .string("lucide"), "name": .string("message-square-dashed"), "color": .string("gray"),
+  ])
+
+  package static func defaultIcon(scratch: Bool) -> JSONValue { scratch ? scratchIcon : .null }
+
+  package static func actionIDs(projects: [Project], in settings: [String: JSONValue]) -> [String] {
+    let defaults = scripts(for: nil, in: settings)
+    let overrides = settings["projectSettingsOverrides"]?.fields.values.flatMap {
+      $0.fields["defaultProjectScripts"]?.elements ?? []
+    } ?? []
+    let projectScripts = projects.flatMap { scripts(for: $0, in: settings) }
+    return (defaults + overrides + projectScripts).compactMap { $0.fields["id"]?.string }
+  }
+
+  package static func actionID(_ name: String, used: Set<String>) -> String {
+    let slug = name.lowercased().split(whereSeparator: { !$0.isASCII || (!$0.isLetter && !$0.isNumber) })
+      .joined(separator: "-")
+    let limit = 24
+    let trimmed = String(slug.prefix(limit)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    let base = trimmed.isEmpty ? "script" : trimmed
+    var id = base
+    var index = 2
+    while used.contains(id) {
+      let suffix = "-\(index)"
+      id = String(base.prefix(limit - suffix.count)).trimmingCharacters(in: CharacterSet(charactersIn: "-")) + suffix
+      index += 1
+    }
+    return id
+  }
+
+  package static func savingAction(_ script: [String: JSONValue], in current: [JSONValue]) -> [JSONValue] {
+    let id = script["id"]
+    let updated = current.map { value -> JSONValue in
+      var other = value.fields
+      if other["id"] == id { return .object(script) }
+      for role in ["runOnWorktreeCreate", "runOnSettle"] where script[role] == .bool(true) && other[role] == .bool(true) {
+        other[role] = .bool(false)
+      }
+      return .object(other)
+    }
+    return current.contains { $0.fields["id"] == id } ? updated : updated + [.object(script)]
+  }
+
+  package static func group(_ project: Project, environment: String, rule: String?) -> String {
+    guard rule != "separate", let repository = project.repositoryKey else {
+      return "\(environment):\(project.id)"
+    }
+    guard rule == "repository_path", let root = project.repositoryRootPath else { return repository }
+    let windows = project.path.hasPrefix("\\\\") || project.path.dropFirst().hasPrefix(":")
+    func normalized(_ path: String) -> String {
+      let separators = windows ? path.replacingOccurrences(of: "\\", with: "/") : path
+      let trimmed = separators.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+      return windows ? trimmed.lowercased() : trimmed
+    }
+    let path = normalized(project.path)
+    let prefix = normalized(root) + "/"
+    guard path.hasPrefix(prefix), path.count > prefix.count else { return repository }
+    return repository + "::" + path.dropFirst(prefix.count)
+  }
+}

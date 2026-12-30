@@ -216,14 +216,14 @@ struct WireCommandText: Codable {
   let text: String
   let cwd: String?
 }
-enum JSONValue: Codable, Sendable {
+package enum JSONValue: Codable, Equatable, Sendable {
   case string(String)
   case bool(Bool)
   case number(Double)
   case array([Self])
   case object([String: Self])
   case null
-  init(from decoder: Decoder) throws {
+  package init(from decoder: Decoder) throws {
     let c = try decoder.singleValueContainer()
     if c.decodeNil() {
       self = .null
@@ -239,7 +239,7 @@ enum JSONValue: Codable, Sendable {
       self = .object(try c.decode([String: Self].self))
     }
   }
-  func encode(to encoder: Encoder) throws {
+  package func encode(to encoder: Encoder) throws {
     var c = encoder.singleValueContainer()
     switch self {
     case .null: try c.encodeNil()
@@ -250,7 +250,7 @@ enum JSONValue: Codable, Sendable {
     case .object(let x): try c.encode(x)
     }
   }
-  var display: String? {
+  package var display: String? {
     if case .string(let s) = self { return s }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

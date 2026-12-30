@@ -384,7 +384,8 @@ extension Workspace {
         }
       }
     let projects = connected ? orderedSettingsProjects.filter { project in
-      phrase.split(whereSeparator: \.isWhitespace).allSatisfy {
+      guard project.archivedAt == nil else { return false }
+      return phrase.split(whereSeparator: \.isWhitespace).allSatisfy {
         project.name.localizedStandardContains(String($0))
       }
     }.map { project in

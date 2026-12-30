@@ -7,8 +7,6 @@
       let rows = SettingsRows(workspace.s)
       addSubview(rows)
       switch page {
-      case .projects:
-        showProjects(rows)
       case .threads:
         showAgentDefaults(rows)
       case .licenses:
@@ -17,39 +15,6 @@
         showSnapshots(rows)
       default:
         rows.text("Open this page in Web Settings to manage " + page.rawValue.lowercased() + ".")
-      }
-    }
-
-    private func showProjects(_ rows: SettingsRows) {
-      let add = rows.action("Add project", for: "this environment") { [weak self] in
-        self?.window?.close()
-        self?.workspace.addProject()
-      }
-      add.isEnabled = workspace.connected
-      rows.item("Choose a project", "Choose a project to manage its name, icon, checkouts and actions.",
-        icon: "folder", controls: [add])
-      let projects = workspace.shell.projects
-      guard !projects.isEmpty else { return }
-      rows.section("Your projects")
-      for project in projects {
-        if project.id == projectSelection {
-          let rename = rows.action("Rename", for: project.name) { [weak self, weak rows] in
-            guard let self, let rows, let server = workspace.server as? RemoteServer else { return }
-            prompt("Rename project", "Change how this project appears in Fox.", project.name) {
-              [weak self, weak rows] name in
-              guard let self, let rows else { return }
-              hostAction(rows) { try await server.updatePaletteProject(project.id, title: name) }
-            }
-          }
-          rename.isEnabled = workspace.connected && workspace.permissions.contains("orchestration:operate")
-          rows.item(project.name, project.path, icon: "folder.fill", controls: [rename])
-        } else {
-          let choose = rows.action("Choose", for: project.name) { [weak self] in
-            self?.projectSelection = project.id
-            self?.render()
-          }
-          rows.item(project.name, project.path, icon: "folder", controls: [choose])
-        }
       }
     }
 

@@ -83,7 +83,7 @@ extension Settings.Page {
   #if !FOX_STORE
     var offersWebSettings: Bool {
       switch self {
-      case .general, .appearance, .keys, .terminal, .keyboard, .secrets, .snapshots: false
+      case .general, .appearance, .keys, .terminal, .keyboard, .secrets, .snapshots, .projects: false
       default: true
       }
     }

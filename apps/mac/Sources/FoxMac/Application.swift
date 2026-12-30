@@ -307,8 +307,9 @@ import FoxKit
           guard let self, !Task.isCancelled else { return }
           if case .ready(let info) = state { pairedPermissions[peer.environmentID] = info.permissions }
           else { pairedPermissions[peer.environmentID] = nil }
-          if let settings = preferences?.contentView as? Settings, settings.page == .appearance {
-            settings.refreshAppearanceTerminalHosts()
+          if let settings = (preferences as? SettingsWindow)?.settings {
+            if settings.page == .appearance { settings.refreshAppearanceTerminalHosts() }
+            if settings.page == .projects { settings.loadProjectSettings() }
           }
         }
       })
@@ -317,6 +318,9 @@ import FoxKit
           for try await state in server.shell() {
             guard let self, !Task.isCancelled else { return }
             workspace.pairedProjectShells[peer.environmentID] = (peer, state)
+            if let settings = (preferences as? SettingsWindow)?.settings, settings.page == .projects {
+              settings.redrawProjectSettings()
+            }
           }
         } catch {}
       })
@@ -463,6 +467,13 @@ import FoxKit
       w.connected = true
       w.permissions = info.permissions
       w.appearanceStage = Self.appearanceStage(info.version)
+      if let remote = w.server as? any ProjectSettingsHost {
+        Task { [weak w] in
+          if let value = try? await remote.projectSettingsRequest("server.getSettings", [:]), w?.connected == true {
+            w?.projectDefaults = value.fields
+          }
+        }
+      }
       if let remote = w.server as? any AppearanceTerminalHost {
         Task { [weak w] in
           if let value = try? await remote.appearanceTerminalSettings() { w?.terminalAppearance = value }
@@ -510,6 +521,9 @@ import FoxKit
     }
     if wasConnected != w.connected, let settings = preferences?.contentView as? Settings, settings.page == .appearance {
       settings.refreshAppearanceTerminalHosts()
+    }
+    if wasConnected != w.connected, let settings = (preferences as? SettingsWindow)?.settings, settings.page == .projects {
+      settings.loadProjectSettings()
     }
     attention.refresh()
     children.forEach(sync)
@@ -564,9 +578,7 @@ import FoxKit
     preferences = window
     let settings = window.settings
     if let page {
-      #if !FOX_STORE
-        if let project { settings.projectSelection = project }
-      #endif
+      if page == .projects, let project { settings.selectProjectSettings(project) }
       settings.select(page, target: target)
     } else if !window.isVisible {
       settings.render()

@@ -128,6 +128,13 @@ struct WireProject: Codable, Sendable {
   let updatedAt: String?
   let pinnedAt: String?
   let repositoryIdentity: WireRepositoryIdentity?
+  let archivedAt: String?
+  let projectIcon: JSONValue?
+  let faviconPath: String?
+  let defaultModelSelection: FoxModel?
+  let defaultThreadEnvMode: String?
+  let scripts: [JSONValue]?
+  let trackedFolders: [JSONValue]?
 }
 
 struct WireLineage: Codable, Sendable {

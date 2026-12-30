@@ -186,12 +186,17 @@ export const generate = Effect.gen(function* () {
         {
           ...shapes.Project,
           required:
-            shapes.Project.required?.filter((key) => key !== "createdAt" && key !== "updatedAt") ??
-            [],
+            shapes.Project.required?.filter(
+              (key) => !["createdAt", "updatedAt", "scripts"].includes(key),
+            ) ?? [],
         },
-        "id title workspaceRoot createdAt updatedAt pinnedAt repositoryIdentity",
+        "id title workspaceRoot createdAt updatedAt pinnedAt repositoryIdentity archivedAt projectIcon faviconPath defaultModelSelection defaultThreadEnvMode scripts trackedFolders",
         {
           repositoryIdentity: "WireRepositoryIdentity",
+          projectIcon: "JSONValue",
+          defaultModelSelection: "FoxModel",
+          scripts: "[JSONValue]",
+          trackedFolders: "[JSONValue]",
         },
       ),
       record(
@@ -209,11 +214,15 @@ export const generate = Effect.gen(function* () {
             shapes.Thread.required?.filter((k) => k !== "modelSelection" && k !== "createdAt") ??
             [],
         },
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group settledOverride snoozedUntil snoozedAt archivedAt createdAt pendingBackgroundTasks",
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath branch linkedPullRequest pullRequests branchPullRequest issues modelSelection activeRunId lastVisitedAt latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group settledOverride snoozedUntil snoozedAt archivedAt createdAt pendingBackgroundTasks",
         {
           modelSelection: "FoxModel",
           lineage: "WireLineage",
           pendingRuntimeRequest: "WirePending",
+          linkedPullRequest: "SidebarPullRequest",
+          pullRequests: "[SidebarPullRequest]",
+          branchPullRequest: "SidebarPullRequest",
+          issues: "[SidebarIssue]",
           group: "NamedChatGroup",
           settledOverride: "String",
           pendingBackgroundTasks: "[WireBackgroundTask]",

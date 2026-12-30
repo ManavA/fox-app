@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
   var answers = [String: String]()
   var selection: FoxModel?
   var newChat: NewChatChoices?
+  var worktreeManuallyChosen = false
   var launched = false
   var registeredFolder = false
   var pendingFirstMessage: FirstMessage?
@@ -145,6 +146,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     #endif
   }
   lazy var checkout = Choice("Workspace", ["Current checkout", "New worktree"], "Current checkout") { [weak self] title in
+    self?.draft.worktreeManuallyChosen = true
     self?.draft.newChat?.worktree = title == "New worktree"
     self?.refresh()
   }

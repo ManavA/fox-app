@@ -128,6 +128,9 @@ final class Workspace: Surface {
   var permissions = Set<String>()
   var providers = [Provider]()
   var usageSourcesTask: Task<Void, Never>?
+  var projectDefaults: [String: JSONValue] = [:]
+  var projectFiles: [String: [String: JSONValue]] = [:]
+  var projectImages: [String: NSImage] = [:]
   var pairedProjectShells: [String: (Destination, ShellState)] = [:]
   var archived = [String]()
   var pendingChats = Set<String>()
@@ -534,7 +537,11 @@ final class Workspace: Surface {
   func update(_ state: ShellState) {
     let initial = !hasShell
     hasShell = true
+    let projectsChanged = shell.projects != state.projects
     shell = state
+    if projectsChanged, let settings = (owner?.preferences as? SettingsWindow)?.settings, settings.page == .projects {
+      settings.redrawProjectSettings()
+    }
     unreadSubmitted.formIntersection(state.chats.lazy.filter(\.unread).map(\.id))
     let ids = Set(shell.chats.map(\.id))
     pendingChats.subtract(ids)
@@ -644,13 +651,15 @@ final class Workspace: Surface {
   func newChat(_ project: String? = nil) {
     let id = UUID().uuidString
     let draft = Draft(p)
-    draft.newChat = NewChatChoices(
-      projectID: project ?? current?.projectID ?? focused?.draft.newChat?.projectID
-        ?? shell.projects.first { $0.path != scratchRoot }?.id,
-      permission: lastDraftPermission)
-    draft.selection = defaultModel
+    let selected = project ?? current?.projectID ?? focused?.draft.newChat?.projectID
+      ?? shell.projects.first { $0.path != scratchRoot && $0.archivedAt == nil }?.id
+    let project = shell.projects.first { $0.id == selected }
+    let defaults = newProjectChatDefaults(project)
+    draft.newChat = NewChatChoices(projectID: selected, permission: lastDraftPermission, worktree: defaults.worktree)
+    draft.selection = defaults.model
     drafts[id] = draft
     owner?.root.workspace.drafts[id] = draft
+    loadWorkspaceDefault(for: draft, project: project)
     open(id)
   }
 
@@ -723,12 +732,12 @@ final class Workspace: Surface {
         + options
     } else {
       options.append(Command("Chat", "New chat") { [weak self] in self?.newChat() })
-      options += shell.projects.map { project in
+      options += shell.projects.filter { $0.archivedAt == nil }.map { project in
         Command("Project", "New chat in " + project.name) { [weak self] in self?.newChat(project.id)
         }
       }
       if !rail.isHidden {
-        options += shell.projects.map { project in
+        options += shell.projects.filter { $0.archivedAt == nil }.map { project in
           let verb = sidebar.opened.contains(project.id) ? "Collapse " : "Expand "
           return Command("Sidebar", verb + project.name) { [weak self] in
             self?.sidebar.toggleProject(project.id)
@@ -833,13 +842,18 @@ final class Workspace: Surface {
     let nav = sw > 0 ? sw + 5 : lights + 38
     let left = nav
     let scratch = focused?.isScratchChat == true
-    let projectName = scratch ? "No project" : chromeProject?.name ?? focused?.draft.newChat?.folder.map {
+    let projectName = scratch ? chromeProject?.name ?? "No project" : chromeProject?.name ?? focused?.draft.newChat?.folder.map {
       ($0 as NSString).lastPathComponent
     }
     projectMenu.title = projectName.map { $0 + "  ⌄" } ?? "Project"
     projectMenu.setAccessibilityLabel(projectName.map { "Project menu for \($0)" } ?? "Project menu")
-    projectMenu.image = scratch ? NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil)
-      : projectName.map { ProjectMark.image($0, style: s) }
+    projectMenu.image = if scratch, chromeProject?.projectIcon?.fields.isEmpty != false,
+      chromeProject.flatMap({ projectImages[$0.id] }) == nil {
+      ProjectLucideArtwork.image("message-square-dashed")
+    } else {
+      chromeProject.map { ProjectMark.image($0, style: s, fileImage: projectImages[$0.id]) }
+        ?? projectName.map { ProjectMark.image($0, style: s) }
+    }
     projectMenu.isHidden = projectName == nil
     updateChromeChanges(for: current?.id)
     rightPanel.title = chromeChangesCount.map { "Changes \($0)" } ?? "Changes"

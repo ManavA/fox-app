@@ -34,6 +34,17 @@ extension Workspace {
     if let project = chromeProject?.id {
       menu.chatAction("New chat in this project") { [weak self] in self?.newChat(project) }
     }
+    if let project = chromeProject {
+      menu.chatAction("Project settings") { [weak self] in
+        self?.owner?.openSettings(.projects, project: project.id)
+      }
+      for action in projectActionsForWorkspace(project) {
+        guard let name = action.fields["name"]?.string else { continue }
+        menu.chatAction(name, enabled: permissions.contains("terminal:operate")) { [weak self] in
+          self?.runProjectAction(action)
+        }
+      }
+    }
     menu.chatAction("Add project") { [weak self] in self?.addProject() }
     menu.popUp(positioning: nil, at: .zero, in: projectMenu)
   }
@@ -111,13 +122,18 @@ extension Conversation {
 
   func setDraftFolder(_ path: String) {
     guard let workspace, draft.newChat != nil, !draft.sending else { return }
-    let existing = workspace.shell.projects.first { $0.path == path }
+    let existing = workspace.shell.projects.first { $0.path == path && $0.archivedAt == nil }
     if draft.newChat?.folder == path || (existing != nil && draft.newChat?.projectID == existing?.id) { return }
     draft.registeredFolder = false
     draft.newChat?.projectID = existing?.id ?? UUID().uuidString
     draft.newChat?.scratch = nil
     draft.newChat?.folder = existing == nil ? path : nil
     draft.newChat?.branch = nil
+    let defaults = workspace.newProjectChatDefaults(existing)
+    draft.newChat?.worktree = defaults.worktree
+    draft.worktreeManuallyChosen = false
+    workspace.loadWorkspaceDefault(for: draft, project: existing)
+    if let model = defaults.model { draft.selection = model }
     workspace.recentDraftFolders.removeAll { $0 == path }
     workspace.recentDraftFolders.insert(path, at: 0)
     workspace.recentDraftFolders = Array(workspace.recentDraftFolders.prefix(8))

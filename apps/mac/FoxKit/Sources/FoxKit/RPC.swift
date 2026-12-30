@@ -31,7 +31,7 @@ private final class Subscription {
 
   func start(_ shell: ShellProjection) throws -> String {
     switch feed {
-    case .setup(let tag, let payload, _): return try request(id, tag, payload)
+    case .decoded(let tag, let payload, _, _): return try request(id, tag, payload)
     case .terminals: return try request(id, Wire.terminals, [String: String]())
     case .shell:
       return try request(
@@ -63,7 +63,7 @@ private final class Subscription {
   ) throws {
     let decoder = JSONDecoder()
     switch feed {
-    case .setup(_, _, let c): c.yield(data)
+    case .decoded(_, _, _, let c): c.yield(data)
     case .terminals(let c):
       for item in try decoder.decode(Chunk<TerminalChange>.self, from: data).values {
         if let all = item.terminals {
@@ -178,7 +178,7 @@ actor Link {
       if shell.cursor.sequence != nil { c.yield(shell.state) }
       if feeds[shellKey] != nil { return }
       key = shellKey
-    case .setup(_, _, let c):
+    case .decoded(_, _, _, let c):
       key = UUID()
       c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
     case .terminals(let c):
@@ -508,7 +508,11 @@ actor Link {
     shell.state.stale = true
     socket = nil
     for id in Array(pending.keys) { fail(id) }
-    for sub in feeds.values {
+    for (key, sub) in Array(feeds) {
+      if case .decoded(_, _, false, _) = sub.feed {
+        finish(key, FoxClientError.disconnected)
+        continue
+      }
       if case .timeline(_, let c) = sub.feed { c.yield(.stale(true)) }
       sub.id = ""
     }

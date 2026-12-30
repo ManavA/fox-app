@@ -197,3 +197,95 @@ struct SavedWorkspace: Codable {
     }
   }
 }
+
+
+extension NewChatChoices {
+  mutating func moveToProject(_ project: Project?) {
+    projectID = project?.id
+    folder = nil
+    branch = nil
+    scratch = nil
+    commandID = UUID().uuidString
+  }
+}
+
+extension Draft {
+  func moveToProject(_ project: Project?) {
+    newChat?.moveToProject(project)
+    registeredFolder = false
+    pendingFirstMessage = nil
+  }
+
+  var projectDraftSnapshot: SavedWorkspace.Message {
+    .init(text: text, files: files, freshContext: freshContext, newChat: newChat, selection: selection)
+  }
+}
+
+extension SavedWorkspace.Message {
+  mutating func moveToProject(_ project: Project?) {
+    newChat?.moveToProject(project)
+    pendingFirstMessage = nil
+    if project == nil { self = .init(text: text, files: [], freshContext: freshContext, newChat: newChat, selection: selection) }
+  }
+
+  @MainActor func restoreProjectDraft(_ preferences: Preferences) -> Draft {
+    let draft = Draft(preferences)
+    draft.text = text
+    draft.files = files
+    draft.freshContext = freshContext == true
+    draft.newChat = newChat
+    draft.selection = selection
+    return draft
+  }
+}
+
+extension SavedWorkspace {
+  mutating func removeMovedProjectDrafts(_ ids: Set<String>) {
+    for id in ids { drafts[id] = nil }
+    Self.removeDraftTabs(ids, from: &tabs)
+    for index in windows?.indices ?? 0..<0 {
+      if var tabs = windows?[index].tabs {
+        Self.removeDraftTabs(ids, from: &tabs)
+        windows?[index].tabs = tabs
+      }
+    }
+  }
+
+  static func removeDraftTabs(_ draftIDs: Set<String>, from tabs: inout Tabs) {
+    for id in draftIDs {
+      let pane = Pane.chat(id)
+      guard let tab = tabs.containing(pane), let layout = tabs.layouts[tab] else { continue }
+      if let next = layout.removing(pane) { tabs.replace(tab, with: next) }
+      else { tabs.close(tab) }
+    }
+  }
+}
+
+extension Workspace {
+  func storeMovedProjectDrafts(_ drafts: [String: SavedWorkspace.Message], on destination: Destination) async throws {
+    let key = try await NativeKeychain().workspaceKey(destination)
+    let defaults = UserDefaults.standard
+    var saved: SavedWorkspace
+    if let data = defaults.data(forKey: destination.key) {
+      saved = try SavedWorkspace.open(data, using: key)
+    } else {
+      saved = SavedWorkspace(self)
+      saved.tabs = Tabs()
+      saved.drafts = [:]
+      saved.pins = nil
+      saved.recentDraftFolders = nil
+      saved.windows = nil
+      #if !FOX_STORE
+        saved.recoveredDrafts = nil
+        saved.tabTitles = nil
+      #endif
+    }
+    let activeTab = saved.tabs.active
+    for (id, draft) in drafts {
+      saved.drafts[id] = draft
+      saved.tabs.open(id)
+    }
+    if let activeTab { saved.tabs.active = activeTab }
+    defaults.set(try saved.sealed(using: key), forKey: destination.key)
+  }
+}

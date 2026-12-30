@@ -13,6 +13,7 @@ import FoxKit
     private let fade = SettingsScrollFade()
     private let embedded: Bool
     private let appearancePage: Bool
+    private let projectsPage: Bool
     private var sections: [Section] = []
     private var current: Section {
       if let section = sections.last { return section }
@@ -24,14 +25,16 @@ import FoxKit
       let title: NSTextField
       let card: Surface
       let gapAfter: CGFloat?
+      let subtitle: NSTextField?
       var items: [SettingsItem] = []
     }
 
-    init(_ style: Style, general: Bool = false, embedded: Bool = false, appearancePage: Bool = false) {
+    init(_ style: Style, general: Bool = false, embedded: Bool = false, appearancePage: Bool = false, projectsPage: Bool = false) {
       self.style = style
       self.general = general
       self.embedded = embedded
       self.appearancePage = appearancePage
+      self.projectsPage = projectsPage
       super.init(frame: .zero)
       drawsBackground = false
       hasVerticalScroller = true
@@ -55,10 +58,11 @@ import FoxKit
       if general && !embedded { put(fade, 0, 0, contentSize.width, 18) }
       let width = max(0, min(778, contentSize.width - (embedded ? 4 : general ? 60 : 12)))
       let left = floor((contentSize.width - width) / 2)
-      var y: CGFloat = embedded ? 1 : appearancePage ? 34 : general ? 29 : 4
+      var y: CGFloat = embedded ? 1 : projectsPage ? 24 : appearancePage ? 34 : general ? 29 : 4
       for (sectionIndex, section) in sections.enumerated() {
         let items = section.items.filter { !$0.isHidden }
         section.title.isHidden = items.isEmpty
+        section.subtitle?.isHidden = items.isEmpty
         section.card.isHidden = items.isEmpty
         guard !items.isEmpty else { continue }
         if !section.title.stringValue.isEmpty {
@@ -67,12 +71,16 @@ import FoxKit
           switch (appearancePage, section.title.stringValue) {
           case (true, "Look"): y += 22
           case (true, "Terminal"): y += 26
-          default: y += 33
+          default: y += projectsPage ? 35 : 33
           }
+        }
+        if let subtitle = section.subtitle {
+          body.put(subtitle, left + 16, y - 7, width - 32, 17)
+          y += 17
         }
         var rowY: CGFloat = 0
         for (index, item) in items.enumerated() {
-          let height = item.place(width: width, separated: index > 0, appearancePage: appearancePage)
+          let height = item.place(width: width, separated: index > 0, appearancePage: appearancePage, projectsPage: projectsPage)
           section.card.put(item, 0, rowY, width, height)
           rowY += height
         }
@@ -126,7 +134,7 @@ import FoxKit
       needsLayout = true
     }
 
-    func section(_ title: String, framed: Bool = true, gapAfter: CGFloat? = nil) {
+    func section(_ title: String, framed: Bool = true, gapAfter: CGFloat? = nil, subtitle: String? = nil) {
       let card = Surface()
       if framed {
         card.paint(style.panel, 8, style.line.withAlphaComponent(general ? 0.75 : 0.4))
@@ -135,7 +143,9 @@ import FoxKit
       let label = style.label(general ? NativeStrings.text(title) : title, general ? 1 : 0, style.text, .semibold)
       if !title.isEmpty { body.addSubview(label) }
       body.addSubview(card)
-      sections.append(Section(title: label, card: card, gapAfter: gapAfter))
+      let caption = subtitle.map { style.label($0, -2.5, style.muted) }
+      if let caption { body.addSubview(caption) }
+      sections.append(Section(title: label, card: card, gapAfter: gapAfter, subtitle: caption))
     }
 
     func item(
@@ -147,7 +157,7 @@ import FoxKit
       let section = current
       let item = SettingsItem(
         style, title, state,
-        icon: general ? "" : icon, image: image, details: details, controls: controls,
+        icon: general && !projectsPage ? "" : icon, image: image, details: details, controls: controls,
         multilineTitle: multilineTitle, general: general, link: link, status: status, reset: reset, below: below,
         stateColor: stateColor, liveStatus: liveStatus)
       section.card.addSubview(item)
@@ -307,22 +317,23 @@ import FoxKit
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func place(width: CGFloat, separated: Bool, appearancePage: Bool = false) -> CGFloat {
+    func place(width: CGFloat, separated: Bool, appearancePage: Bool = false, projectsPage: Bool = false) -> CGFloat {
       if let block {
         title.isHidden = true
         state.isHidden = true
         separator.isHidden = true
         let compact = appearancePage && ["Look", "Color scheme", "Terminal settings scope"].contains(name)
-        let inset: CGFloat = appearancePage && ["Look", "Color scheme"].contains(name) ? 0 : 8
+        let inset: CGFloat = projectsPage || appearancePage && ["Look", "Color scheme"].contains(name) ? 0 : 8
         let contentWidth = width - inset * 2
         let contentHeight = (block.view as? AppearanceThemeCards)?.height(for: contentWidth)
           ?? (block.view as? AppearanceTerminalScopeBar)?.height(for: contentWidth)
+          ?? (block.view as? ProjectScopeBar)?.height(for: contentWidth)
           ?? block.view.intrinsicContentSize.height
         let height = max(0, block.height ?? contentHeight)
-        put(block.view, inset, compact ? 0 : 6, contentWidth, height)
-        return height + (compact ? 0 : 12)
+        put(block.view, inset, compact || projectsPage ? 0 : 6, contentWidth, height)
+        return height + (compact || projectsPage ? 0 : 12)
       }
-      let left: CGFloat = icon.image == nil ? 16 : 43
+      let left: CGFloat = icon.image == nil ? 16 : projectsPage ? 39 : 43
       let hasState = !state.stringValue.isEmpty
       let titleHeight = ceil(title.font?.boundingRectForFont.height ?? 16) + 2
       let stateHeight = ceil(state.font?.boundingRectForFont.height ?? 15) + 2
@@ -342,19 +353,20 @@ import FoxKit
         default: choiceWidth = 160
         }
         let preferredWidth: CGFloat
-        if control is Choice { preferredWidth = choiceWidth }
+        if let mark = control as? ProjectSettingsMark { preferredWidth = mark.intrinsicContentSize.width }
+        else if control is Choice { preferredWidth = choiceWidth }
         else if (control as? ActionButton)?.toolTip == "Customize Sidebar chat rows" { preferredWidth = 160 }
         else if (control as? NSTextField)?.stringValue == "Blink" { preferredWidth = 30 }
-        else if control is NSTextField { preferredWidth = general ? 64 : 220 }
+        else if control is NSTextField { preferredWidth = projectsPage ? 256 : general ? 64 : 220 }
         else if general, control is GeneralClock { preferredWidth = max(70, intrinsic + 6) }
         else if general, (control as? ActionButton)?.toolTip == "Set up Phone" { preferredWidth = max(63, intrinsic + 6) }
-        else { preferredWidth = intrinsic + 6 }
-        let controlWidth = min(max(36, preferredWidth), max(36, floor(width * 0.40)))
+        else { preferredWidth = intrinsic + (projectsPage ? 14 : 6) }
+        let controlWidth = min(max(control is ProjectSettingsMark ? 24 : 36, preferredWidth), max(36, floor(width * 0.40)))
         right -= controlWidth
-        let height = control is NSSwitch ? (general ? 22 : control.intrinsicContentSize.height) : 28
+        let height = control is ProjectSettingsMark ? 24 : control is NSSwitch ? (general ? 22 : control.intrinsicContentSize.height) : 28
         let controlContentWidth = control is NSSwitch ? (general ? 34 : intrinsic) : controlWidth
         positions.append((control, right + controlWidth - controlContentWidth + (general && control is NSSwitch ? 2 : 0), controlContentWidth, height))
-        right -= 12
+        right -= projectsPage ? 8 : 12
       }
       let labelWidth = max(1, (stacked ? width - 16 : right) - left)
       let titleWidth = reset == nil ? labelWidth : max(1, labelWidth - 24)
@@ -377,7 +389,8 @@ import FoxKit
             y += stateHeight
           }
         }
-        put(state, left, top + titleSize + (general ? 5 : 2), labelWidth, max(stateHeight, height))
+        let stateLeft: CGFloat = projectsPage ? 16 : left
+        put(state, stateLeft, top + titleSize + (general ? 5 : 2), labelWidth + left - stateLeft, max(stateHeight, height))
         y += max(stateHeight, height) + 2
       }
       if let status, !status.stringValue.isEmpty {
@@ -403,7 +416,7 @@ import FoxKit
         let labelLength = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 13)]).width
         put(reset, left + min(titleWidth, ceil(labelLength)) + 4, titleY - 1, 20, 20)
       }
-      if general && icon.image != nil { put(icon, 15, titleY + 3, 10, 10) }
+      if general && icon.image != nil { put(icon, projectsPage ? 16 : 15, titleY + 3, projectsPage ? 12 : 10, projectsPage ? 12 : 10) }
       else { put(icon, 14, (rowHeight - 19) / 2, 19, 19) }
       for (control, x, controlWidth, height) in positions {
         if stacked, controls.count == 1 {
