@@ -5,18 +5,18 @@ description: Builds a feature, bug fix or behavior change test-first. Use when a
 
 # Build
 
-Implement in vertical slices, each proven by a test you watched fail and then pass.
+Prove behaviour changes in vertical slices. For docs or mechanical edits, check what changed.
 
 ## 1. Set up
 
 - **Find the repo's own commands and test policy**: build, single test, full suite, lint, typecheck, and which of them CI runs. Read CLAUDE.md/AGENTS.md, package scripts, Makefile and CI config.
 - Starting a plan (not a single fix) on `main` or `master`: create a branch before the first edit, without asking, and name it in your report. Stay on main when the user or the project's rules say so.
-- Working from a plan: keep a ledger beside it, one line per task done and one `Ruling: <decision> - <why>` per conflict you decided.
+- Read any linked spec with the ticket. Record the starting commit for final review. Keep a ledger beside the plan with each task done and each `Ruling: <decision> - <why>`.
 
 ## 2. Each slice
 
-1. Write one test at the agreed seam. Run it and check it fails on its assertion, not on an import error or zero tests run. Cases that differ only in input and expected value share one table-driven test.
-2. Write the least code that passes. Run that test again.
+1. For changed behaviour, write one test at the agreed seam using existing setup. Watch its assertion fail. Table-drive cases that differ only in input and expected value.
+2. Write the least code that passes. Re-run the test. Keep working scripts in the checkout.
 3. Commit when the repo's rules allow, with the tool `t3_worktree_commit` if you have it, not with git. Refactor only once green.
 
 If the code came first, keep it. Write its test, then break the line under test once to show the test can fail, and reverse that edit by hand (`git checkout` would drop uncommitted work).
@@ -33,12 +33,12 @@ Work task after task without asking "should I continue?". Stop and ask only for:
 
 After the last slice and its ledger line:
 
-1. Run lint and typecheck once, and fix what they report.
+1. Run applicable lint and type checks once.
 2. Run `fox tests diff --run` once, in the background when the build is slow. It runs only the tests that reach the branch's work, committed or not, under a CPU and memory cap, and stores the result for this exact tree, so later steps read it. A commit keeps the result; an edit voids it. Exit 0 means they passed; a timeout or "nothing ran" is not a pass.
-3. The full suite belongs to CI. Without CI, run `fox tests --all --run` instead of step 2. The repo's test policy overrides both; report any suite you deferred and where it will run.
+3. Obey local test limits first. Leave full suites to CI. Without CI, use `fox tests --all --run` instead of step 2 if allowed. Report deferrals.
 
 Without fox-db 0.4.0, or when your sandbox stops a `fox` command, ask nobody to approve it: find consumers with `fox_graph` or repository search. Run the project's affected tests with CI, or its full suite without CI, subject to repo policy.
 
-Done when every acceptance criterion holds with a test seen failing then passing (where behaviour does not change, the existing tests still passing), the docs that name a changed flag, option, default or public API are updated, and the work is committed if the repo's rules allow. For a plan-driven change, or one past about 100 changed lines, call the Skill tool with `fox-dev:review`, then `fox-dev:ship`; anything smaller goes straight to `fox-dev:ship`.
+Done when acceptance holds, changed behaviour has red and green evidence, affected docs name changed flags, options, defaults and APIs, and the work is committed if repo rules allow. For planned work or over about 100 changed lines, call the Skill tool with `fox-dev:review` from the starting commit, then `fox-dev:ship`. Smaller changes go to `fox-dev:ship`.
 
 Derived from: mattpocock-skills tdd, implement; superpowers test-driven-development, executing-plans; agent-skills test-driven-development, incremental-implementation (MIT, see NOTICE.md).

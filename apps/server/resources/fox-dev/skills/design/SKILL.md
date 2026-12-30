@@ -49,7 +49,7 @@ When the conversation is about what the domain's words mean, work the model acti
 
 - **Challenge conflicts**: "the glossary says a cancellation is X, you seem to mean Y; which is it?"
 - **Sharpen fuzzy words**: "account" could be the Customer or the User; propose one precise term for each.
-- **Qualify generic nouns** (action, event, status, type) that would mean two things in one context with the concept that owns them: Message Action, not Action.
+- **Qualify generic nouns** (action, event, status, type) that would mean two things in one context with the owning concept (Message Action). Keep the shorter name where context makes it clear.
 - **Probe with scenarios**: invent concrete edge cases that force a boundary between two concepts.
 - **Cross-check the code**: when the user says how something works, check the code agrees and raise any contradiction.
 

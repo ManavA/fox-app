@@ -13,7 +13,7 @@ Fan out only for two or more tasks with disjoint files, no dependency and no sha
 ## 1. Isolate
 
 - **Exactly one writer per working tree.** Each implementer gets its own git worktree: `git worktree add --no-track -b <branch> <path> <base>` under an ignored directory (for a branch that already exists: `git worktree add <path> <branch>`, then `git merge --ff-only <base>`). Use the Agent tool's `isolation: "worktree"` only when `worktree.baseRef` is `"head"` and your HEAD is the base; otherwise it starts from the remote default branch.
-- Copy required ignored fixtures and config into the fresh tree or name them in the brief.
+- Verify the new tree's path and base before edits. Copy required ignored fixtures and config or name them in the brief.
 
 ## 2. Brief with pointers
 
@@ -21,7 +21,7 @@ Write each brief from [brief.md](brief.md). A brief is **pointers plus a code pa
 
 Use `fox-dev:implementer` for one task and `fox-dev:reviewer` for a read-only review (`fox_dev_implementer` and `fox_dev_reviewer` in Codex, when installed; otherwise give the brief to a plain worker).
 
-Start a fresh worker per task without forking this session. Dispatch up to three unblocked tasks together, or more for light tests. Log task, worktree, base SHA and agent ID. On resume check commits and contact the worker. Before any retry, reassignment or inline takeover, confirm the prior writer exited or stop it and wait for termination. Silence proves nothing. Leave the model unset unless the task is mechanical or needs harder judgement.
+Start a fresh worker per task without forking. Dispatch up to three unblocked tasks together, or more for light tests. Log task, tree, base SHA and agent ID. On resume check commits and worker status. If pickup is unclear, check the worker before resending. Before retry, reassignment or takeover, confirm the writer exited or stop it and wait. Leave the model unset unless the task needs a different one.
 
 ## 3. Handle each report
 
@@ -34,7 +34,7 @@ Start a fresh worker per task without forking this session. Dispatch up to three
 1. Per task, dispatch a `fox-dev:reviewer` with the brief, the task's acceptance criteria, the diff range and the worker's test output. Give it the code, never your conclusion.
 2. Fix loop: send the findings back to the same implementer and log each round in the ledger (`T<N>: fix round <R>/3`). After round 3, re-dispatch on a stronger model for this task only, or take it inline. Read the count from the ledger, not from memory.
 3. Before each merge, run `fox radar <branch>` from the integration branch (`/foxdb:radar` watches all session). On exit 3, send the rows to that task's implementer: merge the integration branch into the worktree, fix, commit.
-4. Merge the approved branch into the integration branch, run the affected tests once (`fox tests diff --run --base <commit before the merge>`), and recompute the frontier. If a fix changed an interface, update the plan and the briefs of later tasks. Dispatch newly unblocked tasks.
+4. Merge the approved branch into the integration branch, run affected tests once if local policy allows (`fox tests diff --run --base <commit before the merge>`), and recompute the frontier. If a fix changed an interface, update the plan and the briefs of later tasks. Dispatch newly unblocked tasks.
 
 ## 5. Finish
 
@@ -49,6 +49,6 @@ Rulings and stop conditions are the same as in [build](../build/SKILL.md#3-stop-
 - `fox tests` runs one at a time per machine, so workers whose briefs name it do not overload it.
 - `fox dispatch --writer` holds one writer lease per repo, `--reviewer` for reviewers; `fox wait` blocks on them; `fox swarm run plan.toml` runs a whole plan with a review panel.
 
-`fox radar` and `fox tests` need fox-db 0.4.0. Without them, compare changed files and shared symbols before merging, run tests for each merge, and run one heavy command at a time.
+`fox radar` and `fox tests` need fox-db 0.4.0. Without them, compare changed files and shared symbols before merging, apply the same test limits, and run one heavy command at a time.
 
 Derived from: superpowers subagent-driven-development, dispatching-parallel-agents, using-git-worktrees; mattpocock-skills implement-spec; agent-skills references/orchestration-patterns (MIT, see NOTICE.md).
