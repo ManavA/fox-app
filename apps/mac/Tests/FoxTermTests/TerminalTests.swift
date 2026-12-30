@@ -1,0 +1,172 @@
+import AppKit
+import CGhostty
+import Foundation
+import FoxKit
+import Testing
+
+@testable import FoxTerm
+
+@Test func reconnect() {
+  let vt = Screen()
+  vt.replace(Data("first".utf8))
+  vt.feed(Data(" second".utf8))
+  vt.replace(Data("first second".utf8))
+  #expect(vt.lines.first == "first second")
+}
+
+@Test func liveInput() {
+  let screen = Screen()
+  var replies = Data()
+  screen.reply = { replies.append($0) }
+  screen.receive(.output(Data("stale".utf8)))
+  #expect(screen.lines.first == "")
+  screen.receive(.snapshot(Data("\u{1b}[6n\u{1b}[?2004h\u{1b}[>1u".utf8)))
+  #expect(replies.isEmpty)
+  screen.receive(.output(Data("\u{1b}[6n".utf8)))
+  #expect(replies == Data("\u{1b}[1;1R".utf8))
+  #expect(screen.paste("x\u{1b}[201~") == Data("\u{1b}[200~x [201~\u{1b}[201~".utf8))
+  #expect(screen.key(0, mods: 2, base: 97) == Data("\u{1b}[97;5u".utf8))
+  screen.receive(.snapshot(Data()))
+  #expect(screen.key(0, mods: 2, base: 97) == Data([1]))
+  #expect(screen.paste("x") == Data([120]))
+}
+
+@Test func kittyDirectImage() throws {
+  let vt = Screen()
+  vt.replace(Data("\u{1b}_Ga=T,f=24,s=1,v=1,c=2,r=1;/wAA\u{1b}\\".utf8))
+  vt.update()
+  let image = try #require(vt.images.first)
+  #expect(image.bytes == Data([255, 0, 0, 255]))
+  #expect(image.rect.z == 36)
+  let bitmap = try #require(image.bitmap)
+  let png = try #require(
+    NSBitmapImageRep(cgImage: bitmap).representation(using: .png, properties: [:]))
+  vt.replace(Data("\u{1b}_Ga=T,f=100,c=2,r=1;\(png.base64EncodedString())\u{1b}\\".utf8))
+  vt.update()
+  let decoded = try #require(vt.images.first)
+  #expect(decoded.bytes == image.bytes)
+  let renderer = try Renderer()
+  let output = try #require(renderer.bitmap(vt, Viewport()))
+  let pixel = try #require(
+    NSBitmapImageRep(cgImage: output).colorAt(x: 8, y: 8)?.usingColorSpace(.deviceRGB))
+  #expect(pixel.redComponent > 0.95 && pixel.blueComponent < 0.05)
+}
+
+@Test func keyboardAndMouseModes() {
+  let screen = Screen()
+  #expect(screen.key(0, mods: 4, base: 97, text: "a") == Data("\u{1b}a".utf8))
+  #expect(screen.key(0, mods: 4, consumed: 4, base: 97, text: "å") == Data("å".utf8))
+  #expect(screen.key(123) == Data("\u{1b}[D".utf8))
+  screen.feed(Data("\u{1b}[?1h\u{1b}[?1000h\u{1b}[?1006h".utf8))
+  #expect(screen.key(123) == Data("\u{1b}OD".utf8))
+  var bytes = [UInt8](repeating: 0, count: 128)
+  let n = ft_mouse(screen.vt, 0, 1, 0, 18, 19, 720, 456, &bytes, 128)
+  #expect(String(decoding: bytes.prefix(n), as: UTF8.self) == "\u{1b}[<0;3;2M")
+}
+
+@MainActor @Test func sessionView() async throws {
+  final class Replay: TerminalSession {
+    let pair = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
+    func events() -> AsyncThrowingStream<TerminalEvent, Error> { pair.stream }
+    func write(_ bytes: Data) async throws { pair.continuation.yield(.output(bytes)) }
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 720, height: 456))
+  #expect(view.terminalSize == TerminalSize(cols: 80, rows: 24))
+  let replay = Replay()
+  let finished = AsyncStream<Int>.makeStream()
+  view.onExit = {
+    finished.continuation.yield($0)
+    finished.continuation.finish()
+  }
+  view.connect(replay)
+  for event: TerminalEvent in [
+    .snapshot(Data("one".utf8)), .output(Data(" two".utf8)), .snapshot(Data("one two".utf8)),
+    .output(Data(" three".utf8)), .exit(0),
+  ] {
+    replay.pair.continuation.yield(event)
+  }
+  replay.pair.continuation.finish()
+  for await exit in finished.stream { #expect(exit == 0) }
+  let text = try #require(view.accessibilityValue() as? String)
+  #expect(text.split(separator: "\n") == ["one two three"])
+  view.setMarkedText(
+    "かな", selectedRange: NSRange(location: 2, length: 0),
+    replacementRange: NSRange(location: NSNotFound, length: 0))
+  #expect(view.markedRange().length == 2)
+  view.unmarkText()
+  #expect(!view.hasMarkedText())
+  view.disconnect()
+}
+
+@Test func historyAndLinks() {
+  let vt = Screen(cols: 12, rows: 2)
+  vt.replace(Data("old\r\none\r\n\u{1b}]8;;https://swift.org\u{7}二\u{1b}]8;;\u{7}".utf8))
+  #expect(vt.lines == ["one", "二"])
+  #expect(vt.selected(12...25) == "one\n二")
+  #expect(vt.link(12)?.host == "swift.org")
+  #expect(!vt.update())
+  vt.scroll(-1)
+  #expect(vt.lines == ["old", "one"])
+  vt.scroll(1)
+  vt.update()
+  #expect(vt.above.prefix(3).map(\.text).joined() == "old")
+}
+
+@Test func historySelection() {
+  let vt = Screen(cols: 8, rows: 2)
+  vt.replace(Data("old界\r\n123456789\r\nend".utf8))
+  vt.scroll(-10)
+  #expect(vt.selected(0...26) == "old界\n123456789\nend")
+  vt.feed(Data("\r\nnext".utf8))
+  #expect(vt.lines.first == "old界")
+  #expect(vt.selected(1...10, block: true) == "ld\n23")
+  #expect(vt.selected(2...9, block: true) == "ld\n23")
+  var rectangle = Viewport()
+  rectangle.block = true
+  rectangle.selection = 2...9
+  #expect(rectangle.contains(1, width: 1, cols: 8))
+  #expect(rectangle.contains(10, width: 1, cols: 8))
+  #expect(!rectangle.contains(8, width: 1, cols: 8))
+  #expect(vt.find("789") == 14...16)
+  #expect(vt.find("old界").map { vt.selected($0) } == "old界")
+}
+
+@MainActor @Test func copyModeAndServices() async throws {
+  final class History: TerminalSession {
+    func events() -> AsyncThrowingStream<TerminalEvent, Error> {
+      AsyncThrowingStream {
+        $0.yield(.snapshot(Data("old界\r\n123456789\r\nend".utf8)))
+        $0.yield(.exit(0))
+        $0.finish()
+      }
+    }
+    func write(_ bytes: Data) async throws {}
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 72, height: 38))
+  let done = AsyncStream<Int>.makeStream()
+  view.onExit = {
+    done.continuation.yield($0)
+    done.continuation.finish()
+  }
+  view.connect(History())
+  for await _ in done.stream {}
+  view.enterCopyMode(nil)
+  for key in ["g", "l", "b", "j", "l"] { view.moveCopyCursor(key) }
+  #expect(view.accessibilitySelectedText() == "ld\n23")
+  let board = NSPasteboard.withUniqueName()
+  defer { board.releaseGlobally() }
+  board.clearContents()
+  if board.setString("probe", forType: .string), board.string(forType: .string) == "probe" {
+    #expect(view.writeSelection(to: board, types: [.string]))
+    #expect(board.string(forType: .string) == "ld\n23")
+    print("Services pasteboard round trip checked")
+  } else {
+    print("Services pasteboard unavailable, only copy mode and AX text checked")
+  }
+  #expect(view.accessibilityString(for: NSRange(location: 0, length: 4)) == "old界")
+  view.selectAll(nil)
+  #expect(view.accessibilitySelectedText() == "old界\n123456789\nend")
+  view.disconnect()
+}

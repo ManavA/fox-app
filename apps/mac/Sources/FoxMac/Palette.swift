@@ -1,0 +1,136 @@
+import AppKit
+
+@MainActor struct Command {
+  let group, title, key: String
+  let flags: NSEvent.ModifierFlags
+  let run: () -> Void
+  init(
+    _ group: String, _ title: String, _ key: String = "", _ flags: NSEvent.ModifierFlags = .command,
+    _ run: @escaping () -> Void
+  ) {
+    self.group = group
+    self.title = title
+    self.key = key
+    self.flags = flags
+    self.run = run
+  }
+  var shortcut: String {
+    guard !key.isEmpty else { return "" }
+    let display =
+      key == String(UnicodeScalar(NSUpArrowFunctionKey)!)
+      ? "↑"
+      : key == String(UnicodeScalar(NSDownArrowFunctionKey)!)
+        ? "↓" : key == "\r" ? "↩" : key.uppercased()
+    return (flags.contains(.control) ? "⌃" : "") + (flags.contains(.option) ? "⌥" : "")
+      + (flags.contains(.shift) ? "⇧" : "") + (flags.contains(.command) ? "⌘" : "") + display
+  }
+}
+final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+  let field = NSSearchField()
+  let scroll = NSScrollView()
+  let empty = NSTextField(labelWithString: "No matches")
+  let table = NSTableView()
+  let s: Style
+  let all: [Command]
+  var choices: [Command]
+  var dismiss: (() -> Void)?
+  init(_ s: Style, _ commands: [Command], _ prompt: String) {
+    self.s = s
+    all = commands
+    choices = commands
+    super.init(frame: .zero)
+    paint(s.panel, s.terminal ? 0 : 14, s.accent)
+    layer?.shadowColor = NSColor.black.cgColor
+    layer?.shadowOpacity = 0.2
+    layer?.shadowRadius = 16
+    field.focusRingType = .none
+    field.delegate = self
+    field.placeholderString = prompt
+    field.setAccessibilityLabel(prompt)
+    field.font = s.font()
+    field.controlSize = .large
+    table.focusRingType = .none
+    table.headerView = nil
+    table.style = .plain
+    table.backgroundColor = .clear
+    table.selectionHighlightStyle = .none
+    table.rowHeight = max(31, s.size + 16)
+    table.addTableColumn(NSTableColumn(identifier: .init("Results")))
+    table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+    table.delegate = self
+    table.dataSource = self
+    table.target = self
+    table.action = #selector(performSelection)
+    scroll.drawsBackground = false
+    scroll.documentView = table
+    scroll.hasVerticalScroller = true
+    scroll.scrollerStyle = .overlay
+    empty.textColor = s.muted
+    empty.alignment = .center
+    filter()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func layout() {
+    super.layout()
+    put(field, 12, 12, bounds.width - 24, 34)
+    put(scroll, 10, 56, bounds.width - 20, bounds.height - 68)
+    put(empty, 10, 68, bounds.width - 20, 24)
+  }
+  func controlTextDidChange(_ obj: Notification) { filter() }
+  func filter() {
+    superview?.needsLayout = true
+    choices = all.filter {
+      field.stringValue.isEmpty
+        || ($0.title + " " + $0.group).localizedCaseInsensitiveContains(field.stringValue)
+    }
+    empty.isHidden = !choices.isEmpty
+    table.reloadData()
+    select(0)
+    table.setAccessibilityLabel(choices.isEmpty ? "No matches" : "Search results")
+  }
+  func select(_ i: Int) {
+    guard !choices.isEmpty else { return }
+    let index = min(max(0, i), choices.count - 1)
+    table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+    table.scrollRowToVisible(index)
+  }
+  func tableViewSelectionDidChange(_ notification: Notification) {
+    let rows = table.rows(in: table.visibleRect)
+    for i in rows.location..<NSMaxRange(rows) {
+      table.view(atColumn: 0, row: i, makeIfNecessary: false)?.paint(
+        i == table.selectedRow ? s.accent.withAlphaComponent(0.2) : .clear, s.terminal ? 0 : 6)
+    }
+  }
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    switch selector {
+    case #selector(moveDown(_:)): select(table.selectedRow + 1)
+    case #selector(moveUp(_:)): select(table.selectedRow - 1)
+    case #selector(insertNewline(_:)): performSelection()
+    case #selector(cancelOperation(_:)): dismiss?()
+    default: return false
+    }
+    return true
+  }
+  @objc func performSelection() {
+    guard choices.indices.contains(table.selectedRow) else { return }
+    let item = choices[table.selectedRow]
+    dismiss?()
+    item.run()
+  }
+  func numberOfRows(in tableView: NSTableView) -> Int { choices.count }
+  func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
+  {
+    let c = choices[row]
+    let cell = Surface(
+      frame: NSRect(x: 0, y: 0, width: tableColumn?.width ?? 300, height: table.rowHeight))
+    if row == table.selectedRow { cell.paint(s.accent.withAlphaComponent(0.2), s.terminal ? 0 : 6) }
+    let label = s.label(c.title, -1)
+    label.autoresizingMask = [.width]
+    let detail = s.label(c.shortcut.isEmpty ? c.group : c.shortcut, -2, s.muted)
+    detail.alignment = .right
+    detail.autoresizingMask = [.minXMargin]
+    cell.put(label, 9, 6, cell.frame.width - 124, table.rowHeight - 6)
+    cell.put(detail, cell.frame.width - 112, 6, 102, table.rowHeight - 6)
+    return cell
+  }
+}

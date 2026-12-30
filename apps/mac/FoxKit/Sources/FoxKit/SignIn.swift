@@ -1,0 +1,327 @@
+import Foundation
+
+public enum FoxClientError: Error, Equatable {
+  case invalidEndpoint, needsPairing
+  case incompatibleServer(Int)
+  case environmentChanged
+  case disconnected
+  case rejected(String)
+  case invalidFrame, unsupportedEncoding
+}
+
+public enum FoxCredential: Sendable {
+  case stored
+  case bearer(String)
+  case pairing(String)
+  /// Supply the short-lived token issued by the desktop host, never its signing secret.
+  case desktopBootstrap(@Sendable () async throws -> String)
+}
+
+struct Endpoint: Sendable {
+  let base: URL
+  let credential: FoxCredential
+
+  init(link: URL) throws {
+    guard var parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
+      parts.path.hasSuffix("/pair"), let fragment = parts.percentEncodedFragment,
+      let token = URLComponents(string: "?" + fragment)?.queryItems?.first(where: {
+        $0.name == "token"
+      })?.value,
+      !token.isEmpty
+    else { throw FoxClientError.invalidEndpoint }
+    parts.fragment = nil
+    parts.query = nil
+    parts.path.removeLast(5)
+    guard let base = parts.url else { throw FoxClientError.invalidEndpoint }
+    try self.init(base: base, credential: .pairing(token))
+  }
+
+  init(base: URL, credential: FoxCredential) throws {
+    guard let host = base.host, !host.isEmpty, base.user == nil, base.password == nil,
+      base.query == nil, base.fragment == nil, ["https", "http"].contains(base.scheme)
+    else {
+      throw FoxClientError.invalidEndpoint
+    }
+    if case .desktopBootstrap = credential, !["127.0.0.1", "localhost", "[::1]"].contains(host) {
+      throw FoxClientError.invalidEndpoint
+    }
+    self.base = base
+    self.credential = credential
+  }
+}
+
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
+extension WireDescriptor {
+  func validate(expectedID: String?) throws {
+    let version = orchestrationProtocolVersion ?? 1
+    guard version == Wire.version else { throw FoxClientError.incompatibleServer(version) }
+    guard expectedID == nil || expectedID == environmentId else {
+      throw FoxClientError.environmentChanged
+    }
+  }
+}
+
+actor SignIn {
+  private let endpoint: Endpoint
+  private let session: URLSession
+  private var grant: SessionGrant?
+  private let store: (any SessionStore)?
+  private var proof: ProofKey?
+  private var consumed = false
+  private var signedOut = false
+  private var renewal: Task<SessionGrant, Error>?
+  private let relay: Bool
+  private var environment: String?
+
+  init(
+    _ endpoint: Endpoint, expectedID: String?, store: (any SessionStore)? = nil,
+    proof: ProofKey? = nil, relay: Bool = false
+  ) {
+    self.store = store
+    self.proof = proof
+    self.relay = relay
+    self.endpoint = endpoint
+    environment = expectedID
+    let config = URLSessionConfiguration.ephemeral
+    config.urlCredentialStorage = nil
+    config.httpCookieStorage = nil
+    config.urlCache = nil
+    session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+  }
+  deinit { session.invalidateAndCancel() }
+
+  private func fetch<T: Decodable>(
+    _ path: String, token: String? = nil, form: Data? = nil, json: Data? = nil
+  )
+    async throws -> T
+  {
+    var req = URLRequest(url: endpoint.base.appending(path: path), timeoutInterval: 12)
+    if let token {
+      req.httpMethod = path == "api/auth/session" ? "GET" : "POST"
+      req.setValue(
+        (proof == nil ? "Bearer " : "DPoP ") + token, forHTTPHeaderField: "Authorization")
+    }
+    if let form {
+      req.httpMethod = "POST"
+      req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+      req.httpBody = form
+    }
+    if let json {
+      req.httpBody = json
+      req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    }
+    if let proof, token != nil || form != nil {
+      req.setValue(
+        try proof.sign(req.httpMethod ?? "GET", url: req.url!, token: token),
+        forHTTPHeaderField: "DPoP")
+    }
+    let (data, response) = try await session.data(for: req)
+    switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+    case 200..<300: return try JSONDecoder().decode(T.self, from: data)
+    case 401: throw FoxClientError.needsPairing
+    case 400 where form != nil, 403 where form != nil: throw FoxClientError.needsPairing
+    case 403: throw FoxClientError.rejected("Permission")
+    case 300..<400, 404: throw FoxClientError.invalidEndpoint
+    default: throw FoxClientError.disconnected
+    }
+  }
+
+  private func exchange(_ value: String, renew: Bool = false) async throws -> SessionGrant {
+    var form = URLComponents()
+    form.queryItems = [
+      .init(name: "grant_type", value: Wire.grant), .init(name: "subject_token", value: value),
+      .init(name: "subject_token_type", value: renew ? Wire.access : Wire.bootstrap),
+      .init(name: "requested_token_type", value: Wire.access),
+      .init(name: "client_label", value: "Fox Native"),
+    ]
+    let body = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    let result: WireToken = try await fetch("oauth/token", form: body?.data(using: .utf8))
+    guard result.token_type == (proof == nil ? "Bearer" : "DPoP"), result.expires_in > 0 else {
+      throw FoxClientError.needsPairing
+    }
+    let saved = SessionGrant(
+      token: result.access_token, expires: Date().addingTimeInterval(result.expires_in),
+      signingKey: proof?.key.rawRepresentation, renewable: proof != nil && !relay)
+    guard let environment, !signedOut else { throw FoxClientError.needsPairing }
+    grant = saved
+    if case .desktopBootstrap = endpoint.credential { return saved }
+    try await store?.save(
+      JSONEncoder().encode(saved), base: endpoint.base, environmentID: environment)
+    if signedOut {
+      try await forget()
+      throw FoxClientError.needsPairing
+    }
+    return saved
+  }
+  func forget() async throws {
+    signedOut = true
+    grant = nil
+    renewal?.cancel()
+    if let environment {
+      try await store?.save(nil, base: endpoint.base, environmentID: environment)
+    }
+  }
+  func pairingToken() async throws -> String {
+    struct Pair: Decodable { let credential: String }
+    guard let grant else { throw FoxClientError.disconnected }
+    let response: Pair = try await fetch(
+      "api/auth/pairing-token", token: grant.token, json: Data("{}".utf8))
+    return response.credential
+  }
+  func revoke(_ id: String) async throws {
+    struct Revoked: Decodable { let revoked: Bool }
+    guard let grant else { throw FoxClientError.disconnected }
+    let result: Revoked = try await fetch(
+      "api/auth/clients/revoke", token: grant.token, json: JSONEncoder().encode(["sessionId": id]))
+    guard result.revoked else { throw FoxClientError.rejected("Session") }
+  }
+  func refresh() async throws -> SessionGrant {
+    if let renewal { return try await renewal.value }
+    guard let grant, !signedOut else { throw FoxClientError.needsPairing }
+    let task = Task {
+      if case .desktopBootstrap(let issue) = endpoint.credential {
+        return try await exchange(issue())
+      }
+      guard grant.renewable else { throw FoxClientError.needsPairing }
+      return try await exchange(grant.token, renew: true)
+    }
+    renewal = task
+    defer { renewal = nil }
+    return try await task.value
+  }
+  func renewIfNeeded() async throws {
+    if let grant, grant.expires.timeIntervalSinceNow < 60, grant.renewable {
+      _ = try await refresh()
+    }
+  }
+  private func credential() async throws -> SessionGrant {
+    guard !signedOut, let environment else { throw FoxClientError.needsPairing }
+    if let grant { return grant }
+    switch endpoint.credential {
+    case .stored:
+      guard let data = try await store?.load(base: endpoint.base, environmentID: environment),
+        let saved = try? JSONDecoder().decode(SessionGrant.self, from: data)
+      else { throw FoxClientError.needsPairing }
+      proof = try saved.signingKey.map(ProofKey.init)
+      grant = saved
+      return saved
+    case .bearer(let value):
+      let saved = SessionGrant(
+        token: value, expires: .distantFuture, signingKey: nil, renewable: false)
+      grant = saved
+      return saved
+    case .desktopBootstrap(let issue): return try await exchange(issue())
+    case .pairing(let token):
+      guard !consumed else { throw FoxClientError.needsPairing }
+      consumed = true
+      if proof == nil { proof = ProofKey() }
+      return try await exchange(token)
+    }
+  }
+
+  private struct Session: Decodable {
+    let authenticated: Bool
+    let permissions, scopes: [String]?
+    let sessionId: String?
+  }
+  private func authorize(_ token: String) async throws -> (Session, WireTicket) {
+    let identity: Session = try await fetch("api/auth/session", token: token)
+    guard identity.authenticated else { throw FoxClientError.needsPairing }
+    return (identity, try await fetch("api/auth/websocket-ticket/rpc", token: token))
+  }
+  func open() async throws -> (URLSessionWebSocketTask, ServerInfo) {
+    let descriptor: WireDescriptor = try await fetch(".well-known/t3/environment")
+    try descriptor.validate(expectedID: environment)
+    environment = descriptor.environmentId
+    let identity: Session
+    let ticket: WireTicket
+    do {
+      let saved = try await credential()
+      if saved.expires.timeIntervalSinceNow < 60 && saved.renewable {
+        (identity, ticket) = try await authorize(refresh().token)
+      } else {
+        do { (identity, ticket) = try await authorize(saved.token) } catch FoxClientError
+          .needsPairing
+        { (identity, ticket) = try await authorize(refresh().token) }
+      }
+    } catch FoxClientError.needsPairing {
+      try? await forget()
+      throw FoxClientError.needsPairing
+    }
+    var url = URLComponents(
+      url: endpoint.base.appending(path: "ws"), resolvingAgainstBaseURL: false)
+    url?.scheme = endpoint.base.scheme == "https" ? "wss" : "ws"
+    url?.queryItems = [
+      .init(name: Wire.protocolKey, value: String(Wire.version)),
+      .init(name: "wsTicket", value: ticket.ticket),
+    ]
+    if let proof {
+      let signature = try proof.sign(
+        "GET", url: endpoint.base.appending(path: "ws"), token: ticket.ticket)
+      url?.queryItems?.append(.init(name: "dpop", value: signature))
+    }
+    guard let target = url?.url else { throw FoxClientError.invalidEndpoint }
+    let socket = session.webSocketTask(with: target)
+    socket.maximumMessageSize = 64 * 1024 * 1024
+    socket.resume()
+    return (
+      socket,
+      ServerInfo(
+        name: descriptor.label, version: descriptor.serverVersion,
+        environmentID: descriptor.environmentId, protocolVersion: Wire.version,
+        permissions: Set(identity.permissions ?? identity.scopes ?? []),
+        sessionID: identity.sessionId)
+    )
+  }
+}
+
+extension FoxClientError: LocalizedError {
+  public var errorDescription: String? {
+    switch self {
+    case .invalidEndpoint: "Check the server address and pairing link."
+    case .needsPairing: "Pair with this server again."
+    case .incompatibleServer(let v): "This server uses unsupported protocol version \(v)."
+    case .environmentChanged: "A different server answered at this address."
+    case .disconnected: "The connection was lost. Check the result before trying again."
+    case .rejected: "The server declined the request. Check your permissions and the chat status."
+    case .invalidFrame: "The server sent a response Fox could not read."
+    case .unsupportedEncoding: "Terminal input must be UTF-8."
+    }
+  }
+}
+
+extension SignIn {
+  func transfer(_ path: String, bytes: Data?, mime: String?) async throws -> Data {
+    let prefix = bytes == nil ? "/api/assets/" : "/api/attachments/upload/"
+    guard path.hasPrefix(prefix), !path.contains("\\"), !path.contains(".."),
+      let url = URL(string: path, relativeTo: endpoint.base)?.absoluteURL,
+      url.host == endpoint.base.host, url.path.hasPrefix(prefix)
+    else { throw FoxClientError.invalidEndpoint }
+    var request = URLRequest(
+      url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+    if let bytes {
+      request.httpMethod = "POST"
+      request.setValue(mime, forHTTPHeaderField: "Content-Type")
+      request.httpBody = bytes
+    }
+    let (stream, response) = try await session.bytes(for: request)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+      response.expectedContentLength <= 52_428_800
+    else { throw FoxClientError.rejected("Attachment transfer") }
+    var result = Data()
+    for try await byte in stream {
+      guard result.count < 52_428_800 else { throw FoxClientError.invalidFrame }
+      result.append(byte)
+    }
+    return result
+  }
+}

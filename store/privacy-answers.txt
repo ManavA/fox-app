@@ -1,0 +1,10 @@
+Proposed App Store Connect answers for Fox-App on macOS (installed as FoxApp)
+
+Tracking — No. Advertising identifiers, third-party analytics, profiling and data sales — None.
+Data collected by the developer or its partners — No, for independent user-operated servers and independently selected providers. No developer telemetry or developer-hosted account is built into this client.
+On-device storage — Server addresses, environment identifiers, preferences and encrypted tabs and drafts in the app container. Session credentials and workspace keys in the device-only Keychain.
+User-directed transfers — Authentication data, messages, submitted files and pictures, project operations, decisions and terminal input go to the selected server. The operator can observe connection information and retain data. Its AI providers may receive project and chat content.
+
+Mac answer — Data Not Collected. FoxApp on macOS has no Fox Link invitation, device pairing or relay transport. Nothing goes to the publisher in normal use. The manifest declares no collected types and no tracking.
+
+Before submitting the shared listing, check iOS separately and include any collection across both platforms. If iOS uses the publisher’s relay, assess device key hashes and pairing records, traffic counters, network addresses, invite names, push tokens and Cloudflare retention against the published service. Do not apply the Mac answer automatically to iOS.

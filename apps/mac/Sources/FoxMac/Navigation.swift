@@ -1,0 +1,427 @@
+import AppKit
+import FoxKit
+import WebKit
+
+extension ChatStatus {
+  var title: String {
+    switch self {
+    case .needsYou: "Needs you"
+    case .working: "Working"
+    case .done: "Done"
+    case .idle: "Idle"
+    }
+  }
+  var symbol: String {
+    switch self {
+    case .needsYou: "questionmark.circle.fill"
+    case .working: "circle.dotted"
+    case .done: "checkmark.circle"
+    case .idle: "circle"
+    }
+  }
+  func tint(_ s: Style) -> NSColor {
+    switch self {
+    case .needsYou: s.amber
+    case .working: s.accent
+    case .done: s.green
+    case .idle: s.muted
+    }
+  }
+}
+private final class ChatCell: NSTableCellView {
+  let actions = Surface()
+  var buildActions: (() -> Void)?
+  weak var time: NSTextField?
+  weak var name: NSTextField?
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+    addTrackingArea(
+      NSTrackingArea(
+        rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited],
+        owner: self))
+  }
+  override func mouseEntered(with event: NSEvent) { hover(true) }
+  override func mouseExited(with event: NSEvent) { hover(false) }
+  func hover(_ on: Bool) {
+    if on {
+      buildActions?()
+      buildActions = nil
+    }
+    actions.isHidden = !on
+    time?.isHidden = on
+    if let name { name.frame.size.width = max(0, bounds.width - name.frame.minX - (on ? 82 : 53)) }
+  }
+}
+
+final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
+  let table = NSTableView()
+  struct Entry {
+    let name: String
+    var chat: Chat?
+    var project: Project?
+    var fold: String?
+    var summary: String?
+    var depth: Int?
+  }
+  var entries = [Entry]()
+  var stopGroup: ((Chat) -> Void)?
+  var rename: ((Chat) -> Void)?
+  var archive: ((Chat) -> Void)?
+  var create: ((Project) -> Void)?
+  var choose: ((Chat) -> Void)?
+  var running = [String: String]()
+  var pins = Set<String>()
+  var pinned: (() -> Void)?
+  private var expanded = Set<String>()
+  private static func age(_ date: Date) -> String {
+    if date == .distantPast { return "" }
+    let minutes = Int(-date.timeIntervalSinceNow / 60)
+    if minutes < 1 { return "now" }
+    if minutes < 60 { return "\(minutes)m" }
+    if minutes < 1440 { return "\(minutes / 60)h" }
+    if minutes < 10080 { return "\(minutes / 1440)d" }
+    return date.formatted(.dateTime.month(.abbreviated).day())
+  }
+  private var minute: Timer?
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    minute?.invalidate()
+    if window != nil {
+      minute = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        MainActor.assumeIsolated { self?.table.reloadData() }
+      }
+    }
+  }
+  func togglePin(_ chat: Chat) {
+    pins.formSymmetricDifference([chat.id])
+    update(shell, active)
+    pinned?()
+  }
+  var opened = Set<String>()
+  var shell = ShellState()
+  var active: String?
+  var s: Style
+  init(_ s: Style) {
+    self.s = s
+    super.init(frame: .zero)
+    drawsBackground = false
+    hasVerticalScroller = true
+    scrollerStyle = .overlay
+    table.style = .plain
+    table.focusRingType = .none
+    table.selectionHighlightStyle = .none
+    table.headerView = nil
+    table.backgroundColor = .clear
+    table.intercellSpacing = .zero
+    let column = NSTableColumn(identifier: .init("Chats"))
+    column.resizingMask = .autoresizingMask
+    table.addTableColumn(column)
+    table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+    table.menu = NSMenu()
+    table.menu?.delegate = self
+    table.delegate = self
+    table.dataSource = self
+    table.setAccessibilityLabel("Chats and projects")
+    documentView = table
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func update(_ shell: ShellState, _ active: String?) {
+    self.shell = shell
+    self.active = active
+    entries = []
+    let sorted = shell.chats.sorted { $0.updatedAt > $1.updatedAt }
+    func section(_ name: String, _ rows: [Chat], project: Project? = nil) {
+      if rows.isEmpty && project == nil { return }
+      let key = project.map { "project:" + $0.id } ?? name
+      entries.append(
+        Entry(name: name + "   " + String(rows.count), project: project))
+      if let project, !opened.contains(project.id) { return }
+      var shown = rows
+      if rows.count > 6 && !expanded.contains(key) {
+        shown = Array(rows.prefix(6))
+        if let selected = rows.dropFirst(6).first(where: { $0.id == active }) {
+          shown[5] = selected
+        }
+      }
+      for chat in shown {
+        var summary = chat.pendingSummary ?? (chat.status == .working ? running[chat.id] : nil)
+        if let path = shell.projects.first(where: { $0.id == chat.projectID })?.path {
+          summary = summary?.replacingOccurrences(of: path + "/", with: "")
+        }
+        entries.append(
+          Entry(
+            name: chat.title, chat: chat,
+            summary: summary == chat.title || summary == "" ? nil : summary))
+      }
+      if rows.count > 6 {
+        entries.append(
+          Entry(
+            name: shown.count == rows.count ? "Show less" : "Show \(rows.count - shown.count) more",
+            fold: key))
+      }
+    }
+    for state in ChatStatus.allCases {
+      if state == .done {
+        section("Pinned", sorted.filter { !$0.needsYou && pins.contains($0.id) })
+      }
+      section(
+        state.title, sorted.filter { $0.status == state && ($0.needsYou || !pins.contains($0.id)) })
+    }
+    if !shell.groups.isEmpty {
+      entries.append(Entry(name: "Agent groups"))
+      for (chat, depth) in shell.agentTree {
+        entries.append(
+          Entry(
+            name: chat.title, chat: chat,
+            summary: (depth == 0 ? "Lead" : "Worker") + " · " + chat.status.title, depth: depth))
+      }
+    }
+    entries.append(Entry(name: "Projects"))
+    for p in shell.projects {
+      section(
+        p.name, sorted.filter { $0.projectID == p.id }, project: p)
+    }
+    table.reloadData()
+    if let i = entries.firstIndex(where: { $0.chat?.id == active && active != nil }) {
+      table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
+    }
+  }
+  func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
+  func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+    max(33, s.size + 18) + (entries[row].summary == nil ? 0 : s.size + 3)
+  }
+  func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+    return entries[row].chat != nil
+  }
+  func toggleProject(_ id: String) {
+    opened.formSymmetricDifference([id])
+    update(shell, active)
+    if let i = entries.firstIndex(where: { $0.project?.id == id }) { table.scrollRowToVisible(i) }
+  }
+  func tableViewSelectionDidChange(_ notification: Notification) {
+    let i = table.selectedRow
+    if entries.indices.contains(i), let chat = entries[i].chat, chat.id != active { choose?(chat) }
+  }
+  func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
+  {
+    let e = entries[row]
+    let h = self.tableView(tableView, heightOfRow: row)
+    let w = tableColumn?.width ?? 250
+    let cell = ChatCell(frame: NSRect(x: 0, y: 0, width: w, height: h))
+    if let key = e.fold {
+      let b = s.button(e.name) { [weak self] in
+        guard let self else { return }
+        expanded.formSymmetricDifference([key])
+        update(shell, active)
+      }
+      b.alignment = .left
+      b.contentTintColor = s.accent
+      cell.put(b, 12, 0, w - 16, h)
+      return cell
+    }
+    if let project = e.project {
+      let open = opened.contains(project.id)
+      let b = s.button("  " + e.name, open ? "chevron.down" : "chevron.right") {
+        [weak self] in
+        self?.toggleProject(project.id)
+      }
+      b.imagePosition = .imageLeading
+      b.alignment = .left
+      b.font = s.font(-1, .medium)
+      b.setAccessibilityLabel((open ? "Collapse " : "Expand ") + project.name)
+      b.autoresizingMask = [.width]
+      cell.put(b, 24, 0, w - 28, h)
+      let dot = Surface()
+      let colors = [s.accent, s.green, s.keyword, s.amber]
+      dot.paint(colors[(shell.projects.firstIndex(of: project) ?? 0) % colors.count], 4)
+      cell.put(dot, 9, floor(h / 2) - 4, 8, 8)
+      return cell
+    }
+    guard let chat = e.chat else {
+      cell.put(s.label(e.name, -3, s.muted, .semibold), 8, 3, w - 10, 18)
+      return cell
+    }
+    let selected = chat.id == active
+    if selected { cell.paint(s.accent.withAlphaComponent(0.16), s.terminal ? 0 : 8) }
+    let y = h - floor((max(33, s.size + 18) + s.size + 4) / 2)
+    let indent = CGFloat(min(4, e.depth ?? 0)) * 16
+    var left: CGFloat = 10 + indent
+    if chat.status != .idle {
+      let glyph = chat.unread && chat.status == .done ? "checkmark.circle.fill" : chat.status.symbol
+      let icon = NSImageView(
+        image: NSImage(systemSymbolName: glyph, accessibilityDescription: chat.status.title)!)
+      icon.contentTintColor = chat.status.tint(s)
+      cell.put(icon, 8 + indent, y + 2, 16, 16)
+      left = 30 + indent
+    }
+    let label = s.label(chat.title, -1, s.text, selected || chat.unread ? .semibold : .regular)
+    label.autoresizingMask = [.width]
+    label.setAccessibilityLabel("\(chat.title), \(chat.status.title)")
+    cell.name = label
+    cell.put(label, left, y, w - left - 53, s.size + 4)
+    if let summary = e.summary {
+      let detail = s.label(summary, -3, s.muted)
+      detail.autoresizingMask = [.width]
+      cell.put(detail, left, 5, w - left - 12, s.size + 1)
+    }
+    let time = s.label(Self.age(chat.updatedAt), -4, s.muted)
+    time.alignment = .right
+    time.autoresizingMask = [.minXMargin]
+    cell.time = time
+    cell.put(time, w - 54, y + 1, 45, s.size + 2)
+    let pin = pins.contains(chat.id)
+    cell.put(cell.actions, w - 80, y - 3, 78, 26)
+    cell.actions.autoresizingMask = [.minXMargin]
+    cell.buildActions = { [weak cell, weak self] in
+      guard let self, let cell else { return }
+      let buttons = [
+        s.button(pin ? "Unpin" : "Pin", pin ? "pin.slash" : "pin") { [weak self] in
+          self?.togglePin(chat)
+        },
+        s.button("Archive", "archivebox") { [weak self] in self?.archive?(chat) },
+        s.button("More", "ellipsis") { [weak self, weak cell] in
+          guard let self, let cell else { return }
+          let menu = NSMenu()
+          populate(menu, e)
+          menu.popUp(positioning: nil, at: NSPoint(x: cell.bounds.width - 22, y: 0), in: cell)
+        },
+      ]
+      for (i, b) in buttons.enumerated() { cell.actions.put(b, CGFloat(i * 25), 0, 25, 26) }
+    }
+    cell.hover(false)
+    cell.toolTip = [chat.title, e.summary, chat.updatedAt.formatted()].compactMap { $0 }.joined(
+      separator: "\n")
+    return cell
+  }
+}
+
+final class DragHandle: Surface {
+  var vertical = true
+  var drag: ((CGFloat) -> Void)?
+  override func resetCursorRects() {
+    addCursorRect(bounds, cursor: vertical ? .resizeLeftRight : .resizeUpDown)
+  }
+  override func mouseDragged(with event: NSEvent) {
+    if let p = superview?.convert(event.locationInWindow, from: nil) { drag?(vertical ? p.x : p.y) }
+  }
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.separatorColor.setFill()
+    (vertical
+      ? NSRect(x: bounds.midX.rounded(), y: 0, width: 1, height: bounds.height)
+      : NSRect(x: 0, y: bounds.midY.rounded(), width: bounds.width, height: 1)).fill()
+  }
+}
+
+final class TabButton: NSButton {
+  var drop: ((NSPoint) -> Void)?
+  var select: (() -> Void)?
+  private var start = NSPoint.zero
+  override func mouseDown(with event: NSEvent) { start = event.locationInWindow }
+  override func mouseDragged(with event: NSEvent) { alphaValue = 0.55 }
+  override func mouseUp(with event: NSEvent) {
+    alphaValue = 1
+    let p = event.locationInWindow
+    if hypot(p.x - start.x, p.y - start.y) > 5 { drop?(p) } else { select?() }
+  }
+  @objc func activateTab() { select?() }
+}
+
+func webAddress(_ input: String) -> URL? {
+  guard let url = URL(string: input), let scheme = url.scheme?.lowercased(),
+    ["https", "http"].contains(scheme), let host = url.host, !host.isEmpty, url.user == nil,
+    url.password == nil
+  else { return nil }
+  return url
+}
+final class Browser: Surface, NSTextFieldDelegate {
+  let address = NSTextField()
+  let back, go, reload: ActionButton
+  let empty: NSTextField
+  var page: WKWebView?
+  init(_ s: Style, _ initial: String = "") {
+    reload = s.button("Reload", "arrow.clockwise") {}
+    back = s.button("Back", "chevron.left") {}
+    go = s.button("Open page", "arrow.right") {}
+    empty = s.label("Enter a web address to begin", -1, s.muted)
+    super.init(frame: .zero)
+    paint(s.canvas)
+    empty.alignment = .center
+    address.placeholderString = "https://…"
+    address.setAccessibilityLabel("Web address")
+    address.stringValue = initial
+    address.target = self
+    address.action = #selector(loadPage)
+    go.run = { [weak self] in self?.loadPage() }
+    reload.run = { [weak self] in self?.page?.reload() }
+    reload.isEnabled = false
+    back.run = { [weak self] in self?.page?.goBack() }
+    if !initial.isEmpty { loadPage() }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  @objc func loadPage() {
+    #if !FOX_STORE
+      guard let url = webAddress(address.stringValue) else {
+        empty.stringValue = "Use an HTTP or HTTPS address"
+        empty.isHidden = false
+        page?.isHidden = true
+        return
+      }
+      if page == nil {
+        page = WKWebView()
+        needsLayout = true
+      }
+      empty.isHidden = true
+      page?.isHidden = false
+      reload.isEnabled = true
+      page?.load(URLRequest(url: url))
+    #endif
+  }
+  override func layout() {
+    super.layout()
+    put(back, 6, 7, 26, 26)
+    put(reload, 35, 7, 26, 26)
+    put(address, 65, 8, bounds.width - 101, 24)
+    put(go, bounds.width - 32, 7, 26, 26)
+    put(empty, 10, bounds.midY, bounds.width - 20, 24)
+    if let page { put(page, 0, 40, bounds.width, bounds.height - 40) }
+  }
+}
+
+extension SourceList: NSMenuDelegate {
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    menu.removeAllItems()
+    let index = table.clickedRow
+    guard entries.indices.contains(index) else { return }
+    populate(menu, entries[index])
+  }
+  private func populate(_ menu: NSMenu, _ entry: Entry) {
+    guard entry.chat != nil || entry.project != nil else { return }
+    var titles =
+      entry.chat.map { [pins.contains($0.id) ? "Unpin" : "Pin", "Rename…", "Archive"] } ?? [
+        "New Chat"
+      ]
+    if entry.depth != nil { titles.append("Stop Agent Group…") }
+    for title in titles {
+      let item = menu.addItem(withTitle: title, action: #selector(contextAction), keyEquivalent: "")
+      item.target = self
+      item.representedObject = entry
+    }
+  }
+  @objc private func contextAction(_ sender: NSMenuItem) {
+    guard let entry = sender.representedObject as? Entry else { return }
+    if let chat = entry.chat {
+      if sender.title == "Stop Agent Group…" {
+        stopGroup?(chat)
+      } else if ["Pin", "Unpin"].contains(sender.title) {
+        togglePin(chat)
+      } else if sender.title == "Archive" {
+        archive?(chat)
+      } else {
+        rename?(chat)
+      }
+    } else if let project = entry.project {
+      create?(project)
+    }
+  }
+}

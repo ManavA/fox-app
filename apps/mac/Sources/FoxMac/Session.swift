@@ -1,0 +1,150 @@
+import AppKit
+import CryptoKit
+import FoxKit
+import Security
+
+struct Destination: Codable, Equatable {
+  let base: URL
+  let environmentID: String
+  let local: Bool
+
+  static func origin(_ link: URL) throws -> URL {
+    guard var parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
+      parts.path.hasSuffix("/pair"), parts.fragment != nil, allows(parts)
+    else { throw FoxClientError.invalidEndpoint }
+    parts.fragment = nil
+    parts.query = nil
+    parts.path.removeLast(5)
+    guard let url = parts.url else { throw FoxClientError.invalidEndpoint }
+    return url
+  }
+  static func allows(_ parts: URLComponents) -> Bool {
+    guard let host = parts.host?.lowercased(), !host.isEmpty,
+      parts.user == nil, parts.password == nil
+    else { return false }
+    if parts.scheme == "https" { return true }
+    guard parts.scheme == "http" else { return false }
+    if ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host) { return true }
+    #if FOX_STORE
+      if host.hasSuffix(".local") {
+        return host.utf8.count <= 253 && host.split(separator: ".", omittingEmptySubsequences: false)
+          .allSatisfy { label in
+            (1...63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
+              && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+          }
+      }
+      if host.first == "[", host.last == "]" {
+        var address = in6_addr()
+        return inet_pton(AF_INET6, String(host.dropFirst().dropLast()), &address) == 1
+          && address.__u6_addr.__u6_addr8.0 == 0xfd
+      }
+      let bytes = host.split(separator: ".").compactMap { UInt8($0) }
+      guard bytes.count == 4, bytes.map(String.init).joined(separator: ".") == host else {
+        return false
+      }
+      let a = bytes[0], b = bytes[1]
+      return a == 10 || (a == 192 && b == 168) || (a == 172 && (16...31).contains(b))
+        || (a == 100 && (64...127).contains(b))
+    #else
+      return false
+    #endif
+  }
+
+  var key: String { "workspace." + base.absoluteString + "#" + environmentID }
+}
+
+actor NativeKeychain: SessionStore {
+  func workspaceKey(_ destination: Destination) throws -> SymmetricKey {
+    let account = "drafts#" + destination.environmentID
+    if let data = try load(base: destination.base, environmentID: account) {
+      guard data.count == 32 else { throw FoxClientError.invalidFrame }
+      return SymmetricKey(data: data)
+    }
+    let key = SymmetricKey(size: .bits256)
+    try save(key.withUnsafeBytes { Data($0) }, base: destination.base, environmentID: account)
+    return key
+  }
+  private func query(_ base: URL, _ id: String) -> [String: Any] {
+    #if FOX_STORE
+    let service = Bundle.main.bundleIdentifier!
+    #else
+    let service = "com.foxapp.native"
+    #endif
+    var query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+      kSecAttrAccount as String: base.absoluteString + "#" + id,
+      kSecAttrSynchronizable as String: false,
+    ]
+    #if FOX_STORE
+    query[kSecUseDataProtectionKeychain as String] = true
+    #endif
+    return query
+  }
+  func load(base: URL, environmentID: String) throws -> Data? {
+    var q = query(base, environmentID)
+    q[kSecReturnData as String] = true
+    var result: CFTypeRef?
+    let code = SecItemCopyMatching(q as CFDictionary, &result)
+    if code == errSecItemNotFound { return nil }
+    guard code == errSecSuccess else { throw FoxClientError.needsPairing }
+    return result as? Data
+  }
+  func save(_ value: Data?, base: URL, environmentID: String) throws {
+    var q = query(base, environmentID)
+    guard let value else {
+      let result = SecItemDelete(q as CFDictionary)
+      guard result == errSecSuccess || result == errSecItemNotFound else {
+        throw FoxClientError.needsPairing
+      }
+      return
+    }
+    let data = [kSecValueData as String: value]
+    var code = SecItemUpdate(q as CFDictionary, data as CFDictionary)
+    if code == errSecItemNotFound {
+      q[kSecValueData as String] = value
+      q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      code = SecItemAdd(q as CFDictionary, nil)
+    }
+    guard code == errSecSuccess else { throw FoxClientError.needsPairing }
+  }
+}
+
+struct SavedWorkspace: Codable {
+  func sealed(using key: SymmetricKey) throws -> Data {
+    let bytes = try JSONEncoder().encode(self)
+    guard let sealed = try AES.GCM.seal(bytes, using: key).combined else {
+      throw FoxClientError.invalidFrame
+    }
+    return sealed
+  }
+  static func open(_ data: Data, using key: SymmetricKey) throws -> Self {
+    let bytes = try AES.GCM.open(.init(combined: data), using: key)
+    return try JSONDecoder().decode(Self.self, from: bytes)
+  }
+  struct Message: Codable {
+    let text: String
+    let files: [Attachment]
+  }
+  var windows: [SavedWorkspace]?
+  var frame: String?
+  var pins: Set<String>?
+  var tabs: Tabs
+  var drafts: [String: Message]
+  @MainActor init(_ w: Workspace) {
+    pins = w.sidebar.pins
+    tabs = w.p.restore ? w.tabs : Tabs()
+    drafts = w.drafts.compactMapValues {
+      $0.text.isEmpty && $0.files.isEmpty ? nil : Message(text: $0.text, files: $0.files)
+    }
+  }
+  @MainActor func restore(_ w: Workspace) {
+    w.sidebar.pins = pins ?? []
+    if w.p.restore { w.tabs = tabs }
+    w.drafts = drafts.mapValues { item in
+      let draft = Draft(w.p)
+      draft.text = item.text
+      draft.files = item.files
+      return draft
+    }
+  }
+}

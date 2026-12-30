@@ -1,0 +1,17 @@
+Fox-App support for Mac (FoxApp)
+{{PUBLISHER}} · December 29, 2026
+Contact: enterprise@foxapp.us
+
+To explore without connecting, choose Try a sample project. Return with File → Connect to Server….
+
+To pair, open Settings → Access in Fox on the computer hosting your server. Choose your server and create a fresh pairing link. Paste it into FoxApp. Check the destination before confirming. Keep pairing links private.
+
+If you cannot connect, check that your server is running. A localhost address works only on the same Mac. For a different computer, use an HTTPS address reachable from your Mac with a certificate it trusts. FoxApp also accepts HTTP on this Mac, for .local names and for addresses in 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10 and fd00::/8. Anyone able to intercept unencrypted traffic could read or change it. Confirm only on a network you trust. For a local network connection, check System Settings → Privacy & Security → Local Network.
+
+Use the paperclip, drag files into the editor or paste a picture. Keep each picture within 10 MiB, each file within 50 MiB and the total within 80 MiB. Click an attachment to preview it.
+
+Use View → Changes to review the current chat’s checkout. View → FoxDB shows readiness, module relationships and saved decisions. Ready and Map need an indexed checkout and Fox CLI on the server.
+
+Enable Background alerts in Settings → General. Check the menu bar while another app is active. Open File → Quick Entry or enable its global shortcut in Settings → Shortcuts.
+
+To remove a session, choose File → Sign Out. You can also revoke access in the server’s Access settings. For help, include the app and macOS versions and the steps to reproduce the problem. Leave out pairing codes, server addresses, private project content and credentials.

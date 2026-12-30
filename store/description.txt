@@ -1,0 +1,7 @@
+Fox-App brings your coding conversations, code changes and terminals together on your Mac. Review a patch beside the discussion that led to it. When an agent asks to run a command, read the request and decide whether to allow it.
+
+Open agent groups to follow individual workers. Turn on background alerts or check the menu bar for waiting chats. Attach pictures and files, search with Command-K, and keep separate projects in tabs. Split a tab into as many as four panes to compare chats and watch terminal output side by side. Adjust text size or choose a light, dark, paper or terminal theme.
+
+Choose Try a sample project to explore Trail Atlas offline. Inspect a map fix in Changes, read the saved decision in FoxDB, answer a sample approval and see a recorded test run.
+
+For live projects, connect to a Fox server you run on this Mac, another Mac or a Linux computer. Open Settings → Access in Fox on the server and create a pairing link. Use HTTPS whenever possible. On your Mac the app appears as FoxApp. It asks before using unencrypted HTTP on a local or private network. Your server runs the commands and connects to the AI providers you configure.

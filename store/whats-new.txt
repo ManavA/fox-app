@@ -1,0 +1,1 @@
+Fox-App brings attachments, optional alerts, worker groups, movable panes, Changes and FoxDB to the Mac. Explore them in the Trail Atlas sample.

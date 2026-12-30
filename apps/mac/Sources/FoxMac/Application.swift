@@ -1,0 +1,503 @@
+import AppKit
+import CryptoKit
+import FoxKit
+
+#if FOX_STORE
+  let clientName = "FoxApp"
+#else
+  let clientName = "Fox"
+#endif
+
+@MainActor final class Application: NSObject {
+  weak var parent: Application?
+  var children = [Application]()
+  var restoredWindows = [SavedWorkspace]()
+  let workspace: Workspace
+  let main: NSWindow
+  var preferences: NSWindow?
+  var shellTask: Task<Void, Never>?
+  var terminalTask: Task<Void, Never>?
+  deinit {
+    terminalTask?.cancel()
+    shellTask?.cancel()
+    saveTask?.cancel()
+  }
+  let workspaceKey: SymmetricKey?
+  let destination: Destination?
+  var disconnect: (() -> Void)?
+  #if FOX_STORE
+    var signedOut: (() -> Void)?
+  #endif
+  var saveTask: Task<Void, Never>?
+  init(
+    server: any FoxServer, live: Bool = true, window: NSWindow? = nil,
+    destination: Destination? = nil, workspaceKey: SymmetricKey? = nil
+  ) {
+    let defaults = UserDefaults.standard
+    let decoder = JSONDecoder()
+    let p =
+      live
+      ? defaults.data(forKey: "appearance").flatMap {
+        try? decoder.decode(Preferences.self, from: $0)
+      } ?? Preferences() : Preferences()
+    self.destination = destination
+    self.workspaceKey = workspaceKey
+    workspace = Workspace(server, p, Tabs(), live: live)
+    if let destination {
+      workspace.p.origin = destination.base.absoluteString
+      if let workspaceKey, let data = defaults.data(forKey: destination.key) {
+        if let saved = try? SavedWorkspace.open(data, using: workspaceKey) {
+          saved.restore(workspace)
+          if workspace.p.restore { restoredWindows = saved.windows ?? [] }
+        }
+      }
+    }
+    main =
+      window
+      ?? NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1230, height: 820),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
+        defer: false
+      )
+    super.init()
+    workspace.owner = self
+    main.delegate = self
+    main.isReleasedWhenClosed = false
+    main.contentMinSize = NSSize(width: 500, height: 530)
+    main.contentView = workspace
+    main.collectionBehavior.insert(.fullScreenPrimary)
+    if main.styleMask.contains(.titled) {
+      main.styleMask.insert(.fullSizeContentView)
+      main.titleVisibility = .hidden
+      main.titlebarAppearsTransparent = true
+      main.titlebarSeparatorStyle = .none
+    }
+    main.title = clientName
+    workspace.commands = catalog()
+    workspace.changed = { [weak self] in
+      guard let self else { return }
+      scheduleSave()
+      main.title = workspace.current?.title ?? clientName
+      main.appearance = workspace.appearance
+      main.subtitle =
+        workspace.shell.projects.first { $0.id == workspace.current?.projectID }?.name ?? ""
+    }
+  }
+  private var quickEntry: QuickEntry?
+  var quick: QuickEntry {
+    if let quickEntry { return quickEntry }
+    let entry = QuickEntry()
+    quickEntry = entry
+    return entry
+  }
+  func closeQuickEntry() {
+    quickEntry?.configure(nil, enabled: false)
+    quickEntry?.panel.close()
+    quickEntry = nil
+  }
+  let attention = Attention()
+  func start(hidden: Bool = false) {
+    if !hidden {
+      attention.start(self)
+      if workspace.p.quick == true { quick.configure(self, enabled: true) }
+    }
+    main.setContentSize(NSSize(width: 1230, height: 820))
+    installMenus()
+    main.center()
+    main.setFrameAutosaveName("FoxWorkspace")
+    let center = NSWorkspace.shared.notificationCenter
+    center.addObserver(
+      self, selector: #selector(sleeping), name: NSWorkspace.willSleepNotification, object: nil)
+    center.addObserver(
+      self, selector: #selector(awake), name: NSWorkspace.didWakeNotification, object: nil)
+    center.addObserver(
+      self, selector: #selector(accessibilityChanged),
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    shellTask = Task { [weak workspace, weak attention, weak self] in
+      guard let server = workspace?.server else { return }
+      do {
+        for try await shell in server.shell() {
+          guard !Task.isCancelled else { return }
+          workspace?.update(shell)
+          if let self {
+            children.forEach(sync)
+            for saved in restoredWindows { spawn(saved, nil) }
+            restoredWindows = []
+          }
+          attention?.refresh()
+        }
+      } catch { if workspace?.connected == true { workspace?.report(error.localizedDescription) } }
+    }
+    terminalTask = Task { [weak workspace] in
+      guard let server = workspace?.server else { return }
+      do { for try await info in server.terminals() { workspace?.terminals = info } } catch {
+        workspace?.terminals = []
+      }
+    }
+    observation = NSApp.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+      Task { @MainActor in self?.appearanceChanged() }
+    }
+  }
+  @objc private func sleeping() {
+    save()
+    if let server = workspace.server as? RemoteServer { Task { await server.notify(.sleep) } }
+  }
+  @objc private func awake() {
+    if let server = workspace.server as? RemoteServer { Task { await server.notify(.wake) } }
+  }
+  @objc private func accessibilityChanged() { workspace.apply(workspace.p) }
+  private var observation: NSKeyValueObservation?
+  func appearanceChanged() {
+    guard workspace.p.mode == .system else { return }
+    workspace.apply(workspace.p)
+    (preferences?.contentView as? Settings)?.render()
+  }
+  var machine = "Server"
+  func connection(_ state: ConnectionState) {
+    let w = workspace
+    if case .ready(let info) = state {
+      w.connected = true
+      w.permissions = info.permissions
+      #if FOX_STORE
+        machine = info.name
+      #else
+        machine =
+          ["localhost", "127.0.0.1", "::1"].contains(destination?.base.host ?? "")
+          ? (Host.current().localizedName ?? info.name) : info.name
+      #endif
+      w.status.stringValue = machine + "  ·  Connected"
+      w.status.toolTip = info.name + " · " + info.version
+      w.report("")
+      Task { [weak w] in
+        do {
+          if let list = try await w?.server.providers() {
+            w?.providers = list
+            if let owner = w?.owner { owner.children.forEach(owner.sync) }
+            if w?.hasShell == true { w?.displayTab() }
+          }
+        } catch { w?.report(error.localizedDescription) }
+      }
+    } else {
+      w.connected = false
+      w.permissions.removeAll()
+      w.status.stringValue = machine + "  ·  Offline"
+      switch state {
+      case .connecting: if w.warning.isEmpty { w.report("Connecting…") }
+      case .waiting: w.report("Connection lost. Retrying… Your drafts are saved.")
+      case .needsPairing: w.report("Pair again from File → Connect to Server…")
+      case .failed(let message): w.report(message)
+      case .ready: break
+      }
+    }
+    attention.refresh()
+    children.forEach(sync)
+    for host in w.panes.values { (host.content as? Conversation)?.online = w.connected }
+  }
+  func scheduleSave() {
+    if let parent {
+      parent.scheduleSave()
+      return
+    }
+    guard destination != nil else { return }
+    saveTask?.cancel()
+    saveTask = Task { [weak self] in
+      do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+      self?.save()
+    }
+  }
+  func save() {
+    guard let destination else { return }
+    let defaults = UserDefaults.standard
+    defaults.set(try? JSONEncoder().encode(workspace.p), forKey: "appearance")
+    guard workspace.hasShell else { return }
+    var saved = SavedWorkspace(workspace)
+    for child in children {
+      saved.drafts.merge(SavedWorkspace(child.workspace).drafts) { original, _ in original }
+    }
+    if workspace.p.restore {
+      saved.windows = children.map { child in
+        var result = SavedWorkspace(child.workspace)
+        result.drafts = [:]
+        result.frame = child.main.frameDescriptor
+        return result
+      }
+    }
+    if let workspaceKey, let data = try? saved.sealed(using: workspaceKey) {
+      defaults.set(data, forKey: destination.key)
+    }
+  }
+  func showSettings() {
+    if preferences == nil {
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 570, height: 275),
+        styleMask: [.titled, .closable], backing: .buffered, defer: false)
+      window.title = "Settings"
+      window.isReleasedWhenClosed = false
+      window.center()
+      preferences = window
+    }
+    preferences?.contentView = Settings(workspace)
+    preferences?.makeKeyAndOrderFront(nil)
+  }
+  @objc func command(_ item: NSMenuItem) { workspace.commands[item.tag].run() }
+  func installMenus() {
+    let bar = NSMenu()
+    func menu(_ title: String) -> NSMenu {
+      let m = NSMenu(title: title)
+      bar.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = m
+      for (index, c) in workspace.commands.enumerated() where c.group == title {
+        let item = m.addItem(
+          withTitle: c.title, action: #selector(command(_:)), keyEquivalent: c.key)
+        item.keyEquivalentModifierMask = c.flags
+        item.target = self
+        item.tag = index
+      }
+      return m
+    }
+    let app = menu(clientName)
+    let services = NSMenu(title: "Services")
+    app.addItem(withTitle: "Services", action: nil, keyEquivalent: "").submenu = services
+    NSApp.servicesMenu = services
+    app.addItem(.separator())
+    app.addItem(
+      withTitle: "Hide \(clientName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"
+    )
+    app.addItem(
+      withTitle: "Quit \(clientName)", action: #selector(NSApplication.terminate(_:)),
+      keyEquivalent: "q")
+    _ = menu("File")
+    let edit = menu("Edit")
+    for (title, key, action) in [
+      ("Undo", "z", "undo:"), ("Redo", "Z", "redo:"), ("Cut", "x", "cut:"), ("Copy", "c", "copy:"),
+      ("Paste", "v", "paste:"), ("Select All", "a", "selectAll:"),
+    ] {
+      edit.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
+    }
+    for group in ["View", "Chat", "Tab", "Pane"] { _ = menu(group) }
+    let windows = menu("Window")
+    windows.addItem(
+      withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
+      keyEquivalent: "f"
+    ).keyEquivalentModifierMask = [.command, .control]
+    windows.addItem(
+      withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windows.addItem(
+      withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+    NSApp.windowsMenu = windows
+    NSApp.mainMenu = bar
+  }
+  func catalog() -> [Command] {
+    var items = [Command]()
+    func add(
+      _ group: String, _ title: String, _ key: String = "",
+      _ flags: NSEvent.ModifierFlags = .command,
+      _ action: @escaping (Application, Workspace) -> Void
+    ) {
+      items.append(
+        Command(group, title, key, flags) { [weak self] in
+          guard let self else { return }
+          action(self, self.workspace)
+        })
+    }
+    add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) }
+    }
+    add("Pane", "Move Pane to New Tab") { _, w in
+      if let tab = w.tabs.active { w.separate(tab, w.selected) }
+    }
+    add("Pane", "Move Pane to New Window") { a, w in
+      if let tab = w.tabs.active { a.detach(tab, w.selected) }
+    }
+    add("View", "Changes", "g", [.command, .shift]) { _, w in w.inspectChanges() }
+    add("View", "FoxDB") { _, w in w.inspectDatabase() }
+    add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
+    add("File", "Connect to Server…") { a, _ in a.disconnect?() }
+    add("File", "Sign Out") { a, w in
+      guard let server = w.server as? RemoteServer else { return }
+      Task {
+        do {
+          try await server.signOut()
+          #if FOX_STORE
+            a.root.signedOut?()
+          #else
+            UserDefaults.standard.removeObject(forKey: "destination")
+          #endif
+          a.disconnect?()
+        } catch { w.report(error.localizedDescription) }
+      }
+    }
+    add("File", "Quick Entry…") { a, _ in
+      a.root.quick.app = a.root
+      a.root.quick.show(a.workspace.selected?.chatID)
+    }
+    add("File", "New Chat…", "n") { _, w in
+      if w.terminal != nil { w.addTerminal(tab: true) } else { w.newChat() }
+    }
+    add("File", "Add Project…") { _, w in w.addProject() }
+    add("Chat", "Stop Agent Group…") { _, w in if let id = w.selected?.chatID { w.stopGroup(id) } }
+    add("Chat", "Rename Chat…") { _, w in
+      if let chat = w.shell.chats.first(where: { $0.id == w.selected?.chatID }) { w.rename(chat) }
+    }
+    add("Chat", "Archive Chat") { _, w in
+      if let chat = w.shell.chats.first(where: { $0.id == w.selected?.chatID }) { w.archive(chat) }
+    }
+    add("Chat", "Restore Last Archived Chat") { _, w in w.restoreLast() }
+    add("Pane", "Codex Terminal") { _, w in w.addTerminal(agent: .codex) }
+    add("Pane", "Claude Code Terminal") { _, w in w.addTerminal(agent: .claude) }
+    add("File", "New Tab", "t") { _, w in w.newChat() }
+    add("File", "Close Tab", "w") { a, w in
+      if NSApp.currentEvent?.isARepeat == true { return }
+      if NSApp.keyWindow !== a.main {
+        NSApp.keyWindow?.performClose(nil)
+      } else if w.palette != nil {
+        w.hidePalette()
+      } else if w.overlay {
+        w.toggleSidebar()
+      } else if w.zoomed != nil {
+        w.toggleZoom(w.selected)
+      } else if w.leaves.count > 1, let key = w.selected {
+        w.closePane(key)
+
+      } else if let id = w.tabs.active, w.tabs.ids.count > 1 {
+        w.close(id)
+      } else {
+        a.main.close()
+      }
+    }
+    add("File", "Close Window", "w", [.shift, .command]) { _, _ in NSApp.keyWindow?.close() }
+    add("Pane", "Find in Terminal…", "f") { _, w in
+      if let key = w.selected { w.panes[key]?.search(true) }
+    }
+    add("Pane", "Clear Terminal Search") { _, w in
+      if let key = w.selected { w.panes[key]?.search(false) }
+    }
+    add("Pane", "Terminal Copy Mode") { _, w in w.terminal?.enterCopyMode(nil) }
+    add("View", "Command Palette…", "p", [.command, .shift]) { _, w in w.showPalette() }
+    add("View", "Search…", "k") { a, w in
+      a.main.makeKeyAndOrderFront(nil)
+      w.showPalette()
+    }
+    add("View", "Toggle Sidebar", "b") { _, w in w.toggleSidebar() }
+    for (title, key, step) in [
+      ("Larger Text", "=", 1), ("Smaller Text", "-", -1), ("Actual Size", "0", 0),
+    ] {
+      add("View", title, key) { _, w in
+        var value = w.p
+        value.size = step == 0 ? 15 : min(22, max(12, value.size + step))
+        w.apply(value)
+      }
+    }
+    add("View", "Focus Sidebar", "1", [.control, .command]) { a, w in
+      w.tabs.sidebar = true
+      w.overlay = w.compact
+      w.needsLayout = true
+      w.layoutSubtreeIfNeeded()
+      if w.rail.isHidden { w.showPalette() } else { a.main.makeFirstResponder(w.sidebar.table) }
+    }
+    add("View", "Widen Sidebar") { _, w in
+      w.tabs.sideWidth = min(380, w.tabs.sideWidth + 20)
+      w.needsLayout = true
+    }
+    add("View", "Narrow Sidebar") { _, w in
+      w.tabs.sideWidth = max(195, w.tabs.sideWidth - 20)
+      w.needsLayout = true
+    }
+    add("Chat", "Next Chat Needing Attention", ";") { _, w in
+      if let next = w.shell.chats.first(where: { $0.status == .needsYou && $0.id != w.current?.id })
+      {
+        w.open(next.id)
+      }
+    }
+    for n in 1...9 {
+      add("Tab", "Select Tab \(n)", String(n)) { _, w in
+        if w.tabs.ids.count >= n { w.open(w.tabs.ids[n - 1]) }
+      }
+    }
+    add("Chat", "Focus Composer", "l") { a, w in a.main.makeFirstResponder(w.focused?.editor) }
+    add("Chat", "First Message", String(UnicodeScalar(NSUpArrowFunctionKey)!).lowercased()) {
+      _, w in w.focused?.transcript.scrollToStart()
+    }
+    add("Chat", "Latest Message", String(UnicodeScalar(NSDownArrowFunctionKey)!).lowercased()) {
+      _, w in w.focused?.transcript.scrollToEnd()
+    }
+    add("Chat", "Attach Files…", "o") { _, w in w.focused?.pick() }
+    add("Chat", "Remove Attachments") { _, w in w.focused?.clearFiles() }
+    add("Chat", "Choose Agent") { _, w in w.focused?.agent.performClick(nil) }
+    add("Chat", "Choose Model", "m", [.shift, .command]) { _, w in
+      w.focused?.model.performClick(nil)
+    }
+    add("Chat", "Send", "\r") { _, w in w.focused?.submit() }
+    add("Chat", "Queue Message") { _, w in w.focused?.submit(queue: true) }
+    add("Chat", "Edit Queued Message…", String(UnicodeScalar(NSUpArrowFunctionKey)!), [.option]) {
+      _, w in w.focused?.editQueue()
+    }
+    add("Chat", "Steer Queued Message", "\r", [.control]) { _, w in w.focused?.steerQueue() }
+    add("Chat", "Stop", ".") { _, w in w.focused?.stopRun() }
+    for direction in [-1, 1] {
+      let key = direction < 0 ? "[" : "]"
+      add("Tab", direction < 0 ? "Previous Tab" : "Next Tab", key, [.shift, .command]) { _, w in
+        if w.terminal != nil && w.leaves.count > 1 {
+          w.cycle(direction)
+          return
+        }
+        let ids = w.tabs.ids
+        guard let i = ids.firstIndex(of: w.tabs.active ?? "") else { return }
+        w.open(ids[(i + direction + ids.count) % ids.count])
+      }
+      add("Tab", direction < 0 ? "Move Tab Left" : "Move Tab Right", key, [.control, .command]) {
+        _, w in
+        guard let id = w.tabs.active, let index = w.tabs.ids.firstIndex(of: id) else { return }
+        w.tabs.move(id, to: index + direction)
+        w.displayTab()
+      }
+      add(
+        "Pane", direction < 0 ? "Shrink Main Pane" : "Expand Main Pane", key, [.option, .command]
+      ) { _, w in
+        if let id = w.tabs.active, case .split(let key, _, let ratio, _, _) = w.tabs.layout {
+          w.tabs.layouts[id] = w.tabs.layout?.resized(key, ratio + CGFloat(direction) * 0.05)
+        }
+        w.needsLayout = true
+      }
+    }
+    add("Pane", "Split…", "\\") { _, w in w.showPalette(panes: true) }
+    add("Pane", "Split with Terminal", "d") { _, w in w.addTerminal() }
+    add("Pane", "Split Down", "d", [.shift, .command]) { _, w in w.addTerminal(down: true) }
+    add("Pane", "New Terminal Tab", "t", [.option, .command]) { _, w in w.addTerminal(tab: true) }
+    add("Pane", "Toggle Terminal", "j") { _, w in
+      if let key = w.leaves.first(where: {
+        if case .terminal = $0 { return true }
+        return false
+      }) {
+        if w.terminal != nil && w.leaves.count > 1 { w.focus(w.leaves.first) } else { w.focus(key) }
+      } else {
+        w.addTerminal()
+      }
+    }
+    add("Pane", "Zoom Pane", "\r", [.shift, .command]) { _, w in w.toggleZoom(w.selected) }
+    #if !FOX_STORE
+      add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showPanel(.web) }
+    #endif
+    for step in [-1, 1] {
+      add(
+        "Pane", step == 1 ? "Next Pane" : "Previous Pane", String(UnicodeScalar(NSF6FunctionKey)!),
+        step == 1 ? [] : [.shift]
+      ) { _, w in w.cycle(step) }
+    }
+    #if !FOX_STORE
+      add("Pane", "Focus Web Address", "l", [.command, .option]) { a, w in
+        if let web = w.secondary as? Browser { a.main.makeFirstResponder(web.address) }
+      }
+      add("Pane", "Reload Preview", "r") { _, w in
+        if let key = w.selected { (w.panes[key]?.content as? Browser)?.page?.reload() }
+      }
+      add("Pane", "Back in Browser") { _, w in (w.secondary as? Browser)?.page?.goBack() }
+    #else
+      add(clientName, "Privacy Policy…") { _, _ in StoreWelcome.privacy() }
+      if root.destination == nil { items.removeAll { $0.title == "Sign Out" } }
+    #endif
+    add("Pane", "Close Split", "w", [.option, .command]) { _, w in w.showPanel(nil) }
+    return items.map { c in
+      guard let b = workspace.p.shortcuts?[c.title] else { return c }
+      return Command(c.group, c.title, b.key, .init(rawValue: b.flags), c.run)
+    }
+  }
+}

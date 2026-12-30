@@ -1,0 +1,11 @@
+Proposed answers for the private, user-hosted developer client
+
+Parental controls, age assurance and advertising — No.
+Unrestricted web access — No. Web browsing commands are excluded. Links open externally.
+Broadly distributed user-generated content — No. The client displays private server workspaces.
+Messaging and chat between users — No direct messaging. Chats are with software agents. Reassess if the service offers person-to-person messaging.
+AI assistant functionality — Yes if asked. Output depends on the server and selected provider.
+Profanity, crude humor, horror, fear, suggestive or mature themes, alcohol, tobacco, drugs, sexual content, nudity, violence, weapons and medical or treatment information — None in supplied content.
+Health or wellness, gambling, simulated gambling, contests and loot boxes — No.
+Made for Kids — No. Intended for developers.
+Use the rating calculated by App Store Connect. Review provider content safeguards and any higher age requirement in service terms before submission.
