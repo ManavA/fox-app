@@ -1109,7 +1109,8 @@ struct ThemePictures {
   private func capture(
     _ window: NSWindow, _ name: String, style: Style, frameNumber: Int, in folder: URL,
     bitmap: Bool,
-    menu: NSMenu?, anchor: NSView?, terminal: TerminalView?, scale: CGFloat? = nil
+    menu: NSMenu?, anchor: NSView?, terminal: TerminalView?, scale: CGFloat? = nil,
+    overlay: NSView? = nil
   ) async throws {
     let view = try #require(window.contentView)
     view.layoutSubtreeIfNeeded()
@@ -1153,6 +1154,14 @@ struct ThemePictures {
         rect.origin.y = view.bounds.height - rect.maxY
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        if let overlay, let context = NSGraphicsContext.current?.cgContext {
+          var covered = overlay.convert(overlay.bounds, to: view)
+          covered.origin.y = view.bounds.height - covered.maxY
+          context.beginPath()
+          context.addRect(view.bounds)
+          context.addRect(covered)
+          context.clip(using: .evenOdd)
+        }
         NSImage(cgImage: image, size: rect.size).draw(in: rect)
         NSGraphicsContext.restoreGraphicsState()
       }
@@ -1570,4 +1579,248 @@ extension ThemePictures {
       }
     }
   }
+}
+
+extension ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_WINDOW_FRAME_PICTURES"] != nil))
+  func captureWindowFrame() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let folder = URL(filePath: try #require(env["FOX_WINDOW_FRAME_PICTURES"]))
+    let bitmap = env["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    #if FOX_STORE
+      let edition = "store"
+    #else
+      let edition = "direct"
+    #endif
+    let fixture = FixtureServer()
+    let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map",
+      icon: .init(kind: "monogram", name: nil, color: "fuchsia", emoji: nil, text: "TM"))
+    let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes",
+      icon: .init(kind: "monogram", name: nil, color: "pink", emoji: nil, text: "FN"))
+    let start = Date.now.addingTimeInterval(-14_400)
+    let chat = Chat(id: "distance", projectID: trail.id, title: "Fix the distance function",
+      status: .idle, updatedAt: start, model: FoxModel(instanceId: "codex", model: "gpt-5.4"),
+      resultID: "distance-check", resultAt: start)
+    let messages: [ChatMessage] = [
+      .init(id: "prompt", role: .user, text: "Fix the distance function and check both argument orders.", createdAt: start),
+      .init(id: "answer", role: .assistant, text: """
+        ## Distance fix
+
+        - Updated `distance.ts:1` to use `Math.abs(a - b)`, so swapping the inputs gives the same non-negative distance.
+        - Ran `git diff`. The whitespace check, TypeScript check, and four runtime assertions passed.
+
+        | Call | Result |
+        | --- | ---: |
+        | distance(3, 8) | 5 |
+        | distance(8, 3) | 5 |
+
+        ```typescript
+        export function distance(a: number, b: number) {
+          return Math.abs(a - b);
+        }
+        ```
+
+        ```sh
+        git diff
+        git diff --check
+        tsc --noEmit distance.ts
+        ```
+        """, createdAt: start.addingTimeInterval(12)),
+    ]
+    let fakeTerminal = WindowFrameTerminal()
+    var frame = 0
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for mode in [Mode.light, .dark] {
+      let window = CaptureWindow(
+        contentRect: NSRect(x: 30, y: 35, width: 1440, height: 900),
+        styleMask: [.titled, .fullSizeContentView, .closable, .resizable],
+        backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      if bitmap { window.fixtureBackingScale = 2 }
+      defer { window.close() }
+      let app = Application(server: fixture, live: false, window: window)
+      let workspace = app.workspace
+      workspace.scratchRoot = "/sample/scratch"
+      workspace.status.stringValue = ""
+      workspace.serverInfo = .init(name: "Sample Mac", version: "2", environmentID: "sample-mac")
+      workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
+        [
+          {"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex",
+           "models":[{"slug":"gpt-5.4","name":"GPT-5.4"}]},
+          {"status":"ready","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude",
+           "models":[{"slug":"claude-opus-4-6","name":"Claude Opus 4.6"}]}
+        ]
+        """.utf8))
+      var preferences = Preferences()
+      preferences.mode = mode
+      preferences.boringSidebarEnabled = true
+      preferences.sidebarProjectSortOrder = .manual
+      workspace.tabs.projectOrder = [notes.id, trail.id]
+      workspace.apply(preferences)
+      workspace.sidebar.hasRegenerateTitle = true
+      workspace.sidebar.canSaveSkills = true
+      workspace.sidebar.canMoveChats = true
+      workspace.sidebar.canGroupChats = false
+      workspace.sidebar.canHandOffChats = true
+      workspace.sidebar.popOut = nil
+      workspace.sidebarProjectPin = { _, _ in }
+
+      func shot(_ name: String, menu: NSMenu? = nil, anchor: NSView? = nil,
+        terminal: TerminalView? = nil) async throws
+      {
+        frame += 1
+        let prefix = "\(edition)-\(mode.rawValue.lowercased())"
+        var snapshotMenu: WindowFrameMenu?
+        if bitmap, let menu, let anchor {
+          let isFilter = name == "sidebar-filter-menu"
+          let width: CGFloat = isFilter ? 280 : name == "sidebar-chat-menu" ? 256 : 174
+          let view = WindowFrameMenu(menu, style: workspace.s, width: width, searchProjects: isFilter)
+          let rect = anchor.convert(anchor.bounds, to: workspace)
+          let x = min(workspace.bounds.width - width - 8, isFilter ? rect.maxX : rect.midX)
+          let y = name == "sidebar-chat-menu" || name == "sidebar-project-menu" ? rect.midY : rect.maxY
+          workspace.put(view, x, y, width, view.bounds.height)
+          snapshotMenu = view
+        }
+        defer { snapshotMenu?.removeFromSuperview() }
+        try await capture(window, "\(prefix)-\(name)", style: workspace.s, frameNumber: frame,
+          in: folder, bitmap: bitmap, menu: menu, anchor: anchor, terminal: terminal, scale: 2, overlay: snapshotMenu)
+      }
+
+      workspace.update(.init())
+      try await shot("main-empty")
+      workspace.sidebarListSwitch.invoke()
+      workspace.update(.init(projects: [notes, trail], chats: [chat]))
+      workspace.open(chat.id)
+      if mode == .light {
+        workspace.newChat(trail.id)
+        if let draftTab = workspace.tabs.active { workspace.close(draftTab) }
+        workspace.open(chat.id)
+      }
+      let conversation = try #require(workspace.focused)
+      conversation.acceptChatUpdate(.snapshot(messages))
+      conversation.existingCheckout = try JSONDecoder().decode(ComposerCheckout.self,
+        from: Data(#"{"branch":"main","runtimeMode":"full-access"}"#.utf8))
+      workspace.chromeChangesCount = 2
+      conversation.refresh()
+      workspace.layoutSubtreeIfNeeded()
+      conversation.transcript.scrollToEnd()
+      try await shot("main-one-chat")
+
+      do {
+        let row = try #require(workspace.sidebar.entries.firstIndex { $0.chat?.id == chat.id })
+        let project = try #require(workspace.sidebar.entries.firstIndex { $0.project?.id == trail.id })
+        let chatAnchor = try #require(workspace.sidebar.table.view(atColumn: 0, row: row, makeIfNecessary: true))
+        let projectAnchor = try #require(workspace.sidebar.table.view(atColumn: 0, row: project, makeIfNecessary: true))
+        try await shot("sidebar-filter-menu", menu: workspace.sidebarFilterMenu(), anchor: workspace.sidebarFilter)
+        try await shot("sidebar-chat-menu", menu: workspace.sidebar.contextMenu(row), anchor: chatAnchor)
+        try await shot("sidebar-project-menu", menu: workspace.sidebar.contextMenu(project), anchor: projectAnchor)
+      }
+
+      _ = workspace.tabs.reopen { _ in false }
+      if mode == .dark {
+        preferences.look = .oled
+        workspace.apply(preferences)
+        workspace.chromeChangesCount = 2
+        workspace.focused?.acceptChatUpdate(.snapshot(messages))
+        workspace.focused?.transcript.scrollToEnd()
+      }
+      workspace.sidebarListSwitch.invoke()
+      var rows = [chat]
+      func row(_ title: String, _ status: ChatStatus, summary: String? = nil,
+        settled: Bool = false, snoozed: Bool = false, pinned: Bool = false) {
+        let index = rows.count
+        let id = "chat-\(index)"
+        rows.append(Chat(id: id, projectID: index.isMultiple(of: 2) ? notes.id : trail.id,
+          title: title, status: status, updatedAt: .now.addingTimeInterval(-Double(index) * 65),
+          model: FoxModel(instanceId: index.isMultiple(of: 2) ? "claudeAgent" : "codex",
+            model: index.isMultiple(of: 2) ? "claude-opus-4-6" : "gpt-5.4"),
+          pendingSummary: summary, unread: status == .done && !settled,
+          snoozedUntil: snoozed ? .now.addingTimeInterval(7200) : nil,
+          settledOverride: settled ? "settled" : nil))
+        if pinned { workspace.sidebar.pins.insert(id) }
+      }
+      row("Map release checklist", .done, pinned: true)
+      row("Field notes index", .done, pinned: true)
+      row("Choose trail distance units", .needsYou, summary: "Choose the map legend labels")
+      row("Approve the route summary", .needsYou, summary: "Approve the report before sharing")
+      row("Document trail markers", .done)
+      row("Review trail map", .done)
+      row("Draft campground notes", .done)
+      row("Prepare ranger index", .done)
+      row("Check elevation labels", .working)
+      row("Check offline route tiles", .working)
+      row("Review weekend trails", .idle, snoozed: true)
+      row("Update sample coordinates", .idle, snoozed: true)
+      row("Clean up route labels", .idle, settled: true)
+      row("Consolidate map fixtures", .idle, settled: true)
+      row("Fix distance labels", .idle, settled: true)
+      workspace.update(.init(projects: [notes, trail], chats: rows))
+      workspace.sidebar.expandedShelves = mode == .dark ? ["Settled"] : []
+      workspace.updateSidebar()
+      try await shot("sidebar-many-chats")
+      workspace.sidebar.expandedShelves = mode == .light ? ["Settled"] : []
+      workspace.updateSidebar()
+      try await shot("sidebar-settled-chats")
+      workspace.sidebar.expandedShelves = ["Snoozed"]
+      workspace.updateSidebar()
+      try await shot("sidebar-snoozed-chats")
+
+      workspace.sidebar.expandedShelves = []
+      if mode == .dark {
+        preferences.look = .fox
+        workspace.apply(preferences)
+      }
+      workspace.focused?.acceptChatUpdate(.snapshot(messages))
+      workspace.chromeChangesCount = 2
+      workspace.sidebar.pins = []
+      workspace.update(.init(projects: [trail], chats: [chat]))
+      _ = workspace.tabs.reopen { _ in false }
+      let chatTab = try #require(workspace.tabs.containing(.chat(chat.id)))
+      workspace.newChat(trail.id)
+      let pane = Pane.terminal(chat.id, "frame-terminal")
+      let terminalTab = workspace.tabs.insert(.pane(pane))
+      workspace.displayTab()
+      workspace.panes[pane]?.terminalTitle("Terminal 1")
+      workspace.selectTab(chatTab)
+      workspace.releaseTabWidths()
+      try await shot("tab-strip-three-tabs")
+      workspace.closeTabs(workspace.tabs.ids.filter { $0 != chatTab })
+      _ = workspace.tabs.reopen { _ in false }
+      do {
+        workspace.tabs.layouts[chatTab] = Layout.pane(.chat(chat.id)).adding(pane, beside: .chat(chat.id), down: false)
+        workspace.displayTab()
+        let terminal = try #require(workspace.panes[pane]?.content as? TerminalView)
+        #expect(workspace.tabs.layouts[terminalTab] == nil)
+        await withCheckedContinuation { continuation in
+          terminal.onTitle = { _ in continuation.resume() }
+          terminal.connect(fakeTerminal)
+        }
+        terminal.onTitle = nil
+        workspace.focused?.acceptChatUpdate(.upsert(.init(id: "check", role: .tool, text: "git diff --stat",
+          createdAt: .now, isCommand: true, state: .running,
+          detail: .tool(input: "git diff --stat", output: " distance.ts | 2 +-", exitCode: nil))))
+        let tab = try #require(workspace.tabCells[chatTab]?.button)
+        try await shot("workspace-tab-menu", menu: workspace.tabMenu(chatTab), anchor: tab, terminal: terminal)
+        try await shot("workspace-split-menu", menu: workspace.splitMenu(), anchor: workspace.split, terminal: terminal)
+        terminal.disconnect()
+      }
+    }
+  }
+}
+
+private struct WindowFrameTerminal: TerminalSession {
+  func events() -> AsyncThrowingStream<TerminalEvent, Error> {
+    AsyncThrowingStream { continuation in
+      continuation.yield(.snapshot(Data("trail-map % git diff --stat\r\n distance.ts | 2 +-\r\n trail-map % ".utf8)))
+      continuation.yield(.title("Terminal 1"))
+      continuation.finish()
+    }
+  }
+  func write(_ bytes: Data) async throws {}
+  func resize(_ size: TerminalSize) async throws {}
 }

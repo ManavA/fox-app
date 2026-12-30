@@ -467,7 +467,7 @@ extension Workspace {
     }
   }
 
-  private func sharePaletteChat(_ chat: Chat, via remote: RemoteServer) {
+  func sharePaletteChat(_ chat: Chat, via remote: RemoteServer) {
     guard let window else { return }
     let alert = NSAlert()
     alert.messageText = "Share “" + chat.title + "” with a guest?"

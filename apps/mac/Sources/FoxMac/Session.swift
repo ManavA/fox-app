@@ -192,6 +192,7 @@ struct SavedWorkspace: Codable {
     w.awayLastActive = awayLastActive
     if w.p.restore || !tabs.ids.isEmpty {
       w.tabs = tabs
+      w.restoreSidebarFrame()
       w.restoredTabs = true
     }
     w.drafts = drafts.mapValues { item in

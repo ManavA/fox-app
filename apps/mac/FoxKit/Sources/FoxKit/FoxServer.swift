@@ -76,6 +76,7 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var requestAt: Date?
   package var visitedAt: Date?
   package var readyToMerge: Bool?
+  package var pinnedAt: Date?
   public var needsYou: Bool { status == .needsYou }
 }
 

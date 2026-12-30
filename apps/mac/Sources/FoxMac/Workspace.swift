@@ -10,7 +10,23 @@ final class Workspace: Surface {
   var lastDisplayedTab: String?
   var shell = ShellState()
   var hasShell = false
-  var serverInfo: ServerInfo?
+  var serverInfo: ServerInfo? {
+    didSet {
+      sidebar.hasCopyLink = serverInfo?.environmentID.isEmpty == false
+      guard oldValue?.sessionID != serverInfo?.sessionID || oldValue?.environmentID != serverInfo?.environmentID else { return }
+      sidebarCapabilitiesTask?.cancel()
+      applySidebarCapabilities(nil)
+      guard serverInfo != nil, let remote = server as? RemoteServer else { return }
+      sidebarCapabilitiesTask = Task { [weak self] in
+        let capabilities = try? await remote.sidebarCapabilities()
+        guard !Task.isCancelled else { return }
+        self?.applySidebarCapabilities(capabilities)
+      }
+    }
+  }
+  private var sidebarCapabilitiesTask: Task<Void, Never>?
+  var sidebarRegenerating = Set<String>()
+  var sidebarProjectPin: ((String, Bool) async throws -> Void)?
   var canStoreComposerSecret = false
   var awayVisits = [String: Date]()
   var awayLastActive: Date?
@@ -41,8 +57,9 @@ final class Workspace: Surface {
   lazy var forward = s.button("Forward", "chevron.right") { [weak self] in self?.navigateHistory(1) }
   lazy var sidebarQuery: NSSearchField = {
     let field = NSSearchField()
+    field.cell = SidebarSearchCell(textCell: "")
     field.placeholderString = "Search"
-    field.setAccessibilityLabel("Search chats and projects")
+    field.setAccessibilityLabel("Search chats")
     field.target = self
     field.action = #selector(searchSidebar)
     field.isBezeled = false
@@ -62,8 +79,15 @@ final class Workspace: Surface {
     refreshSidebarListStyle()
     updateSidebar()
   }
-  private lazy var emptySettledTitle = s.label("Settled", -3, s.sidebarMuted)
-  private lazy var emptySettledCount = s.label("0", -3, s.sidebarMuted)
+
+  lazy var needsAttention = SidebarAction("", "circle.dot", s) { [weak self] in self?.openNextSidebarAttention() }
+
+  private func openNextSidebarAttention() {
+    let rows = sidebar.attentionChats
+    guard !rows.isEmpty else { return }
+    let current = rows.firstIndex { $0.id == self.current?.id }
+    open(rows[((current ?? -1) + 1) % rows.count].id)
+  }
 
   lazy var sidebarFilter = s.button("Filter chats", "line.3.horizontal.decrease") { [weak self] in
     self?.showSidebarFilters()
@@ -202,7 +226,9 @@ final class Workspace: Surface {
       rebuildStrip()
     }
   }
-  var permissions = Set<String>()
+  var permissions = Set<String>() {
+    didSet { sidebar.canWriteSidebar = connected && (!live || permissions.contains("orchestration:operate")) }
+  }
   var providers = [Provider]()
   var archived = [String]()
   var pendingChats = Set<String>()
@@ -243,7 +269,9 @@ final class Workspace: Surface {
   let startHint = NSTextField(labelWithString: "")
   lazy var reopenHint = s.button("Reopen Closed Tab") { [weak self] in self?.reopenClosedTab() }
   lazy var switchPane = s.button("Switch Pane") { [weak self] in self?.cycle(1) }
-  var connected = true
+  var connected = true {
+    didSet { sidebar.canWriteSidebar = connected && (!live || permissions.contains("orchestration:operate")) }
+  }
   var warning = ""
   func report(_ value: String) {
     warning = value
@@ -263,20 +291,21 @@ final class Workspace: Surface {
   let divider = DragHandle()
   var status: NSTextField
   var settings, newTab: ActionButton
+  var sidebarIssueFetch: SidebarIssueList.Fetch?
+  var sidebarIssuesPopover: NSPopover?
   var reportWindows = [WorkspaceReport: NSWindow]()
   lazy var footerButtons = [
     s.button("Pull requests") { [weak self] in self?.openReport(.pulls) },
-    s.button("Needs you", "dot.circle") { [weak self] in
-      #if !FOX_STORE
-        self?.openWorkLibrary(.needs)
-      #else
-        self?.showCommandPalette()
-      #endif
-    },
+    s.button("Issues", "dot.circle") { [weak self] in self?.showSidebarIssues() },
     s.button("Usage") { [weak self] in self?.openReport(.usage) },
   ]
   lazy var newChatAction = SidebarAction("New chat", "square.and.pencil", s) { [weak self] in
-    self?.newChat()
+    guard let self else { return }
+    if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+      newChat(chromeProject?.id)
+    } else {
+      newChat()
+    }
   }
   var inspector: Inspector?
   var drawerPanes = [String: Pane]()
@@ -417,25 +446,50 @@ final class Workspace: Surface {
       p.sidebarRecentQueries?.isEmpty == false ? sidebarHistoryMenu() : nil
   }
 
+  private var sidebarFilterPopover: NSPopover?
+
+  func restoreSidebarFrame() {
+    sidebar.expandedShelves = tabs.expandedSidebarShelves
+    sidebar.scope = tabs.sidebarProjectScope.isEmpty && !tabs.sidebarIncludesNoProject
+      ? .all : .projects(tabs.sidebarProjectScope, includesNoProject: tabs.sidebarIncludesNoProject)
+  }
+
   private func showSidebarFilters() {
+    if sidebarFilterPopover?.isShown == true {
+      sidebarFilterPopover?.close()
+      return
+    }
+    let content = WindowFrameMenu(sidebarFilterMenu(), style: s, width: 280, searchProjects: true)
+    let controller = NSViewController()
+    controller.view = content
+    let popover = NSPopover()
+    popover.behavior = .transient
+    popover.appearance = appearance
+    popover.contentViewController = controller
+    popover.contentSize = content.frame.size
+    content.resized = { [weak popover] in popover?.contentSize = $0 }
+    content.selection = { [weak popover] in popover?.close() }
+    sidebarFilterPopover = popover
+    popover.show(relativeTo: sidebarFilter.bounds, of: sidebarFilter, preferredEdge: .maxX)
+  }
+
+  func sidebarFilterMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    menu.chatAction("Add project") { [weak self] in self?.addProject() }
+    menu.chatAction("Add project", enabled: sidebar.canWriteSidebar) { [weak self] in self?.addProject() }
+    menu.items.last?.image = ChromeGlyph.addFolder
     menu.addItem(.separator())
     menu.chatAction("All projects") { [weak self] in self?.sidebar.scope = .all }
     menu.items.last?.state = sidebar.scope == .all ? .on : .off
     func scope(_ title: String, _ project: String?) {
       menu.chatAction(title) { [weak self] in self?.sidebar.toggleScopeProject(project) }
       menu.items.last?.state = sidebar.scopeContains(project) ? .on : .off
+      menu.items.last?.image = shell.projects.first { $0.id == project }.map { ProjectMark.image($0, style: s) }
+        ?? s.symbol("square.dashed")
     }
     scope("No project", nil)
     for project in shell.projects where project.path != scratchRoot { scope(project.name, project.id) }
-    menu.addItem(.separator())
-    for filter in SourceList.Filter.allCases {
-      menu.chatAction(filter.rawValue) { [weak self] in self?.sidebar.filter = filter }
-      menu.items.last?.state = sidebar.filter == filter ? .on : .off
-    }
-    menu.popUp(positioning: nil, at: .zero, in: sidebarFilter)
+    return menu
   }
 
   var canReadWorkspaceFiles: Bool {
@@ -472,19 +526,46 @@ final class Workspace: Surface {
   }
 
   func configure() {
+    sidebarFilterPopover?.close()
+    sidebarIssuesPopover?.close()
     appearance = s.appearance
     window?.appearance = appearance
     divider.rule = s.windowLine
     paint(s.canvas)
     rail.paint(s.sidebar)
     rail.t3Chat = p.theme(for: s.dark ? .dark : .light).id == "t3-chat"
-    header.paint(s.titlebarSurface)
+    header.paint(s.canvas)
     headerRule.paint(s.titlebarLine)
     sidebar.pinned = { [weak self] in self?.changed?() }
-    sidebar.settledVisibilityChanged = { [weak self] in self?.needsLayout = true }
+    sidebar.dockShelves = true
+    sidebar.nextAttention = { [weak self] in self?.openNextSidebarAttention() }
+    sidebar.workspaceTerminalTabs = { [weak self] in
+      guard let self else { return [] }
+      return tabs.ids.compactMap { id in
+        guard let pane = tabs.focused(in: id), case .terminal = pane else { return nil }
+        return (id, paneTitle(pane))
+      }
+    }
+    sidebar.chooseTerminalTab = { [weak self] in self?.selectTab($0) }
+    restoreSidebarFrame()
+    sidebar.shelfChanged = { [weak self] in
+      self?.tabs.expandedSidebarShelves = $0
+      self?.changed?()
+    }
+    sidebar.scopeChanged = { [weak self] scope in
+      guard let self else { return }
+      switch scope {
+      case .all: (tabs.sidebarProjectScope, tabs.sidebarIncludesNoProject) = ([], false)
+      case .noProject: (tabs.sidebarProjectScope, tabs.sidebarIncludesNoProject) = ([], true)
+      case .project(let id): (tabs.sidebarProjectScope, tabs.sidebarIncludesNoProject) = ([id], false)
+      case .projects(let projects, let scratch):
+        (tabs.sidebarProjectScope, tabs.sidebarIncludesNoProject) = (projects, scratch)
+      }
+      changed?()
+    }
     notice.textColor = s.amber
     notice.font = s.font(-2)
-    strip.paint(s.titlebarSurface)
+    strip.paint(s.canvas)
     refreshSidebarListStyle()
     sidebar.stopGroup = { [weak self] in self?.stopGroup($0.id) }
     sidebar.markUnread = { [weak self] in self?.markUnread($0.id) }
@@ -495,6 +576,10 @@ final class Workspace: Surface {
       open(chat.id)
       if let tab = tabs.containing(.chat(chat.id)) { owner.detach(tab, .chat(chat.id)) }
     }
+    sidebar.isPoppedOut = { [weak self] chat in
+      self?.owner?.root.children.contains(where: { $0.workspace.tabs.containing(.chat(chat.id)) != nil }) == true
+    }
+    sidebar.returnToMainWindow = { [weak self] chat in self?.returnSidebarChatToMainWindow(chat) }
     if let reader = server as? any ProjectReader {
       sidebar.copyChatLocation = { [weak self] chat, branch in
         Task {
@@ -514,6 +599,9 @@ final class Workspace: Surface {
       }
     }
     if let remote = server as? RemoteServer {
+      sidebarProjectPin = { try await remote.pinProject($0, pinned: $1) }
+      sidebar.sharedPin = { try await remote.mutateSidebar($1 ? "thread.pin" : "thread.unpin", chat: $0.id) }
+      sidebar.sharedPinError = { [weak self] in self?.report($0) }
       sidebar.settle = { [weak self] chat in
         Task {
           do { try await remote.setChatSettled(chat.id, settled: chat.settledOverride != "settled") }
@@ -528,6 +616,14 @@ final class Workspace: Surface {
         }
       }
     }
+    sidebar.snoozeSelection = { [weak self] in self?.applySidebarSnooze($0, until: $1) }
+    sidebar.projectMenuItems = { [weak self] in self?.sidebarProjectMenu($0) ?? NSMenu() }
+    sidebar.hasRegenerateTitle = server is RemoteServer
+    sidebar.canSaveSkills = server is RemoteServer
+    sidebar.isRegeneratingTitle = { [weak self] in self?.sidebarRegenerating.contains($0.id) == true }
+    sidebar.hasCopyLink = serverInfo?.environmentID.isEmpty == false
+    sidebar.confirmDelete = p.confirmThreadDelete != false
+    sidebar.canWriteSidebar = connected && (!live || permissions.contains("orchestration:operate"))
     sidebar.create = { [weak self] in self?.newChat($0.id) }
     sidebar.choose = { [weak self] chat in
       guard let self else { return }
@@ -558,8 +654,6 @@ final class Workspace: Surface {
     projectChevron.image = s.symbol("chevron.down", size: Measures.foldSymbol)
     projectChevron.contentTintColor = s.muted
     projectChevron.setAccessibilityElement(false)
-    (sidebarQuery.cell as? NSSearchFieldCell)?.searchButtonCell?.image = NSImage(systemSymbolName: "magnifyingglass",
-      accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     refreshSidebarHistory()
     sidebarQuery.font = s.font(-1)
     (sidebarQuery.cell as? NSSearchFieldCell)?.searchButtonCell?.image = ChromeGlyph.search(s.sidebarMuted)
@@ -581,6 +675,8 @@ final class Workspace: Surface {
     #endif
     footerButtons[0].image = Self.footerSymbol(pullRequest: true)
     footerButtons[0].imagePosition = .imageOnly
+    footerButtons[1].image = ChromeGlyph.issues
+    footerButtons[1].imagePosition = .imageOnly
     footerButtons[2].image = Self.footerSymbol(pullRequest: false)
     footerButtons[2].imagePosition = .imageOnly
     add.icon.image = ChromeGlyph.addFolder
@@ -651,9 +747,13 @@ final class Workspace: Surface {
   }
 
   private func refreshSidebarListStyle() {
-    sidebar.s = Style(p, sidebarState: sidebarStateOverride ?? true)
+    var preferences = p
+    let folders = p.boringSidebarEnabled ?? true
+    preferences.boringSidebarEnabled = folders
+    sidebar.s = Style(preferences, sidebarState: sidebarStateOverride ?? true)
+    sidebar.confirmDelete = p.confirmThreadDelete != false
+    sidebar.canWriteSidebar = connected && (!live || permissions.contains("orchestration:operate"))
     let byState = sidebar.s.sidebarAgentsByState
-    let folders = p.boringSidebarEnabled == true
     let label = !byState ? "List agents by state" : folders ? "Show project folders" : "Show the plain chat list"
     sidebarListSwitch.image = byState && folders ? ChromeGlyph.folderTree : s.symbol(
       byState ? "list.bullet.indent" : "dot.circle", label: label)
@@ -758,7 +858,6 @@ final class Workspace: Surface {
       openDraftLink(pendingDraftLink)
       return
     }
-    if tabs.active == nil && initial && state.chats.isEmpty { newChat(); return }
     displayTab()
   }
   func open(_ id: String) {
@@ -782,6 +881,7 @@ final class Workspace: Surface {
     focus(selected)
   }
   func selectTab(_ id: String) {
+    tabs.unreadTabs.remove(id)
     guard tabs.layouts[id] != nil else { return }
     if id != tabs.active {
       overlay = false
@@ -1040,11 +1140,13 @@ final class Workspace: Surface {
     #if !FOX_STORE
       if let browser = leaves.first(where: \.isBrowser) {
         choice("Preview", "globe", open: true) { [weak self] in self?.closePane(browser) }
-      } else if let url = focused?.transcript.previewURL {
+      } else if connected, !live || permissions.contains("preview:operate") {
         choice("Preview", "globe", open: false) { [weak self] in
-          guard let browser = self?.showBrowser() else { return }
-          browser.address.stringValue = url.absoluteString
-          browser.loadPage()
+          guard let self, let browser = showBrowser() else { return }
+          if let url = focused?.transcript.previewURL {
+            browser.address.stringValue = url.absoluteString
+            browser.loadPage()
+          }
         }
       }
     #endif
@@ -1057,6 +1159,11 @@ final class Workspace: Surface {
       choice("Plan and tasks", "doc.text", open: supplementalPanel == .plan && inspector != nil && inspector === supplementalInspector) { [weak self] in
         self?.toggleSupplement(.plan)
       }
+    }
+    if let selected, case .terminal = selected, leaves.count == 1, canLaunchTerminal {
+      if !menu.items.isEmpty { menu.addItem(.separator()) }
+      menu.chatAction("Split Terminal") { [weak self] in self?.addTerminal() }
+      menu.chatAction("New Terminal") { [weak self] in self?.launchTerminalTab(agent: nil, worktree: false) }
     }
     return menu
   }
@@ -1195,46 +1302,48 @@ final class Workspace: Surface {
     put(rail, 0, 0, rw, h)
     let lights = window?.styleMask.contains(.titled) == true ? Measures.sidebarTitleOffset : Measures.sidebarInset
     put(toggle, lights, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
-    let searchControl = Measures.sidebarFilterWidth
+    let hasProjects = shell.projects.contains { $0.path != scratchRoot }
+    sidebarListSwitch.isHidden = !hasProjects
+    sidebarFilter.isHidden = !hasProjects
+    add.isHidden = !hasProjects
+    newChatAction.isEnabled = sidebar.canWriteSidebar
+    let count = sidebar.attentionChats.count
+    let attentionHeight: CGFloat = count == 0 ? 0 : 25
+    needsAttention.isHidden = count == 0
+    needsAttention.label.stringValue = count == 1 ? "1 needs you" : "\(count) need you"
+    needsAttention.setAccessibilityLabel(needsAttention.label.stringValue)
+    needsAttention.icon.image = s.symbol("exclamationmark.circle", size: Measures.compactSymbol)
+    needsAttention.apply(s)
+    needsAttention.icon.contentTintColor = s.amber
+    rail.put(needsAttention, Measures.sidebarInset, Measures.toolbarHeight + 1, rw - 16, 26)
+    let searchControl = hasProjects ? Measures.sidebarFilterWidth : 0
     let filtersX = rw - Measures.sidebarInset - searchControl
     let switchX = filtersX - searchControl
-    let filtersY = Measures.sidebarSearchY - 1
-    rail.put(sidebarQuery, Measures.rowInset, Measures.sidebarSearchY,
+    let filtersY = Measures.sidebarSearchY - 3 + attentionHeight
+    rail.put(sidebarQuery, Measures.rowInset, Measures.sidebarSearchY - 2 + attentionHeight,
       switchX - Measures.rowInset, Measures.sidebarEmptySettledHeight)
     rail.put(sidebarListSwitch, switchX, filtersY, searchControl, Measures.tabHeight)
     rail.put(sidebarFilter, filtersX, filtersY, searchControl, Measures.tabHeight)
     for (index, button) in [newChatAction, add].enumerated() {
-      rail.put(button, Measures.sidebarInset, Measures.sidebarActionsY + CGFloat(index) * Measures.sidebarActionPitch,
+      rail.put(button, Measures.sidebarInset, Measures.sidebarActionsY + attentionHeight + CGFloat(index) * Measures.sidebarActionPitch,
         rw - 2 * Measures.sidebarInset, Measures.tabHeight)
     }
-    let showEmptySettled = sidebar.showsEmptySettled
-    let listBottom = showEmptySettled ? Measures.sidebarEmptySettledBottom : 42
+    let listBottom = Measures.sidebarFooterButton + 2 * Measures.sidebarFooterInset + 8
+    let listTop = Measures.sidebarListY + attentionHeight - (hasProjects ? 0 : Measures.sidebarActionPitch)
     #if !FOX_STORE
       updateRow.isHidden = !readyUpdate
       if readyUpdate { rail.put(updateRow, 10, h - 68, rw - 20, 25) }
-      rail.put(sidebar, Measures.sidebarInset, Measures.sidebarListY, rw - 2 * Measures.sidebarInset,
-        h - Measures.sidebarListY - listBottom - (readyUpdate ? 35 : 0))
+      rail.put(sidebar, Measures.sidebarInset, listTop, rw - 2 * Measures.sidebarInset,
+        h - listTop - listBottom - (readyUpdate ? 35 : 0))
     #else
-      rail.put(sidebar, Measures.sidebarInset, Measures.sidebarListY, rw - 2 * Measures.sidebarInset,
-        h - Measures.sidebarListY - listBottom)
+      rail.put(sidebar, Measures.sidebarInset, listTop, rw - 2 * Measures.sidebarInset,
+        h - listTop - listBottom)
     #endif
-    emptySettledTitle.isHidden = !showEmptySettled
-    emptySettledCount.isHidden = !showEmptySettled
-    if showEmptySettled {
-      let y = h - Measures.sidebarEmptySettledBottom
-      emptySettledTitle.font = s.font(-3)
-      emptySettledTitle.textColor = s.sidebarMuted
-      emptySettledTitle.setAccessibilityLabel("Settled, 0 chats")
-      emptySettledCount.setAccessibilityElement(false)
-      emptySettledCount.alignment = .right
-      emptySettledCount.font = s.font(-3)
-      emptySettledCount.textColor = s.sidebarMuted
-      let inset = Measures.sidebarInset + Measures.rowInset
-      rail.put(emptySettledTitle, inset, y, rw - 2 * inset - 24, Measures.sidebarEmptySettledHeight)
-      rail.put(emptySettledCount, rw - inset - 24, y, 24, Measures.sidebarEmptySettledHeight)
-    }
+    sidebar.layoutShelves()
     let footerSize = Measures.sidebarFooterButton
-    for (index, button) in ([settings] + footerButtons).enumerated() {
+    footerButtons[1].isHidden = live && sidebarIssueFetch == nil
+    footerButtons[1].isEnabled = connected && sidebarIssueFetch != nil
+    for (index, button) in ([settings] + footerButtons.filter { !$0.isHidden }).enumerated() {
       rail.put(button, Measures.sidebarFooterInset + CGFloat(index) * footerSize,
         h - footerSize - Measures.sidebarFooterInset, footerSize, footerSize)
     }
@@ -1254,7 +1363,8 @@ final class Workspace: Surface {
     projectMenu.alignment = .left
     projectMenu.setAccessibilityLabel(projectName.map { "Project menu for \($0)" } ?? "Project menu")
     projectMenu.image = scratch ? NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil)
-      : projectName.map { ProjectMark.image($0, style: s) }
+      : chromeProject.map { ProjectMark.image($0, style: s) }
+        ?? projectName.map { ProjectMark.image($0, style: s) }
     projectMenu.isHidden = projectName == nil
     updateChromeChanges(for: current?.id)
     rightPanel.title = chromeChangesCount.map { "Changes \($0)" } ?? "Changes"
@@ -1307,6 +1417,7 @@ final class Workspace: Surface {
     undoClose.isHidden = tabs.recentlyClosed.isEmpty
     let reservedTabs = Measures.chromeControl * (undoClose.isHidden ? 1 : 2)
     layoutTabs(left: left, available: max(0, toolbarLeft - left - reservedTabs))
+    newTab.isHidden = hasShell && !hasProjects && !hasWorkspaceTab
     put(undoClose, newTab.frame.maxX, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
     notice.isHidden = warning.isEmpty
     let warningInset = Measures.toolbarWarningInset

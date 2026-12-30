@@ -211,7 +211,7 @@ export const generate = Effect.gen(function* () {
           ...shapes.Thread,
           required: shapes.Thread.required?.filter((k) => k !== "modelSelection") ?? [],
         },
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestRunQuiet lastResultAt group snoozedAt pullRequests",
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestRunQuiet lastResultAt group snoozedAt pullRequests pinnedAt",
         {
           modelSelection: "FoxModel",
           lineage: "WireLineage",

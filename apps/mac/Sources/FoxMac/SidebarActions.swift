@@ -32,18 +32,37 @@ extension Workspace {
   }
 
   func performSidebarAction(_ action: String, chats: [Chat], group: NamedChatGroup? = nil) {
-    guard !chats.isEmpty, connected else { return }
+    guard !chats.isEmpty else { return }
+    if action == "Copy link" {
+      guard let environment = serverInfo?.environmentID, !environment.isEmpty else {
+        report("Chat link unavailable")
+        return
+      }
+      let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+      let segments = [environment, chats[0].id].compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }
+      if segments.count == 2 { SourceList.copy("https://app.t3.codes/threads/" + segments.joined(separator: "/")) }
+      return
+    }
+    guard connected else { return }
     switch action {
     case "New chat in group": newChat(chats.first?.projectID, group: group)
     case "Archive":
-      Task {
-        do {
+      let archive = { [weak self] in
+        guard let self else { return }
+        runSidebarRequest {
           for chat in chats {
-            try await server.send(.archive(chat.id))
-            archived.append(chat.id)
+            try await self.server.send(.archive(chat.id))
+            self.archived.append(chat.id)
           }
-        } catch { report(error.localizedDescription) }
+        }
       }
+      if p.confirmThreadArchive == true, let window {
+        let alert = NSAlert()
+        alert.messageText = chats.count == 1 ? "Archive chat “" + chats[0].title + "”?" : "Archive \(chats.count) chats?"
+        alert.addButton(withTitle: "Archive")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { archive() } }
+      } else { archive() }
     case "Mark as Read", "Mark read":
       Task {
         do {
@@ -73,18 +92,45 @@ extension Workspace {
     case "Dissolve Group", "Dissolve group", "Remove from Group", "Remove from group":
       setSidebarGroup(chats, group: nil)
     case "Snooze…", "Snooze":
-      showSidebarChoices(SourceList.snoozePresets.map { preset in
-        Command("Snooze", preset.title) { [weak self] in
-          self?.performSidebarAction(preset.title, chats: chats)
+      let presetActions = sidebar.snoozeChoices().map { preset in
+        Command("Snooze", preset.label) { [weak self] in
+          self?.applySidebarSnooze(chats, until: preset.date)
         }
-      }, title: "Snooze")
+      }
+      showSidebarChoices(presetActions + [Command("Snooze", "Custom…") { [weak self] in
+        self?.showCustomSidebarSnooze(chats)
+      }], title: "Snooze")
     case "Wake":
       mutateSidebar("thread.unsnooze", chats: chats)
     case "Settle":
       mutateSidebar("thread.settle", chats: chats)
     case "Unsettle", "Un-settle":
       mutateSidebar("thread.unsettle", chats: chats)
-    case "Delete…":
+    case "Custom…":
+      showCustomSidebarSnooze(chats)
+    case "Regenerate title":
+      guard let remote = server as? RemoteServer else { return }
+      let ids = chats.map(\.id).filter { sidebarRegenerating.insert($0).inserted }
+      runSidebarRequest {
+        defer { self.sidebarRegenerating.subtract(ids) }
+        for id in ids { try await remote.regenerateSidebarTitle(id) }
+      }
+    case "Move to project…":
+      guard let remote = server as? RemoteServer else { return }
+      moveChatToProject(chats[0], via: remote)
+    case "Turn into project":
+      guard let remote = server as? RemoteServer else { return }
+      runSidebarRequest {
+        try await remote.adoptSidebarChat(chats[0].id)
+        self.report("Project created")
+      }
+    case "Continue on another machine…":
+      guard let remote = server as? RemoteServer else { return }
+      continueSidebarChat(chats[0], via: remote)
+    case "Save as skill…":
+      guard let remote = server as? RemoteServer else { return }
+      saveChatAsSidebarSkill(chats[0], via: remote)
+    case "Delete", "Delete…":
       if p.confirmThreadDelete == false {
         mutateSidebar("thread.delete", chats: chats)
         return
@@ -99,10 +145,7 @@ extension Workspace {
       alert.beginSheetModal(for: window) { [weak self] result in
         if result == .alertSecondButtonReturn { self?.mutateSidebar("thread.delete", chats: chats) }
       }
-    default:
-      if let preset = SourceList.snoozePresets.first(where: { $0.title == action }) {
-        mutateSidebar("thread.snooze", chats: chats, until: Date().addingTimeInterval(preset.delay))
-      }
+    default: break
     }
   }
 
@@ -124,5 +167,92 @@ extension Workspace {
     needsLayout = true
     layoutSubtreeIfNeeded()
     window?.makeFirstResponder(view.field)
+  }
+}
+
+extension Workspace {
+  func applySidebarSnooze(_ chats: [Chat], until: Date) {
+    guard until > .now else { report("That snooze time has passed. Choose another time."); return }
+    mutateSidebar("thread.snooze", chats: chats, until: until)
+  }
+
+  func sidebarProjectMenu(_ project: Project) -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    menu.chatAction("Open tabs") { [weak self] in self?.openSidebarProjectTabs(project) }
+    menu.chatAction("New chat", enabled: sidebar.canWriteSidebar) { [weak self] in self?.newChat(project.id) }
+    menu.chatAction("Copy path") { SourceList.copy(project.path) }
+    if sidebarProjectPin != nil {
+      let pin = project.pinnedAt == nil
+      menu.chatAction(pin ? "Pin project" : "Unpin project", enabled: sidebar.canWriteSidebar) { [weak self] in
+        guard let self, sidebar.canWriteSidebar, let pinProject = sidebarProjectPin else { return }
+        runSidebarRequest { try await pinProject(project.id, pin) }
+      }
+      menu.items.last?.image = s.symbol(pin ? "pin" : "pin.slash")
+    }
+    #if !FOX_STORE
+      menu.chatAction("Project settings", enabled: owner != nil) { [weak self] in
+        self?.owner?.root.openSettings(.projects, project: project.id)
+      }
+      menu.items.last?.image = s.symbol("gearshape")
+    #endif
+    return menu
+  }
+
+  func openSidebarProjectTabs(_ project: Project) {
+    if let tab = ([tabs.active].compactMap { $0 } + Array(tabs.ids.reversed())).first(where: { id in
+      guard case .chat(let chat) = tabs.focused(in: id) else { return false }
+      return drafts[chat]?.newChat?.projectID == project.id
+        || shell.chats.contains { $0.id == chat && $0.projectID == project.id }
+    }) {
+      selectTab(tab)
+    } else if let recent = shell.chats.filter({ $0.projectID == project.id }).max(by: { $0.updatedAt < $1.updatedAt }) {
+      open(recent.id)
+    } else if sidebar.canWriteSidebar {
+      newChat(project.id)
+    }
+  }
+
+  func showCustomSidebarSnooze(_ chats: [Chat]) {
+    guard let window else { return }
+    let picker = NSDatePicker()
+    picker.datePickerStyle = .textFieldAndStepper
+    picker.datePickerElements = [.yearMonthDay, .hourMinute]
+    picker.minDate = .now
+    picker.dateValue = .now.addingTimeInterval(3600)
+    picker.sizeToFit()
+    let alert = NSAlert()
+    alert.messageText = "Snooze until"
+    alert.accessoryView = picker
+    alert.addButton(withTitle: "Snooze")
+    alert.addButton(withTitle: "Cancel")
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard response == .alertFirstButtonReturn, picker.dateValue > .now else { return }
+      self?.mutateSidebar("thread.snooze", chats: chats, until: picker.dateValue)
+    }
+  }
+}
+
+
+extension Workspace {
+  func returnSidebarChatToMainWindow(_ chat: Chat) {
+    let pane = Pane.chat(chat.id)
+    guard let root = owner?.root,
+      let child = root.children.first(where: { $0.workspace.tabs.containing(pane) != nil }),
+      let source = child.workspace.tabs.containing(pane)
+    else { return }
+    let workspace = root.workspace
+    let other = child.workspace
+    if let draft = other.drafts.removeValue(forKey: chat.id) { workspace.drafts[chat.id] = draft }
+    if let host = other.panes.removeValue(forKey: pane) ?? other.parked.removeValue(forKey: pane) {
+      host.removeFromSuperview()
+      workspace.bindPane(host, to: pane)
+      workspace.parked[pane] = host
+    }
+    other.extract(source, pane)
+    other.displayTab()
+    workspace.open(chat.id)
+    if other.tabs.ids.isEmpty { child.main.close() }
+    if workspace.live { root.main.makeKeyAndOrderFront(nil) }
   }
 }

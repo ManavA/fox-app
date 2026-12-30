@@ -97,11 +97,18 @@ struct Tabs: Codable {
   var sideWidth: CGFloat = Measures.sidebarWidth
   var sidebar = true
   var projectOrder = [String]()
+  var unreadTabs = Set<String>()
+  var draftTitles = [String: String]()
+  var mutedPanes = Set<Pane>()
+  var expandedSidebarShelves = Set<String>()
+  var sidebarProjectScope = Set<String>()
+  var sidebarIncludesNoProject = false
 
   init() {}
 
   private enum CodingKeys: String, CodingKey {
     case ids, active, layouts, focus, sideWidth, sidebar, recentlyClosed, projectOrder
+    case expandedSidebarShelves, sidebarProjectScope, sidebarIncludesNoProject, unreadTabs, draftTitles, mutedPanes
   }
 
   init(from decoder: Decoder) throws {
@@ -112,6 +119,9 @@ struct Tabs: Codable {
     sideWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sideWidth) ?? Measures.sidebarWidth
     sidebar = try values.decodeIfPresent(Bool.self, forKey: .sidebar) ?? true
     projectOrder = try values.decodeIfPresent([String].self, forKey: .projectOrder) ?? []
+    expandedSidebarShelves = try values.decodeIfPresent(Set<String>.self, forKey: .expandedSidebarShelves) ?? []
+    sidebarProjectScope = try values.decodeIfPresent(Set<String>.self, forKey: .sidebarProjectScope) ?? []
+    sidebarIncludesNoProject = try values.decodeIfPresent(Bool.self, forKey: .sidebarIncludesNoProject) ?? false
     let savedFocus = try values.decodeIfPresent([String: Pane].self, forKey: .focus)
     for previous in order {
       let id = savedFocus == nil ? UUID().uuidString : previous
@@ -125,6 +135,10 @@ struct Tabs: Codable {
       }
       if selection == previous { active = id }
     }
+    draftTitles = try values.decodeIfPresent([String: String].self, forKey: .draftTitles) ?? [:]
+    mutedPanes = try values.decodeIfPresent(Set<Pane>.self, forKey: .mutedPanes) ?? []
+    unreadTabs = try values.decodeIfPresent(Set<String>.self, forKey: .unreadTabs) ?? []
+    unreadTabs.formIntersection(ids)
     active = active ?? ids.first
     recentlyClosed = try values.decodeIfPresent([Closed].self, forKey: .recentlyClosed) ?? []
   }
@@ -205,6 +219,7 @@ struct Tabs: Codable {
     ids.remove(at: i)
     layouts[id] = nil
     focus[id] = nil
+    unreadTabs.remove(id)
     if active == id { active = ids.isEmpty ? nil : ids[min(i, ids.count - 1)] }
   }
 }

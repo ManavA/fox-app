@@ -498,6 +498,11 @@ import FoxKit
     }
     add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) }
     }
+    for action in [TabAction.closeRight, .moveLeft, .moveRight, .markUnread, .mute] {
+      add("Tab", action.title) { _, workspace in
+        if let tab = workspace.tabs.active { workspace.perform(action, on: tab) }
+      }
+    }
     add("Pane", "Move Pane to New Tab") { _, w in
       if let tab = w.tabs.active { w.separate(tab, w.selected) }
     }
@@ -531,6 +536,13 @@ import FoxKit
     }
     add("View", "FoxDB") { _, w in w.toggleFoxPanel() }
     add("View", "Pull requests") { _, w in w.openReport(.pulls) }
+    for filter in SourceList.Filter.allCases {
+      add("View", "Sidebar: " + filter.rawValue) { _, workspace in workspace.sidebar.filter = filter }
+    }
+    add("View", "Issues") { _, w in w.showSidebarIssues() }
+    #if !FOX_STORE
+      add("View", "Needs you") { _, w in w.openWorkLibrary(.needs) }
+    #endif
     add("View", "Usage") { _, w in w.openReport(.usage) }
     add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
     add("Chat", "First Message") { _, w in w.focused?.transcript.scrollToStart() }

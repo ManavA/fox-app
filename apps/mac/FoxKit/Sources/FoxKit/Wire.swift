@@ -163,6 +163,7 @@ struct WireThread: Codable, Sendable {
   let group: NamedChatGroup?
   let snoozedAt: String?
   let pullRequests: [ComposerPullRequest]?
+  let pinnedAt: String?
 }
 
 struct WireSnapshot: Codable, Sendable {

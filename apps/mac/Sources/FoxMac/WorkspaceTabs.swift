@@ -97,7 +97,7 @@ final class TabButton: ActionButton {
 }
 
 enum TabAction: Int, CaseIterable {
-  case close, closeOthers, closeRight, moveLeft, moveRight, detach, rename
+  case close, closeOthers, closeRight, moveLeft, moveRight, detach, rename, markUnread, mute, closeUnused
 
   var title: String {
     switch self {
@@ -107,7 +107,10 @@ enum TabAction: Int, CaseIterable {
     case .moveLeft: "Move Tab Left"
     case .moveRight: "Move Tab Right"
     case .detach: "Move to New Window"
-    case .rename: "Rename…"
+    case .rename: "Rename"
+    case .markUnread: "Mark as unread"
+    case .mute: "Mute"
+    case .closeUnused: "Close unused tabs"
     }
   }
 }
@@ -292,7 +295,7 @@ enum TabAttention: Int, Comparable {
 extension Workspace {
   func paneTitle(_ pane: Pane) -> String {
     switch pane {
-    case .chat(let id): shell.chats.first { $0.id == id }?.title ?? owner?.root.archivedPaletteChats[id] ?? "New chat"
+    case .chat(let id): tabs.draftTitles[id] ?? shell.chats.first { $0.id == id }?.title ?? owner?.root.archivedPaletteChats[id] ?? "New chat"
     case .terminal(let chat, let id):
       (panes[pane] ?? parked[pane])?.program
         ?? terminals.first { $0.threadId == chat && $0.terminalId == id }?.label
@@ -333,14 +336,16 @@ extension Workspace {
       if tab.superview == nil { strip.addSubview(tab) }
       tabCells[id] = tab
       let priority = layout.leaves.compactMap { attention(for: $0) }.max()
+        ?? (tabs.unreadTabs.contains(id) ? .unread : nil)
+      let muted = isTabMuted(pane)
       let tooltip = layout.leaves.map { leaf in
         [paneTitle(leaf), attention(for: leaf)?.label].compactMap { $0 }.joined(separator: " · ")
       }.joined(separator: "\n")
       tab.bind(
         s, name: paneTitle(pane), active: tabs.active == id, count: layout.leaves.count,
-        tooltip: tooltip, symbol: priority?.symbol ?? pane.symbol,
-        tint: priority?.tint(s) ?? s.muted, status: priority?.label,
-        showsMark: priority != nil || layout.leaves.count > 1 || pane.chatID == nil)
+        tooltip: tooltip, symbol: muted ? "bell.slash" : priority?.symbol ?? pane.symbol,
+        tint: muted ? s.muted : priority?.tint(s) ?? s.muted, status: muted ? "Muted" : priority?.label,
+        showsMark: muted || priority != nil || layout.leaves.count > 1 || pane.chatID == nil)
       let actions: [TabAction] = [.moveLeft, .moveRight]
       tab.button.setAccessibilityCustomActions(
         actions.filter { canPerform($0, on: id) }.map { action in
@@ -361,9 +366,10 @@ extension Workspace {
     let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
     tabWidth = heldTabWidth ?? dragSession?.width ?? max(110, min(220, fit))
     if dragSession == nil && heldTabWidth == nil {
+      let compact = tabs.ids.count == 1 || tabs.ids.contains(where: titleSizedTab)
       tabSizes = Dictionary(uniqueKeysWithValues: tabs.ids.map { id in
         let ideal = tabCells[id]?.preferredWidth ?? tabWidth
-        return (id, tabs.ids.count == 1 || titleSizedTab(id) ? ideal + 2 : tabWidth)
+        return (id, compact ? ideal + 2 : tabWidth)
       })
     }
     let total = tabBoundary(tabs.ids.count, order: tabs.ids)
@@ -414,7 +420,7 @@ extension Workspace {
 
   func titleSizedTab(_ id: String) -> Bool {
     guard let pane = tabs.focused(in: id) else { return false }
-    return pane.chatID.flatMap { drafts[$0]?.newChat } != nil
+    return pane.chatID.flatMap { drafts[$0]?.newChat } != nil || pane.chatID == nil || pane.symbol == "terminal"
   }
 
   func tabExtent(_ id: String) -> CGFloat { tabSizes[id] ?? tabWidth }
@@ -473,10 +479,33 @@ extension Workspace {
     case .detach: return owner != nil
     case .moveLeft: return index > 0
     case .closeRight, .moveRight: return index < tabs.ids.count - 1
+    case .mute, .markUnread: return tabs.focused(in: id) != nil
+    case .closeUnused:
+      guard case .terminal = tabs.focused(in: id) else { return false }
+      return connected && (!live || permissions.contains("terminal:read"))
     case .rename:
-      guard case .chat(let chat) = tabs.focused(in: id) else { return false }
-      return shell.chats.contains { $0.id == chat }
+      switch tabs.focused(in: id) {
+      case .chat(let chat):
+        return drafts[chat]?.newChat != nil
+          || sidebar.canWriteSidebar && shell.chats.contains { $0.id == chat }
+      case .terminal:
+        return connected && (!live || permissions.contains("terminal:operate"))
+      case .browser, .web, nil:
+        return false
+      }
     }
+  }
+
+  private func isTabMuted(_ pane: Pane?) -> Bool {
+    if case .chat(let chat) = pane, drafts[chat]?.newChat == nil { return p.mutedChats?.contains(chat) == true }
+    return pane.map(tabs.mutedPanes.contains) == true
+  }
+
+  func setDraftTabTitle(_ title: String, chat: String) {
+    let clean = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(128))
+    tabs.draftTitles[chat] = clean.isEmpty ? nil : clean
+    rebuildStrip()
+    changed?()
   }
 
   func perform(_ action: TabAction, on id: String) {
@@ -492,11 +521,65 @@ extension Workspace {
       revealActiveTab()
       changed?()
     case .detach: owner?.detach(id, nil)
+    case .markUnread:
+      tabs.unreadTabs.insert(id)
+      if id != tabs.active, case .chat(let chat) = tabs.focused(in: id) { markUnread(chat) }
+      rebuildStrip()
+      changed?()
+    case .closeUnused:
+      let unused = tabs.ids.filter { candidate in
+        guard candidate != tabs.active, candidate != id, case .terminal(let chat, let terminal) = tabs.focused(in: candidate),
+          tabs.layouts[candidate]?.leaves.count == 1 else { return false }
+        return terminals.first { $0.threadId == chat && $0.terminalId == terminal }?.hasRunningSubprocess == false
+      }
+      closeTabs(unused)
+    case .mute:
+      guard let pane = tabs.focused(in: id) else { return }
+      guard case .chat(let chat) = pane, drafts[chat]?.newChat == nil else {
+        tabs.mutedPanes.formSymmetricDifference([pane])
+        rebuildStrip()
+        changed?()
+        return
+      }
+      var muted = p.mutedChats ?? []
+      muted.formSymmetricDifference([chat])
+      if let root = owner?.root {
+        for application in [root] + root.children {
+          application.workspace.p.mutedChats = muted
+          application.workspace.rebuildStrip()
+        }
+        root.scheduleSave()
+        root.attention.refresh()
+      } else {
+        p.mutedChats = muted
+        rebuildStrip()
+        changed?()
+      }
     case .rename:
-      if case .chat(let chatID) = tabs.focused(in: id),
-        let chat = shell.chats.first(where: { $0.id == chatID })
-      {
-        rename(chat)
+      guard let pane = tabs.focused(in: id) else { return }
+      switch pane {
+      case .chat(let chat):
+        if drafts[chat]?.newChat != nil {
+          prompt("Rename tab", "Choose a name for this tab.", paneTitle(pane), submit: "Rename") {
+            [weak self] in self?.setDraftTabTitle($0, chat: chat)
+          }
+        } else if let chat = shell.chats.first(where: { $0.id == chat }) {
+          rename(chat)
+        }
+      case .terminal(let chat, let terminal):
+        prompt("Rename terminal", "Choose a name for this terminal.", paneTitle(pane), submit: "Rename") { [weak self] name in
+          guard let self else { return }
+          let title = String(name.prefix(64)).trimmingCharacters(in: .whitespacesAndNewlines)
+          runSidebarRequest {
+            if let remote = self.server as? RemoteServer {
+              try await remote.renameSidebarTerminal(chat: chat, terminal: terminal, name: title)
+            }
+            (self.panes[pane] ?? self.parked[pane])?.terminalTitle(title.isEmpty ? "Shell" : title)
+            self.rebuildStrip()
+            self.updateSidebar()
+          }
+        }
+      case .browser, .web: break
       }
     }
   }
@@ -505,11 +588,15 @@ extension Workspace {
     let menu = NSMenu()
     menu.autoenablesItems = false
     menu.appearance = appearance
-    for action in TabAction.allCases where action != .rename || canPerform(action, on: id) {
-      if action == .moveLeft || action == .rename { menu.addItem(.separator()) }
+    var actions: [TabAction] = [.rename, .markUnread, .mute, .close, .closeOthers]
+    if canPerform(.closeUnused, on: id) { actions.append(.closeUnused) }
+    for action in actions {
+      if action == .close { menu.addItem(.separator()) }
       let binding = commands.first { $0.title == action.title }
+      let muted = isTabMuted(tabs.focused(in: id))
+      let title = action == .mute && muted ? "Unmute" : action == .closeOthers ? "Close others" : action.title
       let item = menu.addItem(
-        withTitle: action.title, action: #selector(TabButton.runTabAction(_:)),
+        withTitle: title, action: #selector(TabButton.runTabAction(_:)),
         keyEquivalent: binding?.key ?? "")
       item.keyEquivalentModifierMask = binding?.flags ?? []
       item.target = tabCells[id]?.button

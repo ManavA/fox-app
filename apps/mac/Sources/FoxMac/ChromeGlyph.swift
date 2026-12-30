@@ -11,6 +11,11 @@ import AppKit
     path.appendRoundedRect(NSRect(x: 6, y: 9, width: 6, height: 4), xRadius: 0.7, yRadius: 0.7)
   }
 
+  static let issues = image(size: Measures.utilitySymbol) { path in
+    path.appendOval(in: NSRect(x: 2, y: 2, width: 16, height: 16))
+    path.appendOval(in: NSRect(x: 9.25, y: 9.25, width: 1.5, height: 1.5))
+  }
+
   static let addFolder = image(size: Measures.standardSymbol) { path in
     path.move(to: CGPoint(x: 1.5, y: 12.5))
     path.line(to: CGPoint(x: 1.5, y: 3.5))
