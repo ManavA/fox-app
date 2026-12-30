@@ -8,8 +8,8 @@ scripts/fox-ios/build.sh
 app="$IOS_DERIVED_DATA/Build/Products/Release-iphonesimulator/FoxApp.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 runtime=$(xcrun simctl list runtimes -j | python3 -c '
-import json,sys
-print(max((r for r in json.load(sys.stdin)["runtimes"] if ".iOS-" in r["identifier"] and r["isAvailable"]),key=lambda r:tuple(map(int,r["version"].split("."))))["identifier"])')
+import json,re,sys
+print(max((r for r in json.load(sys.stdin)["runtimes"] if re.search(r"\.iOS-[0-9-]+$",r["identifier"]) and r["isAvailable"]),key=lambda r:tuple(map(int,r["version"].split("."))))["identifier"])')
 device=""
 cleanup(){
   if [[ -n "$device" ]]; then
