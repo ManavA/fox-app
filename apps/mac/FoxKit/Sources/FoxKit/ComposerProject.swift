@@ -1,0 +1,285 @@
+import Foundation
+
+extension RemoteServer {
+  package func pinProject(_ project: String, pinned: Bool) async throws {
+    struct Update: Encodable {
+      let type = "project.update"
+      let commandId = UUID().uuidString
+      let projectId: String
+      let pinned: Bool
+    }
+    try await link.call(Wire.mutate, Update(projectId: project, pinned: pinned))
+  }
+}
+
+extension RemoteServer {
+  package func prepareTriage() async throws -> String {
+    struct Input: Encodable {
+      let client = ["os": "macOS", "deviceType": "desktop"]
+    }
+    struct Result: Decodable { let prompt: String }
+    let result: Result = try await read("server.prepareTriage", Input())
+    return result.prompt
+  }
+}
+
+extension RemoteServer {
+  package func cloneLinkedRepository(_ url: URL) async throws -> String {
+    struct Config: Decodable { let newProjectsRoot: String? }
+    let config: Config = try await read(Wire.config, [String: String]())
+    guard let root = config.newProjectsRoot else {
+      throw FoxClientError.rejected("This machine cannot clone from a link.")
+    }
+    let name = url.lastPathComponent.replacingOccurrences(of: "\\.git$", with: "", options: [.regularExpression, .caseInsensitive])
+    return try await clonePaletteProject(remoteURL: url.absoluteString, to: root + "/" + name)
+  }
+
+  package struct LinkedCheckout: Decodable {
+    package let branch: String
+    package let worktreePath: String?
+  }
+
+  package func prepareLinkedCheckout(_ url: URL, cwd: String) async throws -> LinkedCheckout {
+    try await read("git.preparePullRequestThread", ["reference": url.absoluteString, "cwd": cwd, "mode": "worktree"])
+  }
+}
+
+extension RemoteServer {
+  package func openDraftEditor(_ cwd: String, editor: String) async throws {
+    try await link.call("shell.openInEditor", ["cwd": cwd, "projectRoot": cwd, "editor": editor])
+  }
+
+  package func storeComposerSecret(_ text: String, thread: String) async throws -> String {
+    struct Result: Decodable { let file: String }
+    let result: Result = try await read("secrets.storePasted", ["threadId": thread, "value": text])
+    return result.file
+  }
+
+  package func composerSecretAvailability() async throws -> Bool {
+    struct Result: Decodable { let pastedSecretFiles: Bool? }
+    let result: Result = try await read(Wire.config, [String: String]())
+    return result.pastedSecretFiles == true
+  }
+}
+
+package struct ComposerContextUsage: Decodable, Sendable, Equatable {
+  package let usedTokens: Int
+  package let maxTokens: Int?
+  package var percent: Int? {
+    guard let maxTokens, maxTokens > 0, usedTokens >= 0 else { return nil }
+    return Int(min(100, (100 * Double(usedTokens) / Double(maxTokens)).rounded()))
+  }
+}
+
+extension RemoteServer {
+  package func composerContextUsage(_ threadId: String) async throws -> ComposerContextUsage? {
+    struct Input: Encodable {
+      let threadId: String
+      let fields = ["providerThreads"]
+    }
+    struct Result: Decodable {
+      struct Thread: Decodable {
+        let updatedAt: String
+        let contextUsage: ComposerContextUsage?
+      }
+      let providerThreads: [Thread]
+    }
+    let result: Result = try await read("orchestration.getThreadProjection", Input(threadId: threadId))
+    return result.providerThreads.max { $0.updatedAt < $1.updatedAt }?.contextUsage
+  }
+}
+
+package struct ComposerMachine: Decodable, Sendable, Equatable {
+  package let environmentId, label: String
+  package let access, status: String?
+  package init(environmentId: String, label: String, access: String?, status: String?) {
+    self.environmentId = environmentId
+    self.label = label
+    self.access = access
+    self.status = status
+  }
+}
+
+extension RemoteServer {
+  package func composerMachines() async throws -> [ComposerMachine] {
+    try await settingsComputers().computers.map {
+      ComposerMachine(environmentId: $0.environmentId, label: $0.label, access: $0.access, status: $0.status)
+    }
+  }
+
+  package struct ComposerPairing: Decodable, Sendable {
+    package let type, environmentId: String
+    package let urls: [URL]
+    package let credential: String?
+  }
+
+  package func pairComposerMachine(_ id: String) async throws -> ComposerPairing {
+    try await read("peerLinks.pairClient", ["environmentId": id])
+  }
+}
+
+package struct ComposerProjectScript: Codable, Sendable, Equatable {
+  package let id: String
+  package var name, command: String
+  package var icon = "play"
+  package var runOnWorktreeCreate = false
+  package var runOnSettle, stopOnSettle, async: Bool?
+  package var previewUrl: String?
+  package var autoOpenPreview: Bool?
+
+  package init(id: String, name: String, command: String) {
+    self.id = id
+    self.name = name
+    self.command = command
+  }
+
+  package var terminalInput: Data {
+    let lines = command.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r")
+    return Data((" " + lines + "\r").utf8)
+  }
+}
+
+package struct ComposerProjectTools: Decodable, Sendable {
+  package struct Override: Codable, Sendable {
+    package var defaultProjectScripts: [ComposerProjectScript]?
+  }
+  package struct Settings: Decodable, Sendable {
+    package let defaultProjectScripts: [ComposerProjectScript]?
+    package let projectScriptOverrides: [String: [ComposerProjectScript]?]?
+    package let projectSettingsOverrides: [String: Override]?
+    package let projectSettingsFolded: Bool?
+  }
+  package let availableEditors: [String]?
+  package let settings: Settings?
+
+  package func scripts(_ project: Project) -> [ComposerProjectScript] {
+    if let settings {
+      if let scripts = settings.projectSettingsOverrides?[project.id]?.defaultProjectScripts { return scripts }
+      let fallback = settings.defaultProjectScripts ?? []
+      if settings.projectSettingsFolded == true { return fallback }
+      if let entry = settings.projectScriptOverrides?[project.id] { return entry ?? fallback }
+      if let scripts = project.scripts, !scripts.isEmpty { return scripts }
+      return fallback
+    }
+    return project.scripts ?? []
+  }
+}
+
+extension RemoteServer {
+  package func composerProjectTools() async throws -> ComposerProjectTools {
+    try await read(Wire.config, [String: String]())
+  }
+
+  package func setComposerScripts(_ scripts: [ComposerProjectScript], project: String,
+    selected: ComposerProjectTools
+  ) async throws {
+    struct Patch: Encodable {
+      let projectSettingsOverrides: [String: ComposerProjectTools.Override]?
+      let projectScriptOverrides: [String: [ComposerProjectScript]]?
+    }
+    struct Input: Encodable { let patch: Patch }
+    let current = selected.settings?.projectSettingsOverrides?[project] ?? .init()
+    var override = current
+    override.defaultProjectScripts = scripts
+    let modern = selected.settings?.projectSettingsOverrides != nil
+    let patch = Patch(projectSettingsOverrides: modern ? [project: override] : nil,
+      projectScriptOverrides: modern ? nil : [project: scripts])
+    try await link.call("server.updateSettings", Input(patch: patch))
+  }
+}
+
+struct ComposerPullRequest: Codable, Sendable {
+  struct Snapshot: Codable, Sendable {
+    let state: String
+    let isDraft: Bool?
+    let mergeability, checksState, reviewDecision: String?
+    let rebaseRequired: Bool?
+  }
+  let snapshot: Snapshot?
+  var readyToMerge: Bool {
+    guard let snapshot else { return false }
+    return snapshot.state == "open" && snapshot.isDraft != true && snapshot.mergeability == "mergeable"
+      && snapshot.checksState == "passing" && snapshot.reviewDecision != "changes-requested"
+      && snapshot.reviewDecision != "review-required" && snapshot.rebaseRequired != true
+  }
+}
+
+package struct ComposerRunProof: Decodable, Sendable {
+  struct Checkpoint: Decodable, Sendable {
+    let runId, scopeId, status, completedAt: String?
+    let sharedCheckoutChangedAt: String?
+  }
+  struct Scope: Decodable, Sendable { let id, cwd: String }
+  struct Item: Decodable, Sendable {
+    let type, runId, status, completedAt, cwd: String?
+    let input, toolNonExecutionKind, deferredWork: JSONValue?
+    let exitCode: Int?
+  }
+  let checkpoints: [Checkpoint]
+  let checkpointScopes: [Scope]
+  let turnItems: [Item]
+
+  package func label(for run: String) -> String? {
+    guard let checkpoint = checkpoints.last(where: {
+      $0.runId == run && $0.status != "stale" && $0.sharedCheckoutChangedAt == nil
+    }), let checkout = checkpointScopes.first(where: { $0.id == checkpoint.scopeId })?.cwd,
+      let completion = checkpoint.completedAt else { return nil }
+    let rows = turnItems.filter { $0.runId == run }
+    let lastEdit = rows.filter { $0.type == "file_change" && $0.toolNonExecutionKind == nil }
+      .compactMap(\.completedAt).max()
+    let checks = rows.compactMap { item -> (String, Int, String)? in
+      guard item.type == "command_execution", item.toolNonExecutionKind == nil,
+        let cwd = item.cwd, cwd == checkout || cwd.hasPrefix(checkout + "/"),
+        let completed = item.completedAt, completed <= completion,
+        let exit = item.exitCode, case .string(let input) = item.input,
+        let kind = Self.checkKind(input) else { return nil }
+      return (kind, exit, completed)
+    }
+    if rows.contains(where: { $0.deferredWork != nil }) { return "Result not known" }
+    if checks.isEmpty { return "No checks ran" }
+    let recent = checks.filter { lastEdit == nil || $0.2 >= (lastEdit ?? "") }
+    if recent.isEmpty { return "Tests ran before the last change" }
+    let name = recent.count == 1 ? recent[0].0 : "Checks"
+    return name + (recent.contains { $0.1 != 0 } ? " failed" : " passed")
+  }
+
+  private static func checkKind(_ command: String) -> String? {
+    guard !command.contains(where: { ";|&<>\r\n".contains($0) }) else { return nil }
+    let words = command.split(whereSeparator: \.isWhitespace)
+    guard let executable = words.first?.split(separator: "/").last else { return nil }
+    switch executable {
+    case "pytest", "vitest", "jest": return "Tests"
+    case "tsc", "mypy": return "Type check"
+    case "eslint", "oxlint", "ruff", "shellcheck": return "Lint"
+    case "swift", "npm", "pnpm", "bun", "cargo", "vp", "go":
+      let verb = words.dropFirst().first { $0 != "run" }
+      switch verb {
+      case "test": return "Tests"
+      case "lint", "clippy": return "Lint"
+      case "typecheck": return "Type check"
+      case "build": return "Build"
+      default: return nil
+      }
+    default: return nil
+    }
+  }
+}
+
+extension RemoteServer {
+  package func composerRunProof(_ threadId: String, run: String) async throws -> String? {
+    struct Input: Encodable {
+      let threadId: String
+      let fields = ["checkpoints", "checkpointScopes", "turnItems"]
+      let omitCheckpointFiles = true
+    }
+    let result: ComposerRunProof = try await read("orchestration.getThreadProjection", Input(threadId: threadId))
+    return result.label(for: run)
+  }
+
+  package func linkedCloneState(_ project: String) async throws -> (String, String?)? {
+    struct Clone: Decodable, Sendable { let projectId, phase: String; let error: String? }
+    let data = try await link.snapshot("subscribeProjectClones")
+    let clones = try JSONDecoder().decode(Chunk<[Clone]>.self, from: data).values.flatMap { $0 }
+    return clones.first(where: { $0.projectId == project }).map { ($0.phase, $0.error) }
+  }
+}

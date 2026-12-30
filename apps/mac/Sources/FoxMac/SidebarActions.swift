@@ -34,6 +34,7 @@ extension Workspace {
   func performSidebarAction(_ action: String, chats: [Chat], group: NamedChatGroup? = nil) {
     guard !chats.isEmpty, connected else { return }
     switch action {
+    case "New chat in group": newChat(chats.first?.projectID, group: group)
     case "Archive":
       Task {
         do {

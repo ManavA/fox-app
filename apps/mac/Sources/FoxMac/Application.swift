@@ -10,6 +10,8 @@ import FoxKit
 
 @MainActor final class Application: NSObject {
   weak var parent: Application?
+  weak var composerHome: Application?
+  var composerPeers = [String: Application]()
   var children = [Application]()
   var restoredWindows = [SavedWorkspace]()
   let workspace: Workspace
@@ -21,7 +23,14 @@ import FoxKit
     var allowPhoneNetwork: (() async throws -> Void)?
   #endif
   private var pendingFirstRun: FirstRunProgress?
+  @objc private func rememberComposerActivity() {
+    guard NSApp.keyWindow === main else { return }
+    workspace.awayLastActive = .now
+    scheduleSave()
+  }
+
   @objc private func resumePermissionStatus() {
+    if main.isVisible { workspace.becameActiveForComposer() }
     #if !FOX_STORE
       firstRun?.checkPermissions()
     #endif
@@ -226,6 +235,9 @@ import FoxKit
       self, selector: #selector(resumePermissionStatus),
       name: NSApplication.didBecomeActiveNotification, object: nil)
     if !hidden {
+      workspace.becameActiveForComposer()
+      NotificationCenter.default.addObserver(self, selector: #selector(rememberComposerActivity),
+        name: NSApplication.willResignActiveNotification, object: nil)
       attention.start(self)
       if workspace.p.quick == true { quick.configure(self, enabled: true) }
     }
@@ -318,6 +330,12 @@ import FoxKit
   func connection(_ state: ConnectionState) {
     let w = workspace
     if case .ready(let info) = state {
+      workspace.serverInfo = info
+      if let remote = w.server as? RemoteServer, info.permissions.contains("orchestration:operate") {
+        Task { [weak w] in w?.canStoreComposerSecret = (try? await remote.composerSecretAvailability()) == true }
+      } else {
+        w.canStoreComposerSecret = false
+      }
       w.connected = true
       w.permissions = info.permissions
       #if FOX_STORE
@@ -537,6 +555,11 @@ import FoxKit
       a.root.quick.app = a.root
       a.root.quick.show(a.workspace.selected?.chatID)
     }
+    add("File", "Open in Favorite Editor", "o", [.command, .option]) { _, w in
+      w.focused?.openFavoriteDraftEditor()
+    }
+    add("File", "Open Prompt Link…") { _, w in w.askForDraftLink() }
+    add("Chat", "Start triage") { _, w in w.startTriageDraft() }
     add("File", "New Chat…", "n") { _, w in
       w.newChat()
     }

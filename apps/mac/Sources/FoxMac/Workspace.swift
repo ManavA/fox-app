@@ -10,8 +10,21 @@ final class Workspace: Surface {
   var lastDisplayedTab: String?
   var shell = ShellState()
   var hasShell = false
+  var serverInfo: ServerInfo?
+  var canStoreComposerSecret = false
+  var awayVisits = [String: Date]()
+  var awayLastActive: Date?
+  var awayWindow: DateInterval?
+  var awayProofs = [String: String]()
+  var requestedAwayProofs = Set<String>()
+  var openedDraftLinks = Set<URL>()
+  var pendingDraftLink: URL?
+  var draftMachines = [ComposerMachine]()
+  var loadingDraftMachines = false
+  var pinnedDraftMachines = Set<String>()
   var restoredTabs = false
   var drafts = [String: Draft]()
+  var composerStash = [StashedPrompt]()
   var recentDraftFolders = [String]()
   var scratchRoot: String? {
     didSet {
@@ -171,7 +184,7 @@ final class Workspace: Surface {
   lazy var toggle = s.button("Toggle Sidebar", "sidebar.left") { [weak self] in
     self?.toggleSidebar()
   }
-  lazy var split = s.button("Split pane", "rectangle.split.2x1") { [weak self] in
+  lazy var split = SidebarAction("Split", "rectangle.split.2x1", s) { [weak self] in
     self?.showPalette(panes: true)
   }
   let rail = SidebarSurface(), bar = TabScroll(), strip = TabStrip()
@@ -181,11 +194,11 @@ final class Workspace: Surface {
   private let sidebarMaterial = NSVisualEffectView()
   #if !FOX_STORE
     lazy var footerButtons = [
-      s.button("Source control", "arrow.triangle.branch") { [weak self] in
+      s.button("Pull requests") { [weak self] in
         self?.owner?.openSettings(.sourceControl)
       },
       s.button("Needs you", "dot.circle") { [weak self] in self?.openWorkLibrary(.needs) },
-      s.button("Diagnostics", "chart.bar") { [weak self] in self?.owner?.openSettings(.diagnostics) },
+      s.button("Usage") { [weak self] in self?.owner?.openSettings(.diagnostics) },
     ]
   #else
     lazy var footerButtons = [s.button("Access", "lock.shield") { [weak self] in
@@ -196,6 +209,9 @@ final class Workspace: Surface {
     self?.newChat()
   }
   var inspector: Inspector?
+  var drawerPanes = [String: Pane]()
+  var openingDrawer = false
+  lazy var terminalDrawer = s.button("Toggle terminal drawer", "terminal") { [weak self] in self?.toggleTerminalDrawer() }
   #if !FOX_STORE
     var updater: Updater?
     var recoveredDrafts = [SavedWorkspace.Message]()
@@ -400,14 +416,21 @@ final class Workspace: Surface {
     status.lineBreakMode = .byTruncatingMiddle
     foxMenu.image = ProviderLogo.image("fox-app", name: "Fox", ink: s.text, dark: s.dark)
     foxMenu.imagePosition = .imageOnly
-    split.title = "Split"
-    split.imagePosition = .imageLeading
+    split.title = ""
+    split.imagePosition = .noImage
+    split.setAccessibilityLabel("Split")
+    split.icon.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+    split.leadingIconX = 5
+    split.leadingLabelX = 24
+    split.trailingInset = 0
+    split.apply(s)
     projectMenu.imagePosition = .imageLeading
     (sidebarQuery.cell as? NSSearchFieldCell)?.searchButtonCell?.image = NSImage(systemSymbolName: "magnifyingglass",
       accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     sidebarQuery.font = s.font(-1)
     let chrome = [toggle, split, settings, newTab, undoClose, back, forward, sidebarFilter, foxMenu,
-      details, rightPanel, projectMenu] + footerButtons
+      details, rightPanel, projectMenu, terminalDrawer] + footerButtons
     for button in chrome {
       button.image = button.image?.withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
       button.contentTintColor = s.text
@@ -416,11 +439,49 @@ final class Workspace: Surface {
     #if !FOX_STORE
       updateRow.contentTintColor = s.accent
     #endif
+    #if !FOX_STORE
+      footerButtons[0].image = Self.footerSymbol(pullRequest: true)
+      footerButtons[0].imagePosition = .imageOnly
+      footerButtons[2].image = Self.footerSymbol(pullRequest: false)
+      footerButtons[2].imagePosition = .imageOnly
+    #endif
     for button in [newChatAction, add] { button.apply(s) }
     sidebarShortcuts()
     settings.run = { [weak self] in self?.performCommand("Settings…") }
     newTab.run = { [weak self] in self?.newChat() }
   }
+  static func footerSymbol(pullRequest: Bool) -> NSImage {
+    let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
+      NSColor.black.setStroke()
+      let path = NSBezierPath()
+      path.lineWidth = 1.35
+      path.lineCapStyle = .round
+      path.lineJoinStyle = .round
+      if pullRequest {
+        for point in [NSPoint(x: 4, y: 3), NSPoint(x: 4, y: 13), NSPoint(x: 12, y: 13)] {
+          path.appendOval(in: CGRect(x: point.x - 1.7, y: point.y - 1.7, width: 3.4, height: 3.4))
+        }
+        path.move(to: NSPoint(x: 4, y: 5))
+        path.line(to: NSPoint(x: 4, y: 11))
+        path.move(to: NSPoint(x: 12, y: 11))
+        path.line(to: NSPoint(x: 12, y: 6))
+        path.curve(to: NSPoint(x: 9, y: 3), controlPoint1: NSPoint(x: 12, y: 4), controlPoint2: NSPoint(x: 11, y: 3))
+        path.move(to: NSPoint(x: 10.5, y: 1.5))
+        path.line(to: NSPoint(x: 9, y: 3))
+        path.line(to: NSPoint(x: 10.5, y: 4.5))
+      } else {
+        for (x, top) in [(3, 9), (8, 2), (13, 6)] {
+          path.move(to: NSPoint(x: x, y: 14))
+          path.line(to: NSPoint(x: x, y: top))
+        }
+      }
+      path.stroke()
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }
+
   private func sidebarShortcuts() {
     for (button, command) in [
       (newChatAction, "New Chat…"), (add, "Add Project…"),
@@ -482,6 +543,7 @@ final class Workspace: Surface {
     let initial = !hasShell
     hasShell = true
     shell = state
+    focused?.refreshAwayChats()
     unreadSubmitted.formIntersection(state.chats.lazy.filter(\.unread).map(\.id))
     let ids = Set(shell.chats.map(\.id))
     pendingChats.subtract(ids)
@@ -503,6 +565,11 @@ final class Workspace: Surface {
       }) {
         tabs.open(first.id)
       }
+    }
+    if let pendingDraftLink, !state.stale {
+      self.pendingDraftLink = nil
+      openDraftLink(pendingDraftLink)
+      return
     }
     if tabs.active == nil && initial && state.chats.isEmpty { newChat(); return }
     displayTab()
@@ -582,13 +649,13 @@ final class Workspace: Surface {
     }
     changed?()
   }
-  func newChat(_ project: String? = nil) {
+  func newChat(_ project: String? = nil, group: NamedChatGroup? = nil) {
     let id = UUID().uuidString
     let draft = Draft(p)
     draft.newChat = NewChatChoices(
       projectID: project ?? current?.projectID ?? focused?.draft.newChat?.projectID
         ?? shell.projects.first { $0.path != scratchRoot }?.id,
-      permission: lastDraftPermission)
+      permission: lastDraftPermission, group: group)
     draft.selection = defaultModel
     drafts[id] = draft
     owner?.root.workspace.drafts[id] = draft
@@ -606,7 +673,8 @@ final class Workspace: Surface {
 
   func bindConversation(_ view: Conversation) {
     let id = view.id
-    view.transcript.activity = { [weak self] command in
+    view.transcript.activity = { [weak self, weak view] command in
+      view?.runningCommand = command
       guard let self else { return }
       sidebar.running[id] = command
       updateSidebar()
@@ -631,6 +699,7 @@ final class Workspace: Surface {
     view.report = { [weak self] in self?.report($0) }
   }
   var tabWidth: CGFloat = 180
+  var tabSizes = [String: CGFloat]()
   var heldTabWidth: CGFloat?
   var tabCells = [String: WorkspaceTab]()
   var lastTabViewport: CGFloat = 0
@@ -713,7 +782,7 @@ final class Workspace: Surface {
       ],
       let value = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(value),
       let chat = focused, let responder = window?.firstResponder as? NSView,
-      responder.isDescendant(of: chat), chat.transcript.approveVisible(value - 1)
+      responder.isDescendant(of: chat), chat.invokeComposerApproval(value - 1) || chat.transcript.approveVisible(value - 1)
     {
       return true
     }
@@ -746,7 +815,7 @@ final class Workspace: Surface {
     sidebarMaterial.frame = rail.bounds
     let lights: CGFloat = window?.styleMask.contains(.titled) == true ? 78 : 8
     put(toggle, lights, 6, 28, 28)
-    rail.put(sidebarQuery, 10, 49, rw - 52, 24)
+    rail.put(sidebarQuery, 10, 45, rw - 52, 24)
     rail.put(sidebarFilter, rw - 37, 44, 27, 28)
     for (index, button) in [newChatAction, add].enumerated() {
       rail.put(button, 8, 74 + CGFloat(index * 30), rw - 16, 28)
@@ -785,7 +854,8 @@ final class Workspace: Surface {
     let hasWorkspaceTab = !tabs.ids.isEmpty
     let controls: [(ActionButton, CGFloat)] = [
       (projectMenu, projectWidth), (foxMenu, hasWorkspaceTab && !scratch ? 28 : 0), (details, detailsWidth),
-      (rightPanel, changesWidth), (split, hasWorkspaceTab ? 66 : 0),
+      (rightPanel, changesWidth + (changesWidth > 0 ? 12 : 0)),
+      (terminalDrawer, current == nil ? 0 : 29), (split, hasWorkspaceTab ? 64 : 0),
     ]
     let toolbarLeft = w - 6 - controls.reduce(0) { $0 + $1.1 }
     put(header, sw, 0, room, 42)
@@ -801,7 +871,7 @@ final class Workspace: Surface {
     var x = toolbarLeft
     for (button, width) in controls {
       button.isHidden = width == 0
-      put(button, x, 6, width, 28)
+      put(button, x, 8, width, 28)
       x += width
     }
     undoClose.isHidden = tabs.recentlyClosed.isEmpty
@@ -811,36 +881,39 @@ final class Workspace: Surface {
     put(notice, sw + 10, 44, room - 20, 22)
     let top: CGFloat = warning.isEmpty ? 42 : 70
     #if FOX_STORE
-      let reserved = inspector != nil && room >= 920 ? 500 : 0
+      let maximized = inspector?.maximized == true
+      let reserved = maximized ? Int(room) : inspector != nil && room >= 920 ? 500 : 0
       put(canvas, sw, top, room - CGFloat(reserved), h - top)
       layoutPanes()
       if let inspector {
-        let width = min(500, room)
+        let width = maximized ? room : min(500, room)
         put(inspector, w - width, top, width, h - top)
       }
     #else
       let preferred = inspector?.sideBySide == true || inspector?.files != nil
         ? max(510, inspectorWidth) : inspectorWidth
-      let width = inspector == nil ? 0 : min(preferred, max(330, room - 470), room)
+      let maximized = inspector?.maximized == true
+      let width = maximized ? room : inspector == nil ? 0 : min(preferred, max(330, room - 470), room)
       let docked = room - width >= 470
-      put(canvas, sw, top, room - (docked ? width : 0), h - top)
+      put(canvas, sw, top, maximized ? 0 : room - (docked ? width : 0), h - top)
       layoutPanes()
       if let inspector {
         put(inspector, w - width, top, width, h - top)
+        inspectorHandle.isHidden = maximized
         inspectorHandle.width = width
         put(inspectorHandle, w - width - 3, top, 7, h - top)
       } else if inspectorHandle.superview === self {
         inspectorHandle.removeFromSuperview()
       }
     #endif
+    canvas.isHidden = inspector?.maximized == true
     let ready = hasShell && leaves.isEmpty && connected
     let empty = ready && !shell.projects.contains { $0.path != scratchRoot }
     start.isHidden = !ready || empty
     start.title = NativeStrings.text("New chat")
     start.setAccessibilityLabel(start.title)
-    start.imagePosition = .imageLeading
+    start.imagePosition = .noImage
     start.paint(s.panel, 10, s.line)
-    canvas.put(start, canvas.bounds.midX - 80, canvas.bounds.midY - 20, 160, 40)
     emptyProjectActions.isHidden = !empty
     if empty {
       let width = min(520, canvas.bounds.width - 24)
@@ -873,14 +946,19 @@ final class Workspace: Surface {
     startHint.isHidden = start.isHidden || startHint.stringValue.isEmpty
     let canReopen = !tabs.recentlyClosed.isEmpty
     let reopenShortcut = commands.first { $0.title == "Reopen Closed Tab" }?.shortcut ?? ""
-    reopenHint.title = [NativeStrings.text("Reopen Closed Tab"), reopenShortcut].filter { !$0.isEmpty }.joined(separator: "  ")
-    reopenHint.contentTintColor = s.muted
+    reopenHint.title = [NativeStrings.text("Reopen tab"), reopenShortcut].filter { !$0.isEmpty }.joined(separator: "  ")
+    reopenHint.contentTintColor = s.text
+    reopenHint.paint(s.panel, 8, s.line)
     reopenHint.isHidden = start.isHidden || !canReopen
     let hintWidth = ceil(startHint.intrinsicContentSize.width)
     let reopenWidth = canReopen ? ceil(reopenHint.intrinsicContentSize.width) + 14 : 0
-    let hintX = canvas.bounds.midX - (hintWidth + reopenWidth) / 2
-    canvas.put(startHint, hintX, start.frame.maxY + 5, hintWidth, 23)
-    canvas.put(reopenHint, hintX + hintWidth, start.frame.maxY + 5, reopenWidth, 23)
+    let actionWidth: CGFloat = 106
+    let total = actionWidth + hintWidth + (hintWidth > 0 ? 8 : 0) + (canReopen ? reopenWidth + 12 : 0)
+    let hintX = floor(canvas.bounds.midX - total / 2)
+    let actionY = floor(canvas.bounds.midY - 14)
+    canvas.put(start, hintX, actionY, actionWidth, 28)
+    canvas.put(startHint, hintX + actionWidth + 8, actionY + 3, hintWidth, 23)
+    canvas.put(reopenHint, hintX + total - reopenWidth, actionY, reopenWidth, 28)
     if let palette {
       let width = min(w - 24, palette.centered ? 576 : 560)
       let x = min(w - width - 12, max(12, canvas.frame.midX - width / 2))

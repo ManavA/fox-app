@@ -167,6 +167,7 @@ final class WorkspaceTab: Surface {
     title.font = s.font(-2, active ? .semibold : .regular)
     mark.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+    mark.isHidden = name == "New chat" && status == nil
     mark.contentTintColor = tint
     count.stringValue = total > 1 ? String(total) : ""
     count.font = s.font(-4, .medium)
@@ -203,6 +204,12 @@ final class WorkspaceTab: Surface {
     needsLayout = true
   }
 
+  var preferredWidth: CGFloat {
+    let symbol: CGFloat = mark.isHidden ? 0 : 18
+    let badge: CGFloat = count.isHidden ? 0 : 19
+    return min(220, ceil(title.intrinsicContentSize.width) + 43 + symbol + badge)
+  }
+
   override func layout() {
     super.layout()
     let w = bounds.width
@@ -212,8 +219,9 @@ final class WorkspaceTab: Surface {
     let badgeX = w - (showsClose ? 44 : 19)
     let trailing = count.isHidden ? w - (showsClose ? 25 : 6) : badgeX - 3
     let titleHeight = ceil(title.fittingSize.height)
-    let titleWidth = max(0, trailing - 26)
-    button.put(title, 26, floor((bounds.height - titleHeight) / 2), titleWidth, titleHeight)
+    let titleStart: CGFloat = mark.isHidden ? 12 : 26
+    let titleWidth = max(0, trailing - titleStart)
+    button.put(title, titleStart, floor((bounds.height - titleHeight) / 2), titleWidth, titleHeight)
     let natural = title.intrinsicContentSize.width
     if natural > titleWidth, titleWidth > 0 {
       fade.frame = title.bounds
@@ -328,13 +336,19 @@ extension Workspace {
   func layoutTabs(left: CGFloat, available: CGFloat) {
     let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
     tabWidth = heldTabWidth ?? dragSession?.width ?? max(110, min(220, fit))
-    let total = tabWidth * CGFloat(tabs.ids.count)
+    if dragSession == nil && heldTabWidth == nil {
+      tabSizes = Dictionary(uniqueKeysWithValues: tabs.ids.map { id in
+        let ideal = tabCells[id]?.preferredWidth ?? tabWidth
+        return (id, titleSizedTab(id) ? ideal + 2 : tabWidth)
+      })
+    }
+    let total = tabBoundary(tabs.ids.count, order: tabs.ids)
     let viewport = min(available, total)
     if viewport != lastTabViewport { scrollActiveTab = true }
     lastTabViewport = viewport
-    put(bar, left, 6, viewport, 29)
-    put(newTab, bar.frame.maxX, 6, 28, 28)
-    strip.frame = NSRect(x: 0, y: 0, width: total, height: 29)
+    put(bar, left, 8, viewport, 28)
+    put(newTab, bar.frame.maxX, 8, 28, 28)
+    strip.frame = NSRect(x: 0, y: 0, width: total, height: 28)
     placeTabs()
     if scrollActiveTab, dragSession?.moving != true {
       scrollActiveTab = false
@@ -356,9 +370,9 @@ extension Workspace {
         if let drag, moving && drag.inStrip {
           x = strip.convert(drag.point, from: nil).x - drag.offset
         } else {
-          x = CGFloat(index) * tabWidth
+          x = tabBoundary(index, order: order)
         }
-        let rect = NSRect(x: x, y: 0, width: tabWidth - 2, height: 29)
+        let rect = NSRect(x: x, y: 0, width: tabExtent(id) - 2, height: 28)
         cell.layer?.zPosition = moving && drag?.inStrip == true ? 1 : 0
         cell.layer?.shadowColor = NSColor.black.cgColor
         cell.layer?.shadowRadius = 4
@@ -372,6 +386,27 @@ extension Workspace {
         }
       }
     }
+  }
+
+  func titleSizedTab(_ id: String) -> Bool {
+    guard let pane = tabs.focused(in: id) else { return false }
+    return pane.chatID.flatMap { drafts[$0]?.newChat } != nil
+  }
+
+  func tabExtent(_ id: String) -> CGFloat { tabSizes[id] ?? tabWidth }
+
+  func tabBoundary(_ index: Int, order: [String]) -> CGFloat {
+    order.prefix(index).reduce(CGFloat(0)) { $0 + tabExtent($1) }
+  }
+
+  func tabAt(_ x: CGFloat, order: [String], byMidpoint: Bool = false) -> Int {
+    var start: CGFloat = 0
+    for (index, id) in order.enumerated() {
+      let size = tabExtent(id)
+      if x < start + (byMidpoint ? size / 2 : size) { return index }
+      start += size
+    }
+    return order.count
   }
 
   func revealActiveTab() {

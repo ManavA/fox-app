@@ -49,6 +49,8 @@ public struct Project: Codable, Sendable, Identifiable, Equatable {
   package var createdAt: Date?
   package var pinnedAt: Date?
   package var repositoryKey: String?
+  package var scripts: [ComposerProjectScript]?
+  package var icon: NamedChatGroup.Icon?
 }
 
 public struct Chat: Codable, Sendable, Identifiable, Equatable {
@@ -71,6 +73,9 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var resultAt: Date?
   package var namedGroup: NamedChatGroup?
   package var snoozedAt: Date?
+  package var requestAt: Date?
+  package var visitedAt: Date?
+  package var readyToMerge: Bool?
   public var needsYou: Bool { status == .needsYou }
 }
 
@@ -118,6 +123,11 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
 }
 
 extension ChatMessage {
+  package func composerActivitySummary(_ verb: String, subject: String?) -> Self {
+    Self(id: id, role: .tool, text: "", createdAt: createdAt, runID: runID, state: state,
+      detail: .tool(input: nil, output: nil, exitCode: nil), activityVerb: verb, activitySubject: subject)
+  }
+
   package static func outgoing(id: String, text: String, attachments: [Attachment]) -> Self {
     Self(id: id, role: .user, text: text, createdAt: .now, attachments: attachments)
   }
@@ -132,12 +142,13 @@ public enum ChatUpdate: Sendable, Equatable {
 public struct FirstMessage: Codable, Sendable {
   public struct Workspace: Codable, Sendable {
     let type: String
-    let branch, baseRef: String?
+    let branch, baseRef, worktreePath: String?
 
-    package init(worktree: Bool, branch: String?) {
-      type = worktree ? "worktree" : "root"
-      self.branch = worktree ? nil : branch
-      baseRef = worktree ? branch : nil
+    package init(worktree: Bool, branch: String?, worktreePath: String? = nil) {
+      type = worktreePath != nil ? "existing_worktree" : worktree ? "worktree" : "root"
+      self.worktreePath = worktreePath
+      self.branch = type == "worktree" ? nil : branch
+      baseRef = type == "worktree" ? branch : nil
     }
   }
 
@@ -149,6 +160,7 @@ public struct FirstMessage: Codable, Sendable {
   let creationSource: String
   let interactionMode: String
   let generateTitle: Bool
+  let group: NamedChatGroup?
 
   package struct Message: Codable, Sendable {
     package let messageId, text: String
@@ -157,7 +169,8 @@ public struct FirstMessage: Codable, Sendable {
 
   package init(
     commandID: String, chat: String, project: String, model: FoxModel, permission: String,
-    workspace: Workspace, messageID: String, text: String, attachments: [Attachment]
+    workspace: Workspace, messageID: String, text: String, attachments: [Attachment],
+    group: NamedChatGroup? = nil, interaction: String = "default"
   ) {
     commandId = commandID
     threadId = chat
@@ -167,21 +180,29 @@ public struct FirstMessage: Codable, Sendable {
     modelSelection = model
     runtimeMode = permission
     workspaceStrategy = workspace
+    self.group = group
     initialMessage = .init(messageId: messageID, text: text, attachments: attachments)
     creationSource = "web"
-    interactionMode = "default"
+    interactionMode = interaction
     generateTitle = true
   }
 }
 
+public enum QueuedRunAction: String, Sendable {
+  case start
+  case remove = "cancel"
+}
+
 public enum FoxCommand: Sendable {
   case firstMessage(FirstMessage)
+  case changeQueued(ChatID, runID: String, action: QueuedRunAction)
   case newChat(projectID: ProjectID, id: ChatID, title: String)
   case message(ChatID, text: String)
   case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate, freshContext: Bool? = nil)
   case resume(ChatID, runID: String)
   case editQueued(ChatID, runID: String, text: String)
   case steerQueued(ChatID, runID: String, targetRunID: String)
+  case dismissQuestion(ChatID, requestID: String)
   case approve(ChatID, requestID: String, decision: ApprovalDecision, feedback: String? = nil)
   case selectModel(ChatID, FoxModel)
   case newProject(id: ProjectID, title: String, path: String, commandID: String? = nil)

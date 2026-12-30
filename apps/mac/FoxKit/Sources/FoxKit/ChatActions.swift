@@ -261,7 +261,7 @@ extension RemoteServer {
 }
 
 package struct ComposerCheckout: Decodable, Sendable {
-  package let branch, worktreePath, runtimeMode: String?
+  package let branch, worktreePath, runtimeMode, interactionMode: String?
 }
 
 extension RemoteServer {

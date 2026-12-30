@@ -52,7 +52,7 @@ private final class ChatCell: NSTableCellView {
     }
     actions.isHidden = !on
     time?.isHidden = on
-    if let name { name.frame.size.width = max(0, bounds.width - name.frame.minX - (on ? 82 : 53)) }
+    if let name { name.frame.size.width = max(0, bounds.width - name.frame.minX - (on ? 82 : 29)) }
   }
 }
 
@@ -93,6 +93,25 @@ final class SidebarSurface: Surface {
 }
 
 @MainActor enum ProjectMark {
+  static func image(_ project: Project, style: Style) -> NSImage {
+    guard let icon = project.icon else { return image(project.name, style: style) }
+    if icon.kind == "emoji", let emoji = icon.emoji {
+      return NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
+        (emoji as NSString).draw(at: .zero, withAttributes: [.font: NSFont.systemFont(ofSize: 13)])
+        return true
+      }
+    }
+    let symbols = [
+      "folder": "folder", "rocket": "paperplane", "terminal": "terminal", "code": "chevron.left.forwardslash.chevron.right",
+      "globe": "globe", "book": "book", "map": "map", "database": "cylinder", "box": "shippingbox",
+    ]
+    if icon.kind == "lucide", let name = icon.name, let symbol = symbols[name],
+      let mark = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+      return mark.withSymbolConfiguration(.init(pointSize: 13, weight: .regular)) ?? mark
+    }
+    return image(icon.text ?? project.name, style: style)
+  }
+
   static func image(_ name: String, style: Style) -> NSImage {
     let normalized = name.precomposedStringWithCompatibilityMapping
       .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -129,6 +148,8 @@ final class SidebarAction: ActionButton {
   let icon = NSImageView()
   let label: NSTextField
   var trailingInset: CGFloat = 26
+  var leadingIconX = SidebarAction.iconX
+  var leadingLabelX = SidebarAction.labelX
   init(_ title: String, _ symbol: String?, _ style: Style, _ action: @escaping () -> Void) {
     label = style.label(title, -1, style.sidebarText, .medium)
     super.init(frame: .zero)
@@ -153,10 +174,10 @@ final class SidebarAction: ActionButton {
   override func layout() {
     super.layout()
     let height = ceil(label.fittingSize.height)
-    put(icon, Self.iconX, floor((bounds.height - 16) / 2), 16, 16)
+    put(icon, leadingIconX, floor((bounds.height - 16) / 2), 16, 16)
     put(
-      label, Self.labelX, floor((bounds.height - height) / 2),
-      bounds.width - Self.labelX - trailingInset,
+      label, leadingLabelX, floor((bounds.height - height) / 2),
+      bounds.width - leadingLabelX - trailingInset,
       height)
   }
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -473,6 +494,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     section("Snoozed", snoozed, shelf: true)
     section("Settled", settled, shelf: true)
+    if filter == .all && query.isEmpty && ordinary.isEmpty && snoozed.isEmpty && settled.isEmpty && !realProjects.isEmpty {
+      entries.removeAll()
+    }
     if entries.isEmpty {
       let empty = realProjects.isEmpty ? "No projects yet" : "No chats yet"
       entries.append(Entry(name: query.isEmpty && filter == .all ? empty : "No matching chats"))
@@ -638,7 +662,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       "\(chat.title), \(chat.failed == true ? "Failed" : chat.status.title)"
         + (selected ? ", focused pane" : inLayout ? ", visible pane" : ""))
     cell.name = label
-    cell.put(label, left, y, w - left - 35, s.size + 4)
+    let titleStart = e.underProject ? 31.0 : left
+    cell.put(label, titleStart, y, w - titleStart - 29, s.size + 4)
     if let summary = e.summary {
       let detail = s.label(summary, -3, s.sidebarMuted)
       detail.autoresizingMask = [.width]
@@ -648,7 +673,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     time.alignment = .right
     time.autoresizingMask = [.minXMargin]
     cell.time = time
-    cell.put(time, w - 54, y + 1, 45, s.size + 2)
+    cell.put(time, w - 43, y + 1, 34, s.size + 2)
     let pin = pins.contains(chat.id)
     cell.put(cell.actions, w - 80, y - 3, 78, 26)
     cell.actions.autoresizingMask = [.minXMargin]
@@ -1031,6 +1056,7 @@ extension SourceList: NSMenuDelegate {
       add("New chat", to: menu)
       add("Copy path", to: menu)
     } else if entry.group != nil {
+      add("New chat in group", to: menu)
       add("Rename group…", to: menu)
       add("Dissolve group", to: menu)
     }

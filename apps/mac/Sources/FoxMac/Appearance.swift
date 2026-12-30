@@ -129,6 +129,7 @@ struct Preferences: Codable {
   var terminalPrefix: Bool?
   var optionMeta: Bool?
   var origin = ""
+  var favoriteDraftEditor: String?
   var agent = "codex"
   var model = ""
   var lastDraftPermission: String?

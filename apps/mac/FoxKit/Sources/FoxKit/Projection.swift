@@ -149,13 +149,11 @@ extension WireItem {
     case "reasoning":
       row.text = text ?? ""
       row.detail = .thinking
-    #if !FOX_STORE
-      case "proposed_plan":
+    case "proposed_plan":
         row = ChatMessage(
           id: id, role: .assistant, text: "## Proposed plan\n\n" + (markdown ?? ""),
           createdAt: time, streaming: streaming ?? false, runID: runId, state: row.state,
           proposedPlan: true)
-    #endif
     case "command_execution":
       row.detail = .tool(input: input?.display, output: output?.display, exitCode: exitCode)
     case "dynamic_tool":
@@ -245,7 +243,7 @@ extension WireItem {
           choices: q.options.map {
             .init(label: $0.label, value: $0.value ?? $0.label, description: $0.description)
           }, allowsText: q.allowCustomAnswer ?? true, multiple: q.multiSelect ?? false,
-          required: q.required, minSelections: q.minSelections, initialAnswer: q.initialAnswer)
+          required: q.required, minSelections: q.minSelections, initialAnswer: q.initialAnswer, header: q.header)
       }
       row = ChatMessage(
         id: id, role: .question, text: list.map(\.text).joined(separator: "\n"), createdAt: time,
@@ -296,14 +294,17 @@ extension WireThread {
       requestID: pendingRuntimeRequest?.id,
       resultID: latestRunId,
       interrupted: status == "interrupted",
-      resultAt: completion.map(date), namedGroup: group, snoozedAt: snoozedAt.map(date))
+      resultAt: completion.map(date), namedGroup: group, snoozedAt: snoozedAt.map(date),
+      requestAt: (pendingRuntimeRequest?.createdAt).map(date), visitedAt: lastVisitedAt.map(date),
+      readyToMerge: pullRequests?.contains(where: \.readyToMerge))
   }
 }
 extension WireProject {
   var row: Project {
     Project(id: id, name: title, path: workspaceRoot, createdAt: createdAt.map(date),
       pinnedAt: pinnedAt.map(date),
-      repositoryKey: repositoryIdentity?.origin?.canonicalKey ?? repositoryIdentity?.canonicalKey)
+      repositoryKey: repositoryIdentity?.origin?.canonicalKey ?? repositoryIdentity?.canonicalKey,
+      scripts: scripts, icon: projectIcon)
   }
 }
 

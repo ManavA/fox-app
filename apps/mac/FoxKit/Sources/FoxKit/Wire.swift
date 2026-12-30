@@ -127,6 +127,8 @@ struct WireProject: Codable, Sendable {
   let createdAt: String?
   let pinnedAt: String?
   let repositoryIdentity: WireRepositoryIdentity?
+  let scripts: [ComposerProjectScript]?
+  let projectIcon: NamedChatGroup.Icon?
 }
 
 struct WireLineage: Codable, Sendable {
@@ -137,6 +139,7 @@ struct WireLineage: Codable, Sendable {
 struct WirePending: Codable, Sendable {
   let id: String
   let summary: String?
+  let createdAt: String
 }
 
 struct WireThread: Codable, Sendable {
@@ -159,6 +162,7 @@ struct WireThread: Codable, Sendable {
   let lastResultAt: String?
   let group: NamedChatGroup?
   let snoozedAt: String?
+  let pullRequests: [ComposerPullRequest]?
 }
 
 struct WireSnapshot: Codable, Sendable {
@@ -228,6 +232,7 @@ struct WireQuestion: Codable, Sendable {
   let required: Bool?
   let minSelections: Int?
   let initialAnswer: String?
+  let header: String?
 }
 
 struct WireDeferredWork: Codable, Sendable {

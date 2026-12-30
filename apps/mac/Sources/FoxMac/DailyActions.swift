@@ -103,6 +103,11 @@ extension Workspace {
     }
     guard terminal == nil, selected?.isBrowser != true else { return false }
     if let chat = focused {
+      #if !FOX_STORE
+        if chat.speech.active { chat.speech.cancel(); return true }
+      #endif
+      if chat.draft.heldAttachmentSend != nil { chat.cancelHeldAttachmentSend(); return true }
+      if chat.draft.queueEdit != nil { chat.cancelQueueEdit(); return true }
       if !chat.suggestions.values.isEmpty {
         chat.dismissSuggestions()
         return true

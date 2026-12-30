@@ -144,6 +144,7 @@ final class Welcome: Surface {
   let welcome = Welcome(Style(Preferences()))
   let store = NativeKeychain()
   var app: Application?
+  var pendingPromptLink: URL?
   var task: Task<Void, Never>?
   lazy var engine = Engine()
   var localHost: Engine.Host?
@@ -388,6 +389,8 @@ final class Welcome: Surface {
                 defaults.set(true, forKey: importKey)
               }
             }
+            controller.workspace.pendingDraftLink = pendingPromptLink
+            pendingPromptLink = nil
             app = controller
             controller.workspace.updater = updater
             controller.refreshUpdate()
@@ -589,6 +592,14 @@ final class Welcome: Surface {
     }
     return .terminateLater
   }
+  func application(_ application: NSApplication, open urls: [URL]) {
+    for url in urls where DraftLink.handles(url) {
+      if let workspace = app?.workspace, workspace.hasShell { workspace.openDraftLink(url) }
+      else if let workspace = app?.workspace { workspace.pendingDraftLink = url }
+      else { pendingPromptLink = url }
+    }
+  }
+
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
     main.makeKeyAndOrderFront(nil)

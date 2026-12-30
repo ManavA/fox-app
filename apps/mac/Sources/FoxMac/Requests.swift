@@ -265,13 +265,16 @@ extension Conversation {
   #endif
   func respond(_ row: ChatMessage, _ label: String, _ command: FoxCommand) {
     let key = row.id
-    guard online, draft.answers[key] == nil, transcript.items.contains(row) else { return }
+    guard online, draft.answers[key] == nil,
+      transcript.items.contains(row) || pendingComposerRequests.contains(row) else { return }
     draft.answers[key] = label
     transcript.answered(key, label)
+    refresh()
     Task {
       do { try await server.send(command) } catch {
         draft.answers[key] = nil
         transcript.answered(key, nil)
+        refresh()
         report?(error.localizedDescription)
       }
     }

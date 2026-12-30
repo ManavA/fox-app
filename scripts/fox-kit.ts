@@ -185,11 +185,14 @@ export const generate = Effect.gen(function* () {
         "Project",
         {
           ...shapes.Project,
-          required: shapes.Project.required?.filter((key) => key !== "createdAt") ?? [],
+          required:
+            shapes.Project.required?.filter((key) => !["createdAt", "scripts"].includes(key)) ?? [],
         },
-        "id title workspaceRoot createdAt pinnedAt repositoryIdentity",
+        "id title workspaceRoot createdAt pinnedAt repositoryIdentity scripts projectIcon",
         {
           repositoryIdentity: "WireRepositoryIdentity",
+          scripts: "[ComposerProjectScript]",
+          projectIcon: "NamedChatGroup.Icon",
         },
       ),
       record(
@@ -197,19 +200,25 @@ export const generate = Effect.gen(function* () {
         document(o.OrchestrationV2AppThreadLineage),
         "parentThreadId relationshipToParent",
       ),
-      record("Pending", document(o.OrchestrationV2PendingRuntimeRequestSummary), "id summary"),
+      record(
+        "Pending",
+        document(o.OrchestrationV2PendingRuntimeRequestSummary),
+        "id summary createdAt",
+      ),
       record(
         "Thread",
         {
           ...shapes.Thread,
           required: shapes.Thread.required?.filter((k) => k !== "modelSelection") ?? [],
         },
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestRunQuiet lastResultAt",
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestRunQuiet lastResultAt group snoozedAt pullRequests",
         {
           modelSelection: "FoxModel",
           lineage: "WireLineage",
           pendingRuntimeRequest: "WirePending",
           status: "String",
+          group: "NamedChatGroup",
+          pullRequests: "[ComposerPullRequest]",
         },
       ),
       record("Snapshot", shapes.Snapshot, "snapshotSequence eventLogId projects threads", {
@@ -260,8 +269,8 @@ export const generate = Effect.gen(function* () {
       ),
       record(
         "Question",
-        question,
-        "id question options allowCustomAnswer multiSelect required minSelections initialAnswer",
+        { ...question, required: question.required?.filter((key) => key !== "header") ?? [] },
+        "id question options allowCustomAnswer multiSelect required minSelections initialAnswer header",
         {
           options: "[WireOption]",
         },
@@ -276,6 +285,8 @@ export const generate = Effect.gen(function* () {
         {
           questions: "[WireQuestion]",
           status: "String",
+          group: "NamedChatGroup",
+          pullRequests: "[ComposerPullRequest]",
           input: "JSONValue",
           output: "JSONValue",
           options: "[ApprovalChoice]",

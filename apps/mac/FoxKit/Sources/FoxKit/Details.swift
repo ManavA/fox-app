@@ -19,6 +19,7 @@ public struct Question: Codable, Sendable, Identifiable, Equatable {
   public var required: Bool?
   public var minSelections: Int?
   public var initialAnswer: String?
+  public var header: String?
 }
 public enum QuestionAnswer: Codable, Sendable, Equatable {
   case text(String)

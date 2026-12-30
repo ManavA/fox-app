@@ -140,21 +140,7 @@ extension NSMenu {
       alert.beginSheetModal(for: window) { if $0 == .alertSecondButtonReturn { run() } }
     }
 
-    func implement(_ plan: ChatMessage) {
-      guard let remote = server as? RemoteServer, plan.proposedPlan == true, !plan.streaming,
-        online, !working, transcript.items.contains(where: { $0.id == plan.id })
-      else { return }
-      confirmChat(
-        "Implement this plan?", "Fox will start a new turn in normal mode.",
-        action: "Implement"
-      ) {
-        self.changeChat {
-          guard !self.working else { return }
-          try await remote.configureChat(self.id, interaction: "default")
-          try await remote.send(.deliver(self.id, text: "Implement the proposed plan."))
-        }
-      }
-    }
+    func implement(_ plan: ChatMessage) { implementComposerPlan(plan) }
 
     func rewind(_ message: ChatMessage) {
       guard let provider, provider.supportsConversationRollback != false else {

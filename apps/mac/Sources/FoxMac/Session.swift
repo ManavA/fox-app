@@ -135,6 +135,9 @@ struct SavedWorkspace: Codable {
   var frame: String?
   var pins: Set<String>?
   var recentDraftFolders: [String]?
+  var pinnedDraftMachines: Set<String>?
+  var composerStash: [StashedPrompt]?
+  var awayLastActive: Date?
   #if !FOX_STORE
     var tabTitles: [String: String]?
   #endif
@@ -149,6 +152,9 @@ struct SavedWorkspace: Codable {
     #endif
     pins = w.sidebar.pins
     recentDraftFolders = w.recentDraftFolders
+    pinnedDraftMachines = w.pinnedDraftMachines
+    composerStash = w.composerStash
+    awayLastActive = w.awayLastActive
     tabs = w.tabs
     if !w.p.restore {
       for id in tabs.ids {
@@ -181,6 +187,9 @@ struct SavedWorkspace: Codable {
     #endif
     w.sidebar.pins = pins ?? []
     w.recentDraftFolders = recentDraftFolders ?? []
+    w.pinnedDraftMachines = pinnedDraftMachines ?? []
+    w.composerStash = composerStash ?? []
+    w.awayLastActive = awayLastActive
     if w.p.restore || !tabs.ids.isEmpty {
       w.tabs = tabs
       w.restoredTabs = true

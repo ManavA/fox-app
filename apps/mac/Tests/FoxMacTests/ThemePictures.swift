@@ -36,6 +36,158 @@ import WebKit
 @Suite(.serialized)
 @MainActor
 struct ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_COMPOSER_PICTURES"] != nil))
+  func captureComposerParity() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    let folder = URL(filePath: try #require(environment["FOX_COMPOSER_PICTURES"]))
+    let bitmap = environment["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    let fixture = FixtureServer(sample: true)
+    var stream = fixture.shell().makeAsyncIterator()
+    let initial = try #require(try await stream.next())
+    let window = CaptureWindow(contentRect: NSRect(x: 30, y: 35, width: 1440, height: 900),
+      styleMask: [.titled, .fullSizeContentView, .closable, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let app = Application(server: fixture, live: false, window: window)
+    let workspace = app.workspace
+    workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
+      [
+        {"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex",
+          "models":[{"slug":"gpt-5.4","name":"GPT-5.4","capabilities":{"optionDescriptors":[
+            {"id":"reasoningEffort","label":"Reasoning","type":"select","role":"reasoning","currentValue":"medium",
+              "options":[{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},
+                {"id":"xhigh","label":"Extra High"},{"id":"max","label":"Max"}]},
+            {"id":"ultracode","label":"Ultracode","type":"boolean","currentValue":false}]}},
+            {"slug":"gpt-5.4-mini","name":"GPT-5.4 mini"}]},
+        {"status":"ready","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude",
+          "models":[{"slug":"claude-opus-4-6","name":"Claude Opus 4.6"}]},
+        {"status":"ready","instanceId":"antigravity","driver":"antigravity","displayName":"Antigravity",
+          "models":[{"slug":"gemini-3-pro","name":"Gemini 3 Pro"}]}
+      ]
+      """.utf8))
+    workspace.scratchRoot = "/scratch"
+    let sourceProject = try #require(initial.projects.first)
+    let project = Project(id: sourceProject.id, name: "trail-map", path: sourceProject.path)
+    var existing = try #require(initial.chats.first)
+    existing.title = "Fix the distance function"
+    existing.status = .idle
+    existing.pendingSummary = nil
+    existing.requestID = nil
+    existing.updatedAt = .now.addingTimeInterval(-14_400)
+    existing.model = FoxModel(instanceId: "codex", model: "gpt-5.4")
+    let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+    let messages = Self.comparisonChat(at: existing.updatedAt)
+    var serial = 0
+    for (mode, name) in [(Mode.light, "light"), (.dark, "dark")] {
+      let target = folder.appending(path: name)
+      try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+      var p = workspace.p
+      p.mode = mode
+      workspace.apply(p)
+      workspace.update(.init(projects: [project]))
+      workspace.closeTabs(workspace.tabs.ids)
+      workspace.newChat(project.id)
+      func shot(_ name: String, menu: NSMenu? = nil, anchor: NSView? = nil) async throws {
+        serial += 1
+        try await capture(window, name, style: workspace.s, frameNumber: serial, in: target,
+          bitmap: bitmap, menu: menu, anchor: anchor, terminal: nil)
+      }
+      let draft = try #require(workspace.focused)
+      draft.draftBranchName = "main"
+      draft.refresh()
+      try await shot("new-chat")
+      let model = NSHostingView(rootView: draft.modelPicker())
+      model.appearance = draft.appearance
+      draft.put(model, max(10, draft.bounds.width - 640), 28, 554, 392)
+      try await shot("new-chat-agent-model-menu")
+      try await shot("new-chat-effort-menu")
+      model.removeFromSuperview()
+      let picker = DraftProjectPicker(draft.s, rows: [
+        .init(id: project.id, title: project.name, path: project.path, computer: "This machine", pinned: true),
+        .init(id: notes.id, title: notes.name, path: notes.path, computer: "This machine", pinned: false),
+      ], selected: project.id, select: { _ in }, pin: { _ in nil }, add: {}, scratch: {})
+      picker.search("")
+      draft.put(picker.view, max(0, draft.bounds.midX - 144), 310, 288, picker.preferredHeight)
+      try await shot("new-chat-project-menu")
+      picker.view.removeFromSuperview()
+      if !bitmap {
+        try await shot("new-chat-workspace-menu", menu: draft.draftCheckoutMenu(), anchor: draft.checkout)
+        try await shot("new-chat-permissions-menu", menu: draft.permission.menu, anchor: draft.permission)
+        try await shot("new-chat-branch-menu", menu: draft.draftBranchMenu(), anchor: draft.branch)
+      }
+      let choices = draft.draft.newChat
+      draft.draft.newChat?.projectID = nil
+      draft.draft.newChat?.scratch = true
+      draft.refresh()
+      try await shot("new-chat-no-project")
+      draft.draft.newChat = choices
+      draft.refresh()
+      draft.showDraftFailure(.failed("The worktree could not be created.")) { [weak draft] in draft?.showDraftFailure(nil) }
+      try await shot("draft-failure")
+      draft.showDraftFailure(nil)
+      draft.replaceComposerPrompt("Use these trail notes to sketch the distance labels. Keep miles and kilometers consistent.")
+      draft.append([Attachment(name: "trail-notes.txt", text: "Distance between miles and kilometers")])
+      try await shot("composer-with-attachment")
+      workspace.closeTabs(workspace.tabs.ids)
+      workspace.update(.init(projects: [notes, project], chats: [existing]))
+      workspace.open(existing.id)
+      let conversation = try #require(workspace.focused)
+      conversation.checkoutStatus = try JSONDecoder().decode(Checkout.self, from: Data("""
+        {"isRepo":true,"hasPrimaryRemote":true,"isDefaultRef":true,"refName":"main","workingTree":{"files":[
+          {"path":"Sources/distance.ts","insertions":9,"deletions":1},
+          {"path":"Tests/distance.test.ts","insertions":16,"deletions":0}
+        ]}}
+        """.utf8))
+      workspace.layoutSubtreeIfNeeded()
+      workspace.chromeChangesCount = 2
+      conversation.existingCheckout = try JSONDecoder().decode(ComposerCheckout.self,
+        from: Data(#"{"branch":"main","runtimeMode":"full-access"}"#.utf8))
+      conversation.acceptChatUpdate(.snapshot(messages))
+      conversation.refresh()
+      try await shot("main-one-chat")
+      conversation.working = true
+      try await shot("composer-running")
+      conversation.replaceComposerPrompt("Also check the labels on small screens.")
+      try await shot("composer-running-alternate-send")
+      if !bitmap {
+        try await shot("composer-running-send-options", menu: conversation.sendActionMenu(), anchor: conversation.sendOptions)
+      }
+      conversation.replaceComposerPrompt("")
+      conversation.working = false
+      let question = Question(id: "units", text: "Which units should the trail map show by default?",
+        choices: [.init(label: "Miles", value: "miles", description: "Use miles for all route labels."),
+          .init(label: "Kilometers", value: "km", description: "Use kilometers for all route labels."),
+          .init(label: "Follow device locale", value: "locale", description: "Use the device’s measurement preference.")],
+        allowsText: true, multiple: false, required: true, header: "Distance units")
+      let input = ChatMessage(id: "input", role: .question, text: question.text, createdAt: .now,
+        requestID: "question", state: .waiting, detail: .questions([question]))
+      conversation.acceptChatUpdate(.snapshot(messages + [input]))
+      try await shot("question-card")
+      var approval = ChatMessage(id: "test", role: .question, text: "Run tests", createdAt: .now,
+        requestID: "approval", state: .waiting, detail: .approval(prompt: "Run tests",
+          command: "npm test -- distance", choices: [
+            .init(decision: .accept, label: "Approve", warning: nil, scope: nil),
+            .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
+            .init(decision: .cancel, label: "Cancel", warning: nil, scope: nil),
+          ], decision: nil))
+      approval.reason = "Verify the new distance labels and unit conversions."
+      approval.directory = "/trail-map"
+      conversation.acceptChatUpdate(.snapshot(messages + [approval]))
+      try await shot("approval-card")
+      let plan = ChatMessage(id: "plan", role: .assistant,
+        text: "1. Verify distance calculations in both directions.\n2. Format labels for miles and kilometers.\n3. Add tests for zero and negative coordinates.",
+        createdAt: .now, proposedPlan: true)
+      conversation.acceptChatUpdate(.snapshot(messages + [plan]))
+      try await shot("plan-card")
+      workspace.closeTabs(workspace.tabs.ids)
+    }
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_DAILY_PICTURES"] != nil))
   func captureDailyChat() async throws {
     let environment = ProcessInfo.processInfo.environment

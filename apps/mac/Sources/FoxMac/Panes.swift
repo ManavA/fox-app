@@ -364,7 +364,20 @@ extension Workspace {
     needsLayout = true
     focus(key)
   }
-  func addTerminal(tab: Bool = false, down: Bool = false, agent: NativeAgent? = nil) {
+  func toggleTerminalDrawer() {
+    guard let chat = contextChat, !openingDrawer else { return }
+    if let pane = drawerPanes[chat.id] {
+      if leaves.contains(pane) {
+        closePane(pane)
+      } else {
+        showPanel(pane, down: true)
+      }
+      return
+    }
+    addTerminal(down: true, drawer: true)
+  }
+
+  func addTerminal(tab: Bool = false, down: Bool = false, agent: NativeAgent? = nil, drawer: Bool = false) {
     guard connected,
       let chat = contextChat,
       let folder = shell.projects.first(where: { $0.id == chat.projectID })
@@ -385,6 +398,7 @@ extension Workspace {
     let mount = { [weak self] in
       guard let self else { return }
       let pane = Pane.terminal(chat.id, ref.terminalID)
+      if drawer { self.drawerPanes[chat.id] = pane; self.openingDrawer = false }
       #if !FOX_STORE
         let fits = down || self.bounds.width >= 860
       #else
@@ -400,7 +414,9 @@ extension Workspace {
       }
     }
     if live {
+      if drawer { openingDrawer = true }
       Task {
+        defer { if drawer { openingDrawer = false } }
         let path: String
         if let remote = server as? RemoteServer {
           guard let directory = await remote.directory(chat.id) else {
@@ -411,7 +427,10 @@ extension Workspace {
         } else {
           path = folder.path
         }
-        dispatch(.openTerminal(ref, cwd: path, size: .init(cols: 90, rows: 28)), then: mount)
+        do {
+          try await server.send(.openTerminal(ref, cwd: path, size: .init(cols: 90, rows: 28)))
+          mount()
+        } catch { report(error.localizedDescription) }
       }
     } else {
       mount()

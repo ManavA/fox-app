@@ -17,6 +17,7 @@ export const logosOutput = path("apps/mac/Sources/FoxMac/ProviderArtwork.swift")
 
 const themed = { light: "#000", dark: "#fff" };
 const token = "FOX_LOGO_INK";
+const quoted = (text: string) => JSON.stringify(text);
 function neutral(hex: string): boolean {
   const digits = hex.slice(1);
   const channels = digits.length === 3 ? [...digits].map((c) => c + c) : digits.match(/../g);
@@ -86,8 +87,7 @@ export const generateLogos = Effect.gen(function* () {
   const images = [...icons].map(([key, icon]) => {
     const light = vector(icon, "light");
     const dark = vector(icon, "dark");
-    const svg = (s: string) => JSON.stringify(s);
-    return `    "${key}": .svg(${svg(light)}, ${light === dark ? "nil" : svg(dark)}),`;
+    return `    "${key}": .svg(${quoted(light)}, ${light === dark ? "nil" : quoted(dark)}),`;
   });
   // The web sources for these two marks are already images.
   const antigravity = web.match(
@@ -99,7 +99,7 @@ export const generateLogos = Effect.gen(function* () {
   images.push(`    "gemini": .png("${Buffer.from(gemini).toString("base64")}"),`);
   const fox = yield* fs.readFileString(path("assets/fox/icon.svg"));
   images.push(
-    `    "fox-app": .svg(${JSON.stringify(fox.replace("<svg ", '<svg width="120" height="120" ').trim())}, nil),`,
+    `    "fox-app": .svg(${quoted(fox.replace("<svg ", '<svg width="120" height="120" ').trim())}, nil),`,
   );
   const families = providerClients.definitions.flatMap(({ driverKind, modelFamilies }) =>
     modelFamilies?.length ? [`    "${driverKind}": ${JSON.stringify(modelFamilies)},`] : [],
