@@ -717,6 +717,12 @@ import FoxKit
     }
     add("Chat", "Attach Files…", "o") { _, w in w.focused?.pick() }
     add("Chat", "Remove Attachments") { _, w in w.focused?.clearFiles() }
+    #if !FOX_STORE
+      add("Chat", "Dictate or Stop Dictation") { _, w in
+        guard let chat = w.focused, chat.microphone.isEnabled else { return }
+        chat.toggleDictation()
+      }
+    #endif
     add("Chat", "Choose Agent") { _, w in w.focused?.showModelMenu() }
     add("Chat", "Choose Model", "m", [.shift, .command]) { _, w in
       w.focused?.showModelMenu()

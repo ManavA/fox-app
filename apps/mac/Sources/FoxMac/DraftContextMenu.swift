@@ -1,0 +1,719 @@
+import AppKit
+import FoxKit
+
+struct DraftPermissionTarget: Equatable {
+  let session, instance, path: String?
+}
+
+@MainActor
+func draftMenuSurface(_ style: Style, width: CGFloat, height: CGFloat) -> Surface {
+  let surface = Surface(frame: NSRect(x: 0, y: 0, width: width, height: height))
+  surface.appearance = style.appearance
+  surface.paintChrome(style.panel, radius: 12, edge: style.windowLine)
+  return surface
+}
+
+final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
+  private let style: Style
+  private var refs: [Branch]
+  private var current: String?
+  private let selected: String?
+  private var state: DraftBranches
+  private let choose: (Branch?) -> Void
+  private let retry: () -> Void
+  private let query = NSSearchField()
+  private let scroll = OverlayScroll()
+  private let rows = Surface()
+  private let startFromRemote: (Bool, (Bool) -> Void)?
+  private let create: ((String) -> Void)?
+  private let checkout: ((String) -> Void)?
+  var resize: ((NSSize) -> Void)?
+  private var actions: [ActionButton] = []
+  private var active = 0
+
+  init(_ style: Style, current: String?, selected: String?, state: DraftBranches,
+    choose: @escaping (Branch?) -> Void, retry: @escaping () -> Void,
+    startFromRemote: (Bool, (Bool) -> Void)? = nil,
+    create: ((String) -> Void)? = nil, checkout: ((String) -> Void)? = nil
+  ) {
+    self.style = style
+    self.current = current
+    self.selected = selected
+    self.state = state
+    refs = Self.visibleRefs(state, current: current)
+    self.choose = choose
+    self.retry = retry
+    self.startFromRemote = startFromRemote
+    self.create = create
+    self.checkout = checkout
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  private static func visibleRefs(_ state: DraftBranches, current: String?) -> [Branch] {
+    guard case .ready(let result) = state else { return [] }
+    let local = Set(result.filter { $0.isRemote != true }.map(\.name))
+    return result.filter {
+      !$0.current && $0.name != current
+        && !($0.isRemote == true && $0.remoteName == "origin" && $0.name.hasPrefix("origin/")
+          && local.contains(String($0.name.dropFirst("origin/".count))))
+    }
+  }
+
+  func update(current: String?, state: DraftBranches) {
+    self.current = current
+    self.state = state
+    refs = Self.visibleRefs(state, current: current)
+    render(query.stringValue)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func loadView() {
+    let count: Int
+    switch state {
+    case .loading: count = 1
+    case .failed: count = 2
+    case .ready: count = max(1, refs.count + (current == nil ? 0 : 1))
+    }
+    let listHeight = CGFloat(18 + min(7, count) * 28)
+    let footerHeight: CGFloat = startFromRemote == nil ? 0 : 35
+    let surface = draftMenuSurface(style, width: 320, height: 50 + listHeight + footerHeight)
+    view = surface
+    query.placeholderString = "Search refs..."
+    query.font = style.font(-1)
+    query.isBezeled = false
+    (query.cell as? NSSearchFieldCell)?.searchButtonCell = nil
+    query.drawsBackground = false
+    query.focusRingType = .none
+    query.delegate = self
+    let icon = NSImageView()
+    icon.image = style.symbol("magnifyingglass", size: 13)
+    icon.contentTintColor = style.muted
+    surface.put(icon, 12, 13, 14, 16)
+    surface.put(query, 31, 10, 275, 23)
+    let line = Surface()
+    line.paint(style.accent.withAlphaComponent(0.65))
+    surface.put(line, 12, 41, 296, Measures.hairline(in: surface.window))
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    scroll.documentView = rows
+    surface.put(scroll, 8, 50, 304, listHeight)
+    if let (enabled, change) = startFromRemote {
+      let y = 50 + listHeight
+      let rule = Surface()
+      rule.paint(style.windowLine)
+      surface.put(rule, 9, y, 302, 1)
+      let label = style.label("Start from remote", -2, style.muted)
+      surface.put(label, 12, y + 7, 245, 22)
+      let toggle = style.button("Start worktree from remote", enabled ? "checkmark.circle.fill" : "circle") {}
+      var checked = enabled
+      toggle.setAccessibilityValue(checked ? 1 : 0)
+      toggle.toolTip = "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing."
+      toggle.run = { [weak toggle, style] in
+        checked.toggle()
+        change(checked)
+        toggle?.image = style.symbol(checked ? "checkmark.circle.fill" : "circle", size: 16)
+        toggle?.setAccessibilityValue(checked ? 1 : 0)
+      }
+      surface.put(toggle, 275, y + 4, 32, 27)
+    }
+    render("", sizing: false)
+  }
+
+  func focusSearch() { view.window?.makeFirstResponder(query) }
+
+  func controlTextDidChange(_ notification: Notification) { render(query.stringValue) }
+
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+    guard !actions.isEmpty, !textView.hasMarkedText() else { return false }
+    switch command {
+    case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
+      active = (active + actions.count + (command == #selector(NSResponder.moveDown(_:)) ? 1 : -1)) % actions.count
+      highlight()
+    case #selector(NSResponder.insertNewline(_:)):
+      chooseHighlighted()
+    default:
+      return false
+    }
+    return true
+  }
+
+  func chooseHighlighted() {
+    if actions.indices.contains(active) { actions[active].invoke() }
+  }
+
+  static func pullRequestReference(_ input: String) -> String? {
+    var reference = input
+    for prefix in ["gh pr checkout ", "glab mr checkout ", "tea pr checkout "] where input.hasPrefix(prefix) {
+      reference = String(input.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+      if let first = reference.first, first == "\"" || first == "'", reference.last == first {
+        reference = String(reference.dropFirst().dropLast())
+      }
+      break
+    }
+    let rawNumber = reference.hasPrefix("#") ? String(reference.dropFirst()) : reference
+    if let number = Int(rawNumber), number > 0, rawNumber.allSatisfy({ $0.isASCII && $0.isNumber }) {
+      return rawNumber
+    }
+    guard let parts = URLComponents(string: reference), ["https", "http"].contains(parts.scheme ?? ""),
+      parts.host?.isEmpty == false, parts.user == nil, parts.password == nil else { return nil }
+    let path = parts.path.split(separator: "/")
+    guard path.count >= 4, let marker = path.dropLast().last,
+      ["pull", "pulls", "pull-requests", "merge_requests"].contains(marker),
+      let number = path.last.flatMap({ Int($0) }), number > 0 else { return nil }
+    return reference
+  }
+
+  func search(_ value: String) {
+    _ = view
+    query.stringValue = value
+    render(value)
+  }
+
+  var visibleTitles: [String] { actions.compactMap { $0.accessibilityLabel() } }
+
+  private func highlight() {
+    for (index, action) in actions.enumerated() {
+      action.paint(index == active ? style.panel.mixed(toward: style.text, amount: 0.08) : .clear, 4)
+      if index == active { action.scrollToVisible(action.bounds) }
+    }
+  }
+
+  private func render(_ input: String, sizing: Bool = true) {
+    rows.subviews = []
+    actions = []
+    active = 0
+    var y: CGFloat = 6
+    let term = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    func matches(_ title: String) -> Bool { term.isEmpty || title.localizedStandardContains(term) }
+    func add(_ title: String, badge: String? = nil, selected: Bool = false, run: @escaping () -> Void) {
+      let row = SidebarAction(title, nil, style, run)
+      row.leadingLabelX = 8
+      row.trailingInset = badge == nil ? 8 : 92
+      row.label.font = style.font(-1)
+      rows.put(row, 0, y, 304, 28)
+      if let badge {
+        let label = style.label(badge, -4, style.muted)
+        label.alignment = .right
+        row.put(label, 211, 6, 85, 16)
+      }
+      row.interaction = { [weak self, weak row] hover, pressed in
+        guard let self, let row else { return }
+        row.paint(pressed ? style.pressed : hover || actions[active] === row ? style.hover : .clear, 4)
+      }
+      if selected { active = actions.count }
+      actions.append(row)
+      y += 28
+    }
+    func status(_ message: String) {
+      rows.put(style.label(message, -1, style.muted), 8, y, 288, 28)
+      y += 28
+    }
+    switch state {
+    case .loading: status("Loading refs...")
+    case .failed(let error):
+      status("Couldn’t load branches")
+      rows.subviews.last?.toolTip = error
+      add("Try again", run: retry)
+    case .ready:
+      let request = checkout == nil ? nil : Self.pullRequestReference(term)
+      if let request, let checkout { add("Checkout pull request") { checkout(request) } }
+      if let current, matches(current) {
+        add(current, badge: "current", selected: selected == nil) { [choose] in choose(nil) }
+      }
+      for ref in refs where matches(ref.name) {
+        add(ref.name, badge: ref.worktreePath == nil ? nil : "worktree", selected: selected == ref.name) {
+          [choose] in choose(ref)
+        }
+      }
+      if let create, !term.isEmpty, request == nil {
+        let name = term.replacingOccurrences(of: #"[ \t\r\n\f\v]+"#, with: "-", options: .regularExpression)
+        if name != current && !refs.contains(where: { $0.name == name }) {
+          add("Create new ref \"\(name)\"") { create(name) }
+        }
+      }
+      if actions.isEmpty { status("No refs found.") }
+    }
+    rows.frame.size = NSSize(width: 304, height: y)
+    if sizing && startFromRemote == nil {
+      let height = min(264, max(78, 65 + y))
+      view.setFrameSize(NSSize(width: 320, height: height))
+      view.put(scroll, 8, 50, 304, height - 50)
+      resize?(view.frame.size)
+    }
+    highlight()
+  }
+}
+
+extension Conversation {
+  func showDraftContext(_ controller: NSViewController, anchor: NSView, edge: NSRectEdge) {
+    if draft.newChat != nil {
+      showDraftFloatingMenu(controller, anchor: anchor, placement: edge == .minY ? .trailing : .workspace)
+      return
+    }
+    let popover = NSPopover()
+    popover.appearance = appearance
+    popover.behavior = .transient
+    popover.contentViewController = controller
+    popover.contentSize = controller.view.frame.size
+    draftContextPopover = popover
+    popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: edge)
+  }
+
+  func showDraftFloatingMenu(_ controller: NSViewController, anchor: NSView,
+    placement: DraftFloatingMenu.Placement
+  ) {
+    guard let workspace else { return }
+    closeDraftFloatingMenu()
+    let menu = DraftFloatingMenu(controller, anchor: anchor, placement: placement, style: s)
+    menu.dismiss = { [weak self] in self?.closeDraftFloatingMenu() }
+    draftFloatingMenu = menu
+    if anchor === heroProject {
+      needsLayout = true
+    } else if anchor is ActionButton {
+      anchor.paint(s.panel.mixed(toward: s.text, amount: 0.08), 6)
+    }
+    workspace.put(menu, 0, 0, workspace.bounds.width, workspace.bounds.height)
+    menu.layoutSubtreeIfNeeded()
+    if let picker = controller as? DraftBranchPicker {
+      picker.resize = { [weak menu] _ in
+        menu?.needsLayout = true
+      }
+      picker.focusSearch()
+    }
+    (controller as? DraftProjectPicker)?.focusSearch()
+  }
+
+  func closeDraftFloatingMenu(restoreFocus: Bool = true) {
+    guard let draftFloatingMenu else { return }
+    draftFloatingMenu.anchor?.paint(.clear)
+    draftFloatingMenu.removeFromSuperview()
+    needsLayout = true
+    self.draftFloatingMenu = nil
+    if restoreFocus { window?.makeFirstResponder(editor) }
+  }
+
+  func makeDraftBranchPicker() -> DraftBranchPicker {
+    let startFromRemote: (Bool, (Bool) -> Void)?
+    if let choices = draft.newChat, choices.worktree && choices.worktreePath == nil {
+      startFromRemote = (choices.startFromOrigin == true, { [weak self] in self?.setDraftStartFromRemote($0) })
+    } else {
+      startFromRemote = nil
+    }
+    let canWrite = workspace?.permissions.contains("source-control:write") == true && online
+      && draft.newChat != nil && server is RemoteServer
+    let create: ((String) -> Void)? = canWrite && startFromRemote == nil ? { [weak self] in self?.createDraftRef($0) } : nil
+    let checkout: ((String) -> Void)? = canWrite ? { [weak self] in self?.resolveDraftPullRequest($0) } : nil
+    return DraftBranchPicker(s, current: draftBranchName, selected: draft.newChat?.branch, state: draftBranches,
+      choose: { [weak self] ref in
+        self?.closeDraftFloatingMenu()
+        self?.draftContextPopover?.close()
+        self?.chooseDraftRef(ref)
+      }, retry: { [weak self] in
+        self?.closeDraftFloatingMenu()
+        self?.draftContextPopover?.close()
+        self?.updateDraftBranch(force: true)
+      }, startFromRemote: startFromRemote, create: create, checkout: checkout)
+  }
+
+  func setDraftStartFromRemote(_ enabled: Bool) {
+    guard draft.newChat?.worktree == true, draft.newChat?.worktreePath == nil else { return }
+    draft.newChat?.startFromOrigin = enabled
+    refresh()
+  }
+
+  func chooseDraftRef(_ ref: Branch?) {
+    guard !switchingDraftBranch, let choices = draft.newChat else { return }
+    if choices.worktree && choices.worktreePath == nil {
+      draft.newChat?.branch = ref?.name
+      refresh()
+      return
+    }
+    if (ref == nil || ref?.current == true) && choices.worktreePath != nil {
+      selectCurrentDraftCheckout()
+      return
+    }
+    guard let ref, !ref.current, ref.worktreePath == nil, let remote = server as? RemoteServer,
+      let path = draftProject?.path ?? choices.folder else {
+      selectDraftBranch(ref)
+      return
+    }
+    runDraftRefChange {
+      try await remote.switchChangeBranch(ref.name, in: path)
+      return (ref.name, nil)
+    }
+  }
+
+  private func createDraftRef(_ name: String) {
+    closeDraftFloatingMenu()
+    guard let remote = server as? RemoteServer, let path = draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder
+      else { return }
+    let worktree = draft.newChat?.worktreePath
+    runDraftRefChange {
+      let branch = try await remote.createDraftRef(name, cwd: path)
+      return (branch, worktree)
+    }
+  }
+
+  private func resolveDraftPullRequest(_ reference: String) {
+    closeDraftFloatingMenu()
+    guard let remote = server as? RemoteServer, let path = draftProject?.path ?? draft.newChat?.folder,
+      let choices = draft.newChat else { return }
+    showDraftFailure(.link("Resolving pull request...", "", nil))
+    Task { [self] in
+      do {
+        let result = try await remote.resolveDraftPullRequest(reference, cwd: path)
+        guard draft.newChat?.projectID == choices.projectID else { return }
+        showDraftFailure(nil)
+        let controller = NSViewController()
+        let surface = draftMenuSurface(s, width: 420, height: 153)
+        controller.view = surface
+        surface.put(s.label("Checkout pull request", 2, s.text, .semibold), 14, 10, 392, 28)
+        surface.put(s.label("#\(result.number) \(result.title)", -1), 14, 45, 392, 22)
+        surface.put(s.label("\(result.headBranch) → \(result.baseBranch) · \(result.state.capitalized)", -2, s.muted),
+          14, 72, 392, 21)
+        let cancel = s.button("Cancel") { [weak self] in self?.closeDraftFloatingMenu() }
+        surface.put(cancel, 154, 109, 74, 29)
+        for (index, worktree) in [false, true].enumerated() {
+          let choice = s.button(worktree ? "Worktree" : "Local") { [weak self] in
+            guard let self else { return }
+            closeDraftFloatingMenu()
+            runDraftRefChange {
+              let result = try await remote.prepareDraftCheckout(reference, cwd: path, worktree: worktree)
+              return (result.branch, result.worktreePath)
+            }
+          }
+          choice.paint(s.hover, 6, s.windowLine)
+          choice.isEnabled = !worktree || workspace?.permissions.contains("orchestration:operate") == true
+          surface.put(choice, 233 + CGFloat(index * 87), 109, 83, 29)
+        }
+        showDraftFloatingMenu(controller, anchor: branch, placement: .trailing)
+      } catch {
+        guard draft.newChat?.projectID == choices.projectID else { return }
+        showDraftFailure(.link("Could not resolve the pull request", error.localizedDescription, "Try again")) { [weak self] in
+          self?.resolveDraftPullRequest(reference)
+        }
+      }
+    }
+  }
+
+  private func runDraftRefChange(_ change: @escaping () async throws -> (branch: String, worktree: String?)) {
+    guard !switchingDraftBranch, let project = draft.newChat?.projectID else { return }
+    switchingDraftBranch = true
+    showDraftFailure(.link("Checking out...", "", nil))
+    Task { [self] in
+      defer {
+        switchingDraftBranch = false
+        refresh()
+      }
+      do {
+        let result = try await change()
+        guard draft.newChat?.projectID == project else { return }
+        draft.newChat?.branch = result.worktree == nil ? nil : result.branch
+        draft.newChat?.worktreePath = result.worktree
+        draft.newChat?.worktree = result.worktree != nil
+        draft.newChat?.startFromOrigin = nil
+        showDraftFailure(nil)
+        updateDraftBranch(force: true)
+      } catch {
+        guard draft.newChat?.projectID == project else { return }
+        showDraftFailure(.notice(error.localizedDescription)) { [weak self] in self?.runDraftRefChange(change) }
+      }
+    }
+  }
+
+  func selectCurrentDraftCheckout() {
+    draft.newChat?.pick(nil)
+    refresh()
+  }
+
+  func showDraftWorkspaceMenu() {
+    let menu = makeDraftWorkspaceMenu()
+    let controller = NSViewController()
+    controller.view = menu
+    showDraftContext(controller, anchor: checkout, edge: .maxY)
+  }
+
+  func makeDraftWorkspaceMenu() -> Surface {
+    let menu = draftCheckoutMenu()
+    let choices = menu.items.compactMap { $0 as? ChatMenuItem }
+    let width: CGFloat = choices.count > 2 ? 260 : 158
+    let surface = draftMenuSurface(s, width: width, height: CGFloat(36 + choices.count * 28))
+    surface.put(s.label("Workspace", -3, s.muted), 12, 7, width - 24, 22)
+    for (index, choice) in choices.enumerated() {
+      let row = SidebarAction(choice.title, index == 0 ? "folder" : "folder.badge.plus", s) { [weak self] in
+        self?.closeDraftFloatingMenu()
+        self?.draftContextPopover?.close()
+        choice.invokeChatAction()
+      }
+      row.label.font = s.font(-1)
+      row.leadingLabelX = 26
+      row.trailingInset = 6
+      let active = choice.state == .on
+      row.setAccessibilityValue(active ? 1 : 0)
+      row.interaction = { [weak row, s] hovered, pressed in
+        row?.paint(pressed ? s.pressed : hovered || active ? s.panel.mixed(toward: s.text, amount: 0.08) : .clear, 4)
+      }
+      row.refreshInteraction()
+      surface.put(row, 4, CGFloat(31 + 28 * index), width - 8, 28)
+    }
+    if menu.items.contains(where: { $0.submenu != nil }) {
+      let actions = NSMenu()
+      for item in menu.items where item.submenu != nil {
+        menu.removeItem(item)
+        actions.addItem(item)
+      }
+      if !actions.items.isEmpty {
+        let more = s.button("Workspace actions", "ellipsis") { [weak surface] in
+          guard let surface else { return }
+          actions.popUp(positioning: nil, at: NSPoint(x: width - 20, y: 28), in: surface)
+        }
+        surface.put(more, width - 26, 6, 20, 22)
+      }
+    }
+    return surface
+  }
+
+  func showDraftPermissions() {
+    let controller = NSViewController()
+    controller.view = makeDraftPermissions()
+    showDraftContext(controller, anchor: permission, edge: .minY)
+  }
+
+  func makeDraftPermissions() -> Surface {
+    let surface = draftMenuSurface(s, width: 298, height: 202)
+    surface.put(s.label("Permissions", -3, s.muted), 12, 7, 274, 22)
+    let bar = Surface()
+    bar.paint(s.panel.mixed(toward: s.text, amount: 0.22), 7)
+    surface.put(bar, 12, 33, 274, 28)
+    let title = s.label("", -1)
+    let detail = NSTextField(wrappingLabelWithString: "")
+    detail.font = s.font(-3)
+    detail.textColor = s.muted
+    surface.put(title, 12, 66, 274, 20)
+    surface.put(detail, 12, 88, 274, 39)
+    func describe(_ index: Int) {
+      title.stringValue = NewChatChoices.permissionNames[index]
+      detail.stringValue = draftPermissionDenial(index) ?? NewChatChoices.permissionDescriptions[index]
+    }
+    let modes = availableDraftPermissions
+    let width = 272 / CGFloat(modes.count)
+    for (position, index) in modes.enumerated() {
+      let label = NewChatChoices.permissionNames[index]
+      let button = s.button(label, NewChatChoices.permissionSymbols[index]) { [weak self] in
+        self?.closeDraftFloatingMenu()
+        self?.draftContextPopover?.close()
+        self?.selectDraftPermission(index)
+      }
+      let selected = index == draftPermissionIndex
+      button.setAccessibilityValue(selected ? 1 : 0)
+      let denial = draftPermissionDenial(index)
+      button.isEnabled = denial == nil
+      button.toolTip = denial ?? (label + " · " + NewChatChoices.permissionDescriptions[index])
+      button.interaction = { [weak self, weak button, s] hover, pressed in
+        guard let self else { return }
+        button?.paint(pressed || selected ? s.panel.mixed(toward: s.text, amount: 0.42) : hover ? s.hover : .clear, 5)
+        describe(hover ? index : self.draftPermissionIndex)
+      }
+      bar.put(button, 1 + CGFloat(position) * width, 1, width, 26)
+      button.refreshInteraction()
+    }
+    describe(draftPermissionIndex)
+    let rule = Surface()
+    rule.paint(s.line)
+    surface.put(rule, 12, 131, 274, 1)
+    surface.put(s.label("Super agent mode", -1, s.muted), 12, 137, 238, 21)
+    let help = NSTextField(wrappingLabelWithString: "You can turn it on only in the Fox desktop app, on the computer it is for.")
+    help.font = s.font(-3)
+    help.textColor = s.muted
+    surface.put(help, 12, 160, 238, 36)
+    let toggle = SettingsSwitch("Super agent mode", on: false, enabled: false) { [weak self] _ in
+      #if !FOX_STORE
+        self?.closeDraftFloatingMenu()
+        self?.draftContextPopover?.close()
+        self?.toggleComposerSuperAgent()
+      #endif
+    }
+    toggle.controlSize = .mini
+    surface.put(toggle, 261, 152, 25, 20)
+    #if !FOX_STORE
+      if workspace?.owner?.root.localSetup != nil, online, let remote = server as? RemoteServer {
+        Task { [weak toggle] in
+          guard let status = try? await remote.macControlStatus(), let toggle else { return }
+          toggle.state = status.superAgentOn ? .on : .off
+          toggle.isEnabled = status.superAgentAvailable
+          toggle.alphaValue = toggle.isEnabled ? 1 : 0.6
+        }
+      }
+    #endif
+    return surface
+  }
+
+  var availableDraftPermissions: [Int] {
+    guard draft.newChat != nil, let supported = provider?.supportedRuntimeModes, !supported.isEmpty else {
+      return Array(NewChatChoices.permissions.indices)
+    }
+    let available = NewChatChoices.permissions.indices.filter { supported.contains(NewChatChoices.permissions[$0]) }
+    return available.isEmpty ? Array(NewChatChoices.permissions.indices) : available
+  }
+
+  func draftManagedPermissionDenial(_ index: Int) -> String? {
+    guard let policy = draftPermissionPolicy, let mode = policy.limits?.maxRuntimeMode,
+      let ceiling = NewChatChoices.permissions.firstIndex(of: mode), index > ceiling else { return nil }
+    return "\(policy.organization) limits chats to \(NewChatChoices.permissionNames[ceiling])."
+  }
+
+  func draftPermissionDenial(_ index: Int) -> String? {
+    if let managed = draftManagedPermissionDenial(index) { return managed }
+    let reason = draftPermissionLimits.first { $0.mode == NewChatChoices.permissions[index] }?.reason
+    switch reason {
+    case "managed-settings": return "Your organization's Claude settings turn auto mode off."
+    case "user-settings": return "Your Claude settings turn auto mode off."
+    case "project-settings": return "This project's Claude settings turn auto mode off."
+    case "settings": return "Claude's settings turn auto mode off."
+    default: return nil
+    }
+  }
+
+  func updateDraftPermissionLimits() {
+    guard let remote = server as? RemoteServer, online, draft.newChat != nil else {
+      draftPermissionTask?.cancel()
+      draftPermissionTarget = nil
+      return
+    }
+    let target = DraftPermissionTarget(session: workspace?.serverInfo?.sessionID,
+      instance: draft.selection?.instanceId, path: draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder)
+    guard draftPermissionTarget != target else { return }
+    draftPermissionTask?.cancel()
+    draftPermissionTarget = target
+    draftPermissionLimits = []
+    draftPermissionTask = Task { [weak self] in
+      async let policy = try? remote.draftPermissionPolicy()
+      let limits: [DraftPermissionLimit]
+      if let instance = target.instance, let path = target.path {
+        limits = (try? await remote.draftPermissionLimits(instance, cwd: path)) ?? []
+      } else {
+        limits = []
+      }
+      let resolved = await policy
+      guard let self, !Task.isCancelled, draftPermissionTarget == target else { return }
+      draftPermissionPolicy = resolved
+      draftPermissionLimits = limits
+      refresh()
+    }
+  }
+
+  func selectDraftPermission(_ index: Int) {
+    guard availableDraftPermissions.contains(index), permission.isEnabled, draftPermissionDenial(index) == nil else { return }
+    let mode = NewChatChoices.permissions[index]
+    if draft.newChat != nil {
+      draft.newChat?.permission = mode
+      refresh()
+      return
+    }
+    #if !FOX_STORE
+      guard let remote = server as? RemoteServer else { return }
+      let apply = {
+        self.changeChat {
+          try await remote.configureChat(self.id, permissions: mode)
+          self.existingCheckout = try await remote.composerCheckout(self.id)
+          self.refresh()
+        }
+      }
+      if index == 0 { apply() }
+      else {
+        confirmChat("Change permissions to \(NewChatChoices.permissionNames[index].lowercased())?",
+          "This sets permissions for agent work in this chat.", action: "Change Permissions", apply)
+      }
+    #endif
+  }
+}
+
+final class DraftFloatingMenu: Surface {
+  enum Placement {
+    case project, workspace, trailing
+  }
+
+  private let controller: NSViewController
+  private(set) weak var anchor: NSView?
+  private let placement: Placement
+  private let style: Style
+  private var escapeMonitor: Any?
+  var dismiss: (() -> Void)?
+
+  init(_ controller: NSViewController, anchor: NSView, placement: Placement, style: Style) {
+    self.controller = controller
+    self.anchor = anchor
+    self.placement = placement
+    self.style = style
+    super.init(frame: .zero)
+    appearance = style.appearance
+    autoresizingMask = [.width, .height]
+    addSubview(controller.view)
+    setAccessibilityElement(false)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if let escapeMonitor {
+      NSEvent.removeMonitor(escapeMonitor)
+      self.escapeMonitor = nil
+    }
+    guard let window else { return }
+    escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
+      guard let self, event.window === window, event.keyCode == 53 else { return event }
+      guard (window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
+      dismiss?()
+      return nil
+    }
+  }
+
+  func updateBranchPicker(current: String?, state: DraftBranches) {
+    (controller as? DraftBranchPicker)?.update(current: current, state: state)
+  }
+
+  override func layout() {
+    super.layout()
+    guard let anchor else { return }
+    let view = controller.view
+    let frame = anchor.convert(anchor.bounds, to: self)
+    let x: CGFloat
+    let y: CGFloat
+    switch placement {
+    case .project:
+      x = frame.midX - 111
+      y = frame.maxY + 4
+    case .workspace:
+      x = frame.minX
+      y = frame.maxY + 6
+    case .trailing:
+      x = frame.maxX - view.frame.width - (view.frame.width > 500 ? 10 : 2)
+      y = frame.minY - view.frame.height - 4
+    }
+    let left = min(max(6, x), max(6, bounds.width - view.frame.width - 6))
+    let top = min(max(6, y), max(6, bounds.height - view.frame.height - 6))
+    view.setFrameOrigin(NSPoint(x: left, y: top))
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    let frame = controller.view.frame
+    guard !frame.isEmpty else { return }
+    NSGraphicsContext.saveGraphicsState()
+    let shadow = NSShadow()
+    shadow.shadowOffset = NSSize(width: 0, height: 12)
+    shadow.shadowBlurRadius = 25
+    shadow.shadowColor = .black.withAlphaComponent(style.dark ? 0.48 : 0.22)
+    shadow.set()
+    style.panel.setFill()
+    NSBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), xRadius: 11, yRadius: 11).fill()
+    NSGraphicsContext.restoreGraphicsState()
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    if !controller.view.frame.contains(convert(event.locationInWindow, from: nil)) { dismiss?() }
+  }
+}

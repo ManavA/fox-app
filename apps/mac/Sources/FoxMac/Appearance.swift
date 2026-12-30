@@ -153,6 +153,8 @@ struct Preferences: Codable {
   var model = ""
   var lastDraftPermission: String?
   var favoriteModels: [String]?
+  var draftWorktreeRepositories: [String: [String]]?
+  var draftWorktreeBases: [String: String]?
 
   func settingsStyleDiffers(from other: Self) -> Bool {
     look != other.look || mode != other.mode || confirmThreadUnpin != other.confirmThreadUnpin

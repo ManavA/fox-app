@@ -60,6 +60,7 @@ extension Conversation {
     if catalog.elementsEqual(usable, by: {
       $0.instanceId == $1.instanceId && $0.driver == $1.driver && $0.title == $1.title
         && $0.vendor == $1.vendor && $0.models == $1.models
+        && $0.supportedRuntimeModes == $1.supportedRuntimeModes
     }), draft.selection == selected,
       !catalog.isEmpty
     {
@@ -76,6 +77,12 @@ extension Conversation {
     if catalog.isEmpty { chooseAgent.performClick(nil); return }
     if modelPopover?.isShown == true { modelPopover?.close(); return }
     guard window != nil else { return }
+    if draft.newChat != nil {
+      let controller = NSHostingController(rootView: modelPicker())
+      controller.view.frame.size = NSSize(width: 554, height: 392)
+      showDraftFloatingMenu(controller, anchor: modelControl, placement: .trailing)
+      return
+    }
     let popover = NSPopover()
     popover.behavior = .transient
     popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -93,6 +100,7 @@ extension Conversation {
         if draft.newChat == nil { modelPopover?.close() }
       }
     }, setUp: { [weak self] in
+      self?.closeDraftFloatingMenu()
       self?.modelPopover?.close()
       self?.openAgentSettings?()
     }, saveFavorites: { [weak self] favorites in
@@ -100,12 +108,14 @@ extension Conversation {
       let root = workspace.owner?.root.workspace ?? workspace
       root.p.favoriteModels = favorites.sorted()
       root.changed?()
-    }, permissionNames: permission.isEnabled ? NewChatChoices.permissionNames : [],
+    }, permissionNames: permission.isEnabled ? availableDraftPermissions.filter { draftPermissionDenial($0) == nil }
+      .map { NewChatChoices.permissionNames[$0] } : [],
       changePermission: { [weak self] name in
-        self?.permission.selectItem(withTitle: name)
-        self?.permission.change()
+        if let index = NewChatChoices.permissionNames.firstIndex(of: name) {
+          self?.selectDraftPermission(index)
+        }
       }, favorites: Set((workspace?.owner?.root.workspace ?? workspace)?.p.favoriteModels ?? []),
-      permission: permission.titleOfSelectedItem ?? "Permissions", selection: draft.selection)
+      permission: permission.title, selection: draft.selection)
   }
 
   func changeModel(_ value: FoxModel) {

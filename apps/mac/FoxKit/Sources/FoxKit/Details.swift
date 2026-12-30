@@ -125,6 +125,7 @@ public struct Provider: Decodable, Sendable {
   package var slashCommands: [SlashCommand]?
   package var skills: [Skill]?
   package var supportsConversationRollback: Bool?
+  package var supportedRuntimeModes: [String]?
   public struct Auth: Decodable, Sendable { public let status: String }
   public var auth: Auth?
   public var enabled: Bool?

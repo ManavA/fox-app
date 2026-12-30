@@ -16,6 +16,9 @@ import SwiftUI
   @State private var providerID: String?
   @State private var query = ""
   @State private var showingFavorites = false
+  @State private var hoveredEffort: String?
+  @State private var hoveredModel: String?
+  var initialHoveredEffort: String? = nil
   @FocusState private var searchFocused: Bool
 
   private var provider: Provider? {
@@ -77,15 +80,15 @@ import SwiftUI
         .fixedSize()
       }
       .padding(.horizontal, 12)
-      .frame(height: 38)
+      .frame(height: 44)
     }
-    .frame(width: 550, height: 390)
+    .frame(width: 554, height: 392)
+    .font(.system(size: 14, weight: .regular))
     .foregroundStyle(Color(nsColor: style.text))
     .background(Color(nsColor: style.panel), in: shape)
     .clipShape(shape)
     .overlay { shape.strokeBorder(Color(nsColor: style.windowLine), lineWidth: 1 / max(1, displayScale)) }
-    .shadow(color: .black.opacity(0.24), radius: 10, y: 6)
-    .onAppear { searchFocused = true }
+    .onAppear { searchFocused = true; hoveredEffort = initialHoveredEffort }
   }
 
   private var columns: some View {
@@ -113,8 +116,11 @@ import SwiftUI
                 Image(nsImage: agent.icon(style))
                   .resizable().scaledToFit().frame(width: 16, height: 16)
                   .frame(width: 32, height: 32)
-                  .background(agent.instanceId == provider?.instanceId
-                    ? Color(nsColor: style.hover) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                  .overlay(alignment: .trailing) {
+                    if agent.instanceId == provider?.instanceId && !showingFavorites {
+                      Capsule().fill(Color(nsColor: style.accent)).frame(width: 2, height: 20)
+                    }
+                  }
               }
               .buttonStyle(.plain)
               .accessibilityLabel(agent.title)
@@ -130,7 +136,7 @@ import SwiftUI
         .accessibilityLabel("Set up another agent")
       }
       .padding(.vertical, 7)
-      .frame(width: 43)
+      .frame(width: 44)
       Divider()
       VStack(alignment: .leading, spacing: 6) {
         Label {
@@ -141,9 +147,14 @@ import SwiftUI
           .focused($searchFocused)
           .accessibilityLabel("Search models")
           .padding(.bottom, 3)
+        Rectangle().fill(Color(nsColor: style.accent).opacity(0.65)).frame(height: 1)
+          .padding(.bottom, 5)
         ScrollView {
           VStack(alignment: .leading, spacing: 2) {
-            if models.isEmpty { Text("No matching models").foregroundStyle(.secondary).padding(8) }
+            if models.isEmpty {
+              Text(showingFavorites && query.isEmpty ? "No favorites yet" : "No models found")
+                .foregroundStyle(.secondary).padding(8)
+            }
             ForEach(Array(models.enumerated()), id: \.offset) { index, entry in
               let (agent, model) = entry
               let selected = selection?.instanceId == agent.instanceId && selection?.model == model.slug
@@ -156,28 +167,35 @@ import SwiftUI
                 } label: {
                   Image(systemName: favorites.contains(identifier) ? "star.fill" : "star")
                     .foregroundStyle(Color(nsColor: style.muted))
-                    .frame(width: 22, height: 27)
+                    .opacity(selected || hoveredModel == identifier || favorites.contains(identifier) ? 1 : 0)
+                    .frame(width: 22, height: 31)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(favorites.contains(identifier) ? "Remove favorite" : "Add favorite")
                 if index < 9 {
                   Text("⌘\(index + 1)").font(.caption2.monospaced())
                     .foregroundStyle(Color(nsColor: style.muted))
-                    .padding(.trailing, 5)
+                    .padding(.horizontal, 4).padding(.vertical, 2)
+                    .background(Color(nsColor: style.hover), in: RoundedRectangle(cornerRadius: 4))
+                    .padding(.trailing, 4)
                 }
               }
               .padding(.horizontal, 4)
-              .background(selected ? Color(nsColor: style.hover) : .clear,
-                in: RoundedRectangle(cornerRadius: 6))
+              .background(selected ? Color(nsColor: style.panel.mixed(toward: style.text, amount: 0.08)) : .clear,
+                in: RoundedRectangle(cornerRadius: 4))
+              .onHover { over in
+                if over { hoveredModel = identifier }
+                else if hoveredModel == identifier { hoveredModel = nil }
+              }
             }
           }
         }
       }
       .padding(10)
-      .frame(width: 291)
+      .frame(width: 315)
       Divider()
       ScrollView {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 3) {
           if let model = selectedModel, let selection {
             ForEach(model.options.filter { !isFooterOption($0) }, id: \.id) { option in
               let title = option.role == "reasoning" || option.id == "effort" ? "Reasoning" : option.label
@@ -187,7 +205,7 @@ import SwiftUI
                 Text(model.name).lineLimit(1)
               }
               .font(.callout).foregroundStyle(.secondary)
-              Divider()
+              Divider().padding(.bottom, 14)
               if option.type == "boolean" {
                 choice("On", value: .toggle(true), option: option, selection: selection)
                 choice("Off", value: .toggle(false), option: option, selection: selection)
@@ -201,7 +219,7 @@ import SwiftUI
         }
         .padding(10)
       }
-      .frame(width: 214)
+      .frame(width: 193)
     }
   }
 
@@ -220,7 +238,7 @@ import SwiftUI
         if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
         Spacer(minLength: 0)
       }
-      .frame(height: 27)
+      .frame(height: 31)
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -243,7 +261,7 @@ import SwiftUI
         Label(option.label, systemImage: option.id == "ultracode" ? "point.3.connected.trianglepath.dotted" : "bolt")
           .padding(.horizontal, 7)
           .padding(.vertical, 4)
-          .background(Color(nsColor: enabled ? style.pressed : style.hover), in: RoundedRectangle(cornerRadius: 6))
+          .background(Color(nsColor: enabled ? style.pressed : style.panel.mixed(toward: style.text, amount: 0.18)), in: RoundedRectangle(cornerRadius: 6))
       }
       .font(.callout)
       .buttonStyle(.plain)
@@ -282,10 +300,16 @@ import SwiftUI
         if current == value { Image(systemName: "checkmark").accessibilityHidden(true) }
       }
       .padding(.horizontal, 6)
-      .frame(height: 27)
-      .background(current == value ? Color(nsColor: style.hover) : .clear, in: RoundedRectangle(cornerRadius: 6))
+      .frame(height: 31)
+      .background((hoveredEffort ?? initialHoveredEffort) == title
+        ? Color(nsColor: style.panel.mixed(toward: style.text, amount: 0.09)) : .clear,
+        in: RoundedRectangle(cornerRadius: 4))
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(current == value ? .isSelected : [])
+    .onHover { over in
+      if over { hoveredEffort = title }
+      else if hoveredEffort == title { hoveredEffort = nil }
+    }
   }
 }

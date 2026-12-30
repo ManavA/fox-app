@@ -94,12 +94,14 @@ package struct Branch: Decodable, Sendable {
   package let name: String
   package let current: Bool
   package let worktreePath: String?
+  package var isRemote: Bool? = nil
+  package var remoteName: String? = nil
 }
 extension RemoteServer {
-  package func branches(_ cwd: String) async throws -> [Branch] {
+  package func branches(_ cwd: String, includeRemotes: Bool = false) async throws -> [Branch] {
     struct Input: Encodable {
       let cwd: String
-      let refKind = "local"
+      let refKind: String
       let limit = 200
       let cursor: Int
     }
@@ -110,7 +112,7 @@ extension RemoteServer {
     var refs = [Branch]()
     var cursor = 0
     repeat {
-      let page: Page = try await read("vcs.listRefs", Input(cwd: cwd, cursor: cursor))
+      let page: Page = try await read("vcs.listRefs", Input(cwd: cwd, refKind: includeRemotes ? "all" : "local", cursor: cursor))
       refs += page.refs
       guard let next = page.nextCursor, next > cursor else { break }
       cursor = next

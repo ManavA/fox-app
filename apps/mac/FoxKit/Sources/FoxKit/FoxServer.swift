@@ -167,12 +167,19 @@ public struct FirstMessage: Codable, Sendable {
   public struct Workspace: Codable, Sendable {
     let type: String
     let branch, baseRef, worktreePath: String?
+    let startFromOrigin: Bool?
+    package let repositories: [Repository]?
+    package struct Repository: Codable, Sendable { let path: String }
 
-    package init(worktree: Bool, branch: String?, worktreePath: String? = nil) {
+    package init(worktree: Bool, branch: String?, worktreePath: String? = nil, startFromOrigin: Bool? = nil,
+      repositories: [String]? = nil
+    ) {
       type = worktreePath != nil ? "existing_worktree" : worktree ? "worktree" : "root"
       self.worktreePath = worktreePath
       self.branch = type == "worktree" ? nil : branch
       baseRef = type == "worktree" ? branch : nil
+      self.startFromOrigin = type == "worktree" ? startFromOrigin : nil
+      self.repositories = type == "worktree" ? repositories?.map { Repository(path: $0) } : nil
     }
   }
 

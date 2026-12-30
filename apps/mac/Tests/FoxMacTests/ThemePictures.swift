@@ -1110,7 +1110,7 @@ struct ThemePictures {
     _ window: NSWindow, _ name: String, style: Style, frameNumber: Int, in folder: URL,
     bitmap: Bool,
     menu: NSMenu?, anchor: NSView?, terminal: TerminalView?, scale: CGFloat? = nil,
-    overlay: NSView? = nil
+    overlay: NSView? = nil, verifyCanvas: Bool = true
   ) async throws {
     let view = try #require(window.contentView)
     view.layoutSubtreeIfNeeded()
@@ -1167,7 +1167,7 @@ struct ThemePictures {
       }
       let pixel = view.isFlipped ? sample : NSPoint(x: sample.x, y: view.bounds.height - sample.y)
       let color = pixelColor(rep, at: pixel, size: view.bounds.size)
-      guard matches(color, expectedCanvas) else {
+      guard !verifyCanvas || matches(color, expectedCanvas) else {
         throw CaptureFailure.staleFrame(
           name, expected: "\(expectedCanvas)", actual: "\(String(describing: color))")
       }
@@ -1208,7 +1208,7 @@ struct ThemePictures {
           try #require(!NSApp.isActive && !window.isKeyWindow)
           if let candidate = windowImage(window) {
             lastColor = pixelColor(candidate, at: canvas, size: window.frame.size)
-            if matches(lastColor, expectedCanvas),
+            if (!verifyCanvas || matches(lastColor, expectedCanvas)),
               matches(pixelColor(candidate, at: stamp, size: window.frame.size), nonce, within: 7)
             {
               blankTerminal = !hasTerminalText(candidate, real: true)
@@ -1231,7 +1231,7 @@ struct ThemePictures {
         rep = frame
       }
       let sampled = pixelColor(rep, at: canvas, size: window.frame.size)
-      guard matches(sampled, expectedCanvas) else {
+      guard !verifyCanvas || matches(sampled, expectedCanvas) else {
         throw CaptureFailure.staleFrame(
           name, expected: "\(expectedCanvas)", actual: "\(String(describing: sampled))")
       }
@@ -1858,4 +1858,132 @@ private struct WindowFrameTerminal: TerminalSession {
   }
   func write(_ bytes: Data) async throws {}
   func resize(_ size: TerminalSize) async throws {}
+}
+
+extension ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_NEW_CHAT_PICTURES"] != nil))
+  func captureNewChatPage() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let output = URL(filePath: try #require(env["FOX_NEW_CHAT_PICTURES"]))
+    let bitmap = env["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    #if FOX_STORE
+      let edition = "store"
+    #else
+      let edition = "direct"
+    #endif
+    let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map",
+      icon: .init(kind: "monogram", name: nil, color: "fuchsia", emoji: nil, text: "TM"))
+    let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes",
+      icon: .init(kind: "monogram", name: nil, color: "pink", emoji: nil, text: "FN"))
+    let providers = try JSONDecoder().decode([FoxKit.Provider].self, from: Data("""
+      [
+        {"instanceId":"codex","driver":"codex","displayName":"Codex","status":"ready","models":[
+          {"slug":"gpt-5.4","name":"GPT-5.4","capabilities":{"optionDescriptors":[
+            {"id":"reasoningEffort","label":"Reasoning","type":"select","role":"reasoning","currentValue":"medium",
+              "options":[{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},
+                {"id":"xhigh","label":"Extra High"},{"id":"max","label":"Max"}]},
+            {"id":"ultracode","label":"Ultracode","type":"boolean","currentValue":false}]}},
+          {"slug":"gpt-5.4-mini","name":"GPT-5.4 mini"}]},
+        {"instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude","status":"ready",
+          "models":[{"slug":"claude-opus-4-6","name":"Claude Opus 4.6"}]},
+        {"instanceId":"antigravity","driver":"antigravity","displayName":"Antigravity","status":"ready",
+          "models":[{"slug":"gemini-3-pro","name":"Gemini 3 Pro"}]}
+      ]
+      """.utf8))
+    let refs = try JSONDecoder().decode([Branch].self, from: Data("""
+      [{"name":"main","current":true},{"name":"map-preview","current":false}]
+      """.utf8))
+    let existing = Chat(id: "distance", projectID: trail.id, title: "Fix the distance function",
+      status: .idle, updatedAt: .now.addingTimeInterval(-14400), model: .init(instanceId: "codex", model: "gpt-5.4"))
+    let window = CaptureWindow(contentRect: NSRect(x: 30, y: 35, width: 1440, height: 900),
+      styleMask: [.titled, .fullSizeContentView, .closable, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let app = Application(server: FixtureServer(), live: false, window: window)
+    let workspace = app.workspace
+    workspace.providers = providers
+    workspace.status.stringValue = ""
+    workspace.scratchRoot = "/sample/no-project"
+    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    var serial = 0
+    for (mode, appearance) in [(Mode.light, "light"), (.dark, "dark")] {
+      var preferences = Preferences()
+      preferences.mode = mode
+      workspace.apply(preferences)
+      workspace.closeTabs(workspace.tabs.ids)
+      _ = workspace.tabs.reopen { _ in false }
+      workspace.update(.init(projects: [trail, notes]))
+      workspace.newChat(trail.id)
+      let draft = try #require(workspace.focused)
+      draft.draftBranchName = "main"
+      draft.draftBranches = .ready(refs)
+      draft.refresh()
+
+      func shot(_ name: String, verifyCanvas: Bool = true) async throws {
+        serial += 1
+        try await capture(window, "\(edition)-\(appearance)-\(name)", style: workspace.s,
+          frameNumber: serial, in: output, bitmap: bitmap, menu: nil, anchor: nil, terminal: nil, scale: 2, verifyCanvas: verifyCanvas)
+      }
+      func shown(_ name: String, _ controller: NSViewController,
+        anchor: NSView, placement: DraftFloatingMenu.Placement
+      ) async throws {
+        draft.showDraftFloatingMenu(controller, anchor: anchor, placement: placement)
+        defer { draft.closeDraftFloatingMenu() }
+        try await shot(name)
+      }
+
+      try await shot("new-chat")
+      let picker = DraftProjectPicker(draft.s, rows: [trail, notes].map { project in
+        .init(id: project.id, title: project.name, path: project.path, computer: "This machine",
+          pinned: project.id == trail.id, image: ProjectMark.image(project, style: draft.s))
+      }, selected: trail.id, select: { _ in }, pin: { _ in nil }, add: {}, scratch: nil)
+      try await shown("new-chat-project-menu", picker, anchor: draft.heroProject, placement: .project)
+      let workspaceMenu = NSViewController()
+      workspaceMenu.view = draft.makeDraftWorkspaceMenu()
+      try await shown("new-chat-workspace-menu", workspaceMenu, anchor: draft.checkout, placement: .workspace)
+      draft.draftBranchName = "main"
+      draft.draftBranches = .ready(refs)
+      try await shown("new-chat-branch-menu", draft.makeDraftBranchPicker(), anchor: draft.branch, placement: .trailing)
+      let permissions = NSViewController()
+      permissions.view = draft.makeDraftPermissions()
+      try await shown("new-chat-permissions-menu", permissions, anchor: draft.permission, placement: .trailing)
+      func modelController(highlight: String? = nil) -> NSViewController {
+        var model = draft.modelPicker()
+        model.initialHoveredEffort = highlight
+        let controller = NSHostingController(rootView: model)
+        controller.view.frame.size = NSSize(width: 554, height: 392)
+        return controller
+      }
+      try await shown("new-chat-agent-model-menu", modelController(), anchor: draft.modelControl, placement: .trailing)
+      try await shown("new-chat-effort-menu", modelController(highlight: "High"), anchor: draft.modelControl, placement: .trailing)
+      draft.draft.newChat?.projectID = nil
+      draft.draft.newChat?.scratch = true
+      draft.refresh()
+      workspace.needsLayout = true
+      try await shot("new-chat-no-project")
+
+      workspace.closeTabs(workspace.tabs.ids)
+      _ = workspace.tabs.reopen { _ in false }
+      workspace.update(.init(projects: [trail, notes], chats: [existing]))
+      workspace.open(existing.id)
+      let conversation = try #require(workspace.focused)
+      conversation.acceptChatUpdate(.snapshot(Self.comparisonChat(at: existing.updatedAt)))
+      workspace.layoutSubtreeIfNeeded()
+      conversation.transcript.scrollToEnd()
+      let dialog = DraftProjectDialog(style: workspace.s, actions: .init(root: { "/sample/projects" },
+        create: { _ in (trail, nil) }, clone: { _, _ in trail }, pick: { _, _ in }, folder: {}),
+        root: "/sample/projects")
+      workspace.put(dialog, 0, 0, workspace.bounds.width, workspace.bounds.height)
+      try await shot("new-project-dialog", verifyCanvas: false)
+      dialog.open(.repository, input: "https://github.com/studio-mac/trail-map.git")
+      window.makeFirstResponder(nil)
+      try await shot("clone-dialog", verifyCanvas: false)
+      dialog.removeFromSuperview()
+    }
+  }
 }
