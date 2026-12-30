@@ -48,7 +48,8 @@ final class Screen {
   private(set) var wrapped = [Bool]()
   private(set) var above = [Cell]()
   private(set) var images = [InlineImage]()
-  private var dirty = true
+  var dirty = true
+  private var theme = TerminalTheme()
   var reply: ((Data) -> Void)?
   private var receivedSnapshot = false
   init(cols: Int = 80, rows: Int = 24) {
@@ -59,6 +60,7 @@ final class Screen {
   deinit { ft_free(vt) }
 
   private func configure() {
+    apply(theme)
     cells = Array(repeating: Array(repeating: Cell(), count: size.cols), count: size.rows)
     wrapped = Array(repeating: false, count: size.rows)
     let t = ft_terminal(vt)
@@ -162,5 +164,44 @@ final class Screen {
     return cells.map { row in
       String(row.map(\.text).joined().reversed().drop(while: { $0 == " " }).reversed())
     }
+  }
+}
+
+extension Screen {
+  @discardableResult func compressStep() -> Bool {
+    var result = GHOSTTY_TERMINAL_COMPRESSION_RESULT_UNSUPPORTED
+    ghostty_terminal_compress(
+      ft_terminal(vt), GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL,
+      &result)
+    return result == GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING
+  }
+}
+
+public struct TerminalTheme: Sendable {
+  public let foreground, background, cursor: UInt32
+  public init(
+    foreground: UInt32 = 0xdae1ea, background: UInt32 = 0x14171d, cursor: UInt32 = 0xb0cffd
+  ) {
+    self.foreground = foreground
+    self.background = background
+    self.cursor = cursor
+  }
+}
+
+extension Screen {
+  func apply(_ colors: TerminalTheme) {
+    theme = colors
+    func rgb(_ n: UInt32) -> GhosttyColorRgb {
+      .init(
+        r: UInt8(truncatingIfNeeded: n >> 16), g: UInt8(truncatingIfNeeded: n >> 8),
+        b: UInt8(truncatingIfNeeded: n))
+    }
+    var fg = rgb(colors.foreground)
+    var bg = rgb(colors.background)
+    var cursor = rgb(colors.cursor)
+    ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &fg)
+    ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg)
+    ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor)
+    dirty = true
   }
 }

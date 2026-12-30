@@ -5,6 +5,7 @@ struct WireEvent: Codable, Sendable {
   let type: String
   let message: WireMessage?
   let item: WireItem?
+  let run: WireRun?
   let removed: String?
   private struct Removal: Codable { let messageId: String }
   init(from decoder: Decoder) throws {
@@ -12,6 +13,7 @@ struct WireEvent: Codable, Sendable {
     type = try c.decode(String.self, forKey: .type)
     message = type == "message.updated" ? try c.decode(WireMessage.self, forKey: .payload) : nil
     item = type == "turn-item.updated" ? try c.decode(WireItem.self, forKey: .payload) : nil
+    run = type == "run.updated" ? try c.decode(WireRun.self, forKey: .payload) : nil
     removed =
       type == "imported-message.removed"
       ? try c.decode(Removal.self, forKey: .payload).messageId : nil
@@ -19,6 +21,7 @@ struct WireEvent: Codable, Sendable {
   func encode(to encoder: Encoder) throws {
     var c = encoder.container(keyedBy: Keys.self)
     try c.encode(type, forKey: .type)
+    try c.encodeIfPresent(run, forKey: .payload)
     try c.encodeIfPresent(message, forKey: .payload)
     try c.encodeIfPresent(item, forKey: .payload)
     if let removed { try c.encode(Removal(messageId: removed), forKey: .payload) }
@@ -26,7 +29,7 @@ struct WireEvent: Codable, Sendable {
 }
 
 private func date(_ text: String) -> Date {
-  (try? Date(text, strategy: .iso8601.time(includingFractionalSeconds: true)))
+  (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
     ?? (try? Date(text, strategy: .iso8601)) ?? .distantPast
 }
 
@@ -34,25 +37,59 @@ extension WireMessage {
   var row: ChatMessage {
     ChatMessage(
       id: id, role: .init(rawValue: role) ?? .system, text: text, createdAt: date(createdAt),
-      streaming: streaming)
+      streaming: streaming, runID: runId, state: streaming ? .running : .completed,
+      attachments: attachments ?? [])
   }
 }
 extension WireItem {
   var row: ChatMessage? {
     guard let id else { return nil }
     let time = date(startedAt ?? updatedAt ?? "")
+    var row = ChatMessage(
+      id: id, role: .tool, text: title ?? toolName ?? type ?? "", createdAt: time,
+      streaming: streaming ?? false, requestID: requestId, runID: runId,
+      state: RowState(rawValue: status ?? "") ?? .idle)
     switch type {
+    case "reasoning":
+      row.text = text ?? ""
+      row.detail = .thinking
     case "command_execution", "dynamic_tool", "file_search", "web_search":
-      return ChatMessage(id: id, role: .tool, text: title ?? type ?? "", createdAt: time)
+      row.detail = .tool(input: input?.display, output: output?.display, exitCode: exitCode)
     case "file_change":
-      return ChatMessage(id: id, role: .diff, text: diffStr ?? fileName ?? "", createdAt: time)
+      row = ChatMessage(
+        id: id, role: .diff, text: diffStr ?? fileName ?? "", createdAt: time, runID: runId,
+        state: row.state, detail: .diff(path: fileName ?? "", patch: diffStr))
+    case "checkpoint":
+      guard let scopeId, let checkpointId else { return nil }
+      row.detail = .checkpoint(scopeID: scopeId, checkpointID: checkpointId)
+    case "approval_request":
+      let choices =
+        options ?? [
+          .init(decision: .accept, label: "Allow once", warning: nil, scope: nil),
+          .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
+        ]
+      let question = prompt ?? title ?? "Allow this action?"
+      row = ChatMessage(
+        id: id, role: .question, text: question, createdAt: time, options: choices.map(\.label),
+        requestID: requestId, runID: runId, state: row.state,
+        detail: .approval(
+          prompt: question, command: command?.text, choices: choices, decision: decision))
     case "user_input_request":
-      return ChatMessage(
-        id: requestId ?? id, role: .question,
-        text: questions?.map(\.question).joined(separator: "\n") ?? "",
-        createdAt: time, options: questions?.first?.options.map(\.label) ?? [])
+      let list = (questions ?? []).map { q in
+        Question(
+          id: q.id, text: q.question,
+          choices: q.options.map {
+            .init(label: $0.label, value: $0.value ?? $0.label, description: $0.description)
+          }, allowsText: q.allowCustomAnswer ?? true, multiple: q.multiSelect ?? false,
+          required: q.required, minSelections: q.minSelections, initialAnswer: q.initialAnswer)
+      }
+      row = ChatMessage(
+        id: id, role: .question, text: list.map(\.text).joined(separator: "\n"), createdAt: time,
+        options: list.first?.choices.map(\.label) ?? [], requestID: requestId, runID: runId,
+        state: row.state, detail: .questions(list))
     default: return nil
     }
+    return row
   }
 }
 
@@ -66,9 +103,14 @@ extension WireThread {
     case "completed": state = .done
     default: state = .idle
     }
+    let completion =
+      latestRunQuiet == true ? lastResultAt : latestRunCompletedAt
     return Chat(
       id: id, projectID: projectId, title: title, status: state, updatedAt: date(updatedAt),
-      parentID: lineage.relationshipToParent == "subagent" ? lineage.parentThreadId : nil)
+      parentID: lineage.relationshipToParent == "subagent" ? lineage.parentThreadId : nil,
+      model: modelSelection, activeRunID: activeRunId,
+      unread: status != "cancelled" && status != "interrupted" && lastVisitedAt != nil
+        && date(completion ?? "") > date(lastVisitedAt ?? ""))
   }
 }
 extension WireProject {
@@ -76,6 +118,10 @@ extension WireProject {
 }
 
 struct Cursor {
+  private(set) var hidden: Set<String> = []
+  private(set) var rowIDs: [String: Set<String>] = [:]
+  private(set) var queued: Set<String> = []
+  private(set) var userRows: [String: ChatMessage] = [:]
   var sequence: Int?
   var log: String?
   var after: Int? { log == nil ? nil : sequence }
@@ -98,7 +144,9 @@ struct ShellProjection {
     if item.kind == "synchronized" {
       if let log = item.eventLogId { cursor.log = log }
       _ = cursor.advance(item.throughSequence)
-      return false
+      let changed = state.stale
+      state.stale = false
+      return changed
     }
     if let s = item.snapshot {
       // Repository identity refreshes carry no chat rows and do not move the replay cursor.
@@ -137,19 +185,66 @@ struct ShellProjection {
 }
 
 extension Cursor {
-  mutating func apply(_ item: WireChat) -> ChatUpdate? {
+  mutating func changes(_ item: WireChat, emit: (ChatUpdate) -> Void) {
+    if let change = apply(item, remove: emit) { emit(change) }
+  }
+  mutating func apply(_ item: WireChat, remove: (ChatUpdate) -> Void = { _ in }) -> ChatUpdate? {
     if item.kind == "synchronized" {
       if let id = item.eventLogId { log = id }
       return nil
     }
     if let p = item.projection {
       self = Cursor(sequence: item.snapshotSequence)
-      let rows = p.messages.map(\.row) + p.turnItems.compactMap(\.row)
+      queued = Set((p.runs ?? []).filter { $0.status == "queued" }.map(\.userMessageId))
+      hidden = Set((p.runs ?? []).filter { $0.status == "rolled_back" }.map(\.id))
+      let rows =
+        p.messages.compactMap { visible(project($0)) } + p.turnItems.compactMap { visible($0.row) }
       return .snapshot(rows.sorted { $0.createdAt < $1.createdAt })
     }
     guard advance(item.sequence), let event = item.event else { return nil }
-    if let id = event.removed { return .remove(id) }
-    if let row = event.message?.row ?? event.item?.row { return .upsert(row) }
+    if let id = event.removed {
+      userRows[id] = nil
+      queued.remove(id)
+      return .remove(id)
+    }
+    if let run = event.run {
+      let id = run.userMessageId
+      if run.status == "rolled_back" {
+        hidden.insert(run.id)
+        queued.remove(id)
+        for key in rowIDs.removeValue(forKey: run.id) ?? [] {
+          userRows[key] = nil
+          remove(.remove(key))
+        }
+        return nil
+      }
+      if run.status == "queued" {
+        queued.insert(id)
+      } else if queued.remove(id) == nil {
+        return nil
+      }
+      if var row = userRows[id] {
+        row.state = RowState(rawValue: run.status) ?? .completed
+        return .upsert(row)
+      }
+    }
+    if let message = event.message { return visible(project(message)).map(ChatUpdate.upsert) }
+    if let row = visible(event.item?.row) { return .upsert(row) }
     return nil
+  }
+
+  private mutating func visible(_ value: ChatMessage?) -> ChatMessage? {
+    guard let row = value, let run = row.runID else { return value }
+    guard !hidden.contains(run) else { return nil }
+    rowIDs[run, default: []].insert(row.id)
+    return row
+  }
+  private mutating func project(_ message: WireMessage) -> ChatMessage {
+    var row = message.row
+    if row.role == .user {
+      if queued.contains(row.id) { row.state = .queued }
+      userRows[row.id] = row
+    }
+    return row
   }
 }

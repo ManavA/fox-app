@@ -54,6 +54,7 @@ static void configure_png(void) {
 
 struct FoxVT {
   GhosttyTerminal terminal;
+  GhosttySearch search;
   GhosttyRenderState state;
   GhosttyRenderStateRowIterator rows;
   GhosttyRenderStateRowCells cells;
@@ -65,6 +66,7 @@ struct FoxVT {
 };
 GhosttyTerminal ft_terminal(FoxVT *v) { return v->terminal; }
 void ft_free(FoxVT *v) {
+  ghostty_search_free(v->search);
   ghostty_render_state_image_iterator_free(v->images);
   ghostty_mouse_encoder_free(v->mouse);
   ghostty_key_encoder_free(v->keyboard);
@@ -417,4 +419,50 @@ bool ft_image(FoxVT *v, FoxImage *out) {
 #undef IMAGE
   }
   return false;
+}
+
+static GhosttyPoint point(int cols, int i) {
+  return (GhosttyPoint){.tag = GHOSTTY_POINT_TAG_SCREEN,
+                        .value.coordinate = {i % cols, i / cols}};
+}
+GhosttyString ft_selection(FoxVT *v, int cols, int start, int end, bool block) {
+  GhosttySelection range = {.rectangle = block};
+  GhosttyFormatter f = NULL;
+  if (ghostty_terminal_grid_ref(v->terminal, point(cols, start), &range.start) ||
+      ghostty_terminal_grid_ref(v->terminal, point(cols, end), &range.end) ||
+      ghostty_formatter_terminal_new(NULL, &f, v->terminal))
+    return (GhosttyString){0};
+  uint8_t *p = NULL;
+  size_t n = 0;
+  if (!ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_SELECTION, &range) &&
+      !ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &(bool){!block}) &&
+      !ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_TRIM, &(bool){true}))
+    ghostty_formatter_format_alloc(f, NULL, &p, &n);
+  ghostty_formatter_free(f);
+  return (GhosttyString){p, n};
+}
+
+bool ft_find(FoxVT *v, GhosttyString needle, bool older, int cols,
+             int *start, int *end) {
+  if (!needle.len) {
+    ghostty_search_free(v->search);
+    v->search = NULL;
+    return false;
+  }
+  GhosttySelection match;
+  GhosttyPointCoordinate a, b;
+  if ((!v->search && ghostty_search_new(NULL, &v->search, v->terminal)) ||
+      ghostty_search_set(v->search, GHOSTTY_SEARCH_OPT_NEEDLE, &needle) ||
+      ghostty_search_run(v->search) ||
+      (older ? ghostty_search_select_next(v->search)
+             : ghostty_search_select_prev(v->search)) ||
+      ghostty_search_get(v->search, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &match) ||
+      ghostty_terminal_point_from_grid_ref(v->terminal, &match.start,
+                                          GHOSTTY_POINT_TAG_SCREEN, &a) ||
+      ghostty_terminal_point_from_grid_ref(v->terminal, &match.end,
+                                          GHOSTTY_POINT_TAG_SCREEN, &b))
+    return false;
+  *start = a.y * cols + a.x;
+  *end = b.y * cols + b.x;
+  return true;
 }

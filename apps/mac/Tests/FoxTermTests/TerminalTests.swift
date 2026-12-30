@@ -103,7 +103,7 @@ import Testing
   let vt = Screen(cols: 12, rows: 2)
   vt.replace(Data("old\r\none\r\n\u{1b}]8;;https://swift.org\u{7}二\u{1b}]8;;\u{7}".utf8))
   #expect(vt.lines == ["one", "二"])
-  #expect(vt.selected(0...13) == "one\n二")
+  #expect(vt.selected(12...25) == "one\n二")
   #expect(vt.link(12)?.host == "swift.org")
   #expect(!vt.update())
   vt.scroll(-1)
@@ -111,4 +111,62 @@ import Testing
   vt.scroll(1)
   vt.update()
   #expect(vt.above.prefix(3).map(\.text).joined() == "old")
+}
+
+@Test func historySelection() {
+  let vt = Screen(cols: 8, rows: 2)
+  vt.replace(Data("old界\r\n123456789\r\nend".utf8))
+  vt.scroll(-10)
+  #expect(vt.selected(0...26) == "old界\n123456789\nend")
+  vt.feed(Data("\r\nnext".utf8))
+  #expect(vt.lines.first == "old界")
+  #expect(vt.selected(1...10, block: true) == "ld\n23")
+  #expect(vt.selected(2...9, block: true) == "ld\n23")
+  var rectangle = Viewport()
+  rectangle.block = true
+  rectangle.selection = 2...9
+  #expect(rectangle.contains(1, width: 1, cols: 8))
+  #expect(rectangle.contains(10, width: 1, cols: 8))
+  #expect(!rectangle.contains(8, width: 1, cols: 8))
+  #expect(vt.find("789") == 14...16)
+  #expect(vt.find("old界").map { vt.selected($0) } == "old界")
+}
+
+@MainActor @Test func copyModeAndServices() async throws {
+  final class History: TerminalSession {
+    func events() -> AsyncThrowingStream<TerminalEvent, Error> {
+      AsyncThrowingStream {
+        $0.yield(.snapshot(Data("old界\r\n123456789\r\nend".utf8)))
+        $0.yield(.exit(0))
+        $0.finish()
+      }
+    }
+    func write(_ bytes: Data) async throws {}
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 72, height: 38))
+  let done = AsyncStream<Int>.makeStream()
+  view.onExit = {
+    done.continuation.yield($0)
+    done.continuation.finish()
+  }
+  view.connect(History())
+  for await _ in done.stream {}
+  view.enterCopyMode(nil)
+  for key in ["g", "l", "b", "j", "l"] { view.moveCopyCursor(key) }
+  #expect(view.accessibilitySelectedText() == "ld\n23")
+  let board = NSPasteboard.withUniqueName()
+  defer { board.releaseGlobally() }
+  board.clearContents()
+  if board.setString("probe", forType: .string), board.string(forType: .string) == "probe" {
+    #expect(view.writeSelection(to: board, types: [.string]))
+    #expect(board.string(forType: .string) == "ld\n23")
+    print("Services pasteboard round trip checked")
+  } else {
+    print("Services pasteboard unavailable, only copy mode and AX text checked")
+  }
+  #expect(view.accessibilityString(for: NSRange(location: 0, length: 4)) == "old界")
+  view.selectAll(nil)
+  #expect(view.accessibilitySelectedText() == "old界\n123456789\nend")
+  view.disconnect()
 }

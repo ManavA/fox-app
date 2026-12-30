@@ -2,13 +2,27 @@ import AppKit
 import Metal
 
 struct Paint {
-  let rect: SIMD4<Float>
+  var rect: SIMD4<Float>
   let color: UInt32
   let glyph: Glyph?
   var image: InlineImage? = nil
 }
 
 struct Viewport {
+  var block = false
+  var caret: Int?
+  var panX = 0, panY = 0
+  var markedSelection = NSRange(location: 0, length: 0)
+  func contains(_ index: Int, width: Int, cols: Int) -> Bool {
+    guard let selection else { return false }
+    guard block else { return selection.overlaps(index...(index + width - 1)) }
+    guard (selection.lowerBound / cols...selection.upperBound / cols).contains(index / cols) else {
+      return false
+    }
+    let a = selection.lowerBound % cols
+    let b = selection.upperBound % cols
+    return (min(a, b)...max(a, b)).overlaps(index % cols...(index % cols + width - 1))
+  }
   var selection: ClosedRange<Int>?
   var search = ""
   var marked = ""
@@ -44,8 +58,7 @@ struct Viewport {
     }
     return (matches, links)
   }
-  func paints(_ screen: Screen) -> [Paint] {
-    screen.update()
+  func paints(_ screen: DisplayFrame) -> [Paint] {
     let f = screen.frame
     var result = [Paint]()
     var backgrounds = [Paint]()
@@ -53,7 +66,7 @@ struct Viewport {
       result.append(Paint(rect: [x, y, w, h], color: color, glyph: g))
     }
     var rows = screen.cells
-    let extra = offset > 0 && screen.scroll(0).offset > 0
+    let extra = offset > 0 && screen.top > 0
     if extra { rows.insert(screen.above, at: 0) }
     for (indexInFrame, row) in rows.enumerated() {
       let r = indexInFrame - (extra ? 1 : 0)
@@ -62,9 +75,10 @@ struct Viewport {
       for (i, c) in row.enumerated() where c.width > 0 {
         let x = Float(i * 18)
         let w = Float(c.width * 18)
-        let index = r * screen.size.cols + i
-        let selected = selection?.overlaps(index...(index + c.width - 1)) == true
-        let cursor = Int(f.x) == i && Int(f.y) == r ? f.shape : -1
+        let index = (screen.top + r) * screen.size.cols + i
+        let selected = contains(index, width: c.width, cols: screen.size.cols)
+        let cursor: Int32 =
+          caret != nil ? (caret == index ? 3 : -1) : Int(f.x) == i && Int(f.y) == r ? f.shape : -1
         var fg = c.fg
         var bg = selected ? 0x315785 : matches.contains(i) ? 0x82591c : c.bg
         if cursor == 1 {
@@ -110,10 +124,19 @@ struct Viewport {
       }
     }
     var mx = Float(f.x) * 18
+    var my = Float(f.y) * 38 + offset
+    var position = 0
     for ch in marked {
-      let w = ch.isASCII ? 1 : 2
-      let y = Float(f.y) * 38
-      fill(mx, y, Float(w * 18), 38, 0x253852)
+      let w = Self.columns(ch)
+      if mx + Float(w * 18) > Float(screen.size.cols * 18) {
+        mx = 0
+        my = min(my + 38, Float((screen.size.rows - 1) * 38))
+      }
+      let y = my
+      fill(
+        mx, y, Float(w * 18), 38, NSLocationInRange(position, markedSelection) ? 0x315785 : 0x253852
+      )
+      position += String(ch).utf16.count
       fill(mx, y, Float(w * 18), 38, 0xffffff, Glyph(text: String(ch), width: w, traits: 0))
       fill(mx, y + 35, Float(w * 18), 2, 0xb0cffd)
       mx += Float(w * 18)
@@ -123,7 +146,20 @@ struct Viewport {
         Paint(rect: $0.rect + SIMD4<Float>(0, offset, 0, 0), color: 0xffffff, glyph: nil, image: $0)
       }
     }
-    return images(0) + backgrounds + images(1) + result + images(2)
+    var all = images(0) + backgrounds + images(1) + result + images(2)
+    if panX != 0 || panY != 0 {
+      for i in all.indices {
+        all[i].rect -= SIMD4<Float>(Float(panX * 18), Float(panY * 38), 0, 0)
+      }
+    }
+    return all
+  }
+  static func columns(_ ch: Character) -> Int {
+    guard let scalar = ch.unicodeScalars.first else { return 1 }
+    let n = scalar.value
+    return scalar.properties.isEmojiPresentation || ch.unicodeScalars.contains("\u{fe0f}")
+      || (0x2e80...0xa4cf).contains(n) || (0xac00...0xd7a3).contains(n)
+      || (0xff01...0xff60).contains(n) || (0x20000...0x3ffff).contains(n) ? 2 : 1
   }
 }
 
@@ -132,6 +168,8 @@ private struct Quad {
 }
 
 final class Renderer {
+  @MainActor static let shared = Result { try Renderer() }
+  @MainActor static let fallback = try? Renderer(device: nil)
   static let shader = """
     #include <metal_stdlib>
     using namespace metal;
@@ -191,7 +229,7 @@ final class Renderer {
     }
   }
   @discardableResult func draw(
-    _ screen: Screen, _ view: Viewport, to target: MTLTexture, scale: Float,
+    _ screen: DisplayFrame, _ view: Viewport, to target: MTLTexture, scale: Float,
     drawable: CAMetalDrawable? = nil
   ) -> Bool {
     guard let device, let pipeline, let command = queue?.makeCommandBuffer() else { return false }
@@ -238,6 +276,9 @@ final class Renderer {
   }
 
   func bitmap(_ screen: Screen, _ view: Viewport) -> CGImage? {
+    bitmap(DisplayFrame(screen), view)
+  }
+  func bitmap(_ screen: DisplayFrame, _ view: Viewport) -> CGImage? {
     let width = screen.size.cols * 18
     let height = screen.size.rows * 38
     if let device {
@@ -279,23 +320,12 @@ final class Renderer {
           c.draw(image, in: r)
           continue
         }
-        ink(p.color)
-        guard let g = p.glyph, let index = atlas.slot(g) else {
-          c.fill(r)
-          continue
-        }
-        let box = CGRect(x: r.minX, y: r.minY, width: 36, height: 38)
-        c.saveGState()
-        c.clip(to: r)
-        if g.text.unicodeScalars.contains(where: {
-          $0.properties.isEmojiPresentation || $0.value == 0xfe0f
-        }) {
-          c.draw(atlas.images[index], in: box)
+        if let g = p.glyph, let index = atlas.slot(g) {
+          c.draw(atlas.tinted(index, glyph: g, color: p.color), in: r)
         } else {
-          c.clip(to: box, mask: atlas.images[index])
+          ink(p.color)
           c.fill(r)
         }
-        c.restoreGState()
       }
     }
     return c.makeImage()

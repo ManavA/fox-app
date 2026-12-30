@@ -24,6 +24,7 @@ extension Screen {
     return Data(output.prefix(n))
   }
   func link(_ index: Int) -> URL? {
+    guard index >= 0, index < size.rows * size.cols else { return nil }
     update()
     let x = index % size.cols
     let y = index / size.cols
@@ -32,18 +33,27 @@ extension Screen {
     if count > 0 { return URL(string: String(decoding: bytes.prefix(count), as: UTF8.self)) }
     return Viewport().highlights(cells[y]).links[x]
   }
-  func selected(_ range: ClosedRange<Int>) -> String {
-    update()
-    var result = ""
-    let width = size.cols
-    for y in range.lowerBound / width...range.upperBound / width where cells.indices.contains(y) {
-      let l = max(0, range.lowerBound - y * width)
-      let h = min(width - 1, range.upperBound - y * width)
-      let start = l > 0 && cells[y][l].width == 0 ? l - 1 : l
-      let line = cells[y][start...h].map(\.text).joined()
-      result += String(line.reversed().drop(while: { $0 == " " }).reversed())
-      if !wrapped[y] && y < range.upperBound / width { result += "\n" }
+  var top: Int { Int(scroll(0).offset) }
+  var count: Int { Int(scroll(0).total) * size.cols }
+
+  func selected(_ range: ClosedRange<Int>, block: Bool = false) -> String {
+    guard range.lowerBound >= 0, range.upperBound < count else { return "" }
+    let bytes = ft_selection(
+      vt, Int32(size.cols), Int32(range.lowerBound), Int32(range.upperBound), block)
+    guard let p = bytes.ptr else { return "" }
+    defer { ghostty_free(nil, UnsafeMutablePointer(mutating: p), bytes.len) }
+    return String(decoding: UnsafeBufferPointer(start: p, count: bytes.len), as: UTF8.self)
+  }
+
+  func find(_ text: String, older: Bool = true) -> ClosedRange<Int>? {
+    var a: Int32 = 0
+    var b: Int32 = 0
+    let found = Array(text.utf8).withUnsafeBufferPointer {
+      ft_find(
+        vt, GhosttyString(ptr: $0.baseAddress, len: $0.count), older, Int32(size.cols), &a, &b)
     }
-    return result
+    guard found, b >= a else { return nil }
+    dirty = true
+    return Int(a)...Int(b)
   }
 }

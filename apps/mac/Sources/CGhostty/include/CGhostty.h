@@ -36,3 +36,5 @@ typedef struct {
   GhosttyString pixels;
 } FoxImage;
 bool ft_image(FoxVT *, FoxImage *);
+GhosttyString ft_selection(FoxVT *, int cols, int start, int end, bool block);
+bool ft_find(FoxVT *, GhosttyString, bool older, int cols, int *start, int *end);
