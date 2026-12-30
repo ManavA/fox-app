@@ -1,4 +1,5 @@
 import Foundation
+import FoxKit
 
 enum Pane: Codable, Hashable {
   case chat(String)
@@ -76,6 +77,20 @@ indirect enum Layout: Codable, Equatable {
       return .split(key, axis, ratio, first, last)
     }
   }
+  func replacingGroup(_ group: Self, with replacement: Self) -> Self {
+    if self == group { return replacement }
+    guard case .split(let id, let down, let ratio, let a, let b) = self else { return self }
+    return .split(id, down, ratio, a.replacingGroup(group, with: replacement),
+      b.replacingGroup(group, with: replacement))
+  }
+
+  func terminalGroup(containing pane: Pane) -> Self? {
+    guard pane.terminalRef != nil, leaves.contains(pane) else { return nil }
+    if leaves.allSatisfy({ $0.terminalRef != nil && $0.chatID == pane.chatID }) { return self }
+    guard case .split(_, _, _, let a, let b) = self else { return nil }
+    return a.terminalGroup(containing: pane) ?? b.terminalGroup(containing: pane)
+  }
+
   func equalized() -> Self {
     guard case .split(let id, let down, _, let first, let second) = self else { return self }
     let firstCount = CGFloat(first.leaves.count)
@@ -100,6 +115,7 @@ struct Tabs: Codable {
   var active: String?
   var layouts = [String: Layout]()
   private var focus = [String: Pane]()
+  private var tabTerminalOwners = [String: Pane]()
   var draftTitles = [String: String]()
   var lastLaunch: String?
   var hiddenTerminalLayouts = [String: Layout]()
@@ -107,6 +123,9 @@ struct Tabs: Codable {
   var hiddenStandaloneTerminals = Set<String>()
   var outputItems = [Pane: String]()
   var terminalListPinned = false
+  var inactiveTerminalGroups = [Layout]()
+  var rememberedTerminalModels = [String: FoxModel]()
+  var pinnedWorkspaceSurface: WorkspaceSplitSurface?
   var dockWidths = [String: CGFloat]()
   var changesDiffOptions = ChangesDiffOptions()
   var comparisonRefs = [String: String]()
@@ -134,7 +153,8 @@ struct Tabs: Codable {
     case ids, active, layouts, focus, sideWidth, sidebar, recentlyClosed, projectOrder
     case draftTitles, markedUnread, unreadTabSubjects, mutedTerminals, lastLaunch, hiddenTerminalLayouts, hiddenTerminalFocus, hiddenStandaloneTerminals, outputItems
     case terminalListPinned, dockWidths, changesDiffOptions, comparisonRefs, terminalLaunchFailures
-    case confirmTerminalClose, confirmTerminalPaste
+    case confirmTerminalClose, confirmTerminalPaste, inactiveTerminalGroups
+    case rememberedTerminalModels, pinnedWorkspaceSurface, tabTerminalOwners
   }
 
   init(from decoder: Decoder) throws {
@@ -147,6 +167,9 @@ struct Tabs: Codable {
     outputItems = try values.decodeIfPresent([Pane: String].self, forKey: .outputItems) ?? [:]
     hiddenTerminalFocus = try values.decodeIfPresent([String: Pane].self, forKey: .hiddenTerminalFocus) ?? [:]
     terminalListPinned = try values.decodeIfPresent(Bool.self, forKey: .terminalListPinned) ?? false
+    inactiveTerminalGroups = try values.decodeIfPresent([Layout].self, forKey: .inactiveTerminalGroups) ?? []
+    rememberedTerminalModels = try values.decodeIfPresent([String: FoxModel].self, forKey: .rememberedTerminalModels) ?? [:]
+    pinnedWorkspaceSurface = try values.decodeIfPresent(WorkspaceSplitSurface.self, forKey: .pinnedWorkspaceSurface)
     dockWidths = try values.decodeIfPresent([String: CGFloat].self, forKey: .dockWidths) ?? [:]
     changesDiffOptions = try values.decodeIfPresent(ChangesDiffOptions.self, forKey: .changesDiffOptions) ?? .init()
     comparisonRefs = try values.decodeIfPresent([String: String].self, forKey: .comparisonRefs) ?? [:]
@@ -161,6 +184,7 @@ struct Tabs: Codable {
     sideWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sideWidth) ?? 256
     sidebar = try values.decodeIfPresent(Bool.self, forKey: .sidebar) ?? true
     projectOrder = try values.decodeIfPresent([String].self, forKey: .projectOrder) ?? []
+    let terminalOwners = try values.decodeIfPresent([String: Pane].self, forKey: .tabTerminalOwners) ?? [:]
     let savedFocus = try values.decodeIfPresent([String: Pane].self, forKey: .focus)
     for previous in order {
       let id = savedFocus == nil ? UUID().uuidString : previous
@@ -172,6 +196,7 @@ struct Tabs: Codable {
         layouts[id] = tree
         focus[id] = savedFocus?[previous]
       }
+      tabTerminalOwners[id] = terminalOwners[previous] ?? Self.standaloneTerminal(in: tree)
       if selection == previous { active = id }
     }
     active = active ?? ids.first
@@ -181,6 +206,15 @@ struct Tabs: Codable {
   func containing(_ pane: Pane) -> String? {
     ids.first { layouts[$0]?.leaves.contains(pane) == true }
   }
+
+  private static func standaloneTerminal(in tree: Layout) -> Pane? {
+    guard let first = tree.leaves.first, first.terminalRef != nil,
+      !tree.leaves.contains(where: { if case .chat = $0 { return true }; return false })
+    else { return nil }
+    return first
+  }
+
+  func terminalOwner(in id: String) -> Pane? { tabTerminalOwners[id] }
 
   func focused(in id: String) -> Pane? {
     guard let leaves = layouts[id]?.leaves else { return nil }
@@ -210,6 +244,7 @@ struct Tabs: Codable {
   ) -> String {
     ids.insert(id, at: min(ids.count, max(0, index ?? ids.count)))
     layouts[id] = layout
+    tabTerminalOwners[id] = Self.standaloneTerminal(in: layout)
     if let focused { remember(focused, in: id) }
     active = id
     return id
@@ -223,6 +258,11 @@ struct Tabs: Codable {
 
   mutating func replace(_ id: String, with tree: Layout) {
     layouts[id] = tree
+    if let terminal = tabTerminalOwners[id], !tree.leaves.contains(terminal),
+      !inactiveTerminalGroups.contains(where: { $0.leaves.contains(terminal) })
+    {
+      tabTerminalOwners[id] = Self.standaloneTerminal(in: tree)
+    }
     focus[id] = focused(in: id)
   }
 
@@ -245,6 +285,13 @@ struct Tabs: Codable {
     recentlyClosed = Array(recentlyClosed.suffix(30))
   }
 
+  mutating func forgetTerminalGroupMember(_ pane: Pane) {
+    inactiveTerminalGroups = inactiveTerminalGroups.compactMap { $0.removing(pane) }
+    for id in ids where tabTerminalOwners[id] == pane {
+      tabTerminalOwners[id] = layouts[id].flatMap(Self.standaloneTerminal(in:))
+    }
+  }
+
   mutating func close(_ id: String, remembering: Bool = false) {
     guard let i = ids.firstIndex(of: id) else { return }
     if remembering, let tree = layouts[id] {
@@ -254,6 +301,7 @@ struct Tabs: Codable {
     ids.remove(at: i)
     layouts[id] = nil
     focus[id] = nil
+    tabTerminalOwners[id] = nil
     if active == id { active = ids.isEmpty ? nil : ids[min(i, ids.count - 1)] }
   }
 }

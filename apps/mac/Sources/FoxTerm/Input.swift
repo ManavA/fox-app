@@ -62,7 +62,7 @@ extension Screen {
     return (selected, total)
   }
 
-  func command(at index: Int) -> (input: String, output: String)? {
+  func command(at index: Int) -> (input: String, output: String, line: Int)? {
     var first: Int32 = 0
     var last: Int32 = 0
     var end: Int32 = 0
@@ -73,7 +73,7 @@ extension Screen {
     let outputStart = (Int(last) / size.cols + 1) * size.cols
     let output = outputStart <= Int(end)
       ? selected(outputStart...Int(end)).trimmingCharacters(in: .whitespacesAndNewlines) : ""
-    return input.isEmpty ? nil : (input, output)
+    return input.isEmpty ? nil : (input, output, Int(first) / size.cols + 1)
   }
 
 }

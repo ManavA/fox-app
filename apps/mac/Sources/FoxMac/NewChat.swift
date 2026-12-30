@@ -411,7 +411,7 @@ extension Conversation {
   }
 
   func sendFirstMessage(
-    _ choices: NewChatChoices, text: String, attachments: [FoxKit.Attachment]
+    _ choices: NewChatChoices, text: String, attachments: [FoxKit.Attachment], context: TerminalMessageContext? = nil
   ) async throws {
     guard let workspace, let model = draft.selection, let project = choices.projectID else {
       throw FoxClientError.rejected("Choose a project and set up an agent to send a message.")
@@ -435,7 +435,7 @@ extension Conversation {
           commandID: choices.commandID, chat: id, project: project, model: model,
           permission: choices.permission, workspace: choices.launchWorkspace(defaultBranch: branch),
           messageID: choices.messageID, text: text, attachments: attachments, group: choices.group,
-          interaction: choices.interactionMode ?? "default")
+          interaction: choices.interactionMode ?? "default", context: context)
         draft.pendingFirstMessage = message
         workspace.owner?.root.save()
       }

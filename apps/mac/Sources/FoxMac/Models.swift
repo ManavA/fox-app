@@ -112,6 +112,7 @@ extension Conversation {
     guard online, !changingModel, !draft.sending, draft.pendingFirstMessage == nil else { return }
     if draft.newChat != nil {
       configureModels(catalog, value)
+      workspace?.rememberTerminalLaunchModel(value)
       return
     }
     changingModel = true
@@ -124,6 +125,7 @@ extension Conversation {
       do {
         try await server.send(.selectModel(id, value))
         configureModels(catalog, value)
+        workspace?.rememberTerminalLaunchModel(value)
       } catch {
         let list = catalog
         catalog = []

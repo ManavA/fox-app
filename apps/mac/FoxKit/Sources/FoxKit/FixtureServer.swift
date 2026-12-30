@@ -207,7 +207,7 @@ public actor FixtureServer: FoxServer {
   }
   public func send(_ command: FoxCommand) async throws {
     switch command {
-    case .openTerminal(let ref, let cwd, _, _, _, let startIn):
+    case .openTerminal(let ref, let cwd, _, _, _, let startIn, _):
       let source = tabs.first { $0.threadId == ref.chatID && $0.terminalId == startIn }
       tabs.removeAll { $0.ref == ref }
       tabs.append(
@@ -243,7 +243,7 @@ public actor FixtureServer: FoxServer {
       state.chats.removeAll { $0.id == id }
       history[id] = nil
       archived[id] = nil
-    case .deliver(let id, let text, let files, let mode, _):
+    case .deliver(let id, let text, let files, let mode, _, _):
       let queued: Bool
       if case .queue = mode { queued = true } else { queued = false }
       let run: String

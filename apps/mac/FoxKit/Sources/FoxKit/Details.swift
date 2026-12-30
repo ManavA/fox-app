@@ -127,6 +127,7 @@ public struct Provider: Decodable, Sendable {
   package var supportsConversationRollback: Bool?
   public struct Auth: Decodable, Sendable { public let status: String }
   public var auth: Auth?
+  public var installed: Bool?
   public var enabled: Bool?
 
   package var acceptsMessages: Bool {
@@ -137,6 +138,7 @@ public struct Provider: Decodable, Sendable {
   public struct Model: Decodable, Sendable, Equatable {
     public var shortName: String? = nil
     public var subProvider: String? = nil
+    public var isDefault: Bool? = nil
     public let slug, name: String
     public let capabilities: Capabilities?
     public var options: [Option] { capabilities?.optionDescriptors ?? [] }
@@ -148,7 +150,10 @@ public struct Provider: Decodable, Sendable {
     public let currentValue: ModelValue?
     public let options: [Choice]?
   }
-  public struct Choice: Decodable, Sendable, Equatable { public let id, label: String }
+  public struct Choice: Decodable, Sendable, Equatable {
+    public let id, label: String
+    public var isDefault: Bool? = nil
+  }
 }
 package protocol ServerFolderReader: FoxServer {
   func browseFolders(_ path: String) async throws -> ServerFolders
@@ -178,6 +183,11 @@ public struct TerminalInfo: Decodable, Sendable, Equatable {
   }
   public var ref: TerminalRef { .init(chatID: threadId, terminalID: terminalId) }
   public var agent: NativeAgent? { ref.agent }
+
+  package func withLabel(_ label: String) -> Self {
+    .init(threadId: threadId, terminalId: terminalId, cwd: cwd, label: label, status: status,
+      hasRunningSubprocess: hasRunningSubprocess)
+  }
 }
 extension TerminalRef {
   public init(chatID: String, agent: NativeAgent) {

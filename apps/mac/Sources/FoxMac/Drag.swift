@@ -303,14 +303,18 @@ extension Workspace {
       guard let tree, let source = tabs.layouts[drag.tab] else { break }
       let moved = drag.pane.map(Layout.pane) ?? source
       let movingPane = drag.pane ?? tabs.focused(in: drag.tab) ?? moved.leaves.first
-      let combined = side == .swap
-        ? tree.replacing(target, with: moved) : tree.replacing(target, with: side.placing(moved, at: target))
-      let frame = if combined.presentation(in: canvas.bounds, focused: movingPane) != combined {
-        canvas.bounds.divided(atDistance: 30, from: .minYEdge).remainder
-      } else if let targetFrame = tree.frame(of: target, in: canvas.bounds) {
-        side.preview(in: targetFrame)
+      let combined: Layout
+      if side == .swap, drag.tab == id, let pane = drag.pane {
+        combined = tree.swapping(pane, target)
       } else {
-        NSRect.zero
+        combined = tree.replacing(target, with: side == .swap ? moved : side.placing(moved, at: target))
+      }
+      let sized = presentedRatios(combined, in: canvas.bounds)
+      let frame = if sized.presentation(in: canvas.bounds, focused: movingPane) != sized {
+        canvas.bounds.divided(atDistance: 30, from: .minYEdge).remainder
+      } else {
+        moved.leaves.compactMap { sized.frame(of: $0, in: canvas.bounds) }
+          .reduce(NSRect.null) { $0.union($1) }
       }
       if !frame.isEmpty { showDrop(convert(frame, from: canvas)) }
     case .tab(let id, _):
@@ -573,6 +577,7 @@ extension Application: NSWindowDelegate {
     w.permissions = workspace.permissions
     w.serverInfo = workspace.serverInfo
     w.workspaceCapabilities = workspace.workspaceCapabilities
+    w.launchSettings = workspace.launchSettings
     w.scratchRoot = workspace.scratchRoot
     w.terminals = workspace.terminals
     w.status.stringValue = workspace.status.stringValue

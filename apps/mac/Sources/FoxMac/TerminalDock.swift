@@ -23,8 +23,9 @@ final class TerminalDock: Surface {
     workspace?.splitWorkspaceTerminal(source: source, split: false)
   }
   private lazy var zoom = button("Maximize panel", "arrow.up.left.and.arrow.down.right") { [weak self] in
-    guard let self, let workspace, let id = workspace.tabs.active else { return }
+    guard let self, let workspace, let id = workspace.tabs.active, let source else { return }
     workspace.zoomedTerminalTab = workspace.zoomedTerminalTab == id ? nil : id
+    workspace.focus(source)
     workspace.needsLayout = true
   }
   private lazy var hide = button("Hide Terminal", "xmark") { [weak self] in
@@ -43,13 +44,28 @@ final class TerminalDock: Surface {
     guard let workspace else { return nil }
     return workspace.selected.flatMap { leaves.contains($0) ? $0 : nil } ?? leaves.first
   }
-  private var sessions: [Pane] {
+  private var sessionGroups: [[Pane]] {
     guard let workspace, let chat = source?.chatID else { return [] }
-    return leaves + workspace.terminals.compactMap { terminal in
+    let known = Set(workspace.terminals.filter { $0.threadId == chat }.map { Pane.terminal(chat, $0.terminalId) })
+    let saved = workspace.tabs.inactiveTerminalGroups.map {
+      $0.leaves.filter { known.contains($0) && !leaves.contains($0) }
+    }.filter { !$0.isEmpty }
+    let grouped = Set(leaves + saved.flatMap { $0 })
+    let ungrouped = workspace.terminals.compactMap { terminal -> [Pane]? in
       let pane = Pane.terminal(terminal.threadId, terminal.terminalId)
-      return terminal.threadId == chat && !leaves.contains(pane) ? pane : nil
+      return known.contains(pane) && !grouped.contains(pane) ? [pane] : nil
+    }
+    let order = Dictionary(workspace.terminals.enumerated().map { ($0.element.ref, $0.offset) },
+      uniquingKeysWith: min)
+    func firstIndex(_ group: [Pane]) -> Int {
+      group.compactMap { $0.terminalRef.flatMap { order[$0] } }.min() ?? order.count
+    }
+    return ([leaves] + saved + ungrouped).filter { !$0.isEmpty }.sorted {
+      firstIndex($0) < firstIndex($1)
     }
   }
+
+  private var sessions: [Pane] { sessionGroups.flatMap { $0 } }
 
   init(_ workspace: Workspace) {
     self.workspace = workspace
@@ -162,40 +178,68 @@ final class TerminalDock: Surface {
       menu.items.last?.state = workspace?.tabs.terminalListPinned == true ? .on : .off
       menu.addItem(.separator())
     }
-    for group in [sessions.filter { leaves.contains($0) }, sessions.filter { !leaves.contains($0) }] where !group.isEmpty {
+    for group in sessionGroups where !group.isEmpty {
       if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
       for pane in group {
         menu.chatAction(workspace?.paneTitle(pane) ?? "Terminal") { [weak self] in self?.activate(pane) }
         menu.items.last?.state = pane == source ? .on : .off
-        menu.items.last?.representedObject = actions(for: pane)
+        let actions = actions(for: pane)
+        if let close = actions.item(withTitle: "Close Terminal") {
+          menu.items.last?.representedObject = WorkspaceMenuRowActions(menu: actions, close: close)
+        }
       }
     }
     return menu
   }
 
-  private var pinnedNames = [String]()
+  private struct PinnedRows: Equatable {
+    let groups: [[Pane]]
+    let labels: [String]
+    let active: Pane?
+    let allowed: Bool
+    let appearance: NSColor
+  }
+
+  private var pinnedRows: PinnedRows?
   private func layoutPinnedList(width: CGFloat) {
     guard let workspace else { return }
-    let names = sessions.map(workspace.paneTitle)
-    let key = [String(describing: workspace.selected), String(workspace.s.dark)] + names
-    guard key != pinnedNames || listRows.frame.width != width else { return }
-    pinnedNames = key
     let style = workspace.s
+    let groups = sessionGroups
+    let allowed = workspace.allowsWorkspaceOperation("terminal:operate")
+    let state = PinnedRows(groups: groups, labels: groups.flatMap { $0 }.map(workspace.paneTitle),
+      active: source, allowed: allowed, appearance: style.panel)
+    guard state != pinnedRows || listRows.frame.width != width else { return }
+    pinnedRows = state
     listRows.subviews = []
     listRows.paint(style.panel)
     let caption = style.label("Terminals", -3, style.muted)
     listRows.put(caption, 8, 5, width - 40, 20)
     let pin = style.button("Pin the terminal list", "pin.fill") { [weak self] in self?.togglePin() }
+    pin.setAccessibilityValue(true)
     listRows.put(pin, width - 30, 0, 28, 28)
     var y: CGFloat = 28
-    for pane in sessions {
-      let row = style.button(workspace.paneTitle(pane)) { [weak self] in self?.activate(pane) }
-      row.alignment = .left
-      row.menu = actions(for: pane)
-      row.contentTintColor = style.text
-      row.paint(pane == workspace.selected ? style.activeTab : .clear, 6)
-      listRows.put(row, 6, y, width - 12, 28)
-      y += 28
+    for (index, group) in groups.enumerated() {
+      if index > 0 {
+        let divider = Surface()
+        divider.paint(style.line)
+        listRows.put(divider, 8, y + 3, width - 16, 0.5)
+        y += 7
+      }
+      for pane in group {
+        let name = workspace.paneTitle(pane)
+        let row = style.button(name) { [weak self] in self?.activate(pane) }
+        row.alignment = .left
+        row.menu = actions(for: pane)
+        row.contentTintColor = style.text
+        row.paint(pane == source ? style.activeTab : .clear, 6)
+        listRows.put(row, 6, y, width - 40, 28)
+        let close = style.button("Close Terminal", "xmark") { [weak self] in
+          self?.workspace?.closeTerminalFromList(pane)
+        }
+        close.isEnabled = allowed
+        listRows.put(close, width - 34, y, 28, 28)
+        y += 28
+      }
     }
     listRows.frame = NSRect(x: 0, y: 0, width: width, height: y + 4)
   }
@@ -228,8 +272,21 @@ final class TerminalDock: Surface {
     if let id = workspace.tabs.containing(pane) {
       if id != workspace.tabs.active { workspace.tabs.remember(pane, in: id); workspace.selectTab(id) }
       else { workspace.focus(pane) }
-    } else if let source, let layout = workspace.tabs.layout {
-      workspace.arrangePanes(layout.replacing(source, with: .pane(pane)))
+    } else if let source, let layout = workspace.tabs.layout,
+      let active = layout.terminalGroup(containing: source)
+    {
+      let index = workspace.tabs.inactiveTerminalGroups.firstIndex { $0.leaves.contains(pane) }
+      let saved = index.map { workspace.tabs.inactiveTerminalGroups.remove(at: $0) } ?? .pane(pane)
+      let limit = 4 - layout.leaves.count + active.leaves.count
+      guard saved.leaves.count <= limit,
+        saved.leaves.allSatisfy({ workspace.tabs.containing($0) == nil })
+      else {
+        if let index { workspace.tabs.inactiveTerminalGroups.insert(saved, at: index) }
+        workspace.report("Close a pane before opening this terminal group.")
+        return
+      }
+      workspace.tabs.inactiveTerminalGroups.append(active)
+      workspace.arrangePanes(layout.replacingGroup(active, with: saved))
       workspace.focus(pane)
     }
   }

@@ -29,7 +29,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     didSet { if focused != oldValue { updateChrome(); needsLayout = true } }
   }
   var hovered = false {
-    didSet { if hovered != oldValue { updateChrome() } }
+    didSet { if hovered != oldValue { updateChrome(); needsLayout = true } }
   }
   private func updateChrome() {
     guard let palette else { return }
@@ -269,9 +269,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     put(edge, 0, 0, w, 2)
     let compact = w < 180
     let trailing: CGFloat = compact ? 29 : terminal ? 108 : 57
-    let available = max(0, w - Self.textInset - trailing)
+    let showsTerminalTools = !docked || hovered || finding
+    let rightInset = terminal && !showsTerminalTools ? 12 : trailing
+    let available = max(0, w - Self.textInset - rightInset)
     let titleWidth = min(
-      ceil(label.intrinsicContentSize.width) + 8,
+      ceil(label.intrinsicContentSize.width) + 6,
       folder.isEmpty ? available : max(available * 0.65, available - 120))
     let hideTitle = terminal && finding
     kind.isHidden = hideTitle
@@ -289,7 +291,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       available - titleWidth - 6, ceil(folderLabel.fittingSize.height))
     header.put(close, w - 29, 2, 26, 26)
     header.put(zoom, w - 55, 2, 26, 26)
-    close.isHidden = standalone
+    close.isHidden = standalone || (terminal && !showsTerminalTools)
     zoom.isHidden = standalone || compact || (terminal && docked)
     guard terminal else {
       put(content, 0, start, w, bounds.height - start)
@@ -297,11 +299,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     }
     #if !FOX_STORE
       if let terminalMenu {
-        terminalMenu.isHidden = finding || compact
+        terminalMenu.isHidden = finding || compact || !showsTerminalTools
         header.put(terminalMenu, w - 108, 2, 26, 26)
       }
     #endif
-    tools.isHidden = compact && !finding
+    tools.isHidden = !showsTerminalTools || (compact && !finding)
     let actionsWidth: CGFloat = standalone ? 0 : compact ? 28 : 54
     header.put(tools, w - actionsWidth - (finding ? 81 : 27), 2, finding ? 81 : 27, 26)
     for (i, b) in tools.subviews.enumerated() {
@@ -392,7 +394,10 @@ extension Workspace {
     leaves.lazy.compactMap { self.panes[$0]?.content as? Conversation }.first
   }
   var secondary: NSView? { leaves.dropFirst().first.flatMap { panes[$0]?.content } }
-  var current: Chat? { shell.chats.first { $0.id == selected?.chatID } }
+  var current: Chat? {
+    guard case .chat(let id) = tabs.active.flatMap(tabSubject) else { return nil }
+    return shell.chats.first { $0.id == id }
+  }
   var contextChat: Chat? {
     current
       ?? leaves.lazy.compactMap { leaf in
@@ -471,6 +476,14 @@ extension Workspace {
   }
 
   func addTerminal(tab: Bool = false, down: Bool = false, agent: NativeAgent? = nil, drawer: Bool = false) {
+    if !drawer, agent == nil, let source = selected, source.terminalRef != nil {
+      if tab, let project = workspaceLaunchProject {
+        launchWorkspaceTerminal(project, kind: "terminal", agent: nil, model: nil)
+      } else if !tab {
+        splitWorkspaceTerminal(source: source, down: down)
+      }
+      return
+    }
     guard allowsWorkspaceOperation("terminal:operate"),
       let folder = workspaceLaunchProject,
       let chat = (focused ?? primary)?.id ?? contextChat?.id
@@ -524,8 +537,11 @@ extension Workspace {
   }
   @discardableResult
   func showBrowser() -> Browser? {
-    let browser = leaves.first(where: \.isBrowser) ?? .browser(UUID())
-    showPanel(browser)
+    guard let tab = tabs.active else { return nil }
+    let browser = leaves.first(where: \.isBrowser) ?? browserPreviews[tab] ?? .browser(UUID())
+    browserPreviews[tab] = browser
+    let anchor = tabSubject(tab).flatMap { leaves.contains($0) ? $0 : nil }
+    showPanel(browser, beside: anchor)
     return panes[browser]?.content as? Browser
   }
 
@@ -542,6 +558,16 @@ extension Workspace {
         tabs.remember(value, in: existing)
         selectTab(existing)
       }
+      return
+    }
+    if value.dockSurface != nil || value.isBrowser,
+      let beside = workspaceBesideSurface
+    {
+      tabs.replace(id, with: tree.replacing(beside, with: .pane(value)))
+      tabs.remember(value, in: id)
+      zoomed = nil
+      displayTab()
+      focus(value)
       return
     }
     guard leaves.count < 4 else {
@@ -605,7 +631,7 @@ extension Workspace {
       host = PaneView(browser, "Browser", s)
     case .terminal(let chat, let id):
       if let failure = tabs.terminalLaunchFailures[key] {
-        host = PaneView(TerminalLaunchPanel(s, message: failure.message,
+        host = PaneView(TerminalLaunchPanel(s, message: failure.message, stopped: failure.stopped == true,
           retry: { [weak self] in self?.retryTerminalLaunch(key) },
           openChat: { [weak self] in self?.openFailedTerminalAsChat(key) }), "Terminal", s)
         break
@@ -633,10 +659,12 @@ extension Workspace {
       }
       view.onError = { [weak host] error in
         host?.terminalTitle(error.localizedDescription, stopped: true)
+        host?.workspace?.offerTerminalRecovery(key, message: error.localizedDescription)
       }
       view.onExit = { [weak host] code in
         host?.terminalTitle(code == 0 ? "Terminal closed" : "Process exited (\(code))", stopped: true)
         if key.terminalRef?.agent == nil { host?.workspace?.closeExitedTerminal(key) }
+        else { host?.workspace?.offerTerminalRecovery(key, message: "Process exited (\(code))") }
       }
       if let remote = server as? RemoteServer {
         view.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: chat) }
@@ -644,13 +672,13 @@ extension Workspace {
       view.prefixAction = { [weak host] keyName in
         guard let self = host?.workspace, self.selected == key else { return }
         switch keyName.lowercased() {
-        case "c": self.addTerminal(tab: true)
-        case "%", "s": self.addTerminal()
-        case "\"": self.addTerminal(down: true)
+        case "c": self.showWorkspaceLaunchMenu()
+        case "%", "s": self.splitWorkspaceTerminal(source: key, down: false)
+        case "\"": self.splitWorkspaceTerminal(source: key, down: true)
         case "z": self.toggleZoom(key)
         case "x": self.requestPaneClose(key)
-        case "n": self.cycle(1)
-        case "p": self.cycle(-1)
+        case "n": self.cycleTab(1)
+        case "p": self.cycleTab(-1)
         case "/": host?.search(true)
         default:
           if let number = Int(keyName) { self.selectTabNumber(number) }
@@ -664,6 +692,20 @@ extension Workspace {
     return host
   }
 
+  func addTerminalContext(_ text: String, lines: ClosedRange<Int>, from pane: Pane) {
+    guard let ref = pane.terminalRef, !text.isEmpty,
+      drafts[ref.chatID]?.newChat != nil || shell.chats.contains(where: { $0.id == ref.chatID })
+    else { return }
+    let label = paneTitle(pane)
+    open(ref.chatID)
+    let currentWorkspace = ([owner?.root].compactMap { $0 } + (owner?.root.children ?? []))
+      .map(\.workspace).first { $0.focused?.id == ref.chatID } ?? self
+    guard let chat = currentWorkspace.focused, chat.id == ref.chatID else { return }
+    let context = TerminalMessageContext.Record(terminalID: ref.terminalID, title: label, lines: lines, text: text)
+    guard !context.text.isEmpty else { return }
+    if chat.append([Attachment(name: context.label, terminalContext: context)]) { currentWorkspace.changed?() }
+  }
+
   func bindPane(_ host: PaneView, to key: Pane) {
     if let chat = host.content as? Conversation { bindConversation(chat) }
     if let terminal = host.content as? TerminalView {
@@ -672,17 +714,8 @@ extension Workspace {
         guard let host, !host.terminalStopped else { return false }
         return host.workspace?.allowsWorkspaceOperation("terminal:operate") == true
       }
-      terminal.onAddToChat = { [weak host] text in
-        guard let workspace = host?.workspace else { return }
-        guard let chat = workspace.primary else {
-          workspace.report("Open a chat beside the terminal to add this context.")
-          return
-        }
-        let combined = [chat.draft.text, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        chat.draft.text = combined
-        chat.editor.setPrompt(combined, style: chat.s)
-        chat.refresh()
-        workspace.focus(.chat(chat.id))
+      terminal.onAddToChat = { [weak host] text, lines in
+        host?.workspace?.addTerminalContext(text, lines: lines, from: key)
       }
     }
     if let browser = host.content as? Browser {
@@ -723,6 +756,9 @@ extension Workspace {
   func displayTab() {
     let wanted = Set(leaves)
     let retained = Set(tabs.layouts.values.flatMap(\.leaves))
+      .union(tabs.hiddenTerminalLayouts.values.flatMap(\.leaves))
+      .union(tabs.inactiveTerminalGroups.flatMap(\.leaves))
+      .union(browserPreviews.values)
     for (key, host) in panes where !wanted.contains(key) {
       if case .chat(let id) = key { sidebar.running[id] = nil }
       host.removeFromSuperview()
@@ -788,6 +824,49 @@ extension Workspace {
     }
   #endif
 
+  private func rightDock(in trailing: Layout, down: Bool) -> WorkspaceSplitSurface? {
+    guard !down else { return nil }
+    if trailing.leaves.allSatisfy({ $0.terminalRef != nil }) { return .terminal }
+    if case .pane(let pane) = trailing { return pane.dockSurface }
+    return nil
+  }
+
+  func presentedRatios(_ tree: Layout, in rect: NSRect) -> Layout {
+    guard case .split(let id, let down, let ratio, let leading, let trailing) = tree else {
+      return tree
+    }
+    let length = down ? rect.height : rect.width
+    let fraction: CGFloat
+    if let dock = rightDock(in: trailing, down: down), length > 0 {
+      let proposed = tabs.dockWidths[dock.rawValue] ?? (dock == .terminal ? length * (1 - ratio) : 480)
+      let width = min(max(0, length - 300), proposed)
+      fraction = 1 - width / length
+    } else { fraction = ratio }
+    let (a, b) = Layout.partition(rect, down: down, ratio: fraction)
+    return .split(id, down, fraction, presentedRatios(leading, in: a), presentedRatios(trailing, in: b))
+  }
+
+  func sizePanes(_ resize: (Layout) -> Layout) {
+    guard let tree = tabs.layout else { return }
+    let shown = presentedRatios(tree, in: canvas.bounds)
+    let next = resize(shown)
+    guard next != shown else { return }
+    func saveWidths(_ updated: Layout, _ former: Layout, in rect: NSRect) {
+      guard case .split(_, let down, let ratio, let a, let b) = updated,
+        case .split(_, _, let oldRatio, let oldA, let oldB) = former else { return }
+      let (leading, trailing) = Layout.partition(rect, down: down, ratio: ratio)
+      if ratio != oldRatio, let dock = rightDock(in: b, down: down) {
+        tabs.dockWidths[dock.rawValue] = trailing.width
+      }
+      saveWidths(a, oldA, in: leading)
+      saveWidths(b, oldB, in: trailing)
+    }
+    saveWidths(next, shown, in: canvas.bounds)
+    arrangePanes(next)
+    needsLayout = true
+    changed?()
+  }
+
   func layoutPanes() {
     var visible = Set<Pane>()
     var used = Set<UUID>()
@@ -800,10 +879,7 @@ extension Workspace {
         terminalDocks[first] = dock
         usedDocks.insert(first)
         let room = dock.place(in: rect, terminals: tree.leaves)
-        let shown = zoomedTerminalTab == tabs.active && zoomedTerminalTab != nil
-          ? Layout.pane(tree.leaves.contains(selected ?? first) ? selected ?? first : first)
-          : tree
-        place(shown, room, terminalGroup: true)
+        place(tree, room, terminalGroup: true)
         return
       }
       switch tree {
@@ -817,18 +893,8 @@ extension Workspace {
         used.insert(key)
         let axisIsDown = down
         let length = down ? rect.height : rect.width
-        let rightDock: WorkspaceSplitSurface? = if down {
-          nil
-        } else if b.leaves.allSatisfy({ $0.terminalRef != nil }) {
-          .terminal
-        } else if b.leaves.count == 1 {
-          b.leaves.first?.dockSurface
-        } else { nil }
-        let dockWidth = rightDock.map {
-          min(max(0, length - 300), tabs.dockWidths[$0.rawValue] ?? ($0 == .terminal ? length * (1 - ratio) : 480))
-        }
-        let fraction = dockWidth.map { 1 - $0 / max(1, length) } ?? ratio
-        let (left, right) = Layout.partition(rect, down: down, ratio: fraction)
+        let rightDock = rightDock(in: b, down: down)
+        let (left, right) = Layout.partition(rect, down: down, ratio: ratio)
         place(a, left, terminalGroup: terminalGroup)
         place(b, right, terminalGroup: terminalGroup)
         let d = handles[key] ?? DragHandle()
@@ -851,7 +917,7 @@ extension Workspace {
           needsLayout = true
           changed?()
         }
-        d.ratio = fraction
+        d.ratio = ratio
         d.axisOrigin = axisIsDown ? rect.minY : rect.minX
         d.axisLength = length
         canvas.put(
@@ -866,9 +932,13 @@ extension Workspace {
       canvas.put(revealTerminal, max(0, (canvas.bounds.width - 156) / 2),
         max(0, (canvas.bounds.height - 30) / 2), 156, 30)
     }
-    let tree = hiddenTerminal ? nil : zoomed.map(Layout.pane) ?? tabs.layout
-    let shown = tree?.presentation(in: canvas.bounds, focused: selected)
-    let collapsed = tree != shown
+    let normalTree = zoomed.map(Layout.pane) ?? tabs.layout
+    let expanded = zoomedTerminalTab != nil && zoomedTerminalTab == tabs.active
+    let terminalTree = selected.flatMap { normalTree?.terminalGroup(containing: $0) }
+    let tree = hiddenTerminal ? nil : (expanded ? terminalTree ?? normalTree : normalTree)
+    let sized = tree.map { presentedRatios($0, in: canvas.bounds) }
+    let shown = sized?.presentation(in: canvas.bounds, focused: selected)
+    let collapsed = sized != shown
     switchPane.isHidden = !collapsed
     var room = canvas.bounds
     if collapsed {

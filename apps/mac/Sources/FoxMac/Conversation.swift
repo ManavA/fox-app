@@ -492,7 +492,14 @@ final class Conversation: Surface, NSTextViewDelegate {
     case .remove:
       transcript.accept(change)
     }
-    if case .upsert(let row) = change, row.role == .assistant, !row.streaming { loadContextUsage() }
+    switch change {
+    case .snapshot, .remove: workspace?.needsLayout = true
+    case .upsert(let row):
+      if previousPlan != composerPlan || row.planSteps != nil || (row.isCommand == true && !row.streaming) {
+        workspace?.needsLayout = true
+      }
+      if row.role == .assistant, !row.streaming { loadContextUsage() }
+    }
     if hero != isHero || previous != queuedComposerItems || previousRequests != pendingComposerRequests
       || previousPlan != composerPlan { refresh() }
   }
@@ -671,8 +678,11 @@ final class Conversation: Surface, NSTextViewDelegate {
         draft.visible?.refresh()
       }
       do {
+        let context = TerminalMessageContext(urls.compactMap(\.terminalContext))
+        let message = context?.referencing(in: text) ?? text
         var refs = [FoxKit.Attachment]()
         for (index, file) in (draft.pendingFirstMessage == nil ? urls : []).enumerated() {
+          guard file.terminalContext == nil else { continue }
           if let remote = server as? RemoteServer {
             refs.append(try await uploadComposerFile(index) { file in
               try await remote.upload(name: file.name, mime: file.mime, data: file.data)
@@ -685,10 +695,10 @@ final class Conversation: Surface, NSTextViewDelegate {
           }
         }
         if let choices {
-          try await sendFirstMessage(choices, text: text, attachments: refs)
+          try await sendFirstMessage(choices, text: message, attachments: refs, context: context)
         } else {
           try await server.send(
-            .deliver(id, text: text, attachments: refs, mode: mode, freshContext: clear ? true : nil))
+            .deliver(id, text: message, attachments: refs, mode: mode, freshContext: clear ? true : nil, context: context))
         }
         // A newly queued run can arrive without a run.updated event. Refresh its queue position from the snapshot.
         if enqueue, let view = draft.visible, view.stream != nil { view.listen() }

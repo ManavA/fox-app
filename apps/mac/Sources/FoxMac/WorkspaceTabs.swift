@@ -382,17 +382,19 @@ extension Workspace {
 
   func tabSubject(_ id: String) -> Pane? {
     guard let focused = tabs.focused(in: id) else { return nil }
-    if !focused.isBrowser, let chat = focused.chatID,
-      tabs.layouts[id]?.leaves.contains(.chat(chat)) == true
-    {
-      return .chat(chat)
+    let leaves = tabs.layouts[id]?.leaves ?? []
+    if let chat = focused.chatID, leaves.contains(.chat(chat)) { return .chat(chat) }
+    if let chat = leaves.first(where: { if case .chat = $0 { return true }; return false }) {
+      return chat
     }
-    return focused
+    return tabs.terminalOwner(in: id) ?? leaves.first(where: { $0.terminalRef != nil }) ?? focused
   }
 
   func attention(for pane: Pane) -> TabAttention? {
     if case .terminal(let chat, let id) = pane {
-      if (panes[pane] ?? parked[pane])?.terminalStopped == true { return .failed }
+      if tabs.terminalLaunchFailures[pane] != nil || (panes[pane] ?? parked[pane])?.terminalStopped == true {
+        return .failed
+      }
       if terminals.first(where: { $0.threadId == chat && $0.terminalId == id })?
         .hasRunningSubprocess
         == true
@@ -664,6 +666,7 @@ extension Workspace {
     confirmTerminalClose(busyTerminals([ref])) { [weak self] in
       guard let self, allowsWorkspaceOperation("terminal:operate"), tabs.containing(pane) == nil else { return }
       drawerPanes = drawerPanes.filter { $0.value != pane }
+      tabs.forgetTerminalGroupMember(pane)
       for (id, layout) in tabs.hiddenTerminalLayouts where layout.leaves.contains(pane) {
         tabs.hiddenTerminalLayouts[id] = layout.removing(pane)
         if tabs.hiddenTerminalFocus[id] == pane { tabs.hiddenTerminalFocus[id] = nil }
@@ -676,31 +679,55 @@ extension Workspace {
   private func closeOtherTabs(keeping id: String) {
     let others = tabs.ids.filter { $0 != id }
     func sessions(in tab: String) -> Set<TerminalRef> {
-      let shown = tabs.layouts[tab]?.leaves ?? []
-      let hidden = tabs.hiddenTerminalLayouts[tab]?.leaves.filter { tabs.containing($0) == nil } ?? []
-      return Set((shown + hidden).compactMap(\.terminalRef))
+      guard let ref = tabs.terminalOwner(in: tab)?.terminalRef else { return [] }
+      return [ref]
     }
     let authorized = allowsWorkspaceOperation("terminal:operate")
-    let candidates = others.map { (id: $0, layout: tabs.layouts[$0], refs: sessions(in: $0)) }
-    let confirmed = authorized ? busyTerminals(Set(candidates.flatMap(\.refs))) : []
+    let candidates = others.map { tab in
+      (id: tab, layout: tabs.layouts[tab], refs: sessions(in: tab))
+    }
+    let running = Set(terminals.filter { $0.status == "running" || $0.status == "starting" }.map(\.ref))
+    let confirmed = authorized ? busyTerminals(running.intersection(candidates.flatMap(\.refs))) : []
     let approved = Set(confirmed.map(\.ref))
-    confirmTerminalClose(confirmed) { [weak self] in
-      guard let self, tabs.ids.contains(id) else { return }
-      let canEndSessions = authorized && allowsWorkspaceOperation("terminal:operate")
-      let closing = candidates.filter { candidate in
-        guard let layout = candidate.layout, tabs.layouts[candidate.id] == layout,
-          candidate.refs == sessions(in: candidate.id)
-        else { return false }
-        guard canEndSessions else { return true }
-        return busyTerminals(candidate.refs).allSatisfy { approved.contains($0.ref) }
+    let confirm = { [weak self] (promptSessions: [TerminalInfo]) in
+      self?.confirmTerminalClose(promptSessions) { [weak self] in
+        guard let self, tabs.ids.contains(id) else { return }
+        let canEndSessions = authorized && allowsWorkspaceOperation("terminal:operate")
+        let closing = candidates.filter { candidate in
+          guard let layout = candidate.layout, tabs.layouts[candidate.id] == layout,
+            candidate.refs == sessions(in: candidate.id)
+          else { return false }
+          guard canEndSessions else { return true }
+          return busyTerminals(candidate.refs).allSatisfy { approved.contains($0.ref) }
+        }
+        if let active = tabs.active, closing.contains(where: { $0.id == active }) { selectTab(id) }
+        closeTabs(closing.map(\.id))
+        guard canEndSessions else { return }
+        for ref in running.intersection(closing.flatMap(\.refs))
+        where terminals.contains(where: { $0.ref == ref })
+        {
+          drawerPanes = drawerPanes.filter { $0.value.terminalRef != ref }
+          dispatch(.closeTerminal(ref))
+        }
       }
-      if let active = tabs.active, closing.contains(where: { $0.id == active }) { selectTab(id) }
-      closeTabs(closing.map(\.id))
-      guard canEndSessions else { return }
-      for ref in Set(closing.flatMap(\.refs)) {
-        drawerPanes = drawerPanes.filter { $0.value.terminalRef != ref }
-        dispatch(.closeTerminal(ref))
+    }
+    if let remote = server as? RemoteServer, tabs.confirmTerminalClose, !confirmed.isEmpty {
+      Task {
+        let sessions = await withTaskGroup(of: (Int, TerminalInfo).self) { tasks in
+          for (index, session) in confirmed.enumerated() {
+            tasks.addTask {
+              let title = (try? await remote.terminalTabTitle(session.ref)) ?? session.label
+              return (index, session.withLabel(title))
+            }
+          }
+          var results = [(Int, TerminalInfo)]()
+          for await session in tasks { results.append(session) }
+          return results.sorted { $0.0 < $1.0 }.map { $0.1 }
+        }
+        confirm(sessions)
       }
+    } else {
+      confirm(confirmed)
     }
   }
 

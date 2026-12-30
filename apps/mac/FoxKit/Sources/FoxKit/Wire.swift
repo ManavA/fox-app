@@ -95,6 +95,7 @@ struct WireSend: Codable, Sendable {
   let dispatchMode: [String: String]
   let freshContext: Bool?
   let manualContinuationOfRunId: String?
+  let context: TerminalMessageContext?
 }
 
 struct WireAnswer: Codable, Sendable {
@@ -129,6 +130,7 @@ struct WireProject: Codable, Sendable {
   let repositoryIdentity: WireRepositoryIdentity?
   let scripts: [ComposerProjectScript]?
   let projectIcon: NamedChatGroup.Icon?
+  let defaultModelSelection: FoxModel?
 }
 
 struct WireLineage: Codable, Sendable {

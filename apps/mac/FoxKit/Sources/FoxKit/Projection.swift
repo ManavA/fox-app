@@ -325,7 +325,7 @@ extension WireProject {
     Project(id: id, name: title, path: workspaceRoot, createdAt: createdAt.map(date),
       pinnedAt: pinnedAt.map(date),
       repositoryKey: repositoryIdentity?.origin?.canonicalKey ?? repositoryIdentity?.canonicalKey,
-      scripts: scripts, icon: projectIcon)
+      scripts: scripts, icon: projectIcon, defaultModelSelection: defaultModelSelection)
   }
 }
 

@@ -12,6 +12,7 @@ final class Workspace: Surface {
   var hasShell = false
   var serverInfo: ServerInfo?
   var workspaceCapabilities: WorkspaceCapabilities?
+  var launchSettings: WorkspaceLaunchSettings?
   var launchBranches = [ProjectID: String]()
   var canStoreComposerSecret = false
   var awayVisits = [String: Date]()
@@ -60,7 +61,7 @@ final class Workspace: Surface {
   lazy var details = s.button("Chat outline", "list.bullet.indent") { [weak self] in self?.showChatOutline() }
 
   private func showChatOutline() {
-    guard let transcript = focused?.transcript else { return }
+    guard let transcript = (focused ?? primary)?.transcript else { return }
     let menu = NSMenu()
     menu.appearance = appearance
     let prompts = transcript.items.filter { $0.role == .user && !$0.text.isEmpty }.suffix(120)
@@ -75,7 +76,10 @@ final class Workspace: Surface {
     menu.chatAction("Latest message") { [weak transcript] in transcript?.scrollToEnd() }
     menu.popUp(positioning: nil, at: .zero, in: details)
   }
-  lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
+  lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleWorkspaceSplit(.changes) }
+  lazy var workspaceShortcuts = Dictionary(uniqueKeysWithValues: WorkspaceSplitSurface.allCases.map { surface in
+    (surface, s.button(surface.rawValue) { [weak self] in self?.toggleWorkspaceSplit(surface) })
+  })
   lazy var projectMenu = s.button("Project") { [weak self] in self?.openProjectMenu() }
   lazy var undoClose = s.button("Reopen tab", "arrow.uturn.backward") { [weak self] in
     self?.reopenClosedTab()
@@ -109,6 +113,7 @@ final class Workspace: Surface {
   var zoomed: Pane?
   var terminalDocks = [Pane: TerminalDock]()
   var zoomedTerminalTab: String?
+  var browserPreviews = [String: Pane]()
   var terminalCloseConfirmation: ((TerminalClosePrompt, @escaping (Bool) -> Void) -> Void)?
   lazy var shade = s.button("Dismiss sidebar") { [weak self] in self?.toggleSidebar() }
   var overlay = false
@@ -426,7 +431,7 @@ final class Workspace: Surface {
     status.font = s.font(-2, .medium)
     status.textColor = s.text
     status.lineBreakMode = .byTruncatingMiddle
-    foxMenu.image = ProviderLogo.image("fox-app", name: "Fox", ink: s.text, dark: s.dark)
+    foxMenu.image = Self.radarIcon
     foxMenu.imagePosition = .imageOnly
     split.title = ""
     split.imagePosition = .noImage
@@ -442,12 +447,15 @@ final class Workspace: Surface {
       accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     sidebarQuery.font = s.font(-1)
     let chrome = [toggle, split, settings, newTab, undoClose, back, forward, sidebarFilter, foxMenu,
-      details, rightPanel, projectMenu, revealTerminal] + footerButtons
+      details, rightPanel, projectMenu, revealTerminal] + footerButtons + Array(workspaceShortcuts.values)
     for button in chrome {
       button.image = button.image?.withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
       button.contentTintColor = s.text
       button.setInteraction(hover: s.hover, pressed: s.pressed)
     }
+    foxMenu.contentTintColor = s.muted
+    rightPanel.font = s.font(-3)
+    for button in workspaceShortcuts.values { button.font = rightPanel.font }
     #if !FOX_STORE
       updateRow.contentTintColor = s.accent
     #endif
@@ -462,6 +470,26 @@ final class Workspace: Surface {
     settings.run = { [weak self] in self?.performCommand("Settings…") }
     newTab.run = { [weak self] in self?.showWorkspaceLaunchMenu() }
   }
+  private static let radarIcon: NSImage = {
+    let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+      let center = NSPoint(x: 8, y: 8)
+      let paths = NSBezierPath()
+      paths.lineWidth = 1.15
+      paths.lineCapStyle = .round
+      for radius: CGFloat in [3.6, 6.1] {
+        paths.move(to: NSPoint(x: 8 + radius, y: 8))
+        paths.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 313)
+      }
+      paths.move(to: center)
+      paths.line(to: NSPoint(x: 13.3, y: 13.3))
+      NSColor.black.setStroke()
+      paths.stroke()
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }()
+
   static func footerSymbol(pullRequest: Bool) -> NSImage {
     let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
       NSColor.black.setStroke()
@@ -661,7 +689,10 @@ final class Workspace: Surface {
     let previous = tabs.active
     let former = previous.flatMap(tabSubject)
     holdTabWidths()
-    for id in ids.reversed() { tabs.close(id, remembering: true) }
+    for id in ids.reversed() {
+      browserPreviews[id] = nil
+      tabs.close(id, remembering: true)
+    }
     if tabs.active != previous { zoomed = nil }
     displayTab()
     if tabs.active != previous {
@@ -698,6 +729,7 @@ final class Workspace: Surface {
       view?.runningCommand = command
       guard let self else { return }
       sidebar.running[id] = command
+      needsLayout = true
       updateSidebar()
     }
     view.transcript.openWeb = { [weak self] in
@@ -871,15 +903,30 @@ final class Workspace: Surface {
     updateChromeChanges(for: current?.id)
     rightPanel.title = chromeChangesCount.map { "Changes \($0)" } ?? "Changes"
     let projectWidth = projectName == nil ? 0 : min(180, projectMenu.intrinsicContentSize.width + 14)
-    let changesWidth = current == nil ? 0 : rightPanel.intrinsicContentSize.width + 10
+    let showsChanges = current != nil && (chromeChangesCount ?? 0) > 0
+      && workspaceSplitSurfaces.contains(.changes) && !isWorkspaceSplitOpen(.changes)
+    let changesWidth = showsChanges ? rightPanel.intrinsicContentSize.width + 10 : 0
     let detailsWidth: CGFloat = current == nil ? 0 : 28
     let hasWorkspaceTab = !tabs.ids.isEmpty
     let hasSplitMenu = !workspaceSplitSurfaces.isEmpty || leaves.count > 1
+    rightPanel.isHidden = true
+    let shortcuts = workspaceQuickActions
+    for (surface, button) in workspaceShortcuts {
+      button.isHidden = true
+      button.isEnabled = canPresentWorkspaceSurface(surface)
+      button.setAccessibilityValue(isWorkspaceSplitOpen(surface))
+      button.paint(isWorkspaceSplitOpen(surface) ? s.activeTab : .clear, 6)
+    }
+    let showsPinned = shortcuts.first == tabs.pinnedWorkspaceSurface && !shortcuts.isEmpty
+    let buttons = shortcuts.compactMap { workspaceShortcuts[$0] }
+    let quickActions = buttons.map { ($0, min(128, $0.intrinsicContentSize.width + 12)) }
+    let changes = (rightPanel, changesWidth + (changesWidth > 0 ? 12 : 0))
+    let actions = showsPinned
+      ? Array(quickActions.prefix(1)) + [changes] + Array(quickActions.dropFirst())
+      : [changes] + quickActions
     let controls: [(ActionButton, CGFloat)] = [
       (projectMenu, projectWidth), (foxMenu, hasWorkspaceTab && !scratch ? 28 : 0), (details, detailsWidth),
-      (rightPanel, changesWidth + (changesWidth > 0 ? 12 : 0)),
-      (split, hasSplitMenu ? 62 : 0),
-    ]
+    ] + actions + [(split, hasSplitMenu ? 62 : 0)]
     let toolbarLeft = w - 6 - controls.reduce(0) { $0 + $1.1 }
     put(header, sw, 0, room, 44)
     header.put(headerRule, 0, 43.5, room, 0.5)

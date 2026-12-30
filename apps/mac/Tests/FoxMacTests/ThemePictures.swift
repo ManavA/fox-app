@@ -72,11 +72,13 @@ struct ThemePictures {
     w.chromeChangesCount = 2
     let chatPane = Pane.chat(chat.id)
     let terminals = (1...3).map { Pane.terminal(chat.id, "terminal-\($0)") }
+    let standalone = Pane.terminal("terminal-draft", "terminal-standalone")
     w.terminals = try JSONDecoder().decode([TerminalInfo].self, from: Data("""
       [
       {"threadId":"distance","terminalId":"terminal-1","cwd":"/sample/trail-map","label":"Terminal 1","status":"running"},
       {"threadId":"distance","terminalId":"terminal-2","cwd":"/sample/trail-map","label":"Terminal 2","status":"running"},
-      {"threadId":"distance","terminalId":"terminal-3","cwd":"/sample/trail-map","label":"Terminal 3","status":"running"}
+      {"threadId":"distance","terminalId":"terminal-3","cwd":"/sample/trail-map","label":"Terminal 3","status":"running"},
+      {"threadId":"terminal-draft","terminalId":"terminal-standalone","cwd":"/sample/field-notes","label":"Terminal 1","status":"running"}
       ]
       """.utf8))
     var serial = 0
@@ -85,6 +87,7 @@ struct ThemePictures {
       try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
       func shot(_ state: String) async throws {
         serial += 1
+        w.layoutSubtreeIfNeeded()
         w.chromeChangesCount = 2
         w.layoutSubtreeIfNeeded()
         w.primary?.transcript.flush()
@@ -117,7 +120,7 @@ struct ThemePictures {
       let conversation = try #require(w.primary)
       conversation.acceptChatUpdate(.snapshot([message, edit] + transcript))
       w.newChat(trail.id)
-      let terminalTab = w.tabs.insert(.pane(terminals[0]))
+      let terminalTab = w.tabs.insert(.pane(standalone))
       w.selectTab(selected)
       w.updateSidebar()
       w.sidebar.table.reloadData()
@@ -1564,7 +1567,7 @@ private actor WorkspacePictureTerminal: TerminalSession {
   func resize(_ size: TerminalSize) async throws {}
 }
 
-private final class WorkspacePictureServer: FoxServer, ProjectFilesReader {
+final class WorkspacePictureServer: FoxServer, ProjectFilesReader {
   let fixture = FixtureServer(sample: true)
   func connection() -> AsyncStream<ConnectionState> { fixture.connection() }
   func shell() -> AsyncThrowingStream<ShellState, Error> { fixture.shell() }

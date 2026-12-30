@@ -53,6 +53,11 @@ function record(name: string, shape: Shape, fields: string, nested: Record<strin
   return `struct Wire${name}: Codable, Sendable {\n${lines.join("\n")}\n}`;
 }
 
+// Supplemental fields consumed from the server's conversation projection.
+function withProjectionFields(record: string, fields: string) {
+  return record.slice(0, -1) + fields.trimEnd() + "\n}";
+}
+
 const encodeShapes = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 export const generate = Effect.gen(function* () {
@@ -166,8 +171,12 @@ export const generate = Effect.gen(function* () {
       record(
         "Send",
         commandShape("message.dispatch"),
-        "type commandId threadId createdBy creationSource messageId text attachments dispatchMode freshContext manualContinuationOfRunId",
-        { attachments: "[Attachment]", dispatchMode: "[String: String]" },
+        "type commandId threadId createdBy creationSource messageId text attachments dispatchMode freshContext manualContinuationOfRunId context",
+        {
+          attachments: "[Attachment]",
+          dispatchMode: "[String: String]",
+          context: "TerminalMessageContext",
+        },
       ),
       record(
         "Answer",
@@ -188,11 +197,12 @@ export const generate = Effect.gen(function* () {
           required:
             shapes.Project.required?.filter((key) => !["createdAt", "scripts"].includes(key)) ?? [],
         },
-        "id title workspaceRoot createdAt pinnedAt repositoryIdentity scripts projectIcon",
+        "id title workspaceRoot createdAt pinnedAt repositoryIdentity scripts projectIcon defaultModelSelection",
         {
           repositoryIdentity: "WireRepositoryIdentity",
           scripts: "[ComposerProjectScript]",
           projectIcon: "NamedChatGroup.Icon",
+          defaultModelSelection: "FoxModel",
         },
       ),
       record(
@@ -240,27 +250,50 @@ export const generate = Effect.gen(function* () {
         projection: "WireProjection",
         event: "WireEvent",
       }),
-      record("Run", document(o.OrchestrationV2Run), "id status userMessageId", {
-        status: "String",
-      }),
-      record(
-        "Projection",
-        { ...shapes.Projection, required: ["messages", "turnItems"] },
-        "messages turnItems runs",
-        {
-          runs: "[WireRun]",
-          messages: "[WireMessage]",
-          turnItems: "[WireItem]",
-        },
+      withProjectionFields(
+        record("Run", document(o.OrchestrationV2Run), "id status userMessageId", {
+          status: "String",
+        }),
+        `  var activeAttemptId: String?
+  var startedAt: String?
+  var completedAt: String?`,
       ),
-      record(
-        "Message",
-        {
-          ...shapes.Message,
-          required: shapes.Message.required?.filter((k) => k !== "attachments") ?? [],
-        },
-        "id role text streaming createdAt runId attachments",
-        { attachments: "[Attachment]" },
+      withProjectionFields(
+        record(
+          "Projection",
+          { ...shapes.Projection, required: ["messages", "turnItems"] },
+          "messages turnItems runs",
+          { runs: "[WireRun]", messages: "[WireMessage]", turnItems: "[WireItem]" },
+        ),
+        `  var runtimeRequests: [WireRuntimeRequest]?
+  var providerTurns: [WireProviderTurn]?`,
+      ),
+      `struct WireRuntimeRequest: Codable, Sendable {
+  struct Capability: Codable, Sendable { let type: String }
+  let id: String
+  let responseCapability: Capability
+}
+
+struct WireProviderTurn: Codable, Sendable {
+  struct Usage: Codable, Sendable {
+    let usageStatus: String
+    let inputTokens, outputTokens: Int?
+  }
+  let id: String
+  let runAttemptId: String?
+  let turnTokenUsage: Usage?
+}`,
+      withProjectionFields(
+        record(
+          "Message",
+          {
+            ...shapes.Message,
+            required: shapes.Message.required?.filter((k) => k !== "attachments") ?? [],
+          },
+          "id role text streaming createdAt runId attachments",
+          { attachments: "[Attachment]" },
+        ),
+        "  var scheduledTaskId: String?",
       ),
       record(
         "Option",
@@ -300,6 +333,15 @@ export const generate = Effect.gen(function* () {
           patterns: "[String]",
           attachments: "[Attachment]",
         },
+      ).replace(
+        "  let command: WireCommandText?",
+        `  var scheduledTaskId: String?
+  var inputIntent: String?
+  var targetThreadId: String?
+  var childThreadId: String?
+  var driver: String?
+  var phase: String?
+  let command: WireCommandText?`,
       ),
       record(
         "History",

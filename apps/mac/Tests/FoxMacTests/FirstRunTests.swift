@@ -830,7 +830,7 @@ private actor DraftServerProbe: FoxServer {
   _ = try await events.next()
   let finalCommands = await server.commands
   #expect(finalCommands.contains { command in
-    if case .deliver(_, let text, _, _, let fresh) = command { return text == "Begin again" && fresh == true }
+    if case .deliver(_, let text, _, _, let fresh, _) = command { return text == "Begin again" && fresh == true }
     return false
   })
 }

@@ -21,7 +21,10 @@ extension Workspace {
         pendingInspector = nil
         return panes[pane]?.content as? Inspector
       }
-      guard tabs.active != nil, leaves.count < 4 else { pendingInspector = nil; return nil }
+      guard tabs.active != nil, canPresentWorkspaceSurface(surface) else {
+        pendingInspector = nil
+        return nil
+      }
       showPanel(pane, beside: leaves.first { if case .chat = $0 { true } else { false } })
       pendingInspector = nil
     }

@@ -6,12 +6,12 @@ final class TerminalLaunchPanel: Surface {
   private let retry: ActionButton
   private let openChat: ActionButton
 
-  init(_ style: Style, message: String, retry: @escaping () -> Void, openChat: @escaping () -> Void) {
-    heading = style.label("The program could not start.", 2, style.text, .medium)
+  init(_ style: Style, message: String, stopped: Bool = false, retry: @escaping () -> Void, openChat: @escaping () -> Void) {
+    heading = style.label(stopped ? "Terminal stopped" : "The program could not start.", 2, style.text, .medium)
     detail = NSTextField(wrappingLabelWithString: message)
     detail.textColor = style.muted
     detail.font = style.font(-1)
-    self.retry = style.button("Retry", "arrow.clockwise", retry)
+    self.retry = style.button("Try again", "arrow.clockwise", retry)
     self.openChat = style.button("Open a chat instead", nil, openChat)
     super.init(frame: .zero)
     paint(style.canvas)

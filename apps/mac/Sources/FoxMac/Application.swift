@@ -321,7 +321,15 @@ import FoxKit
     Task { [weak workspace] in
       guard let workspace else { return }
       do {
-        workspace.providers = try await workspace.server.providers()
+        if let remote = workspace.server as? RemoteServer {
+          let session = workspace.serverInfo?.sessionID
+          let config = try await remote.workspaceProviderConfiguration()
+          guard workspace.connected, workspace.serverInfo?.sessionID == session else { return }
+          workspace.providers = config.providers
+          workspace.launchSettings = config.settings
+        } else {
+          workspace.providers = try await workspace.server.providers()
+        }
         if let owner = workspace.owner { owner.children.forEach(owner.sync) }
         if workspace.hasShell { workspace.displayTab() }
       } catch { workspace.report(error.localizedDescription) }
@@ -367,6 +375,7 @@ import FoxKit
       #endif
       w.permissions.removeAll()
       w.workspaceCapabilities = nil
+      w.launchSettings = nil
       w.status.stringValue = machine + " (Offline)"
       switch state {
       case .connecting: if w.warning.isEmpty { w.report("Connecting…") }
@@ -772,8 +781,8 @@ import FoxKit
       add(
         "Pane", direction < 0 ? "Shrink Focused Pane" : "Expand Focused Pane", key, [.option, .command]
       ) { _, w in
-        guard let pane = w.selected, let tree = w.tabs.layout else { return }
-        w.arrangePanes(tree.resizing(pane, by: CGFloat(direction) * 0.05))
+        guard let pane = w.selected else { return }
+        w.sizePanes { $0.resizing(pane, by: CGFloat(direction) * 0.05) }
       }
     }
     add("Pane", "Swap with Next Pane", "x", [.control, .option, .command]) { _, w in
@@ -793,12 +802,24 @@ import FoxKit
       }
     }
     add("Pane", "Equalize Pane Sizes", "=", [.control, .option, .command]) { _, w in
-      if let tree = w.tabs.layout { w.arrangePanes(tree.equalized()) }
+      w.sizePanes { $0.equalized() }
     }
     for action: TabAction in [.rename, .unread, .mute, .closeOthers, .closeRight, .closeUnused] {
       add("Tab", action.title) { _, w in
         if let id = w.tabs.active { w.perform(action, on: id) }
       }
+    }
+    for surface in WorkspaceSplitSurface.allCases {
+      add("Pane", "Pin " + surface.rawValue + " to Toolbar") { _, w in
+        w.tabs.pinnedWorkspaceSurface = surface
+        w.needsLayout = true
+        w.changed?()
+      }
+    }
+    add("Pane", "Unpin Split Shortcut") { _, w in
+      w.tabs.pinnedWorkspaceSurface = nil
+      w.needsLayout = true
+      w.changed?()
     }
     add("Pane", "Split…", "\\") { _, w in w.showPalette(panes: true) }
     add("Pane", "Split with Terminal") { _, w in w.addTerminal() }

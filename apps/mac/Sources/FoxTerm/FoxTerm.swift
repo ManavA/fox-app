@@ -23,7 +23,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
   package var onFindStatus: ((Int, Int) -> Void)?
   package var onGridConflict: ((Bool) -> Void)?
-  package var onAddToChat: ((String) -> Void)?
+  package var onAddToChat: ((String, ClosedRange<Int>) -> Void)?
   package var canWrite: () -> Bool = { true }
   package var shouldConfirmPaste: () -> Bool = { true }
   package var resolveDroppedURL: ((URL) async throws -> String)?
@@ -901,7 +901,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     return true
   }
   @objc private func addSelectionToChat(_ sender: Any?) {
-    if let text = accessibilitySelectedText(), !text.isEmpty { onAddToChat?(text) }
+    guard let range = viewport.selection, let text = accessibilitySelectedText(), !text.isEmpty else { return }
+    let columns = max(1, gridSize.cols)
+    onAddToChat?(text, (range.lowerBound / columns + 1)...(range.upperBound / columns + 1))
   }
 
   @objc private func copyCommandOutput(_ sender: NSMenuItem) {
@@ -911,13 +913,14 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
 
   @objc private func sendCommandToChat(_ sender: NSMenuItem) {
-    if let command = sender.representedObject as? String { onAddToChat?(command) }
+    guard let command = sender.representedObject as? (String, ClosedRange<Int>) else { return }
+    onAddToChat?(command.0, command.1)
   }
 
   public override func menu(for event: NSEvent) -> NSMenu? {
     let menu = NSMenu()
     menu.autoenablesItems = false
-    func item(_ label: String, _ action: Selector, enabled: Bool = true, text: String? = nil) {
+    func item(_ label: String, _ action: Selector, enabled: Bool = true, text: Any? = nil) {
       let entry = menu.addItem(withTitle: label, action: action, keyEquivalent: "")
       entry.target = self
       entry.isEnabled = enabled
@@ -934,7 +937,8 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
         text: command.output)
       if onAddToChat != nil {
         let context = command.output.isEmpty ? command.input : command.input + "\n" + command.output
-        item("Send command to chat", #selector(sendCommandToChat(_:)), text: context)
+        let end = command.line + context.split(separator: "\n", omittingEmptySubsequences: false).count - 1
+        item("Send command to chat", #selector(sendCommandToChat(_:)), text: (context, command.line...end))
       }
       menu.addItem(.separator())
     }
