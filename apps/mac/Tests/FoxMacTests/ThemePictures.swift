@@ -78,7 +78,7 @@ struct ThemePictures {
         ]))
     workspace.tabs.sideWidth = 256
     workspace.open("chat-0")
-    workspace.status.stringValue = "This Mac  ·  Connected"
+    workspace.status.stringValue = "This Mac (Connected)"
     let settings = Settings(workspace)
     settings.page = .appearance
     settings.render()
@@ -125,6 +125,10 @@ struct ThemePictures {
         let active = workspace.strip.subviews[index]
         #expect(active.layer?.borderWidth == 1)
         #expect(active.layer?.backgroundColor == workspace.s.activeTab.cgColor)
+        if environment["FOX_THEME_REAL_RUN_ONLY"] == "1" {
+          try await captureRealRun(in: workspace, shot: shot)
+          continue
+        }
         let transcript = try #require(workspace.primary?.transcript)
         transcript.accept(.snapshot(comparisonChat(at: timestamp)))
         transcript.flush()
@@ -158,6 +162,8 @@ struct ThemePictures {
         workspace.tabs.layouts["chat-0"] = original
         workspace.displayTab()
 
+        try await captureRealRun(in: workspace, shot: shot)
+
         if environment["FOX_THEME_CORE_ONLY"] != "1" {
           let tab = try #require(workspace.strip.subviews.first?.subviews.first as? TabButton)
           let hover = try #require(
@@ -182,20 +188,6 @@ struct ThemePictures {
           try await shot("command-palette")
           workspace.hidePalette()
 
-          let liveTranscript = try #require(workspace.primary?.transcript)
-          let conversation = try #require(workspace.primary)
-          conversation.draft.text = "Run the tests when ready."
-          conversation.editor.string = conversation.draft.text
-          conversation.refresh()
-          liveTranscript.accept(.snapshot(activityChat(at: timestamp)))
-          liveTranscript.flush()
-          liveTranscript.toggle("thinking")
-          liveTranscript.scrollToEnd()
-          try await shot("activity")
-          conversation.draft.text = ""
-          conversation.editor.string = ""
-          conversation.refresh()
-
           let welcome = CaptureWindow(
             contentRect: NSRect(x: 40, y: 40, width: 760, height: 600),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -206,6 +198,7 @@ struct ThemePictures {
             defer { welcome.close() }
             try await shot("welcome", on: welcome)
           }
+          let liveTranscript = try #require(workspace.primary?.transcript)
           liveTranscript.accept(.snapshot(comparisonChat(at: timestamp)))
           liveTranscript.flush()
           window.setContentSize(NSSize(width: 700, height: 860))
@@ -275,31 +268,51 @@ struct ThemePictures {
     ]
   }
 
-  private func activityChat(at date: Date) -> [ChatMessage] {
-    var thinking = ChatMessage(
-      id: "thinking", role: .assistant,
-      text: "<think>Check how the existing callers use the distance function.</think>",
-      createdAt: date)
-    thinking.detail = .thinking
-    var command = ChatMessage(id: "command", role: .tool, text: "git diff --check", createdAt: date)
-    command.isCommand = true
-    command.detail = .tool(input: command.text, output: "No whitespace errors", exitCode: 0)
-    var read = ChatMessage(
-      id: "read", role: .tool, text: "Read Sources/distance.ts", createdAt: date)
-    read.state = .running
-    var approval = ChatMessage(id: "approval", role: .question, text: "Run tests", createdAt: date)
-    approval.requestKind = "command"
-    approval.requestID = "approval"
-    approval.state = .waiting
-    approval.detail = .approval(
-      prompt: "npm test", command: "npm test",
-      choices: [
-        .init(decision: .accept, label: "Allow once", warning: nil, scope: nil),
-        .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
-      ], decision: nil)
-    let messages = comparisonChat(at: date)
-    return [messages[0], thinking, command, read, approval]
+  private func captureRealRun(
+    in workspace: Workspace,
+    shot: (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
+  ) async throws {
+    let transcript = try #require(workspace.primary?.transcript)
+    var cursor = Cursor()
+    let fixture = try JSONDecoder().decode(WireChat.self, from: Data(Self.realRun.utf8))
+    let projected = cursor.apply(fixture)
+    let update = try #require(projected)
+    transcript.accept(update)
+    transcript.scrollToStart()
+    let window = try #require(workspace.window)
+    try await shot("real-run", window, nil, nil, nil)
+    transcript.toggleGroup("thinking")
+    transcript.toggleGroup("search")
+    transcript.scrollToStart()
+    try await shot("real-run-open", window, nil, nil, nil)
+    transcript.toggleGroup("thinking")
+    transcript.toggleGroup("search")
   }
+
+  private static let realRun = #"""
+    {"kind":"snapshot","snapshotSequence":15,"projection":{
+      "runs":[{"id":"run","status":"completed","userMessageId":"user"}],
+      "messages":[
+        {"id":"user","runId":"run","role":"user","text":"Fix the trail distance calculation and verify the result.","streaming":false,"createdAt":"2026-04-01T10:00:00Z"},
+        {"id":"answer","runId":"run","role":"assistant","text":"**Fixed the trail distance calculation.**\n\nThe function now returns the same distance in either direction. The regression test failed before the edit and passed afterward. `git diff --check` passed as well.","streaming":false,"createdAt":"2026-04-01T10:00:38Z"}
+      ],
+      "turnItems":[
+        {"id":"prepare","runId":"run","type":"command_execution","input":"Preparing workspace","status":"completed","startedAt":"2026-04-01T10:00:01Z","completedAt":"2026-04-01T10:00:02Z","exitCode":0},
+        {"id":"thinking","runId":"run","type":"reasoning","text":"Check where the distance function is used and reproduce the reversed-coordinate case.","status":"completed","startedAt":"2026-04-01T10:00:02Z","completedAt":"2026-04-01T10:00:04Z"},
+        {"id":"read","runId":"run","type":"dynamic_tool","toolName":"read_file","input":{"file_path":"Sources/TrailAtlas/Distance.swift"},"output":"return end - start","status":"completed","startedAt":"2026-04-01T10:00:04Z"},
+        {"id":"check","runId":"run","type":"command_execution","input":"git status --short","status":"completed","exitCode":0,"startedAt":"2026-04-01T10:00:05Z"},
+        {"id":"failed","runId":"run","type":"command_execution","input":"swift test --package-path Tools/TrailAtlas --filter DistanceTests.testReversedCoordinatesReturnTheSameDistance","status":"failed","exitCode":1,"output":"Expected 5, got -5.","startedAt":"2026-04-01T10:00:06Z","completedAt":"2026-04-01T10:00:10Z"},
+        {"id":"edit","runId":"run","type":"file_change","fileName":"Sources/TrailAtlas/Distance.swift","diffStr":"-return end - start\n+return abs(end - start)","additions":1,"deletions":1,"status":"completed","startedAt":"2026-04-01T10:00:12Z"},
+        {"id":"search","runId":"run","type":"file_search","pattern":"distance(","status":"completed","startedAt":"2026-04-01T10:00:15Z"},
+        {"id":"mcp","runId":"run","type":"dynamic_tool","toolName":"mcp__maps__lookup_route","title":"Lookup route","toolSource":{"key":"maps","name":"Maps","kind":"integration"},"input":{"route":"Ridge Loop"},"output":{"status":"ok"},"status":"completed","startedAt":"2026-04-01T10:00:17Z","completedAt":"2026-04-01T10:00:19Z"},
+        {"id":"test","runId":"run","type":"command_execution","input":"swift test --package-path Tools/TrailAtlas --filter DistanceTests.testReversedCoordinatesReturnTheSameDistance","status":"completed","exitCode":0,"startedAt":"2026-04-01T10:00:20Z","completedAt":"2026-04-01T10:00:27Z"},
+        {"id":"diff","runId":"run","type":"command_execution","input":"git diff --check","status":"completed","exitCode":0,"startedAt":"2026-04-01T10:00:28Z"},
+        {"id":"web","runId":"run","type":"web_search","patterns":["Swift abs integer distance"],"status":"completed","startedAt":"2026-04-01T10:00:29Z"},
+        {"id":"subagent","runId":"run","type":"subagent","title":"Subagent: /root/check_distance_callers","origin":"provider_native","prompt":"Review the callers of the distance function.","result":"All callers expect a nonnegative distance.","status":"completed","startedAt":"2026-04-01T10:00:30Z","completedAt":"2026-04-01T10:00:34Z"},
+        {"id":"checkpoint","runId":"run","type":"checkpoint","scopeId":"scope","checkpointId":"checkpoint","status":"completed","startedAt":"2026-04-01T10:00:30Z"}
+      ]
+    }}
+    """#
 
   private func waitForIdle() async throws {
     if ProcessInfo.processInfo.environment["FOX_THEME_NO_IDLE"] == "1" { return }

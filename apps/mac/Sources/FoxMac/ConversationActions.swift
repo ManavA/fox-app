@@ -338,7 +338,9 @@
         switch item.role {
         case .user: heading = item.state == .queued ? "Queued message" : "You"
         case .assistant: heading = "Agent"
-        case .tool, .diff: heading = item.toolTitle
+        case .tool, .diff:
+          let (verb, subject) = item.activityTitle
+          heading = [verb, subject].compactMap { $0 }.joined(separator: " ")
         case .system: heading = "Fox"
         case .question: heading = "Question"
         }

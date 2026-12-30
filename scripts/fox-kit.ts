@@ -104,10 +104,18 @@ export const generate = Effect.gen(function* () {
     History: document(terminal.TerminalSessionSnapshot),
     commands: names.map(commandShape),
   };
+  const itemProperty = (key: string) => {
+    const found = shapes.Item.anyOf?.find((variant) => variant.properties?.[key])?.properties?.[
+      key
+    ];
+    if (!found) throw new Error(`Missing turn item field ${key}`);
+    return found;
+  };
   const source = yield* encodeShapes(shapes);
   const fingerprint = yield* Effect.promise(() => fingerprintOf(source));
   const rpc = {
     version: env.ORCHESTRATION_PROTOCOL_VERSION,
+    workspacePreparationFailure: o.ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
     protocolKey: env.ORCHESTRATION_PROTOCOL_QUERY_PARAM,
     grant: auth.AuthTokenExchangeGrantType,
     bootstrap: auth.AuthEnvironmentBootstrapTokenType,
@@ -248,10 +256,13 @@ export const generate = Effect.gen(function* () {
           options: "[WireOption]",
         },
       ),
+      record("DeferredWork", itemProperty("deferredWork"), "itemCount"),
+      record("ProviderRetry", document(o.OrchestrationV2ProviderRetry), "attempt maxAttempts"),
+      record("ToolSource", itemProperty("toolSource"), "name"),
       record(
         "Item",
         shapes.Item,
-        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown reason",
+        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments",
         {
           questions: "[WireQuestion]",
           status: "String",
@@ -260,6 +271,12 @@ export const generate = Effect.gen(function* () {
           options: "[ApprovalChoice]",
           decision: "ApprovalDecision",
           command: "WireCommandText",
+          deferredWork: "WireDeferredWork",
+          failure: "JSONValue",
+          retry: "WireProviderRetry",
+          toolSource: "WireToolSource",
+          patterns: "[String]",
+          attachments: "[Attachment]",
         },
       ),
       record(

@@ -54,15 +54,15 @@ extension Inspector {
   }
   func ready(_ result: Readiness) {
     status.stringValue = [result.state.capitalized, result.branch].compactMap { $0 }.joined(
-      separator: "  ·  ")
+      separator: " on ")
     let steps = result.next.map { [$0.why, $0.command].compactMap { $0 }.joined(separator: "\n") }
       .joined(separator: "\n\n")
     for (title, check) in [
       ("Callers", result.callers), ("Other checkouts", result.radar), ("Tests", result.tests),
       ("Notes", result.notes),
     ] {
-      line(title + "    " + check.status) { [weak self] in
-        self?.show(title + " · " + check.status + "\n\n" + steps)
+      line(title + " (" + check.status + ")") { [weak self] in
+        self?.show(title + ": " + check.status + "\n\n" + steps)
       }
     }
     show(steps.isEmpty ? "No next steps reported." : steps)
@@ -70,9 +70,9 @@ extension Inspector {
   func map(_ map: ModuleMap) {
     status.stringValue = "\(map.modules.count) of \(map.modulesTotal) modules"
     for module in map.modules {
-      line("\(module.id)    \(module.files) files · \(module.symbols) symbols") { [weak self] in
+      line("\(module.id) (\(module.files) files, \(module.symbols) symbols)") { [weak self] in
         let links = map.edges.filter { $0.from == module.id || $0.to == module.id }.map {
-          "\($0.from) → \($0.to)   \($0.calls) calls (\($0.certain) certain)"
+          "\($0.from) → \($0.to) (\($0.calls) calls, \($0.certain) certain)"
         }
         self?.show(links.isEmpty ? "No relations reported." : links.joined(separator: "\n"))
       }

@@ -51,7 +51,7 @@ final class Inspector: Surface {
     self.s = s
     let name = workspace.shell.chats.first { $0.id == chat }?.title ?? ""
     titleLabel = s.label(
-      title + "  ·  " + name + (server is FixtureServer ? "  ·  Sample" : ""), 2, nil, .semibold)
+      title + (name.isEmpty ? "" : " for " + name), 2, nil, .semibold)
     status = s.label("Loading…", -2, s.muted)
     close = s.button("Close", "xmark") {}
     refresh = s.button("Refresh", "arrow.clockwise") {}
@@ -84,6 +84,10 @@ final class Inspector: Surface {
     for row in doc.subviews {
       let selected = row.subviews.first?.identifier?.rawValue == selectedPath && selectedPath != nil
       row.paint(selected ? s.raised : .clear, 6)
+      for case let stats as NSTextField in row.subviews {
+        stats.textColor = s.muted
+        stats.font = s.font(-4)
+      }
       for case let button as ActionButton in row.subviews {
         button.font = s.font(-2, .medium)
         button.contentTintColor = s.text
@@ -169,7 +173,7 @@ final class Inspector: Surface {
     status.stringValue =
       branch
       + (value.workingTree.filesOmitted == true
-        ? " · File list omitted by server" : " · \(files.count) changed files")
+        ? " (File list omitted by server)" : " (\(files.count) changed files)")
     let canWrite =
       remote is RemoteServer && workspace?.permissions.contains("source-control:write") == true
       && value.refName != nil
@@ -222,12 +226,17 @@ final class Inspector: Surface {
         }
       #endif
       check.state = staged.contains(file.path) ? .on : .off
-      let button = s.button(file.path + "   +\(file.insertions) −\(file.deletions)") {
+      let button = s.button(file.path) {
         [weak self] in self?.diff(file.path)
       }
       button.alignment = .left
       button.lineBreakMode = .byTruncatingMiddle
-      row.subviews = [check, button]
+      let stats = s.label("+\(file.insertions) −\(file.deletions)", -4, s.muted)
+      stats.alignment = .right
+      button.setAccessibilityLabel(
+        "\(file.path), \(file.insertions) added, \(file.deletions) removed")
+      stats.setAccessibilityElement(false)
+      row.subviews = [check, button, stats]
       doc.addSubview(row)
     }
     if let pr = value.pr, pr.state == "open" {
@@ -349,10 +358,13 @@ final class Inspector: Surface {
     doc.frame.size = NSSize(width: list.contentSize.width, height: CGFloat(doc.subviews.count) * 30)
     for (i, row) in doc.subviews.enumerated() {
       row.frame = NSRect(x: 0, y: i * 30, width: Int(doc.bounds.width), height: 30)
-      if row.subviews.count == 2 {
+      if row.subviews.count == 3 {
         row.put(row.subviews[0], 0, 2, 24, 26)
         let x: CGFloat = row.subviews[0].isHidden ? 9 : 26
-        row.put(row.subviews[1], x, 2, row.bounds.width - x, 26)
+        let stats = row.subviews[2]
+        let width = ceil(stats.intrinsicContentSize.width)
+        row.put(row.subviews[1], x, 2, row.bounds.width - x - width - 16, 26)
+        row.put(stats, row.bounds.width - width - 8, 7, width, 18)
       }
     }
     let detailTop = top + l + 6

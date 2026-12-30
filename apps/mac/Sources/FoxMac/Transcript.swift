@@ -116,13 +116,14 @@ final class Transcript: OverlayScroll {
     guard item.role == .tool && item.state == .completed && !item.streaming else { return false }
     switch item.detail {
     case .thinking: return true
-    case .tool(_, _, let code): return code == nil || code == 0
+    case .tool(_, _, let code):
+      return (item.isCommand == true || item.activityVerb != nil) && (code == nil || code == 0)
     default: return false
     }
   }
   private func regroup() {
     for (i, count) in groupSizes {
-      for j in i..<(i + count) where heights[j] == 0 { heights[j] = 36 }
+      for j in i..<(i + count) where heights[j] == 0 { heights[j] = ActivityRow.minimumHeight }
       changed.insert(i)
     }
     groupSizes.removeAll(keepingCapacity: true)
@@ -195,7 +196,7 @@ final class Transcript: OverlayScroll {
     for row in visible.values { row.removeFromSuperview() }
     visible.removeAll()
     changed.removeAll()
-    heights = items.map { $0.role == .tool ? 36 : 64 }
+    heights = items.map { $0.role == .tool ? ActivityRow.minimumHeight : 64 }
     offsets = Array(repeating: 0, count: items.count + 1)
     groupSizes.removeAll()
     regroup()
@@ -360,6 +361,11 @@ final class Transcript: OverlayScroll {
               row.menu = menu
             }
           #endif
+          let previous = i > 0 ? items[i - 1].role : nil
+          let gap: CGFloat =
+            i == 0
+            ? 12
+            : item.role == .user ? 12 : item.role == .assistant && previous != .assistant ? 16 : 0
           let height = row.bind(
             item, width: w, style: style, open: expanded.contains(id), answer: answers[id],
             agent: agent, root: root, proposal: proposal,
@@ -367,7 +373,7 @@ final class Transcript: OverlayScroll {
             toggleGroup: { [weak self] in self?.toggleGroup(id) },
             failure: failures[proposal?.id ?? id],
             toggle: { [weak self] in self?.toggle(id) },
-            respond: { [weak self] value in self?.answer?(id, value) })
+            respond: { [weak self] value in self?.answer?(id, value) }, topGap: gap)
           if height != heights[i] {
             heights[i] = height
             dirty = dirty ?? i

@@ -260,7 +260,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       #endif
       }
       #if FOX_STORE
-        let b = s.button("  " + item.rawValue, icon) { [weak self] in
+        let b = s.button(item.rawValue, icon) { [weak self] in
           self?.page = item
           self?.web = nil
           self?.render()
@@ -670,7 +670,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let p = workspace.p
     let s = workspace.s
     row(
-      "Global  ⌃⌥⌘Space",
+      "Global shortcut (⌃⌥⌘Space)",
       Choice("Global shortcut", ["Off", "Quick Entry"], p.quick == true ? "Quick Entry" : "Off") {
         [weak self] in
         let on = $0 == "Quick Entry"

@@ -476,7 +476,7 @@ import Testing
     c.transcript.toggle(changed.id)
     await c.transcript.waitForDetail(changed.id)
     let change = try #require(c.transcript.items.first { $0.id == changed.id })
-    #expect(change.toolTitle.contains("+4"))
+    #expect(change.activityMetadata.additions == "+4")
     #expect(change.displayText.contains("clamp"))
     c.transcript.toggle(changed.id)
     let tool = try #require(c.transcript.items.last { $0.outputOmitted == true })

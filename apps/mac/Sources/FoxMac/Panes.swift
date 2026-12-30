@@ -13,6 +13,7 @@ extension NSColor {
 
 final class PaneView: Surface, NSSearchFieldDelegate {
   private let state = Surface()
+  private let folderLabel = NSTextField(labelWithString: "")
   private let find = NSSearchField()
   private let tools = Surface()
   #if !FOX_STORE
@@ -29,8 +30,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   func terminalTitle(_ name: String, stopped: Bool = false) {
     program = name
     self.stopped = stopped
-    label.stringValue = name + (folder.isEmpty ? "" : "   ·   " + folder)
-    label.toolTip = label.stringValue
+    label.stringValue = name
+    folderLabel.stringValue = folder
+    folderLabel.toolTip = folder
+    needsLayout = true
     if let palette { state.paint(stopped ? palette.amber : palette.green, 4) }
     state.setAccessibilityLabel(stopped ? name : "Connected")
   }
@@ -42,6 +45,9 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     for b in [close, zoom] { b.contentTintColor = s.muted }
     guard let term = content as? TerminalView else { return }
     palette = s
+    folderLabel.font = s.font(-2)
+    folderLabel.textColor = s.muted
+    folderLabel.lineBreakMode = .byTruncatingMiddle
     #if FOX_STORE
       term.theme = s.terminalTheme
     #else
@@ -164,18 +170,19 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       return
     }
     put(state, 12, 13, 10, 10)
-    let full = program + (folder.isEmpty ? "" : "  ·  " + folder)
-    label.stringValue = full
-    if label.intrinsicContentSize.width > w - 118 { label.stringValue = program }
     #if FOX_STORE
-      put(label, 26, 8, w - 116, 20)
+      let titleWidth = max(0, w - 116)
     #else
-      put(label, 26, 8, w - 142, 20)
+      let titleWidth = max(0, w - 142)
       if let terminalMenu {
         terminalMenu.isHidden = finding || copying
         put(terminalMenu, w - 111, 5, 26, 26)
       }
     #endif
+    let programWidth = min(titleWidth, ceil(label.intrinsicContentSize.width))
+    put(label, 26, 8, programWidth, 20)
+    put(folderLabel, 34 + programWidth, 8, titleWidth - programWidth - 8, 20)
+    folderLabel.isHidden = folder.isEmpty || finding || copying || titleWidth - programWidth < 40
     put(close, w - 31, 5, 26, 26)
     put(zoom, w - 58, 5, 26, 26)
     label.isHidden = finding || copying
@@ -192,8 +199,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     if !hints.isHidden {
       hints.stringValue =
         prefix
-        ? "C tab   % right   \" down   Z zoom   X close\nN/P cycle   1–9 tab   [ copy   / find   ⌃B send"
-        : "Copy mode   ↑↓ move   V select   Y copy   Esc exit"
+        ? "C tab, % right, \" down, Z zoom, X close\nN/P cycle, 1–9 tab, [ copy, / find, ⌃B send"
+        : "Copy mode (↑↓ move, V select, Y copy, Esc exit)"
       #if !FOX_STORE
         if prefix, (content as? TerminalView)?.alternatePrefix == true {
           hints.stringValue = hints.stringValue.replacingOccurrences(
@@ -209,7 +216,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       } else {
         hints.stringValue =
           w > 490
-          ? "Copy mode    ↑↓ move    v select    y copy    Esc exit" : "Copy mode · Esc exit"
+          ? "Copy mode (↑↓ move, V select, Y copy, Esc exit)" : "Copy mode (Esc exit)"
         put(hints, 10, 7, w - 106, 23)
       }
     }

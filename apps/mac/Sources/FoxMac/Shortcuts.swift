@@ -167,7 +167,7 @@ extension Settings {
           field.stringValue = ""
           panel.orderOut(nil)
         }
-      } catch { panel.title = "Send failed · Try again" }
+      } catch { panel.title = "Send failed. Try again." }
     }
   }
 }

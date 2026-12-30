@@ -43,7 +43,7 @@ import FoxKit
       let form = SettingsForm(title: "Recovered drafts", verb: "Done")
       for (index, draft) in workspace.recoveredDrafts.enumerated() {
         let files = draft.files.map(\.name).joined(separator: ", ")
-        let label = files.isEmpty ? "Draft \(index + 1)" : "Draft \(index + 1) · \(files)"
+        let label = files.isEmpty ? "Draft \(index + 1)" : "Draft \(index + 1) (\(files))"
         form.multiline(label, value: draft.text).isEditable = false
       }
       form.present(on: main) { nil }
@@ -237,8 +237,8 @@ import FoxKit
           ["localhost", "127.0.0.1", "::1"].contains(destination?.base.host ?? "")
           ? (Host.current().localizedName ?? info.name) : info.name
       #endif
-      w.status.stringValue = machine + "  ·  Connected"
-      w.status.toolTip = info.name + " · " + info.version
+      w.status.stringValue = machine + " (Connected)"
+      w.status.toolTip = info.name + " " + info.version
       w.report("")
       Task { [weak w] in
         do {
@@ -255,7 +255,7 @@ import FoxKit
         hasTerminalList = false
       #endif
       w.permissions.removeAll()
-      w.status.stringValue = machine + "  ·  Offline"
+      w.status.stringValue = machine + " (Offline)"
       switch state {
       case .connecting: if w.warning.isEmpty { w.report("Connecting…") }
       case .waiting: w.report("Connection lost. Retrying… Your drafts are saved.")

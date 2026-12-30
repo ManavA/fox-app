@@ -244,8 +244,9 @@
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         let versionLabel = [version, build.map { "Build " + $0 }].compactMap { $0 }
         rows.item(
-          "Fox", versionLabel.isEmpty ? "Development build" : versionLabel.joined(separator: " · "),
-          icon: "app.fill", image: Bundle.main.bundleIdentifier == nil ? nil : NSApp.applicationIconImage)
+          "Fox", versionLabel.isEmpty ? "Development build" : versionLabel.joined(separator: ", "),
+          icon: "app.fill",
+          image: Bundle.main.bundleIdentifier == nil ? nil : NSApp.applicationIconImage)
         rows.section("Updates")
         if let updater = workspace.updater {
           let action: ActionButton
@@ -295,7 +296,7 @@
           form.present(on: window) { nil }
         }
         rows.item(
-          "Open-source licences", "Fox and Ghostty · MIT", icon: "doc.text", controls: [licence])
+          "Open-source licences", "Fox and Ghostty (MIT)", icon: "doc.text", controls: [licence])
         return
       }
       guard workspace.connected, let server = workspace.server as? RemoteServer else {
@@ -465,13 +466,13 @@
       if let database {
         rows.item(
           "Database",
-          bytes(database.databaseBytes) + " used · " + bytes(database.reclaimableBytes)
+          bytes(database.databaseBytes) + " used, " + bytes(database.reclaimableBytes)
             + " reclaimable",
           icon: "internaldrive")
       }
       let state =
         report.map {
-          "\($0.counts.removed) removed · \(bytes($0.bytesFreed)) freed · \($0.counts.failed) failed"
+          "\($0.counts.removed) removed, \(bytes($0.bytesFreed)) freed, \($0.counts.failed) failed"
         } ?? "No cleanup recorded yet."
       let clean = rows.action("Clean Up", for: "storage", destructive: true) {
         [weak self, weak rows] in
@@ -527,12 +528,12 @@
           }
         default: break
         }
-        var details = [entry.removed.map { "Before  " + $0 }, entry.added.map { "After  " + $0 }]
+        var details = [entry.removed.map { "Before: " + $0 }, entry.added.map { "After: " + $0 }]
           .compactMap { $0 }
         if let baseline = entry.baseline, let candidate = entry.candidate {
           let total = entry.total.map { " of " + String($0.formatted()) } ?? ""
           details.append(
-            "Results  \(baseline.formatted())\(total) before · \(candidate.formatted())\(total) after"
+            "Results: \(baseline.formatted())\(total) before, \(candidate.formatted())\(total) after"
           )
         }
         rows.item(
@@ -546,15 +547,15 @@
           let active = lesson.on == true && !lesson.disabled
           var details: [String] = []
           if let uses = lesson.uses {
-            details.append("With rule  \(uses.given - uses.givenFailures)/\(uses.given) passed")
+            details.append("With rule: \(uses.given - uses.givenFailures)/\(uses.given) passed")
             details.append(
-              "Without rule  \(uses.heldOut - uses.heldOutFailures)/\(uses.heldOut) passed")
+              "Without rule: \(uses.heldOut - uses.heldOutFailures)/\(uses.heldOut) passed")
           }
           let control = ruleButton(
             active ? "Undo" : "Use", lesson.text,
             active ? "disable-lesson" : "use-lesson", lesson.id, rows, server)
           rows.item(
-            lesson.text, lesson.project + (active ? " · Active" : " · Off"),
+            lesson.text, lesson.project + (active ? " (Active)" : " (Off)"),
             icon: "book", details: details, controls: [control], multilineTitle: true)
         }
       }
@@ -768,7 +769,7 @@
       switch step.step {
       case "code":
         rows.item(
-          step.code.map { "Pairing code  " + $0 } ?? "Pairing code",
+          step.code.map { "Pairing code: " + $0 } ?? "Pairing code",
           "Enter this code and the address on the other computer.", icon: "link",
           details: step.addresses ?? [], controls: [refresh, cancel])
       case "confirm":
@@ -777,7 +778,7 @@
         let state =
           waiting ? "Waiting for the other computer." : "Check the code on both computers."
         var actions: [NSView] = [refresh, cancel]
-        var details = step.digits.map { ["Code  " + $0] } ?? []
+        var details = step.digits.map { ["Code: " + $0] } ?? []
         if step.replaces == true || step.linked == true {
           details.append("This computer already has a connection with that identity.")
         }

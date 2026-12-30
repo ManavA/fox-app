@@ -168,7 +168,7 @@
             thread.threadId, environment: source.environmentId, title: thread.title)
           rows.item(
             thread.title,
-            source.label + (thread.failed == true ? " · Failed" : " · Waiting for a reply"),
+            source.label + (thread.failed == true ? " (Failed)" : " (Waiting for a reply)"),
             icon: "bubble.left",
             controls: open)
         }
@@ -203,7 +203,7 @@
         rows.item(
           worker.title,
           [machine ?? "Paired computer", worker.pendingRequest?.summary].compactMap { $0 }
-            .joined(separator: " · "), icon: "bubble.left", controls: open)
+            .joined(separator: ", "), icon: "bubble.left", controls: open)
       }
       if sources == nil || groups == nil {
         rows.item(
@@ -282,14 +282,14 @@
             })
         }
         rows.item(
-          group.title, group.stoppedAt == nil ? "Lead chat" : "Lead chat · Stopped",
+          group.title, group.stoppedAt == nil ? "Lead chat" : "Lead chat (Stopped)",
           icon: "person.crop.circle.badge.checkmark", controls: leadActions)
         for worker in group.workers {
           let machine =
             groups.computers?.first { $0.environmentId == worker.environmentId }?.label
             ?? (worker.environmentId == group.environmentId ? "This computer" : "Paired computer")
           let state = [machine, worker.state.capitalized, worker.duration].compactMap { $0 }
-            .joined(separator: " · ")
+            .joined(separator: ", ")
           let provider = workspace?.providers.first { $0.instanceId == worker.provider }
           var actions: [NSView] = []
           if let id = worker.threadId, worker.environmentId == group.environmentId {
@@ -396,7 +396,7 @@
           }
           confirm(
             "Stop these programs?",
-            running.map { $0.name + " · " + $0.command }.joined(separator: "\n"),
+            running.map { $0.name + ": " + $0.command }.joined(separator: "\n"),
             verb: "Stop and Continue"
           ) {
             await self.chooseRace(
@@ -422,8 +422,8 @@
         let sources = candidate.sources.filter { $0 == "codex" || $0 == "claudeAgent" }
           .map { $0 == "codex" ? "Codex" : "Claude Code" }
         let state =
-          "\(candidate.threadCount) chats · " + sources.joined(separator: ", ")
-          + (candidate.alreadyImported ? " · Previously imported" : "")
+          "\(candidate.threadCount) chats from " + sources.joined(separator: ", ")
+          + (candidate.alreadyImported ? " (Previously imported)" : "")
         let action = rows.action("Import", for: candidate.title) { [weak self] in
           guard let self, let workspace else { return }
           confirm(

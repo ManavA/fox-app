@@ -1,10 +1,10 @@
 import AppKit
 import CryptoKit
 import Foundation
-import FoxKit
 import FoxTerm
 import Testing
 
+@testable import FoxKit
 @testable import FoxMac
 
 @Test func preserveSelection() throws {
@@ -540,4 +540,111 @@ import Testing
   let cleared = settings.assign(nil, to: cmd)
   #expect(cleared)
   #expect(app.workspace.commands.first { $0.title == cmd.title }?.key == "")
+}
+
+@Test @MainActor func sidebarCountsMatchOpenSections() throws {
+  let sidebar = SourceList(Style(Preferences()))
+  let snapshot = Data(
+    #"""
+    {"kind":"snapshot","snapshot":{"snapshotSequence":1,"projects":[
+      {"id":"p","title":"Project","workspaceRoot":"/sample"},
+      {"id":"empty","title":"Empty","workspaceRoot":"/empty"}
+    ],"threads":[
+      {"id":"done","projectId":"p","title":"Done chat","status":"completed","updatedAt":"2026-04-01T10:00:04Z","lineage":{}},
+      {"id":"pin","projectId":"p","title":"Pinned chat","status":"completed","updatedAt":"2026-04-01T10:00:03Z","lineage":{}},
+      {"id":"wait","projectId":"p","title":"Waiting chat","status":"waiting","updatedAt":"2026-04-01T10:00:02Z","lineage":{}},
+      {"id":"worker","projectId":"p","title":"Worker","status":"completed","updatedAt":"2026-04-01T10:00:01Z","lineage":{"parentThreadId":"done","relationshipToParent":"subagent"}}
+    ],"archivedThreads":[
+      {"id":"archived","projectId":"p","title":"Archived chat","status":"completed","updatedAt":"2026-04-01T10:00:00Z","lineage":{}}
+    ]}}
+    """#.utf8)
+  let decoder = JSONDecoder()
+  var shell = ShellProjection()
+  let updated = shell.apply(try decoder.decode(WireShell.self, from: snapshot))
+  #expect(updated)
+  sidebar.pins = ["pin", "wait", "archived", "worker"]
+  sidebar.opened = ["p"]
+  sidebar.update(shell.state, nil)
+  for (name, ids) in [
+    ("Needs you", ["wait"]), ("Pinned", ["pin"]), ("Done", ["done"]),
+    ("Project", ["done", "pin", "wait"]), ("Empty", []),
+  ] {
+    let index = try #require(sidebar.entries.firstIndex { $0.name == name })
+    let header = sidebar.entries[index]
+    #expect(header.count == ids.count)
+    #expect(header.countLabel == (ids.isEmpty ? nil : String(ids.count)))
+    if name == "Done" { #expect(header.accessibilityName == "Done, 1 chat") }
+    let rows = sidebar.entries.dropFirst(index + 1).prefix { $0.chat != nil }
+    #expect(Set(rows.compactMap { $0.chat?.id }) == Set(ids))
+  }
+  let removed = Data(
+    #"""
+    {"kind":"thread.removed","sequence":2,"location":"active","threadId":"pin"}
+    """#.utf8)
+  let archived = shell.apply(try decoder.decode(WireShell.self, from: removed))
+  #expect(archived)
+  sidebar.update(shell.state, nil)
+  #expect(!sidebar.entries.contains { $0.name == "Pinned" || $0.chat?.id == "pin" })
+  #expect(sidebar.entries.first { $0.name == "Project" }?.count == 2)
+
+  let removedParent = Data(
+    #"""
+    {"kind":"thread.removed","sequence":3,"location":"active","threadId":"done"}
+    """#.utf8)
+  let parentArchived = shell.apply(try decoder.decode(WireShell.self, from: removedParent))
+  #expect(parentArchived)
+  sidebar.update(shell.state, nil)
+  #expect(sidebar.entries.first { $0.name == "Project" }?.count == 1)
+  #expect(sidebar.entries.filter { $0.chat?.id == "worker" }.count == 1)
+}
+
+@Test @MainActor func activityLayoutAt700Points() throws {
+  _ = NSApplication.shared
+  for look in [Look.paper, .terminal] {
+    var preferences = Preferences()
+    preferences.look = look
+    let style = Style(preferences)
+    let view = ActivityRow()
+    let command =
+      "swift test " + String(repeating: "--skip test_from_another_target ", count: 25)
+      + "--filter DistanceTests"
+    let height = view.bind(
+      width: 668, style: style, title: "Ran", value: command,
+      trailing: ("exit 1", "12.4 s", nil, nil), open: false, toggle: {})
+    view.setFrameSize(.init(width: 668, height: height))
+    let right = view.metadata.filter { !$0.isHidden }
+    let fields = [view.verb, view.subject] + right
+    #expect(view.title.isEmpty)
+    #expect(view.verb.frame.width > view.verb.intrinsicContentSize.width)
+    #expect(view.verb.stringValue == "Ran")
+    #expect(view.subject.stringValue == command)
+    #expect(view.subject.lineBreakMode == .byTruncatingMiddle)
+    #expect(view.subject.frame.width < view.subject.intrinsicContentSize.width)
+    let baseline = view.verb.frame.minY + view.verb.firstBaselineOffsetFromTop
+    #expect(abs((view.subject.font?.xHeight ?? 0) - (view.verb.font?.xHeight ?? 0)) < 0.25)
+    for field in fields {
+      #expect(abs(field.frame.minY + field.firstBaselineOffsetFromTop - baseline) < 0.1)
+      #expect(field.frame.minY >= 0 && field.frame.maxY <= height)
+    }
+    for (first, next) in zip(fields, fields.dropFirst()) {
+      #expect(first.frame.maxX < next.frame.minX)
+    }
+    #expect(view.chevron.frame.maxX < view.verb.frame.minX)
+    #expect(right.last?.frame.maxX == view.bounds.maxX)
+    #expect(right.map(\.stringValue) == ["exit 1", "12.4 s"])
+    for label in right { #expect(label.frame.width >= label.intrinsicContentSize.width) }
+
+    var item = ChatMessage(id: "edit", role: .diff, text: "", createdAt: .now)
+    item.detail = .diff(path: "Sources/Distance.swift", patch: "-old\n+new")
+    item.duration = 0.9
+    let edit = item.activityMetadata
+    #expect(edit.duration == nil && edit.additions == "+1" && edit.deletions == "−1")
+    item.detail = .tool(input: "git diff --check", output: nil, exitCode: 0)
+    #expect(item.activityMetadata.exit == nil)
+    item.isCommand = true
+    item.state = .failed
+    #expect(item.activityTitle.verb == "Command failed")
+    item.state = .interrupted
+    #expect(item.activityTitle.verb == "Stopped command")
+  }
 }

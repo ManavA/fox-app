@@ -42,6 +42,67 @@ extension WireMessage {
   }
 }
 extension WireItem {
+  var isWorkspacePreparation: Bool {
+    if type == "command_execution", case .string("Preparing workspace") = input { return true }
+    guard status == "cancelled" else { return false }
+    return type == "run_interrupt_request" || type == "run_interrupt_result"
+      || (type == "error" && failureField("code") == Wire.workspacePreparationFailure)
+  }
+
+  var withdrawnReplyID: String? {
+    guard type == "assistant_message", status == "cancelled", text == "",
+      textOmitted != true, attachments?.isEmpty != false
+    else { return nil }
+    return messageId
+  }
+
+  private func failureField(_ key: String) -> String? {
+    guard case .object(let fields) = failure, case .string(let value) = fields[key] else {
+      return nil
+    }
+    return value
+  }
+
+  private var toolPath: String? {
+    guard case .object(let arguments) = input else { return nil }
+    for key in ["file_path", "path", "filePath"] {
+      if case .string(let path) = arguments[key] { return path }
+    }
+    return nil
+  }
+
+  private var errorTitle: String {
+    let limit = failureField("class") == "usage_limit"
+    let standard = limit ? "Usage limit reached" : "Provider error"
+    guard let retry else {
+      if limit { return standard }
+      let name = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      return name.isEmpty ? standard : name
+    }
+    let count = retry.maxAttempts.map { "\(retry.attempt)/\($0)" } ?? String(retry.attempt)
+    let tries = retry.attempt == 1 ? "retry" : "retries"
+    switch status {
+    case "running": return "Retrying provider (\(count))"
+    case "completed": return "Provider recovered (\(count) \(tries))"
+    case "failed": return "\(standard) after \(count) \(tries)"
+    default: return "Provider retry stopped (\(count))"
+    }
+  }
+
+  private var compactionTitle: String {
+    switch status {
+    case "failed": return "Context compaction failed"
+    case "cancelled", "interrupted": return "Context compaction stopped"
+    case "pending", "running", "waiting": return "Compacting context"
+    default:
+      if let beforeTokenCount, let afterTokenCount {
+        return
+          "Context compacted \(beforeTokenCount.formatted()) → \(afterTokenCount.formatted()) tokens"
+      }
+      return "Context compacted"
+    }
+  }
+
   private var patch: String? {
     if let diffStr, !diffStr.isEmpty { return diffStr }
     guard let oldStr, let newStr, oldStr != newStr else { return nil }
@@ -77,6 +138,13 @@ extension WireItem {
       id: id, role: .tool, text: title ?? toolName ?? type ?? "", createdAt: time,
       streaming: streaming ?? false, requestID: requestId, runID: runId,
       state: RowState(rawValue: status ?? "") ?? .idle)
+    if isWorkspacePreparation {
+      guard let deferredWork else { return nil }
+      return ChatMessage(
+        id: id, role: .system,
+        text: deferredWork.itemCount == 1 ? "1 step" : "\(deferredWork.itemCount) steps",
+        createdAt: time, runID: runId, state: row.state)
+    }
     switch type {
     case "reasoning":
       row.text = text ?? ""
@@ -88,15 +156,74 @@ extension WireItem {
           createdAt: time, streaming: streaming ?? false, runID: runId, state: row.state,
           proposedPlan: true)
     #endif
-    case "command_execution", "dynamic_tool", "file_search", "web_search":
+    case "command_execution":
       row.detail = .tool(input: input?.display, output: output?.display, exitCode: exitCode)
+    case "dynamic_tool":
+      let name = toolName ?? title ?? "Tool"
+      let verb =
+        ["read", "read_file", "fileread", "view_file"].contains(name.lowercased())
+        ? "Read" : toolSource?.name ?? "Used"
+      row.activityVerb = verb
+      row.activitySubject = verb == "Read" ? toolPath ?? title ?? name : title ?? name
+      row.detail = .tool(input: input?.display, output: output?.display, exitCode: nil)
+    case "file_search", "web_search":
+      row.activityVerb = type == "file_search" ? "Searched files" : "Searched the web"
+      row.activitySubject = pattern ?? patterns?.joined(separator: ", ") ?? title
+      row.detail = .tool(input: row.activitySubject, output: nil, exitCode: nil)
+    case "subagent":
+      guard raceWorker != true || deferredWork != nil else { return nil }
+      let name = title?.replacingOccurrences(
+        of: "^Subagent:\\s*", with: "", options: [.regularExpression, .caseInsensitive])
+      row.activityVerb = "Subagent"
+      if let name, name.hasPrefix("/root/") {
+        row.activitySubject =
+          (name as NSString).lastPathComponent
+          .replacingOccurrences(of: "_", with: " ").capitalized
+      } else {
+        row.activitySubject = name
+      }
+      row.detail = .tool(input: prompt, output: result ?? progress, exitCode: nil)
     case "file_change":
       row = ChatMessage(
         id: id, role: .diff, text: diffStr ?? fileName ?? "", createdAt: time, runID: runId,
         state: row.state, detail: .diff(path: fileName ?? "", patch: patch))
-    case "checkpoint":
-      guard let scopeId, let checkpointId else { return nil }
-      row.detail = .checkpoint(scopeID: scopeId, checkpointID: checkpointId)
+    case "error", "handoff", "handoff_request", "compaction", "run_interrupt_result",
+      "notification", "system_notice", "fork", "thread_created":
+      let body: String?
+      switch type {
+      case "error":
+        row.text = errorTitle
+        body = failureField("message")
+      case "handoff":
+        if continuedAfterLimit == true, row.state != .failed, let target = toProviderInstanceId {
+          row.text = "Continued with " + target
+        } else {
+          row.text = "Context handoff"
+        }
+        body = summary
+      case "handoff_request":
+        row.text = "Move this chat"
+        body = failure?.display ?? acceptedLabel ?? label
+      case "compaction":
+        row.text = compactionTitle
+        body = summary
+      case "run_interrupt_result":
+        row.text = "Run interrupted"
+        body = message
+      case "notification":
+        row.text = summary ?? row.text
+        body = detail
+      case "system_notice":
+        row.text = message ?? row.text
+        body = nil
+      case "fork":
+        row.text = "Chat forked"
+        body = nil
+      default:
+        row.text = "Chat created"
+        body = nil
+      }
+      row.detail = .tool(input: nil, output: body, exitCode: nil)
     case "approval_request":
       let choices =
         options ?? [
@@ -174,8 +301,15 @@ struct Cursor {
   private(set) var rowIDs: [String: Set<String>] = [:]
   private(set) var queued: Set<String> = []
   private(set) var userRows: [String: ChatMessage] = [:]
+  private var compactPrompts: Set<String> = []
+  private var compactions: Set<String> = []
+  private var compactStops: [String: String] = [:]
   var sequence: Int?
   var log: String?
+  init(sequence: Int? = nil, log: String? = nil) {
+    self.sequence = sequence
+    self.log = log
+  }
   var after: Int? { log == nil ? nil : sequence }
   mutating func advance(_ next: Int?) -> Bool {
     guard let next, next > (sequence ?? -1) else { return false }
@@ -249,8 +383,12 @@ extension Cursor {
       self = Cursor(sequence: item.snapshotSequence)
       queued = Set((p.runs ?? []).filter { $0.status == "queued" }.map(\.userMessageId))
       hidden = Set((p.runs ?? []).filter { $0.status == "rolled_back" }.map(\.id))
-      let rows =
-        p.messages.compactMap { visible(project($0)) } + p.turnItems.compactMap { visible($0.row) }
+      compactions = Set(p.turnItems.filter { $0.type == "compaction" }.compactMap(\.runId))
+      let withdrawn = Set(p.turnItems.compactMap(\.withdrawnReplyID))
+      let messages = p.messages.filter { !withdrawn.contains($0.id) }.compactMap {
+        visible(project($0))
+      }
+      let rows = messages + p.turnItems.compactMap { visible(project($0)) }
       return .snapshot(rows.sorted { $0.createdAt < $1.createdAt })
     }
     guard advance(item.sequence), let event = item.event else { return nil }
@@ -281,7 +419,13 @@ extension Cursor {
       }
     }
     if let message = event.message { return visible(project(message)).map(ChatUpdate.upsert) }
-    if let row = visible(event.item?.row) { return .upsert(row) }
+    if let item = event.item {
+      if let reply = item.withdrawnReplyID { return .remove(reply) }
+      if let row = visible(project(item, remove: remove)) { return .upsert(row) }
+      if let id = item.id, let run = item.runId, rowIDs[run]?.remove(id) != nil {
+        return .remove(id)
+      }
+    }
     return nil
   }
 
@@ -291,9 +435,31 @@ extension Cursor {
     rowIDs[run, default: []].insert(row.id)
     return row
   }
+  private mutating func project(
+    _ item: WireItem, remove: (ChatUpdate) -> Void = { _ in }
+  ) -> ChatMessage? {
+    guard let run = item.runId, compactPrompts.contains(run) else { return item.row }
+    if item.type == "compaction" {
+      compactions.insert(run)
+      if let stop = compactStops.removeValue(forKey: run) {
+        rowIDs[run]?.remove(stop)
+        remove(.remove(stop))
+      }
+    } else if item.type == "run_interrupt_result" {
+      if compactions.contains(run) { return nil }
+      if !item.isWorkspacePreparation { compactStops[run] = item.id }
+    }
+    return item.row
+  }
+
   private mutating func project(_ message: WireMessage) -> ChatMessage {
     var row = message.row
     if row.role == .user {
+      if let run = row.runID, row.attachments.isEmpty,
+        row.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "/compact"
+      {
+        compactPrompts.insert(run)
+      }
       if queued.contains(row.id) { row.state = .queued }
       userRows[row.id] = row
     }

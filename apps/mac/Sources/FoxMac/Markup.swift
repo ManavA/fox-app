@@ -266,22 +266,108 @@ extension Style {
   }
 }
 
+final class ActivityRow: ActionButton {
+  static let minimumHeight: CGFloat = 26
+  let chevron = NSImageView()
+  let verb = NSTextField(labelWithString: "")
+  let subject = NSTextField(labelWithString: "")
+  private let exit = NSTextField(labelWithString: "")
+  private let duration = NSTextField(labelWithString: "")
+  private let additions = NSTextField(labelWithString: "")
+  private let deletions = NSTextField(labelWithString: "")
+  var metadata: [NSTextField] { [exit, duration, additions, deletions] }
+
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    super.hitTest(point) == nil ? nil : self
+  }
+
+  func bind(
+    width: CGFloat, style: Style, title: String, value: String? = nil,
+    trailing: (String?, String?, String?, String?) = (nil, nil, nil, nil),
+    open: Bool, toggle: @escaping () -> Void
+  ) -> CGFloat {
+    isBordered = false
+    self.title = ""
+    target = self
+    action = #selector(ActionButton.invoke)
+    run = toggle
+    setInteraction(hover: style.hover, pressed: style.pressed)
+    let font = style.font(-2)
+    let mono = style.font(-2, mono: true)
+    subject.font = mono.withSize(mono.pointSize * font.xHeight / mono.xHeight)
+    subject.lineBreakMode = .byTruncatingMiddle
+    subject.stringValue = String((value ?? "").prefix { !$0.isNewline })
+    subject.textColor = style.text
+    verb.font = font
+    verb.lineBreakMode = .byTruncatingTail
+    verb.stringValue = String(title.prefix { !$0.isNewline })
+    verb.textColor = style.muted
+    let values = [
+      (trailing.0, style.red), (trailing.1, style.muted),
+      (trailing.2, style.muted), (trailing.3, style.muted),
+    ]
+    for (label, (text, color)) in zip(metadata, values) {
+      label.font = font
+      label.stringValue = text ?? ""
+      label.textColor = color
+      label.isHidden = text == nil
+    }
+    chevron.image = NSImage(
+      systemSymbolName: open ? "chevron.down" : "chevron.right", accessibilityDescription: nil
+    )?.withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+    chevron.contentTintColor = style.muted
+    let fullTitle =
+      ([verb.stringValue, value] + metadata.map { $0.isHidden ? nil : $0.stringValue })
+      .compactMap { $0 }.joined(separator: ", ")
+    toolTip = fullTitle
+    setAccessibilityLabel((open ? "Collapse " : "Expand ") + fullTitle)
+    setAccessibilityChildren([])
+
+    let height = max(
+      Self.minimumHeight, ceil(max(verb.fittingSize.height, subject.fittingSize.height)) + 6)
+    let baseline = (height - ceil(verb.fittingSize.height)) / 2 + verb.firstBaselineOffsetFromTop
+    func place(_ label: NSTextField, x: CGFloat, width: CGFloat) {
+      put(
+        label, x, baseline - label.firstBaselineOffsetFromTop, width, ceil(label.fittingSize.height)
+      )
+    }
+    put(chevron, 0, (height - 12) / 2, 12, 12)
+    var right = width
+    for label in metadata.reversed() where !label.isHidden {
+      let natural = ceil(label.intrinsicContentSize.width)
+      right -= natural
+      place(label, x: right, width: natural)
+      right -= 8
+    }
+    let left: CGFloat = 18
+    let verbWidth = min(ceil(verb.intrinsicContentSize.width) + 6, max(0, right - left))
+    place(verb, x: left, width: verbWidth)
+    let subjectX = min(right, left + verbWidth + 6)
+    subject.isHidden = subject.stringValue.isEmpty
+    place(subject, x: subjectX, width: right - subjectX)
+    return height
+  }
+}
+
 final class MessageRow: Surface {
   var thread: String?
   var openWeb: (() -> Void)?
   weak var remote: (any ProjectReader)?
   private let box = Surface()
   private lazy var body = NSTextField(wrappingLabelWithString: "")
-  private var disclosureButton: ActionButton?
+  private let disclosureButton = ActivityRow()
+  private let groupButton = ActivityRow()
   private var tinted = false
 
   func bind(
     _ item: ChatMessage, width: CGFloat, style s: Style, open: Bool, answer: String?,
     agent: String, root: String?, proposal: ChatMessage?, groupCount: Int?, showGroup: Bool,
     toggleGroup: @escaping () -> Void, failure: String?,
-    toggle: @escaping () -> Void, respond: @escaping (String) -> Void
+    toggle: @escaping () -> Void, respond: @escaping (String) -> Void, topGap: CGFloat = 0
   ) -> CGFloat {
-    for child in box.subviews where child !== disclosureButton && !(child is NSTextField) {
+    for child in box.subviews
+    where child !== disclosureButton && child !== groupButton && child !== body {
       child.removeFromSuperview()
     }
     let column = max(0, min(s.column, width - 32))
@@ -293,7 +379,7 @@ final class MessageRow: Surface {
       || (item.role == .assistant && item.text.hasPrefix("<think>"))
     let question = item.role == .question && !item.responses.isEmpty
     let user = item.role == .user
-    let inset: CGFloat = user ? 10 : question ? 14 : open && disclosure ? 10 : 2
+    let inset: CGFloat = user ? 10 : question ? 14 : 0
     var bubbleMessage = item
     if user { bubbleMessage.text = item.displayText }
     let userContent = user ? s.rich(bubbleMessage) : nil
@@ -305,64 +391,36 @@ final class MessageRow: Surface {
     }
     let x = user ? left + column - w : left
     var y: CGFloat = inset
+    groupButton.isHidden = groupCount == nil
     if let groupCount {
-      let group = s.button(
-        "  \(groupCount) steps", showGroup ? "chevron.down" : "chevron.right", toggleGroup)
-      group.imagePosition = .imageLeading
-      group.alignment = .left
-      group.contentTintColor = s.muted
-      box.put(group, 2, 2, w - 4, 24)
+      let height = groupButton.bind(
+        width: w, style: s, title: "\(groupCount) steps", open: showGroup, toggle: toggleGroup)
+      box.put(groupButton, 0, y, w, height)
+      y += height
       if !showGroup {
-        disclosureButton?.isHidden = true
-        (box.subviews.first { $0 is NSTextField })?.isHidden = true
+        disclosureButton.isHidden = true
+        body.isHidden = true
         if tinted {
           box.paint(.clear)
           tinted = false
         }
-        put(box, x, 4, w, 28)
-        return 36
+        put(box, x, topGap, w, y)
+        return topGap + y
       }
-      y += 28
     }
-    disclosureButton?.isHidden = !disclosure
+    disclosureButton.isHidden = !disclosure
     if disclosure {
-      let title = "  " + item.toolTitle
-      let control = disclosureButton ?? s.button(title, nil, toggle)
-      disclosureButton = control
-      control.title = title
-      control.toolTip = item.text
-      control.run = toggle
-      control.image = NSImage(
-        systemSymbolName: open ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
-      control.imagePosition = .imageLeading
-      control.alignment = .left
-      control.lineBreakMode = .byTruncatingMiddle
-      control.font = s.font(-2, .medium)
-      control.contentTintColor = item.state == .failed ? s.red : s.muted
-      if item.isCommand == true, case .tool(let input, _, _) = item.detail {
-        let command = String((input ?? item.text).prefix { !$0.isNewline })
-        let display = NSMutableAttributedString(
-          string: title,
-          attributes: [
-            .font: control.font ?? s.font(-2),
-            .foregroundColor: item.state == .failed ? s.red : s.muted,
-          ])
-        let range = (title as NSString).range(
-          of: command, options: [],
-          range: NSRange(
-            location: 6, length: max(0, (title as NSString).length - 6)))
-        if !command.isEmpty && range.location != NSNotFound {
-          display.replaceCharacters(in: range, with: s.highlight(command, language: "shell"))
-        }
-        let truncation = NSMutableParagraphStyle()
-        truncation.lineBreakMode = .byTruncatingMiddle
-        display.addAttribute(
-          .paragraphStyle, value: truncation, range: NSRange(location: 0, length: display.length))
-        control.attributedTitle = display
+      let (verb, subject) = item.activityTitle
+      let relative = subject.map { name in
+        guard let root, name.hasPrefix(root + "/") else { return name }
+        return String(name.dropFirst(root.count + 1))
       }
-      control.setAccessibilityLabel((open ? "Collapse " : "Expand ") + title)
-      box.put(control, inset, y, w - 2 * inset, 24)
-      y += 26
+      let height = disclosureButton.bind(
+        width: w, style: s, title: verb, value: relative, trailing: item.activityMetadata,
+        open: open, toggle: toggle)
+      box.put(disclosureButton, 0, y, w, height)
+      y += height
+      if open { y += 4 }
     }
     if !disclosure, item.role == .assistant, item.text.contains("```") || item.text.contains("![") {
       body.isHidden = true
@@ -385,7 +443,7 @@ final class MessageRow: Surface {
         }
       }
       if item.needsBody { content.text += "\n" + (failure ?? "Loading…") }
-      if case .tool(let input, let output, _) = item.detail, input != nil, let output,
+      if case .tool(_, let output, _) = item.detail, let output,
         !output.isEmpty
       {
         content.text = output
@@ -417,15 +475,16 @@ final class MessageRow: Surface {
       }
       body.attributedStringValue = value
       body.setAccessibilityLabel(user ? "You" : item.role.rawValue.capitalized)
-      let measure = w - inset * 2
+      let bodyInset: CGFloat = disclosure ? 18 : inset
+      let measure = w - bodyInset - inset
       let height =
         ceil(
           body.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: measure, height: 1_000_000))
             .height) + 2
-      box.put(body, inset, y, measure, height)
+      box.put(body, bodyInset, y, measure, height)
       y += height
     } else {
-      (box.subviews.first { $0 is NSTextField })?.isHidden = true
+      body.isHidden = true
     }
     for file in item.attachments {
       let button = PreviewButton(file.name, style: s)
@@ -447,7 +506,8 @@ final class MessageRow: Surface {
       for (index, choice) in item.responses.enumerated() {
         let b = s.button(choice) { respond(choice) }
         if case .approval = item.detail, index < 9 {
-          b.title = choice + "   ⌥⌘" + String(index + 1)
+          b.title = "\(choice) (⌥⌘\(index + 1))"
+          b.toolTip = b.title
         }
         b.isEnabled = answer == nil
         let selected = answer == choice
@@ -475,7 +535,8 @@ final class MessageRow: Surface {
       box.paint(.clear)
       tinted = false
     }
-    put(box, x, 4, w, y)
-    return y + (disclosure ? 6 : 14)
+    let bottom: CGFloat = disclosure ? (open ? 8 : 0) : 8
+    put(box, x, topGap, w, y)
+    return topGap + y + bottom
   }
 }

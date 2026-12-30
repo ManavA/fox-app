@@ -97,6 +97,7 @@ final class SidebarAction: ActionButton {
   static let labelX: CGFloat = 30
   let icon = NSImageView()
   let label: NSTextField
+  var trailingInset: CGFloat = 26
   init(_ title: String, _ symbol: String?, _ style: Style, _ action: @escaping () -> Void) {
     label = style.label(title, -1, style.sidebarText, .medium)
     super.init(frame: .zero)
@@ -123,7 +124,8 @@ final class SidebarAction: ActionButton {
     let height = ceil(label.fittingSize.height)
     put(icon, Self.iconX, floor((bounds.height - 16) / 2), 16, 16)
     put(
-      label, Self.labelX, floor((bounds.height - height) / 2), bounds.width - Self.labelX - 26,
+      label, Self.labelX, floor((bounds.height - height) / 2),
+      bounds.width - Self.labelX - trailingInset,
       height)
   }
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -140,6 +142,15 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var fold: String?
     var summary: String?
     var depth: Int?
+    var count: Int?
+    var countLabel: String? {
+      guard let count, count > 0 else { return nil }
+      return String(count)
+    }
+    var accessibilityName: String {
+      guard let count, count > 0 else { return name }
+      return "\(name), \(count) \(count == 1 ? "chat" : "chats")"
+    }
   }
   var entries = [Entry]()
   var stopGroup: ((Chat) -> Void)?
@@ -207,11 +218,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     self.active = active
     entries = []
     let sorted = shell.chats.sorted { $0.updatedAt > $1.updatedAt }
+    let rootChats = sorted.filter { $0.parentID == nil }
     func section(_ name: String, _ rows: [Chat], project: Project? = nil) {
       if rows.isEmpty && project == nil { return }
       let key = project.map { "project:" + $0.id } ?? name
       entries.append(
-        Entry(name: name + "   " + String(rows.count), project: project))
+        Entry(name: name, project: project, count: rows.count))
       if let project, !opened.contains(project.id) { return }
       var shown = rows
       if rows.count > 6 && !expanded.contains(key) {
@@ -239,24 +251,28 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     for state in ChatStatus.allCases {
       if state == .done {
-        section("Pinned", sorted.filter { !$0.needsYou && pins.contains($0.id) })
+        section("Pinned", rootChats.filter { !$0.needsYou && pins.contains($0.id) })
       }
       section(
-        state.title, sorted.filter { $0.status == state && ($0.needsYou || !pins.contains($0.id)) })
+        state.title,
+        rootChats.filter { $0.status == state && ($0.needsYou || !pins.contains($0.id)) })
     }
-    if !shell.groups.isEmpty {
+    let tree = shell.agentTree
+    let grouped = Set(tree.map { $0.0.id })
+    let ungrouped = sorted.filter { $0.parentID != nil && !grouped.contains($0.id) }
+    if !tree.isEmpty || !ungrouped.isEmpty {
       entries.append(Entry(name: "Agent groups"))
-      for (chat, depth) in shell.agentTree {
+      for (chat, depth) in tree + ungrouped.map({ ($0, 0) }) {
         entries.append(
           Entry(
             name: chat.title, chat: chat,
-            summary: (depth == 0 ? "Lead" : "Worker") + " · " + chat.status.title, depth: depth))
+            summary: chat.parentID == nil ? "Lead chat" : "Worker chat", depth: depth))
       }
     }
     entries.append(Entry(name: "Projects"))
     for p in shell.projects {
       section(
-        p.name, sorted.filter { $0.projectID == p.id }, project: p)
+        p.name, rootChats.filter { $0.projectID == p.id }, project: p)
     }
     table.reloadData()
     if let i = entries.firstIndex(where: { $0.chat?.id == active && active != nil }) {
@@ -296,12 +312,23 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       cell.put(b, 12, 0, w - 16, h)
       return cell
     }
+    func addCount(to view: NSView, rightInset: CGFloat, y: CGFloat, height: CGFloat) -> CGFloat {
+      guard let digits = e.countLabel else { return 0 }
+      let count = s.label(digits, -4, s.sidebarMuted)
+      count.alignment = .right
+      count.setAccessibilityElement(false)
+      count.autoresizingMask = [.minXMargin]
+      let width = ceil(count.intrinsicContentSize.width)
+      view.put(count, w - rightInset - width, y, width, height)
+      return width + 8
+    }
     if let project = e.project {
       let open = opened.contains(project.id)
       let b = SidebarAction(e.name, nil, s) { [weak self] in
         self?.toggleProject(project.id)
       }
-      b.setAccessibilityLabel((open ? "Collapse " : "Expand ") + project.name)
+      b.setAccessibilityLabel(e.accessibilityName)
+      b.setAccessibilityHelp(open ? "Collapse project" : "Expand project")
       b.autoresizingMask = [.width]
       cell.put(b, 0, 0, w, h)
       let badge = Surface()
@@ -323,11 +350,20 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         accessibilityDescription: nil)
       chevron.contentTintColor = s.sidebarMuted
       chevron.autoresizingMask = [.minXMargin]
-      b.put(chevron, w - 24, floor((h - 12) / 2), 12, 12)
+      b.put(chevron, w - 21, floor((h - 12) / 2), 12, 12)
+      let countHeight = s.size + 2
+      b.trailingInset =
+        26
+        + addCount(
+          to: b, rightInset: 26, y: floor((h - countHeight) / 2), height: countHeight)
       return cell
     }
     guard let chat = e.chat else {
-      cell.put(s.label(e.name, -3, s.sidebarMuted, .semibold), 8, 3, w - 10, 18)
+      let countWidth = addCount(to: cell, rightInset: 9, y: 3, height: 18)
+      let label = s.label(e.name, -3, s.sidebarMuted, .semibold)
+      label.setAccessibilityLabel(e.accessibilityName)
+      label.autoresizingMask = [.width]
+      cell.put(label, 8, 3, w - 17 - countWidth, 18)
       return cell
     }
     let selected = chat.id == active

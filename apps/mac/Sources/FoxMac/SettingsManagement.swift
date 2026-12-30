@@ -203,7 +203,7 @@
         let cpu = process.avgCpuPercent.formatted(.number.precision(.fractionLength(1)))
         let memory = ByteCountFormatter.string(
           fromByteCount: process.currentRssBytes, countStyle: .memory)
-        rows.item(process.name, "\(cpu)% average CPU · \(memory) memory", icon: "cpu")
+        rows.item(process.name, "\(cpu)% average CPU, \(memory) memory", icon: "cpu")
       }
     }
 
@@ -253,10 +253,10 @@
         let timing =
           task.schedule.everyMs.map { "Every \($0 / 60_000) min" }
           ?? (task.schedule.type == "webhook" ? "Webhook" : "Fixed time")
-        let state = "\(task.enabled ? timing : "Paused") · \(task.runCount) runs"
+        let state = "\(task.enabled ? timing : "Paused"), \(task.runCount) runs"
         let history =
           task.lastRunAt.map {
-            ["Last run  \(Self.scheduleDate($0)) · \(task.lastRunStatus.capitalized)"]
+            ["Last run: \(Self.scheduleDate($0)) (\(task.lastRunStatus.capitalized))"]
           } ?? []
         rows.item(task.title, state, icon: "clock", details: history, controls: actions)
       }

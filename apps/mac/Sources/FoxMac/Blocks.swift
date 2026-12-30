@@ -104,7 +104,7 @@ extension MessageRow {
             do {
               let bytes = try await remote.asset(resource)
               button?.show(bytes)
-            } catch { button?.title = "Image unavailable · " + alt }
+            } catch { button?.title = "Image unavailable: " + alt }
           }
         }
       case .code(let language, let source):

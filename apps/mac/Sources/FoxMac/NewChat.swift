@@ -104,7 +104,7 @@ extension Provider {
       for ref in list {
         let suffix =
           ref.current ? "Current" : ref.worktreePath == nil ? "Create worktree" : "Worktree"
-        branch.addItem(withTitle: ref.name + " · " + suffix)
+        branch.addItem(withTitle: ref.name + " (" + suffix + ")")
       }
       branch.selectItem(at: list.firstIndex { $0.current }.map { $0 + 1 } ?? 0)
       panel.buttons[0].isEnabled = true
@@ -143,7 +143,7 @@ extension Provider {
             project: folder.id, id: id, model: selected, mode: permission, branch: ref?.name,
             path: path)
           w.open(id)
-        } catch { w.report(error.localizedDescription + (path.map { " · Worktree " + $0 } ?? "")) }
+        } catch { w.report(error.localizedDescription + (path.map { "\nWorktree: " + $0 } ?? "")) }
       }
     }
   }

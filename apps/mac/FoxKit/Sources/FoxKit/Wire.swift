@@ -3,6 +3,7 @@
 
 enum Wire {
   static let version = 2
+  static let workspacePreparationFailure = "workspace_preparation_failed"
   static let protocolKey = "orchestrationProtocol"
   static let grant = "urn:ietf:params:oauth:grant-type:token-exchange"
   static let bootstrap = "urn:t3:params:oauth:token-type:environment-bootstrap"
@@ -219,6 +220,19 @@ struct WireQuestion: Codable, Sendable {
   let initialAnswer: String?
 }
 
+struct WireDeferredWork: Codable, Sendable {
+  let itemCount: Int
+}
+
+struct WireProviderRetry: Codable, Sendable {
+  let attempt: Int
+  let maxAttempts: Int?
+}
+
+struct WireToolSource: Codable, Sendable {
+  let name: String?
+}
+
 struct WireItem: Codable, Sendable {
   let id: String?
   let type: String?
@@ -253,6 +267,26 @@ struct WireItem: Codable, Sendable {
   let textOmitted: Bool?
   let markdown: String?
   let reason: String?
+  let deferredWork: WireDeferredWork?
+  let failure: JSONValue?
+  let retry: WireProviderRetry?
+  let message: String?
+  let summary: String?
+  let detail: String?
+  let pattern: String?
+  let patterns: [String]?
+  let result: String?
+  let progress: String?
+  let raceWorker: Bool?
+  let toolSource: WireToolSource?
+  let label: String?
+  let acceptedLabel: String?
+  let continuedAfterLimit: Bool?
+  let beforeTokenCount: Int?
+  let afterTokenCount: Int?
+  let toProviderInstanceId: String?
+  let messageId: String?
+  let attachments: [Attachment]?
 }
 
 struct WireHistory: Codable, Sendable {

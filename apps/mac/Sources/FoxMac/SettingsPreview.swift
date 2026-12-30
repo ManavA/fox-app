@@ -44,7 +44,7 @@
       agent = style.label("The build passed.", -1)
       code = style.label("swift build", -2, style.keyword)
       code.font = style.font(-2, mono: true)
-      prompt = style.label("$ swift build  ▋", -2, text)
+      prompt = style.label("$ swift build ▋", -2, text)
       prompt.font = style.font(-2, mono: true)
       output = style.label(
         "Build complete.", -2, theme.ansi.map { NSColor(rgb: Int($0[2])) } ?? text)

@@ -45,7 +45,7 @@
       ]
       for (title, detail, symbol, granted) in grants {
         let status = granted.map { $0 ? "Granted" : "Off" }
-        rows.item(title, status.map { $0 + " · " + detail } ?? detail, icon: symbol)
+        rows.item(title, status.map { $0 + ". " + detail } ?? detail, icon: symbol)
       }
       if let setup {
         rows.item("Manage macOS permissions", "Follow the steps for each macOS grant.",
@@ -74,12 +74,14 @@
         ] : [])
       rows.item(
         "Super agent mode",
-        superOn ? "On until quit" : "Off · Full access for all agents requires your approval.",
-        icon: "lock.shield", controls: available && controls?.superAgentAvailable == true ? [
-          rows.action(superOn ? "Turn off" : "Allow…", for: "Super agent mode") { [weak self] in
-            self?.changePermission(rows) { try await $0.setMacSuperAgent(!superOn) }
-          }
-        ] : [])
+        superOn ? "On until quit" : "Off. Full access for all agents requires your approval.",
+        icon: "lock.shield",
+        controls: available && controls?.superAgentAvailable == true
+          ? [
+            rows.action(superOn ? "Turn off" : "Allow…", for: "Super agent mode") { [weak self] in
+              self?.changePermission(rows) { try await $0.setMacSuperAgent(!superOn) }
+            }
+          ] : [])
       let scopes = workspace.permissions.sorted()
       if !scopes.isEmpty {
         rows.section("Session permissions")

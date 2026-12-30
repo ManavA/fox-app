@@ -79,7 +79,7 @@
         default: "Sign-in status unknown"
         }
       return [found ? "Found" : "Missing", version, login, enabled ? nil : "Off"]
-        .compactMap { $0 }.joined(separator: " · ")
+        .compactMap { $0 }.joined(separator: ", ")
     }
 
     var actionTitle: String {

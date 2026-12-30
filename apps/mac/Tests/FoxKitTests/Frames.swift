@@ -226,3 +226,53 @@ private let frames = #"""
   await view.run(server, cache: cache)
   #expect(view.rows.isEmpty && view.error == .environmentChanged)
 }
+
+@Test func workspacePreparationInChat() throws {
+  let data = Data(
+    #"""
+    {"kind":"snapshot","snapshotSequence":1,"projection":{"messages":[
+      {"id":"prompt","role":"user","text":"/compact","runId":"compact-run","streaming":false,"createdAt":"2026-04-01T10:00:00Z"},
+      {"id":"withdrawn-reply","role":"assistant","text":"","streaming":false,"createdAt":"2026-04-01T10:00:02Z"}
+    ],"turnItems":[
+      {"id":"preparation","type":"command_execution","input":"Preparing workspace","status":"completed"},
+      {"id":"running","type":"command_execution","input":"Preparing workspace","status":"running"},
+      {"id":"stop","type":"run_interrupt_request","status":"cancelled"},
+      {"id":"stopped","type":"run_interrupt_result","status":"cancelled"},
+      {"id":"cancelled-error","type":"error","status":"cancelled","failure":{"code":"workspace_preparation_failed"}},
+      {"id":"deferred","type":"command_execution","input":"Preparing workspace","status":"completed","deferredWork":{"cursor":"work","itemCount":2,"lastOrdinal":4}},
+      {"id":"checkpoint","type":"checkpoint","scopeId":"scope","checkpointId":"checkpoint"},
+      {"id":"command","runId":"run","type":"command_execution","input":"Preparing workspace files","status":"completed"},
+      {"id":"failed","type":"error","status":"failed","failure":{"code":"workspace_preparation_failed","message":"Worktree missing"}},
+      {"id":"handoff","type":"handoff","status":"completed"},
+      {"id":"move","type":"handoff_request","status":"failed","failure":"Could not move chat"},
+      {"id":"interrupt","type":"run_interrupt_result","status":"completed"},
+      {"id":"compact","runId":"compact-run","type":"compaction","status":"completed"},
+      {"id":"compact-stop","runId":"compact-run","type":"run_interrupt_result","status":"completed"},
+      {"id":"withdrawn","type":"assistant_message","messageId":"withdrawn-reply","text":"","status":"cancelled"},
+      {"id":"race","type":"subagent","status":"running","raceWorker":true},
+      {"id":"todo","type":"todo_list","status":"completed"}
+    ]}}
+    """#.utf8)
+  let decoder = JSONDecoder()
+  var cursor = Cursor()
+  guard case .snapshot(let rows) = cursor.apply(try decoder.decode(WireChat.self, from: data))
+  else {
+    Issue.record("Missing chat snapshot")
+    return
+  }
+  #expect(
+    Set(rows.map(\.id)) == [
+      "deferred", "command", "failed", "handoff", "move", "interrupt", "compact", "prompt",
+    ])
+  #expect(rows.first { $0.id == "deferred" }?.isCommand != true)
+  #expect(rows.first { $0.id == "handoff" }?.text == "Context handoff")
+  #expect(rows.first { $0.id == "interrupt" }?.text == "Run interrupted")
+  #expect(rows.first { $0.id == "compact" }?.text == "Context compacted")
+
+  let event = Data(
+    #"""
+    {"kind":"event","sequence":2,"event":{"type":"turn-item.updated","payload":
+      {"id":"command","runId":"run","type":"command_execution","input":"Preparing workspace","status":"completed"}}}
+    """#.utf8)
+  #expect(cursor.apply(try decoder.decode(WireChat.self, from: event)) == .remove("command"))
+}

@@ -15,27 +15,55 @@ extension ChatMessage {
     default: return agent + (command == nil ? " needs permission" : " wants to run a command")
     }
   }
-  var toolTitle: String {
-    let settled = state == .completed
-    var title: String
+  var activityTitle: (verb: String, subject: String?) {
+    let stopped = state == .cancelled || state == .interrupted
+    let active = state == .running || state == .pending || state == .waiting
     switch detail {
-    case .diff(let path, let patch):
-      title = (settled ? "Edited " : "Edit ") + path
-      let lines = patch?.split(separator: "\n")
-      let plus = additions ?? lines?.filter { $0.hasPrefix("+") && !$0.hasPrefix("+++ ") }.count
-      let minus = deletions ?? lines?.filter { $0.hasPrefix("-") && !$0.hasPrefix("--- ") }.count
-      if let plus, let minus { title += "   +\(plus) −\(minus)" }
+    case .diff(let path, _):
+      let verb =
+        stopped
+        ? "Stopped editing"
+        : state == .failed
+          ? "Edit failed"
+          : active ? "Editing" : "Edited"
+      return (verb, path)
     case .tool(let input, _, let code) where isCommand == true:
-      title = (settled ? "Ran " : "Run ") + (input ?? text)
-      title = String(title.prefix { !$0.isNewline })
-      if let code { title += "   exit \(code)" } else if settled { title += "   ✓" }
-    case .thinking: title = "Thinking"
-    default: title = text.hasPrefix("<think>") ? "Thinking" : text
+      let verb =
+        stopped
+        ? "Stopped command"
+        : state == .failed && (code ?? 0) == 0
+          ? "Command failed" : active ? "Running" : "Ran"
+      return (verb, input ?? text)
+    case .thinking:
+      return (stopped ? "Stopped thinking" : "Thinking", nil)
+    default:
+      let verb = activityVerb ?? (text.hasPrefix("<think>") ? "Thinking" : text)
+      let prefix = stopped ? "Stopped: " : state == .failed ? "Failed: " : ""
+      return (activityVerb == nil ? verb : prefix + verb, activitySubject)
     }
-    title = String(title.prefix { !$0.isNewline })
-    if !settled { title += "   ·   " + state.rawValue.capitalized }
-    if let duration { title += String(format: "   ·   %.1f s", duration) }
-    return title
+  }
+
+  var activityMetadata: (exit: String?, duration: String?, additions: String?, deletions: String?) {
+    var exit: String?
+    var plus: Int?
+    var minus: Int?
+    switch detail {
+    case .tool(_, _, let code):
+      if let code, code != 0 { exit = "exit \(code)" }
+    case .diff(_, let patch):
+      plus = additions
+      minus = deletions
+      if plus == nil || minus == nil, let patch {
+        let lines = patch.split(separator: "\n")
+        plus = plus ?? lines.filter { $0.hasPrefix("+") && !$0.hasPrefix("+++ ") }.count
+        minus = minus ?? lines.filter { $0.hasPrefix("-") && !$0.hasPrefix("--- ") }.count
+      }
+    default: break
+    }
+    return (
+      exit, duration.flatMap { $0 >= 1 ? String(format: "%.1f s", $0) : nil },
+      plus.map { "+\($0)" }, minus.map { "−\($0)" }
+    )
   }
   var responses: [String] {
     if [.completed, .cancelled, .interrupted, .failed].contains(state), requestID != nil {
@@ -51,17 +79,19 @@ extension ChatMessage {
     }
   }
   var displayText: String {
-    if state == .queued { return "Queued  ·  " + text }
+    if state == .queued { return "Queued\n" + text }
     switch detail {
     case .tool(let input, let output, let code):
-      return [input ?? text, output, code.map { "Exit \($0)" }].compactMap { $0 }.joined(
+      return [input ?? text, output, code.flatMap { $0 == 0 ? nil : "Exit \($0)" }].compactMap {
+        $0
+      }.joined(
         separator: "\n")
     case .diff(let path, let patch):
       return [path, patch].compactMap { $0 }.joined(separator: "\n")
     case .approval(let prompt, let command, _, let decision):
       if let decision {
         let accepted = [.accept, .acceptAlways, .acceptForSession].contains(decision)
-        return (accepted ? "Approved" : "Declined") + "  ·  "
+        return (accepted ? "Approved" : "Declined") + "\n"
           + (prompt as NSString).lastPathComponent
       }
       return [prompt == command ? nil : prompt, reason, directory, command].compactMap { $0 }
