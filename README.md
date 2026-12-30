@@ -2,11 +2,12 @@
 
 # Fox
 
-**Multiplex your agents. Watch every pane.** Fox is a multi-agent multiplexer and swarm coordinator for your Mac. Keep live agents and terminals side by side in panes and tabs. When a job is big, a lead splits it, gives each worker a branch, passes messages between them and brings back one change for you to review.
+Fox runs coding agents side by side on your Mac. They split big jobs as a swarm, share a code graph and memory, and learn from checks that failed. You see every pane and review the result.
 
-- **Multiplexer.** Up to four panes in a tab. Zoom one while the others run. Agents and terminals keep working when you close the window, and **Needs you** lists the ones that wait for an answer.
-- **Swarms.** 1 to 64 workers at once, each on its own branch and worktree. Message one worker or the whole group, and see where branches overlap before you merge.
-- **Shared code graph and memory.** Every worker can look up callers and the reasons behind earlier decisions.
+- **Multi-agent.** Up to four panes in a tab, with agents and terminals next to each other. Zoom one while the others run. They keep working when you close the window, and **Needs you** lists the ones that wait for an answer.
+- **Swarms.** A lead splits the job between 1 to 64 workers, each on its own branch and worktree. Message one worker or the whole group, and see where branches overlap before you merge.
+- **Shared memory.** Every agent can look up callers in the code graph and the reasons behind earlier decisions.
+- **Self-improving.** With learning on, a failed check becomes a suggested rule for later chats. No agent gets it until you approve it. [How learning works](#recursive-learning-and-self-improvement)
 - **Decision engine**, in development. [Small choices, made on your Mac](#decision-engine).
 
 [Install beta 5](#install-beta-5) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
