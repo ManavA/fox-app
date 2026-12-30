@@ -343,6 +343,7 @@ import FoxKit
   var machine = "Server"
   func connection(_ state: ConnectionState) {
     let w = workspace
+    let wasConnected = w.connected
     if case .ready(let info) = state {
       w.connected = true
       w.permissions = info.permissions
@@ -372,6 +373,10 @@ import FoxKit
       case .failed(let message): w.report(message)
       case .ready: break
       }
+    }
+    if wasConnected != w.connected, let page = preferences?.contentView as? Settings, page.page == .general {
+      page.generalHost = GeneralHostState()
+      page.refreshGeneralHost()
     }
     attention.refresh()
     children.forEach(sync)
@@ -542,6 +547,20 @@ import FoxKit
     }
     add("View", "FoxDB") { _, w in w.inspectDatabase() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
+    #if FOX_STORE
+      add(clientName, "Access Settings…") { a, _ in a.root.openSettings(.permissions) }
+    #else
+      add("Window", "Needs you") { _, w in w.openWorkLibrary(.needs) }
+      add(clientName, "Source Control & Issues Settings…") { a, _ in a.root.openSettings(.sourceControl) }
+      add(clientName, "Diagnostics…") { a, _ in a.root.openSettings(.diagnostics) }
+    #endif
+    add("Window", "Reopen tabs and panes at launch") { a, w in
+      var preferences = w.p
+      preferences.restore.toggle()
+      w.apply(preferences)
+      a.root.save()
+      w.report(preferences.restore ? "Reopen tabs and panes is on" : "Reopen tabs and panes is off")
+    }
     add("File", "Connect to Server…") { a, _ in a.disconnect?() }
     add("File", "Sign Out") { a, w in
       guard let server = w.server as? RemoteServer else { return }

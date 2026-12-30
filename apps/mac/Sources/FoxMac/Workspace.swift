@@ -179,19 +179,10 @@ final class Workspace: Surface {
   var status: NSTextField
   var settings, newTab: ActionButton
   private let sidebarMaterial = NSVisualEffectView()
-  #if !FOX_STORE
-    lazy var footerButtons = [
-      s.button("Source control", "arrow.triangle.branch") { [weak self] in
-        self?.owner?.openSettings(.sourceControl)
-      },
-      s.button("Needs you", "dot.circle") { [weak self] in self?.openWorkLibrary(.needs) },
-      s.button("Diagnostics", "chart.bar") { [weak self] in self?.owner?.openSettings(.diagnostics) },
-    ]
-  #else
-    lazy var footerButtons = [s.button("Access", "lock.shield") { [weak self] in
-      self?.owner?.openSettings(.permissions)
-    }]
-  #endif
+  lazy var footerButtons = NavigationEntry.allCases.map { entry in
+    s.button(entry.title, entry.symbol) { [weak self] in self?.openNavigationEntry(entry) }
+  }
+  var navigationPopover: NSPopover?
   lazy var newChatAction = SidebarAction("New chat", "square.and.pencil", s) { [weak self] in
     self?.newChat()
   }
@@ -780,10 +771,14 @@ final class Workspace: Surface {
       rail.put(sidebar, 8, 138, rw - 16, h - 180)
     #endif
     rail.put(settings, 10, h - 35, 28, 28)
-    for (index, button) in footerButtons.enumerated() {
-      rail.put(button, 43 + CGFloat(index) * 30, h - 35, 28, 28)
+    var visibleFooterCount = 0
+    for (entry, button) in zip(NavigationEntry.allCases, footerButtons) {
+      button.isHidden = p.hiddenNavigationEntries?.contains(entry) == true
+      guard !button.isHidden else { continue }
+      rail.put(button, 43 + CGFloat(visibleFooterCount) * 30, h - 35, 28, 28)
+      visibleFooterCount += 1
     }
-    let statusLeft = 47 + CGFloat(footerButtons.count) * 30
+    let statusLeft = 47 + CGFloat(visibleFooterCount) * 30
     rail.put(status, statusLeft, h - 31, rw - statusLeft - 8, 22)
     put(divider, rw - 3, 42, 6, h - 42)
     let room = w - sw

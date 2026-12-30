@@ -85,7 +85,7 @@ extension Settings.Page {
   #if !FOX_STORE
     var offersWebSettings: Bool {
       switch self {
-      case .keys, .terminal, .keyboard, .secrets, .snapshots: false
+      case .general, .keys, .terminal, .keyboard, .secrets, .snapshots: false
       default: true
       }
     }
@@ -152,16 +152,22 @@ extension Settings {
       .row(.general, "Alert panel", "notification status menu"),
       .row(.general, "Alert panel shortcut", "record global hotkey alerts"),
       .row(.general, "Phone", "phone alerts notifications push setup"),
-      .row(.general, "Delete confirmation", "confirm chat deletion"),
-      .row(.general, "Unpin confirmation", "confirm chat unpinning"),
-      .row(.general, "Archive confirmation", "confirm chat archiving"),
-      .row(.general, "Quit shortcut", "command q hold press twice"),
+      .row(.general, "Fox Connect join requests", "host machine notification"),
+      .row(.general, "Navigation entries", "sidebar pull requests issues usage"),
+      .row(.general, "Project grouping", "sidebar repository environments"),
       .row(.general, "Project order", "sidebar sort manual"),
       .row(.general, "Working section", "sidebar working monitoring"),
-      .row(.labs, "Agents by state", "sidebar status"),
-      .row(.labs, "Group chats by project", "sidebar folders"),
-      .row(.general, "Time format", "clock timestamp format"),
+      .row(.general, "Unpin confirmation", "confirm chat unpinning"),
+      .row(.general, "Archive confirmation", "confirm chat archiving"),
+      .row(.general, "Delete confirmation", "confirm chat deletion"),
+      .row(.general, "Quit shortcut", "command q hold press twice"),
+      .row(.general, "Show usage consumed", "remaining limit bars"),
       .row(.general, "Language", "locale translation"),
+      .row(.general, "Time format", "clock timestamp format"),
+      .row(.general, "Telemetry", "privacy usage data"),
+      .row(.general, "Super agent mode", "full access permission"),
+      .row(.labs, "Group chats by project", "sidebar folders"),
+      .row(.labs, "Agents by state", "sidebar status"),
       .row(.appearance, "Look", "standard terminal monospace font"),
       .row(.appearance, "Themes", "palette light dark"),
       .row(.appearance, "Search themes", "find built-in and custom colors"),
@@ -337,6 +343,10 @@ extension Settings {
       DeviceSetting("confirmThreadUnpin", "Unpin confirmation", \.confirmThreadUnpin),
       DeviceSetting("confirmThreadArchive", "Archive confirmation", \.confirmThreadArchive),
       DeviceSetting("quitShortcut", "Quit shortcut", \.quitShortcut),
+      DeviceSetting("hiddenNavigationEntries", "Navigation entries", \.hiddenNavigationEntries),
+      DeviceSetting("sidebarProjectGroupingMode", "Project grouping", \.sidebarProjectGroupingMode),
+      DeviceSetting("usageLimitsShowUsed", "Show usage consumed", \.usageLimitsShowUsed),
+      DeviceSetting("hostRequestNotificationsEnabled", "Fox Connect join requests", \.hostRequestNotificationsEnabled),
       DeviceSetting("sidebarProjectSortOrder", "Project order", \.sidebarProjectSortOrder),
       DeviceSetting("sidebarAgentsByState", "Agents by state", \.sidebarAgentsByState),
       DeviceSetting("sidebarWorkingShelfEnabled", "Working section", \.sidebarWorkingShelfEnabled),

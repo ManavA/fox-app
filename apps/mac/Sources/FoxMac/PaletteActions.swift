@@ -55,10 +55,21 @@ extension Workspace {
       items.append(Command(
         group, "New chat in...", icon: "square.and.pencil",
         searchTerms: "new thread project pick choose select", next: { [weak self] in
-          Palette.Level(prompt: "Search projects…", commands: projects.map { project in
-            Command("Projects", project.name, icon: "folder") { [weak self] in
-              self?.newChat(project.id)
+          let groups = self?.projectPickerGroups ?? []
+          return Palette.Level(prompt: "Search projects…", commands: groups.compactMap { group in
+            guard let first = group.first else { return nil }
+            if group.count == 1 {
+              return Command("Projects", first.name, icon: "folder") { [weak self] in
+                self?.newChat(first.id)
+              }
             }
+            return Command("Projects", first.name, icon: "folder", next: { [weak self] in
+              Palette.Level(prompt: "Choose a checkout…", commands: group.map { project in
+                Command("Checkouts", project.path, icon: "folder") { [weak self] in
+                  self?.newChat(project.id)
+                }
+              })
+            })
           }, empty: "No matching projects.")
         }))
     }

@@ -123,6 +123,13 @@ struct Preferences: Codable {
   var confirmThreadUnpin: Bool?
   var confirmThreadArchive: Bool?
   var quitShortcut: QuitShortcut?
+  var hiddenNavigationEntries: Set<NavigationEntry>?
+  var sidebarProjectGroupingMode: ProjectGroupingMode?
+  var lastEnabledProjectGroupingMode: ProjectGroupingMode?
+  var usageLimitsShowUsed: Bool?
+  var hostRequestNotificationsEnabled: Bool?
+  var telemetryTier: GeneralTelemetryTier?
+  var telemetryTierUpdatedAt: String?
   var sidebarProjectSortOrder: ProjectSortOrder?
   var sidebarAgentsByState: Bool?
   var sidebarWorkingShelfEnabled: Bool?
@@ -195,6 +202,9 @@ struct Preferences: Codable {
       || browserDefaultZoomFactor != other.browserDefaultZoomFactor
       || browserDefaultAppearance != other.browserDefaultAppearance
       || browserSearchEngine != other.browserSearchEngine || browserCustomSearchUrl != other.browserCustomSearchUrl
+      || hiddenNavigationEntries != other.hiddenNavigationEntries
+      || sidebarProjectGroupingMode != other.sidebarProjectGroupingMode
+      || usageLimitsShowUsed != other.usageLimitsShowUsed
       || sidebarAgentsByState != other.sidebarAgentsByState
       || sidebarWorkingShelfEnabled != other.sidebarWorkingShelfEnabled || boringSidebarEnabled != other.boringSidebarEnabled
   }
@@ -253,6 +263,7 @@ extension NSColor {
     red, amber, green, blue, sidebarText, sidebarMuted, tabEdge, hover, pressed,
     codeBackground, sidebarSelected, activeTab, codeMuted, codeAdded, codeRemoved,
     inlineCode, inlineLink, inlineCodeSurface: NSColor
+  let settingsControlAccent: NSColor
   let code: [String: NSColor]
   var keyword: NSColor { code["keyword"] ?? text }
   var approvalCodeSurface: NSColor { panel.mixed(toward: text, amount: 0.06) }
@@ -322,7 +333,8 @@ extension NSColor {
     line = contrast ? text : NSColor(rgb: colors.line)
     muted = contrast ? text : NSColor(rgb: colors.muted).readable(on: backgrounds)
     tabEdge = NSColor(rgb: colors.line).readable(on: [sidebar, activeTab], minimum: 3)
-    accent = NSColor(rgb: colors.accent).readable(on: backgrounds)
+    settingsControlAccent = NSColor(rgb: colors.accent)
+    accent = settingsControlAccent.readable(on: backgrounds)
     onAccent = NSColor(rgb: colors.onAccent).readable(on: [accent])
     red = NSColor(rgb: colors.red).readable(on: backgrounds)
     amber = NSColor(rgb: colors.amber).readable(on: backgrounds)
@@ -472,13 +484,14 @@ final class Choice: NSPopUpButton {
   required init?(coder: NSCoder) { fatalError() }
   @objc func change() { if let value = titleOfSelectedItem { choose?(value) } }
 
-  func useSettingsStyle(_ style: Style) {
+  func useSettingsStyle(_ style: Style, general: Bool = false) {
     guard chevron == nil else { return }
     isBordered = false
     alignment = .left
-    font = style.font(-2)
+    font = style.font(general ? -1 : -2)
     (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
-    paint(style.canvas, 7, style.muted.withAlphaComponent(0.65))
+    let fill = general && style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas
+    paint(fill, 8, style.muted.withAlphaComponent(isEnabled ? 0.75 : 0.45))
     let disclosure = ChoiceChevron()
     disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
     disclosure.contentTintColor = style.muted

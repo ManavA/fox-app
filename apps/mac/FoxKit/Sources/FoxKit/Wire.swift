@@ -153,6 +153,8 @@ struct WireThread: Codable, Sendable {
   let lastVisitedAt: String?
   let latestRunId: String?
   let latestRunCompletedAt: String?
+  let latestUserAuthoredMessageAt: String?
+  let latestUserMessageAt: String?
   let latestRunQuiet: Bool?
   let lastResultAt: String?
   let group: NamedChatGroup?

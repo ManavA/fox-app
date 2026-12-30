@@ -39,7 +39,7 @@ enum NativeStrings {
   }
 
   static func text(_ source: String) -> String {
-    let language = choice ?? language(preferred: Locale.preferredLanguages)
+    let language = choice == "system" ? language(preferred: Locale.preferredLanguages) : (choice ?? "en")
     return catalog?.strings[source]?.localizations?[language]?.stringUnit.value ?? source
   }
 }

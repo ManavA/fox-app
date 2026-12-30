@@ -177,10 +177,18 @@ extension Conversation {
     }
     let menu = NSMenu()
     menu.appearance = appearance
-    for project in workspace.shell.projects where project.path != workspace.scratchRoot {
-      let item = menu.addItem(withTitle: project.name, action: #selector(selectDraftProject), keyEquivalent: "")
-      item.representedObject = project.path
-      item.target = self
+    for group in workspace.projectPickerGroups {
+      guard let first = group.first else { continue }
+      if group.count == 1 {
+        menu.chatAction(first.name) { [weak self] in self?.setDraftFolder(first.path) }
+      } else {
+        let root = menu.addItem(withTitle: first.name, action: nil, keyEquivalent: "")
+        let checkouts = NSMenu()
+        for project in group {
+          checkouts.chatAction(project.path) { [weak self] in self?.setDraftFolder(project.path) }
+        }
+        root.submenu = checkouts
+      }
     }
     let recent = workspace.recentDraftFolders.filter { path in
       !workspace.shell.projects.contains { $0.path == path }

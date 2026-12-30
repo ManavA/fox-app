@@ -108,6 +108,16 @@ public struct ModelSetting: Codable, Sendable, Equatable {
   }
 }
 public struct Provider: Decodable, Sendable {
+  package struct UsageLimits: Decodable, Sendable {
+    package struct Window: Decodable, Sendable {
+      package let label: String
+      package let usedPercent: Double
+      package let resetsAt: String?
+    }
+    package let windows: [Window]
+  }
+  package var usageLimits: UsageLimits?
+
   public var vendor: String? = nil
   public let status: String?
   public let instanceId, driver: String

@@ -43,3 +43,34 @@ import Testing
   #expect(throws: FoxClientError.self) { try HostPreferences.AutoSettleUpdate(days: 0) }
   #expect(throws: FoxClientError.self) { try HostPreferences.AutoSettleUpdate(days: 91) }
 }
+
+@Test func generalPhoneOptionsKeepNullableQuietHoursAndWireValues() throws {
+  let json = #"{"phones":[{"id":"phone-sample","label":"iPhone","current":false,"confirmedAt":null}],"options":{"chats":"pinned","onlyWhenNeeded":true,"showContents":false,"quietHours":null}}"#
+  let status = try JSONDecoder().decode(GeneralPhoneStatus.self, from: Data(json.utf8))
+  #expect(status.phones.first?.confirmedAt == nil)
+  var options = status.options
+  let encoded = try JSONEncoder().encode(options)
+  let fields = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+  #expect(fields["chats"] as? String == "pinned")
+  #expect(fields["onlyWhenNeeded"] as? Bool == true)
+  #expect(fields["showContents"] as? Bool == false)
+  #expect(fields["quietHours"] is NSNull)
+  options.quietHours = .init(start: "22:00", end: "07:00", timeZone: "America/Los_Angeles")
+  let roundTrip = try JSONDecoder().decode(GeneralPhoneStatus.Options.self, from: JSONEncoder().encode(options))
+  #expect(roundTrip.quietHours?.start == "22:00")
+  #expect(roundTrip.quietHours?.end == "07:00")
+  #expect(roundTrip.quietHours?.timeZone == "America/Los_Angeles")
+}
+
+@Test func superAgentApprovalDependsOnTheHostAndAccess() throws {
+  let decoder = JSONDecoder()
+  let ready = try decoder.decode(GeneralHostConfiguration.SuperAgent.self,
+    from: Data(#"{"on":false,"availability":"ready"}"#.utf8))
+  let on = try decoder.decode(GeneralHostConfiguration.SuperAgent.self,
+    from: Data(#"{"on":true,"availability":"ready","untilQuit":true}"#.utf8))
+  #expect(!ready.canChange(local: false, settings: true, operate: true))
+  #expect(!ready.canChange(local: true, settings: false, operate: true))
+  #expect(ready.canChange(local: true, settings: true, operate: false))
+  #expect(on.canChange(local: false, settings: false, operate: true))
+  #expect(!on.canChange(local: true, settings: true, operate: false))
+}

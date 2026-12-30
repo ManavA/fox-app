@@ -135,6 +135,11 @@
         result.lightTheme = values["light"].flatMap(Look.init(rawValue:)).flatMap { $0.light != nil ? $0.id : nil }
         result.darkTheme = values["dark"].flatMap(Look.init(rawValue:)).flatMap { $0.dark != nil ? $0.id : nil }
       }
+      if let value = storage?["t3code.hiddenNavigationEntries"],
+        let entries = try? JSONDecoder().decode(Set<NavigationEntry>.self, from: Data(value.utf8))
+      {
+        result.hiddenNavigationEntries = entries.isEmpty ? nil : entries
+      }
       if let value = storage?["t3code:client-settings:v1"],
         let settings = try? JSONSerialization
           .jsonObject(with: Data(value.utf8)) as? [String: Any]
@@ -146,6 +151,15 @@
         result.confirmThreadUnpin = settings["confirmThreadUnpin"] as? Bool
         result.confirmThreadArchive = settings["confirmThreadArchive"] as? Bool
         result.sidebarProjectSortOrder = (settings["sidebarProjectSortOrder"] as? String).flatMap(ProjectSortOrder.init)
+        result.sidebarProjectGroupingMode = (settings["sidebarProjectGroupingMode"] as? String)
+          .flatMap(ProjectGroupingMode.init)
+        result.sidebarWorkingShelfEnabled = settings["sidebarWorkingShelfEnabled"] as? Bool
+        result.hostRequestNotificationsEnabled = settings["hostRequestNotificationsEnabled"] as? Bool
+        result.usageLimitsShowUsed = settings["usageLimitsShowUsed"] as? Bool
+        result.quitShortcut = (settings["confirmQuit"] as? String).flatMap(QuitShortcut.init)
+        result.language = settings["language"] as? String
+        result.telemetryTier = (settings["telemetryTier"] as? String).flatMap(GeneralTelemetryTier.init)
+        result.telemetryTierUpdatedAt = settings["telemetryTierUpdatedAt"] as? String
         result.timestampFormat = (settings["timestampFormat"] as? String).flatMap(TimestampFormat.init)
         result.attentionPanelEnabled = settings["attentionPanelEnabled"] as? Bool
         result.diffLayout = (settings["diffLayout"] as? String).flatMap(DiffLayoutPreference.init)

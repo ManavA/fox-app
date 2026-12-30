@@ -71,6 +71,7 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var resultAt: Date?
   package var namedGroup: NamedChatGroup?
   package var snoozedAt: Date?
+  package var latestUserAuthoredMessageAt: Date?
   public var needsYou: Bool { status == .needsYou }
 }
 

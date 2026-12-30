@@ -5,6 +5,7 @@ import FoxKit
   final class SettingsRows: NSScrollView {
     private let body = Surface()
     private let style: Style
+    private let general: Bool
     private var sections: [Section] = []
     private var current: Section {
       if let section = sections.last { return section }
@@ -18,8 +19,9 @@ import FoxKit
       var items: [SettingsItem] = []
     }
 
-    init(_ style: Style) {
+    init(_ style: Style, general: Bool = false) {
       self.style = style
+      self.general = general
       super.init(frame: .zero)
       drawsBackground = false
       hasVerticalScroller = true
@@ -30,9 +32,9 @@ import FoxKit
 
     override func layout() {
       super.layout()
-      let width = max(0, min(776, contentSize.width - 12))
+      let width = max(0, min(778, contentSize.width - (general ? 60 : 12)))
       let left = floor((contentSize.width - width) / 2)
-      var y: CGFloat = 4
+      var y: CGFloat = general ? 29 : 4
       for section in sections {
         section.title.isHidden = section.items.isEmpty
         section.card.isHidden = section.items.isEmpty
@@ -48,9 +50,14 @@ import FoxKit
           rowY += height
         }
         body.put(section.card, left, y, width, rowY)
-        y += rowY + 32
+        y += rowY + (general ? (section.card === sections.last?.card ? 48 : 36) : 32)
       }
       body.setFrameSize(NSSize(width: contentSize.width, height: max(y, contentSize.height)))
+    }
+
+    func scrollOffset(for title: String) -> CGFloat? {
+      guard let row = sections.lazy.flatMap(\.items).first(where: { $0.label == title }) else { return nil }
+      return body.convert(row.bounds, from: row).minY
     }
 
     func reveal(_ title: String) -> Bool {
@@ -74,8 +81,11 @@ import FoxKit
 
     func section(_ title: String, framed: Bool = true) {
       let card = Surface()
-      if framed { card.paint(style.panel, 8, style.line.withAlphaComponent(0.4)) }
-      let label = style.label(title, 0, style.text, .semibold)
+      if framed {
+        card.paint(style.panel, 8, style.line.withAlphaComponent(general ? 0.75 : 0.4))
+        if general { card.layer?.masksToBounds = true }
+      }
+      let label = style.label(title, general ? 1 : 0, style.text, .semibold)
       if !title.isEmpty { body.addSubview(label) }
       body.addSubview(card)
       sections.append(Section(title: label, card: card))
@@ -83,12 +93,14 @@ import FoxKit
 
     func item(
       _ title: String, _ state: String = "", icon: String = "gearshape", image: NSImage? = nil,
-      details: [String] = [], controls: [NSView] = [], multilineTitle: Bool = false
+      details: [String] = [], controls: [NSView] = [], multilineTitle: Bool = false,
+      status: String? = nil, link: (String, URL)? = nil
     ) {
       let section = current
       let item = SettingsItem(
-        style, title, state, icon: icon, image: image, details: details, controls: controls,
-        multilineTitle: multilineTitle)
+        style, title, state + (status.map { "\n" + $0 } ?? ""),
+        icon: general ? "" : icon, image: image, details: details, controls: controls,
+        multilineTitle: multilineTitle, general: general, link: link)
       section.card.addSubview(item)
       sections[sections.count - 1].items.append(item)
       needsLayout = true
@@ -105,7 +117,10 @@ import FoxKit
       let button = style.button(verb, nil, run)
       button.setAccessibilityLabel(verb + " " + object)
       button.toolTip = verb + " " + object
-      button.isBordered = !destructive
+      button.isBordered = !general && !destructive
+      if general && !destructive {
+        button.paint(style.panel, 8, style.muted.withAlphaComponent(0.75))
+      }
       if destructive {
         button.attributedTitle = NSAttributedString(
           string: verb, attributes: [.foregroundColor: style.red, .font: style.font(-2, .medium)])
@@ -160,6 +175,9 @@ import FoxKit
     private let details: [NSTextField]
     private let controls: [NSView]
     private let separator = Surface()
+    private let general: Bool
+    private let hasStatus: Bool
+    private var helpLink: (button: ActionButton, x: CGFloat)?
     var block: (view: NSView, height: CGFloat?)?
     var label: String { title.stringValue }
     var focusControl: NSControl? {
@@ -168,16 +186,29 @@ import FoxKit
 
     init(
       _ style: Style, _ name: String, _ subtitle: String, icon symbol: String, image: NSImage?,
-      details: [String], controls: [NSView], multilineTitle: Bool
+      details: [String], controls: [NSView], multilineTitle: Bool, general: Bool = false,
+      link: (String, URL)? = nil
     ) {
+      self.general = general
+      hasStatus = subtitle.contains("\n")
       title = multilineTitle ? NSTextField(wrappingLabelWithString: name) : style.label(name, -1)
       title.font = style.font(-1)
       title.textColor = style.text
       title.toolTip = name
       state = NSTextField(wrappingLabelWithString: subtitle)
-      state.font = style.font(-2)
+      state.font = style.font(general ? -2.5 : -2)
       state.textColor = style.muted
       state.toolTip = subtitle.isEmpty ? nil : subtitle
+      if let (label, url) = link, let range = subtitle.range(of: label) {
+        let font = style.font(-2.5)
+        let button = style.button(label) { NSWorkspace.shared.open(url) }
+        button.attributedTitle = NSAttributedString(string: label, attributes: [
+          .foregroundColor: style.muted, .font: font, .underlineStyle: NSUnderlineStyle.single.rawValue,
+        ])
+        let prefix = String(subtitle[..<range.lowerBound]) as NSString
+        helpLink = (button, ceil(prefix.size(withAttributes: [.font: font]).width))
+        state.stringValue = String(subtitle[..<range.lowerBound])
+      }
       self.details = details.map { value in
         let field = NSTextField(wrappingLabelWithString: value)
         field.font = style.font(-2)
@@ -187,18 +218,25 @@ import FoxKit
       }
       self.controls = controls
       for control in controls {
-        (control as? SettingsSwitch)?.useTheme(style)
-        (control as? Choice)?.useSettingsStyle(style)
+        (control as? SettingsSwitch)?.useTheme(style, general: general)
+        (control as? Choice)?.useSettingsStyle(style, general: general)
+        if general, control is ShortcutButton, let button = control as? NSButton {
+          button.isBordered = false
+          button.font = style.font(-2, .medium)
+          button.contentTintColor = style.text
+          button.paint(style.panel, 8, style.line)
+        }
       }
       let disabled = !controls.isEmpty && controls.allSatisfy { ($0 as? NSControl)?.isEnabled == false }
-      if disabled { title.textColor = style.muted }
+      if disabled && !general { title.textColor = style.muted }
       super.init(frame: .zero)
       icon.image = image
       icon.imageScaling = .scaleProportionallyDown
       icon.contentTintColor = style.muted
       icon.setAccessibilityElement(false)
-      separator.paint(style.line.withAlphaComponent(0.23))
+      separator.paint(style.line.withAlphaComponent(general ? 0.58 : 0.23))
       subviews = [separator, icon, title, state] + controls + self.details
+      if let helpLink { addSubview(helpLink.button) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -222,12 +260,18 @@ import FoxKit
       var positions: [(NSView, CGFloat, CGFloat, CGFloat)] = []
       for control in controls.reversed() {
         let intrinsic = control.intrinsicContentSize.width
-        let preferredWidth = control is Choice ? 160 : control is NSTextField ? 220 : intrinsic + 6
+        let choiceWidth: CGFloat
+        switch (control as? Choice)?.accessibilityLabel() {
+        case "Navigation entries": choiceWidth = 229
+        case "Project order": choiceWidth = 176
+        default: choiceWidth = 160
+        }
+        let preferredWidth = control is Choice ? choiceWidth : control is NSTextField ? 220 : intrinsic + 6
         let controlWidth = min(max(36, preferredWidth), max(36, floor(width * 0.40)))
         right -= controlWidth
-        let height = control is NSSwitch ? control.intrinsicContentSize.height : 28
-        let controlContentWidth = control is NSSwitch ? intrinsic : controlWidth
-        positions.append((control, right + controlWidth - controlContentWidth, controlContentWidth, height))
+        let height = control is NSSwitch ? (general ? 22 : control.intrinsicContentSize.height) : 28
+        let controlContentWidth = control is NSSwitch ? (general ? 34 : intrinsic) : controlWidth
+        positions.append((control, right + controlWidth - controlContentWidth + (general && control is NSSwitch ? 2 : 0), controlContentWidth, height))
         right -= 12
       }
       let labelWidth = max(1, right - left)
@@ -236,13 +280,32 @@ import FoxKit
       let titleSize = max(titleHeight, ceil(lines?.height ?? 0))
       put(title, left, top, labelWidth, titleSize)
       var y = top + titleSize
+      var multiline = false
       if hasState {
         let height = ceil(state.cell?.cellSize(
           forBounds: NSRect(x: 0, y: 0, width: labelWidth, height: 2_000)).height ?? stateHeight)
-        put(state, left, y + 2, labelWidth, max(stateHeight, height))
+        multiline = height > stateHeight + 3
+        if let helpLink {
+          let linkWidth = helpLink.button.intrinsicContentSize.width
+          if helpLink.x + linkWidth <= labelWidth {
+            put(helpLink.button, left + helpLink.x - 2, y + 1, linkWidth, stateHeight)
+          } else {
+            put(helpLink.button, left - 2, y + height + 2, linkWidth, stateHeight)
+            y += stateHeight
+          }
+        }
+        put(state, left, top + titleSize + 2, labelWidth, max(stateHeight, height))
         y += max(stateHeight, height) + 2
       }
-      let rowHeight = max(hasState ? 68 : 44, y + top)
+      let minimum: CGFloat
+      if hasState {
+        if general && title.stringValue == "Telemetry" { minimum = 60 }
+        else if general && hasStatus { minimum = 90 }
+        else if general && multiline { minimum = 85 }
+        else { minimum = general ? 67 : 68 }
+      }
+      else { minimum = general ? (controls.contains { $0 is Choice } ? 53 : 45) : 44 }
+      let rowHeight = max(minimum, y + top + (general && hasState && title.stringValue != "Telemetry" ? 2 : 0))
       if !hasState {
         put(title, left, (rowHeight - titleSize) / 2, labelWidth, titleSize)
       }
