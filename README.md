@@ -1,3 +1,5 @@
+<p align="center"><img src="./docs/images/fox-logo.png" alt="Fox logo" width="128" /></p>
+
 # Fox
 
 **Run Claude Code, Codex and OpenCode side by side on your Mac.** Give each agent a branch, watch the tests in a terminal and try the result in a browser beside the chat. Agents can share a map of your code and remember decisions across chats.
@@ -10,7 +12,7 @@
 
 ## Contents
 
-- **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Terminals](#terminals-and-panes)
+- **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Skills](#skills-from-idea-to-release) · [Terminals](#terminals-and-panes)
 - **Try it out** · [Computer control](#computer-control) · [Preview](#preview) · [Data](#data-work) · [Learning](#recursive-learning-and-self-improvement) · [Race](#race)
 - **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-2) · [Agents](#supported-agents) · [Local models](#local-models)
 - **Reference** · [Tokens](#how-fox-uses-tokens) · [Keys](#keys) · [Commands](#commands) · [Settings](#settings) · [Privacy](#privacy) · [Limits](#beta-limits)
@@ -41,11 +43,15 @@ _Recording at about three times normal speed. A script checks each move._
 
 [FoxDB](https://github.com/ManavA/fox-db) indexes the project on the machine running your agents. Ask who calls a function and which tests reach it. FoxDB gives file names and line numbers. It marks calls it can prove **certain**. Check the guesses in the code.
 
-Save decisions with their reasons so another agent can find them in a new chat. Leave unfinished work on the handoff board.
-
-> Find the decision about storing prices in cents. Trace parseInvoice through billing and printing. Which tests would catch a rounding error?
+> Trace parseInvoice through billing and printing. Which tests would catch a rounding error?
 
 ![Illustration of the paths from parseInvoice to the billing and printing functions and their tests](./docs/images/scene-impact.gif)
+
+Agents share one **memory** across chats, models and months. Codex saves a decision and its reason. Claude finds it days later in a new chat. The handoff board keeps unfinished steps for the next agent.
+
+> Why do we keep sessions in Postgres? Find the saved decision and check it against the code.
+
+![Illustration of a decision that Codex saves on Monday, Claude finds on Thursday and Codex uses next month](./docs/images/scene-memory.gif)
 
 ### Ready and Map
 
@@ -54,6 +60,14 @@ Save decisions with their reasons so another agent can find them in a new chat. 
 > Check the reports branch against the API rename. Show me any calls that still use the old name.
 
 ![Illustration of Ready flagging an old call in reports after an API rename on another branch](./docs/images/scene-ready.gif)
+
+### Skills from idea to release
+
+[fox-dev](https://github.com/ManavA/fox-dev) comes with Fox. It gives your agents one way of working: agree on a spec, write a failing test, make the change, ask a fresh agent for a review and show the evidence. Each step can use the code graph and the memory. You can keep another skill pack and choose which one goes first.
+
+> /fox-dev:shape Add CSV export to reports. Keep the column order accounting uses.
+
+![Six fox-dev steps from shape to ship, with what FoxDB adds to each step, and four more skills](./docs/images/fox-info-skills.webp)
 
 ### Terminals and panes
 
@@ -166,19 +180,19 @@ Choose providers on the machine running the agent in **Settings → Providers**.
 <details>
 <summary>Setup and capabilities for Codex, Claude Code, OpenCode and other agents</summary>
 
-| Agent and guide | Setup and capabilities |
-| --- | --- |
-| [Codex](./docs/user/providers-codex.md) | Welcome **Set up** or `codex login`. Reasoning levels and image generation on supported models. |
-| [Claude Code](./docs/user/providers-claude.md) | Welcome **Set up** or `claude auth login`. MCP sign-in and Claude in Chrome. |
-| [OpenCode](./docs/user/providers-opencode.md) | Install the CLI and run `opencode auth login`. Local CLI or an external OpenCode server. |
-| [Antigravity](./docs/user/providers-antigravity.md) | Welcome **Set up**, then sign in with Google. Gemini models over ACP with a separate Fox sign-in. |
-| [GitHub Copilot](./docs/user/providers-copilot.md) | Install the Copilot CLI and sign in through Fox. Account models and project agents from `.github/agents`. |
-| [Grok Build](./docs/user/providers-grok.md) | **Sign in** on Welcome or in Settings. Image attachments and mid-turn text steering. |
-| [Kiro](./docs/user/providers-kiro.md) | Install the CLI and run `kiro-cli login`. Reasoning on supported models. No Auto or Auto-accept edits. |
-| [Pi](./docs/user/providers-pi.md) | Install Pi 0.84.3 or later with Node.js 22.19 or later, then run `pi` and use `/login`. Delegated child threads. Auto behaves like Supervised. |
-| [Muse Code](./docs/user/providers-muse.md) | Install Muse Code and run `muse login`. Supervised, Auto review and Full access. |
-| [fx](./docs/user/providers-fx.md) | Install fx and run `fx login`. Multiple model backends, skills and MCP. |
-| [DeepSeek Harness and other ACP agents](./docs/user/providers-acp.md) | **Add provider → More agents**. ACP v2 preview where supported, with v1 fallback. |
+| Agent and guide                                                       | Setup and capabilities                                                                                                                         |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Codex](./docs/user/providers-codex.md)                               | Welcome **Set up** or `codex login`. Reasoning levels and image generation on supported models.                                                |
+| [Claude Code](./docs/user/providers-claude.md)                        | Welcome **Set up** or `claude auth login`. MCP sign-in and Claude in Chrome.                                                                   |
+| [OpenCode](./docs/user/providers-opencode.md)                         | Install the CLI and run `opencode auth login`. Local CLI or an external OpenCode server.                                                       |
+| [Antigravity](./docs/user/providers-antigravity.md)                   | Welcome **Set up**, then sign in with Google. Gemini models over ACP with a separate Fox sign-in.                                              |
+| [GitHub Copilot](./docs/user/providers-copilot.md)                    | Install the Copilot CLI and sign in through Fox. Account models and project agents from `.github/agents`.                                      |
+| [Grok Build](./docs/user/providers-grok.md)                           | **Sign in** on Welcome or in Settings. Image attachments and mid-turn text steering.                                                           |
+| [Kiro](./docs/user/providers-kiro.md)                                 | Install the CLI and run `kiro-cli login`. Reasoning on supported models. No Auto or Auto-accept edits.                                         |
+| [Pi](./docs/user/providers-pi.md)                                     | Install Pi 0.84.3 or later with Node.js 22.19 or later, then run `pi` and use `/login`. Delegated child threads. Auto behaves like Supervised. |
+| [Muse Code](./docs/user/providers-muse.md)                            | Install Muse Code and run `muse login`. Supervised, Auto review and Full access.                                                               |
+| [fx](./docs/user/providers-fx.md)                                     | Install fx and run `fx login`. Multiple model backends, skills and MCP.                                                                        |
+| [DeepSeek Harness and other ACP agents](./docs/user/providers-acp.md) | **Add provider → More agents**. ACP v2 preview where supported, with v1 fallback.                                                              |
 
 </details>
 
@@ -201,15 +215,15 @@ In **Settings → Keybindings**, choose `Ctrl+B` or `Ctrl+Space` as the terminal
 <details>
 <summary>Keys to press after the terminal prefix</summary>
 
-| Key | Action |
-| --- | --- |
-| `s` or `%` | Split right |
-| `"` | Split down |
+| Key                              | Action                           |
+| -------------------------------- | -------------------------------- |
+| `s` or `%`                       | Split right                      |
+| `"`                              | Split down                       |
 | Arrow keys or `h`, `j`, `k`, `l` | Focus the pane in that direction |
-| `z` | Toggle pane zoom |
-| `p` or `n` | Move to the previous or next tab |
-| `1` through `9` | Jump to a tab |
-| `?` | Show available keys |
+| `z`                              | Toggle pane zoom                 |
+| `p` or `n`                       | Move to the previous or next tab |
+| `1` through `9`                  | Jump to a tab                    |
+| `?`                              | Show available keys              |
 
 [All keybindings](./docs/user/keybindings.md)
 

@@ -41,21 +41,21 @@ For fox-db alone, follow its [AGENTS-SETUP.md](https://github.com/ManavA/fox-db/
 <details>
 <summary>Choose a tool for a task</summary>
 
-| Task | Tool and usage |
-| --- | --- |
-| Several tasks at once | `t3_swarm` Each worker gets its own worktree and branch. End your turn after `start`; results and questions wake you. |
-| One task for another agent or model | `delegate_task`  |
-| Who calls this, what breaks | `fox_graph` `rel=callers` or `rel=impact`. Run `fox check` after you change a signature. |
-| Find or read code and docs | `fox_find`, `fox_read` Search with grep for literal strings. |
-| Remember a decision | `fox_memory op=note` Add the reason. Every other agent can find it later. |
-| What did we decide | `fox_memory op=recall` Try it before you ask the person again. |
-| Leave work for the next agent | `fox_memory op=packet` The next agent takes it with `op=pickup`. |
-| Use an app on the computer | `computer_apps`, `computer_look`, `computer_act` Needs Full access and computer control. The person can press **Stop** at any time. |
-| Check a website | `preview_open`, `preview_snapshot`, `preview_act` The person sees the same page beside the chat. |
-| Show a chart, a diagram or a small tool | `html_preview`, then `html_render` The person can use it in the chat. |
-| Run a server, watch its output | `t3_terminal_open`, `t3_terminal_read`, `t3_terminal_wait` Needs Full access. The person sees the same terminal. |
-| Do it every morning | `schedule_task`  |
-| Get a key or a password | `request_secret` The person types it into Fox. Never ask for it in the chat. |
+| Task                                    | Tool and usage                                                                                                                      |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Several tasks at once                   | `t3_swarm` Each worker gets its own worktree and branch. End your turn after `start`; results and questions wake you.               |
+| One task for another agent or model     | `delegate_task`                                                                                                                     |
+| Who calls this, what breaks             | `fox_graph` `rel=callers` or `rel=impact`. Run `fox check` after you change a signature.                                            |
+| Find or read code and docs              | `fox_find`, `fox_read` Search with grep for literal strings.                                                                        |
+| Remember a decision                     | `fox_memory op=note` Add the reason. Every other agent can find it later.                                                           |
+| What did we decide                      | `fox_memory op=recall` Try it before you ask the person again.                                                                      |
+| Leave work for the next agent           | `fox_memory op=packet` The next agent takes it with `op=pickup`.                                                                    |
+| Use an app on the computer              | `computer_apps`, `computer_look`, `computer_act` Needs Full access and computer control. The person can press **Stop** at any time. |
+| Check a website                         | `preview_open`, `preview_snapshot`, `preview_act` The person sees the same page beside the chat.                                    |
+| Show a chart, a diagram or a small tool | `html_preview`, then `html_render` The person can use it in the chat.                                                               |
+| Run a server, watch its output          | `t3_terminal_open`, `t3_terminal_read`, `t3_terminal_wait` Needs Full access. The person sees the same terminal.                    |
+| Do it every morning                     | `schedule_task`                                                                                                                     |
+| Get a key or a password                 | `request_secret` The person types it into Fox. Never ask for it in the chat.                                                        |
 
 The </details>
 
