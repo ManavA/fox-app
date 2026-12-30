@@ -149,12 +149,44 @@ extension Workspace {
     }
   }
 
-  private func mutateSidebar(_ action: String, chats: [Chat], until: Date? = nil) {
-    guard let remote = server as? RemoteServer else { return }
-    Task {
+  func mutateSidebar(_ action: String, chats: [Chat], until: Date? = nil) {
+    guard sidebar.canWriteSidebar, sidebarShelfRequest != nil else { return }
+    Task { await saveSidebarShelf(action, chats: chats, until: until) }
+  }
+
+  func saveSidebarShelf(_ action: String, chats: [Chat], until: Date? = nil) async {
+    guard sidebar.canWriteSidebar, let request = sidebarShelfRequest else { return }
+    let chats = chats.filter { sidebarParking.insert($0.id).inserted }
+    let parked = Set(chats.map(\.id))
+    defer { sidebarParking.subtract(parked) }
+    let movingToShelf = action == "thread.snooze" || action == "thread.settle"
+    let origin = movingToShelf ? current.flatMap { parked.contains($0.id) ? $0 : nil } : nil
+    let originTab = tabs.active
+    let visible = sidebar.entries.compactMap(\.chat)
+    let next: [String]
+    if let origin, let index = visible.firstIndex(where: { $0.id == origin.id }) {
+      next = (Array(visible.dropFirst(index + 1)) + Array(visible.prefix(index)))
+        .filter { !sidebarParking.contains($0.id) && !SourceList.Filter.snoozed.includes($0)
+          && !SourceList.Filter.settled.includes($0) }.map(\.id)
+    } else {
+      next = []
+    }
+    for chat in chats {
       do {
-        for chat in chats { try await remote.mutateSidebar(action, chat: chat.id, until: until) }
-      } catch { report(error.localizedDescription) }
+        try await request(action, chat.id, until)
+        if let origin, chat.id == origin.id, tabs.active == originTab, current?.id == origin.id {
+          if let target = next.first(where: { id in
+            shell.chats.contains { $0.id == id && !SourceList.Filter.snoozed.includes($0)
+              && !SourceList.Filter.settled.includes($0) }
+          }) {
+            open(target)
+          } else {
+            newChat(origin.projectID)
+          }
+        }
+      } catch {
+        report(error.localizedDescription)
+      }
     }
   }
 

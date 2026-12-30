@@ -267,7 +267,7 @@ struct NativeThemeTests {
       if let rowAction {
         let icon = try #require(rowAction.subviews.compactMap { $0 as? NSImageView }.first { $0.image != nil })
         #expect(icon.convert(.zero, to: workspace.rail).x == actionColumns[0])
-        #expect(label.convert(.zero, to: workspace.rail).x == actionColumns[1])
+        #expect(label.convert(.zero, to: workspace.rail).x - actionColumns[1] == 8)
       } else {
         #expect(cell.subviews.compactMap { $0 as? NSImageView }.isEmpty)
         #expect(label.convert(.zero, to: workspace.rail).x > actionColumns[1])

@@ -143,6 +143,7 @@
         result.doneAlert = (settings["doneAlert"] as? String).flatMap(AlertMode.init)
         result.failedAlert = (settings["failedAlert"] as? String).flatMap(AlertMode.init)
         result.confirmThreadDelete = settings["confirmThreadDelete"] as? Bool
+        result.confirmTerminalClose = settings["confirmTerminalClose"] as? Bool
         result.confirmThreadUnpin = settings["confirmThreadUnpin"] as? Bool
         result.confirmThreadArchive = settings["confirmThreadArchive"] as? Bool
         result.sidebarProjectSortOrder = (settings["sidebarProjectSortOrder"] as? String).flatMap(ProjectSortOrder.init)

@@ -1608,6 +1608,8 @@ extension ThemePictures {
       resultID: "distance-check", resultAt: start)
     let messages: [ChatMessage] = [
       .init(id: "prompt", role: .user, text: "Fix the distance function and check both argument orders.", createdAt: start),
+      .init(id: "change", role: .diff, text: "", createdAt: start.addingTimeInterval(4),
+        runID: "distance-check", detail: .diff(path: "distance.ts", patch: nil)),
       .init(id: "answer", role: .assistant, text: """
         ## Distance fix
 
@@ -1630,7 +1632,7 @@ extension ThemePictures {
         git diff --check
         tsc --noEmit distance.ts
         ```
-        """, createdAt: start.addingTimeInterval(12)),
+        """, createdAt: start.addingTimeInterval(12), runID: "distance-check"),
     ]
     let fakeTerminal = WindowFrameTerminal()
     var frame = 0
@@ -1669,20 +1671,45 @@ extension ThemePictures {
       workspace.sidebar.canHandOffChats = true
       workspace.sidebar.popOut = nil
       workspace.sidebarProjectPin = { _, _ in }
+      let issues = try JSONDecoder().decode(SidebarIssues.self,
+        from: Data(#"{"entries":[],"errors":[],"nextCursors":{}}"#.utf8))
+      workspace.sidebarIssueFetch = { _, _, _ in issues }
 
       func shot(_ name: String, menu: NSMenu? = nil, anchor: NSView? = nil,
         terminal: TerminalView? = nil) async throws
       {
         frame += 1
         let prefix = "\(edition)-\(mode.rawValue.lowercased())"
+        workspace.layoutSubtreeIfNeeded()
         var snapshotMenu: WindowFrameMenu?
         if bitmap, let menu, let anchor {
           let isFilter = name == "sidebar-filter-menu"
-          let width: CGFloat = isFilter ? 280 : name == "sidebar-chat-menu" ? 256 : 174
+          let width: CGFloat
+          switch name {
+          case "sidebar-filter-menu": width = 288
+          case "sidebar-chat-menu": width = 228
+          case "sidebar-project-menu": width = 152
+          case "workspace-tab-menu": width = 128
+          default: width = 164
+          }
           let view = WindowFrameMenu(menu, style: workspace.s, width: width, searchProjects: isFilter)
           let rect = anchor.convert(anchor.bounds, to: workspace)
-          let x = min(workspace.bounds.width - width - 8, isFilter ? rect.maxX : rect.midX)
-          let y = name == "sidebar-chat-menu" || name == "sidebar-project-menu" ? rect.midY : rect.maxY
+          let x: CGFloat
+          let y: CGFloat
+          switch name {
+          case "sidebar-filter-menu":
+            x = rect.minX
+            y = rect.maxY + 5
+          case "sidebar-chat-menu", "sidebar-project-menu":
+            x = rect.midX
+            y = rect.midY
+          case "workspace-tab-menu":
+            x = rect.midX - 14
+            y = rect.midY
+          default:
+            x = workspace.bounds.width - width - 8
+            y = rect.maxY + 2
+          }
           workspace.put(view, x, y, width, view.bounds.height)
           snapshotMenu = view
         }
@@ -1732,22 +1759,22 @@ extension ThemePictures {
       workspace.sidebarListSwitch.invoke()
       var rows = [chat]
       func row(_ title: String, _ status: ChatStatus, summary: String? = nil,
-        settled: Bool = false, snoozed: Bool = false, pinned: Bool = false) {
+        settled: Bool = false, snoozed: Bool = false, pinned: Bool = false, request: String? = nil) {
         let index = rows.count
         let id = "chat-\(index)"
         rows.append(Chat(id: id, projectID: index.isMultiple(of: 2) ? notes.id : trail.id,
-          title: title, status: status, updatedAt: .now.addingTimeInterval(-Double(index) * 65),
+          title: title, status: status, updatedAt: .now.addingTimeInterval(-Double(index + 4) * 60),
           model: FoxModel(instanceId: index.isMultiple(of: 2) ? "claudeAgent" : "codex",
             model: index.isMultiple(of: 2) ? "claude-opus-4-6" : "gpt-5.4"),
           pendingSummary: summary, unread: status == .done && !settled,
-          snoozedUntil: snoozed ? .now.addingTimeInterval(7200) : nil,
-          settledOverride: settled ? "settled" : nil))
+          snoozedUntil: snoozed ? .now.addingTimeInterval(10_800) : nil,
+          settledOverride: settled ? "settled" : nil, pendingRequestKind: request))
         if pinned { workspace.sidebar.pins.insert(id) }
       }
       row("Map release checklist", .done, pinned: true)
       row("Field notes index", .done, pinned: true)
-      row("Choose trail distance units", .needsYou, summary: "Choose the map legend labels")
-      row("Approve the route summary", .needsYou, summary: "Approve the report before sharing")
+      row("Choose the map legend", .needsYou, summary: "Which distance units?", request: "user_input")
+      row("Approve the map tile update", .needsYou, summary: "git diff --stat", request: "command")
       row("Document trail markers", .done)
       row("Review trail map", .done)
       row("Draft campground notes", .done)
@@ -1792,8 +1819,17 @@ extension ThemePictures {
       workspace.closeTabs(workspace.tabs.ids.filter { $0 != chatTab })
       _ = workspace.tabs.reopen { _ in false }
       do {
-        workspace.tabs.layouts[chatTab] = Layout.pane(.chat(chat.id)).adding(pane, beside: .chat(chat.id), down: false)
+        if mode == .dark {
+          preferences.look = .oled
+          workspace.apply(preferences)
+        }
+        workspace.tabs.layouts[chatTab] = .split(UUID(), false, 0.595, .pane(.chat(chat.id)), .pane(pane))
         workspace.displayTab()
+        if let focused = workspace.focused {
+          focused.acceptChatUpdate(.snapshot(messages))
+          workspace.layoutSubtreeIfNeeded()
+          focused.transcript.scrollToEnd()
+        }
         let terminal = try #require(workspace.panes[pane]?.content as? TerminalView)
         #expect(workspace.tabs.layouts[terminalTab] == nil)
         await withCheckedContinuation { continuation in

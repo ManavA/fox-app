@@ -313,7 +313,8 @@ extension WireThread {
       interrupted: status == "interrupted",
       resultAt: completion.map(date), namedGroup: group, snoozedAt: snoozedAt.map(date),
       requestAt: (pendingRuntimeRequest?.createdAt).map(date), visitedAt: lastVisitedAt.map(date),
-      readyToMerge: pullRequests?.contains(where: \.readyToMerge), pinnedAt: pinnedAt.map(date))
+      readyToMerge: pullRequests?.contains(where: \.readyToMerge), pinnedAt: pinnedAt.map(date),
+      pendingRequestKind: pendingRuntimeRequest?.kind)
   }
 }
 extension WireProject {

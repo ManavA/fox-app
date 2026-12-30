@@ -255,3 +255,32 @@ extension RemoteServer {
     try await link.call("terminal.rename", Rename(threadId: chat, terminalId: terminal, name: name))
   }
 }
+
+package struct SidebarTerminalInfo: Decodable, Sendable {
+  package let title: String?
+  package let unused: Bool?
+
+  package init(title: String?, unused: Bool? = nil) {
+    self.title = title
+    self.unused = unused
+  }
+}
+
+extension RemoteServer {
+  package func inspectSidebarTerminal(_ ref: TerminalRef, checkUnused: Bool) async throws -> SidebarTerminalInfo {
+    struct Input: Encodable {
+      let threadId, terminalId: String
+      let checkUnused: Bool?
+    }
+    return try await read("terminal.inspectTab", Input(
+      threadId: ref.chatID, terminalId: ref.terminalID, checkUnused: checkUnused ? true : nil))
+  }
+
+  package func closeSidebarTerminal(_ ref: TerminalRef) async throws {
+    struct Input: Encodable {
+      let threadId, terminalId: String
+      let deleteHistory = true
+    }
+    try await link.call(Wire.close, Input(threadId: ref.chatID, terminalId: ref.terminalID))
+  }
+}

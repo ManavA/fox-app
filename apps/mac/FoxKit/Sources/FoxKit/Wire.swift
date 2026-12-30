@@ -140,6 +140,7 @@ struct WirePending: Codable, Sendable {
   let id: String
   let summary: String?
   let createdAt: String
+  let kind: String?
 }
 
 struct WireThread: Codable, Sendable {

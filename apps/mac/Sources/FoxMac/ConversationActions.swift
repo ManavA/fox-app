@@ -2,6 +2,10 @@ import AppKit
 
 final class ChatMenuItem: NSMenuItem {
   var run: (() -> Void)?
+  var detail: String?
+  var rowActions: NSMenu?
+  var pinAction: ChatMenuItem?
+  var pinned = false
   @objc func invokeChatAction() { run?() }
 }
 

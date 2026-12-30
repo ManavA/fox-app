@@ -100,6 +100,7 @@ struct Preferences: Codable {
   var doneAlert: AlertMode?
   var failedAlert: AlertMode?
   var confirmThreadDelete: Bool?
+  var confirmTerminalClose: Bool?
   var confirmThreadUnpin: Bool?
   var confirmThreadArchive: Bool?
   var sidebarProjectSortOrder: ProjectSortOrder?

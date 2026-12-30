@@ -28,12 +28,42 @@ extension ChatStatus {
     }
   }
 }
+extension Chat {
+  var sidebarAttentionReason: String? {
+    if failed == true { return "\(title) failed" }
+    switch pendingRequestKind {
+    case "user_input": return "\(title) has a question"
+    case "auth_refresh": return "\(title) needs you to sign in"
+    case nil: return nil
+    default: return "\(title) asks for permission"
+    }
+  }
+
+  var sidebarRequestDetail: String? {
+    let summary = pendingSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let text = summary.flatMap { $0.isEmpty ? nil : $0 }
+    switch pendingRequestKind {
+    case "user_input": return text.map { "Asks: \($0)" } ?? "Asks a question"
+    case "command": return text.map { "Wants to run \($0)" } ?? "Wants to run a command"
+    case "file-change": return text.map { "Needs approval: \($0)" } ?? "Wants to change files"
+    case "file-read": return text.map { "Needs approval: \($0)" } ?? "Wants to read a file"
+    case "auth_refresh": return nil
+    case nil: return nil
+    default: return text.map { "Needs approval: \($0)" } ?? "Needs approval"
+    }
+  }
+}
+
 private final class ChatCell: NSTableCellView {
   let actions = Surface()
   var tint: ((Bool) -> Void)?
   var buildActions: (() -> Void)?
   weak var time: NSTextField?
+  weak var clock: NSImageView?
+  weak var inlineDetail: NSTextField?
   weak var name: NSTextField?
+  var restingTrailing: CGFloat = 29
+  var hoverTrailing: CGFloat = 82
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
@@ -52,7 +82,9 @@ private final class ChatCell: NSTableCellView {
     }
     actions.isHidden = !on
     time?.isHidden = on
-    if let name { name.frame.size.width = max(0, bounds.width - name.frame.minX - (on ? 82 : 29)) }
+    clock?.isHidden = on
+    inlineDetail?.isHidden = on
+    if let name { name.frame.size.width = max(0, bounds.width - name.frame.minX - (on ? hoverTrailing : restingTrailing)) }
   }
 }
 
@@ -95,8 +127,8 @@ final class SidebarSurface: Surface {
 }
 
 @MainActor enum ProjectMark {
-  static func image(_ project: Project, style: Style) -> NSImage {
-    guard let icon = project.icon else { return image(project.name, style: style) }
+  static func image(_ project: Project, style: Style, muted: Bool = false) -> NSImage {
+    guard let icon = project.icon else { return image(project.name, style: style, muted: muted) }
     if icon.kind == "emoji", let emoji = icon.emoji {
       return NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
         (emoji as NSString).draw(at: .zero, withAttributes: [.font: NSFont.systemFont(ofSize: 13)])
@@ -112,10 +144,12 @@ final class SidebarSurface: Surface {
       return mark.withSymbolConfiguration(.init(pointSize: 13, weight: .regular)) ?? mark
     }
     let text = icon.kind == "monogram" ? icon.text : nil
-    return image(project.name, style: style, text: text, color: icon.color)
+    return image(project.name, style: style, text: text, color: icon.color, muted: muted)
   }
 
-  static func image(_ name: String, style: Style, text: String? = nil, color override: String? = nil) -> NSImage {
+  static func image(_ name: String, style: Style, text: String? = nil, color override: String? = nil,
+    muted: Bool = false
+  ) -> NSImage {
     let normalized = name.precomposedStringWithCompatibilityMapping
       .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     let colors = [
@@ -127,7 +161,7 @@ final class SidebarSurface: Surface {
     let index = seed.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % colors.count }
     let names = ["gray", "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal",
       "cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose"]
-    let color = NSColor(rgb: colors[override.flatMap { names.firstIndex(of: $0) } ?? index])
+    let color = muted ? style.sidebarMuted : NSColor(rgb: colors[override.flatMap { names.firstIndex(of: $0) } ?? index])
     let words = normalized.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
     let initials = text ?? words.first.map { word in
       let first = word.first ?? "P"
@@ -141,7 +175,7 @@ final class SidebarSurface: Surface {
     } ?? "PR"
     let ink = color.readable(on: [style.sidebar])
     return NSImage(size: NSSize(width: 16, height: 14), flipped: true) { rect in
-      color.withAlphaComponent(0.2).setFill()
+      color.withAlphaComponent(muted ? 0.12 : 0.2).setFill()
       NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
       let paragraph = NSMutableParagraphStyle()
       paragraph.alignment = .center
@@ -154,25 +188,16 @@ final class SidebarSurface: Surface {
   }
 }
 
-final class SidebarSearchCell: NSSearchFieldCell {
-  override func searchButtonRect(forBounds rect: NSRect) -> NSRect {
-    super.searchButtonRect(forBounds: rect).offsetBy(dx: 3, dy: -2)
-  }
-
-  override func searchTextRect(forBounds rect: NSRect) -> NSRect {
-    let text = super.searchTextRect(forBounds: rect)
-    return NSRect(x: text.minX + 4, y: text.minY, width: max(0, text.width - 4), height: text.height)
-  }
-}
-
 final class SidebarAction: ActionButton {
   static let iconX = Measures.rowInset
   static let labelX = iconX + Measures.standardSymbol + 2
+  static let projectLabelX: CGFloat = 36
   let icon = NSImageView()
   let label: NSTextField
   var trailingInset: CGFloat = 26
   var leadingIconX = SidebarAction.iconX
   var leadingLabelX = SidebarAction.labelX
+  var labelVerticalOffset: CGFloat = 0
   init(_ title: String, _ symbol: String?, _ style: Style, _ action: @escaping () -> Void) {
     label = style.label(title, -1, style.sidebarText)
     super.init(frame: .zero)
@@ -200,7 +225,7 @@ final class SidebarAction: ActionButton {
     let iconSize = Measures.standardSymbol
     put(icon, leadingIconX, floor((bounds.height - iconSize) / 2), iconSize, iconSize)
     put(
-      label, leadingLabelX, floor((bounds.height - height) / 2),
+      label, leadingLabelX, floor((bounds.height - height) / 2) + labelVerticalOffset,
       bounds.width - leadingLabelX - trailingInset,
       height)
   }
@@ -240,6 +265,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var count: Int?
     var hiddenProjectChats: Int?
     var shelf = false
+    var shelfSpacer = false
     var agentSection = false
     var terminalTab: String?
     var isEmptyNotice: Bool {
@@ -320,8 +346,29 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   private var messageSearchMatches = Set<String>()
   private var searchSnippets = [String: String]()
 
+  private var searchHighlightID: String?
+  var highlightedSearchChat: Chat? {
+    guard !query.isEmpty, let searchHighlightID else { return nil }
+    return entries.first { $0.chat?.id == searchHighlightID }?.chat
+  }
+
+  func moveSearchHighlight(_ direction: Int) -> Bool {
+    guard !query.isEmpty else { return false }
+    let rows = entries.indices.filter { entries[$0].chat != nil }
+    guard !rows.isEmpty else { return false }
+    let index = rows.firstIndex { entries[$0].chat?.id == searchHighlightID }
+    let next = ((index ?? (direction > 0 ? -1 : 0)) + direction + rows.count) % rows.count
+    let row = rows[next]
+    searchHighlightID = entries[row].chat?.id
+    restyleVisibleRows()
+    table.scrollRowToVisible(row)
+    return true
+  }
+
   func setSearch(_ value: String, messageMatches: Set<String> = [], snippets: [String: String] = [:]) {
-    query = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    let next = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    if next != query { searchHighlightID = nil }
+    query = next
     messageSearchMatches = messageMatches
     searchSnippets = snippets
     update(shell, active)
@@ -342,7 +389,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var chooseTerminalTab: ((String) -> Void)?
   var nextAttention: (() -> Void)?
   var attentionChats: [Chat] {
-    entries.compactMap(\.chat).filter { $0.needsYou }
+    shell.chats.filter { $0.needsYou && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) }
+      .sorted { $0.updatedAt > $1.updatedAt }
   }
   var usesFolderList: Bool { s.sidebarGroupChatsByProject }
   private var dockedShelfRow: Int?
@@ -354,17 +402,27 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   }
 
   func layoutShelves(reloading: Bool = false) {
-    let shelfRow = dockShelves ? entries.firstIndex(where: \.shelf) : nil
-    let padding = shelfRow.map { _ in
-      max(0, floor(bounds.height - entries.reduce(CGFloat.zero) { $0 + rowHeight($1) }))
+    let shelfRow = entries.firstIndex(where: \.shelfSpacer)
+    let padding = shelfRow.map { start -> CGFloat in
+      let before = entries.prefix(start).reduce(CGFloat.zero) { $0 + rowHeight($1) }
+      var remaining = floor(contentView.bounds.height - before)
+      guard entries.indices.contains(start + 1), remaining >= rowHeight(entries[start + 1]) else { return 1 }
+      for entry in entries.dropFirst(start + 1) {
+        let height = rowHeight(entry)
+        if height > remaining { break }
+        remaining -= height
+      }
+      return max(1, remaining)
     } ?? 0
     guard shelfRow != dockedShelfRow || padding != dockedShelfPadding else { return }
     let changedRows = [dockedShelfRow, shelfRow].compactMap { $0 }.filter { entries.indices.contains($0) }
     dockedShelfRow = shelfRow
     dockedShelfPadding = padding
     guard !reloading else { return }
-    table.noteHeightOfRows(withIndexesChanged: IndexSet(changedRows))
-    table.reloadData(forRowIndexes: IndexSet(changedRows), columnIndexes: IndexSet(integer: 0))
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0
+      table.noteHeightOfRows(withIndexesChanged: IndexSet(changedRows))
+    }
   }
 
   var selectedChats: [Chat] {
@@ -430,6 +488,15 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     if minutes < 10080 { return "\(minutes / 1440)d" }
     return date.formatted(.dateTime.month(.abbreviated).day())
   }
+  static func wakeTime(_ date: Date, now: Date = .now) -> String {
+    if date >= Date(timeIntervalSince1970: 253_402_300_799) { return "∞" }
+    if date <= now { return "now" }
+    let minutes = max(1, Int(floor(date.timeIntervalSince1970 / 60) - floor(now.timeIntervalSince1970 / 60)))
+    if minutes < 60 { return "\(minutes)m" }
+    if minutes < 1440 { return "\((minutes + 59) / 60)h" }
+    return "\((minutes + 1439) / 1440)d"
+  }
+
   private var minute: Timer?
   private var wakeTimer: Timer?
   override func viewDidMoveToWindow() {
@@ -592,7 +659,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
 
     func appendChat(_ chat: Chat, underProject: Bool = false, depth: Int = 0) {
-      var summary = searchSnippets[chat.id] ?? chat.pendingSummary ?? (chat.status == .working ? running[chat.id] : nil)
+      var summary = searchSnippets[chat.id] ?? chat.sidebarAttentionReason
+        ?? chat.pendingSummary ?? (chat.status == .working ? running[chat.id] : nil)
       if let path = projectsByID[chat.projectID]?.path {
         summary = summary?.replacingOccurrences(of: path + "/", with: "")
       }
@@ -698,6 +766,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let empty = realProjects.isEmpty ? "No projects yet" : "No chats yet"
       entries.append(Entry(name: query.isEmpty && filter == .all ? empty : "No matching chats"))
     }
+    if dockShelves, let shelf = entries.firstIndex(where: \.shelf) {
+      entries.insert(Entry(name: "", shelfSpacer: true), at: shelf)
+    }
     selecting = true
     defer { selecting = false }
     layoutShelves(reloading: true)
@@ -727,10 +798,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
 
   func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-    rowHeight(entries[row]) + (row == dockedShelfRow ? dockedShelfPadding : 0)
+    row == dockedShelfRow ? dockedShelfPadding : rowHeight(entries[row])
   }
   private func rowHeight(_ entry: Entry) -> CGFloat {
-    if entry.shelf { return Measures.tabHeight }
+    if entry.shelf { return 32 }
     if entry.agentSection { return 32 }
     if entry.isEmptyNotice { return Measures.sidebarEmptyRowHeight }
     let minimum = entry.project != nil || entry.name == "No project"
@@ -758,15 +829,15 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     restyleVisibleRows()
     guard !selecting, table.selectedRowIndexes.count == 1 else { return }
     let i = table.selectedRow
-    if entries.indices.contains(i), let chat = entries[i].chat, chat.id != active { choose?(chat) }
+    if entries.indices.contains(i), let chat = entries[i].chat, chat.id != active || !query.isEmpty { choose?(chat) }
   }
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
   {
     let e = entries[row]
+    guard !e.shelfSpacer else { return nil }
     let h = rowHeight(e)
-    let top = row == dockedShelfRow ? dockedShelfPadding : 0
     let w = tableColumn?.width ?? 250
-    let cell = ChatCell(frame: NSRect(x: 0, y: 0, width: w, height: h + top))
+    let cell = ChatCell(frame: NSRect(x: 0, y: 0, width: w, height: h))
     if let terminal = e.terminalTab {
       let button = SidebarAction(e.name, "terminal", s) { [weak self] in self?.chooseTerminalTab?(terminal) }
       cell.put(button, 0, 0, w, h)
@@ -814,11 +885,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         button.leadingLabelX = Measures.rowInset
         button.label.font = s.font(-3)
         button.label.textColor = s.sidebarMuted
-        button.isEnabled = e.count != 0
+        button.isEnabled = e.count != 0 && e.name != "Idle"
       }
+      if folder { button.leadingLabelX = SidebarAction.projectLabelX }
       button.setAccessibilityLabel(e.accessibilityName)
       button.setAccessibilityHelp(open ? "Collapse " + e.name : "Expand " + e.name)
-      cell.put(button, 0, cell.isFlipped ? top : 0, w, h)
+      cell.put(button, 0, 0, w, h)
       if folder, let symbol = s.symbol(disclosure, size: Measures.disclosureSymbol) {
         let chevron = NSImageView(image: symbol)
         chevron.contentTintColor = s.sidebarMuted
@@ -827,8 +899,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           Measures.disclosureSymbol, Measures.disclosureSymbol)
       }
       let next = e.agentSection && e.name == "Needs you"
-      let showDisclosure = section && e.count != 0
-      let end: CGFloat = folder || showDisclosure ? next ? 49 : 24 : 12
+      let showDisclosure = section && e.count != 0 && e.name != "Idle"
+      let end: CGFloat = folder || showDisclosure ? next ? 64 : 24 : 12
       if showDisclosure, let icon = s.symbol(disclosure, size: Measures.foldSymbol) {
         let chevron = NSImageView(image: icon)
         chevron.contentTintColor = s.sidebarMuted
@@ -845,6 +917,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         cell.put(control, w - 43, 3, 37, h - 6)
       }
       button.trailingInset = end + addCount(to: button, rightInset: end, y: floor((h - 18) / 2), height: 18)
+      button.layoutSubtreeIfNeeded()
       return cell
     }
     if let project = e.project {
@@ -852,6 +925,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let b = SidebarAction(e.name, nil, s) { [weak self] in
         self?.toggleProject(project.id)
       }
+      b.leadingLabelX = SidebarAction.projectLabelX
       b.setAccessibilityLabel(e.accessibilityName)
       b.setAccessibilityHelp(open ? "Collapse project" : "Expand project")
       b.autoresizingMask = [.width]
@@ -890,7 +964,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       guard let self, let cell else { return }
       let activeChat = active == chat.id
       let selected = table.selectedRowIndexes.contains(row)
-      let focused = tableFocused && selected
+      let focused = (tableFocused && selected) || (!query.isEmpty && searchHighlightID == chat.id)
       let edge = focused ? style.accent : activeChat ? style.sidebarSelectionEdge : nil
       let fill = activeChat ? style.sidebarSelected
         : selected ? style.sidebarAdditionalSelection
@@ -902,37 +976,34 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
     let showStatus = chat.status == .needsYou || chat.status == .working || chat.unread || chat.failed == true
     let showProjectAndStatus = showStatus && dockShelves && s.sidebarAgentsByState && !e.underProject
-    let left = SidebarAction.labelX + indent + (e.underProject ? 6 : 0) + (showProjectAndStatus ? 22 : 0)
+    let attention = showProjectAndStatus && chat.needsYou
+    let left = SidebarAction.labelX + indent + (showProjectAndStatus ? 30 : 6)
     if showStatus {
       let glyph =
-        chat.failed == true ? "exclamationmark.circle.fill"
+        chat.failed == true ? "exclamationmark.circle.fill" : attention ? "exclamationmark.circle"
         : chat.unread && chat.status == .done ? "checkmark.circle.fill" : chat.status.symbol
       let icon = NSImageView(
         image: NSImage(systemSymbolName: glyph, accessibilityDescription: chat.status.title)!)
       icon.contentTintColor = chat.failed == true ? s.red : chat.status.tint(s)
       icon.setAccessibilityElement(false)
-      let statusOffset: CGFloat = showProjectAndStatus ? 22 : 0
+      let statusOffset: CGFloat = showProjectAndStatus && !attention ? 26 : 0
       cell.put(icon, SidebarAction.iconX + indent + statusOffset, y + 2, 14, 16)
     }
     if !e.underProject && (!showStatus || showProjectAndStatus) {
       let project = shell.projects.first { $0.id == chat.projectID && $0.path != scratchRoot }
       let icon = NSImageView()
-      let provider = chat.model.flatMap { providers[$0.instanceId] }
-      icon.image = showProjectAndStatus ? provider?.icon(s)
-        ?? project.map { ProjectMark.image($0, style: s) } ?? s.symbol("square.dashed")
-        : project.map { ProjectMark.image($0, style: s) } ?? s.symbol("square.dashed")
+      icon.image = project.map { ProjectMark.image($0, style: s, muted: !selected) } ?? s.symbol("square.dashed")
       icon.contentTintColor = s.sidebarMuted
-      icon.setAccessibilityLabel(showProjectAndStatus ? provider?.displayName : project?.name ?? "No project")
-      cell.put(icon, SidebarAction.iconX + indent, y + 2, 16, 16)
+      icon.setAccessibilityLabel(project?.name ?? "No project")
+      cell.put(icon, SidebarAction.iconX + indent + (attention ? 24 : 0), y + 2, 16, 16)
     }
-    let label = s.label(
-      chat.title, -1, s.sidebarText, selected ? .medium : .regular)
+    let label = s.label(chat.title, -1, s.sidebarText)
     label.autoresizingMask = [.width]
     label.setAccessibilityLabel(
       "\(chat.title), \(chat.failed == true ? "Failed" : chat.status.title)"
         + (selected ? ", focused pane" : inLayout ? ", visible pane" : ""))
     cell.name = label
-    let titleStart = e.underProject ? SidebarAction.labelX + 8 : left
+    let titleStart = e.underProject ? SidebarAction.projectLabelX : left
     cell.put(label, titleStart, y, w - titleStart - 29, s.size + 4)
     if let summary = e.summary {
       let detail = s.label(summary, -3, s.sidebarMuted)
@@ -940,20 +1011,65 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let summaryStart = showProjectAndStatus ? SidebarAction.iconX : left
       cell.put(detail, summaryStart, 5, w - summaryStart - 12, s.size + 1)
     }
-    let time = s.label(Self.age(chat.updatedAt), -4, s.sidebarMuted)
+    let wake = Filter.snoozed.includes(chat) ? chat.snoozedUntil : nil
+    let pin = isPinned(chat)
+    let attachmentWidth: CGFloat
+    if attention, let request = chat.sidebarRequestDetail {
+      let detail = s.label(request, -3, s.sidebarMuted)
+      let width = min(floor(w * 0.35), detail.fittingSize.width + 4)
+      detail.autoresizingMask = [.minXMargin]
+      cell.put(detail, w - width - 10, y + 1, width, s.size + 2)
+      cell.inlineDetail = detail
+      attachmentWidth = width + 14
+    } else {
+      attachmentWidth = 0
+    }
+    let showAge = !attention && !(showProjectAndStatus && chat.status == .working)
+    let time = s.label(wake.map { Self.wakeTime($0) } ?? (showAge ? Self.age(chat.updatedAt) : ""),
+      -4, wake == nil ? s.sidebarMuted : s.blue)
     time.alignment = .right
     time.autoresizingMask = [.minXMargin]
     cell.time = time
-    cell.put(time, w - 43, y + 1, 34, s.size + 2)
-    let pin = isPinned(chat)
-    cell.put(cell.actions, w - 80, y - 3, 78, 26)
+    time.lineBreakMode = .byClipping
+    let timeWidth = max(23, ceil(time.fittingSize.width) + 5)
+    let trailing: CGFloat = 9
+    cell.put(time, w - trailing - timeWidth, y + 1, timeWidth, s.size + 2)
+    let showClock = wake != nil
+    let symbolInset: CGFloat = trailing + timeWidth + (showClock ? 10 : 4)
+    cell.restingTrailing = max(29, attachmentWidth, symbolInset + (pin ? 15 : 0))
+    if showClock, let glyph = s.symbol("alarm", size: Measures.foldSymbol) {
+      let clock = NSImageView(image: glyph)
+      clock.contentTintColor = s.blue
+      clock.autoresizingMask = [.minXMargin]
+      clock.setAccessibilityLabel("Time until wake")
+      cell.put(clock, w - symbolInset, y + 2, 12, 13)
+      cell.clock = clock
+    }
+    let actionWidth: CGFloat = showClock ? 26 : pin ? 50 : 78
+    cell.hoverTrailing = actionWidth + 4 + (pin ? 14 : 0)
+    if pin {
+      let pinInset = max(symbolInset, actionWidth + 3)
+      let marker = s.button("Unpin chat", "pin") { [weak self] in self?.togglePin(chat) }
+      marker.image = s.symbol("pin", size: Measures.foldSymbol)
+      marker.contentTintColor = s.sidebarMuted
+      marker.isEnabled = canWriteSidebar
+      marker.autoresizingMask = [.minXMargin]
+      cell.put(marker, w - pinInset - 14, y, 14, s.size + 4)
+      cell.restingTrailing = max(cell.restingTrailing, pinInset + 16)
+      cell.hoverTrailing = max(cell.hoverTrailing, pinInset + 16)
+    }
+    cell.put(cell.actions, w - actionWidth, y - 3, actionWidth, 26)
     cell.actions.autoresizingMask = [.minXMargin]
     cell.buildActions = { [weak cell, weak self] in
       guard let self, let cell else { return }
-      let buttons = [
-        s.button(pin ? "Unpin" : "Pin", pin ? "pin.slash" : "pin") { [weak self] in
-          self?.togglePin(chat)
-        },
+      if showClock {
+        let wakeNow = s.button("Wake chat now", "alarm") { [weak self] in self?.snooze?(chat) }
+        wakeNow.contentTintColor = s.sidebarMuted
+        wakeNow.isEnabled = canWriteSidebar
+        cell.actions.put(wakeNow, 0, 0, 26, 26)
+        return
+      }
+      var buttons = [
         settingsArchiveButton(s, chat) { [weak self] in self?.archive?(chat) },
         s.button("More", "ellipsis") { [weak self, weak cell] in
           guard let self, let cell else { return }
@@ -964,6 +1080,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           menu.popUp(positioning: nil, at: NSPoint(x: cell.bounds.width - 22, y: 0), in: cell)
         },
       ]
+      if !pin {
+        buttons.insert(s.button("Pin", "pin") { [weak self] in self?.togglePin(chat) }, at: 0)
+      }
       for (i, b) in buttons.enumerated() { cell.actions.put(b, CGFloat(i * 25), 0, 25, 26) }
     }
     cell.hover(false)

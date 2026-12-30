@@ -508,11 +508,105 @@ extension Workspace {
     changed?()
   }
 
+  private func standaloneTerminal(in id: String) -> TerminalRef? {
+    guard case .pane(.terminal(let chat, let terminal)) = tabs.layouts[id] else { return nil }
+    return TerminalRef(chatID: chat, terminalID: terminal)
+  }
+
+  private enum TabTerminalState {
+    case unknown, ended, idle, busy
+  }
+
+  private func terminalStatus(_ ref: TerminalRef) -> TabTerminalState {
+    guard let terminal = terminals.first(where: { $0.ref == ref }) else { return .unknown }
+    guard terminal.status == "running" || terminal.status == "starting" else { return .ended }
+    return terminal.hasRunningSubprocess == true ? .busy : .idle
+  }
+
+
+  private func unusedTerminal(in id: String) -> TerminalRef? {
+    guard let ref = standaloneTerminal(in: id), terminalStatus(ref) == .unknown else { return nil }
+    if let draft = drafts[ref.chatID],
+      !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.files.isEmpty
+        || draft.pendingFirstMessage != nil || draft.loadingFiles > 0 || draft.sending
+    { return nil }
+    return ref
+  }
+
+  func closeUnusedWorkspaceTabs() async {
+    guard connected, !live || permissions.contains("terminal:read"), let inspect = sidebarTerminalInspect else { return }
+    let candidates = tabs.ids.compactMap { id in unusedTerminal(in: id).map { (id, $0) } }
+    var checked = Set<String>()
+    for (id, ref) in candidates {
+      if (try? await inspect(ref, true))?.unused == true { checked.insert(id) }
+    }
+    guard connected else { return }
+    closeTabs(candidates.compactMap { id, ref in
+      checked.contains(id) && unusedTerminal(in: id) == ref ? id : nil
+    })
+  }
+
+  func closeOtherWorkspaceTabs(keeping target: String) async {
+    guard !closingOtherTabs, tabs.layouts[target] != nil else { return }
+    closingOtherTabs = true
+    defer { closingOtherTabs = false }
+    let others = tabs.ids.filter { $0 != target }.compactMap { id in tabs.layouts[id].map { (id, $0) } }
+    let canOperate = connected && (!live || permissions.contains("terminal:operate"))
+    let terminals = others.compactMap { id, _ -> (String, TerminalRef, Bool)? in
+      guard canOperate, let ref = standaloneTerminal(in: id) else { return nil }
+      let state = terminalStatus(ref)
+      return state == .idle || state == .busy ? (id, ref, state == .busy) : nil
+    }
+    let busy = terminals.filter { $0.2 }
+    if !busy.isEmpty {
+      var labels: [String] = []
+      for (_, ref, _) in busy {
+        let info = try? await sidebarTerminalInspect?(ref, false)
+        labels.append(info?.title ?? "Terminal")
+      }
+      guard await confirmSidebarTerminalClose(labels) else { return }
+    }
+    guard tabs.layouts[target] != nil else { return }
+    let approved = Set(busy.map { $0.0 })
+    let closing = others.compactMap { id, layout -> String? in
+      guard tabs.layouts[id] == layout else { return nil }
+      if canOperate, let ref = standaloneTerminal(in: id), terminalStatus(ref) == .busy, !approved.contains(id) {
+        return nil
+      }
+      return id
+    }
+    guard !closing.isEmpty else { return }
+    if let active = tabs.active, closing.contains(active) { selectTab(target) }
+    closeTabs(closing)
+    guard connected, !live || permissions.contains("terminal:operate"), let close = sidebarTerminalClose else { return }
+    for (id, ref, _) in terminals where closing.contains(id) && terminalStatus(ref) != .unknown {
+      do { try await close(ref) }
+      catch { report(error.localizedDescription) }
+    }
+  }
+
+  private func confirmSidebarTerminalClose(_ labels: [String]) async -> Bool {
+    if p.confirmTerminalClose == false { return true }
+    if let confirm = sidebarTerminalConfirmation { return await confirm(labels) }
+    guard let window, window.attachedSheet == nil, let first = labels.first else { return false }
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = labels.count == 1 ? "Close terminal \"\(first)\"?" : "Close \(labels.count) terminals?"
+    alert.informativeText = labels.count == 1 ? "This stops the running process and clears its history."
+      : "This stops their running processes and clears their histories: "
+        + labels.map { "\"\($0)\"" }.joined(separator: ", ") + "."
+    alert.addButton(withTitle: "Close").hasDestructiveAction = true
+    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+    return await withCheckedContinuation { continuation in
+      alert.beginSheetModal(for: window) { continuation.resume(returning: $0 == .alertFirstButtonReturn) }
+    }
+  }
+
   func perform(_ action: TabAction, on id: String) {
     guard canPerform(action, on: id), let index = tabs.ids.firstIndex(of: id) else { return }
     switch action {
     case .close: close(id)
-    case .closeOthers: closeTabs(tabs.ids.filter { $0 != id })
+    case .closeOthers: Task { await closeOtherWorkspaceTabs(keeping: id) }
     case .closeRight: closeTabs(Array(tabs.ids.dropFirst(index + 1)))
     case .moveLeft, .moveRight:
       tabs.move(id, to: index + (action == .moveLeft ? -1 : 1))
@@ -523,16 +617,11 @@ extension Workspace {
     case .detach: owner?.detach(id, nil)
     case .markUnread:
       tabs.unreadTabs.insert(id)
-      if id != tabs.active, case .chat(let chat) = tabs.focused(in: id) { markUnread(chat) }
+      if id != tabs.active, let chat = tabs.layouts[id]?.leaves.compactMap(\.chatID).first { markUnread(chat) }
       rebuildStrip()
       changed?()
     case .closeUnused:
-      let unused = tabs.ids.filter { candidate in
-        guard candidate != tabs.active, candidate != id, case .terminal(let chat, let terminal) = tabs.focused(in: candidate),
-          tabs.layouts[candidate]?.leaves.count == 1 else { return false }
-        return terminals.first { $0.threadId == chat && $0.terminalId == terminal }?.hasRunningSubprocess == false
-      }
-      closeTabs(unused)
+      Task { await closeUnusedWorkspaceTabs() }
     case .mute:
       guard let pane = tabs.focused(in: id) else { return }
       guard case .chat(let chat) = pane, drafts[chat]?.newChat == nil else {

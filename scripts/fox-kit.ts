@@ -82,6 +82,7 @@ export const generate = Effect.gen(function* () {
     if (!found) throw new Error(`Missing command ${name}`);
     return found;
   };
+  const pending = document(o.OrchestrationV2PendingRuntimeRequestSummary);
   const shapes = {
     Descriptor: document(env.ExecutionEnvironmentDescriptor),
     Token: document(auth.AuthAccessTokenResult),
@@ -202,8 +203,9 @@ export const generate = Effect.gen(function* () {
       ),
       record(
         "Pending",
-        document(o.OrchestrationV2PendingRuntimeRequestSummary),
-        "id summary createdAt",
+        { ...pending, required: pending.required?.filter((key) => key !== "kind") ?? [] },
+        "id summary createdAt kind",
+        { kind: "String" },
       ),
       record(
         "Thread",

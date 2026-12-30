@@ -12,7 +12,7 @@ import AppKit
   }
 
   static let issues = image(size: Measures.utilitySymbol) { path in
-    path.appendOval(in: NSRect(x: 2, y: 2, width: 16, height: 16))
+    path.appendOval(in: NSRect(x: 1.25, y: 1.25, width: 17.5, height: 17.5))
     path.appendOval(in: NSRect(x: 9.25, y: 9.25, width: 1.5, height: 1.5))
   }
 
@@ -24,10 +24,10 @@ import AppKit
     path.line(to: CGPoint(x: 14, y: 5.5))
     path.line(to: CGPoint(x: 14, y: 12.5))
     path.close()
-    path.move(to: CGPoint(x: 6, y: 9))
-    path.line(to: CGPoint(x: 10, y: 9))
-    path.move(to: CGPoint(x: 8, y: 7))
-    path.line(to: CGPoint(x: 8, y: 11))
+    path.move(to: CGPoint(x: 5.75, y: 9))
+    path.line(to: CGPoint(x: 9.75, y: 9))
+    path.move(to: CGPoint(x: 7.75, y: 7.25))
+    path.line(to: CGPoint(x: 7.75, y: 10.75))
   }
 
   static let branch = image(size: Measures.compactSymbol) { path in
