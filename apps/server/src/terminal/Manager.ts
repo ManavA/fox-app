@@ -2840,6 +2840,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             .run({
               command: "stty",
               args: [platform === "linux" ? "-F" : "-f", process.device, "-a"],
+              // A session leader that opens a terminal no shell has claimed yet becomes its owner,
+              // and macOS cuts everyone else off from the terminal when that owner exits.
+              detached: false,
               timeout: CLOSE_IDLE_QUERY_TIMEOUT.posix,
               timeoutBehavior: "timedOutResult",
             })
@@ -3408,6 +3411,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     threadId: string,
     terminalId: string,
   ) {
+    // To kill(2), 0 is our own process group and -1 is every process of this user.
+    if (!(process.pid > 0)) return;
     // Subscribe before SIGTERM to catch immediate exits; Effect.ensuring releases even on interruption, unlike JS finally.
     const exited = Deferred.makeUnsafe<void>();
     const unsubscribeExit = process.onExit(() => {

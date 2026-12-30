@@ -1,3 +1,18 @@
+diff --git a/lib/unixTerminal.js b/lib/unixTerminal.js
+--- a/lib/unixTerminal.js
++++ b/lib/unixTerminal.js
+@@ -226,6 +226,11 @@
+         this._writeStream.dispose();
+     };
+     UnixTerminal.prototype.kill = function (signal) {
++        // open() gives a terminal pid -1, and signalling that reaches every process of the user.
++        // 0 is our own process group.
++        if (!(this.pid > 0)) {
++            return;
++        }
+         try {
+             process.kill(this.pid, signal || 'SIGHUP');
+         }
 diff --git a/lib/windowsConoutConnection.js b/lib/windowsConoutConnection.js
 --- a/lib/windowsConoutConnection.js
 +++ b/lib/windowsConoutConnection.js

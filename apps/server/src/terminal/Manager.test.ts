@@ -1110,6 +1110,76 @@ it.layer(
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "leaves a starting terminal to its shell when it asks how the terminal reads input",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { join } = yield* Path.Path;
+        const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-stty-" });
+        const owned = join(bin, "owned");
+        // Opens the terminal as stty does, then notes which terminal it controls.
+        yield* fs.writeFileString(
+          join(bin, "stty"),
+          `#!/bin/sh\nexec 3<"$2"\nps -o tty= -p $$ >"${owned}"\necho "-icanon"\n`,
+        );
+        yield* fs.chmod(join(bin, "stty"), 0o755);
+        const runner = yield* ProcessRunner.ProcessRunner;
+        // No shell owns this terminal yet, as in the moment before a new shell claims it.
+        const terminal = yield* Effect.acquireRelease(
+          Effect.promise(async () => {
+            const { open } = (await import("node-pty")) as unknown as {
+              readonly open: (size: { readonly cols: number; readonly rows: number }) => {
+                readonly ptsName: string;
+                readonly _slave: { readonly destroy: () => void };
+                readonly _master: { readonly destroy: () => void };
+              };
+            };
+            return open({ cols: 80, rows: 24 });
+          }),
+          (terminal) =>
+            Effect.sync(() => {
+              // node-pty gives an opened terminal pid -1, so destroy() must not signal it.
+              terminal._slave.destroy();
+              terminal._master.destroy();
+            }),
+        );
+        const { manager, ptyAdapter } = yield* createManager().pipe(
+          Effect.provideService(ProcessRunner.ProcessRunner, {
+            ...runner,
+            run: (input) =>
+              runner.run(
+                input.command === "stty" ? { ...input, command: join(bin, "stty") } : input,
+              ),
+          }),
+        );
+        yield* manager.open(openInput());
+        const shell = ptyAdapter.processes[0]!;
+        Object.assign(shell, { device: terminal.ptsName });
+
+        // An overlong line is written once the terminal has answered.
+        const data = `echo ${"x".repeat(5_000)}\r`;
+        yield* manager.write({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID, data });
+        expect(shell.writes).toEqual([data]);
+        const tty = (yield* fs.readFileString(owned)).trim();
+        expect(tty).not.toBe("");
+        expect(`/dev/${tty}`).not.toBe(terminal.ptsName);
+      }),
+  );
+
+  it.effect("never signals a terminal without a process of its own", () =>
+    Effect.gen(function* () {
+      for (const pid of [-1, 0]) {
+        const ptyAdapter = new FakePtyAdapter(pid);
+        const { manager } = yield* createManager(5, { ptyAdapter });
+        yield* manager.open(openInput());
+        yield* manager.close({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID });
+        yield* TestClock.adjust("5 seconds");
+        expect(ptyAdapter.processes[0]!.killSignals).toEqual([]);
+      }
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect.each(["raw", "close", "deadline"] as const)(
     "holds a new shell's overlong command until its terminal leaves canonical mode (%s)",
     (outcome) =>

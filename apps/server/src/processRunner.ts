@@ -33,6 +33,8 @@ export interface ProcessRunInput {
   readonly timeout?: Duration.Input | undefined;
   /** Waiting for the preceding poll counts against this call's timeout. */
   readonly pollSemaphore?: Semaphore.Semaphore | undefined;
+  /** `false` keeps the command in our session. By default it leads a session and process group. */
+  readonly detached?: false | undefined;
   readonly env?: NodeJS.ProcessEnv | undefined;
   readonly stdin?: string | undefined;
   /** Receives every stdout chunk, including bytes beyond the buffered output limit. */
@@ -334,6 +336,7 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
           extendEnv,
         }
       : {}),
+    ...(input.detached === false ? { detached: false } : {}),
     forceKillAfter: FORCE_KILL_AFTER,
   } satisfies ChildProcess.CommandOptions;
   const spawn = spawner
