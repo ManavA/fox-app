@@ -2,11 +2,13 @@
 
 # Fox
 
-**Run Claude Code, Codex, DeepSeek, Grok, Muse Code, Gemini, Copilot, OpenCode and more side by side on your Mac.** Give each agent a branch, watch the tests in a terminal and try the result in a browser beside the chat. Agents can share a map of your code and remember decisions across chats.
+**Run coding agents side by side on your Mac.** Ask Claude Code to plan a change. Give Codex and Muse Code separate branches, then have Grok Build review the diff. Fox keeps the terminal and browser preview beside the chat. Agents can look up the same code graph and saved decisions.
 
-[Install beta 2](#install-beta-2) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
+[Install beta 2](#install-beta-2) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
 
-![Illustration of a lead agent dividing Saturday pickup among four workers, running tests and opening the shop preview](./docs/images/scene-hero.gif)
+![A lead and two workers check a basket before an approved edit adds a pickup receipt](./docs/images/real-tour.gif)
+
+_Follow a pickup receipt from the first prompt to a $10 preview. Sped up._
 
 **Using an agent to set up or learn Fox?** Send it to [FOR-AGENTS.md](./FOR-AGENTS.md).
 
@@ -18,17 +20,84 @@
 - **Reference** · [Tokens](#how-fox-uses-tokens) · [Keys](#keys) · [Commands](#commands) · [Settings](#settings) · [Privacy](#privacy) · [Limits](#beta-limits)
 - **Project** · [Architecture](#how-fox-is-built) · [Development](#development) · [FAQ](#questions-and-answers) · [Credits](#credits) · [Licence](#licence)
 
-## Features
+## Use cases
 
-The scenes below illustrate how Fox works. The chess match, shopping trip, form, games and theme changes are recordings.
+### Migrate an invoice field
+
+The billing code and pickup API both read `count`. Start a group with Claude Code as lead to try the recorded migration with different agents.
+
+> Give Codex billing and Muse Code the pickup API. Rename count to quantity. List the callers of parseInvoice, run the tests together and leave the branches for review.
+
+![Fox lists the three callers of parseInvoice and reports seven passing tests](./docs/images/real-migrate.gif)
+
+_Two Sol workers update billing and the pickup API on separate branches. Sped up._
+
+Check an invoice saved before the rename. Its total should stay the same.
+
+### Check the checkout button on a phone
+
+Give Google Antigravity a screenshot of the problem. Ask Grok Build to review the CSS.
+
+> Open the basket at 390 px. Give Checkout the full row and at least 48 px of height. Keep the page margins and show me the desktop layout too.
+
+![A full-width Checkout button in a 392-pixel preview beside the agent’s reply](./docs/images/real-layout.gif)
+
+_Checkout grows from a small button to a full row at phone width. Sped up._
+
+Test keyboard focus and larger text before accepting the patch.
+
+### Compare two fixes that both pass
+
+> /race Validate invoice prices in cents. Run the same tests on each branch. Show which inputs the two fixes treat differently.
+
+![Two price checks each pass eight tests. The digit check stays on main](./docs/images/real-race.gif)
+
+_Two Sol workers try different price checks. Both pass, but only one rejects 1e2. Sped up._
+
+Try `1e2` yourself. If the field accepts only digits, the fix that reads it as 100 still needs work.
+
+For other jobs, see [project decisions](#code-graph-and-memory), [data work](#data-work) and [answering a worker from your phone](#phone).
+
+<details>
+<summary>More jobs to try with a group</summary>
+
+**On call.** Remove sensitive values before sending terminal output to Grok Build. Have Pi compare the deployed commit with the Git log.
+
+> Match the invoice error to the Git log. Which price check reached main? Leave production alone.
+
+![The Git log in Fox shows the two invoice fixes on separate branches](./docs/images/real-logs.webp)
+
+_The terminal shows which commits reached main._
+
+**Refactoring several packages.** Have Codex lead the work. Use OpenCode to update exports and Muse Code to change callers.
+
+> Give each package its own branch. Rename total to invoiceTotal. Check Ready for missed callers before merging.
+
+**Reviewing a pull request.** Start with a read-only review of the diff. Check each claim against the cited line.
+
+> Ask GitHub Copilot to trace changed inputs and Claude Code to check the callers. Do not run code from the pull request.
+
+**Writing release notes.** Give Muse Code the merged diff. Use Kiro to check the draft against the shipped settings.
+
+> Draft notes for shoppers and staff from the last four commits. Separate planned work and flag any menu names the guide gets wrong.
+
+![Fox drafts farm shop release notes for shoppers and staff from four local commits](./docs/images/real-notes.webp)
+
+_An agent can summarize recent work for different readers._
+
+</details>
+
+## Features
 
 ### Agent groups
 
 Give one agent the lead. Each worker editing code gets a Git branch and a separate working copy, called a worktree. Open any worker’s chat to read its progress or change its task. A [group](./docs/user/subagents.md) can run 16 workers at once by default. You can set the limit from 1 to 64.
 
-> Add Saturday pickup. Have Codex change the API and write tests. Ask Claude to update the order form and the guide. Show me the four diffs before merging.
+![The Greenhouse lead and two Sol workers check the basket total and pickup details](./docs/images/real-group.gif)
 
-![Illustration of Codex assigning the API, page, tests and guide to four Codex and Claude workers](./docs/images/scene-group.gif)
+_Watch the two workers finish, then read the lead’s findings. Sped up._
+
+To share work by model cost, give small test edits to DeepSeek Harness. Reserve a separate Claude Code chat for review. Check both accounts before starting a large group.
 
 <details>
 <summary>Watch two workers play chess</summary>
@@ -45,21 +114,27 @@ _Recording at about three times normal speed. A script checks each move._
 
 > Trace parseInvoice through billing and printing. Which tests would catch a rounding error?
 
-![Illustration of the paths from parseInvoice to the billing and printing functions and their tests](./docs/images/scene-impact.gif)
+![FoxDB lists six calls to parseInvoice with file names, line numbers and affected tests](./docs/images/real-impact.gif)
+
+_Check which callers would need a currency argument. Sped up._
 
 The **memory** is a file on your computer. Agents save decisions with the reason and the date. Any agent in the same project can search it from a new chat. Notes that you replace stay in the history. Unfinished steps go on a handoff board.
 
-> Why do we keep sessions in Postgres? Find the saved decision and check it against the code.
+> Why do we store prices in cents? Find the saved decision. Compare it with the current invoice code and flag anything that no longer matches.
 
-![Illustration of a decision that Codex saves on Monday, Claude finds on Thursday and Codex uses next month](./docs/images/scene-memory.gif)
+![A saved decision about rounding appears above the invoice parser and total calculation](./docs/images/real-decision.gif)
+
+_A new chat finds why the shop stores prices in cents. Sped up._
 
 ### Ready and Map
 
 **Map** shows which branches touch the same modules. **Ready** can flag a call to a function another branch renamed, even when Git can merge the files cleanly. Inspect the diff and run the tests too. Changes to markup can slip through.
 
-> Check the reports branch against the API rename. Show me any calls that still use the old name.
+> Check the receipt branch against the invoice change. Which calls still omit the currency field?
 
-![Illustration of Ready flagging an old call in reports after an API rename on another branch](./docs/images/scene-ready.gif)
+![Ready marks the receipt call to parseInvoice at api/receipt.js line 3 as failed](./docs/images/real-ready.webp)
+
+_Choose **Ask the agent** to put the missed call and its location in a draft message._
 
 ### Skills from idea to release
 
@@ -69,21 +144,29 @@ The **memory** is a file on your computer. Agents save decisions with the reason
 
 ![Six fox-dev steps from shape to ship, with what FoxDB adds to each step, and four more skills](./docs/images/fox-info-skills.webp)
 
+A QA engineer can save a useful chat for the next release.
+
+> Save the invoice price check as a skill. Include the sample rows and expected totals. Show the first mismatch.
+
+![Save as skill shows how to trace a decision and limits the skill to Greenhouse](./docs/images/real-skill.webp)
+
+_A saved workflow can guide a later agent in the same project._
+
 ### Terminals and panes
 
 Split a tab into up to four panes. Drag a pane to move it or drop it in the middle of another to swap them. Zoom in on a failure while the other programs keep running. Each [terminal](./docs/user/terminal.md) keeps up to 5,000 lines by default. Raise the limit to 50,000 in **Settings → Threads → Terminal history** before opening a new pane.
 
 > Open a pane to the right and start the test watcher. Send me the first failure with the command that produced it.
 
-![Illustration of a shell, a test run and Git sharing a tab before the test pane zooms in](./docs/images/scene-terminal.gif)
+![Native Codex shows valid and invalid prices beside Git history and nine tests](./docs/images/real-panes.gif)
+
+_Split the terminal, drag Git above the tests and expand the log. Sped up._
 
 ### Computer control
 
 On macOS 14 or later, open **Settings → Computer control** and grant the requested permissions. Set the chat to **Full access**. When an app exposes its accessibility controls, Fox can read fields and press buttons directly. Move the pointer to pause or click **Stop**. [Setup guide](./docs/user/computer-control.md)
 
 > Put the parts for a studio PC in the cart. Check that they fit the case, show me the total and stop before checkout.
-
-![Illustration of an agent filling a form and adding computer parts to a cart without placing the order](./docs/images/scene-computer.gif)
 
 <details>
 <summary>Watch Fox shop for parts and fill a Mac form</summary>
@@ -104,15 +187,17 @@ Open the [browser](./docs/user/browser.md) beside the chat. Pick an element on t
 
 > Make this button easier to tap on a phone. Check the page at 390 pixels wide and again on desktop.
 
-![Illustration of selecting the Visit us button on a greenhouse page and checking the larger button in Preview](./docs/images/scene-preview.gif)
+[See the checkout example](#check-the-checkout-button-on-a-phone).
 
 ### Data work
 
 Open a spreadsheet or notebook beside the conversation. Ask for an interactive chart in chat, then check a few points against the original file.
 
-> Chart the tomato harvest by day from harvest.csv. Highlight the busiest day and show the rows behind that bar.
+> Chart weekly harvest counts from harvest.csv. Let me switch crops and inspect the rows behind each point.
 
-![Illustration of a five-day harvest chart with Thursday selected at 42 kilograms](./docs/images/scene-data.gif)
+![The weekly basil harvest rises from 21 bunches in week one to 36 in week four](./docs/images/real-data.gif)
+
+_An agent turns harvest.csv into a chart. Switch crops to compare weekly counts. Sped up._
 
 ### Recursive learning and self-improvement
 
@@ -122,9 +207,7 @@ Turn on learning in **Settings → Providers → Fox in your agents**. While you
 
 > Run the web tests. If the command can’t find any tests, check which directory the project expects and try again there.
 
-![Illustration of next beta’s approval step for a rule about running web tests from the app directory](./docs/images/scene-learn.gif)
-
-_In the next beta, rules will wait for your approval. Fox will mark new rules **Not tested** and leave them out of roughly one in four matching chats to compare results._
+In the next beta, rules will wait for approval.
 
 ### Race
 
@@ -140,9 +223,13 @@ _Recording of the finished games playing themselves. In this race Codex finished
 
 Open a [pairing link](./docs/user/remote-access.md#pair-over-a-lan-or-private-network) in your phone browser over a LAN or private network. Keep the Mac awake. It runs the agent while you read, reply or start another task.
 
-> Run the pickup tests and ask me before merging. Include the test count in your message.
+> Run the invoice tests on both fixes. Ask before keeping a branch, then continue the overnight queue. Leave the failing cases in this chat.
 
-![Illustration of a pickup change awaiting approval on the Mac and the reply arriving from a phone browser](./docs/images/scene-phone.gif)
+<img alt="A phone-width browser shows which invoice fix the team kept" src="./docs/images/real-phone.webp" width="360">
+
+_A chat and its test results fit a 400-pixel mobile browser._
+
+_Phone pairing was untested on a physical phone in beta 2._
 
 ### Looks
 
@@ -160,7 +247,7 @@ Use a [managed policy](./docs/user/managed-policy.md) to set defaults, lock sett
 
 > Draft a desktop-only policy for our Macs. Show me how to validate it and check which settings it locks. Leave the installed policy alone.
 
-![Illustration of a desktop-only policy taking effect on three Macs](./docs/images/scene-policy.gif)
+![Illustration of a desktop-only policy on three Macs](./docs/images/scene-policy-poster.webp)
 
 ## Install beta 2
 
@@ -177,7 +264,11 @@ Fox 2.0.0 beta 2 is free. The signed, Apple-notarized download is 264 MB and req
 
 Fox has built-in support for Claude Code, Codex, OpenCode, Google Antigravity (Gemini), Grok Build, GitHub Copilot, Muse Code, Kiro, Pi and fx. It also runs DeepSeek Harness and other agents that speak the [Agent Client Protocol](./docs/user/providers-acp.md). DeepSeek and OpenRouter models can run [inside Claude Code](./docs/user/providers-claude.md#openrouter-and-deepseek) too.
 
-Mix them in one project. For example, let Codex lead a group with a DeepSeek worker on the tests and a Grok worker on the docs.
+**DeepSeek has two routes.** Choose DeepSeek Harness in **Add provider** for its own agent. To keep Claude Code’s tools, choose DeepSeek or OpenRouter, supply a key and select the models. OpenRouter also supports sign-in. The model provider bills the usage. This route requires Claude Code 2.1.222 or later and does not require a Claude account.
+
+![Add provider shows Grok Build, Muse Code, Pi, Kiro, DeepSeek Harness and other choices](./docs/images/real-providers.gif)
+
+_Select Muse Code, then DeepSeek Harness. Browse more agents in the ACP Registry. Sped up._
 
 Choose providers on the machine running the agent in **Settings → Providers**. You can change model or provider mid-chat. Each provider has its own account requirements and charges.
 
