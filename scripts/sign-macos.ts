@@ -1,5 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- osx-sign calls `ignore` synchronously.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
 import { sign as signApplication, type SignOptions } from "@electron/osx-sign";
 
@@ -32,14 +34,27 @@ function isSealedDataFile(file: string): boolean {
 }
 
 export default async function sign(options: SignOptions): Promise<void> {
-  const { ignore } = options;
+  const { app, ignore, optionsForFile } = options;
+  const runner = NodePath.resolve(app, "Contents/Resources/decision-runner");
+  const hasRunner = NodeFS.existsSync(runner);
   await signApplication({
     ...options,
     batchCodesignCalls: true,
+    optionsForFile: (...args) =>
+      hasRunner && args[0].startsWith(runner + NodePath.sep)
+        ? { entitlements: [], hardenedRuntime: true }
+        : (optionsForFile?.(...args) ?? {}),
     ignore: (file) =>
       isSealedDataFile(file) ||
       (typeof ignore === "function"
         ? ignore(file)
         : [ignore ?? []].flat().some((pattern) => file.match(pattern) !== null)),
   });
+  if (hasRunner) {
+    NodeChildProcess.execFileSync(
+      "python3",
+      [NodePath.join(import.meta.dirname, "fox-mac/decision_runner.py"), "verify-signatures", app],
+      { stdio: "inherit" },
+    );
+  }
 }

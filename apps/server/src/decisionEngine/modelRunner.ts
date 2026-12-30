@@ -44,28 +44,36 @@ export async function findLocalModelProgram(
   configured: string | null,
   dataDir?: string,
   backend?: LocalModelRunnerBackend,
+  platform = HostProcess.Platform.defaultValue(),
+  executable = process.execPath,
 ) {
   const name = "llama-server";
-  const installed = dataDir
-    ? await installedLocalModelRunner(dataDir, undefined, undefined, backend)
-    : null;
-  const locations = [
-    ...(backend === "cuda"
-      ? []
+  const executableDirectory = NodePath.dirname(executable);
+  const custom = configured && NodePath.isAbsolute(configured) ? [configured] : [];
+  const installed =
+    dataDir && platform !== "darwin"
+      ? await installedLocalModelRunner(dataDir, platform, undefined, backend)
+      : null;
+  const locations =
+    platform === "darwin"
+      ? [...custom, ...macBundleRunnerPaths(executableDirectory)]
       : [
-          NodePath.join(NodePath.dirname(process.execPath), name),
-          NodePath.join(NodePath.dirname(process.execPath), "resources", "bin", name),
-          NodePath.join(NodePath.dirname(process.execPath), "..", "Resources", "bin", name),
-        ]),
-    ...(configured && NodePath.isAbsolute(configured) ? [configured] : []),
-    ...(installed ? [installed.program] : []),
-    ...(backend === "cuda"
-      ? []
-      : (process.env.PATH ?? "")
-          .split(NodePath.delimiter)
-          .filter(NodePath.isAbsolute)
-          .map((path) => NodePath.join(path, name))),
-  ];
+          ...(backend === "cuda"
+            ? []
+            : [
+                NodePath.join(executableDirectory, name),
+                NodePath.join(executableDirectory, "resources", "bin", name),
+                NodePath.join(executableDirectory, "..", "Resources", "bin", name),
+              ]),
+          ...custom,
+          ...(installed ? [installed.program] : []),
+          ...(backend === "cuda"
+            ? []
+            : (process.env.PATH ?? "")
+                .split(NodePath.delimiter)
+                .filter(NodePath.isAbsolute)
+                .map((path) => NodePath.join(path, name))),
+        ];
   for (const location of locations) {
     try {
       if (!(await NodeFSP.stat(location)).isFile()) continue;
@@ -80,6 +88,20 @@ export async function findLocalModelProgram(
     }
   }
   return null;
+}
+
+function macBundleRunnerPaths(executableDirectory: string) {
+  const inContents = (...parts: string[]) =>
+    executableDirectory.endsWith(NodePath.join(NodePath.sep, "Contents", ...parts));
+  if (inContents("MacOS")) {
+    return [
+      NodePath.join(executableDirectory, "..", "Resources", "decision-runner", "llama-server"),
+    ];
+  }
+  if (inContents("Resources", "engine", "bin")) {
+    return [NodePath.join(executableDirectory, "..", "..", "decision-runner", "llama-server")];
+  }
+  return [];
 }
 
 let cachedProgram: { path: string; stamp: string; identity: string } | undefined;

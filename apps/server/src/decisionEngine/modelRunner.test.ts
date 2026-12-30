@@ -1,6 +1,40 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, test, vi } from "vite-plus/test";
-import { IdleModel } from "./modelRunner.ts";
+import { findLocalModelProgram, IdleModel } from "./modelRunner.ts";
+
+test("macOS finds the runner in both app bundles and supports an Advanced override", async ({
+  onTestFinished,
+}) => {
+  const [{ mkdir, mkdtemp, realpath, rm, writeFile }, { tmpdir }, { join }] = await Promise.all([
+    import("node:fs/promises"),
+    import("node:os"),
+    import("node:path"),
+  ]);
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "fox-runner-")));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const contents = join(directory, "Fox.app", "Contents");
+  const resources = join(contents, "Resources");
+  const bundled = join(resources, "decision-runner", "llama-server");
+  const configured = join(directory, "custom-runner");
+  const electron = join(contents, "MacOS", "Fox");
+  const swift = join(resources, "engine", "bin", "node");
+  const find = (executable: string, override: string | null = null) =>
+    findLocalModelProgram(override, directory, undefined, "darwin", executable);
+  const oldInstall = join(directory, "model-runners", "llama-b13842-bin-macos-arm64.tar.gz");
+  await mkdir(oldInstall, { recursive: true });
+  await writeFile(join(oldInstall, "executable"), "llama-server");
+  await writeFile(join(oldInstall, "llama-server"), "", { mode: 0o755 });
+  await writeFile(configured, "", { mode: 0o755 });
+  expect(await find(electron)).toBeNull();
+  expect(await find(electron, configured)).toEqual({ program: configured, libraryPath: undefined });
+  await mkdir(join(resources, "decision-runner"), { recursive: true });
+  await writeFile(bundled, "", { mode: 0o755 });
+  for (const executable of [electron, swift]) {
+    expect(await find(executable)).toEqual({ program: bundled, libraryPath: undefined });
+  }
+  expect(await find(electron, configured)).toEqual({ program: configured, libraryPath: undefined });
+  expect(await find(join(directory, "bin", "node"))).toBeNull();
+});
 
 test("an idle model stops and a busy model stays alive", () => {
   const clock = { at: 0 };

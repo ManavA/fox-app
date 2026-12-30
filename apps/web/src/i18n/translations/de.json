@@ -15019,5 +15019,6 @@
   ],
   "6d1433c7ab71db75": "Unsicher, unverändert gelassen",
   "d3f14bae0a5b1fab": [["free"], " von ", ["total"], " GB Grafikspeicher frei"],
-  "ab08aafbad377d0b": [["size"], " GB Download inklusive Laufzeitprogramm"]
+  "ab08aafbad377d0b": [["size"], " GB Download inklusive Laufzeitprogramm"],
+  "7fa1db359f6e9f59": "Diese Version von Fox enthält kein Programm zum Ausführen lokaler Modelle."
 }

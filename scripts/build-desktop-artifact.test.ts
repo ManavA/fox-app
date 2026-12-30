@@ -478,7 +478,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it.effect("packages Fox for macOS under its own id with its own update feed", () =>
     Effect.gen(function* () {
-      const fox = (host: NodeJS.Platform, mockUpdates = false) =>
+      const fox = (host: NodeJS.Platform, mockUpdates = false, arch: "arm64" | "x64" = "arm64") =>
         createBuildConfig(
           "mac",
           "dir",
@@ -488,7 +488,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           undefined,
           undefined,
           false,
-          "arm64",
+          arch,
           [],
           true,
         ).pipe(Effect.provideService(HostProcess.Platform, host));
@@ -503,6 +503,19 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.deepInclude(config.extraResources as Array<object>, {
         from: NodePath.resolve(import.meta.dirname, "fox-mac/app-update.yml"),
         to: "app-update.yml",
+      });
+      assert.deepInclude(config.extraResources as Array<object>, {
+        from: "apps/desktop/prod-resources/decision-runner",
+        to: "decision-runner",
+      });
+      assert.include(
+        config.files as string[],
+        "!apps/desktop/{resources,prod-resources}/decision-runner/**/*",
+      );
+      const x64 = yield* fox("linux", false, "x64");
+      assert.notDeepInclude(x64.extraResources as Array<object>, {
+        from: "apps/desktop/prod-resources/decision-runner",
+        to: "decision-runner",
       });
       const mock = yield* fox("linux", true);
       assert.deepInclude(mock.extraResources as Array<object>, {

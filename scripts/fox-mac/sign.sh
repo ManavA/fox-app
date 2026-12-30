@@ -26,3 +26,6 @@ find "$app/Contents" -depth -type d -name '*.app' -print0 |
   while IFS= read -r -d '' bundle; do sign ${entitled[@]+"${entitled[@]}"} "$bundle"; done
 sign ${entitled[@]+"${entitled[@]}"} "$app"
 codesign --verify --deep --strict "$app"
+if [[ ${3:-} == --hardened && -d $app/Contents/Resources/decision-runner ]]; then
+  python3 "$(dirname "$0")/decision_runner.py" verify-signatures "$app"
+fi

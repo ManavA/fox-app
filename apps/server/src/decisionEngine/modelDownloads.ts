@@ -483,7 +483,10 @@ export function createLocalModelDownloads(
   return new LocalModelDownloads({
     dataDir,
     ensureRunner: async (signal, configured, backend) => {
-      if (!(await findLocalModelProgram(configured ?? null, dataDir, backend))) {
+      if (
+        platform !== "darwin" &&
+        !(await findLocalModelProgram(configured ?? null, dataDir, backend))
+      ) {
         await installLocalModelRunner(dataDir, signal, fetch, platform, arch, backend);
       }
     },

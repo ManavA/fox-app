@@ -1040,6 +1040,7 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/apple-speech/**/*",
   "!apps/desktop/{resources,prod-resources}/foxdb",
   "!apps/desktop/{resources,prod-resources}/foxdb/**/*",
+  "!apps/desktop/{resources,prod-resources}/decision-runner/**/*",
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -3076,6 +3077,8 @@ export function resolveDesktopProductName(version: string): string {
     : (desktopPackageJson.productName ?? "Fox");
 }
 
+const DECISION_RUNNER_RESOURCE = "decision-runner";
+
 const MOCK_UPDATE_FEED_RESOURCE = "apps/desktop/prod-resources/app-update.yml";
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
@@ -3147,6 +3150,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
               to: file,
             })),
             ...FOXDB_EXTRA_RESOURCES,
+            ...(platform === "mac" && arch === "arm64"
+              ? [
+                  {
+                    from: `apps/desktop/prod-resources/${DECISION_RUNNER_RESOURCE}`,
+                    to: DECISION_RUNNER_RESOURCE,
+                  },
+                ]
+              : []),
             ...(platform === "mac"
               ? [
                   {
@@ -4502,6 +4513,17 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     arch: options.arch,
     verbose: options.verbose,
   });
+
+  if (options.fox && options.platform === "mac" && options.arch === "arm64") {
+    yield* runCommand(
+      ChildProcess.make(
+        "python3",
+        [path.join(repoRoot, "scripts/fox-mac/decision_runner.py"), "stage", stageResourcesDir],
+        { cwd: repoRoot },
+      ),
+      { label: "stage pinned macOS decision runner", verbose: options.verbose },
+    );
+  }
 
   if (options.fox) {
     yield* stageFoxdb({

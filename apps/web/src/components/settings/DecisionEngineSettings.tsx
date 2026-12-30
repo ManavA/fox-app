@@ -151,6 +151,11 @@ export function LocalModelsSettings({ status, onAction, pending, environmentId }
           ? gt`This computer: ${{ hardware }}`
           : gt`This computer: hardware details unavailable`}
       </p>
+      {platform === "apple-silicon" && status.runner === "missing" ? (
+        <p className="px-3 text-sm text-muted-foreground sm:px-4">
+          {gt`This copy of Fox does not include the local model runner.`}
+        </p>
+      ) : null}
       {smallChoices.length > 0 ? (
         <SettingsSection id="local-models" title={gt`Small choices`}>
           {rows(smallChoices)}
@@ -207,7 +212,8 @@ function ModelRow({
   const checking = download.state === "checking";
   const partial = download.downloadedBytes > 0 && !installed;
   const resumable = download.state === "paused" || (download.state === "failed" && partial);
-  const runnerBytes = status.runnerDownloadBytes ?? 0;
+  const mac = status.hardware.platform === "apple-silicon";
+  const runnerBytes = mac ? 0 : (status.runnerDownloadBytes ?? 0);
   const remainingBytes = Math.max(0, download.totalBytes - download.downloadedBytes);
   const textModel = entry.id === textModelId;
   const selected = status.settings.modelId === entry.id;
@@ -225,8 +231,7 @@ function ModelRow({
       ? Math.min(100, Math.floor((download.downloadedBytes / download.totalBytes) * 100))
       : 0;
   const canTry = fit.compatible && status.runner !== "missing" && !status.trialRunning;
-  const tryLabel =
-    status.hardware.platform === "apple-silicon" ? gt`Try on this Mac` : gt`Try on this computer`;
+  const tryLabel = mac ? gt`Try on this Mac` : gt`Try on this computer`;
   const send = (action: "download" | "cancel" | "remove" | "try") =>
     onAction({ action, modelId: entry.id });
   const canRemove = !downloading && !checking && (installed || partial);
@@ -296,7 +301,7 @@ function ModelRow({
                 {active ? gt`Off` : gt`On`}
               </Button>
             )
-          ) : (
+          ) : installed && mac ? null : (
             <Button
               size="sm"
               variant="outline"
@@ -400,7 +405,9 @@ function ModelRunnerSettings({
           if (!disabled) onAction({ action: "program", programPath: path.trim() || null });
         }}
       >
-        <p className="text-xs text-muted-foreground">{runnerLabels[status.runner]}</p>
+        {status.runner === "missing" && status.hardware.platform === "apple-silicon" ? null : (
+          <p className="text-xs text-muted-foreground">{runnerLabels[status.runner]}</p>
+        )}
         <label
           className="block text-sm"
           htmlFor="decision-runner-path"

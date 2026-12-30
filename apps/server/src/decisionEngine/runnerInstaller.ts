@@ -41,7 +41,6 @@ function releaseFor(
   arch: NodeJS.Architecture,
   backend?: LocalModelRunnerBackend,
 ): RunnerRelease | undefined {
-  if (platform === "darwin" && arch === "arm64") return assets["darwin-arm64"];
   if (platform === "linux" && arch === "x64") {
     return backend === "cuda" ? assets["linux-x64-cuda"] : assets["linux-x64"];
   }
@@ -245,13 +244,12 @@ export async function installLocalModelRunner(
 ) {
   const release = releaseFor(platform, arch, backend);
   if (!release || (await installedLocalModelRunner(dataDir, platform, arch, backend))) return;
-  await installRunnerRelease(dataDir, release, platform, signal, request);
+  await installRunnerRelease(dataDir, release, signal, request);
 }
 
 export async function installRunnerRelease(
   dataDir: string,
   release: RunnerRelease,
-  platform: NodeJS.Platform,
   signal: AbortSignal,
   request: typeof fetch,
 ) {
@@ -273,17 +271,6 @@ export async function installRunnerRelease(
     }
     const libraryPath = await runnerLibraryPath(payload, release);
     const program = NodePath.join(payload, executable);
-    if (platform === "darwin") {
-      await execFile("/usr/sbin/spctl", ["--assess", "--type", "execute", program], {
-        signal,
-        timeout: 10_000,
-      }).catch(() => {
-        signal.throwIfAborted();
-        throw new Error(
-          "macOS did not approve the downloaded runner. Select an approved runner in Advanced settings.",
-        );
-      });
-    }
     const { stdout, stderr } = await execFile(program, ["--version"], {
       signal,
       timeout: 10_000,

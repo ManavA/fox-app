@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from decision_runner import LIBRARIES
+
 HERE = Path(__file__).resolve().parent
 VERSION = json.loads((Path(__file__).resolve().parents[2] / "apps/desktop/package.json").read_bytes())["version"]
 MAIN = "apps/desktop/dist-electron/main.cjs"
@@ -24,7 +26,7 @@ class ReleaseCheckTest(unittest.TestCase):
         dest = self.scripts / "fox-mac"
         dest.mkdir(parents=True)
         shutil.copy(HERE.parent / "fox-release-check.sh", self.scripts)
-        for name in ("release-check.py", "check-permissions.py", "entitlements.plist", "app-update.yml"):
+        for name in ("release-check.py", "decision_runner.py", "check-permissions.py", "entitlements.plist", "app-update.yml"):
             shutil.copy(HERE / name, dest)
         for package in ("apps/server", "apps/web", "apps/desktop", "packages/contracts"):
             folder = self.root / package
@@ -62,6 +64,14 @@ class ReleaseCheckTest(unittest.TestCase):
         helper.parent.mkdir()
         helper.write_bytes(b"draggingSession:endedAtPoint:operation:\0notNow")
         helper.chmod(0o755)
+        self.runner = self.resources / "decision-runner"
+        self.runner.mkdir()
+        for name in ("llama-server", *LIBRARIES):
+            binary = self.runner / name
+            file_type = 2 if name == "llama-server" else 6
+            binary.write_bytes(bytes.fromhex("cffaedfe0c00000100000000") + file_type.to_bytes(4, "little"))
+            binary.chmod(0o755)
+        (self.runner / "LICENSE").write_text("Runner license.")
         self.write_app()
 
     def write_app(self, *, version=VERSION, web_version=VERSION, offer=True):
@@ -91,6 +101,10 @@ class ReleaseCheckTest(unittest.TestCase):
 
     def test_accepts_release(self):
         self.check()
+
+    def test_rejects_release_without_runner(self):
+        shutil.rmtree(self.runner)
+        self.check("missing Contents/Resources/decision-runner")
 
     def test_rejects_manifest_version(self):
         (self.root / "apps/web/package.json").write_text('{"version":"0.1.18"}')
