@@ -150,6 +150,8 @@ extension NSColor {
     inlineCode, inlineLink, inlineCodeSurface: NSColor
   let code: [String: NSColor]
   var keyword: NSColor { code["keyword"] ?? text }
+  var approvalCodeSurface: NSColor { panel.mixed(toward: text, amount: 0.06) }
+  var approvalCodeInk: NSColor { (code["foreground"] ?? text).readable(on: [approvalCodeSurface]) }
   let terminalTheme: TerminalTheme
   let column: CGFloat
   let size: CGFloat
@@ -231,6 +233,15 @@ extension NSColor {
         .terminalRGB,
       ansi: colors.ansi.map(terminalInk), selection: UInt32(colors.terminalSelection))
   }
+  func paneFocusInk(terminalBackground: UInt32? = nil) -> NSColor {
+    guard let terminalBackground else { return accent }
+    let surfaces = [canvas, panel, NSColor(rgb: Int(terminalBackground))]
+    if surfaces.allSatisfy({ accent.contrast(with: $0) >= 3 }) { return accent }
+    return surfaces.lazy.map { accent.readable(on: [$0], minimum: 3.02) }
+      .first { color in surfaces.allSatisfy { color.contrast(with: $0) >= 3 } }
+      ?? accent.readable(on: surfaces, minimum: 3)
+  }
+
   func font(_ delta: CGFloat = 0, _ weight: NSFont.Weight = .regular, mono: Bool = false) -> NSFont
   {
     let points = max(11, size + delta)

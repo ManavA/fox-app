@@ -127,7 +127,12 @@ import FoxKit
     for child in main.childWindows ?? [] { child.appearanceSource = main }
     preferences?.appearanceSource = main
     preferences?.attachedSheet?.appearanceSource = preferences
-    if refreshSettings { (preferences?.contentView as? Settings)?.render() }
+    let settings = preferences?.contentView as? Settings
+    #if !FOX_STORE
+      localSetup?.applyAppearance(workspace.s)
+      settings?.remoteSetup?.applyAppearance(workspace.s)
+    #endif
+    if refreshSettings { settings?.render() }
   }
   private var quickEntry: QuickEntry?
   var quick: QuickEntry {

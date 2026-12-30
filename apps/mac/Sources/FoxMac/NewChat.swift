@@ -1,38 +1,17 @@
 import AppKit
 import FoxKit
 
-extension Provider {
-  @MainActor var icon: NSImage? { providerIcon(driver: driver, title: title) }
-}
-
-@MainActor func providerIcon(driver: String, title: String, resources: URL? = Bundle.main.resourceURL) -> NSImage? {
-    let allowed = [
-      "codex", "claudeAgent", "cursor", "fx", "githubCopilot", "kiro", "muse", "opencode", "pi",
-      "antigravity", "grok",
-    ]
-    let key = driver == "claude" ? "claudeAgent" : driver == "xai" ? "grok" : driver
-    if allowed.contains(key),
-      let url = resources?.appending(path: "provider-" + key + (key == "grok" ? ".svg" : ".png")),
-      let image = NSImage(contentsOf: url)
-    {
-      image.isTemplate = key == "grok"
-      image.size = NSSize(width: 17, height: 17)
-      return image
-    }
-    return NSImage(
-      systemSymbolName: driver == "devReplay" ? "play.circle" : "cpu",
-      accessibilityDescription: title)
-}
-
 @MainActor final class NewChat {
   let projects: [Project], providers: [Provider]
   let project, branch, agent, model, mode: Choice
   let panel = NSAlert()
   let remote: RemoteServer
+  let style: Style
   var refs = [Branch]()
   var generation = 0
   let modes = ["approval-required", "auto-accept-edits", "auto", "full-access"]
   init(_ w: Workspace, _ server: RemoteServer, _ id: String) {
+    style = w.s
     projects = w.shell.projects
     providers = w.providers
     remote = server
@@ -68,7 +47,7 @@ extension Provider {
     agent.autoenablesItems = false
     for p in providers {
       let item = NSMenuItem(title: p.title, action: nil, keyEquivalent: "")
-      item.image = p.icon
+      item.image = p.icon(style)
       item.isEnabled = !p.models.isEmpty
       item.toolTip = p.status
       agent.menu?.addItem(item)
@@ -82,9 +61,12 @@ extension Provider {
   func models(_ slug: String?) {
     model.removeAllItems()
     guard providers.indices.contains(agent.indexOfSelectedItem) else { return }
-    let list = providers[agent.indexOfSelectedItem].models
+    let provider = providers[agent.indexOfSelectedItem]
+    let list = provider.models
     for m in list {
-      model.menu?.addItem(withTitle: m.name, action: nil, keyEquivalent: "").toolTip = m.slug
+      let item = model.menu?.addItem(withTitle: m.name, action: nil, keyEquivalent: "")
+      item?.image = provider.icon(style, model: m.slug)
+      item?.toolTip = m.slug
     }
     model.selectItem(at: list.firstIndex { $0.slug == slug } ?? 0)
   }

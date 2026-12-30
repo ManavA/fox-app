@@ -374,7 +374,7 @@ final class MessageRow: Surface {
 
   func bind(
     _ item: ChatMessage, width: CGFloat, style s: Style, open: Bool, answer: String?,
-    agent: String, root: String?, proposal: ChatMessage?, groupCount: Int?, showGroup: Bool,
+    agent: String, agentLogo: String = "", root: String?, proposal: ChatMessage?, groupCount: Int?, showGroup: Bool,
     insideGroup: Bool = false, toggleGroup: @escaping () -> Void, failure: String?,
     toggle: @escaping () -> Void, respond: @escaping (String) -> Void, topGap: CGFloat = 0
   ) -> CGFloat {
@@ -390,6 +390,12 @@ final class MessageRow: Surface {
       item.role == .diff || item.role == .tool
       || (item.role == .assistant && item.text.hasPrefix("<think>"))
     let question = item.role == .question && !item.responses.isEmpty
+    let thinking: Bool
+    if case .thinking = item.detail { thinking = true }
+    else { thinking = item.role == .assistant && item.text.hasPrefix("<think>") }
+    let heading = question ? item.approvalHeading(agent) : ""
+    let approval = !heading.isEmpty
+    let topGap = approval ? max(10, topGap) : topGap
     let user = item.role == .user
     let inset: CGFloat = user ? 10 : question ? 14 : 0
     var bubbleMessage = item
@@ -464,17 +470,29 @@ final class MessageRow: Surface {
         content.isCommand = false
       }
       let value = NSMutableAttributedString()
-      if case .approval(_, _, _, nil) = item.detail, question {
-        let heading = item.approvalHeading(agent)
-        value.append(
-          NSAttributedString(
-            string: heading + "\n\n",
-            attributes: [.font: s.font(1, .semibold), .foregroundColor: s.text]))
+      var command: String?
+      if approval, case .approval(let prompt, let input, _, nil) = item.detail {
+        let logo = ProviderLogo.view(ProviderLogo.image(
+          agentLogo, name: agent, ink: s.logoInk, dark: s.dark))
+        let title = s.label(heading, 1, s.text, .semibold)
+        let headingHeight = max(20, ceil(title.fittingSize.height))
+        box.put(logo, inset, y + (headingHeight - 16) / 2, 16, 16)
+        box.put(title, inset + ActivityRow.iconColumn, y, w - 2 * inset - ActivityRow.iconColumn, headingHeight)
+        y += headingHeight + 8
+        command = input
+        content.requestKind = nil
+        content.isCommand = false
+        content.text = [prompt == input ? nil : prompt, item.reason, item.directory]
+          .compactMap { $0 }.joined(separator: "\n")
         if let root, content.text.hasPrefix(root + "/") { content.text.removeFirst(root.count + 1) }
       }
-      if let userContent, content.text == bubbleMessage.text {
+      if thinking {
+        value.append(NSAttributedString(
+          string: content.text.trimmingCharacters(in: .newlines),
+          attributes: [.font: NSFont.systemFont(ofSize: s.font(-1).pointSize), .foregroundColor: s.muted]))
+      } else if let userContent, content.text == bubbleMessage.text {
         value.append(userContent)
-      } else {
+      } else if !content.text.isEmpty {
         value.append(s.rich(content))
       }
       if let proposal, case .diff(_, let patch) = proposal.detail {
@@ -495,8 +513,26 @@ final class MessageRow: Surface {
         ceil(
           body.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: measure, height: 1_000_000))
             .height) + 2
-      box.put(body, bodyInset, y, measure, height)
-      y += height
+      body.isHidden = value.length == 0
+      if !body.isHidden {
+        box.put(body, bodyInset, y, measure, height)
+        y += height
+      }
+      if let command, !command.isEmpty {
+        if !body.isHidden { y += 6 }
+        let surface = Surface()
+        surface.paint(s.approvalCodeSurface, 6)
+        let code = NSTextField(wrappingLabelWithString: command)
+        code.font = s.font(-1, mono: true)
+        code.textColor = s.approvalCodeInk
+        code.isSelectable = true
+        let width = max(1, w - 2 * inset - 16)
+        let height = ceil(code.cell!.cellSize(
+          forBounds: NSRect(x: 0, y: 0, width: width, height: 1_000_000)).height)
+        surface.put(code, 8, 6, width, height)
+        box.put(surface, inset, y, w - 2 * inset, height + 12)
+        y += height + 12
+      }
     } else {
       body.isHidden = true
     }
@@ -540,7 +576,7 @@ final class MessageRow: Surface {
       y += 30
     }
     y += inset
-    if question || user || (open && disclosure) {
+    if question || user || (open && disclosure && !thinking) {
       tinted = true
       box.paint(
         user ? s.message : s.panel, 10,

@@ -35,7 +35,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     guard let palette else { return }
     header.paint(focused ? palette.panel : palette.sidebar)
     label.textColor = focused ? palette.text : palette.muted
-    edge.paint(focused ? palette.accent : palette.line)
+    edge.layer?.borderColor = palette.paneFocusInk(
+      terminalBackground: (content as? TerminalView)?.theme.background).cgColor
+    edge.layer?.borderWidth = focused ? 2 : 0
+    edge.isHidden = standalone || !focused
     close.alphaValue = focused || hovered ? 1 : 0.28
     zoom.alphaValue = close.alphaValue
     tools.alphaValue = finding || focused || hovered ? 1 : 0.28
@@ -84,8 +87,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     }?
     .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
     kind.contentTintColor = s.muted
-    updateChrome()
-    guard let term = content as? TerminalView else { return }
+    guard let term = content as? TerminalView else {
+      updateChrome()
+      return
+    }
     #if FOX_STORE
       term.theme = s.terminalTheme
     #else
@@ -93,6 +98,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       term.alternatePrefix = prefs.terminalPrefixSpace == true
       terminalMenu?.contentTintColor = s.muted
     #endif
+    updateChrome()
     term.prefixEnabled = prefs.terminalPrefix == true
     term.optionAsMeta = prefs.optionMeta == true
     paint(NSColor(rgb: Int(term.theme.background)))
@@ -177,6 +183,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     paint(style.sidebar)
     header.host = self
     header.subviews = [kind, label, folderLabel, zoom, close]
+    edge.wantsLayer = true
     subviews = [content, header, edge]
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -189,10 +196,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     let w = bounds.width
     let terminal = content is TerminalView
     header.isHidden = standalone && !finding
-    edge.isHidden = standalone
+    edge.isHidden = standalone || !focused
     let start: CGFloat = header.isHidden ? 0 : Self.headerHeight
     put(header, 0, 0, w, Self.headerHeight)
-    put(edge, 0, 0, w, 1)
+    put(edge, 0, 0, w, bounds.height)
     let compact = w < 180
     let trailing: CGFloat = compact ? 29 : terminal ? 108 : 57
     let available = max(0, w - Self.textInset - trailing)
@@ -235,7 +242,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     }
     find.isHidden = !finding
     header.put(find, Self.textInset, 3, w - Self.textInset - 83 - actionsWidth, 24)
-    put(content, Self.textInset, start, w - Self.textInset - 10, bounds.height - start - 8)
+    put(content, Self.textInset, start + 8, w - Self.textInset - 10, bounds.height - start - 16)
     hints.isHidden = !prefix && (!copying || finding)
     if !hints.isHidden {
       hints.stringValue =
@@ -305,6 +312,7 @@ extension Workspace {
         if case .chat(let id) = pane { return id }
         return nil
       })
+    sidebar.providers = Dictionary(providers.map { ($0.instanceId, $0) }, uniquingKeysWith: { first, _ in first })
     sidebar.visibleChats = chats
     sidebar.update(shell, current?.id)
   }
@@ -578,9 +586,11 @@ extension Workspace {
           folder: shell.projects.first { $0.id == info?.projectID }?.name ?? "")
         chat.online = connected
         chat.activeRunID = info?.activeRunID
-        chat.transcript.agent =
-          providers.first { $0.instanceId == info?.model?.instanceId }?.title
-          ?? info?.model?.instanceId.capitalized ?? "Agent"
+        let instance = info?.model?.instanceId ?? ""
+        let provider = sidebar.providers[instance]
+        chat.transcript.setAgent(
+          provider?.title ?? (instance.isEmpty ? "Agent" : instance),
+          driver: provider?.driver ?? instance, vendor: provider?.vendor)
         chat.transcript.root = shell.projects.first { $0.id == info?.projectID }?.path
         chat.openAgentSettings = { [weak self] in self?.owner?.openSettings(.agents) }
         chat.configureModels(providers, info?.model)

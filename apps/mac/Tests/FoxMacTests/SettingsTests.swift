@@ -180,8 +180,7 @@ struct NativeSettingsTests {
             let agents: [SetupAgent] = try decode(
               #"[{"instanceId":"codex","driver":"codex","displayName":"Codex","installed":true,"enabled":true,"auth":{"status":"authenticated"}},{"instanceId":"claude","driver":"claudeAgent","displayName":"Claude Code","installed":true,"enabled":true,"auth":{"status":"unauthenticated"},"setup":{"canAuthenticate":true}}]"#)
             #expect(SetupRow(agents[0]).actionTitle == "Manage")
-            let resources = repo.appending(path: "apps/mac/.build/release/Fox.app/Contents/Resources")
-            settings.agentCards(rows, setupRows: agents.map(SetupRow.init), resources: resources)
+            settings.agentCards(rows, setupRows: agents.map(SetupRow.init))
             let model = AgentSetupModel(server: nil)
             model.agents = agents.map(SetupRow.init)
             model.loaded = true
@@ -190,7 +189,6 @@ struct NativeSettingsTests {
               #"{"kind":"github","status":"available","appSignIn":true,"auth":{"status":"unauthenticated"}}"#)
             let setup = NSHostingView(rootView: AgentSetupPage(
               model: model, firstRun: true,
-              iconDirectory: resources,
               done: {}, openProject: {}))
             setup.appearance = workspace.appearance
             try capture(setup, "setup", theme)

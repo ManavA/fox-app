@@ -281,9 +281,13 @@
               }
             })
         }
+        let lead = workspace?.shell.chats.first { $0.id == group.leadThreadId }
+        let instance = lead?.model?.instanceId ?? ""
+        let provider = workspace?.providers.first { $0.instanceId == instance }
         rows.item(
           group.title, group.stoppedAt == nil ? "Lead chat" : "Lead chat (Stopped)",
-          icon: "person.crop.circle.badge.checkmark", controls: leadActions)
+          image: provider?.icon(s) ?? s.providerIcon(driver: instance, name: group.title),
+          controls: leadActions)
         for worker in group.workers {
           let machine =
             groups.computers?.first { $0.environmentId == worker.environmentId }?.label
@@ -312,7 +316,8 @@
           }
           let details = worker.pendingRequest?.summary.map { [$0] } ?? []
           rows.item(
-            worker.title, state, icon: "person.crop.circle", image: provider?.icon,
+            worker.title, state, image: provider?.icon(s, model: worker.model)
+              ?? s.providerIcon(driver: worker.provider ?? "", name: worker.title, model: worker.model),
             details: details, controls: actions)
         }
         let computers = groups.computers ?? []

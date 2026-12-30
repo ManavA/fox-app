@@ -4,11 +4,62 @@ import FoxKit
 extension Provider {
   var title: String { displayName ?? instanceId }
 }
+extension Provider.Model {
+  @MainActor func triggerName(driver: String) -> String {
+    if driver == "antigravity", name == "Gemini Neon" { return name }
+    let prefixes = ["Claude ", "GPT-", "GPT ", "Gemini ", "Muse ", "Grok "]
+    let variants = Set("""
+      pro flash mini max lite nano ultra plus fast turbo preview latest thinking reasoning
+      build code image vision audio live custom tools exp experimental chat tts stt non transcribe
+      """.split(whereSeparator: \.isWhitespace).map(String.init))
+    func words(_ text: String) -> [String] {
+      text.replacingOccurrences(of: #"\(.*?\)"#, with: " ", options: .regularExpression)
+        .split(whereSeparator: { $0.isWhitespace || $0 == "-" }).map(String.init)
+        .filter { $0.range(of: #"(?i)^v?\d+(?:\.\d+)*[a-z]?$"#, options: .regularExpression) == nil }
+    }
+    func namesModel(_ text: String) -> Bool {
+      words(text).contains { !variants.contains($0.lowercased()) }
+    }
+    var value = shortName ?? name
+    if shortName == nil {
+      let plain = name.replacingOccurrences(
+        of: #"^[A-Z][\w.&\- ]{0,24}: (?=\S)"#, with: "", options: .regularExpression)
+      if let prefix = prefixes.first(where: { plain.hasPrefix($0) }) {
+        let rest = String(plain.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+        let native = ProviderLogo.modelFamilies[driver]?.contains(prefix) == true
+        if native ? !words(rest).isEmpty : namesModel(rest) {
+          value = rest.contains(where: \.isWhitespace) ? rest : rest.replacingOccurrences(of: "-", with: " ")
+        }
+      }
+      if value == name && namesModel(plain) { value = plain }
+    }
+    if let subProvider {
+      let prefix = NSRegularExpression.escapedPattern(for: subProvider)
+      let stripped = value.replacingOccurrences(
+        of: "(?i)^" + prefix + #"(?:\s*[.:/-]\s*|\s+)"#, with: "", options: .regularExpression
+      ).trimmingCharacters(in: .whitespaces)
+      if !stripped.isEmpty { value = stripped }
+    }
+    return value
+  }
+
+  func effort(_ selection: FoxModel) -> String? {
+    guard let option = options.first(where: { $0.role == "reasoning" || $0.id == "effort" }),
+      case .choice(let value) =
+        selection.options?.first(where: { $0.id == option.id })?.value ?? option.currentValue
+    else { return nil }
+    return option.options?.first { $0.id == value }?.label ?? value.capitalized
+  }
+}
+
 extension Conversation {
   func configureModels(_ providers: [Provider], _ selected: FoxModel?) {
     let usable = providers.filter { !$0.models.isEmpty }
     let selected = selected ?? draft.selection
-    if catalog.map(\.instanceId) == usable.map(\.instanceId), draft.selection == selected,
+    if catalog.elementsEqual(usable, by: {
+      $0.instanceId == $1.instanceId && $0.driver == $1.driver && $0.title == $1.title
+        && $0.vendor == $1.vendor && $0.models == $1.models
+    }), draft.selection == selected,
       !catalog.isEmpty
     {
       return
@@ -21,19 +72,24 @@ extension Conversation {
       var title = provider.title
       if agent.itemTitles.contains(title) { title += " (\(provider.instanceId))" }
       agent.addItem(withTitle: title)
-      agent.lastItem?.image = provider.icon
+      agent.lastItem?.image = provider.icon(s)
       agent.lastItem?.representedObject = provider.instanceId
     }
     if let i = catalog.firstIndex(where: { $0.instanceId == selected?.instanceId }) {
       agent.selectItem(at: i)
-      for m in catalog[i].models {
-        model.addItem(
-          withTitle: model.itemTitles.contains(m.name) ? m.name + " (\(m.slug))" : m.name)
+      let provider = catalog[i]
+      for m in provider.models {
+        let effort = selected.flatMap { $0.model == m.slug ? m.effort($0) : nil }
+        let title = [m.triggerName(driver: provider.driver), effort].compactMap { $0 }.joined(separator: " ")
+        model.addItem(withTitle: model.itemTitles.contains(title) ? title + " (\(m.slug))" : title)
+        model.lastItem?.image = provider.icon(s, model: m.slug)
+        model.lastItem?.toolTip = m.name
       }
       if let j = catalog[i].models.firstIndex(where: { $0.slug == selected?.model }) {
         model.selectItem(at: j)
       } else {
         model.insertItem(withTitle: selected?.model ?? "Choose model", at: 0)
+        model.item(at: 0)?.image = provider.icon(s, model: selected?.model)
         model.item(at: 0)?.isEnabled = false
         model.selectItem(at: 0)
       }

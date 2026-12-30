@@ -256,11 +256,10 @@
       }
 
       func page(_ model: AgentSetupModel, firstRun: Bool = false) -> NSView {
-        let resources = repo.appending(path: "apps/mac/.build/release/Fox.app/Contents/Resources")
         return NSHostingView(
           rootView: AgentSetupPage(
             model: model, firstRun: firstRun,
-            iconDirectory: resources, done: {},
+            done: {},
             openProject: firstRun ? {} : nil))
       }
       func populated() -> AgentSetupModel {

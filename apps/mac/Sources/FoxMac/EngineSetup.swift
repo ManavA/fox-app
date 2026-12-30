@@ -36,6 +36,9 @@
       self.server = server
       model = AgentSetupModel(server: server, local: local)
       super.init()
+      model.provider = { [weak controller] id in
+        controller?.workspace.providers.first { $0.instanceId == id }
+      }
       model.runCommand = { [weak self] command, row in self?.run(command, for: row) }
     }
 
@@ -58,7 +61,13 @@
       window.makeKeyAndOrderFront(nil)
     }
 
+    func applyAppearance(_ style: Style) {
+      model.style = style
+    }
+
     private func displayPage() {
+      model.style = controller?.workspace.s
+      window.appearanceSource = controller?.main
       window.title = firstRun ? "Set Up Fox" : fromSettings ? model.focused?.title ?? "Agents" : "Agents"
       window.contentView = NSHostingView(
         rootView: AgentSetupPage(

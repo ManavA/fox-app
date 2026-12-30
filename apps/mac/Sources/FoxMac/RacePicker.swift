@@ -35,6 +35,9 @@
         let agent = Choice(
           "Agent \(index + 1)", names, names[selection.map { $0.0 + 1 } ?? 0]
         ) { _ in }
+        for (item, provider) in zip(agent.itemArray.dropFirst(), providers) {
+          item.image = provider.icon(s)
+        }
         let model = Choice("Model \(index + 1)", [], "") { _ in }
         func reload() {
           let index = agent.indexOfSelectedItem - 1
@@ -42,6 +45,7 @@
           if providers.indices.contains(index) {
             for item in providers[index].models {
               model.menu?.addItem(withTitle: item.settingsName, action: nil, keyEquivalent: "")
+                .image = providers[index].icon(s, model: item.slug)
             }
             model.selectItem(at: 0)
           }

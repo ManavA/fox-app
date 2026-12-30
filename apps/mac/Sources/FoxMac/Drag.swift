@@ -75,7 +75,6 @@ final class DragDecoration: Surface {
   var drop: WorkspaceDrop?
   var dwell: (tab: String, since: TimeInterval)?
   var timer: Timer?
-  var previewWindow: NSPanel?
 
   init(tab: String, pane: Pane?, point: NSPoint, width: CGFloat, offset: CGFloat, order: [String]) {
     self.tab = tab
@@ -260,45 +259,18 @@ extension Workspace {
     if !drag.inStrip {
       let name = (drag.pane ?? tabs.focused(in: drag.tab)).map(paneTitle) ?? "Tab"
       let label = (dragPreview.subviews.first as? NSTextField) ?? s.label("", -2, s.text, .medium)
+      label.textColor = s.text
       label.stringValue = name
       label.lineBreakMode = .byTruncatingTail
-      let width = min(176, max(70, ceil(label.intrinsicContentSize.width) + 20))
+      let width = min(bounds.width, 176, max(70, ceil(label.intrinsicContentSize.width) + 20))
       dragPreview.put(label, 10, 2, width - 20, 22)
-      dragPreview.paint(s.activeTab, 6, s.tabEdge)
+      dragPreview.paint(s.panel, 6, s.tabEdge)
       dragPreview.layer?.zPosition = 5
       dragPreview.layer?.shadowOpacity = 0.27
       dragPreview.layer?.shadowRadius = 5
-      if drag.drop == .window, live, let window, window.isVisible {
-        let panel =
-          drag.previewWindow
-          ?? NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: 26),
-            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        if drag.previewWindow == nil {
-          panel.isReleasedWhenClosed = false
-          panel.backgroundColor = .clear
-          panel.isOpaque = false
-          panel.hasShadow = true
-          panel.ignoresMouseEvents = true
-          panel.level = .floating
-          panel.appearanceSource = window
-          dragPreview.removeFromSuperview()
-          panel.contentView = dragPreview
-          drag.previewWindow = panel
-        }
-        let screen = window.convertPoint(toScreen: drag.point)
-        panel.setFrame(
-          NSRect(x: screen.x + 12, y: screen.y - 38, width: width, height: 26),
-          display: true)
-        if !panel.isVisible { panel.orderFront(nil) }
-      } else {
-        hidePreviewWindow(drag)
-        put(
-          dragPreview, min(bounds.width - width, max(0, local.x + 12)),
-          min(bounds.height - 26, max(0, local.y + 13)), width, 26)
-      }
-    } else {
-      hidePreviewWindow(drag)
+      put(
+        dragPreview, min(bounds.width - width, max(0, local.x + 12)),
+        max(0, min(bounds.height - 26, local.y + 13)), width, 26)
     }
     switch drag.drop {
     case .pane(let id, let target, let side):
@@ -331,29 +303,20 @@ extension Workspace {
     put(dropHighlight, rect.minX, rect.minY, rect.width, rect.height)
   }
 
-  func cancelDrag() {
-    guard let drag = dragSession else { return }
-    clearDrag(drag)
-    placeTabs(animated: drag.moving)
-    revealActiveTab()
-  }
-
-  private func hidePreviewWindow(_ drag: WorkspaceDrag) {
-    if let panel = drag.previewWindow {
-      panel.orderOut(nil)
-      panel.contentView = nil
-      drag.previewWindow = nil
-    }
-  }
-
   private func clearDrag(_ drag: WorkspaceDrag) {
     drag.timer?.invalidate()
-    hidePreviewWindow(drag)
     dragSession = nil
     dropHighlight.removeFromSuperview()
     dragPreview.removeFromSuperview()
     insertionMark.removeFromSuperview()
     tabCells[drag.tab]?.button.highlight(false)
+  }
+
+  func cancelDrag() {
+    guard let drag = dragSession else { return }
+    clearDrag(drag)
+    placeTabs(animated: drag.moving)
+    revealActiveTab()
   }
 
   func endDrag(at point: NSPoint) {

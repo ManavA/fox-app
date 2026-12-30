@@ -229,9 +229,32 @@ extension NativeThemeTests {
         check("sidebar title", s.sidebarText, renderedSidebar)
         check("sidebar muted text", s.sidebarMuted, renderedSidebar)
         check("sidebar icon", s.text, renderedSidebar, 3)
+        check("sidebar logo", s.logoInk, renderedSidebar, 3)
       }
       check("sidebar hover title", s.sidebarText, s.hover)
       check("sidebar hover muted text", s.sidebarMuted, s.hover)
+      for background in [s.canvas, s.panel, s.sidebar] {
+        check("focused pane border", s.accent, background, 3)
+      }
+      var terminalBackgrounds = [s.terminalTheme.background]
+      #if !FOX_STORE
+        terminalBackgrounds = TerminalColors.allCases.map { $0.theme(s).background }
+      #endif
+      for terminal in terminalBackgrounds {
+        for surface in [s.canvas, s.panel, NSColor(rgb: Int(terminal))] {
+          check("focused terminal border", s.paneFocusInk(terminalBackground: terminal), surface, 3)
+        }
+      }
+      for background in [s.canvas, s.panel, s.raised, s.sidebar, s.sidebarSelected, s.hover, s.pressed, composerColor] {
+        check("agent logo", s.logoInk, background, 3)
+      }
+      s.appearance?.performAsCurrentDrawingAppearance {
+        for surface in [NSColor.controlBackgroundColor, NSColor.windowBackgroundColor] {
+          if let color = surface.usingColorSpace(.sRGB) {
+            check("agent logo on native control", s.logoInk, color, 3)
+          }
+        }
+      }
       check("active tab close icon", s.muted, s.activeTab, 3)
       check("selected sidebar title", s.sidebarText, s.sidebarSelected)
       check("selected sidebar muted text", s.sidebarMuted, s.sidebarSelected)
@@ -243,6 +266,7 @@ extension NativeThemeTests {
       check("selected sidebar hover muted text", s.sidebarMuted, s.pressed)
       check("bubble link", s.accent, s.message)
       check("transcript link", s.accent, s.canvas)
+      check("approval command", s.approvalCodeInk, s.approvalCodeSurface)
       check("code label", s.codeMuted, s.codeBackground)
       check("code button hover", s.codeMuted, s.hover, 3)
       check("code button pressed", s.codeMuted, s.pressed, 3)
@@ -465,6 +489,48 @@ extension NativeThemeTests {
         == style.code[role])
   }
 
+  @Test func providerAndModelArtworkRendersInBothAppearances() throws {
+    for (key, artwork) in ProviderLogo.artwork {
+      for mode: Mode in [.light, .dark] {
+        var preferences = Preferences()
+        preferences.mode = mode
+        let style = Style(preferences, offscreen: true)
+        let data: Data
+        switch artwork {
+        case .svg(let light, let night):
+          let svg = style.dark ? night ?? light : light
+          data = Data(svg.replacingOccurrences(of: "FOX_LOGO_INK", with: "#777777").utf8)
+        case .png(let encoded):
+          data = try #require(Data(base64Encoded: encoded))
+        }
+        let source = try #require(NSImage(data: data), "Invalid artwork for \(key)")
+        #expect(source.size.width > 0 && source.size.height > 0)
+        let image = ProviderLogo.image(key, name: "Agent", ink: style.logoInk, dark: style.dark)
+        #expect(image.size == NSSize(width: 16, height: 16))
+        let bitmap = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+        let hasInk = (0..<bitmap.pixelsHigh).contains { y in
+          (0..<bitmap.pixelsWide).contains { x in
+            (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5
+          }
+        }
+        #expect(hasInk, "\(key), \(mode.rawValue)")
+      }
+    }
+    #expect(ProviderLogo.key(driver: "codex", model: "gpt-6.2-sol") == "openai")
+    #expect(ProviderLogo.key(driver: "antigravity", model: "gemini-3.1-pro") == "gemini")
+    #expect(ProviderLogo.key(driver: "openaiCompatible", vendor: "deepseek") == "deepseek")
+    #expect(ProviderLogo.key(driver: "cursor", model: "x-ai/grok-4") == "grok")
+    let model = try JSONDecoder().decode(
+      Provider.Model.self, from: Data(#"{"slug":"gpt-6.2-sol","name":"GPT-6.2 Sol"}"#.utf8))
+    #expect(model.triggerName(driver: "codex") == "6.2 Sol")
+    let style = Style(Preferences())
+    let fallback = style.providerIcon(driver: "custom", name: "Local")
+    let mark = ProviderLogo.view(fallback, standaloneName: "Local")
+    #expect(mark.isAccessibilityElement() && mark.accessibilityLabel() == "Local")
+    #expect(mark.toolTip == "Local")
+    #expect(!ProviderLogo.view(fallback).isAccessibilityElement())
+  }
+
   @Test func composerShowsOneAgentChoiceAndFillsSend() async throws {
     let fixture = FixtureServer(sample: true)
     let conversation = Conversation(
@@ -483,7 +549,7 @@ extension NativeThemeTests {
     conversation.configureModels(
       catalog, FoxModel(instanceId: provider.instanceId, model: model.slug))
     #expect(!conversation.model.isHidden)
-    #expect(conversation.model.titleOfSelectedItem == model.name)
+    #expect(conversation.model.titleOfSelectedItem == "Replay Low")
     #expect(!conversation.send.isEnabled)
     conversation.draft.text = "Run the tests"
     conversation.refresh()

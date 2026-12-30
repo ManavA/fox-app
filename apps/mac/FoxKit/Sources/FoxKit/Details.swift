@@ -108,6 +108,7 @@ public struct ModelSetting: Codable, Sendable, Equatable {
   }
 }
 public struct Provider: Decodable, Sendable {
+  public var vendor: String? = nil
   public let status: String?
   public let instanceId, driver: String
   public let displayName: String?
@@ -117,19 +118,21 @@ public struct Provider: Decodable, Sendable {
   package var slashCommands: [SlashCommand]?
   package var skills: [Skill]?
   package var supportsConversationRollback: Bool?
-  public struct Model: Decodable, Sendable {
+  public struct Model: Decodable, Sendable, Equatable {
+    public var shortName: String? = nil
+    public var subProvider: String? = nil
     public let slug, name: String
     public let capabilities: Capabilities?
     public var options: [Option] { capabilities?.optionDescriptors ?? [] }
   }
-  public struct Capabilities: Decodable, Sendable { public let optionDescriptors: [Option]? }
-  public struct Option: Decodable, Sendable {
+  public struct Capabilities: Decodable, Sendable, Equatable { public let optionDescriptors: [Option]? }
+  public struct Option: Decodable, Sendable, Equatable {
     public let id, label, type: String
     public let role: String?
     public let currentValue: ModelValue?
     public let options: [Choice]?
   }
-  public struct Choice: Decodable, Sendable { public let id, label: String }
+  public struct Choice: Decodable, Sendable, Equatable { public let id, label: String }
 }
 public struct ServerFolder: Decodable, Sendable { public let name, fullPath: String }
 public enum NativeAgent: String, Sendable, CaseIterable {

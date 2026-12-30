@@ -479,7 +479,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         doc.autoresizingMask = [.width]
         for (i, provider) in workspace.providers.enumerated() {
           let y = CGFloat(i) * 44
-          if let image = provider.icon { doc.put(NSImageView(image: image), 6, y + 6, 20, 20) }
+          doc.put(ProviderLogo.view(provider.icon(s)), 6, y + 8, 16, 16)
           doc.put(s.label(provider.title, -1), 32, y, 197, 32)
           let state = provider.status ?? "Unknown"
           let value = s.label(
@@ -640,10 +640,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
         #endif
       }
     }
+    for (item, agent) in zip(picker.itemArray, catalog) { item.image = agent.icon(workspace.s) }
     row("Default agent", picker)
-    row(
-      "Default model",
-      Choice("Default model", modelTitles, modelIndex.map { modelTitles[$0] } ?? "") {
+    let modelPicker = Choice("Default model", modelTitles, modelIndex.map { modelTitles[$0] } ?? "") {
         [weak self] label in
         guard let index = modelTitles.firstIndex(of: label), let model = provider?.models[index]
         else { return }
@@ -654,7 +653,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
             }
           #endif
         }
-      })
+      }
+    if let provider {
+      for (item, model) in zip(modelPicker.itemArray, provider.models) {
+        item.image = provider.icon(workspace.s, model: model.slug)
+      }
+    }
+    row("Default model", modelPicker)
     #if FOX_STORE
       let empty = "No providers available."
     #else

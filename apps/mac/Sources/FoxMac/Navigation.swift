@@ -188,6 +188,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   }
   var opened = Set<String>()
   var shell = ShellState()
+  var providers = [String: Provider]()
   private(set) var active: String?
   var visibleChats = Set<String>()
   private var selecting = false
@@ -380,29 +381,34 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     let selected = chat.id == active
     let inLayout = visibleChats.contains(chat.id)
-    if inLayout && !selected {
-      let dot = Surface()
-      dot.paint(s.sidebarMuted, 2)
-      cell.put(dot, 3, floor((h - 4) / 2), 4, 4)
-    }
     cell.tint = { [weak cell, style = s] hovering in
       cell?.paint(hovering ? style.hover : selected ? style.sidebarSelected : .clear, 8)
     }
     let y = h - floor((max(33, s.size + 18) + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
     let left = SidebarAction.labelX + indent
-    if chat.status != .idle {
-      let glyph = chat.unread && chat.status == .done ? "checkmark.circle.fill" : chat.status.symbol
+    if chat.status == .needsYou || chat.status == .working || chat.unread || chat.failed == true {
+      let glyph =
+        chat.failed == true ? "exclamationmark.circle.fill"
+        : chat.unread && chat.status == .done ? "checkmark.circle.fill" : chat.status.symbol
       let icon = NSImageView(
         image: NSImage(systemSymbolName: glyph, accessibilityDescription: chat.status.title)!)
-      icon.contentTintColor = chat.status.tint(s)
+      icon.contentTintColor = chat.failed == true ? s.red : chat.status.tint(s)
+      icon.setAccessibilityElement(false)
+      cell.put(icon, SidebarAction.iconX + indent, y + 2, 16, 16)
+    } else {
+      let id = chat.model?.instanceId ?? ""
+      let provider = providers[id]
+      let name = provider?.title ?? (id.isEmpty ? "Agent" : id)
+      let image = provider?.icon(s) ?? s.providerIcon(driver: id, name: name)
+      let icon = ProviderLogo.view(image, standaloneName: name)
       cell.put(icon, SidebarAction.iconX + indent, y + 2, 16, 16)
     }
     let label = s.label(
-      chat.title, -1, s.sidebarText, selected || chat.unread ? .semibold : .regular)
+      chat.title, -1, s.sidebarText, selected || chat.unread ? .semibold : inLayout ? .medium : .regular)
     label.autoresizingMask = [.width]
     label.setAccessibilityLabel(
-      "\(chat.title), \(chat.status.title)"
+      "\(chat.title), \(chat.failed == true ? "Failed" : chat.status.title)"
         + (selected ? ", focused pane" : inLayout ? ", visible pane" : ""))
     cell.name = label
     cell.put(label, left, y, w - left - 53, s.size + 4)

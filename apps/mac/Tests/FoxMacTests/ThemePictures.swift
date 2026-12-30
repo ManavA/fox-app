@@ -66,20 +66,39 @@ struct ThemePictures {
       window.close()
     }
     let workspace = app.workspace
-    workspace.providers = await fixture.providers()
+    let replay = try #require(await fixture.providers().first?.models.first)
+    let catalog: [(String, String, String?, String, String, String)] = [
+      ("codex", "codex", nil, "Codex", "gpt-6.2-sol", "GPT-6.2 Sol"),
+      ("claude", "claudeAgent", nil, "Claude", "claude-sonnet-4-6", "Claude Sonnet 4.6"),
+      ("antigravity", "antigravity", nil, "Antigravity", "gemini-3.1-pro", "Gemini 3.1 Pro"),
+      ("deepseek", "claudeAgent", "deepseek", "DeepSeek", "deepseek-v4", "DeepSeek V4"),
+      ("opencode", "opencode", nil, "OpenCode", "opencode/zen", "Zen"),
+    ]
+    workspace.providers = catalog.map { id, driver, vendor, title, slug, model in
+      Provider(
+        vendor: vendor, status: "ready", instanceId: id, driver: driver, displayName: title,
+        models: [.init(slug: slug, name: model, capabilities: id == "codex" ? replay.capabilities : nil)]
+          + (id == "codex" ? [
+            .init(slug: "gpt-6.1-luna", name: "GPT-6.1 Luna", capabilities: nil),
+            .init(slug: "gpt-6.1-mini", name: "GPT-6.1 Mini", capabilities: nil),
+          ] : []))
+    }
     let timestamp = Date()
+    let titles = [
+      "Fix the distance function", "Check the README", "Review route labels",
+      "Inspect elevation data", "Verify offline tiles",
+    ]
     workspace.update(
       ShellState(
         projects: [.init(id: "trail", name: "Trail Map", path: "/sample/trail-atlas")],
-        chats: [
+        chats: workspace.providers.enumerated().map { i, provider in
           .init(
-            id: "chat-1", projectID: "trail", title: "Check the README",
-            status: .done, updatedAt: timestamp),
-          .init(
-            id: "chat-0", projectID: "trail", title: "Fix the distance function",
-            status: .idle, updatedAt: timestamp),
-        ]))
+            id: "chat-\(i)", projectID: "trail", title: titles[i],
+            status: i == 1 ? .done : .idle, updatedAt: timestamp.addingTimeInterval(-Double(i)),
+            model: FoxModel(instanceId: provider.instanceId, model: provider.models[0].slug))
+        }))
     workspace.tabs.sideWidth = 256
+    workspace.open("chat-1")
     workspace.open("chat-0")
     workspace.status.stringValue = "This Mac (Connected)"
     let settings = Settings(workspace)
@@ -142,6 +161,34 @@ struct ThemePictures {
         transcript.scrollToEnd()
         try await shot("chat")
         try await shot("settings", on: settingsWindow)
+        settings.page = .agents
+        settings.render()
+        try await shot("agents", on: settingsWindow)
+        settings.page = .appearance
+        settings.render()
+
+        let picker = try #require(workspace.primary?.model)
+        let menu = try #require(picker.menu)
+        #expect(picker.titleOfSelectedItem == "6.2 Sol Low")
+        #expect(menu.items.allSatisfy { $0.image != nil })
+        if !menus {
+          let preview = Surface()
+          let style = workspace.s
+          preview.paint(style.panel, 8, style.tabEdge)
+          let anchor = picker.convert(picker.bounds, to: workspace)
+          let height = CGFloat(menu.items.count * 25 + 12)
+          workspace.put(preview, anchor.minX, anchor.minY - height - 4, 168, height)
+          defer { preview.removeFromSuperview() }
+          for (i, item) in menu.items.enumerated() {
+            let y = CGFloat(i * 25 + 6)
+            if let image = item.image { preview.put(ProviderLogo.view(image), 10, y + 4, 16, 16) }
+            preview.put(style.label(item.title, -2), 32, y, 128, 24)
+          }
+          try await shot("models")
+        } else {
+          try await shot("models", menu: menu, anchor: picker)
+        }
+
 
         let panel = try #require(workspace.inspector("Changes"))
         panel.render(await fixture.checkout("/sample/trail-atlas"))

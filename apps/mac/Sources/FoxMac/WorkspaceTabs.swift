@@ -22,15 +22,14 @@ final class TabScroll: OverlayScroll {
   override var mouseDownCanMoveWindow: Bool { false }
 
   override func scrollWheel(with event: NSEvent) {
-    if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) {
-      super.scrollWheel(with: event)
-    } else if let documentView {
-      let step = event.hasPreciseScrollingDeltas ? 1.0 : 16.0
-      let limit = max(0, documentView.frame.width - contentView.bounds.width)
-      let x = contentView.bounds.minX - event.scrollingDeltaY * step
-      contentView.scroll(to: NSPoint(x: min(limit, max(0, x)), y: 0))
-      reflectScrolledClipView(contentView)
-    }
+    guard let documentView else { return }
+    let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+      ? event.scrollingDeltaX : event.scrollingDeltaY
+    let step = event.hasPreciseScrollingDeltas ? 1.0 : 16.0
+    let limit = max(0, documentView.frame.width - contentView.bounds.width)
+    let x = contentView.bounds.minX - delta * step
+    contentView.scroll(to: NSPoint(x: min(limit, max(0, x)), y: 0))
+    reflectScrolledClipView(contentView)
   }
 }
 
@@ -119,6 +118,10 @@ final class WorkspaceTab: Surface {
   let title: NSTextField
   let count: NSTextField
   let mark = NSImageView()
+  private let fade = CAGradientLayer()
+  private var active = false
+  private var hovering = false
+  private var showsClose: Bool { active || hovering }
 
   init(_ workspace: Workspace, _ id: String) {
     let s = workspace.s
@@ -132,7 +135,11 @@ final class WorkspaceTab: Surface {
     button.title = ""
     button.target = button
     button.action = #selector(TabButton.activateTab)
-    title.lineBreakMode = .byTruncatingTail
+    title.lineBreakMode = .byClipping
+    title.wantsLayer = true
+    fade.startPoint = CGPoint(x: 0, y: 0.5)
+    fade.endPoint = CGPoint(x: 1, y: 0.5)
+    fade.colors = [NSColor.white.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor]
     count.alignment = .center
     for view in [title, count, mark] { view.setAccessibilityElement(false) }
     button.subviews = [mark, title, count]
@@ -147,6 +154,8 @@ final class WorkspaceTab: Surface {
     _ s: Style, name: String, active: Bool, count total: Int, tooltip: String,
     symbol: String, tint: NSColor, status: String?
   ) {
+    self.active = active
+    close.isHidden = !showsClose
     let background = active ? s.activeTab : s.sidebar
     let edge = active ? s.tabEdge : nil
     paint(background, 7, edge)
@@ -177,17 +186,44 @@ final class WorkspaceTab: Surface {
     needsLayout = true
   }
 
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+    addTrackingArea(NSTrackingArea(
+      rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect],
+      owner: self))
+  }
+
+  override func mouseEntered(with event: NSEvent) { setHovered(true) }
+  override func mouseExited(with event: NSEvent) { setHovered(false) }
+
+  private func setHovered(_ value: Bool) {
+    hovering = value
+    close.isHidden = !showsClose
+    needsLayout = true
+  }
+
   override func layout() {
     super.layout()
     let w = bounds.width
     put(button, 0, 0, w, bounds.height)
-    put(close, w - 26, 3, 23, 23)
-    button.put(mark, 8, 8, 13, 13)
-    let extra: CGFloat = count.isHidden ? 0 : 19
+    put(close, w - 25, 3, 22, 23)
+    button.put(mark, 8, 7, 14, 15)
+    let badgeX = w - (showsClose ? 44 : 19)
+    let trailing = count.isHidden ? w - (showsClose ? 25 : 6) : badgeX - 3
     let titleHeight = ceil(title.fittingSize.height)
-    button.put(title, 27, floor((bounds.height - titleHeight) / 2), w - 56 - extra, titleHeight)
+    let titleWidth = max(0, trailing - 26)
+    button.put(title, 26, floor((bounds.height - titleHeight) / 2), titleWidth, titleHeight)
+    let natural = title.intrinsicContentSize.width
+    if natural > titleWidth, titleWidth > 0 {
+      fade.frame = title.bounds
+      fade.locations = [0, NSNumber(value: max(0, 1 - 12 / titleWidth)), 1]
+      title.layer?.mask = fade
+    } else {
+      title.layer?.mask = nil
+    }
     let badgeHeight = ceil(count.fittingSize.height) + 2
-    button.put(count, w - 45, floor((bounds.height - badgeHeight) / 2), 15, badgeHeight)
+    button.put(count, badgeX, floor((bounds.height - badgeHeight) / 2), 15, badgeHeight)
   }
 }
 
@@ -299,7 +335,6 @@ extension Workspace {
     put(bar, left, 6, viewport, 29)
     put(newTab, bar.frame.maxX, 6, 28, 28)
     strip.frame = NSRect(x: 0, y: 0, width: total, height: 29)
-    bar.fitScrollers(horizontal: true, vertical: false)
     placeTabs()
     if scrollActiveTab, dragSession?.moving != true {
       scrollActiveTab = false

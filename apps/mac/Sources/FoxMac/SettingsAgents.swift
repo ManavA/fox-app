@@ -39,7 +39,7 @@
     }
 
     func agentCards(
-      _ rows: SettingsRows, setupRows: [SetupRow]?, resources: URL? = Bundle.main.resourceURL
+      _ rows: SettingsRows, setupRows: [SetupRow]?
     ) {
       rows.clear()
       let providers = workspace.providers
@@ -51,15 +51,15 @@
           }
           rows.item(
             agent.title, agent.status, icon: agent.symbol,
-            image: providers.first { $0.instanceId == agent.id }?.icon
-              ?? providerIcon(driver: agent.driver, title: agent.title, resources: resources),
+            image: providers.first { $0.instanceId == agent.id }?.icon(workspace.s)
+              ?? workspace.s.providerIcon(driver: agent.driver, name: agent.title),
             controls: [action])
         }
       } else {
         for provider in providers {
           rows.item(
             provider.settingsName, provider.status?.capitalized ?? "Unknown",
-            icon: "person.crop.circle", image: provider.icon)
+            icon: "person.crop.circle", image: provider.icon(workspace.s))
         }
       }
       if let server = workspace.server as? RemoteServer, workspace.live {
@@ -86,14 +86,16 @@
       let agentTitles = distinctDisplayNames(providers.map(\.settingsName))
       let agentIndex = providers.firstIndex { $0.instanceId == agent.instanceId } ?? 0
       rows.text("Model options", heading: true)
-      rows.picker(
-        "Agent",
-        Choice("Agent to configure", agentTitles, agentTitles[agentIndex]) { [weak self] title in
+      let agentPicker = Choice("Agent to configure", agentTitles, agentTitles[agentIndex]) { [weak self] title in
           guard let self, let index = agentTitles.firstIndex(of: title) else { return }
           selectedAgent = providers[index].instanceId
           selectedAgentModel = nil
           render()
-        })
+        }
+      for (item, provider) in zip(agentPicker.itemArray, providers) {
+        item.image = provider.icon(workspace.s)
+      }
+      rows.picker("Agent", agentPicker)
       let models = agent.models
       let preferred = selectedAgentModel ?? workspace.p.agentModels?[agent.instanceId]
       guard let model = models.first(where: { $0.slug == preferred }) ?? models.first else {
@@ -102,13 +104,15 @@
       }
       let modelTitles = distinctDisplayNames(models.map(\.settingsName))
       let modelIndex = models.firstIndex { $0.slug == model.slug } ?? 0
-      rows.picker(
-        "Model",
-        Choice("Model to configure", modelTitles, modelTitles[modelIndex]) { [weak self] title in
+      let modelPicker = Choice("Model to configure", modelTitles, modelTitles[modelIndex]) { [weak self] title in
           guard let self, let index = modelTitles.firstIndex(of: title) else { return }
           selectedAgentModel = models[index].slug
           render()
-        })
+        }
+      for (item, model) in zip(modelPicker.itemArray, models) {
+        item.image = agent.icon(workspace.s, model: model.slug)
+      }
+      rows.picker("Model", modelPicker)
       let saved = workspace.p.settingOptions(agent: agent.instanceId, model: model.slug)
       if model.options.isEmpty { rows.text("This model has no additional options.") }
       for option in model.options {

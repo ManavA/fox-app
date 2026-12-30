@@ -6,13 +6,15 @@ final class Transcript: OverlayScroll {
   var openWeb: (() -> Void)?
   weak var remote: (any ProjectReader)?
   var root: String?
-  var agent = "Agent" {
-    didSet {
-      if agent != oldValue {
-        for i in visible.keys where items[i].role == .question { changed.insert(i) }
-        refresh(follow: following)
-      }
-    }
+  private(set) var agent = "Agent"
+  private var agentLogo = ""
+  func setAgent(_ name: String, driver: String, vendor: String?) {
+    let logo = ProviderLogo.key(driver: driver, vendor: vendor)
+    guard name != agent || logo != agentLogo else { return }
+    agent = name
+    agentLogo = logo
+    for i in visible.keys where items[i].role == .question { changed.insert(i) }
+    refresh(follow: following)
   }
   var activity: ((String?) -> Void)?
   private var lastCommand: String?
@@ -376,7 +378,7 @@ final class Transcript: OverlayScroll {
             : item.role == .user ? 12 : item.role == .assistant && previous != .assistant ? 16 : 0
           let height = row.bind(
             item, width: w, style: style, open: expanded.contains(id), answer: answers[id],
-            agent: agent, root: root, proposal: proposal,
+            agent: agent, agentLogo: agentLogo, root: root, proposal: proposal,
             groupCount: groupSizes[i], showGroup: openedGroups.contains(id),
             insideGroup: indentedRows.contains(i),
             toggleGroup: { [weak self] in self?.toggleGroup(id) },

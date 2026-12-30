@@ -94,6 +94,8 @@
   @MainActor final class AgentSetupModel: ObservableObject {
     let server: RemoteServer?
     let local: Bool
+    @Published var style: Style?
+    var provider: ((String) -> Provider?)?
     @Published var agents: [SetupRow] = []
     @Published var github: GitHubSetup?
     @Published var loaded = false
@@ -308,7 +310,7 @@
     @ObservedObject var model: AgentSetupModel
     var firstRun = false
     var focusedOnly = false
-    var iconDirectory: URL? = Bundle.main.resourceURL
+    @Environment(\.colorScheme) private var colorScheme
     var done: (() -> Void)?
     var openProject: (() -> Void)?
     @State private var reload = 0
@@ -363,7 +365,8 @@
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-      .background(Color(nsColor: .windowBackgroundColor))
+      .foregroundStyle(Color(nsColor: model.style?.text ?? .labelColor))
+      .background(Color(nsColor: model.style?.canvas ?? .windowBackgroundColor))
       .task(id: reload) { await model.watch() }
       .onReceive(NotificationCenter.default.publisher(for: .nativeGitHubStatusNeedsRefresh)) { _ in
         Task { await model.refreshGitHub() }
@@ -372,17 +375,19 @@
 
     func icon(_ row: SetupRow) -> some View {
       Group {
-        if let image = providerIcon(driver: row.driver, title: row.title, resources: iconDirectory),
-          row.driver != "github"
-        {
-          Image(nsImage: image).resizable().renderingMode(
-            ["codex", "claudeAgent", "claude", "opencode", "pi", "fx"].contains(row.driver) ? .template : .original
-          ).scaledToFit().foregroundStyle(.primary)
+        if row.driver != "github" {
+          let vendor = model.provider?(row.id)?.vendor
+          let image = model.style?.providerIcon(driver: row.driver, name: row.title, vendor: vendor)
+            ?? ProviderLogo.image(
+              ProviderLogo.key(driver: row.driver, vendor: vendor), name: row.title,
+              ink: NSColor(rgb: colorScheme == .dark ? 0xf5f5f5 : 0x171717),
+              dark: colorScheme == .dark)
+          Image(nsImage: image).resizable().scaledToFit()
         } else {
           Image(systemName: row.symbol).font(.system(size: 18))
         }
       }
-      .frame(width: 24, height: 24)
+      .frame(width: 16, height: 16)
       .accessibilityHidden(true)
     }
 

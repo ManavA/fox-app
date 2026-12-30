@@ -716,7 +716,7 @@ func workspaceMouse(
   for count in [1, 4, 12, 30] {
     state.chats = (0..<count).map { i in
       Chat(
-        id: "test-\(i)", projectID: first.projectID, title: "Chat \(i)",
+        id: "test-\(i)", projectID: first.projectID, title: "Read the full workspace title \(i)",
         status: .idle, updatedAt: first.updatedAt)
     }
     w.tabs = Tabs()
@@ -731,8 +731,26 @@ func workspaceMouse(
     let active = try #require(w.tabs.active.flatMap { w.tabCells[$0] })
     #expect(w.bar.contentView.bounds.contains(active.frame))
     #expect(w.newTab.frame.minX == w.bar.frame.maxX)
+    #expect(!w.bar.hasHorizontalScroller && !w.bar.hasVerticalScroller)
+    #expect(!active.close.isHidden)
+    if count > 4 {
+      let inactive = try #require(w.tabCells.values.first { $0 !== active })
+      #expect(inactive.close.isHidden)
+      #expect(inactive.title.frame.width > active.title.frame.width)
+      #expect(inactive.title.lineBreakMode == .byClipping)
+      #expect(inactive.title.layer?.mask is CAGradientLayer)
+    }
+
   }
   let tab = try #require(w.tabs.active)
+  let start = w.convert(NSPoint(x: w.bar.frame.midX, y: w.bar.frame.midY), to: nil)
+  w.beginDrag(tab: tab, pane: nil, at: start)
+  w.trackDrag(at: w.convert(NSPoint(x: w.bounds.maxX + 40, y: 100), to: nil))
+  #expect(w.dragSession?.drop == .window)
+  #expect(w.bounds.contains(w.dragPreview.frame))
+  #expect(w.dragPreview.layer?.backgroundColor == w.s.panel.cgColor)
+  #expect((w.dragPreview.subviews.first as? NSTextField)?.textColor == w.s.text)
+  w.cancelDrag()
   let chat = Pane.chat(state.chats.last!.id)
   w.showPanel(.terminal(chat.chatID!, "shell"))
   w.showPanel(.web, down: true)
@@ -863,6 +881,16 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     #expect(a.label.frame.minX == b.label.frame.minX)
     #expect(a.label.firstBaselineOffsetFromTop == b.label.firstBaselineOffsetFromTop)
     #expect(!a.label.isHidden && !b.label.isHidden)
+    w.focus(pair.0)
+    let border = try #require(a.subviews.first { $0 is DragDecoration })
+    #expect(!border.isHidden && border.frame == a.bounds)
+    let terminalBackground = (a.content as? TerminalView)?.theme.background
+    let focusColor = w.s.paneFocusInk(terminalBackground: terminalBackground)
+    #expect(border.layer?.borderWidth == 2 && border.layer?.borderColor == focusColor.cgColor)
+    for host in [a, b] where host.content is TerminalView {
+      #expect(host.content.frame.minY - host.header.frame.maxY == 8)
+    }
+
   }
   let left = Layout.split(UUID(), true, 0.5, .pane(chat), .pane(second))
   let right = Layout.split(UUID(), true, 0.5, .pane(terminal), .pane(.web))
