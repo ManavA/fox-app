@@ -667,6 +667,9 @@ extension Workspace {
 struct WorkspaceMenuRowActions {
   let menu: NSMenu
   let close: NSMenuItem
+  let pane: Pane
+  let name: String
+  let rename: (String) -> Void
   var drop: ((NSPoint) -> Void)? = nil
 }
 
@@ -719,13 +722,15 @@ final class WorkspaceMenuView: Surface {
       row.setAccessibilityLabel(item.title)
       row.setAccessibilityRole(.menuItem)
       row.setInteraction(hover: style.hover, pressed: style.pressed)
-      let label = style.label(item.title, -1, item.isEnabled ? style.text : style.muted)
+      let activeTerminal = rowActions != nil && item.state == .on
+      let label = style.label(item.title, rowActions == nil ? -1 : -3,
+        rowActions == nil ? (item.isEnabled ? style.text : style.muted) : (activeTerminal ? style.text : style.muted),
+        activeTerminal ? .medium : .regular)
       label.setAccessibilityElement(false)
-      let leading: CGFloat = item.image == nil ? 8 : 32
-      let accessory: CGFloat = rowActions == nil ? 0 : 26
-      let trailing = accessory + (item.state == .on || item.submenu != nil ? 30 : 8)
+      let leading: CGFloat = item.image == nil && rowActions == nil ? 8 : 32
+      let trailing: CGFloat = rowActions == nil && (item.state == .on || item.submenu != nil) ? 30 : 8
       row.put(label, leading, 5, width - leading - trailing - 8, 18)
-      if let image = item.image {
+      if let image = item.image, rowActions == nil {
         let icon = NSImageView(image: image)
         icon.contentTintColor = style.text
         row.put(icon, 8, 6, 16, 16)
@@ -737,21 +742,24 @@ final class WorkspaceMenuView: Surface {
       }
       if item.state == .on {
         row.setAccessibilityValue(true)
-        if let image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil) {
+        if rowActions == nil, let image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil) {
           let check = NSImageView(image: image)
           check.contentTintColor = style.text
-          row.put(check, width - 29 - accessory, 6, 14, 16)
+          row.put(check, width - 29, 6, 14, 16)
         }
       }
       row.run = { [weak self, weak item] in
         guard let self, let item else { return }
         perform(item)
       }
-      put(row, 4, y, width - 8 - accessory, 28)
+      put(row, 4, y, width - 8, 28)
       if let rowActions {
         let close = style.button("Close Terminal", "xmark") { [weak self] in self?.perform(rowActions.close) }
         close.isEnabled = rowActions.close.isEnabled
-        put(close, width - 30, y, 26, 28)
+        close.menu = rowActions.menu
+        row.configureTerminalRow(close: close, icon: item.image, selected: activeTerminal, style: style)
+        put(close, 8, y + 3, 22, 22)
+        row.rename = { [weak self] in self?.rename(rowActions.pane) }
       }
       rows.append((item, row))
       y += 28
@@ -760,6 +768,25 @@ final class WorkspaceMenuView: Surface {
   }
 
   required init?(coder: NSCoder) { fatalError() }
+
+  func rename(_ pane: Pane) {
+    guard let entry = rows.first(where: { ($0.item.representedObject as? WorkspaceMenuRowActions)?.pane == pane }),
+      let actions = entry.item.representedObject as? WorkspaceMenuRowActions,
+      actions.menu.item(withTitle: "Rename")?.isEnabled == true else { return }
+    let row = entry.button.frame
+    let label = entry.button.subviews.compactMap { $0 as? NSTextField }.first
+    let field = WorkspaceNameField(label?.stringValue ?? actions.name,
+      label: "Terminal name", style: style, returnFocus: self) {
+      [weak label, weak button = entry.button] value in
+      actions.rename(value)
+      let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+      let display = name.isEmpty ? actions.pane.terminalRef?.shellNumber.map { "Terminal \($0)" } ?? "Terminal" : name
+      label?.stringValue = display
+      button?.setAccessibilityLabel(display)
+    }
+    put(field, row.minX + 28, row.minY + 3, row.width - 32, row.height - 6)
+    field.begin()
+  }
 
   func dismiss(restoreFocus: Bool = true) {
     let window = window
@@ -795,7 +822,11 @@ final class WorkspaceMenuView: Surface {
       guard !enabled.isEmpty else { return }
       let step = event.keyCode == 125 ? 1 : -1
       let current = index.flatMap { enabled.firstIndex(of: $0) } ?? (step == 1 ? -1 : 0)
-      if let index { rows[index].button.paint(.clear, 4) }
+      if let index {
+        let row = rows[index]
+        row.button.paint(row.item.representedObject is WorkspaceMenuRowActions && row.item.state == .on
+          ? style.sidebarSelected : .clear, 4)
+      }
       let next = enabled[(current + step + enabled.count) % enabled.count]
       index = next
       rows[next].button.paint(style.hover, 4)

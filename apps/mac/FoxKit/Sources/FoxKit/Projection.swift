@@ -305,6 +305,7 @@ extension WireThread {
     return Chat(
       id: id, projectID: projectId, title: title, status: state, updatedAt: date(updatedAt),
       parentID: lineage.relationshipToParent == "subagent" ? lineage.parentThreadId : nil,
+      sideChatParentID: lineage.sideChat == true ? lineage.parentThreadId : nil,
       model: modelSelection, activeRunID: activeRunId,
       pendingSummary: pendingRuntimeRequest?.summary,
       unread: status != "cancelled" && status != "interrupted" && lastVisitedAt != nil

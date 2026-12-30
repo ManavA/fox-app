@@ -38,10 +38,15 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       terminal.cursorIsActive = focused
       header.paint(focused ? palette.sidebarSelected : NSColor(rgb: Int(terminal.theme.background)))
       label.font = palette.font(-3, focused ? .medium : .regular)
+      folderLabel.font = palette.font(-3, .regular)
     } else {
       header.paint(focused ? palette.panel : palette.sidebar)
     }
     label.textColor = focused ? palette.text : palette.muted
+    if pane?.terminalRef != nil {
+      kind.contentTintColor = focused ? palette.text
+        : palette.muted.blended(withFraction: 0.35, of: palette.text) ?? palette.muted
+    }
     edge.layer?.backgroundColor = palette.paneFocusInk(
       terminalBackground: (content as? TerminalView)?.theme.background).cgColor
     edge.isHidden = chatHeaderHidden || standalone || !focused
@@ -317,7 +322,12 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   let close, zoom: ActionButton
   var standalone = false
   var docked = false {
-    didSet { if docked != oldValue { updateChrome(); needsLayout = true } }
+    didSet {
+      guard docked != oldValue else { return }
+      (content as? TerminalView)?.reservesCommandGutter = docked
+      updateChrome()
+      needsLayout = true
+    }
   }
   var terminalHeaderVisible = true {
     didSet { if terminalHeaderVisible != oldValue { needsLayout = true } }
@@ -418,13 +428,13 @@ final class PaneView: Surface, NSSearchFieldDelegate {
         tools.put(button, CGFloat(index) * 24, 0, 24, 24)
       }
     }
-    let x: CGFloat = 10
+    let x: CGFloat = docked ? 3 : 10
     var terminalTop = start
     if let interruptedOffer, !interruptedOffer.isHidden {
       put(interruptedOffer, 0, start, w, 30)
       terminalTop += 30
     }
-    let topInset: CGFloat = paneActions ? 3 : 6
+    let topInset: CGFloat = docked ? (paneActions && terminalCanZoom ? 3 : 9) : 6
     let editorHeight = terminalEditor == nil ? 0 : min(140, bounds.height * 0.75)
     put(content, x, terminalTop + topInset, max(0, w - x - 4),
       max(0, bounds.height - terminalTop - topInset - 4 - editorHeight))
@@ -541,8 +551,10 @@ extension Workspace {
     let changedSelection = pane != selected
     tabs.remember(pane, in: id)
     if zoomedTerminalTab == id { needsLayout = true }
-    if zoomed != nil {
-      zoomed = pane
+    if let current = zoomed {
+      if let group = tabs.layout?.terminalGroup(containing: current) {
+        if group.leaves.contains(pane) { zoomed = pane }
+      } else { zoomed = pane }
       needsLayout = true
     }
     for (key, view) in panes { view.focused = key == pane }
@@ -757,6 +769,10 @@ extension Workspace {
     }
   }
 
+  func terminalDraftNeedsRecovery(_ ref: TerminalRef) -> Bool {
+    (owner?.root.workspace ?? self).terminalMessageDrafts[ref]?.text.isEmpty == false
+  }
+
   private func closeExitedTerminal(_ pane: Pane) {
     guard let ref = pane.terminalRef, let tab = tabs.containing(pane), let layout = tabs.layouts[tab] else { return }
     if tab == tabs.active {
@@ -832,11 +848,27 @@ extension Workspace {
       }
       view.onExit = { [weak host] code in
         host?.terminalTitle(code == 0 ? "Terminal closed" : "Process exited (\(code))", stopped: true)
-        if key.terminalRef?.agent == nil { host?.workspace?.closeExitedTerminal(key) }
+        if key.terminalRef?.agent == nil {
+          if (host?.content as? TerminalView)?.hasRecoverableInput != true {
+            host?.workspace?.closeExitedTerminal(key)
+          }
+        }
         else { host?.workspace?.offerTerminalRecovery(key, message: "Process exited (\(code))") }
       }
       if let remote = server as? RemoteServer {
         view.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: chat) }
+        view.openFileLink = { [weak host] candidates in
+          guard let workspace = host?.workspace,
+            workspace.allowsWorkspaceOperation("orchestration:operate"),
+            workspace.allowsWorkspaceOperation("filesystem:read"),
+            let cwd = workspace.terminals.first(where: { $0.ref == ref })?.cwd
+              ?? workspace.shell.projects.first(where: { $0.id == project })?.path else { return }
+          let editor = workspace.p.favoriteDraftEditor
+          Task { [weak workspace] in
+            do { try await remote.openTerminalFile(candidates, cwd: cwd, preferredEditor: editor) }
+            catch { workspace?.report(error.localizedDescription) }
+          }
+        }
       }
       view.prefixAction = { [weak host] keyName in
         guard let self = host?.workspace, self.selected == key else { return }
@@ -1058,7 +1090,8 @@ extension Workspace {
         terminalDocks[dockKey] = dock
         usedDocks.insert(dockKey)
         let room = dock.place(in: rect, terminals: group)
-        place(tree, room, terminalDock: dock)
+        let shown = zoomed.flatMap { group.contains($0) ? Layout.pane($0) : nil } ?? tree
+        place(shown, room, terminalDock: dock)
         return
       }
       switch tree {
@@ -1070,6 +1103,7 @@ extension Workspace {
           host.terminalCanZoom = (tabs.layout?.terminalGroup(containing: key)?.leaves.count ?? 0) > 1
           if let ref = key.terminalRef {
             host.applyTerminalIndicator(terminalIndicator(key))
+            (host.content as? TerminalView)?.showsCommandMarks = launchSettings?.terminalCommandMarks ?? true
             (host.content as? TerminalLaunchPanel)?.canRetry = allowsWorkspaceOperation("terminal:operate")
             let command = terminals.first { $0.ref == ref && $0.status == "running" }?.interruptedCommand
             host.showInterruptedCommand(command, canOperate: allowsWorkspaceOperation("terminal:operate"))
@@ -1130,9 +1164,10 @@ extension Workspace {
       canvas.put(revealTerminal, max(0, (canvas.bounds.width - 156) / 2),
         max(0, (canvas.bounds.height - 30) / 2), 156, 30)
     }
-    let normalTree = zoomed.map(Layout.pane) ?? tabs.layout
+    let normalTree = zoomed.flatMap { $0.terminalRef == nil ? Layout.pane($0) : nil } ?? tabs.layout
     let expanded = zoomedTerminalTab != nil && zoomedTerminalTab == tabs.active
-    let terminalTree = selected.flatMap { normalTree?.terminalGroup(containing: $0) }
+    let terminalTree = (selected?.terminalRef != nil ? selected : zoomed).flatMap { normalTree?.terminalGroup(containing: $0) }
+      ?? normalTree?.leaves.first(where: { $0.terminalRef != nil }).flatMap { normalTree?.terminalGroup(containing: $0) }
     let tree = hiddenTerminal ? nil : (expanded ? terminalTree ?? normalTree : normalTree)
     let sized = tree.map { presentedRatios($0, in: canvas.bounds) }
     let shown = sized?.presentation(in: canvas.bounds, focused: selected)

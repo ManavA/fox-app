@@ -277,6 +277,7 @@ private actor MessageTerminalFixture: TerminalMessageSession {
   private let target = TerminalMessageTarget(pid: 26, generation: "sample", foreground: true, foregroundPid: 52)
   private let pipe = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
   private(set) var writes = [(Data, Bool)]()
+  func exit() { pipe.continuation.yield(.exit(0)); pipe.continuation.finish() }
   func messageTarget() -> TerminalMessageTarget? { target }
   nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { pipe.stream }
   func write(_ bytes: Data) async throws {
@@ -329,5 +330,90 @@ private actor MessageTerminalFixture: TerminalMessageSession {
   let second = try #require(view.subviews.compactMap { $0 as? TerminalMessageEditor }.first)
   #expect(first !== second)
   #expect(second.text == "trail-map")
+  second.close?()
+  let exited = AsyncStream<Int>.makeStream()
+  view.onExit = { exited.continuation.yield($0); exited.continuation.finish() }
+  await session.exit()
+  for await _ in exited.stream {}
+  await view.editMessage(nil)?.value
+  let recovery = try #require(view.subviews.compactMap { $0 as? TerminalMessageEditor }.first)
+  #expect(recovery.text == "trail-map")
+  let actions = recovery.subviews.compactMap { $0 as? NSButton }
+  #expect(actions.first(where: { $0.title == "Copy" })?.isHidden == false)
+  #expect(actions.first(where: { $0.title == "Send" })?.isEnabled == false)
   #expect(await session.writes.isEmpty)
+}
+
+@Test func terminalMarksFollowPromptHistoryAndReportExitStatus() {
+  let screen = Screen(cols: 40, rows: 4)
+  let prompt = "\u{1b}]133;A\u{7}$ \u{1b}]133;B\u{7}"
+  let output = "\u{1b}]133;C\u{7}\r\n"
+  screen.feed(Data((prompt + "trail-map" + output + "ok\r\n\u{1b}]133;D;0\u{7}"
+    + prompt + "field-notes" + output + "missing\r\n\u{1b}]133;D;1\u{7}"
+    + prompt + "Codex" + output + "running\r\n").utf8))
+  let marks = screen.commandMarks(in: 0..<8)
+  #expect(marks.map(\.1) == [.succeeded, .failed, .running])
+  let viewport = Viewport(commandGutter: 14)
+  let paints = viewport.paints(DisplayFrame(screen))
+  #expect(paints.contains { $0.rect.x == 0 && $0.rect.z == 6 && $0.glyph == nil })
+  #expect(paints.filter { $0.glyph != nil }.allSatisfy { $0.rect.x >= 14 })
+  #expect(screen.jumpToCommand(older: true))
+  #expect(screen.top == 2)
+  #expect(screen.jumpToCommand(older: true))
+  #expect(screen.top == 0)
+  #expect(screen.jumpToCommand(older: false))
+  #expect(screen.top == 2)
+}
+
+@Test func terminalFindsPrintedFilePathUnderThePointer() {
+  let screen = Screen(cols: 60, rows: 4)
+  screen.feed(Data("error: src/trail-map.swift:3:7, 'field notes/main.swift'".utf8))
+  #expect(screen.fileLinkCandidates(at: 12) == ["src/trail-map.swift:3:7"])
+  #expect(screen.fileLinkCandidates(at: 35) == ["field notes/main.swift"])
+  screen.replace(Data("trail-map.swift(42,7): error\r\nNode.js file://".utf8))
+  #expect(screen.fileLinkCandidates(at: 4) == ["trail-map.swift:42:7"])
+  #expect(screen.fileLinkCandidates(at: 60 + 3).isEmpty)
+  #expect(screen.fileLinkCandidates(at: 60 + 11).isEmpty)
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func imageOnlyPasteUploadsPNGAndInsertsReturnedPath() async throws {
+  final class Session: TerminalMessageSession {
+    let writes = AsyncStream<(Data, Bool, TerminalMessageTarget)>.makeStream()
+    let target = TerminalMessageTarget(pid: 26, generation: "sample", foreground: false, foregroundPid: nil)
+    func events() -> AsyncThrowingStream<TerminalEvent, Error> { AsyncThrowingStream { $0.finish() } }
+    func write(_ bytes: Data) async throws { writes.continuation.yield((bytes, true, target)) }
+    func resize(_ size: TerminalSize) async throws {}
+    func messageTarget() async -> TerminalMessageTarget? { target }
+    func writeMessage(_ bytes: Data, submit: Bool, target: TerminalMessageTarget) async throws {
+      writes.continuation.yield((bytes, submit, target))
+    }
+  }
+  let terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+  let session = Session()
+  terminal.connect(session)
+  defer { terminal.disconnect() }
+  let pixel = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1,
+    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+    bytesPerRow: 4, bitsPerPixel: 32))
+  pixel.setColor(.red, atX: 0, y: 0)
+  let png = try #require(pixel.representation(using: .png, properties: [:]))
+  var uploaded: URL?
+  terminal.resolveDroppedURL = { url in
+    uploaded = url
+    let bytes = try Data(contentsOf: url)
+    #expect(bytes == png)
+    return "/sample/trail-map/clipboard.png"
+  }
+  let finished = AsyncStream<Void>.makeStream()
+  terminal.onDropStatus = { notice, uploading, _ in
+    if notice == nil && !uploading { finished.continuation.finish() }
+  }
+  var writes = session.writes.stream.makeAsyncIterator()
+  terminal.paste(text: nil) { png }
+  let result = try #require(await writes.next())
+  #expect(String(decoding: result.0, as: UTF8.self) == "'/sample/trail-map/clipboard.png' ")
+  #expect(!result.1)
+  #expect(result.2 == session.target)
+  for await _ in finished.stream {}
+  #expect(!FileManager.default.fileExists(atPath: try #require(uploaded).path))
 }

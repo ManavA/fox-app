@@ -35,7 +35,7 @@ private func terminalDockFixture(server: any FoxServer = FixtureServer(sample: t
   #expect(one.header.isHidden && viewport.terminalSize == grid)
   one.search(false)
   #expect(dock.subviews.compactMap { $0 as? ActionButton }.filter { !$0.isHidden }.map(\.toolTip) ==
-    ["Chat details", "Split Terminal", "New Terminal", "Maximize panel", "Hide Terminal (⌘J)", "Close Terminal"])
+    ["Chat details", "Split Terminal", "New Terminal", "Maximize panel", "Close pane", "Close Terminal"])
   workspace.showPanel(second, down: true, beside: first)
   workspace.showPanel(third, down: true, beside: second)
   workspace.layout()
@@ -167,13 +167,44 @@ private func terminalDockFixture(server: any FoxServer = FixtureServer(sample: t
   #expect(restored.focusedTerminal(in: [first, second]) == second)
 }
 
-private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit {
+private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDetailReader {
   private let base = FixtureServer(sample: true)
   nonisolated let interrupted = AsyncStream<(TerminalRef, InterruptedTerminalAction)>.makeStream()
   nonisolated let closeRequests = AsyncStream<TerminalRef>.makeStream()
+  nonisolated let renameRequests = AsyncStream<(TerminalRef, String?)>.makeStream()
+  nonisolated let stopRequests = AsyncStream<(Int, UInt16)>.makeStream()
   private(set) var closed = [TerminalRef]()
   private(set) var launches: [(TerminalRef, String, String?, String?)] = []
   private(set) var checkouts = [String]()
+  func terminalTaskFolder(path: String, chat: String) async throws -> TerminalTaskFolder? {
+    #expect(path == "/sample/field-notes" && chat == "distance")
+    return try JSONDecoder().decode(TerminalTaskFolder.self, from: Data("""
+      {"projectPath":"/sample/field-notes","projectIsWorktree":true,
+       "repositories":[{"repositoryPath":"/sample/trail-map/field-notes","worktreePath":"/sample/field-notes/worktree","name":"field-notes"}]}
+      """.utf8))
+  }
+  func terminalTrackedFolders(project: String) async throws -> [TerminalTrackedFolder] {
+    #expect(project == "trail-map")
+    return []
+  }
+  func addTerminalWorktree(chat: String, repository: String) async throws {
+    Issue.record("Unexpected worktree creation.")
+  }
+  nonisolated func terminalDiscoveredServers(chat: String) -> AsyncThrowingStream<[TerminalDiscoveredServer], Error> {
+    #expect(chat == "distance")
+    return AsyncThrowingStream { continuation in
+      do {
+        continuation.yield(try JSONDecoder().decode([TerminalDiscoveredServer].self, from: Data("""
+          [{"host":"localhost","url":"http://localhost:4000/","port":4000,"processName":"trail-map",
+            "pid":26,"terminal":{"threadId":"distance","terminalId":"term-1"}}]
+          """.utf8)))
+        continuation.finish()
+      } catch { continuation.finish(throwing: error) }
+    }
+  }
+  func stopTerminalServer(pid: Int, port: UInt16) async throws {
+    stopRequests.continuation.yield((pid, port))
+  }
   func directory(_ id: String) async -> String? { "/sample/field-notes" }
   func checkout(_ cwd: String) async throws -> Checkout {
     checkouts.append(cwd)
@@ -209,6 +240,10 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit {
     if case .closeTerminal(let ref) = command {
       closed.append(ref)
       closeRequests.continuation.yield(ref)
+      return
+    }
+    if case .renameTerminal(let ref, let name) = command {
+      renameRequests.continuation.yield((ref, name))
       return
     }
     if case .interruptedTerminalCommand(let ref, let action) = command {
@@ -445,4 +480,128 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit {
   #expect(await server.checkouts == ["/sample/field-notes"])
   let actions = workspace.workspaceMenu?.subviews.compactMap { $0.accessibilityLabel() }
   #expect(actions == ["Commit", "Push", "Create PR"])
+}
+
+@Test @MainActor func maximizingOneTerminalKeepsAdjacentChat() throws {
+  let (workspace, first, second, _) = try terminalDockFixture()
+  workspace.showPanel(second, down: true, beside: first)
+  workspace.layout()
+  let chat = Pane.chat("distance")
+  let normal = try #require(workspace.panes[chat]).frame
+  let layout = workspace.tabs.layout
+  workspace.toggleZoom(first)
+  workspace.layout()
+  #expect(workspace.panes[chat]?.isHidden == false)
+  #expect(workspace.panes[chat]?.frame == normal)
+  #expect(workspace.panes[second]?.isHidden == true)
+  #expect(workspace.tabs.layout == layout)
+  workspace.toggleZoom(first)
+  workspace.layout()
+  #expect(workspace.panes[second]?.isHidden == false)
+}
+
+@Test @MainActor func exitedShellWithDraftKeepsItsPaneAndHistory() throws {
+  let (workspace, first, _, _) = try terminalDockFixture()
+  let view = try #require(workspace.panes[first]?.content as? TerminalView)
+  let ref = try #require(first.terminalRef)
+  workspace.terminalMessageDrafts[ref] = .init(text: "field-notes", target: nil)
+  view.onExit?(1)
+  #expect(workspace.tabs.layout?.leaves.contains(first) == true)
+  #expect(workspace.panes[first]?.content === view)
+  #expect(workspace.closingTerminals.isEmpty)
+}
+
+@Test @MainActor func terminalGroupReorderAndCenterSwapKeepTheirIdentities() throws {
+  let (workspace, first, second, third) = try terminalDockFixture()
+  workspace.showPanel(second, down: true, beside: first)
+  workspace.terminals = try JSONDecoder().decode([TerminalInfo].self, from: Data("""
+    [
+      {"threadId":"distance","terminalId":"term-1","cwd":"/sample/trail-map","label":"Terminal 1","status":"running"},
+      {"threadId":"distance","terminalId":"term-2","cwd":"/sample/trail-map","label":"Terminal 2","status":"running"},
+      {"threadId":"distance","terminalId":"term-3","cwd":"/sample/field-notes","label":"Terminal 3","status":"running"}
+    ]
+    """.utf8))
+  workspace.tabs.inactiveTerminalGroups = [.pane(third)]
+  workspace.layout()
+  let dock = try #require(workspace.terminalDocks[first])
+  let original = workspace.tabs.layout
+  dock.reorderGroup(third, relativeTo: first, after: false)
+  #expect(workspace.tabs.layout == original)
+  #expect(dock.sessionMenu().items.first?.title == "Terminal 3")
+  let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(workspace.tabs))
+  #expect(restored.terminalSurfaceOrder == [third, first])
+  var afterClose = restored
+  afterClose.forgetTerminalGroupMember(first)
+  #expect(afterClose.terminalSurfaceOrder == [third, second])
+  dock.move(third, toGroupContaining: second, side: .swap)
+  #expect(workspace.tabs.layout?.terminalGroup(containing: third)?.leaves == [first, third])
+  #expect(workspace.tabs.inactiveTerminalGroups == [.pane(second)])
+  #expect(workspace.selected == third)
+  #expect(workspace.tabs.terminalSurfaceOrder == [second, first])
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func terminalListRenameIsInlineAndPreservesSelection() async throws {
+  let server = TerminalLaunchFixture()
+  let (workspace, first, second, _) = try terminalDockFixture(server: server)
+  workspace.showPanel(second, beside: first)
+  workspace.layout()
+  let dock = try #require(workspace.terminalDocks[first])
+  let menu = dock.sessionMenu()
+  let view = WorkspaceMenuView(menu, workspace: workspace, width: 210) {}
+  view.rename(first)
+  let input = try #require(view.subviews.compactMap { $0 as? WorkspaceNameField }.first)
+  let names = server.renameRequests.stream
+  var calls = names.makeAsyncIterator()
+  input.stringValue = "field-notes"
+  input.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification))
+  let rename = try #require(await calls.next())
+  #expect(rename.0 == first.terminalRef)
+  #expect(rename.1 == "field-notes")
+  view.rename(first)
+  let reset = try #require(view.subviews.compactMap { $0 as? WorkspaceNameField }.first)
+  reset.stringValue = "  "
+  reset.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification))
+  let clear = try #require(await calls.next())
+  #expect(clear.0 == first.terminalRef)
+  #expect(clear.1 == nil)
+  #expect(workspace.selected == second)
+  #expect(view.subviews.compactMap { $0 as? ActionButton }
+    .contains { $0.accessibilityLabel() == "Close Terminal" && $0.frame.minX < 16 })
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func terminalDetailsShowsWorktreesServersSideChatsAndUsageInOrder() async throws {
+  let server = TerminalLaunchFixture()
+  let (workspace, first, _, _) = try terminalDockFixture(server: server)
+  var chat = try #require(workspace.shell.chats.first)
+  chat.model = FoxModel(instanceId: "codex", model: "codex")
+  let side = Chat(id: "field-notes", projectID: chat.projectID, title: "Check field notes",
+    status: .working, updatedAt: .now, sideChatParentID: chat.id)
+  workspace.update(.init(projects: workspace.shell.projects, chats: [chat, side]))
+  workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
+    [{"instanceId":"codex","driver":"codex","displayName":"Codex","models":[],
+      "usageLimits":{"windows":[{"label":"Weekly","usedPercent":25}]}}]
+    """.utf8))
+  workspace.layout()
+  let dock = try #require(workspace.terminalDocks[first])
+  let details = try #require(dock.subviews.compactMap { $0 as? ActionButton }.first { $0.title == "Chat details" })
+  details.run?()
+  workspace.layout()
+  let panel = try #require(dock.subviews.compactMap { $0 as? TerminalChatDetails }.first)
+  await panel.request?.value
+  await panel.serverRequest?.value
+  workspace.layout()
+  let rows = try #require(panel.documentView?.subviews)
+  #expect(rows.compactMap { ($0 as? ActionButton)?.title ?? ($0 as? NSTextField)?.stringValue } ==
+    ["trail-map", "field-notes", "Other repositories...", "Servers", "localhost:4000",
+     "Side chats · 1 running", "Check field notes", "Weekly    75% left"])
+  let serverRow = try #require(rows.compactMap { $0 as? ActionButton }.first { $0.title == "localhost:4000" })
+  let stop = try #require(serverRow.menu?.item(withTitle: "Stop localhost:4000") as? ChatMenuItem)
+  #expect(stop.isEnabled)
+  var stops = server.stopRequests.stream.makeAsyncIterator()
+  stop.invokeChatAction()
+  let stopped = try #require(await stops.next())
+  #expect(stopped.0 == 26 && stopped.1 == 4000)
+  workspace.connected = false
+  workspace.layout()
+  #expect(panel.documentView?.subviews.compactMap { ($0 as? ActionButton)?.title }.contains("localhost:4000") == false)
 }

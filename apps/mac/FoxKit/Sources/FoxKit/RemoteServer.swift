@@ -327,6 +327,7 @@ package struct WorkspaceLaunchSettings: Decodable, Sendable {
     }
   }
 
+  package let terminalCommandMarks: Bool?
   package let providerInstances: [String: Instance]?
   package struct ProjectOverride: Decodable, Sendable {
     package let defaultModelSelection: FoxModel?

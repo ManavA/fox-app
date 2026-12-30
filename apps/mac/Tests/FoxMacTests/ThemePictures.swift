@@ -1614,11 +1614,13 @@ extension ThemePictures {
 private actor WorkspacePictureTerminal: TerminalSession {
   private let stream = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
   init(_ index: Int, command: Bool = false, rows: Int = 0) {
+    let prompt = command || index >= 6 ? "sample-mac:trail-map % " : "fixture:trail-map % "
     let history = command && rows > 0 ? String(repeating: "\r\n", count: rows + 8) + "\u{1b}[H" : ""
     let firstLine = command
-      ? "fixture:trail-map % \u{1b}[34mgit \u{1b}[35mstatus \u{1b}[33m--short\u{1b}[0m\r\n" : ""
+      ? "\u{1b}]133;A\u{7}\(prompt)\u{1b}]133;B\u{7}\u{1b}[34mgit \u{1b}[35mstatus \u{1b}[33m--short\u{1b}[0m\u{1b}]133;C\u{7}\r\n" : ""
     stream.continuation.yield(.snapshot(Data(
-      (history + firstLine + "\u{1b}[31m M\u{1b}[0m distance.ts\r\n\u{1b}[31m??\u{1b}[0m preview.html\r\nfixture:trail-map % ").utf8)))
+      (history + firstLine + "\u{1b}[31m M\u{1b}[0m distance.ts\r\n\u{1b}[31m??\u{1b}[0m preview.html\r\n"
+        + (command ? "\u{1b}]133;D;0\u{7}\u{1b}]133;A\u{7}\u{1b}[?25l" : "") + prompt).utf8)))
     stream.continuation.yield(.title("Terminal \(index)"))
   }
   nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { stream.stream }

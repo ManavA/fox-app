@@ -61,6 +61,7 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   public var status: ChatStatus
   public var updatedAt: Date
   public var parentID: ChatID?
+  package var sideChatParentID: ChatID?
   public var model: FoxModel?
   public var activeRunID: String?
   public var pendingSummary: String?

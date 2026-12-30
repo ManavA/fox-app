@@ -316,3 +316,12 @@ private let frames = #"""
     try GuardedTerminalMessage(ref: ref, bytes: Data(repeating: 65, count: 65_537), submit: true, target: target)
   }
 }
+
+@Test func terminalPathRequiresAnAuthorizedHostPathAndRetainsPosition() throws {
+  let target = try #require(TerminalFileLocation("src/field-notes.swift:12:3", cwd: "/sample/trail-map"))
+  #expect(target.path == "/sample/trail-map/src/field-notes.swift")
+  #expect(target.position?.line == 12 && target.position?.column == 3)
+  for invalid in ["Node.js", "file://", "//host/file", "https://example.com/trail-map"] {
+    #expect(TerminalFileLocation(invalid, cwd: "/sample/trail-map") == nil)
+  }
+}

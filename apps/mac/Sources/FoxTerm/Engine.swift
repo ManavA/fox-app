@@ -11,6 +11,8 @@ struct DisplayFrame: Sendable {
   let top: Int
   let revision: UInt64
   let selection: UInt32
+  let marks: [(Int, Screen.CommandStatus)]
+  let theme: TerminalTheme
 
   init(_ screen: Screen) {
     screen.update()
@@ -22,6 +24,8 @@ struct DisplayFrame: Sendable {
     top = screen.top
     revision = screen.revision
     selection = screen.theme.selection
+    theme = screen.theme
+    marks = screen.commandMarks(in: max(0, top - 1)..<(top + size.rows))
   }
 }
 

@@ -28,6 +28,8 @@ struct Viewport {
   var search = ""
   var marked = ""
   var offset: Float = 0
+  var showsCommandMarks = true
+  var commandGutter = 0
 
   func highlights(_ row: [Cell]) -> (matches: Set<Int>, links: [Int: URL]) {
     guard !search.isEmpty || row.contains(where: { $0.text == ":" }) else { return ([], [:]) }
@@ -151,9 +153,21 @@ struct Viewport {
       }
     }
     var all = images(0) + backgrounds + images(1) + result + images(2)
-    if panX != 0 || panY != 0 {
+    if panX != 0 || panY != 0 || commandGutter > 0 {
       for i in all.indices {
-        all[i].rect -= SIMD4<Float>(Float(panX * 18), Float(panY * 38), 0, 0)
+        all[i].rect += SIMD4<Float>(Float(commandGutter - panX * 18), -Float(panY * 38), 0, 0)
+      }
+    }
+    if showsCommandMarks, commandGutter > 0, panX == 0 {
+      for (row, status) in screen.marks {
+        let y = Float((row - screen.top - panY) * 38) + offset
+        let prominent = status == .failed
+        let ink: UInt32 = switch status {
+        case .failed: screen.theme.ansi?[1] ?? 0xc05754
+        case .succeeded: screen.theme.ansi?[2] ?? 0x398053
+        case .running, .unknown: Cell.dim(screen.theme.foreground, over: screen.theme.background)
+        }
+        all.append(Paint(rect: [0, y + (prominent ? 2 : 11), 6, prominent ? 34 : 16], color: ink, glyph: nil))
       }
     }
     return all
@@ -283,7 +297,7 @@ final class Renderer {
     bitmap(DisplayFrame(screen), view)
   }
   func bitmap(_ screen: DisplayFrame, _ view: Viewport) -> CGImage? {
-    let width = screen.size.cols * 18
+    let width = screen.size.cols * 18 + view.commandGutter
     let height = screen.size.rows * 38
     if let device {
       let d = MTLTextureDescriptor.texture2DDescriptor(

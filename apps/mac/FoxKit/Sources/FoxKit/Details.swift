@@ -129,6 +129,7 @@ public struct Provider: Decodable, Sendable {
   public var auth: Auth?
   public var installed: Bool?
   public var enabled: Bool?
+  package var usageLimits: TerminalUsageLimits?
 
   package var acceptsMessages: Bool {
     !models.isEmpty && enabled != false && auth?.status != "unauthenticated"

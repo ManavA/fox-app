@@ -4,6 +4,11 @@ import FoxKit
 package struct TerminalMessageDraft {
   package let text: String
   package let target: TerminalMessageTarget?
+
+  package init(text: String, target: TerminalMessageTarget?) {
+    self.text = text
+    self.target = target
+  }
 }
 
 @MainActor

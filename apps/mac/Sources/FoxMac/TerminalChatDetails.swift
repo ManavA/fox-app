@@ -5,16 +5,31 @@ final class TerminalChatDetails: NSScrollView {
   private let rows = Surface()
   private weak var workspace: Workspace?
   private var chat: Chat?
-  private var request: Task<Void, Never>?
+  private(set) var request: Task<Void, Never>?
+  private(set) var serverRequest: Task<Void, Never>?
   private(set) var gitRequest: Task<Void, Never>?
   private var runningGit = false
   private var schedules = [NativeSchedule]()
   private var scheduleError: String?
   private var usage: ComposerContextUsage?
   private var load: TerminalMachineLoad?
+  private var taskFolder: TerminalTaskFolder?
+  private var tracked = [TerminalTrackedFolder]()
+  private var servers = [TerminalDiscoveredServer]()
+  private var pinned = [TerminalTrackedFolder]()
+  private var expandedRepositories = Set<String>()
+  private var visibleServerCount = 4
+  private var wasConnected = false
   private var contentHeight: CGFloat = 0
   private struct RenderState: Equatable {
     let project: Project?
+    let sideChats: [Chat]
+    let limits: TerminalUsageLimits?
+    let taskFolder: TerminalTaskFolder?
+    let tracked, pinned: [TerminalTrackedFolder]
+    let expandedRepositories: Set<String>
+    let servers: [TerminalDiscoveredServer]
+    let visibleServerCount: Int
     let gitAvailable, canOperate: Bool
     let relatives: [Chat]
     let steps: [PlanStep]
@@ -36,11 +51,13 @@ final class TerminalChatDetails: NSScrollView {
     scrollerStyle = .overlay
   }
   required init?(coder: NSCoder) { fatalError() }
-  isolated deinit { request?.cancel(); gitRequest?.cancel() }
+  isolated deinit { request?.cancel(); gitRequest?.cancel(); serverRequest?.cancel() }
 
   func close() {
     request?.cancel()
     request = nil
+    serverRequest?.cancel()
+    serverRequest = nil
     gitRequest?.cancel()
     gitRequest = nil
     chat = nil
@@ -48,7 +65,8 @@ final class TerminalChatDetails: NSScrollView {
   }
 
   func show(_ chat: Chat, in workspace: Workspace, width: CGFloat) -> CGFloat {
-    if self.chat?.id != chat.id {
+    let changed = self.chat?.id != chat.id
+    if changed {
       close()
       self.chat = chat
       self.workspace = workspace
@@ -56,22 +74,42 @@ final class TerminalChatDetails: NSScrollView {
       usage = nil
       load = nil
       scheduleError = nil
+      taskFolder = nil
+      servers = []
+      tracked = []
+      let key = workspace.terminalRepositoryPinKey(chat.id)
+      pinned = workspace.tabs.terminalRepositoryPins[key] ?? []
+      expandedRepositories = []
+      visibleServerCount = 4
+    }
+    if changed || workspace.connected != wasConnected {
+      wasConnected = workspace.connected
       refresh()
+      observeServers(workspace, chat: chat.id)
     }
     render(workspace, chat: chat, width: width)
     return contentHeight
   }
 
   private func refresh() {
-    guard let workspace, let chat, workspace.connected, let remote = workspace.server as? RemoteServer else { return }
+    guard let workspace, let chat else { return }
     request?.cancel()
+    guard workspace.connected else { return }
+    let remote = workspace.server as? RemoteServer
+    let reader = workspace.server as? any TerminalDetailReader
+    let git = workspace.server as? any TerminalProjectGit
     request = Task { [weak self] in
-      async let usage = try? remote.composerContextUsage(chat.id)
-      async let load = try? remote.terminalMachineLoad()
+      async let usage = try? remote?.composerContextUsage(chat.id)
+      async let load = try? remote?.terminalMachineLoad()
+      async let folders = try? reader?.terminalTrackedFolders(project: chat.projectID)
+      let folder: TerminalTaskFolder?
+      if let cwd = await git?.directory(chat.id) {
+        folder = try? await reader?.terminalTaskFolder(path: cwd, chat: chat.id)
+      } else { folder = nil }
       let tasks: Result<[NativeSchedule], Error>
-      do { tasks = .success(try await remote.schedules().filter { $0.threadId == chat.id }) }
+      do { tasks = .success(try await remote?.schedules().filter { $0.threadId == chat.id } ?? []) }
       catch { tasks = .failure(error) }
-      let values = await (usage, load)
+      let values = await (usage, load, folders)
       guard let self, !Task.isCancelled, self.chat?.id == chat.id else { return }
       switch tasks {
       case .success(let items): self.schedules = items; scheduleError = nil
@@ -79,13 +117,39 @@ final class TerminalChatDetails: NSScrollView {
       }
       self.usage = values.0
       self.load = values.1
+      self.tracked = values.2?.filter { $0.state == "git" && $0.hasCommits != false } ?? []
+      self.taskFolder = folder
       self.workspace?.needsLayout = true
+    }
+  }
+
+  private func observeServers(_ workspace: Workspace, chat: String) {
+    serverRequest?.cancel()
+    serverRequest = nil
+    servers = []
+    guard workspace.connected, let reader = workspace.server as? any TerminalDetailReader else { return }
+    serverRequest = Task { [weak self] in
+      do {
+        for try await servers in reader.terminalDiscoveredServers(chat: chat) {
+          guard let self, !Task.isCancelled, self.chat?.id == chat else { return }
+          self.servers = servers
+          self.workspace?.needsLayout = true
+        }
+      } catch {
+        guard !Task.isCancelled else { return }
+        self?.workspace?.report(error.localizedDescription)
+      }
     }
   }
 
   private func render(_ workspace: Workspace, chat: Chat, width: CGFloat) {
     let style = workspace.s
+    let provider = workspace.providers.first { $0.instanceId == chat.model?.instanceId }
     let state = RenderState(project: workspace.shell.projects.first { $0.id == chat.projectID },
+      sideChats: workspace.shell.chats.filter { $0.sideChatParentID == chat.id },
+      limits: provider?.usageLimits, taskFolder: taskFolder, tracked: tracked, pinned: pinned,
+      expandedRepositories: expandedRepositories, servers: workspace.connected ? servers : [],
+      visibleServerCount: visibleServerCount,
       gitAvailable: workspace.connected && workspace.server is any TerminalProjectGit,
       canOperate: workspace.allowsWorkspaceOperation("orchestration:operate"),
       relatives: workspace.shell.chats.filter { $0.parentID == chat.id || $0.id == chat.parentID },
@@ -109,7 +173,7 @@ final class TerminalChatDetails: NSScrollView {
       button.setInteraction(hover: style.hover, pressed: style.pressed)
       content.append(button)
     }
-    if let project = state.project {
+    if let project = state.project, taskFolder?.projectIsWorktree != false {
       let projectRow = style.button(project.name, "arrow.triangle.branch") {}
       projectRow.imagePosition = .imageLeading
       projectRow.alignment = .left
@@ -121,6 +185,95 @@ final class TerminalChatDetails: NSScrollView {
         self?.showGitActions(project, chat: chat, anchor: projectRow)
       }
       content.append(projectRow)
+    }
+    if let project = state.project {
+      let repositories = (taskFolder?.repositories ?? []).map { (name: $0.name, path: $0.worktreePath) }
+        + pinned.map { (name: $0.name, path: $0.path) }
+      for repo in repositories {
+        let expanded = expandedRepositories.contains(repo.path)
+        action(repo.name, symbol: expanded ? "chevron.down" : "chevron.right") { [weak self, weak workspace] in
+          guard let self else { return }
+          if !expandedRepositories.insert(repo.path).inserted { expandedRepositories.remove(repo.path) }
+          workspace?.needsLayout = true
+        }
+        if expanded {
+          let row = style.button("Git actions", "arrow.triangle.branch") {}
+          row.imagePosition = .imageLeading
+          row.alignment = .left
+          row.isEnabled = state.gitAvailable
+          row.setInteraction(hover: style.hover, pressed: style.pressed)
+          row.run = { [weak self, weak row] in
+            if let row { self?.showGitActions(project, chat: chat, anchor: row, directory: repo.path) }
+          }
+          content.append(row)
+          if pinned.contains(where: { $0.path == repo.path }) {
+            action("Remove repository", symbol: "xmark") { [weak self] in
+              self?.pinned.removeAll { $0.path == repo.path }
+              self?.saveRepositoryPins(chat.id)
+            }
+          }
+        }
+      }
+      if taskFolder != nil && repositories.isEmpty {
+        label("This chat has no repository worktrees yet.")
+      }
+      if taskFolder != nil || !tracked.isEmpty {
+        let row = style.button("Other repositories...", "plus") {}
+        row.imagePosition = .imageLeading
+        row.alignment = .left
+        row.isEnabled = workspace.allowsWorkspaceOperation(taskFolder == nil ? "filesystem:read" : "source-control:write")
+        row.setInteraction(hover: style.hover, pressed: style.pressed)
+        row.run = { [weak self, weak row] in
+          if let row { self?.showRepositories(project, chat: chat, anchor: row) }
+        }
+        content.append(row)
+      }
+    }
+    if !state.servers.isEmpty {
+      label("Servers", heading: true)
+      for server in state.servers.prefix(visibleServerCount) {
+        let row = style.button("localhost:\(server.port)", "globe") {}
+        row.imagePosition = .imageLeading
+        row.alignment = .left
+        row.toolTip = server.processName
+        row.isEnabled = workspace.allowsWorkspaceOperation("preview:operate")
+        row.setInteraction(hover: style.hover, pressed: style.pressed)
+        row.run = { [weak self] in self?.openServer(server) }
+        let menu = NSMenu()
+        menu.chatAction("Open in browser", enabled: row.isEnabled) { [weak self] in self?.openServer(server, external: true) }
+        #if !FOX_STORE
+          if let forwards = workspace.owner?.paletteForwards {
+            let forwarding = forwards.localPort(for: server.port) != nil
+            menu.chatAction(forwarding ? "Stop forwarding localhost:\(server.port)"
+              : "Forward localhost:\(server.port) to this machine", enabled: row.isEnabled) { [weak self] in
+              if forwarding { forwards.stop(server.port) }
+              else { self?.openServer(server, forwardOnly: true) }
+            }
+          }
+        #endif
+        if let pid = server.pid {
+          menu.chatAction("Stop localhost:\(server.port)", enabled: workspace.allowsWorkspaceOperation("terminal:operate")) {
+            [weak self, weak workspace] in
+            guard let self, let reader = workspace?.server as? any TerminalDetailReader else { return }
+            runAction(scope: "terminal:operate") {
+              try await reader.stopTerminalServer(pid: pid, port: server.port)
+            }
+          }
+        }
+        row.menu = menu
+        content.append(row)
+      }
+      if servers.count > visibleServerCount {
+        action("Show \(servers.count - visibleServerCount) more", symbol: "chevron.down") { [weak self, weak workspace] in
+          self?.visibleServerCount = self?.servers.count ?? 4
+          workspace?.needsLayout = true
+        }
+      } else if visibleServerCount > 4 {
+        action("Show fewer", symbol: "chevron.up") { [weak self, weak workspace] in
+          self?.visibleServerCount = 4
+          workspace?.needsLayout = true
+        }
+      }
     }
     if !schedules.isEmpty || scheduleError != nil {
       label("Automations", heading: true)
@@ -138,6 +291,13 @@ final class TerminalChatDetails: NSScrollView {
         action(relative.title, symbol: "bubble.left") { [weak workspace] in workspace?.open(relative.id) }
       }
     }
+    if !state.sideChats.isEmpty {
+      let running = state.sideChats.filter { $0.status == .working }.count
+      label(running == 0 ? "Side chats" : "Side chats · \(running) running", heading: true)
+      for side in state.sideChats {
+        action(side.title, symbol: "bubble.left") { [weak workspace] in workspace?.open(side.id) }
+      }
+    }
     if !state.steps.isEmpty {
       label("Tasks", heading: true)
       for step in state.steps {
@@ -147,6 +307,23 @@ final class TerminalChatDetails: NSScrollView {
         default: "Pending"
         }
         label("\(step.text) · \(status)")
+      }
+    }
+    if let provider, let limits = state.limits {
+      if limits.needsUsageAccess == true {
+        if workspace.allowsWorkspaceOperation("providers:manage") {
+          action("Limits    Set up", symbol: "chart.bar") { [weak self] in self?.showUsageAccess(provider) }
+        } else { label("Limits    Unavailable") }
+      } else if let unavailable = limits.unavailable {
+        label("Limits    Unavailable")
+        if let message = unavailable.message { label(message) }
+      } else {
+        for window in limits.windows where window.modelIds?.contains(chat.model?.model ?? "") != false {
+          label("\(window.label)    \(Int((100 - window.usedPercent).rounded()))% left")
+        }
+      }
+      if let external = limits.externalUsage, ["http", "https"].contains(external.url.scheme?.lowercased() ?? "") {
+        action("Open usage", symbol: "arrow.up.right") { NSWorkspace.shared.open(external.url) }
       }
     }
     if let context = state.context {
@@ -169,32 +346,129 @@ final class TerminalChatDetails: NSScrollView {
     rows.frame = NSRect(x: 0, y: 0, width: width, height: contentHeight)
   }
 
-  private func showGitActions(_ project: Project, chat: Chat, anchor: NSView) {
+  private func saveRepositoryPins(_ chat: String) {
+    guard let workspace else { return }
+    workspace.tabs.terminalRepositoryPins[workspace.terminalRepositoryPinKey(chat)] = pinned
+    workspace.needsLayout = true
+    workspace.changed?()
+  }
+
+  private func showRepositories(_ project: Project, chat: Chat, anchor: NSView) {
+    guard let workspace else { return }
+    let menu = NSMenu()
+    let paths = Set((taskFolder?.repositories.map(\.repositoryPath) ?? []) + pinned.map(\.path) + [project.path])
+    for folder in tracked where !paths.contains(folder.path) {
+      menu.chatAction(folder.name) { [weak self, weak workspace] in
+        guard let self, let workspace else { return }
+        if taskFolder != nil, let reader = workspace.server as? any TerminalDetailReader {
+          runGit { [weak self] in
+            try await reader.addTerminalWorktree(chat: chat.id, repository: folder.path)
+            self?.refresh()
+          }
+        } else {
+          pinned.append(folder)
+          expandedRepositories.insert(folder.path)
+          saveRepositoryPins(chat.id)
+        }
+      }
+    }
+    if menu.items.isEmpty { menu.chatAction("No other repositories", enabled: false) {} }
+    workspace.showWorkspaceMenu(menu, at: anchor, trailing: false, width: 220)
+  }
+
+  private func showUsageAccess(_ provider: Provider) {
+    guard let workspace, let window, window.attachedSheet == nil,
+      let remote = workspace.server as? RemoteServer else { return }
+    let alert = NSAlert()
+    alert.messageText = "Show agent usage?"
+    alert.informativeText = "Fox reads these from each agent, system-wide."
+    alert.addButton(withTitle: "Allow")
+    alert.addButton(withTitle: "Don’t allow")
+    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let self, response != .alertThirdButtonReturn else { return }
+      runAction(scope: "providers:manage") {
+        try await remote.setTerminalUsageAccess(instance: provider.instanceId, driver: provider.driver,
+          allow: response == .alertFirstButtonReturn)
+        workspace.providers = try await remote.providers()
+        workspace.needsLayout = true
+      }
+    }
+  }
+
+  private func openServer(_ server: TerminalDiscoveredServer, external: Bool = false, forwardOnly: Bool = false) {
+    guard let workspace, ["http", "https"].contains(server.url.scheme?.lowercased() ?? "") else { return }
+    let open: @MainActor @Sendable (URL) -> Void = { [weak workspace] url in
+      guard let workspace else { return }
+      guard !forwardOnly else { return }
+      #if !FOX_STORE
+        if !external, let browser = workspace.showBrowser() {
+          browser.address.stringValue = url.absoluteString
+          browser.loadPage()
+          return
+        }
+      #endif
+      NSWorkspace.shared.open(url)
+    }
+    let host = server.url.host?.lowercased()
+    guard host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" else {
+      if !forwardOnly { open(server.url) }
+      return
+    }
+    if workspace.owner?.destination?.local == true && !forwardOnly { open(server.url); return }
+    #if !FOX_STORE
+      if let remote = workspace.server as? RemoteServer, let forwards = workspace.owner?.paletteForwards {
+        let useLocal: @MainActor @Sendable (UInt16) -> Void = { local in
+          var parts = URLComponents(url: server.url, resolvingAgainstBaseURL: false)
+          parts?.host = "127.0.0.1"
+          parts?.port = Int(local)
+          if let url = parts?.url { open(url) }
+        }
+        if let local = forwards.localPort(for: server.port) { useLocal(local); return }
+        Task { [weak workspace] in
+          guard let workspace else { return }
+          guard (try? await remote.previewTunnelAllowed()) == true else {
+            workspace.report("The preview tunnel is unavailable on this environment.")
+            return
+          }
+          forwards.start(server.port, server: remote, ready: useLocal) { [weak workspace] message in
+            workspace?.report(message)
+          }
+        }
+        return
+      }
+    #endif
+    workspace.report("This server runs on another machine.")
+  }
+
+  private func showGitActions(_ project: Project, chat: Chat, anchor: NSView, directory: String? = nil) {
     guard let workspace, workspace.connected, let server = workspace.server as? any TerminalProjectGit else { return }
     let loading = NSMenu()
     loading.chatAction("Loading Git status…", enabled: false) {}
     workspace.showWorkspaceMenu(loading, at: anchor, trailing: false, width: 220)
     let loadingView = workspace.workspaceMenu
     gitRequest?.cancel()
-    gitRequest = Task { [weak self, weak anchor, weak loadingView] in
-      let cwd = await server.directory(chat.id) ?? project.path
+    gitRequest = Task { [weak self, anchor, weak loadingView] in
+      let fallback = await server.directory(chat.id) ?? project.path
+      let cwd = directory ?? fallback
       let result: Result<Checkout, Error>
       do { result = .success(try await server.checkout(cwd)) }
       catch { result = .failure(error) }
-      guard !Task.isCancelled, let self, let anchor, let workspace = self.workspace, let loadingView,
-        self.chat?.id == chat.id, anchor.window != nil, workspace.workspaceMenu === loadingView
+      guard !Task.isCancelled, let self, let workspace = self.workspace, let loadingView,
+        self.chat?.id == chat.id, workspace.workspaceMenu === loadingView
       else { return }
       let menu = NSMenu()
       switch result {
       case .failure(let error):
         menu.chatAction(error.localizedDescription, enabled: false) {}
         menu.chatAction("Try again") { [weak self, weak anchor] in
-          if let anchor { self?.showGitActions(project, chat: chat, anchor: anchor) }
+          if let anchor { self?.showGitActions(project, chat: chat, anchor: anchor, directory: directory) }
         }
       case .success(let checkout):
         populateGitActions(menu, checkout: checkout, cwd: cwd, server: server, workspace: workspace)
       }
-      workspace.showWorkspaceMenu(menu, at: anchor, trailing: false, width: 220)
+      let location = loadingView.convert(NSPoint.zero, to: nil)
+      workspace.showWorkspaceMenu(menu, at: workspace, trailing: false, width: 220, pointer: location)
     }
   }
 
@@ -343,7 +617,11 @@ final class TerminalChatDetails: NSScrollView {
   }
 
   private func runGit(_ run: @escaping () async throws -> Void) {
-    guard !runningGit, workspace?.allowsWorkspaceOperation("source-control:write") == true else { return }
+    runAction(scope: "source-control:write", run)
+  }
+
+  private func runAction(scope: String, _ run: @escaping () async throws -> Void) {
+    guard !runningGit, workspace?.allowsWorkspaceOperation(scope) == true else { return }
     runningGit = true
     workspace?.report("Working…")
     Task { [weak self] in
@@ -389,5 +667,12 @@ final class TerminalChatDetails: NSScrollView {
       menu.chatAction("Manage scheduled tasks") { [weak workspace] in workspace?.owner?.openSettings(.scheduling) }
     #endif
     menu.popUp(positioning: nil, at: convert(window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil), in: self)
+  }
+}
+
+
+extension Workspace {
+  fileprivate func terminalRepositoryPinKey(_ chat: String) -> String {
+    (serverInfo?.environmentID ?? "") + ":" + chat
   }
 }

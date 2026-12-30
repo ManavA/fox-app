@@ -52,12 +52,81 @@ final class Screen {
   private(set) var theme = TerminalTheme()
   var reply: ((Data) -> Void)?
   private var receivedSnapshot = false
+  private struct Command {
+    let prompt: GhosttyTrackedGridRef
+    var status: CommandStatus?
+  }
+  private var commands = [Command]()
+
+  enum CommandStatus: Sendable { case running, succeeded, failed, unknown }
+
+  private func resetCommands() {
+    for command in commands { ghostty_tracked_grid_ref_free(command.prompt) }
+    commands.removeAll(keepingCapacity: true)
+  }
+
+  private func report(_ event: GhosttyTerminalSemanticPrompt) {
+    guard !ft_alternate_screen(vt) else { return }
+    switch event.kind {
+    case GHOSTTY_SEMANTIC_PROMPT_PROMPT_START:
+      guard event.prompt_kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY else { return }
+      let terminal = ft_terminal(vt)
+      var x: UInt16 = 0, y: UInt16 = 0
+      guard ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x) == GHOSTTY_SUCCESS,
+        ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y) == GHOSTTY_SUCCESS else { return }
+      var point = GhosttyPoint()
+      point.tag = GHOSTTY_POINT_TAG_ACTIVE
+      point.value.coordinate = .init(x: x, y: UInt32(y))
+      var ref: GhosttyTrackedGridRef?
+      guard ghostty_terminal_grid_ref_track(terminal, point, &ref) == GHOSTTY_SUCCESS,
+        let ref else { return }
+      if let last = commands.last, last.status == nil || row(last.prompt) == row(ref) {
+        ghostty_tracked_grid_ref_free(commands.removeLast().prompt)
+      } else if commands.last?.status == .running { commands[commands.count - 1].status = .unknown }
+      commands.append(Command(prompt: ref))
+      while let first = commands.first, commands.count > 4096 || !ghostty_tracked_grid_ref_has_value(first.prompt) {
+        ghostty_tracked_grid_ref_free(commands.removeFirst().prompt)
+      }
+    case GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START:
+      if !commands.isEmpty, commands.last?.status == nil { commands[commands.count - 1].status = .running }
+    case GHOSTTY_SEMANTIC_PROMPT_COMMAND_END:
+      if commands.last?.status == .running {
+        commands[commands.count - 1].status = event.has_exit_code
+          ? event.exit_code == 0 ? .succeeded : .failed
+          : .unknown
+      }
+    default: break
+    }
+  }
+
+  private func row(_ ref: GhosttyTrackedGridRef) -> Int? {
+    var point = GhosttyPointCoordinate()
+    guard ghostty_tracked_grid_ref_point(ref, GHOSTTY_POINT_TAG_SCREEN, &point) == GHOSTTY_SUCCESS else { return nil }
+    return Int(point.y)
+  }
+
+  func commandMarks(in range: Range<Int>) -> [(Int, CommandStatus)] {
+    guard !ft_alternate_screen(vt) else { return [] }
+    return commands.compactMap { command in
+      guard let status = command.status, let line = row(command.prompt), range.contains(line),
+        ft_primary_prompt(vt, Int32(size.cols), Int32(line)) else { return nil }
+      return (line, status)
+    }
+  }
+
+  func jumpToCommand(older: Bool) -> Bool {
+    let start = top
+    let range = older ? 0..<start : min(start + 1, count / size.cols)..<(count / size.cols)
+    let marks = commandMarks(in: range)
+    guard let target = (older ? marks.last : marks.first)?.0 else { return false }
+    return Int(scroll(target - start).offset) != start
+  }
   init(cols: Int = 80, rows: Int = 24) {
     size = TerminalSize(cols: cols, rows: rows)
     vt = ft_new(UInt16(cols), UInt16(rows))!
     configure()
   }
-  deinit { ft_free(vt) }
+  deinit { resetCommands(); ft_free(vt) }
 
   private func configure() {
     apply(theme)
@@ -72,6 +141,12 @@ final class Screen {
     }
     ghostty_terminal_set(
       t, GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(write, to: UnsafeRawPointer.self))
+    let semantic: GhosttyTerminalSemanticPromptFn = { _, context, event in
+      guard let context, let event else { return }
+      Unmanaged<Screen>.fromOpaque(context).takeUnretainedValue().report(event.pointee)
+    }
+    ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
+      unsafeBitCast(semantic, to: UnsafeRawPointer.self))
     dirty = true
   }
   func resize(_ next: TerminalSize) {
@@ -100,6 +175,7 @@ final class Screen {
   func replace(_ data: Data) {
     let send = reply
     reply = nil
+    resetCommands()
     ft_free(vt)
     vt = ft_new(UInt16(size.cols), UInt16(size.rows))!
     configure()

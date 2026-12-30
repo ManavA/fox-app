@@ -128,6 +128,8 @@ struct Tabs: Codable {
   var terminalListPinned = false
   private var terminalGroupFocus = [Pane: Pane]()
   var inactiveTerminalGroups = [Layout]()
+  var terminalSurfaceOrder = [Pane]()
+  var terminalRepositoryPins = [String: [TerminalTrackedFolder]]()
   var rememberedTerminalModels = [String: FoxModel]()
   var pinnedWorkspaceSurface: WorkspaceSplitSurface?
   var dockWidths = [String: CGFloat]()
@@ -158,7 +160,7 @@ struct Tabs: Codable {
     case draftTitles, markedUnread, unreadTabSubjects, mutedTerminals, lastLaunch, hiddenTerminalLayouts, hiddenTerminalFocus, hiddenStandaloneTerminals, outputItems
     case emptyTerminalDocks, emptyTerminalDirectories
     case terminalListPinned, terminalGroupFocus, dockWidths, changesDiffOptions, comparisonRefs, terminalLaunchFailures
-    case confirmTerminalClose, confirmTerminalPaste, inactiveTerminalGroups
+    case confirmTerminalClose, confirmTerminalPaste, inactiveTerminalGroups, terminalSurfaceOrder, terminalRepositoryPins
     case rememberedTerminalModels, pinnedWorkspaceSurface, tabTerminalOwners
   }
 
@@ -175,6 +177,8 @@ struct Tabs: Codable {
     hiddenTerminalFocus = try values.decodeIfPresent([String: Pane].self, forKey: .hiddenTerminalFocus) ?? [:]
     terminalListPinned = try values.decodeIfPresent(Bool.self, forKey: .terminalListPinned) ?? false
     terminalGroupFocus = try values.decodeIfPresent([Pane: Pane].self, forKey: .terminalGroupFocus) ?? [:]
+    terminalRepositoryPins = try values.decodeIfPresent([String: [TerminalTrackedFolder]].self, forKey: .terminalRepositoryPins) ?? [:]
+    terminalSurfaceOrder = try values.decodeIfPresent([Pane].self, forKey: .terminalSurfaceOrder) ?? []
     inactiveTerminalGroups = try values.decodeIfPresent([Layout].self, forKey: .inactiveTerminalGroups) ?? []
     rememberedTerminalModels = try values.decodeIfPresent([String: FoxModel].self, forKey: .rememberedTerminalModels) ?? [:]
     pinnedWorkspaceSurface = try values.decodeIfPresent(WorkspaceSplitSurface.self, forKey: .pinnedWorkspaceSurface)
@@ -314,6 +318,15 @@ struct Tabs: Codable {
   }
 
   mutating func forgetTerminalGroupMember(_ pane: Pane) {
+    if let slot = terminalSurfaceOrder.firstIndex(of: pane) {
+      let group = layouts.values.lazy.compactMap { $0.terminalGroup(containing: pane) }.first
+        ?? inactiveTerminalGroups.first { $0.leaves.contains(pane) }
+      if let next = group?.leaves.first(where: { $0 != pane }) {
+        terminalSurfaceOrder[slot] = next
+      } else {
+        terminalSurfaceOrder.remove(at: slot)
+      }
+    }
     terminalGroupFocus = terminalGroupFocus.filter { $0.key != pane && $0.value != pane }
     inactiveTerminalGroups = inactiveTerminalGroups.compactMap { $0.removing(pane) }
     for id in ids where tabTerminalOwners[id] == pane {
