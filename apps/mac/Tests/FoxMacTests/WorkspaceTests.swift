@@ -19,6 +19,18 @@ import Testing
   #expect(tabs.active == "one")
 }
 
+@Test func localWorkspaceSurvivesAnotherPort() throws {
+  func place(_ base: String, local: Bool) throws -> Destination {
+    Destination(base: try #require(URL(string: base)), environmentID: "one", local: local)
+  }
+  let first = try place("http://127.0.0.1:3773", local: true)
+  let second = try place("http://127.0.0.1:3776", local: true)
+  #expect(first.key == second.key && first.savedBase == second.savedBase)
+  let remote = try place("http://127.0.0.1:3773", local: false)
+  #expect(remote.key != first.key)
+  #expect(remote.key != (try place("http://127.0.0.1:3776", local: false)).key)
+}
+
 @Test @MainActor func longConversation() async throws {
   NSApplication.shared.setActivationPolicy(.prohibited)
   let server = FixtureServer()

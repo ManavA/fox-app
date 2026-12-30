@@ -50,18 +50,20 @@ struct Destination: Codable, Equatable {
     #endif
   }
 
-  var key: String { "workspace." + base.absoluteString + "#" + environmentID }
+  // The server on this Mac can take another port at each start.
+  var savedBase: URL { local ? URL(string: "http://127.0.0.1")! : base }
+  var key: String { "workspace." + savedBase.absoluteString + "#" + environmentID }
 }
 
 actor NativeKeychain: SessionStore {
   func workspaceKey(_ destination: Destination) throws -> SymmetricKey {
     let account = "drafts#" + destination.environmentID
-    if let data = try load(base: destination.base, environmentID: account) {
+    if let data = try load(base: destination.savedBase, environmentID: account) {
       guard data.count == 32 else { throw FoxClientError.invalidFrame }
       return SymmetricKey(data: data)
     }
     let key = SymmetricKey(size: .bits256)
-    try save(key.withUnsafeBytes { Data($0) }, base: destination.base, environmentID: account)
+    try save(key.withUnsafeBytes { Data($0) }, base: destination.savedBase, environmentID: account)
     return key
   }
   private func query(_ base: URL, _ id: String) -> [String: Any] {
