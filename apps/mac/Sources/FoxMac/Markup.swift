@@ -15,14 +15,40 @@ extension Style {
       body.append(NSAttributedString(string: value, attributes: attrs))
     }
     let mono = font(-1, mono: true)
+    let prose = font(0, dark ? .init(-0.14) : .regular)
     var code = false
-    for line in message.text.components(separatedBy: "\n") {
-      if line.hasPrefix("```") {
+    var inTable = false
+    for line in message.text.trimmingCharacters(in: .newlines).components(separatedBy: "\n") {
+      if message.role == .assistant && line.hasPrefix("```") {
         code.toggle()
         continue
       }
-      if body.length > 0 { add("\n", font(), text) }
-      if message.role == .diff {
+      if message.role == .assistant && !code && line.hasPrefix("|") && line.hasSuffix("|") {
+        let cells = line.dropFirst().dropLast().split(
+          separator: "|", omittingEmptySubsequences: false
+        ).map { $0.trimmingCharacters(in: .whitespaces) }
+        if cells.allSatisfy({ $0.allSatisfy { "-:".contains($0) } }) { continue }
+        let table = NSMutableParagraphStyle()
+        table.tabStops = []
+        table.defaultTabInterval = size * 6
+        table.lineSpacing = 5
+        if body.length > 0 { add("\n", prose, text) }
+        let row = cells.joined(separator: "\t").replacingOccurrences(of: "`", with: "")
+        body.append(
+          NSAttributedString(
+            string: row,
+            attributes: [
+              .font: font(-1, inTable ? .regular : .medium, mono: true),
+              .foregroundColor: inTable ? text : muted, .paragraphStyle: table,
+            ]))
+        inTable = true
+        continue
+      }
+      inTable = false
+      if body.length > 0 { add("\n", prose, text) }
+      if case .approval = message.detail {
+        add(line, mono, text)
+      } else if message.role == .diff {
         let color =
           line.hasPrefix("+++") || line.hasPrefix("---")
           ? muted : line.hasPrefix("+") ? green : line.hasPrefix("-") ? red : muted
@@ -50,7 +76,7 @@ extension Style {
           ? String(line.drop(while: { $0 == "#" || $0 == " " }))
           : line.replacingOccurrences(of: "^- ", with: "• ", options: .regularExpression)
         if !plain.contains(where: { "*_[]`~".contains($0) }) {
-          add(plain, font(heading ? 2 : 0, heading ? .semibold : .regular), text)
+          add(plain, heading ? font(2, .medium) : prose, text)
           continue
         }
         let parsed = try? AttributedString(
@@ -63,7 +89,7 @@ extension Style {
           let intent = run.inlinePresentationIntent
           let inline = intent?.contains(.code) == true
           let bold = heading || intent?.contains(.stronglyEmphasized) == true
-          var f = inline ? mono : font(heading ? 2 : 0, bold ? .semibold : .regular)
+          var f = inline ? mono : bold ? font(heading ? 2 : 0, .medium) : prose
           if intent?.contains(.emphasized) == true {
             f = NSFontManager.shared.convert(f, toHaveTrait: .italicFontMask)
           }
@@ -100,33 +126,37 @@ final class MessageRow: Surface {
     for child in box.subviews where child !== disclosureButton && !(child is NSTextField) {
       child.removeFromSuperview()
     }
-    let w = min(780, width - 32)
-    let x = floor((width - w) / 2)
+    let column = min(780, width - 32)
+    let indent = item.role == .user ? floor(column * 0.14) : 0
+    let w = column - indent
+    let x = floor((width - column) / 2) + indent
 
     let disclosure =
       item.role == .tool || (item.role == .assistant && item.text.hasPrefix("<think>"))
-    let question = item.role == .question
+    let question = item.role == .question && !item.responses.isEmpty
     let user = item.role == .user
     let inset: CGFloat = user || question || item.role == .diff ? 14 : 2
     var y: CGFloat = inset
     disclosureButton?.isHidden = !disclosure
     if disclosure {
       let title: String
-      if item.role == .tool {
-        title = open ? "  Tool details" : "  " + String(item.text.prefix(while: { $0 != "\n" }))
+      if item.role == .tool && item.detail != .thinking {
+        let summary = String(item.text.prefix(while: { $0 != "\n" }))
+        let status = item.state == .completed ? "" : " · " + item.state.rawValue.capitalized
+        title = "  " + (summary.isEmpty ? "Tool details" : summary) + status
       } else {
         title = "  Thinking"
       }
       let control = disclosureButton ?? s.button(title, nil, toggle)
       disclosureButton = control
       control.title = title
-      control.toolTip = title
+      control.toolTip = item.text
       control.run = toggle
       control.image = NSImage(
         systemSymbolName: open ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
       control.imagePosition = .imageLeading
       control.alignment = .left
-      control.lineBreakMode = .byTruncatingTail
+      control.lineBreakMode = .byTruncatingMiddle
       control.font = s.font(-2, .medium, mono: item.role == .tool)
       control.contentTintColor = s.muted
       control.setAccessibilityLabel((open ? "Collapse " : "Expand ") + title)
@@ -137,11 +167,13 @@ final class MessageRow: Surface {
       body.isHidden = false
       body.isSelectable = true
       var content = item
+      content.text = item.displayText
       if disclosure && content.text.hasPrefix("<think>") {
         content.text = String(content.text.dropFirst(7)).replacingOccurrences(
           of: "</think>", with: "")
       }
       body.attributedStringValue = s.rich(content)
+      body.setAccessibilityLabel(user ? "You" : item.role.rawValue.capitalized)
       let measure = w - inset * 2
       let height =
         ceil(
@@ -152,10 +184,10 @@ final class MessageRow: Surface {
     } else {
       (box.subviews.first { $0 is NSTextField })?.isHidden = true
     }
-    if question {
+    if question && !item.responses.isEmpty {
       var left = inset
       y += 9
-      for choice in item.options {
+      for choice in item.responses {
         let b = s.button(choice) { respond(choice) }
         b.isEnabled = answer == nil
         let selected = answer == choice

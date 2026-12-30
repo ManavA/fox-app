@@ -1,11 +1,11 @@
 import AppKit
+import FoxKit
 
 final class Settings: Surface {
   enum Page: String, CaseIterable {
     case general = "General"
     case appearance = "Appearance"
     case chat = "Chat"
-    case providers = "Providers"
     case keys = "Shortcuts"
     case more = "More"
   }
@@ -13,24 +13,25 @@ final class Settings: Surface {
   let workspace: Workspace
   var web: Browser?
   let origin = NSTextField()
-  var selection = NSSegmentedControl()
+  let selection = Surface()
+  var idealSize: NSSize {
+    NSSize(
+      width: web == nil ? 570 : 880,
+      height: web != nil
+        ? 650 : page == .keys ? 450 : page == .appearance || page == .more ? 327 : 275)
+  }
   init(_ workspace: Workspace) {
     self.workspace = workspace
     super.init(frame: .zero)
     origin.stringValue = workspace.p.origin
     origin.placeholderString = "Fox web server URL"
     origin.setAccessibilityLabel("Fox web server URL")
-    selection = NSSegmentedControl(
-      labels: Page.allCases.map(\.rawValue), trackingMode: .selectOne, target: self,
-      action: #selector(switchPage))
-    selection.setAccessibilityLabel("Settings pages")
     render()
   }
   required init?(coder: NSCoder) { fatalError() }
-  @objc func switchPage() {
-    page = Page.allCases[selection.selectedSegment]
-    web = nil
-    render()
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    window?.setContentSize(idealSize)
   }
   func change(_ mutation: (inout Preferences) -> Void) {
     var p = workspace.p
@@ -44,7 +45,25 @@ final class Settings: Surface {
     let p = workspace.p
     appearance = workspace.appearance
     paint(s.canvas)
-    selection.selectedSegment = Page.allCases.firstIndex(of: page) ?? 0
+    selection.subviews = []
+    selection.paint(s.sidebar)
+    let icons = ["gearshape", "circle.lefthalf.filled", "bubble.left", "keyboard", "globe"]
+    for (i, item) in Page.allCases.enumerated() {
+      let b = s.button("  " + item.rawValue, icons[i]) { [weak self] in
+        self?.page = item
+        self?.web = nil
+        self?.render()
+      }
+      b.alignment = .left
+      b.imagePosition = .imageLeading
+      b.font = NSFont.systemFont(ofSize: 13, weight: item == page ? .medium : .regular)
+      b.setAccessibilitySelected(item == page)
+      if item == page {
+        b.paint(s.accent.withAlphaComponent(0.2), 7)
+        b.contentTintColor = s.accent
+      }
+      selection.put(b, 9, 16 + CGFloat(i) * 35, 133, 32)
+    }
     addSubview(selection)
     addSubview(s.label(page.rawValue, 5, nil, .semibold))
     func row(_ name: String, _ control: NSView) {
@@ -93,37 +112,37 @@ final class Settings: Surface {
         "Fox and OLED follow the selected appearance. Paper uses a warm light canvas. Terminal uses green monospaced text."
       )
     case .chat:
-      row(
-        "Default agent",
-        Choice("Default agent", Conversation.agents, p.agent) { [weak self] name in
-          self?.change {
-            $0.agent = name
-            $0.model = Conversation.models(name)[0]
-          }
-        })
+      let catalog = workspace.providers.filter { !$0.models.isEmpty }
+      let selected = workspace.defaultModel
+      let provider = catalog.first { $0.instanceId == selected?.instanceId }
+      let picker = Choice("Default agent", catalog.map(\.instanceId), selected?.instanceId ?? "") {
+        [weak self] id in
+        self?.change {
+          $0.agent = id
+          $0.model = catalog.first { $0.instanceId == id }?.models.first?.slug ?? ""
+        }
+      }
+      row("Default agent", picker)
       row(
         "Default model",
-        Choice("Default model", Conversation.models(p.agent), p.model) { [weak self] name in
-          self?.change { $0.model = name }
+        Choice("Default model", provider?.models.map(\.slug) ?? [], selected?.model ?? "") {
+          [weak self] slug in self?.change { $0.model = slug }
         })
       note(
-        "Defaults apply to new drafts. The preview server accepts text, including attached source. Agent and model choices stay on this Mac."
+        catalog.isEmpty
+          ? "No providers available. Manage providers in More."
+          : "These defaults apply to new chats. Change the model for an existing chat in its composer."
       )
-    case .providers:
-      for agent in Conversation.agents {
-        row(agent, s.label(Conversation.models(agent).joined(separator: "  ·  "), -2, s.muted))
-      }
-      note("These choices are for preview. Manage live providers in More → Providers.")
     case .keys:
       let list = NSScrollView()
       let doc = Surface()
       let shortcuts = workspace.commands.filter { !$0.key.isEmpty }
-      doc.frame = NSRect(x: 0, y: 0, width: 500, height: CGFloat(shortcuts.count) * 32)
+      doc.frame = NSRect(x: 0, y: 0, width: 365, height: CGFloat(shortcuts.count) * 32)
       doc.autoresizingMask = [.width]
       for (i, command) in shortcuts.enumerated() {
         let y = CGFloat(i) * 32
-        doc.put(s.label(command.title, -2), 8, y, 350, 30)
-        doc.put(s.label(command.shortcut, -2, s.accent), 368, y, 126, 30)
+        doc.put(s.label(command.title, -2), 8, y, 235, 30)
+        doc.put(s.label(command.shortcut, -2, s.accent), 248, y, 100, 30)
       }
       list.documentView = doc
       list.hasVerticalScroller = true
@@ -153,6 +172,7 @@ final class Settings: Surface {
         note("Enter your Fox web server address to open the selected page here.")
       }
     }
+    window?.setContentSize(idealSize)
     needsLayout = true
   }
   var routeName = "general"
@@ -170,19 +190,19 @@ final class Settings: Surface {
   override func layout() {
     super.layout()
     let w = bounds.width
-    put(selection, 18, 16, w - 36, 32)
-    put(subviews[1], 32, 64, w - 64, 34)
-    var y: CGFloat = 112
+    put(selection, 0, 0, 151, bounds.height)
+    put(subviews[1], 173, 16, w - 198, 32)
+    var y: CGFloat = 61
     for v in subviews.dropFirst(2) {
       if v is NSScrollView || v is Browser {
-        put(v, 30, y, w - 60, bounds.height - y - 16)
+        put(v, 172, y, w - 193, bounds.height - y - 16)
       } else if v is NSButton {
         put(v, w - 180, y, 148, 30)
         y += 40
       } else if v is NSTextField {
-        put(v, 38, y + 6, w - 76, 80)
+        put(v, 178, y + 6, w - 206, 74)
       } else {
-        put(v, 30, y, w - 60, 50)
+        put(v, 172, y, w - 193, 50)
         let mid = floor(v.bounds.width / 2)
         v.put(v.subviews[0], 12, 12, mid - 16, 26)
         v.put(v.subviews[1], mid, 12, mid - 12, 26)

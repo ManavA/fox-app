@@ -36,6 +36,9 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     var project: Project?
   }
   var entries = [Entry]()
+  var rename: ((Chat) -> Void)?
+  var archive: ((Chat) -> Void)?
+  var create: ((Project) -> Void)?
   var choose: ((Chat) -> Void)?
   var opened = Set<String>()
   var shell = ShellState()
@@ -47,7 +50,8 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     drawsBackground = false
     hasVerticalScroller = true
     scrollerStyle = .overlay
-    table.style = .sourceList
+    table.style = .plain
+    table.focusRingType = .none
     table.selectionHighlightStyle = .none
     table.headerView = nil
     table.backgroundColor = .clear
@@ -56,6 +60,8 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     column.resizingMask = .autoresizingMask
     table.addTableColumn(column)
     table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+    table.menu = NSMenu()
+    table.menu?.delegate = self
     table.delegate = self
     table.dataSource = self
     table.setAccessibilityLabel("Chats and projects")
@@ -68,6 +74,7 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     entries = []
     for state in ChatStatus.allCases {
       let rows = shell.chats.filter { $0.status == state }.sorted { $0.updatedAt > $1.updatedAt }
+      if rows.isEmpty { continue }
       entries.append(Entry(name: state.title + "   " + String(rows.count)))
       entries += rows.map { Entry(name: $0.title, chat: $0) }
     }
@@ -119,11 +126,16 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
       return cell
     }
     if !group {
-      let glyph = status?.symbol ?? "circle"
+      let glyph =
+        e.chat?.unread == true && status == .done
+        ? "checkmark.circle.fill" : status?.symbol ?? "circle"
       let icon = NSImageView(
         image: NSImage(
           systemSymbolName: glyph, accessibilityDescription: status?.title ?? "Project")!)
       icon.contentTintColor = status?.tint(s) ?? s.accent
+      if status == .working && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        icon.addSymbolEffect(.pulse, options: .repeating.speed(0.55))
+      }
       cell.put(icon, 5, (cell.frame.height - 16) / 2, 16, 16)
     }
     if let chat = e.chat, chat.id == active {
@@ -176,7 +188,9 @@ final class TabButton: NSButton {
   override func mouseUp(with event: NSEvent) {
     alphaValue = 1
     if abs(event.locationInWindow.x - start) > 5 {
-      move?(superview!.convert(event.locationInWindow, from: nil).x)
+      if let strip = superview?.superview {
+        move?(strip.convert(event.locationInWindow, from: nil).x)
+      }
     } else {
       select?()
     }
@@ -238,50 +252,25 @@ final class Browser: Surface, NSTextFieldDelegate {
   }
 }
 
-final class TerminalPreview: Surface {
-  let console = NSTextField(wrappingLabelWithString: "")
-  let caption: NSTextField
-  let session: any TerminalSession
-  private var watch: Task<Void, Never>?
-  init(_ s: Style, _ server: any FoxServer, _ id: String, live: Bool) {
-    session = server.terminal(TerminalRef(chatID: id), size: TerminalSize(cols: 80, rows: 24))
-    caption = s.label("Read-only terminal preview", -3, s.muted)
-    super.init(frame: .zero)
-    paint(s.canvas)
-    console.font = s.font(-1, mono: true)
-    console.textColor = s.text
-    console.isSelectable = true
-    console.setAccessibilityLabel("Terminal output")
-    if live {
-      watch = Task { [weak self, session] in
-        do {
-          for try await event in session.events() {
-            guard !Task.isCancelled else { return }
-            self?.receive(event)
-          }
-        } catch { self?.caption.stringValue = error.localizedDescription }
-      }
+extension SourceList: NSMenuDelegate {
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    menu.removeAllItems()
+    let index = table.clickedRow
+    guard entries.indices.contains(index) else { return }
+    let entry = entries[index]
+    let titles = entry.chat != nil ? ["Rename…", "Archive"] : ["New Chat"]
+    for title in titles {
+      let item = menu.addItem(withTitle: title, action: #selector(contextAction), keyEquivalent: "")
+      item.target = self
+      item.representedObject = entry
     }
   }
-  required init?(coder: NSCoder) { fatalError() }
-  deinit { watch?.cancel() }
-  func receive(_ event: TerminalEvent) {
-    switch event {
-    case .snapshot(let data), .output(let data):
-      let text = String(decoding: data, as: UTF8.self).replacingOccurrences(
-        of: "\u{1b}\\[[0-9;]*m", with: "", options: .regularExpression)
-      if case .snapshot = event {
-        console.stringValue = text
-      } else {
-        console.stringValue = String((console.stringValue + text).suffix(8192))
-      }
-    case .title(let value): caption.stringValue = value + "  ·  Read-only preview"
-    case .exit(let code): caption.stringValue = "Exited with status " + String(code)
+  @objc private func contextAction(_ sender: NSMenuItem) {
+    guard let entry = sender.representedObject as? Entry else { return }
+    if let chat = entry.chat {
+      if sender.title == "Archive" { archive?(chat) } else { rename?(chat) }
+    } else if let project = entry.project {
+      create?(project)
     }
-  }
-  override func layout() {
-    super.layout()
-    put(console, 16, 14, bounds.width - 32, bounds.height - 50)
-    put(caption, 16, bounds.height - 30, bounds.width - 32, 22)
   }
 }

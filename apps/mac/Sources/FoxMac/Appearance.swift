@@ -18,8 +18,8 @@ struct Preferences: Codable {
   var sendReturn = true
   var restore = true
   var origin = ""
-  var agent = "Codex"
-  var model = "GPT-6.2"
+  var agent = "codex"
+  var model = ""
 }
 
 extension NSColor {
@@ -76,11 +76,12 @@ extension NSColor {
     sidebar = c[1]
     panel = c[2]
     raised = c[3]
-    line = c[4]
+    let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    line = contrast ? c[5] : c[4]
     text = c[5]
-    muted = c[6]
-    accent = c[7]
-    message = c[8]
+    muted = contrast ? c[5] : c[6]
+    accent = p.look == .fox ? NSColor(rgb: dark ? 0xff914d : 0xc54b09) : c[7]
+    message = p.look == .fox ? NSColor(rgb: dark ? 0x392b24 : 0xffecdf) : c[8]
     red = c[9]
     amber = c[10]
     green = c[11]

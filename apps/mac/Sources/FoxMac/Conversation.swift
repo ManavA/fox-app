@@ -2,7 +2,7 @@ import AppKit
 import FoxKit
 import UniformTypeIdentifiers
 
-struct Attachment: Sendable, Equatable {
+struct Attachment: Codable, Sendable, Equatable {
   let name: String
   let text: String
 
@@ -31,16 +31,17 @@ struct Attachment: Sendable, Equatable {
   var text = ""
   var files = [Attachment]()
   var answers = [String: String]()
-  var agent: String
-  var model: String
+  var selection: FoxModel?
   var sending = false
+  weak var visible: Conversation?
   init(_ p: Preferences) {
-    agent = p.agent
-    model = p.model
+
   }
 }
 
 final class Editor: NSTextView {
+  let edits = UndoManager()
+  override var undoManager: UndoManager? { edits }
   var submit: (() -> Void)?
   var sendReturn = true
   override func keyDown(with event: NSEvent) {
@@ -68,22 +69,26 @@ final class Conversation: Surface, NSTextViewDelegate {
   let hint: NSTextField
   let attach, send, stop, files: ActionButton
   let agent, model: Choice
+  let options: ActionButton
+  var online = true { didSet { if online != oldValue { refresh() } } }
+  var catalog = [Provider]()
+  var changingModel = false
+  var activeRunID: String?
   let s: Style
   let server: any FoxServer
   var stream: Task<Void, Never>?
+  var edited: (() -> Void)?
   var report: ((String) -> Void)?
   var working = false {
     didSet {
+      guard oldValue != working else { return }
       stop.isHidden = !working
+      send.toolTip = working ? "Queue after current run" : "Send"
+      send.image = NSImage(
+        systemSymbolName: working ? "text.append" : "arrow.up",
+        accessibilityDescription: send.toolTip)
+      send.setAccessibilityLabel(send.toolTip)
       needsLayout = true
-    }
-  }
-  static let agents = ["Codex", "Claude Code", "OpenCode"]
-  static func models(_ name: String) -> [String] {
-    switch name {
-    case "Codex": ["GPT-6.2", "GPT-6.2-Sol"]
-    case "Claude Code": ["Sonnet", "Haiku"]
-    default: ["Default"]
     }
   }
   init(_ id: String, _ draft: Draft, _ p: Preferences, _ server: any FoxServer, live: Bool) {
@@ -98,10 +103,9 @@ final class Conversation: Surface, NSTextViewDelegate {
     files = s.button("Attachments") {}
     send = s.button("Send", "arrow.up") {}
     stop = s.button("Stop", "stop.fill") {}
-    agent = Choice("Agent · preview only", Self.agents, draft.agent) { _ in }
-    model = Choice("Model · preview only", Self.models(draft.agent), draft.model) {
-      draft.model = $0
-    }
+    agent = Choice("Agent", [], "") { _ in }
+    model = Choice("Model", [], "") { _ in }
+    options = s.button("Model options", "slider.horizontal.3") {}
     super.init(frame: .zero)
     paint(s.canvas)
     transcript.answers = draft.answers
@@ -112,6 +116,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     editor.font = s.font()
     editor.textColor = s.text
     editor.insertionPointColor = s.accent
+    editor.selectedTextAttributes = [
+      .backgroundColor: s.accent.withAlphaComponent(0.32), .foregroundColor: s.text,
+    ]
+    editor.focusRingType = .none
     editor.allowsUndo = true
     editor.isVerticallyResizable = true
     editor.autoresizingMask = [.width]
@@ -130,28 +138,27 @@ final class Conversation: Surface, NSTextViewDelegate {
     stop.run = { [weak self] in self?.stopRun() }
     stop.contentTintColor = s.red
     stop.isHidden = true
-    agent.choose = { [weak self] value in
-      draft.agent = value
-      let choices = Self.models(value)
-      draft.model = choices[0]
-      self?.model.removeAllItems()
-      self?.model.addItems(withTitles: choices)
-    }
+    agent.choose = { [weak self] _ in self?.chooseModel(agentChanged: true) }
+    model.choose = { [weak self] _ in self?.chooseModel(agentChanged: false) }
+    options.run = { [weak self] in self?.showOptions() }
     for choice in [agent, model] {
       choice.font = s.font(-2)
       choice.isBordered = false
       choice.contentTintColor = s.text
     }
     refresh()
-    if live {
-      stream = Task { [weak self] in
-        do {
-          for try await change in server.chat(id) {
-            if Task.isCancelled { return }
-            self?.transcript.accept(change)
-          }
-        } catch { if !Task.isCancelled { self?.report?(error.localizedDescription) } }
-      }
+    draft.visible = self
+    if live { listen() }
+  }
+  private func listen() {
+    stream?.cancel()
+    stream = Task { [weak self, server, id] in
+      do {
+        for try await change in server.chat(id) {
+          if Task.isCancelled { return }
+          self?.transcript.accept(change)
+        }
+      } catch { if !Task.isCancelled { self?.report?(error.localizedDescription) } }
     }
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -161,9 +168,15 @@ final class Conversation: Surface, NSTextViewDelegate {
     refresh()
   }
   func refresh() {
+    edited?()
     hint.isHidden = !draft.text.isEmpty
+    agent.isEnabled = online && !changingModel && !catalog.isEmpty
+    model.isEnabled = online && !changingModel && provider != nil
+    options.isHidden = currentModel?.options.isEmpty != false
+    options.isEnabled = model.isEnabled
+    stop.isEnabled = online
     send.isEnabled =
-      !draft.sending
+      online && !changingModel && !draft.sending
       && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty)
     send.paint(send.isEnabled ? s.accent : s.raised, s.terminal ? 0 : 15)
@@ -204,40 +217,57 @@ final class Conversation: Surface, NSTextViewDelegate {
     refresh()
   }
   func stopRun() {
+    guard online else { return }
     Task { do { try await server.send(.stop(id)) } catch { report?(error.localizedDescription) } }
   }
-  func answer(_ key: String, _ value: String) {
-    guard draft.answers[key] == nil else { return }
-    draft.answers[key] = value
-    transcript.answered(key, value)
+  func editQueue() {
+    guard online,
+      let item = transcript.items.last(where: { $0.state == .queued && $0.role == .user }),
+      let run = item.runID
+    else { return }
+    prompt("Edit Queued Message", "The current turn will continue.", item.text) {
+      [weak self] text in
+      guard let self, online else { return }
+      Task {
+        do { try await server.send(.editQueued(id, runID: run, text: text)) } catch {
+          report?(error.localizedDescription)
+        }
+      }
+    }
+  }
+  func steerQueue() {
+    guard online, let target = activeRunID,
+      let run = transcript.items.first(where: { $0.state == .queued && $0.role == .user })?.runID
+    else { return }
     Task {
-      do { try await server.send(.answer(id, requestID: key, answers: [key: value])) } catch {
-        draft.answers[key] = nil
-        transcript.answered(key, nil)
+      do { try await server.send(.steerQueued(id, runID: run, targetRunID: target)) } catch {
         report?(error.localizedDescription)
       }
     }
   }
-  func submit() {
+  func submit(queue: Bool = false) {
     guard send.isEnabled else { return }
     let text = draft.text
     let urls = draft.files
     let payload = ([text] + urls.map { "File: " + $0.name + "\n" + $0.text }).joined(
       separator: "\n")
+    let enqueue = working || queue
     draft.sending = true
     refresh()
     Task {
       defer {
         draft.sending = false
-        refresh()
+        draft.visible?.refresh()
       }
       do {
-        try await server.send(.message(id, text: payload))
+        try await server.send(.deliver(id, text: payload, mode: enqueue ? .queue : .immediate))
+        // A newly queued run can arrive without a run.updated event. Refresh its queue position from the snapshot.
+        if enqueue, let view = draft.visible, view.stream != nil { view.listen() }
         if draft.text == text && draft.files == urls {
           draft.text = ""
           draft.files = []
-          editor.string = ""
-          editor.undoManager?.removeAllActions(withTarget: editor)
+          draft.visible?.editor.string = ""
+          draft.visible?.editor.edits.removeAllActions()
         }
       } catch { report?(error.localizedDescription) }
     }
@@ -255,10 +285,11 @@ final class Conversation: Surface, NSTextViewDelegate {
     composer.put(scroll, 10, top, w - 20, h - top - 41)
     let y = h - 38
     composer.put(attach, 8, y, 28, 28)
-    let available = w - (working ? 120 : 88)
+    let available = w - (working ? 120 : 88) - (options.isHidden ? 0 : 30)
     let a = min(124, floor(available * 0.45))
     composer.put(agent, 39, y, a, 28)
     composer.put(model, 39 + a, y, min(156, available - a), 28)
+    composer.put(options, 41 + a + min(156, available - a), y, 28, 28)
     composer.put(stop, w - 72, y, 28, 28)
     composer.put(send, w - 39, y - 1, 30, 30)
   }

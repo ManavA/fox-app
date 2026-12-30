@@ -1,0 +1,380 @@
+import AppKit
+import Foundation
+import FoxKit
+import FoxTerm
+import Testing
+
+@testable import FoxMac
+
+#if os(macOS)
+  import Darwin
+
+  private func availablePort() throws -> Int {
+    let fd = socket(AF_INET, SOCK_STREAM, 0)
+    guard fd >= 0 else { throw FoxClientError.disconnected }
+    defer { close(fd) }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var length = socklen_t(address.sin_len)
+    let ok = withUnsafeMutablePointer(to: &address) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        bind(fd, $0, length) == 0 && getsockname(fd, $0, &length) == 0
+      }
+    }
+    let port = Int(UInt16(bigEndian: address.sin_port))
+    guard ok, port > 15300 else { throw FoxClientError.invalidEndpoint }
+    return port
+  }
+
+  @Test(
+    .enabled(if: ProcessInfo.processInfo.environment["FOX_MAC_LIVE"] == "1"),
+    .timeLimit(.minutes(1)))
+  @MainActor func liveReplay() async throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+    let tmp = mac.appending(path: ".build/replay-" + UUID().uuidString)
+    let work = tmp.appending(path: "work")
+    try FileManager.default.createDirectory(
+      at: tmp.appending(path: "sample"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let port = try availablePort()
+    let base = "http://127.0.0.1:\(port)"
+    let process = Process()
+    process.currentDirectoryURL = mac.deletingLastPathComponent().deletingLastPathComponent()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = [
+      "node", ProcessInfo.processInfo.environment["FOX_SERVER_ENTRY"] ?? "apps/server/src/bin.ts",
+      "--host", "127.0.0.1", "--port", String(port),
+      "--dev-url", base, "--auto-bootstrap-project-from-cwd", work.path,
+    ]
+    process.environment = [
+      "PATH": ProcessInfo.processInfo.environment["PATH"] ?? "",
+      "HOME": tmp.path, "TMPDIR": tmp.path, "SHELL": "/bin/bash",
+      "T3CODE_HOME": tmp.appending(path: "server").path,
+      "T3CODE_NO_BROWSER": "1", "T3CODE_TELEMETRY_ENABLED": "false",
+    ]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    defer {
+      if process.isRunning { process.terminate() }
+      process.waitUntilExit()
+    }
+    for try await line in pipe.fileHandleForReading.bytes.lines {
+      guard let range = line.range(of: "pairingUrl: ") else { continue }
+      let raw = String(line[range.upperBound...])
+      guard raw.hasPrefix(base + "/pair#token="), let link = URL(string: raw) else {
+        throw FoxClientError.invalidEndpoint
+      }
+      try await exercise(link, folder: tmp.appending(path: "sample"))
+      return
+    }
+    throw FoxClientError.disconnected
+  }
+
+  private actor MemoryStore: SessionStore {
+    var data: [String: Data] = [:]
+    func save(_ value: Data?, base: URL, environmentID: String) {
+      data[base.absoluteString + environmentID] = value
+    }
+    func load(base: URL, environmentID: String) -> Data? {
+      data[base.absoluteString + environmentID]
+    }
+  }
+  private struct EchoSession: TerminalSession {
+    let session: any TerminalSession
+    let index: Int
+    func events() -> AsyncThrowingStream<TerminalEvent, Error> {
+      AsyncThrowingStream { out in
+        let task = Task {
+          do {
+            var bytes = Data()
+            var signaled = false
+            for try await event in session.events() {
+              out.yield(event)
+              if case .snapshot = event {
+                try await session.write(
+                  Data("PS1='work $ '; clear; echo Shell $((100 + \(index))) ready\r".utf8))
+              }
+              if case .output(let data) = event, !signaled {
+                bytes.append(data)
+                if String(decoding: bytes, as: UTF8.self).contains("Shell \(100+index) ready") {
+                  signaled = true
+                  out.yield(.title("Echo verified"))
+                }
+              }
+            }
+            out.finish()
+          } catch { out.finish(throwing: error) }
+        }
+        out.onTermination = { _ in task.cancel() }
+      }
+    }
+    func write(_ bytes: Data) async throws { try await session.write(bytes) }
+    func resize(_ size: TerminalSize) async throws { try await session.resize(size) }
+  }
+  private final class CaptureWindow: NSWindow {
+    override var occlusionState: NSWindow.OcclusionState { [.visible] }
+  }
+  @MainActor private func snap(_ view: NSView, _ name: String) throws {
+    guard let path = ProcessInfo.processInfo.environment["FOX_MAC_PICTURES"] else { return }
+    let folder = URL(filePath: path)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    view.layoutSubtreeIfNeeded()
+    let image = try #require(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width) * 2,
+        pixelsHigh: Int(view.bounds.height) * 2, bitsPerSample: 8, samplesPerPixel: 4,
+        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+        bitsPerPixel: 32))
+    image.size = view.bounds.size
+    view.cacheDisplay(in: view.bounds, to: image)
+    if let w = view as? Workspace {
+      for host in w.panes.values where !host.isHidden {
+        guard let term = host.content as? TerminalView else { continue }
+        term.updateLayer()
+        if let pixels = term.layer?.contents {
+          let pixels = pixels as! CGImage
+          var rect = term.convert(term.bounds, to: w)
+          rect.origin.y = w.bounds.height - rect.maxY
+          NSGraphicsContext.saveGraphicsState()
+          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+          NSImage(cgImage: pixels, size: rect.size).draw(in: rect)
+          NSGraphicsContext.restoreGraphicsState()
+        }
+      }
+    }
+    try image.representation(using: .png, properties: [:])?.write(
+      to: folder.appending(path: name + ".png"))
+  }
+  @MainActor private func exercise(_ link: URL, folder: URL) async throws {
+    let store = MemoryStore()
+    let model = FoxModel(instanceId: "devReplay", model: "showcase")
+    let server = try RemoteServer(pairingLink: link, model: model, store: store)
+    var states = server.connection().makeAsyncIterator()
+    var shell = server.shell().makeAsyncIterator()
+    let initial = try #require(try await shell.next())
+    let project = try #require(initial.projects.first)
+    var identity: ServerInfo?
+    while let state = await states.next() {
+      if case .ready(let info) = state {
+        identity = info
+        break
+      }
+    }
+    let info = try #require(identity)
+    let restored = try RemoteServer(
+      base: Destination.origin(link), credential: .stored,
+      model: FoxModel(instanceId: "codex", model: "default"),
+      expectedEnvironmentID: info.environmentID, store: store)
+    var mirror = restored.shell().makeAsyncIterator()
+    #expect(try await mirror.next() == initial)
+    let empty = UUID().uuidString
+    try await restored.send(.newChat(projectID: project.id, id: empty, title: "Provider selection"))
+    try await restored.send(.selectModel(empty, model))
+    try await restored.send(.archive(empty))
+    let entries = try await server.folders(project.path)
+    #expect(entries.contains { $0.fullPath == project.path })
+    let extraID = UUID().uuidString
+    try await server.send(.newProject(id: extraID, title: "Sample", path: folder.path))
+    let providers = try await server.providers()
+    try #require(providers.contains { $0.instanceId == "devReplay" })
+    let titles = [
+      "Clamp numeric ranges", "Keyboard navigation", "Search history", "Dark mode contrast",
+      "Fix tab overflow", "Restore draft focus", "Offline maps", "Compass calibration",
+      "Indexed routes", "Package manifest", "Project switcher", "VoiceOver labels",
+      "Update fixtures", "Release checklist", "Cache cleanup", "Build times", "Snapshot tests",
+      "Settings layout", "Terminal resize", "Scroll position",
+    ]
+    let ids = titles.map { _ in UUID().uuidString }
+    for (id, title) in zip(ids, titles) {
+      try await server.send(.newChat(projectID: project.id, id: id, title: title))
+    }
+    let id = ids[0]
+    var latest = initial
+    while let state = try await shell.next() {
+      latest = state
+      if Set(ids).isSubset(of: state.chats.map(\.id)) { break }
+    }
+    #expect(latest.projects.contains { $0.id == extraID })
+    #expect(Set(ids).isSubset(of: latest.chats.map(\.id)))
+    let window = CaptureWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1180, height: 785), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    let app = Application(server: server, live: false, window: window)
+    let w = app.workspace
+    var prefs = Preferences()
+    prefs.mode = .dark
+    w.apply(prefs)
+    w.providers = providers
+    w.status.stringValue = "Local Replay"
+    for key in ids.prefix(3).reversed() { w.tabs.open(key) }
+    w.update(latest)
+    w.layoutSubtreeIfNeeded()
+    let c = try #require(w.primary)
+    var chat = server.chat(id).makeAsyncIterator()
+    guard case .snapshot(let rows) = try await chat.next() else {
+      throw FoxClientError.invalidFrame
+    }
+    c.transcript.accept(.snapshot(rows))
+    c.editor.string = "Add a clamp function next to sum and run the tests."
+    c.textDidChange(Notification(name: NSText.didChangeNotification))
+    c.submit()
+    var approved = false
+    var complete = false
+    for _ in 0..<150 {
+      guard let change = try await chat.next() else { break }
+      c.transcript.accept(change)
+      c.transcript.flush()
+      if case .upsert(let row) = change {
+
+        if case .approval(_, _, let options, nil) = row.detail, !approved {
+          while let state = try await shell.next() {
+            if state.chats.first(where: { $0.id == id })?.status == .needsYou {
+              w.update(state)
+              break
+            }
+          }
+          try snap(w, "approval")
+          let choice = try #require(options.first { $0.decision == .accept })
+          try #require(row.requestID != nil)
+          c.answer(row.id, choice.label)
+          approved = true
+        }
+        if row.role == .assistant && !row.streaming && row.text.contains("Done") {
+          complete = true
+          break
+        }
+      }
+    }
+    #expect(approved && complete)
+    while let state = try await shell.next() {
+      if state.chats.first(where: { $0.id == id })?.status == .done {
+        w.update(state)
+        break
+      }
+    }
+    c.editor.string = "Add a test for the lower bound too."
+    c.textDidChange(Notification(name: NSText.didChangeNotification))
+    try snap(w, "chat")
+    c.transcript.scrollToStart()
+    try snap(w, "history")
+    w.showPalette()
+    try snap(w, "search")
+    w.hidePalette()
+    window.setContentSize(NSSize(width: 700, height: 640))
+    try snap(w, "compact")
+    w.toggleSidebar()
+    try snap(w, "overlay")
+    w.toggleSidebar()
+    window.setContentSize(NSSize(width: 1300, height: 815))
+    let settings = Settings(w)
+    settings.page = .appearance
+    settings.render()
+    let panel = NSWindow(
+      contentRect: NSRect(origin: .zero, size: settings.idealSize), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    panel.contentView = settings
+    try snap(settings, "settings")
+    let intro = Welcome(w.s)
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    intro.logo.image = NSImage(contentsOf: root.appending(path: "assets/fox/macos/AppIcon.icns"))
+    panel.setContentSize(NSSize(width: 620, height: 510))
+    panel.contentView = intro
+    try snap(intro, "welcome")
+    var sessions: [any TerminalSession] = []
+    for i in 1...6 {
+      if i == 2 { window.setContentSize(NSSize(width: 1510, height: 920)) }
+      w.addTerminal(tab: i > 3, down: i == 2)
+      w.layoutSubtreeIfNeeded()
+      guard case .terminal(let thread, let terminal) = w.leaves.last else {
+        throw FoxClientError.invalidFrame
+      }
+      let ref = TerminalRef(chatID: thread, terminalID: terminal)
+      let term = try #require(w.panes[.terminal(thread, terminal)]?.content as? TerminalView)
+      try await server.send(.openTerminal(ref, cwd: project.path, size: term.terminalSize))
+      let session = server.terminal(ref, size: term.terminalSize)
+      sessions.append(session)
+      let signal = AsyncStream<Void>.makeStream()
+      let title = term.onTitle
+      term.onTitle = { value in
+        if value == "Echo verified" { signal.continuation.finish() } else { title?(value) }
+      }
+      term.onError = { _ in signal.continuation.finish() }
+      term.onExit = { _ in signal.continuation.finish() }
+      term.connect(EchoSession(session: session, index: i))
+      for await _ in signal.stream {}
+      let contents = term.accessibilityValue() as? String ?? ""
+      #expect(contents.contains("Shell \(100+i) ready"))
+
+      if i == 1 { try snap(w, "terminal") }
+      if i == 3 {
+        #expect(w.panes.count == 4)
+        try snap(w, "four-panes")
+        w.toggleZoom(w.leaves.last)
+        try snap(w, "zoom")
+        w.toggleZoom(w.leaves.last)
+      }
+    }
+    #expect(sessions.count == 6)
+
+    try await server.send(.rename(id, title: "Clamp tests"))
+    try await server.send(.archive(id))
+    try await server.send(.unarchive(id))
+    let questionID = ids[1]
+    try await server.send(
+      .selectModel(questionID, .init(instanceId: "devReplay", model: "question")))
+    var qa = server.chat(questionID).makeAsyncIterator()
+    guard case .snapshot = try await qa.next() else { throw FoxClientError.invalidFrame }
+    try await server.send(.message(questionID, text: "Choose a preference."))
+    var answered = false
+    for _ in 0..<60 {
+      guard let update = try await qa.next() else { break }
+      if case .upsert(let item) = update, case .questions(let list) = item.detail,
+        let question = list.first,
+        let choice = question.choices.first, let request = item.requestID
+      {
+        try await server.send(
+          .answer(questionID, requestID: request, answers: [question.id: choice.value]))
+        answered = true
+        break
+      }
+    }
+    #expect(answered)
+    let streamID = ids[2]
+    try await server.send(
+      .selectModel(streamID, .init(instanceId: "devReplay", model: "bench-stream")))
+    var streaming = server.chat(streamID).makeAsyncIterator()
+    guard case .snapshot = try await streaming.next() else { throw FoxClientError.invalidFrame }
+    try await server.send(.message(streamID, text: "Start a long response."))
+    while let update = try await streaming.next() {
+      if case .upsert(let row) = update, row.role == .assistant { break }
+    }
+    try await server.send(.deliver(streamID, text: "Wait for completion.", mode: .queue))
+    var inspection = restored.chat(streamID).makeAsyncIterator()
+    guard case .snapshot(let queued) = try await inspection.next() else {
+      throw FoxClientError.invalidFrame
+    }
+    #expect(queued.contains { $0.state == .queued })
+    try await server.send(.stop(streamID))
+    await server.notify(.sleep)
+    while let state = await states.next() { if case .waiting = state { break } }
+    await server.notify(.wake)
+    var resumed = false
+    while let state = await states.next() {
+      if case .ready = state {
+        resumed = true
+        break
+      }
+    }
+    #expect(resumed)
+    try await server.send(.rename(id, title: "After wake"))
+  }
+#endif

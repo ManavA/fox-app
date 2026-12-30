@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import FoxKit
 import Testing
@@ -42,7 +43,9 @@ import Testing
   #expect(transcript.following)
   let secondary = try #require(workspace.secondary)
   let primary = try #require(workspace.primary)
-  #expect(!secondary.frame.intersects(primary.frame))
+  #expect(
+    !secondary.convert(secondary.bounds, to: workspace).intersects(
+      primary.convert(primary.bounds, to: workspace)))
   transcript.contentView.scroll(to: NSPoint(x: 0, y: 2000))
   let before = transcript.contentView.bounds.minY
   var row = try #require(rows.last(where: { $0.role == .assistant }))
@@ -88,7 +91,14 @@ import Testing
   }
   #expect(message.text == "Check this\nFile: Example.swift\nlet x = 42")
   let option = try #require(question.options.first)
+  restored.transcript.accept(.snapshot(rows))
   restored.answer(question.id, option)
+  guard case .upsert(let resolved) = try await stream.next() else {
+    throw FoxClientError.invalidFrame
+  }
+  #expect(resolved.requestID == question.requestID)
+  #expect(resolved.state == .completed)
+  #expect(resolved.responses.isEmpty)
   guard case .upsert(let response) = try await stream.next() else {
     Issue.record("Missing answer")
     return
@@ -151,6 +161,8 @@ import Testing
     }
     let index = try #require(rows.lastIndex(where: { $0.role == .assistant }))
     transcript.accept(.snapshot(Array(rows[...index])))
+    #expect(!transcript.following)
+    transcript.scrollToEnd()
     var row = rows[index]
     row.streaming = true
     measure("Stream") { i in
@@ -166,3 +178,100 @@ import Testing
     #expect(transcript.items.last?.text == row.text)
   }
 #endif
+
+@Test @MainActor func narrowWorkspace() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let server = FixtureServer()
+  var feed = server.shell().makeAsyncIterator()
+  let app = Application(server: server, live: false)
+  let w = app.workspace
+  app.main.setContentSize(NSSize(width: 700, height: 620))
+  w.update(try #require(try await feed.next()))
+  w.layoutSubtreeIfNeeded()
+  #expect(w.rail.isHidden)
+  w.toggleSidebar()
+  w.layoutSubtreeIfNeeded()
+  #expect(!w.rail.isHidden)
+  #expect(w.primary?.frame.minX == 0)
+  w.showPalette()
+  w.layoutSubtreeIfNeeded()
+  #expect(w.palette!.frame.height < w.bounds.height * 0.4)
+}
+
+@Test func splitLimitAndRestore() throws {
+  var tabs = Tabs()
+  tabs.open("chat")
+  let base = Pane.chat("chat")
+  for i in 1...5 {
+    tabs.layouts["chat"] = tabs.layout?.adding(
+      .terminal("chat", "t\(i)"), beside: base, down: i == 2)
+  }
+  let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(tabs))
+  #expect(restored.layout?.leaves.count == 4)
+  #expect(
+    restored.layout?.removing(base)?.leaves == [
+      .terminal("chat", "t3"), .terminal("chat", "t2"), .terminal("chat", "t1"),
+    ])
+}
+
+@Test @MainActor func queueWhileBusy() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let server = FixtureServer()
+  var shell = server.shell().makeAsyncIterator()
+  let state = try #require(try await shell.next())
+  let chat = try #require(state.chats.first { $0.status == .working })
+  var feed = server.chat(chat.id).makeAsyncIterator()
+  _ = try await feed.next()
+  let app = Application(server: server, live: false)
+  let w = app.workspace
+  w.providers = await server.providers()
+  w.update(state)
+  w.open(chat.id)
+  let conversation = try #require(w.primary)
+  conversation.editor.string = "next"
+  conversation.textDidChange(Notification(name: NSText.didChangeNotification))
+  w.connected = false
+  w.displayTab()
+  #expect(!conversation.send.isEnabled)
+  #expect(conversation.editor.string == "next")
+  w.connected = true
+  w.displayTab()
+  conversation.submit()
+  guard case .upsert(let row) = try await feed.next() else { throw FoxClientError.invalidFrame }
+  #expect(row.state == .queued)
+}
+
+@Test func pairingOriginIsCredentialFree() throws {
+  for url in [
+    "http://example.org/pair#token=sample", "https://name@example.org/pair#token=sample",
+    "file:///pair#token=sample",
+  ] {
+    #expect(throws: FoxClientError.invalidEndpoint) { try Destination.origin(URL(string: url)!) }
+  }
+  let origin = try Destination.origin(URL(string: "https://example.org/fox/pair#token=sample")!)
+  #expect(origin.absoluteString == "https://example.org/fox")
+}
+
+@Test @MainActor func offlinePreservesView() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let server = FixtureServer()
+  var feed = server.shell().makeAsyncIterator()
+  let shell = try #require(try await feed.next())
+  let a = Application(server: server, live: false)
+  let w = a.workspace
+  w.update(shell)
+  let c = try #require(w.primary)
+  c.editor.string = "Keep this across a restart"
+  c.textDidChange(Notification(name: NSText.didChangeNotification))
+  w.addTerminal()
+  a.connection(.waiting(retryAt: Date()))
+  #expect(!c.send.isEnabled)
+  #expect(w.primary === c)
+  let key = SymmetricKey(size: .bits256)
+  let snapshot = try SavedWorkspace(w).sealed(using: key)
+  let b = Application(server: server, live: false)
+  try SavedWorkspace.open(snapshot, using: key).restore(b.workspace)
+  b.workspace.update(shell)
+  #expect(b.workspace.leaves == w.leaves)
+  #expect(b.workspace.primary?.editor.string == c.editor.string)
+}

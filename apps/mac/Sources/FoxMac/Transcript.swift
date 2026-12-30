@@ -2,6 +2,7 @@ import AppKit
 import FoxKit
 
 final class Transcript: NSScrollView {
+  var root: String?
   let sheet = Surface()
   let style: Style
   private(set) var items = [ChatMessage]()
@@ -64,12 +65,13 @@ final class Transcript: NSScrollView {
   func accept(_ change: ChatUpdate) {
     switch change {
     case .snapshot(let rows):
+      let follow = items.isEmpty || following
       pending.removeAll()
       items = rows
       indices.removeAll()
       for (i, row) in rows.enumerated() { indices[row.id] = i }
       resetRows()
-      refresh(follow: true)
+      refresh(follow: follow)
     case .remove(let id):
       pending[id] = nil
       guard let i = indices.removeValue(forKey: id) else { return }
@@ -165,7 +167,15 @@ final class Transcript: NSScrollView {
           row = visible[i] ?? reuse.popLast() ?? MessageRow()
           changed.remove(i)
           visible[i] = row
-          let item = items[i]
+          var item = items[i]
+          if let root, !root.isEmpty {
+            if item.role == .tool {
+              item.text = item.text.replacingOccurrences(of: root + "/", with: "")
+            }
+            if case .diff(let path, let patch) = item.detail, path.hasPrefix(root + "/") {
+              item.detail = .diff(path: String(path.dropFirst(root.count + 1)), patch: patch)
+            }
+          }
           let id = item.id
           let height = row.bind(
             item, width: w, style: style, open: expanded.contains(id), answer: answers[id],

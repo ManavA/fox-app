@@ -39,15 +39,17 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     all = commands
     choices = commands
     super.init(frame: .zero)
-    paint(s.panel, s.terminal ? 0 : 14, s.line)
+    paint(s.panel, s.terminal ? 0 : 14, s.accent)
     layer?.shadowColor = NSColor.black.cgColor
     layer?.shadowOpacity = 0.2
     layer?.shadowRadius = 16
+    field.focusRingType = .none
     field.delegate = self
     field.placeholderString = prompt
     field.setAccessibilityLabel(prompt)
     field.font = s.font()
     field.controlSize = .large
+    table.focusRingType = .none
     table.headerView = nil
     table.style = .plain
     table.backgroundColor = .clear
@@ -76,6 +78,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   }
   func controlTextDidChange(_ obj: Notification) { filter() }
   func filter() {
+    superview?.needsLayout = true
     choices = all.filter {
       field.stringValue.isEmpty
         || ($0.title + " " + $0.group).localizedCaseInsensitiveContains(field.stringValue)

@@ -21,6 +21,6 @@ let package = Package(
     .executableTarget(name: "FoxMac", dependencies: ["FoxKit", "FoxTerm"]),
     .executableTarget(name: "fox-kit-probe", dependencies: ["FoxKit"]),
     .testTarget(name: "FoxKitTests", dependencies: ["FoxKit"]),
-    .testTarget(name: "FoxMacTests", dependencies: ["FoxMac", "FoxKit"]),
+    .testTarget(name: "FoxMacTests", dependencies: ["FoxMac", "FoxKit", "FoxTerm"]),
   ]
 )
