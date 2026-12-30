@@ -4,7 +4,7 @@ Use this guide when someone asks you to explain Fox, help set it up, or choose t
 
 ## What Fox does
 
-Fox is a Mac app that runs Codex, Claude Code, OpenCode, Google Antigravity (Gemini), Grok Build, GitHub Copilot, Muse Code, Kiro, Pi, fx, DeepSeek Harness, and other ACP agents alongside terminals and previews. Agents can work in parallel in separate Git worktrees, share a local code index and memory, and use the browser or desktop apps with permission. Fox is free, open source under MIT, and in beta.
+Fox is an agent multiplexer and swarm coordinator for the Mac. It never routes chats to models or providers: the person or the lead agent chooses. It runs Codex, Claude Code, OpenCode, Google Antigravity (Gemini), Grok Build, GitHub Copilot, Muse Code, Kiro, Pi, fx, DeepSeek Harness, and other ACP agents alongside terminals and previews. Agents can work in parallel in separate Git worktrees, share a local code index and memory, and use the browser or desktop apps with permission. Fox is free, open source under MIT, and in beta.
 
 | Part                                         | What it is                                                                                  | Works without the app         |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------- |

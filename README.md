@@ -2,9 +2,12 @@
 
 # Fox
 
-**Run coding agents side by side on your Mac.** Ask Claude Code to plan a change. Give Codex and Muse Code separate branches, then have Grok Build review the diff. Fox keeps the terminal and browser preview beside the chat. Agents can look up the same code graph and saved decisions.
+**Run a swarm. Watch every pane.** Fox is an agent multiplexer and swarm coordinator for your Mac. Split live agents and terminals across panes and tabs. Give a lead the job. It splits the work, gives each writer a branch, passes messages between the workers and brings back one change for you to review.
 
-Works with Claude Code, Codex, DeepSeek, Grok Build, Muse Code, Google Antigravity (Gemini), GitHub Copilot, OpenCode, Kiro, Pi, fx and other ACP agents.
+- **Multiplexer.** Up to four panes in a tab. Zoom one while the others run. Agents and terminals keep working when you close the window, and **Needs you** lists the ones that wait for an answer.
+- **Swarms.** 1 to 64 workers at once, each on its own branch and worktree. Message one worker or the whole group, and see where branches overlap before you merge.
+- **Shared code graph and memory.** Every worker can look up callers and the reasons behind earlier decisions.
+- **Decision engine**, in development. [Small choices, made on your Mac](#decision-engine).
 
 [Install beta 5](#install-beta-5) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
 
@@ -18,7 +21,7 @@ _Follow a pickup receipt from the first prompt to a $10 preview. Sped up._
 
 - **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Skills](#skills-from-idea-to-release) · [Terminals](#terminals-and-panes)
 - **Try it out** · [Computer control](#computer-control) · [Preview](#preview) · [Data](#data-work) · [Learning](#recursive-learning-and-self-improvement) · [Race](#race)
-- **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-5) · [Agents](#supported-agents) · [Local models](#local-models)
+- **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-5) · [Agents](#supported-agents) · [Decision engine](#decision-engine) · [Local models](#local-models)
 - **Reference** · [Tokens](#how-fox-uses-tokens) · [Keys](#keys) · [Commands](#commands) · [Settings](#settings) · [Privacy](#privacy) · [Limits](#beta-limits)
 - **Project** · [Architecture](#how-fox-is-built) · [Development](#development) · [FAQ](#questions-and-answers) · [Credits](#credits) · [Licence](#licence)
 
@@ -26,9 +29,9 @@ _Follow a pickup receipt from the first prompt to a $10 preview. Sped up._
 
 ### Migrate an invoice field
 
-The billing code and pickup API both read `count`. Start a group with Claude Code as lead to try the recorded migration with different agents.
+The billing code and pickup API both read `count`. Start a group with one lead and two workers.
 
-> Give Codex billing and Muse Code the pickup API. Rename count to quantity. List the callers of parseInvoice, run the tests together and leave the branches for review.
+> Give one worker billing and another the pickup API. Rename count to quantity. List the callers of parseInvoice, run the tests together and leave the branches for review.
 
 ![Fox lists the three callers of parseInvoice and reports seven passing tests](./docs/images/real-migrate.gif)
 
@@ -38,7 +41,7 @@ Check an invoice saved before the rename. Its total should stay the same.
 
 ### Check the checkout button on a phone
 
-Give Google Antigravity a screenshot of the problem. Ask Grok Build to review the CSS.
+Give one worker a screenshot of the problem. Ask a second one to review the CSS.
 
 > Open the basket at 390 px. Give Checkout the full row and at least 48 px of height. Keep the page margins and show me the desktop layout too.
 
@@ -297,11 +300,37 @@ Choose providers on the machine running the agent in **Settings → Providers**.
 
 </details>
 
+## Decision engine
+
+**In development. Not in beta 5.**
+
+A swarm makes many small choices. Does this worker need you, or did it only report? Which saved note belongs to this task? What should a reviewer check first? A full agent turn is too slow for that.
+
+The engine gets the situation and a short list of allowed answers. Fixed rules go first. If they leave the choice open, a local decision model can pick an answer and say how sure it is. If it is unsure, the question goes to the agent or to you. Fox turns a model on for a kind of choice only if it clearly beats the built-in rules on that computer. Fox is an agent multiplexer and swarm coordinator. It never routes your chats to models or providers, and the decision engine never decides to delete, send, buy or approve.
+
+PPLX Decider Flash is the recommended model for small choices. On 2026-12-30, we ran it and Clef-Flash on an NVIDIA RTX 4070 Ti SUPER using the same 198 cases. We wrote the cases ourselves. PPLX Decider Flash chose correctly in 184 cases, took about 40 ms per answer and used 4 GB of graphics memory. Clef-Flash chose correctly in 177 cases, took about 60 ms per answer and used 6.2 GB of graphics memory. The difference in correct answers was small.
+
 ## Local models
 
 Connect Ollama or LM Studio as a [text generator](./docs/user/text-generation.md) for chat titles and commit messages. You can also use [dictation](./docs/user/voice-input.md) and have replies read aloud.
 
 A local model can suggest edits to skills you’ve saved. If you enable testing, Codex compares results with and without the change on past work or faults Fox adds for the trial. Fox shows what changed and what the trial measured. You can use the edit and undo it later. Learning rules from failed checks requires no local model.
+
+**In development. Not in beta 5.**
+
+Fox is building a list of models it can download, with each model’s job, size and licence. **Try it** compares the model with the built-in rules on your computer. Fox turns it on for a kind of choice only if it clearly beats those rules on that computer.
+
+We ran this version on Linux with an NVIDIA card, which needs driver 580 or newer. Linux with AMD graphics and Macs with Apple silicon are built in but not tested yet.
+
+Perplexity’s PPLX Decider Flash is the first choice for small decisions. It has 4 billion parameters and uses the Apache 2.0 licence. The download is 3.8 GB. It needs about 4.5 GB of free graphics memory or Mac memory.
+
+| Model | Job | Download | Memory, estimated |
+| --- | --- | ---: | ---: |
+| PPLX Decider Flash by Perplexity | Recommended for small choices | 3.82 GB | 4.5 GB free |
+| Clef-Flash by Cloudflare | Small choices | 6.7 GB | 10 GB |
+| Clef by Cloudflare | Small choices, larger computers | 19.5 GB | 26 GB |
+| Clef-2 by Cloudflare | Small choices, larger computers | 33 GB | 43 GB |
+| Qwen3.5-4B | Titles and commit messages | 3 GB | 5.3 GB |
 
 ## How Fox uses tokens
 
