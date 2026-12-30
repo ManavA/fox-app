@@ -117,16 +117,17 @@ extension RemoteServer {
     } while refs.count < 10000
     return refs
   }
-  package func createWorktree(_ cwd: String, _ name: String) async throws -> String {
+  package func createWorktree(_ cwd: String, _ name: String, newRef: String? = nil) async throws -> String {
     struct Input: Encodable {
       let cwd, refName: String
+      let newRefName: String?
       let path = WireNull()
     }
     struct Result: Decodable {
       struct Tree: Decodable { let path: String }
       let worktree: Tree
     }
-    let result: Result = try await read("vcs.createWorktree", Input(cwd: cwd, refName: name))
+    let result: Result = try await read("vcs.createWorktree", Input(cwd: cwd, refName: name, newRefName: newRef))
     return result.worktree.path
   }
   package func startChat(

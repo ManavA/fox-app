@@ -36,6 +36,129 @@ import WebKit
 @Suite(.serialized)
 @MainActor
 struct ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_WORKSPACE_PICTURES"] != nil))
+  func captureWorkspaceParity() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    let folder = URL(filePath: try #require(environment["FOX_WORKSPACE_PICTURES"]))
+    let bitmap = environment["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    let bounds = NSRect(x: 40, y: 40, width: 1440, height: 900)
+    let window = CaptureWindow(contentRect: bounds, styleMask: [.titled, .fullSizeContentView],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let server = WorkspacePictureServer()
+    let app = Application(server: server, live: false, window: window)
+    let w = app.workspace
+    w.providers = [
+      .init(status: "ready", instanceId: "codex", driver: "codex", displayName: "Codex",
+        models: [.init(slug: "gpt-5.4", name: "GPT-5.4", capabilities: nil)]),
+      .init(status: "ready", instanceId: "claude", driver: "claudeAgent", displayName: "Claude",
+        models: [.init(slug: "claude-sonnet-4-6", name: "Sonnet 4.6", capabilities: nil)]),
+    ]
+    let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+    let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+    let date = Date.now.addingTimeInterval(-14_400)
+    let chat = Chat(id: "distance", projectID: trail.id, title: "Fix the distance function",
+      status: .idle, updatedAt: date, model: .init(instanceId: "codex", model: "gpt-5.4"))
+    let review = Chat(id: "review", projectID: notes.id, title: "Review trail labels",
+      status: .idle, updatedAt: date, model: .init(instanceId: "claude", model: "claude-sonnet-4-6"))
+    w.update(.init(projects: [trail, notes], chats: [chat, review]))
+    w.chromeChangesCount = 2
+    let chatPane = Pane.chat(chat.id)
+    let terminals = (1...3).map { Pane.terminal(chat.id, "terminal-\($0)") }
+    w.terminals = try JSONDecoder().decode([TerminalInfo].self, from: Data("""
+      [
+      {"threadId":"distance","terminalId":"terminal-1","cwd":"/sample/trail-map","label":"Terminal 1","status":"running"},
+      {"threadId":"distance","terminalId":"terminal-2","cwd":"/sample/trail-map","label":"Terminal 2","status":"running"},
+      {"threadId":"distance","terminalId":"terminal-3","cwd":"/sample/trail-map","label":"Terminal 3","status":"running"}
+      ]
+      """.utf8))
+    var serial = 0
+    for (mode, name) in [(Mode.light, "light"), (.dark, "dark")] {
+      let target = folder.appending(path: name)
+      try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+      func shot(_ state: String) async throws {
+        serial += 1
+        w.layoutSubtreeIfNeeded()
+        w.primary?.transcript.flush()
+        w.primary?.transcript.scrollToEnd()
+        w.sidebar.table.layoutSubtreeIfNeeded()
+        for row in 0..<w.sidebar.table.numberOfRows {
+          _ = w.sidebar.table.view(atColumn: 0, row: row, makeIfNecessary: true)
+        }
+        try await capture(window, state, style: w.s, frameNumber: serial, in: target, bitmap: bitmap,
+          menu: nil, anchor: nil, terminal: nil, workspaceScale: 2)
+      }
+      var p = w.p
+      p.mode = mode
+      p.look = .fox
+      w.apply(p)
+      w.tabs = Tabs()
+      let selected = w.tabs.open(chat.id)
+      w.displayTab()
+      var transcript = Self.comparisonChat(at: date)
+      transcript[1].text = transcript[1].text.replacingOccurrences(of: "## What changed\n\n", with: "")
+      transcript[1].text = transcript[1].text.replacingOccurrences(of: "./Sources/distance.ts", with: "distance.ts")
+      transcript[1].text = transcript[1].text.split(separator: "\n", omittingEmptySubsequences: false)
+        .filter { !$0.hasPrefix("printf ") }.joined(separator: "\n")
+      let message = ChatMessage(id: "command", role: .tool, text: "", createdAt: date,
+        isCommand: true, detail: .tool(input: "git diff", output: " M distance.ts", exitCode: 0))
+      let conversation = try #require(w.primary)
+      conversation.acceptChatUpdate(.snapshot([message] + transcript))
+      w.newChat(trail.id)
+      let terminalTab = w.tabs.insert(.pane(terminals[0]))
+      w.selectTab(selected)
+      w.updateSidebar()
+      w.sidebar.table.reloadData()
+      try await shot("tab-strip-three-tabs")
+
+      p.look = .oled
+      w.apply(p)
+      w.tabs.close(terminalTab)
+      for id in w.tabs.ids where id != selected { w.tabs.close(id) }
+      w.tabs.active = selected
+      w.displayTab()
+      try #require(w.primary).acceptChatUpdate(.snapshot([message] + transcript))
+      w.inspectChanges()
+      #if !FOX_STORE
+        w.inspectorWidth = 480
+      #endif
+      await w.inspector?.loadTask?.value
+      await w.inspector?.previewTask?.value
+      try await shot("workspace-two-panes")
+      w.inspector?.dismiss()
+      let stack = Layout.split(UUID(), true, 0.52, .pane(terminals[0]),
+        .split(UUID(), true, 0.5, .pane(terminals[1]), .pane(terminals[2])))
+      w.tabs.replace(selected, with: .split(UUID(), false, 704.0 / 1184.0, .pane(chatPane), stack))
+      w.displayTab()
+      w.layoutSubtreeIfNeeded()
+      for (index, pane) in terminals.enumerated() {
+        let host = try #require(w.panes[pane])
+        let terminal = try #require(host.content as? TerminalView)
+        host.name("Terminal \(index + 1)", folder: trail.name)
+        await withCheckedContinuation { continuation in
+          terminal.onTitle = { _ in continuation.resume() }
+          terminal.connect(WorkspacePictureTerminal(index + 1))
+        }
+        terminal.onTitle = nil
+      }
+      w.focus(terminals[2], takingResponder: false)
+      try await shot("workspace-four-panes")
+      w.focus(chatPane, takingResponder: false)
+      w.showTabActions(selected)
+      try await shot("workspace-tab-menu")
+      w.workspaceMenu?.dismiss()
+      w.showWorkspaceSplitMenu()
+      try await shot("workspace-split-menu")
+      w.workspaceMenu?.dismiss()
+    }
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_COMPOSER_PICTURES"] != nil))
   func captureComposerParity() async throws {
     let environment = ProcessInfo.processInfo.environment
@@ -935,7 +1058,7 @@ struct ThemePictures {
   private func capture(
     _ window: NSWindow, _ name: String, style: Style, frameNumber: Int, in folder: URL,
     bitmap: Bool,
-    menu: NSMenu?, anchor: NSView?, terminal: TerminalView?
+    menu: NSMenu?, anchor: NSView?, terminal: TerminalView?, workspaceScale: Int? = nil
   ) async throws {
     let view = try #require(window.contentView)
     view.layoutSubtreeIfNeeded()
@@ -964,13 +1087,34 @@ struct ThemePictures {
     }
     let rep: NSBitmapImageRep
     if bitmap {
-      rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      if let scale = workspaceScale {
+        rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil,
+          pixelsWide: Int(view.bounds.width) * scale, pixelsHigh: Int(view.bounds.height) * scale,
+          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+          bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = view.bounds.size
+      } else {
+        rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      }
       view.cacheDisplay(in: view.bounds, to: rep)
-      if let terminal, let image = terminal.offscreenBitmap() {
+      let visibleTerminals: [TerminalView] = workspaceScale == nil ? [terminal].compactMap { $0 }
+        : workspace?.panes.values.compactMap {
+          $0.isHiddenOrHasHiddenAncestor ? nil : $0.content as? TerminalView
+        } ?? []
+      for terminal in visibleTerminals {
+        guard let image = terminal.offscreenBitmap() else { continue }
         var rect = terminal.convert(terminal.bounds, to: view)
         rect.origin.y = view.bounds.height - rect.maxY
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        if let workspace, let menu = workspace.workspaceMenu {
+          let mask = NSBezierPath(rect: view.bounds)
+          let frame = menu.frame
+          mask.appendRect(NSRect(x: frame.minX, y: view.bounds.height - frame.maxY,
+            width: frame.width, height: frame.height))
+          mask.windingRule = .evenOdd
+          mask.addClip()
+        }
         NSImage(cgImage: image, size: rect.size).draw(in: rect)
         NSGraphicsContext.restoreGraphicsState()
       }
@@ -1388,4 +1532,72 @@ extension ThemePictures {
       }
     }
   }
+}
+
+
+private actor WorkspacePictureTerminal: TerminalSession {
+  private let stream = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
+  init(_ index: Int) {
+    stream.continuation.yield(.snapshot(Data(
+      "\u{1b}[31m M\u{1b}[0m distance.ts\r\n\u{1b}[31m??\u{1b}[0m preview.html\r\ntrail-map % ".utf8)))
+    stream.continuation.yield(.title("Terminal \(index)"))
+  }
+  nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { stream.stream }
+  func write(_ bytes: Data) async throws {}
+  func resize(_ size: TerminalSize) async throws {}
+}
+
+private final class WorkspacePictureServer: FoxServer, ProjectReader {
+  let fixture = FixtureServer(sample: true)
+  func connection() -> AsyncStream<ConnectionState> { fixture.connection() }
+  func shell() -> AsyncThrowingStream<ShellState, Error> { fixture.shell() }
+  func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> { fixture.chat(id) }
+  func send(_ command: FoxCommand) async throws { try await fixture.send(command) }
+  func providers() async throws -> [Provider] { [] }
+  func folders(_ partialPath: String) async throws -> [ServerFolder] { [] }
+  func terminals() -> AsyncThrowingStream<[TerminalInfo], Error> { fixture.terminals() }
+  func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession { WorkspacePictureTerminal(1) }
+  func directory(_ id: String) async -> String? { "/sample/trail-map" }
+  func checkout(_ cwd: String) async throws -> Checkout {
+    try JSONDecoder().decode(Checkout.self, from: Data("""
+      {"isRepo":true,"hasPrimaryRemote":true,"isDefaultRef":true,"refName":"main","workingTree":{"files":[
+      {"path":"distance.ts","insertions":2,"deletions":1},
+      {"path":"preview.html","insertions":23,"deletions":0}]}}
+      """.utf8))
+  }
+  func patch(_ cwd: String, path: String) async throws -> String {
+    switch path {
+    case "distance.ts":
+      """
+      diff --git a/distance.ts b/distance.ts
+      --- a/distance.ts
+      +++ b/distance.ts
+      @@ -1,3 +1,4 @@
+       export function distance(a: number, b: number) {
+      -  return Math.abs(a - b);
+      +  const difference = a - b;
+      +  return Math.abs(difference);
+       }
+      """
+    default:
+      """
+      diff --git a/preview.html b/preview.html
+      --- /dev/null
+      +++ b/preview.html
+      @@ -0,0 +1,6 @@
+      +<!doctype html>
+      +<html lang="en">
+      +<title>Trail map</title>
+      +<h1>Trail map</h1>
+      +<p>Routes around Cedar Ridge</p>
+      +</html>
+      """
+    }
+  }
+  func readiness(_ project: String, _ chat: String) async throws -> Readiness { throw FoxClientError.rejected("Sample data unavailable.") }
+  func modules(_ project: String, _ chat: String) async throws -> ModuleMap { throw FoxClientError.rejected("Sample data unavailable.") }
+  func decisions(_ project: String, query: String, cursor: Int?, reference: String?) async throws -> Decisions {
+    throw FoxClientError.rejected("Sample data unavailable.")
+  }
+  func asset(_ resource: [String: String]) async throws -> Data { throw FoxClientError.rejected("Sample data unavailable.") }
 }

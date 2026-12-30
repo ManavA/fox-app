@@ -328,7 +328,7 @@ extension Workspace {
     return actions
   }
 
-  private func changePaletteAppearance(_ change: (inout Preferences) -> Void) {
+  func changePaletteAppearance(_ change: (inout Preferences) -> Void) {
     let root = owner?.root
     let settings = root?.preferences?.contentView as? Settings ?? Settings(root?.workspace ?? self)
     settings.change(change)

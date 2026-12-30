@@ -75,6 +75,19 @@ indirect enum Layout: Codable, Equatable {
       return .split(key, axis, ratio, first, last)
     }
   }
+  func equalized() -> Self {
+    guard case .split(let id, let down, _, let first, let second) = self else { return self }
+    let firstCount = CGFloat(first.leaves.count)
+    return .split(id, down, firstCount / CGFloat(leaves.count), first.equalized(), second.equalized())
+  }
+
+  func resizing(_ pane: Pane, by delta: CGFloat) -> Self {
+    guard case .split(let id, let down, let ratio, let first, let second) = self else { return self }
+    if first == .pane(pane) { return resized(id, ratio + delta) }
+    if second == .pane(pane) { return resized(id, ratio - delta) }
+    return .split(id, down, ratio, first.resizing(pane, by: delta), second.resizing(pane, by: delta))
+  }
+
   func resized(_ id: UUID, _ f: CGFloat) -> Self {
     guard case .split(let key, let axis, let ratio, let a, let b) = self else { return self }
     return .split(
@@ -86,6 +99,11 @@ struct Tabs: Codable {
   var active: String?
   var layouts = [String: Layout]()
   private var focus = [String: Pane]()
+  var draftTitles = [String: String]()
+  var lastLaunch: String?
+  var hiddenTerminalLayouts = [String: Layout]()
+  var markedUnread = Set<Pane>()
+  var mutedTerminals = Set<Pane>()
   struct Closed: Codable {
     let id: String
     let layout: Layout
@@ -102,6 +120,7 @@ struct Tabs: Codable {
 
   private enum CodingKeys: String, CodingKey {
     case ids, active, layouts, focus, sideWidth, sidebar, recentlyClosed, projectOrder
+    case draftTitles, markedUnread, mutedTerminals, lastLaunch, hiddenTerminalLayouts
   }
 
   init(from decoder: Decoder) throws {
@@ -109,6 +128,11 @@ struct Tabs: Codable {
     let order = try values.decode([String].self, forKey: .ids)
     let selection = try values.decodeIfPresent(String.self, forKey: .active)
     let trees = try values.decodeIfPresent([String: Layout].self, forKey: .layouts) ?? [:]
+    hiddenTerminalLayouts = try values.decodeIfPresent([String: Layout].self, forKey: .hiddenTerminalLayouts) ?? [:]
+    lastLaunch = try values.decodeIfPresent(String.self, forKey: .lastLaunch)
+    draftTitles = try values.decodeIfPresent([String: String].self, forKey: .draftTitles) ?? [:]
+    markedUnread = try values.decodeIfPresent(Set<Pane>.self, forKey: .markedUnread) ?? []
+    mutedTerminals = try values.decodeIfPresent(Set<Pane>.self, forKey: .mutedTerminals) ?? []
     sideWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sideWidth) ?? 256
     sidebar = try values.decodeIfPresent(Bool.self, forKey: .sidebar) ?? true
     projectOrder = try values.decodeIfPresent([String].self, forKey: .projectOrder) ?? []

@@ -498,7 +498,7 @@ import FoxKit
     }
     add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) }
     }
-    add("Pane", "Move Pane to New Tab") { _, w in
+    add("Pane", "Move Pane to New Tab", "t", [.control, .option, .command]) { _, w in
       if let tab = w.tabs.active { w.separate(tab, w.selected) }
     }
     add("Pane", "Move Pane to New Window") { a, w in
@@ -739,12 +739,34 @@ import FoxKit
         if let id = w.tabs.active { w.perform(move, on: id) }
       }
       add(
-        "Pane", direction < 0 ? "Shrink Main Pane" : "Expand Main Pane", key, [.option, .command]
+        "Pane", direction < 0 ? "Shrink Focused Pane" : "Expand Focused Pane", key, [.option, .command]
       ) { _, w in
-        if let id = w.tabs.active, case .split(let key, _, let ratio, _, _) = w.tabs.layout {
-          w.tabs.layouts[id] = w.tabs.layout?.resized(key, ratio + CGFloat(direction) * 0.05)
-        }
-        w.needsLayout = true
+        guard let pane = w.selected, let tree = w.tabs.layout else { return }
+        w.arrangePanes(tree.resizing(pane, by: CGFloat(direction) * 0.05))
+      }
+    }
+    add("Pane", "Swap with Next Pane", "x", [.control, .option, .command]) { _, w in
+      guard let tree = w.tabs.layout, tree.leaves.count > 1,
+        let pane = w.selected, let index = tree.leaves.firstIndex(of: pane)
+      else { return }
+      w.arrangePanes(tree.swapping(pane, tree.leaves[(index + 1) % tree.leaves.count]))
+    }
+    for (name, arrow, side): (String, Int, PaneDrop) in [
+      ("Left", NSLeftArrowFunctionKey, .left), ("Right", NSRightArrowFunctionKey, .right),
+      ("Top", NSUpArrowFunctionKey, .top), ("Bottom", NSDownArrowFunctionKey, .bottom),
+    ] {
+      add("Pane", "Move Pane to " + name, String(UnicodeScalar(arrow)!), [.control, .option, .command]) {
+        _, w in
+        guard let pane = w.selected, let rest = w.tabs.layout?.removing(pane) else { return }
+        w.arrangePanes(side.splitting(.pane(pane), beside: rest))
+      }
+    }
+    add("Pane", "Equalize Pane Sizes", "=", [.control, .option, .command]) { _, w in
+      if let tree = w.tabs.layout { w.arrangePanes(tree.equalized()) }
+    }
+    for action: TabAction in [.rename, .unread, .mute, .closeOthers, .closeRight, .closeUnused] {
+      add("Tab", action.title) { _, w in
+        if let id = w.tabs.active { w.perform(action, on: id) }
       }
     }
     add("Pane", "Split…", "\\") { _, w in w.showPalette(panes: true) }
@@ -761,7 +783,7 @@ import FoxKit
         w.addTerminal()
       }
     }
-    add("Pane", "Zoom Pane") { _, w in w.toggleZoom(w.selected) }
+    add("Pane", "Zoom Pane", "z", [.control, .option, .command]) { _, w in w.toggleZoom(w.selected) }
     #if !FOX_STORE
       add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showBrowser() }
     #endif

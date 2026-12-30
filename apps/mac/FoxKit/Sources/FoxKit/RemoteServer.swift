@@ -128,6 +128,16 @@ public final class RemoteServer: FoxServer {
   public func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> {
     AsyncThrowingStream { c in Task { [link] in await link.subscribe(.chat(id, c)) } }
   }
+  package func terminalTabIsUnused(_ ref: TerminalRef) async throws -> Bool {
+    struct Input: Encodable, Sendable {
+      let threadId, terminalId: String
+      let checkUnused = true
+    }
+    struct Result: Decodable, Sendable { let unused: Bool? }
+    let result: Result = try await read("terminal.inspectTab",
+      Input(threadId: ref.chatID, terminalId: ref.terminalID))
+    return result.unused == true
+  }
   public func send(_ command: FoxCommand) async throws { try await link.dispatch(command) }
   public func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession {
     RemoteTerminal(server: self, ref: ref, size: size)
@@ -328,21 +338,26 @@ extension Link {
       try await call(
         Wire.dispatch,
         Rollback(commandId: key, threadId: id, scopeId: scope, checkpointId: checkpoint))
-    case .openTerminal(let ref, let cwd, let size, let selection):
+    case .openTerminal(let ref, let cwd, let size, let selection, let worktree):
       struct Open: Encodable {
         let threadId, terminalId, cwd: String
         let cols, rows: Int
         let nativeAgentAction: String?
         let nativeModelSelection: FoxModel?
+        let worktreePath: String?
       }
       try await call(
         Wire.open,
         Open(
           threadId: ref.chatID, terminalId: ref.terminalID, cwd: cwd, cols: size.cols,
           rows: size.rows, nativeAgentAction: ref.agent == nil ? nil : "start",
-          nativeModelSelection: selection))
+          nativeModelSelection: selection, worktreePath: worktree))
     case .closeTerminal(let ref):
       try await call(Wire.close, ["threadId": ref.chatID, "terminalId": ref.terminalID])
+    case .renameTerminal(let ref, let name):
+      try await call("terminal.rename", [
+        "threadId": Optional(ref.chatID), "terminalId": Optional(ref.terminalID), "name": name,
+      ])
     case .message(let id, let text):
       try await dispatch(.deliver(id, text: text))
     case .deliver(let id, let text, let attachments, let mode, let freshContext):

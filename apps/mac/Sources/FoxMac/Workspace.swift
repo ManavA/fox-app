@@ -125,7 +125,7 @@ final class Workspace: Surface {
         guard case .terminal(let chat, let id) = pane,
           let info = terminals.first(where: { $0.threadId == chat && $0.terminalId == id })
         else { continue }
-        host.name(host.program, folder: (info.cwd as NSString).lastPathComponent)
+        host.name(info.label, folder: (info.cwd as NSString).lastPathComponent)
       }
       rebuildStrip()
     }
@@ -185,7 +185,7 @@ final class Workspace: Surface {
     self?.toggleSidebar()
   }
   lazy var split = SidebarAction("Split", "rectangle.split.2x1", s) { [weak self] in
-    self?.showPalette(panes: true)
+    self?.showWorkspaceSplitMenu()
   }
   let rail = SidebarSurface(), bar = TabScroll(), strip = TabStrip()
   let divider = DragHandle()
@@ -448,7 +448,7 @@ final class Workspace: Surface {
     for button in [newChatAction, add] { button.apply(s) }
     sidebarShortcuts()
     settings.run = { [weak self] in self?.performCommand("Settings…") }
-    newTab.run = { [weak self] in self?.newChat() }
+    newTab.run = { [weak self] in self?.showWorkspaceLaunchMenu() }
   }
   static func footerSymbol(pullRequest: Bool) -> NSImage {
     let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
@@ -589,13 +589,16 @@ final class Workspace: Surface {
       return
     }
     let previous = tabs.active
+    let former = selected
     tabs.open(id)
     rememberPreviousTab(previous)
     displayTab()
+    commitTabVisit(from: former)
     focus(selected)
   }
   func selectTab(_ id: String) {
     guard tabs.layouts[id] != nil else { return }
+    let former = selected
     if id != tabs.active {
       overlay = false
       zoomed = nil
@@ -605,6 +608,7 @@ final class Workspace: Surface {
       displayTab()
     }
     revealActiveTab()
+    commitTabVisit(from: former)
     focus(selected)
   }
   func close(_ id: String) {
@@ -704,6 +708,7 @@ final class Workspace: Surface {
   var tabCells = [String: WorkspaceTab]()
   var lastTabViewport: CGFloat = 0
   var scrollActiveTab = true
+  weak var workspaceMenu: WorkspaceMenuView?
   var dragSession: WorkspaceDrag?
   let dropHighlight = DragDecoration(), dragPreview = DragDecoration()
   let insertionMark = DragDecoration()
@@ -835,7 +840,7 @@ final class Workspace: Surface {
     rail.put(status, statusLeft, h - 31, rw - statusLeft - 8, 22)
     put(divider, rw - 3, 42, 6, h - 42)
     let room = w - sw
-    let nav = sw > 0 ? sw + 5 : lights + 38
+    let nav = sw > 0 ? sw + 8 : lights + 38
     let left = nav
     let scratch = focused?.isScratchChat == true
     let projectName = scratch ? "No project" : chromeProject?.name ?? focused?.draft.newChat?.folder.map {
@@ -852,14 +857,15 @@ final class Workspace: Surface {
     let changesWidth = current == nil ? 0 : rightPanel.intrinsicContentSize.width + 10
     let detailsWidth: CGFloat = current == nil ? 0 : 28
     let hasWorkspaceTab = !tabs.ids.isEmpty
+    let hasSplitMenu = !workspaceSplitSurfaces.isEmpty || leaves.count > 1
     let controls: [(ActionButton, CGFloat)] = [
       (projectMenu, projectWidth), (foxMenu, hasWorkspaceTab && !scratch ? 28 : 0), (details, detailsWidth),
       (rightPanel, changesWidth + (changesWidth > 0 ? 12 : 0)),
-      (terminalDrawer, current == nil ? 0 : 29), (split, hasWorkspaceTab ? 64 : 0),
+      (terminalDrawer, current == nil ? 0 : 29), (split, hasSplitMenu ? 62 : 0),
     ]
     let toolbarLeft = w - 6 - controls.reduce(0) { $0 + $1.1 }
-    put(header, sw, 0, room, 42)
-    header.put(headerRule, 0, 41, room, 1)
+    put(header, sw, 0, room, 44)
+    header.put(headerRule, 0, 43.5, room, 0.5)
     sidebarName.textColor = s.sidebarText
     sidebarName.isHidden = rw < 180
     let sidebarNameHeight = ceil(sidebarName.fittingSize.height)
@@ -879,7 +885,7 @@ final class Workspace: Surface {
     put(undoClose, newTab.frame.maxX, 6, 28, 28)
     notice.isHidden = warning.isEmpty
     put(notice, sw + 10, 44, room - 20, 22)
-    let top: CGFloat = warning.isEmpty ? 42 : 70
+    let top: CGFloat = warning.isEmpty ? 44 : 70
     #if FOX_STORE
       let maximized = inspector?.maximized == true
       let reserved = maximized ? Int(room) : inspector != nil && room >= 920 ? 500 : 0
