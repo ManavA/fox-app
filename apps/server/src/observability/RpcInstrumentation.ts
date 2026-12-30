@@ -119,6 +119,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.pairingMemoryConnect]: "pairing",
   [WS_METHODS.pairingMemorySyncNow]: "pairing",
   [WS_METHODS.serverGetSettings]: "server",
+  [WS_METHODS.decisionStatus]: "decisionEngine",
+  [WS_METHODS.decisionAction]: "decisionEngine",
   [WS_METHODS.threadHandoffOptions]: "threadHandoff",
   [WS_METHODS.threadHandoffStart]: "threadHandoff",
   [WS_METHODS.threadHandoffCancel]: "threadHandoff",

@@ -101,6 +101,7 @@ it("lists fitting models first and offers explicit download and cancel actions",
         ...status,
         models: [
           { ...model, download: { ...model.download, state: "downloading", downloadedBytes: 5 } },
+          { ...model, entry: { ...model.entry, id: "other", name: "Other example" } },
         ],
       }}
       onAction={act}
@@ -109,6 +110,9 @@ it("lists fitting models first and offers explicit download and cancel actions",
   await expect
     .element(screen.getByRole("progressbar", { name: "Downloading Local example" }))
     .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Download Other example" }))
+    .toBeDisabled();
   await screen.getByRole("button", { name: "Pause download of Local example" }).click();
   expect(actions).toEqual([
     { action: "download", modelId: "local" },
@@ -180,6 +184,33 @@ it("offers trial, selection, and removal only after the model is installed", asy
   ]);
 });
 
+it("puts a running or failed trial above the model list", async () => {
+  const running = { ...status, trialRunning: true };
+  const failed = { ...status, trialError: "Fox could not finish the trial." };
+  const onAction = () => {};
+  await using screen = await render(<LocalModelsSettings status={running} onAction={onAction} />);
+  const models = screen.getByRole("heading", { name: "Small choices" });
+  const precedesModels = (notice: Element) =>
+    Boolean(notice.compareDocumentPosition(models.element()) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  expect(precedesModels(screen.getByRole("status").element())).toBe(true);
+  await screen.rerender(<LocalModelsSettings status={failed} onAction={onAction} />);
+  expect(precedesModels(screen.getByRole("alert").element())).toBe(true);
+});
+
+it("turns the selected model back on without resetting its decisions", async () => {
+  const actions: DecisionAction[] = [];
+  const installed = { ...model, download: { ...model.download, state: "installed" as const } };
+  await using screen = await render(
+    <LocalModelsSettings
+      status={{ ...status, settings: { ...status.settings, enabled: false }, models: [installed] }}
+      onAction={(action) => actions.push(action)}
+    />,
+  );
+  await screen.getByRole("button", { name: "Turn on Local example" }).click();
+  expect(actions).toEqual([{ action: "enabled", enabled: true }]);
+});
+
 it("offers a way to discard a failed partial download and explains how to set up the runner", async () => {
   const actions: DecisionAction[] = [];
   await using screen = await render(
@@ -207,6 +238,28 @@ it("offers a way to discard a failed partial download and explains how to set up
     { action: "remove", modelId: "local" },
   ]);
 });
+
+it.each([
+  ["unsupported", "This model requires Apple Silicon or supported Linux graphics."],
+  ["linux-graphics", "Fox could not read the memory available for local models."],
+] as const)(
+  "shows why models are unavailable on %s before the list is expanded",
+  async (platform, reason) => {
+    await using screen = await render(
+      <LocalModelsSettings
+        status={{
+          ...status,
+          hardware: { ...status.hardware, platform, memoryBytes: null },
+          models: [
+            { ...model, fit: { ...model.fit, compatible: false, rating: "does-not-fit", reason } },
+          ],
+        }}
+        onAction={() => {}}
+      />,
+    );
+    await expect.element(screen.getByText(reason)).toBeVisible();
+  },
+);
 
 it("can download the runner again when model files are already present", async () => {
   const actions: DecisionAction[] = [];

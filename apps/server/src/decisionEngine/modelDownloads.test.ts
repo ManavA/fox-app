@@ -74,6 +74,26 @@ test("cancellation preserves partial bytes without exposing them as installed", 
   await NodeAssert.rejects(downloads.acquire(fixtureModel.id), /not installed/);
 });
 
+test("a lost connection explains how to resume a model download", async (context) => {
+  const dataDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "fox-model-offline-"));
+  context.onTestFinished(() => NodeFSP.rm(dataDir, { recursive: true, force: true }));
+  const directory = NodePath.join(dataDir, "models", fixtureModel.id, fixtureModel.revision);
+  await NodeFSP.mkdir(directory, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(directory, "model.gguf.part"), weights.subarray(0, 4));
+  const downloads = new LocalModelDownloads({
+    dataDir,
+    getModel: () => fixtureModel,
+    fetch: async () => {
+      throw new TypeError("fetch failed");
+    },
+  });
+  await downloads.start(fixtureModel.id);
+  const status = await downloads.waitForIdle(fixtureModel.id);
+  NodeAssert.equal(status.state, "failed");
+  NodeAssert.match(status.error ?? "", /check your internet connection, then try again/i);
+  NodeAssert.equal(status.downloadedBytes, 4);
+});
+
 test("a wrong hash is discarded and untrusted redirects are never fetched", async (context) => {
   const dataDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "fox-models-"));
   context.onTestFinished(() => NodeFSP.rm(dataDir, { recursive: true, force: true }));

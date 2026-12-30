@@ -286,6 +286,8 @@ describe("settingsNavGroups", () => {
       "Agent defaults",
       "Tools",
       "Learning",
+      "Local models",
+      "Decision engine",
       "Computer control",
       "Projects",
       "Source control & issues",

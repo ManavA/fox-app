@@ -15555,7 +15555,6 @@
   "36dcbdfecc0d78f1": ["Te submoduły nadal mają swoje zmiany: ", ["names"], ". Sprawdź je samodzielnie."],
   "f98f2bbd187874ad": ["Te submoduły nadal mają swoje zmiany: ", ["names"], ". Aby je cofnąć, najpierw zatrzymaj wszystkich agentów w tym folderze, a potem uruchom to w terminalu. Pliki dodane od tego czasu zostaną."],
   "4546893ce077a93f": ["Fox nie uruchomił hooków commita: ", ["hooks"]],
-  "b447d6cc43e835b5": "Włącz",
   "080bfd8ab68f8753": ["Wznów pobieranie ", ["name"]],
   "61a3d1ef248832b0": ["Pobierz ", ["name"]],
   "c2a488045eec8479": "Program uruchamiający zatrzymany",
@@ -15589,24 +15588,9 @@
   "f39d879d3d5ea5b9": "Na tym komputerze",
   "ce0558b3d242cb2c": "Zaktualizuj to środowisko, aby użyć wbudowanego generatora tekstu.",
   "fa26305507cc6941": "Układ Apple",
-  "0addddbe685982af": [
-    [
-      "memory"
-    ],
-    " GB pamięci"
-  ],
-  "ac5c0699f2bf9135": [
-    [
-      "free"
-    ],
-    " GB wolnego miejsca"
-  ],
-  "185a03928db1db14": [
-    "Ten komputer: ",
-    [
-      "hardware"
-    ]
-  ],
+  "0addddbe685982af": [["memory"], " GB pamięci"],
+  "ac5c0699f2bf9135": [["free"], " GB wolnego miejsca"],
+  "185a03928db1db14": ["Ten komputer: ", ["hardware"]],
   "762d4363369e82da": "Ten komputer: brak informacji o sprzęcie",
   "02b06b6febd20125": "Drobne decyzje",
   "ee0a00dc1e620f5e": "Tytuły i opisy commitów",
@@ -15615,36 +15599,10 @@
   "cee55f65dad23097": "Wypróbuj na tym komputerze",
   "990bfca747769ae2": "Pisze na tym komputerze tytuły rozmów, opisy commitów i treści pull requestów.",
   "ad0c2496f53ad505": "Pomaga rozpoznawać pytania agentów, dobierać zapisane wskazówki i ustalać kolejność sprawdzania wywołujących.",
-  "c9208c87980a3e8f": [
-    [
-      "size"
-    ],
-    " GB, ",
-    [
-      "license"
-    ]
-  ],
-  "2cbf081562042e0c": [
-    [
-      "tryLabel"
-    ],
-    ": ",
-    [
-      "name"
-    ]
-  ],
-  "263a68303cccdf1c": [
-    "Operacje dla ",
-    [
-      "name"
-    ]
-  ],
-  "0296cd31e7e43dfc": [
-    [
-      "progress"
-    ],
-    " procent"
-  ],
+  "c9208c87980a3e8f": [["size"], " GB, ", ["license"]],
+  "2cbf081562042e0c": [["tryLabel"], ": ", ["name"]],
+  "263a68303cccdf1c": ["Operacje dla ", ["name"]],
+  "0296cd31e7e43dfc": [["progress"], " procent"],
   "114b17de5d4b8a92": "Sprawdzanie pliku",
   "11fbf275fa170b96": "Wybierz Na tym komputerze w Ustawienia → Dostawcy dla każdego zadania tekstowego, które chcesz mu powierzyć.",
   "c0c04933e2aa4ab4": "Lepszy od reguł na tym komputerze",
@@ -15654,71 +15612,18 @@
   "f7fa329011e13dd6": "Agent z pośrednio zadanym pytaniem pojawia się w sekcji Wymaga uwagi.",
   "67c38c6964043315": "Na początku rozmowy agent może otrzymać zapisaną wskazówkę pasującą do zadania.",
   "e2defbdf3150c84b": "Sprawdzanie najistotniejszych wywołujących jest na początku listy.",
-  "15dca4b4f0a4f51e": [
-    "Błędne: ",
-    [
-      "wrong"
-    ],
-    ", niepewne: ",
-    [
-      "unsure"
-    ],
-    ", szkodliwe: ",
-    [
-      "harmful"
-    ]
-  ],
-  "c8671ca8f057c183": [
-    "Wywołania modelu: ",
-    [
-      "calls"
-    ],
-    ", mediana: ",
-    [
-      "median"
-    ],
-    " ms"
-  ],
+  "15dca4b4f0a4f51e": ["Błędne: ", ["wrong"], ", niepewne: ", ["unsure"], ", szkodliwe: ", ["harmful"]],
+  "c8671ca8f057c183": ["Wywołania modelu: ", ["calls"], ", mediana: ", ["median"], " ms"],
   "e8f853ea51321f6c": "model",
   "ce1ed92f705dc093": "Włączono po próbie",
   "9d1287db888f6bcb": "Pozostawiono wyłączone po próbie",
-  "e75d06659574f1b5": [
-    "Z regułami: ",
-    [
-      "right"
-    ],
-    " z ",
-    [
-      "total"
-    ],
-    "."
-  ],
-  "975a55ff9e4a0abc": [
-    "Z modelem ",
-    [
-      "model"
-    ],
-    ": ",
-    [
-      "right"
-    ],
-    " z ",
-    [
-      "total"
-    ],
-    "."
-  ],
+  "e75d06659574f1b5": ["Z regułami: ", ["right"], " z ", ["total"], "."],
+  "975a55ff9e4a0abc": ["Z modelem ", ["model"], ": ", ["right"], " z ", ["total"], "."],
   "be6d19e415f0572e": "Szczegóły próby",
   "1df1e192a1af0cd3": "Pierwszy zestaw",
   "42c31bba1d3d79aa": "Niezależny zestaw",
   "8ecb3d65dd6a4bb5": "Reguły wystarczyły",
-  "b188f740991dcfb2": [
-    "Model, ",
-    [
-      "confidence"
-    ],
-    " procent pewności"
-  ],
+  "b188f740991dcfb2": ["Model, ", ["confidence"], " procent pewności"],
   "6d1433c7ab71db75": "Brak pewności, bez zmian",
   "d3f14bae0a5b1fab": [["free"], " z ", ["total"], " GB wolnej pamięci graficznej"],
   "ab08aafbad377d0b": [["size"], " GB do pobrania, łącznie z programem uruchamiającym"],
