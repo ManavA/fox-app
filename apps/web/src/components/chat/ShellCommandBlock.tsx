@@ -207,7 +207,7 @@ export function ShellCommandBlock({
   const code = withVisibleControlCharacters(command ?? "");
   const hasCommand = code.trim().length > 0;
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-code text-(length:--font-size-code,var(--text-xs)) select-text terminal-look:rounded-none terminal-look:border-0 terminal-look:border-s terminal-look:bg-transparent">
+    <div className="overflow-hidden rounded-lg border border-border bg-(--output-background) [--output-background:var(--code-background)] text-(length:--font-size-code,var(--text-xs)) select-text terminal-look:rounded-none terminal-look:border-0 terminal-look:border-s terminal-look:[--output-background:var(--work-log-background,var(--background))]">
       {hasCommand || status ? (
         <div className="flex items-baseline gap-2 bg-foreground/5 px-3 py-1.5">
           {hasCommand ? (

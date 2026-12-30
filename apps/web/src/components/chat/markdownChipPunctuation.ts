@@ -39,7 +39,7 @@ export function rehypeChipPunctuation() {
         type: "element",
         tagName: "span",
         properties: {
-          className: ["has-[[data-slot=context-chip-label]]:whitespace-nowrap"],
+          className: ["chat-markdown-chip-punctuation"],
         },
         children: [previous, { type: "text", value: punctuation }],
       };

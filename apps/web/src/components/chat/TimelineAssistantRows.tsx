@@ -57,7 +57,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
   const finalAnswer = row.showAssistantMeta || row.assistantMetaBelow;
-  const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
+  const messageText = emptyResponse ? gt`(empty response)` : text;
 
   return (
     <>
