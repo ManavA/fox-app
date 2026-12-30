@@ -4,7 +4,7 @@ import FoxKit
 extension Workspace {
   func inspector(_ title: String) -> Inspector? {
     inspector?.dismiss()
-    guard let chat = selected?.chatID ?? current?.id, let remote = server as? any ProjectReader,
+    guard let chat = contextChat?.id, let remote = server as? any ProjectReader,
       connected
     else {
       report("Connect and open a chat first.")

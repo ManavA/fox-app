@@ -93,6 +93,7 @@ final class Transcript: OverlayScroll {
   private var changed = Set<Int>()
   private var expanded = Set<String>()
   private var groupSizes = [Int: Int]()
+  private var indentedRows = Set<Int>()
   #if !FOX_STORE
     var rewind: ((ChatMessage) -> Void)?
     private(set) var showToolDetails = false
@@ -126,6 +127,8 @@ final class Transcript: OverlayScroll {
       for j in i..<(i + count) where heights[j] == 0 { heights[j] = ActivityRow.minimumHeight }
       changed.insert(i)
     }
+    changed.formUnion(indentedRows)
+    indentedRows.removeAll(keepingCapacity: true)
     groupSizes.removeAll(keepingCapacity: true)
     var cursor = 0
     while cursor < items.count {
@@ -138,7 +141,11 @@ final class Transcript: OverlayScroll {
       guard cursor > i + 1 else { continue }
       groupSizes[i] = cursor - i
       changed.insert(i)
-      if !openedGroups.contains(items[i].id) {
+      if openedGroups.contains(items[i].id) {
+        let range = i..<cursor
+        indentedRows.formUnion(range)
+        changed.formUnion(range)
+      } else {
         for j in (i + 1)..<cursor {
           heights[j] = 0
           visible.removeValue(forKey: j)?.removeFromSuperview()
@@ -199,6 +206,7 @@ final class Transcript: OverlayScroll {
     heights = items.map { $0.role == .tool ? ActivityRow.minimumHeight : 64 }
     offsets = Array(repeating: 0, count: items.count + 1)
     groupSizes.removeAll()
+    indentedRows.removeAll()
     regroup()
   }
   private func reindex(_ start: Int) {
@@ -370,6 +378,7 @@ final class Transcript: OverlayScroll {
             item, width: w, style: style, open: expanded.contains(id), answer: answers[id],
             agent: agent, root: root, proposal: proposal,
             groupCount: groupSizes[i], showGroup: openedGroups.contains(id),
+            insideGroup: indentedRows.contains(i),
             toggleGroup: { [weak self] in self?.toggleGroup(id) },
             failure: failures[proposal?.id ?? id],
             toggle: { [weak self] in self?.toggle(id) },

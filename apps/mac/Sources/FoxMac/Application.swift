@@ -110,7 +110,7 @@ import FoxKit
     workspace.changed = { [weak self] in
       guard let self else { return }
       scheduleSave()
-      main.title = workspace.current?.title ?? clientName
+      main.title = workspace.selected.map(workspace.paneTitle) ?? clientName
       main.subtitle =
         workspace.shell.projects.first { $0.id == workspace.current?.projectID }?.name ?? ""
     }
@@ -197,6 +197,7 @@ import FoxKit
       do {
         for try await info in server.terminals() {
           workspace?.terminals = info
+          self?.children.forEach { $0.workspace.terminals = info }
           #if !FOX_STORE
             self?.hasTerminalList = true
           #endif
@@ -206,6 +207,7 @@ import FoxKit
           self?.hasTerminalList = false
         #endif
         workspace?.terminals = []
+        self?.children.forEach { $0.workspace.terminals = [] }
       }
     }
   }
@@ -505,7 +507,7 @@ import FoxKit
     }
     for n in 1...9 {
       add("Tab", "Select Tab \(n)", String(n)) { _, w in
-        if w.tabs.ids.count >= n { w.open(w.tabs.ids[n - 1]) }
+        w.selectTabNumber(n)
       }
     }
     add("Chat", "Focus Composer", "l") { a, w in a.main.makeFirstResponder(w.focused?.editor) }
@@ -531,19 +533,13 @@ import FoxKit
     for direction in [-1, 1] {
       let key = direction < 0 ? "[" : "]"
       add("Tab", direction < 0 ? "Previous Tab" : "Next Tab", key, [.shift, .command]) { _, w in
-        if w.terminal != nil && w.leaves.count > 1 {
-          w.cycle(direction)
-          return
-        }
-        let ids = w.tabs.ids
-        guard let i = ids.firstIndex(of: w.tabs.active ?? "") else { return }
-        w.open(ids[(i + direction + ids.count) % ids.count])
+        w.cycleTab(direction)
       }
-      add("Tab", direction < 0 ? "Move Tab Left" : "Move Tab Right", key, [.control, .command]) {
+      let move: TabAction = direction < 0 ? .moveLeft : .moveRight
+      let shortcut = Binding.moveTab(direction)
+      add("Tab", move.title, shortcut.key, NSEvent.ModifierFlags(rawValue: shortcut.flags)) {
         _, w in
-        guard let id = w.tabs.active, let index = w.tabs.ids.firstIndex(of: id) else { return }
-        w.tabs.move(id, to: index + direction)
-        w.displayTab()
+        if let id = w.tabs.active { w.perform(move, on: id) }
       }
       add(
         "Pane", direction < 0 ? "Shrink Main Pane" : "Expand Main Pane", key, [.option, .command]
@@ -570,7 +566,7 @@ import FoxKit
     }
     add("Pane", "Zoom Pane", "\r", [.shift, .command]) { _, w in w.toggleZoom(w.selected) }
     #if !FOX_STORE
-      add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showPanel(.web) }
+      add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showBrowser() }
     #endif
     for step in [-1, 1] {
       add(
@@ -579,13 +575,20 @@ import FoxKit
       ) { _, w in w.cycle(step) }
     }
     #if !FOX_STORE
-      add("Pane", "Focus Web Address", "l", [.command, .option]) { a, w in
-        if let web = w.secondary as? Browser { a.main.makeFirstResponder(web.address) }
+      add("Pane", "Focus Web Address", "l", [.command, .option]) { _, w in
+        if w.selected?.isBrowser == true {
+          w.focus(w.selected)
+        } else if let browser = w.leaves.first(where: \.isBrowser) {
+          w.focus(browser)
+        }
       }
       add("Pane", "Reload Preview", "r") { _, w in
         if let key = w.selected { (w.panes[key]?.content as? Browser)?.page?.reload() }
       }
-      add("Pane", "Back in Browser") { _, w in (w.secondary as? Browser)?.page?.goBack() }
+      add("Pane", "Back in Browser") { _, w in
+        let browser = w.selected?.isBrowser == true ? w.selected : w.leaves.first(where: \.isBrowser)
+        if let browser { (w.panes[browser]?.content as? Browser)?.page?.goBack() }
+      }
     #else
       add(clientName, "Privacy Policy…") { _, _ in StoreWelcome.privacy() }
       if root.destination == nil { items.removeAll { $0.title == "Sign Out" } }

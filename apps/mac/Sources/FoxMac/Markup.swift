@@ -272,6 +272,8 @@ final class ActivityRow: ActionButton {
   let verb = NSTextField(labelWithString: "")
   let subject = NSTextField(labelWithString: "")
   private let exit = NSTextField(labelWithString: "")
+  static let iconColumn: CGFloat = 18
+  private let progress = NSImageView()
   private let duration = NSTextField(labelWithString: "")
   private let additions = NSTextField(labelWithString: "")
   private let deletions = NSTextField(labelWithString: "")
@@ -285,7 +287,7 @@ final class ActivityRow: ActionButton {
   func bind(
     width: CGFloat, style: Style, title: String, value: String? = nil,
     trailing: (String?, String?, String?, String?) = (nil, nil, nil, nil),
-    open: Bool, toggle: @escaping () -> Void
+    running: Bool = false, open: Bool, toggle: @escaping () -> Void
   ) -> CGFloat {
     isBordered = false
     self.title = ""
@@ -311,6 +313,7 @@ final class ActivityRow: ActionButton {
       label.font = font
       label.stringValue = text ?? ""
       label.textColor = color
+      label.lineBreakMode = .byClipping
       label.isHidden = text == nil
     }
     chevron.image = NSImage(
@@ -318,7 +321,8 @@ final class ActivityRow: ActionButton {
     )?.withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
     chevron.contentTintColor = style.muted
     let fullTitle =
-      ([verb.stringValue, value] + metadata.map { $0.isHidden ? nil : $0.stringValue })
+      ([verb.stringValue, value, running ? "In progress" : nil]
+      + metadata.map { $0.isHidden ? nil : $0.stringValue })
       .compactMap { $0 }.joined(separator: ", ")
     toolTip = fullTitle
     setAccessibilityLabel((open ? "Collapse " : "Expand ") + fullTitle)
@@ -334,16 +338,24 @@ final class ActivityRow: ActionButton {
     }
     put(chevron, 0, (height - 12) / 2, 12, 12)
     var right = width
+    progress.isHidden = !running
+    if running {
+      progress.image = NSImage(systemSymbolName: "circle.dotted", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+      progress.contentTintColor = style.blue
+      put(progress, width - 14, (height - 14) / 2, 14, 14)
+      right -= 22
+    }
     for label in metadata.reversed() where !label.isHidden {
-      let natural = ceil(label.intrinsicContentSize.width)
+      let natural = ceil(label.intrinsicContentSize.width) + 2
       right -= natural
       place(label, x: right, width: natural)
       right -= 8
     }
-    let left: CGFloat = 18
-    let verbWidth = min(ceil(verb.intrinsicContentSize.width) + 6, max(0, right - left))
-    place(verb, x: left, width: verbWidth)
-    let subjectX = min(right, left + verbWidth + 6)
+    let left = Self.iconColumn
+    let verbTextWidth = ceil(verb.intrinsicContentSize.width)
+    let subjectX = min(right, left + verbTextWidth + 6)
+    place(verb, x: left, width: subjectX - left)
     subject.isHidden = subject.stringValue.isEmpty
     place(subject, x: subjectX, width: right - subjectX)
     return height
@@ -363,7 +375,7 @@ final class MessageRow: Surface {
   func bind(
     _ item: ChatMessage, width: CGFloat, style s: Style, open: Bool, answer: String?,
     agent: String, root: String?, proposal: ChatMessage?, groupCount: Int?, showGroup: Bool,
-    toggleGroup: @escaping () -> Void, failure: String?,
+    insideGroup: Bool = false, toggleGroup: @escaping () -> Void, failure: String?,
     toggle: @escaping () -> Void, respond: @escaping (String) -> Void, topGap: CGFloat = 0
   ) -> CGFloat {
     for child in box.subviews
@@ -409,6 +421,7 @@ final class MessageRow: Surface {
       }
     }
     disclosureButton.isHidden = !disclosure
+    let activityInset = insideGroup ? ActivityRow.iconColumn : 0
     if disclosure {
       let (verb, subject) = item.activityTitle
       let relative = subject.map { name in
@@ -416,9 +429,10 @@ final class MessageRow: Surface {
         return String(name.dropFirst(root.count + 1))
       }
       let height = disclosureButton.bind(
-        width: w, style: s, title: verb, value: relative, trailing: item.activityMetadata,
+        width: w - activityInset, style: s, title: verb, value: relative,
+        trailing: item.activityMetadata, running: item.activityInProgress,
         open: open, toggle: toggle)
-      box.put(disclosureButton, 0, y, w, height)
+      box.put(disclosureButton, activityInset, y, w - activityInset, height)
       y += height
       if open { y += 4 }
     }
@@ -475,7 +489,7 @@ final class MessageRow: Surface {
       }
       body.attributedStringValue = value
       body.setAccessibilityLabel(user ? "You" : item.role.rawValue.capitalized)
-      let bodyInset: CGFloat = disclosure ? 18 : inset
+      let bodyInset = disclosure ? ActivityRow.iconColumn + activityInset : inset
       let measure = w - bodyInset - inset
       let height =
         ceil(

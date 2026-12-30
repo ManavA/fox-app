@@ -4,10 +4,18 @@ enum Pane: Codable, Hashable {
   case chat(String)
   case terminal(String, String)
   case web
+  case browser(UUID)
+  var isBrowser: Bool {
+    switch self {
+    case .web, .browser: true
+    case .chat, .terminal: false
+    }
+  }
+
   var chatID: String? {
     switch self {
     case .chat(let id), .terminal(let id, _): id
-    case .web: nil
+    case .web, .browser: nil
     }
   }
 }
@@ -22,6 +30,20 @@ indirect enum Layout: Codable, Equatable {
     case .split(_, _, _, let a, let b): a.leaves + b.leaves
     }
   }
+  static func partition(_ rect: CGRect, down: Bool, ratio: CGFloat) -> (CGRect, CGRect) {
+    let length = down ? rect.height : rect.width
+    return rect.divided(atDistance: floor(length * ratio), from: down ? .minYEdge : .minXEdge)
+  }
+
+  func frame(of pane: Pane, in rect: CGRect) -> CGRect? {
+    switch self {
+    case .pane(let value): return value == pane ? rect : nil
+    case .split(_, let down, let ratio, let first, let second):
+      let (a, b) = Self.partition(rect, down: down, ratio: ratio)
+      return first.frame(of: pane, in: a) ?? second.frame(of: pane, in: b)
+    }
+  }
+
   func adding(_ pane: Pane, beside target: Pane, down: Bool) -> Self {
     guard leaves.count < 4, !leaves.contains(pane), leaves.contains(target) else { return self }
     switch self {
@@ -48,26 +70,96 @@ indirect enum Layout: Codable, Equatable {
   }
 }
 struct Tabs: Codable {
-  var ids = [String]()
+  private(set) var ids = [String]()
   var active: String?
   var layouts = [String: Layout]()
+  private var focus = [String: Pane]()
   var layout: Layout? { active.flatMap { layouts[$0] } }
   var sideWidth: CGFloat = 288
   var sidebar = true
-  mutating func open(_ id: String) {
-    if !ids.contains(id) { ids.append(id) }
-    active = id
-    if layouts[id] == nil { layouts[id] = .pane(.chat(id)) }
+
+  init() {}
+
+  private enum CodingKeys: String, CodingKey {
+    case ids, active, layouts, focus, sideWidth, sidebar
   }
+
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    let order = try values.decode([String].self, forKey: .ids)
+    let selection = try values.decodeIfPresent(String.self, forKey: .active)
+    let trees = try values.decodeIfPresent([String: Layout].self, forKey: .layouts) ?? [:]
+    sideWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sideWidth) ?? 288
+    sidebar = try values.decodeIfPresent(Bool.self, forKey: .sidebar) ?? true
+    let savedFocus = try values.decodeIfPresent([String: Pane].self, forKey: .focus)
+    for previous in order {
+      let id = savedFocus == nil ? UUID().uuidString : previous
+      ids.append(id)
+      let tree = trees[previous] ?? .pane(.chat(previous))
+      if savedFocus == nil, tree.leaves.contains(.web) {
+        layouts[id] = tree.replacing(.web, with: .pane(.browser(UUID())))
+      } else {
+        layouts[id] = tree
+        focus[id] = savedFocus?[previous]
+      }
+      if selection == previous { active = id }
+    }
+    active = active ?? ids.first
+  }
+
+  func containing(_ pane: Pane) -> String? {
+    ids.first { layouts[$0]?.leaves.contains(pane) == true }
+  }
+
+  func focused(in id: String) -> Pane? {
+    guard let leaves = layouts[id]?.leaves else { return nil }
+    if let pane = focus[id], leaves.contains(pane) { return pane }
+    return leaves.first
+  }
+
+  mutating func remember(_ pane: Pane, in id: String) {
+    guard layouts[id]?.leaves.contains(pane) == true else { return }
+    focus[id] = pane
+  }
+
+  @discardableResult
+  mutating func open(_ chat: String) -> String {
+    let pane = Pane.chat(chat)
+    if let id = containing(pane) {
+      active = id
+      remember(pane, in: id)
+      return id
+    }
+    return insert(.pane(pane))
+  }
+
+  @discardableResult
+  mutating func insert(
+    _ layout: Layout, at index: Int? = nil, id: String = UUID().uuidString, focused: Pane? = nil
+  ) -> String {
+    ids.insert(id, at: min(ids.count, max(0, index ?? ids.count)))
+    layouts[id] = layout
+    if let focused { remember(focused, in: id) }
+    active = id
+    return id
+  }
+
   mutating func move(_ id: String, to index: Int) {
     guard let old = ids.firstIndex(of: id) else { return }
     ids.remove(at: old)
     ids.insert(id, at: max(0, min(index, ids.count)))
   }
+
+  mutating func replace(_ id: String, with tree: Layout) {
+    layouts[id] = tree
+    focus[id] = focused(in: id)
+  }
+
   mutating func close(_ id: String) {
     guard let i = ids.firstIndex(of: id) else { return }
     ids.remove(at: i)
     layouts[id] = nil
+    focus[id] = nil
     if active == id { active = ids.isEmpty ? nil : ids[min(i, ids.count - 1)] }
   }
 }

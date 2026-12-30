@@ -54,9 +54,10 @@ struct NativeThemeTests {
             id: "chat", projectID: "project", title: "Chat", status: .idle, updatedAt: .distantPast)
         ]))
     workspace.open("chat")
+    let id = try #require(workspace.tabs.active)
     let pane = Pane.terminal("chat", "terminal")
     let layout = try #require(workspace.tabs.layout)
-    workspace.tabs.layouts["chat"] = layout.adding(pane, beside: .chat("chat"), down: false)
+    workspace.tabs.layouts[id] = layout.adding(pane, beside: .chat("chat"), down: false)
     workspace.displayTab()
     let terminal = try #require(workspace.panes[pane]?.content as? TerminalView)
 

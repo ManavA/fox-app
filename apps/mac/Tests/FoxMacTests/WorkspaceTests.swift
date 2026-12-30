@@ -9,14 +9,16 @@ import Testing
 
 @Test func preserveSelection() throws {
   var tabs = Tabs()
-  for name in ["one", "two", "three"] { tabs.open(name) }
-  tabs.move("three", to: 0)
+  let one = tabs.open("one")
+  let two = tabs.open("two")
+  let three = tabs.open("three")
+  tabs.move(three, to: 0)
   let saved = try JSONEncoder().encode(tabs)
   tabs = try JSONDecoder().decode(Tabs.self, from: saved)
-  #expect(tabs.ids == ["three", "one", "two"])
-  #expect(tabs.active == "three")
-  tabs.close("three")
-  #expect(tabs.active == "one")
+  #expect(tabs.ids == [three, one, two])
+  #expect(tabs.active == three)
+  tabs.close(three)
+  #expect(tabs.active == one)
 }
 
 @Test func localWorkspaceSurvivesAnotherPort() throws {
@@ -134,8 +136,8 @@ import Testing
       Issue.record("Missing conversation")
       return
     }
-    workspace.tabs.ids = state.chats.prefix(3).map(\.id)
-    workspace.tabs.active = first.id
+    for chat in state.chats.prefix(3) { workspace.tabs.open(chat.id) }
+    workspace.tabs.open(first.id)
     workspace.update(state)
     workspace.layoutSubtreeIfNeeded()
     let transcript = try #require(workspace.primary?.transcript)
@@ -264,10 +266,10 @@ import Testing
 
 @Test func splitLimitAndRestore() throws {
   var tabs = Tabs()
-  tabs.open("chat")
+  let id = tabs.open("chat")
   let base = Pane.chat("chat")
   for i in 1...5 {
-    tabs.layouts["chat"] = tabs.layout?.adding(
+    tabs.layouts[id] = tabs.layout?.adding(
       .terminal("chat", "t\(i)"), beside: base, down: i == 2)
   }
   let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(tabs))
@@ -433,12 +435,14 @@ import Testing
   w.update(shell)
   w.open(a)
   w.open(b)
-  w.merge(a, nil, .pane(.chat(a)), b, .chat(b), false)
+  let aTab = try #require(w.tabs.containing(.chat(a)))
+  let bTab = try #require(w.tabs.containing(.chat(b)))
+  w.merge(aTab, nil, .pane(.chat(a)), bTab, .chat(b), .right)
   #expect(w.leaves == [.chat(b), .chat(a)])
-  w.tabs.layouts[b] = w.tabs.layout?.swapping(.chat(b), .chat(a))
+  w.tabs.layouts[bTab] = w.tabs.layout?.swapping(.chat(b), .chat(a))
   #expect(w.leaves == [.chat(a), .chat(b)])
   w.drafts[a]?.text = "Detach this draft"
-  w.separate(b, .chat(a))
+  w.separate(bTab, .chat(a))
   app.detach(try #require(w.tabs.active), nil)
   let child = try #require(app.children.first)
   #expect(child.workspace.leaves == [.chat(a)])
@@ -627,12 +631,14 @@ import Testing
       #expect(field.frame.minY >= 0 && field.frame.maxY <= height)
     }
     for (first, next) in zip(fields, fields.dropFirst()) {
-      #expect(first.frame.maxX < next.frame.minX)
+      #expect(first.frame.maxX <= next.frame.minX)
     }
     #expect(view.chevron.frame.maxX < view.verb.frame.minX)
     #expect(right.last?.frame.maxX == view.bounds.maxX)
     #expect(right.map(\.stringValue) == ["exit 1", "12.4 s"])
-    for label in right { #expect(label.frame.width >= label.intrinsicContentSize.width) }
+    for label in right { #expect(label.frame.width == ceil(label.intrinsicContentSize.width) + 2) }
+    let verbTextEnd = view.verb.frame.minX + ceil(view.verb.intrinsicContentSize.width)
+    #expect(view.subject.frame.minX - verbTextEnd == 6)
 
     var item = ChatMessage(id: "edit", role: .diff, text: "", createdAt: .now)
     item.detail = .diff(path: "Sources/Distance.swift", patch: "-old\n+new")
@@ -647,4 +653,352 @@ import Testing
     item.state = .interrupted
     #expect(item.activityTitle.verb == "Stopped command")
   }
+}
+
+@MainActor
+func workspaceMouse(
+  _ type: NSEvent.EventType, _ point: NSPoint, in view: NSView, clicks: Int = 1
+) throws -> NSEvent {
+  try #require(
+    NSEvent.mouseEvent(
+      with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+      windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+      clickCount: clicks, pressure: 1))
+}
+
+@Test @MainActor func tabDragThresholdAndDirection() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let server = FixtureServer()
+  var feed = server.shell().makeAsyncIterator()
+  let state = try #require(try await feed.next())
+  let app = Application(server: server, live: false)
+  let w = app.workspace
+  w.update(state)
+  for chat in state.chats.prefix(4) { w.open(chat.id) }
+  w.layoutSubtreeIfNeeded()
+  let initial = w.tabs.ids
+  let active = w.tabs.active
+  let frame = app.main.frame
+  for direction in [1, -1] {
+    let before = w.tabs.ids
+    let cell = try #require(w.tabCells[w.tabs.ids[direction > 0 ? 0 : 2]])
+    let tab = try #require(cell.subviews.first as? TabButton)
+    let start = NSPoint(x: 40, y: 10)
+    tab.mouseDown(with: try workspaceMouse(.leftMouseDown, start, in: tab))
+    tab.mouseDragged(with: try workspaceMouse(.leftMouseDragged, NSPoint(x: 43, y: 10), in: tab))
+    #expect(w.tabs.ids == before)
+    #expect(w.dragSession?.moving == false)
+    let target = NSPoint(x: start.x + CGFloat(direction) * 2.25 * w.tabWidth, y: start.y)
+    let drag = try workspaceMouse(.leftMouseDragged, target, in: tab)
+    let up = try workspaceMouse(.leftMouseUp, target, in: tab)
+    tab.mouseDragged(with: drag)
+    #expect(cell.layer?.shadowOpacity ?? 0 > 0)
+    #expect(w.strip.subviews.last === cell)
+    #expect(w.tabs.ids == before)
+    tab.mouseUp(with: up)
+    #expect(w.tabs.active == active)
+    #expect(app.main.frame == frame)
+    #expect(
+      w.tabs.ids == (direction > 0 ? [initial[1], initial[2], initial[0], initial[3]] : initial))
+    w.layoutSubtreeIfNeeded()
+  }
+  #expect(try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(w.tabs)).ids == initial)
+}
+
+@Test @MainActor func tabWidthsAndFocusedName() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let server = FixtureServer()
+  var feed = server.shell().makeAsyncIterator()
+  var state = try #require(try await feed.next())
+  let first = state.chats[0]
+  let app = Application(server: server, live: false)
+  let w = app.workspace
+  for count in [1, 4, 12, 30] {
+    state.chats = (0..<count).map { i in
+      Chat(
+        id: "test-\(i)", projectID: first.projectID, title: "Chat \(i)",
+        status: .idle, updatedAt: first.updatedAt)
+    }
+    w.tabs = Tabs()
+    state.chats.forEach { w.tabs.open($0.id) }
+    w.update(state)
+    w.layoutSubtreeIfNeeded()
+    let available = w.bounds.width - w.bar.frame.minX - 106
+    let expected = max(110, min(220, floor(available / CGFloat(count))))
+    #expect(w.tabWidth == expected)
+    #expect(w.strip.subviews.count == count)
+    #expect(w.strip.subviews.allSatisfy { $0.frame.width == expected - 2 })
+    let active = try #require(w.tabs.active.flatMap { w.tabCells[$0] })
+    #expect(w.bar.contentView.bounds.contains(active.frame))
+    #expect(w.newTab.frame.minX == w.bar.frame.maxX)
+  }
+  let tab = try #require(w.tabs.active)
+  let chat = Pane.chat(state.chats.last!.id)
+  w.showPanel(.terminal(chat.chatID!, "shell"))
+  w.showPanel(.web, down: true)
+  #expect(w.current == nil)
+  #expect(w.sidebar.active == nil)
+  w.closePane(chat)
+  #expect(w.tabs.active == tab)
+  #expect(w.selected == .web)
+}
+
+@Test func migrateChatKeyedWorkspace() throws {
+  struct LegacyTabs: Encodable {
+    let ids = ["chat", "other"]
+    let active = "chat"
+    let layouts: [String: Layout] = [
+      "chat": .split(UUID(), false, 0.5, .pane(.chat("chat")), .pane(.web))
+    ]
+    let sideWidth: CGFloat = 256
+    let sidebar = false
+  }
+  var tabs = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(LegacyTabs()))
+  let id = try #require(tabs.active)
+  #expect(UUID(uuidString: id) != nil)
+  #expect(tabs.ids.count == 2)
+  let browser = try #require(tabs.layout?.leaves.last)
+  #expect(tabs.layout?.leaves.first == .chat("chat") && browser.isBrowser)
+  #expect(tabs.layouts[tabs.ids[1]]?.leaves == [.chat("other")])
+  #expect(tabs.focused(in: id) == .chat("chat"))
+  #expect(tabs.sideWidth == 256 && !tabs.sidebar)
+  tabs.remember(browser, in: id)
+  let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(tabs))
+  #expect(restored.ids == tabs.ids)
+  #expect(restored.active == id)
+  #expect(restored.focused(in: id) == browser)
+}
+
+@MainActor
+private func tabFixture() async throws -> (Application, ShellState) {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let server = FixtureServer()
+  var feed = server.shell().makeAsyncIterator()
+  let state = try #require(try await feed.next())
+  let app = Application(server: server, live: false)
+  app.workspace.update(state)
+  return (app, state)
+}
+
+@MainActor
+func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window: NSWindow) throws
+  -> NSEvent
+{
+  try #require(
+    NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, characters: code == 48 ? "\t" : "\u{1b}",
+      charactersIgnoringModifiers: code == 48 ? "\t" : "\u{1b}", isARepeat: false, keyCode: code))
+}
+
+@Test @MainActor func escapeCancelsDragThroughEventRouting() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  for chat in state.chats.prefix(3) { w.open(chat.id) }
+  w.layoutSubtreeIfNeeded()
+  let ids = w.tabs.ids
+  let button = try #require(ids.first.flatMap { w.tabCells[$0]?.button })
+  button.mouseDown(with: try workspaceMouse(.leftMouseDown, .init(x: 30, y: 13), in: button))
+  let end = NSPoint(x: w.tabWidth * 1.9, y: 13)
+  let release = try workspaceMouse(.leftMouseUp, end, in: button)
+  button.mouseDragged(with: try workspaceMouse(.leftMouseDragged, end, in: button))
+  #expect(w.dragSession?.order != ids)
+  #expect(w.route(try workspaceKey(53, window: app.main)) == nil)
+  button.mouseUp(with: release)
+  #expect(w.dragSession == nil && w.tabs.ids == ids)
+}
+
+@Test(arguments: [PaneDrop.left, .right, .top, .bottom, .swap])
+@MainActor func tabDropPreviewMatchesTheResult(_ side: PaneDrop) async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let source = Pane.chat(state.chats[1].id)
+  let target = Pane.chat(state.chats[0].id)
+  w.open(source.chatID!)
+  let sourceID = try #require(w.tabs.active)
+  w.open(target.chatID!)
+  let targetID = try #require(w.tabs.active)
+  w.layoutSubtreeIfNeeded()
+  let button = try #require(w.tabCells[sourceID]?.button)
+  let host = try #require(w.panes[target])
+  let original = host.convert(host.bounds, to: w)
+  let x = host.bounds.width
+  let y = host.bounds.height
+  let point =
+    switch side {
+    case .left: NSPoint(x: 8, y: y / 2)
+    case .right: NSPoint(x: x - 8, y: y / 2)
+    case .top: NSPoint(x: x / 2, y: 24)
+    case .bottom: NSPoint(x: x / 2, y: y - 10)
+    case .swap: NSPoint(x: x / 2, y: y / 2)
+    }
+  let frame = app.main.frame
+  button.mouseDown(with: try workspaceMouse(.leftMouseDown, .init(x: 25, y: 12), in: button))
+  button.mouseDragged(with: try workspaceMouse(.leftMouseDragged, point, in: host))
+  #expect(w.dragSession?.drop == .pane(targetID, target, side))
+  #expect(w.dropHighlight.frame == side.preview(in: original))
+  button.mouseUp(with: try workspaceMouse(.leftMouseUp, point, in: host))
+  w.layoutSubtreeIfNeeded()
+  let moved = try #require(w.panes[source])
+  #expect(moved.convert(moved.bounds, to: w) == side.preview(in: original))
+  #expect(w.tabs.active == targetID && w.selected == source)
+  #expect(app.main.frame == frame)
+}
+
+@Test @MainActor func paneHeadersShareGeometryAndFollowClicks() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let chat = Pane.chat(state.chats[0].id)
+  let second = Pane.chat(state.chats[1].id)
+  let terminal = Pane.terminal(state.chats[0].id, "shell")
+  let id = try #require(w.tabs.active)
+  for pair in [(chat, terminal), (chat, Pane.web), (terminal, Pane.web)] {
+    w.tabs.replace(id, with: .split(UUID(), false, 0.5, .pane(pair.0), .pane(pair.1)))
+    w.displayTab()
+    w.layoutSubtreeIfNeeded()
+    let a = try #require(w.panes[pair.0])
+    let b = try #require(w.panes[pair.1])
+    #expect(a.header.frame.height == 30 && a.header.frame.height == b.header.frame.height)
+    #expect(a.convert(a.header.frame, to: w).minY == b.convert(b.header.frame, to: w).minY)
+    #expect(a.label.frame.minX == b.label.frame.minX)
+    #expect(a.label.firstBaselineOffsetFromTop == b.label.firstBaselineOffsetFromTop)
+    #expect(!a.label.isHidden && !b.label.isHidden)
+  }
+  let left = Layout.split(UUID(), true, 0.5, .pane(chat), .pane(second))
+  let right = Layout.split(UUID(), true, 0.5, .pane(terminal), .pane(.web))
+  w.tabs.replace(id, with: .split(UUID(), false, 0.5, left, right))
+  w.displayTab()
+  w.layoutSubtreeIfNeeded()
+  for pane in [second, terminal, .web] {
+    let host = try #require(w.panes[pane])
+    let event = try workspaceMouse(.leftMouseDown, .init(x: 45, y: 45), in: host)
+    _ = w.route(event)
+    #expect(w.selected == pane)
+    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(pane))
+    #expect(w.sidebar.active == pane.chatID)
+    #expect(w.sidebar.visibleChats == Set([chat.chatID!, second.chatID!]))
+  }
+  #expect(w.route(try workspaceKey(48, modifiers: .control, window: app.main)) == nil)
+  #expect(w.selected == chat)
+  #expect(w.route(try workspaceKey(48, modifiers: [.control, .shift], window: app.main)) == nil)
+  #expect(w.selected == .web)
+  let other = w.tabs.insert(.pane(.chat(state.chats[2].id)))
+  w.displayTab()
+  #expect(w.tabs.active == other)
+  #expect(w.route(try workspaceKey(48, modifiers: .control, window: app.main)) == nil)
+  #expect(w.tabs.active == id && w.selected == .web)
+  w.open(second.chatID!)
+  #expect(w.tabs.active == id && w.selected == second)
+  let prior = w.panes[second]
+  w.closePane(chat)
+  #expect(w.tabs.ids == [id, other] && w.panes[second] === prior)
+  #expect(w.selected == second)
+}
+
+@Test @MainActor func paneDragInsertsAtMarkerAndDwellsToMerge() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let sourceID = try #require(w.tabs.active)
+  let browser = Pane.web
+  w.showPanel(browser)
+  let other = w.tabs.open(state.chats[1].id)
+  w.displayTab()
+  w.selectTab(sourceID)
+  w.layoutSubtreeIfNeeded()
+  let header = try #require(w.panes[browser]?.header)
+  let cell = try #require(w.tabCells[other])
+  let target = NSPoint(x: 12, y: 10)
+  header.mouseDown(with: try workspaceMouse(.leftMouseDown, .init(x: 46, y: 14), in: header))
+  header.mouseDragged(with: try workspaceMouse(.leftMouseDragged, target, in: cell))
+  #expect(w.dragSession?.drop == .insert(1))
+  #expect(!w.insertionMark.isHidden)
+  header.mouseUp(with: try workspaceMouse(.leftMouseUp, target, in: cell))
+  let created = try #require(w.tabs.active)
+  #expect(w.tabs.ids == [sourceID, created, other])
+  #expect(w.tabs.layout?.leaves == [browser])
+  w.selectTab(sourceID)
+  w.showPanel(.terminal(state.chats[0].id, "shell"))
+  w.layoutSubtreeIfNeeded()
+  let pane = try #require(w.selected)
+  let termHeader = try #require(w.panes[pane]?.header)
+  termHeader.mouseDown(
+    with: try workspaceMouse(.leftMouseDown, .init(x: 46, y: 14), in: termHeader))
+  let move = try workspaceMouse(.leftMouseDragged, target, in: cell)
+  termHeader.mouseDragged(with: move)
+  let start = try #require(w.dragSession?.dwell?.since)
+  w.trackDrag(at: move.locationInWindow, now: start + 0.51)
+  #expect(w.dragSession?.drop == .tab(other, .chat(state.chats[1].id)))
+  // Keep the dwell clock advanced when mouse up rechecks the destination.
+  w.dragSession?.dwell = (other, start - 1)
+  termHeader.mouseUp(with: try workspaceMouse(.leftMouseUp, target, in: cell))
+  #expect(w.tabs.ids == [sourceID, created, other])
+  #expect(w.tabs.active == other && w.selected == pane)
+}
+
+@Test @MainActor func movingPaneWithinLayoutPreviewsItsFinalFrame() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let chat = Pane.chat(state.chats[0].id)
+  let browser = Pane.web
+  w.showPanel(browser)
+  w.layoutSubtreeIfNeeded()
+  let source = try #require(w.panes[chat]?.header)
+  let target = try #require(w.panes[browser])
+  let point = NSPoint(x: target.bounds.midX, y: 11)
+  source.mouseDown(with: try workspaceMouse(.leftMouseDown, .init(x: 40, y: 13), in: source))
+  source.mouseDragged(with: try workspaceMouse(.leftMouseDragged, point, in: target))
+  let preview = w.dropHighlight.frame
+  #expect(preview.width == w.canvas.bounds.width)
+  source.mouseUp(with: try workspaceMouse(.leftMouseUp, point, in: target))
+  w.layoutSubtreeIfNeeded()
+  let moved = try #require(w.panes[chat])
+  #expect(moved.convert(moved.bounds, to: w) == preview)
+}
+
+@Test @MainActor func tearingOffOnlyTabKeepsOriginalFrameAndRestoresEmptyWorkspace() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  w.showPanel(.web)
+  w.layoutSubtreeIfNeeded()
+  let id = try #require(w.tabs.active)
+  let original = app.main.frame
+  let host = try #require(w.panes[.web])
+  let button = try #require(w.tabCells[id]?.button)
+  let outside = NSPoint(x: w.bounds.maxX + 55, y: 220)
+  button.mouseDown(with: try workspaceMouse(.leftMouseDown, .init(x: 36, y: 12), in: button))
+  button.mouseDragged(with: try workspaceMouse(.leftMouseDragged, outside, in: w))
+  button.mouseUp(with: try workspaceMouse(.leftMouseUp, outside, in: w))
+  #expect(app.main.frame == original)
+  #expect(w.tabs.ids.isEmpty)
+  let child = try #require(app.children.first)
+  #expect(child.workspace.tabs.active == id)
+  #expect(child.workspace.selected == .web && child.workspace.panes[.web] === host)
+  let restored = Application(server: FixtureServer(), live: false)
+  let saved = try JSONEncoder().encode(SavedWorkspace(w))
+  try JSONDecoder().decode(SavedWorkspace.self, from: saved).restore(restored.workspace)
+  restored.workspace.update(state)
+  #expect(restored.workspace.tabs.ids.isEmpty)
+}
+
+@Test @MainActor func dividerSupportsDragDoubleClickAndArrowKeys() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  w.showPanel(.chat(state.chats[1].id))
+  w.layoutSubtreeIfNeeded()
+  let handle = try #require(w.handles.values.first)
+  let center = NSPoint(x: handle.bounds.midX, y: handle.bounds.midY)
+  #expect(handle.frame.width == 7)
+  handle.mouseDown(with: try workspaceMouse(.leftMouseDown, center, in: handle))
+  handle.mouseDragged(
+    with: try workspaceMouse(
+      .leftMouseDragged, .init(x: center.x + 95, y: center.y), in: handle))
+  handle.mouseUp(with: try workspaceMouse(.leftMouseUp, center, in: handle))
+  w.layoutSubtreeIfNeeded()
+  #expect(handle.ratio > 0.5)
+  handle.mouseDown(with: try workspaceMouse(.leftMouseDown, center, in: handle, clicks: 2))
+  w.layoutSubtreeIfNeeded()
+  #expect(handle.ratio == 0.5)
+  handle.keyDown(with: try workspaceKey(123, window: app.main))
+  w.layoutSubtreeIfNeeded()
+  #expect(handle.ratio == 0.45)
 }

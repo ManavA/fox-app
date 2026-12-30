@@ -15,9 +15,13 @@ extension ChatMessage {
     default: return agent + (command == nil ? " needs permission" : " wants to run a command")
     }
   }
+  var activityInProgress: Bool {
+    state == .running || state == .pending || state == .waiting
+  }
+
   var activityTitle: (verb: String, subject: String?) {
     let stopped = state == .cancelled || state == .interrupted
-    let active = state == .running || state == .pending || state == .waiting
+    let active = activityInProgress
     switch detail {
     case .diff(let path, _):
       let verb =

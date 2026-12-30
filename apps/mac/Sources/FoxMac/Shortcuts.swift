@@ -5,6 +5,11 @@ import FoxKit
 struct Binding: Codable {
   let key: String
   let flags: UInt
+
+  static func moveTab(_ direction: Int) -> Binding {
+    Binding(
+      key: direction < 0 ? "[" : "]", flags: NSEvent.ModifierFlags([.control, .command]).rawValue)
+  }
 }
 
 final class ShortcutButton: NSButton {

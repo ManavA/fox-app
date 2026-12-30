@@ -104,6 +104,7 @@
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
       if let url = webView.url { browser?.address.stringValue = url.absoluteString }
       browser?.previewError(nil)
+      browser?.titleChanged?()
       browser?.needsLayout = true
     }
     func webView(

@@ -342,9 +342,9 @@ struct NativeSettingsTests {
         try capture(preview, "preview", theme)
 
         var tabs = Tabs()
-        tabs.open("chat-0")
+        let tab = tabs.open("chat-0")
         let pane = Pane.terminal("chat-0", "sample-terminal")
-        tabs.layouts["chat-0"] = Layout.pane(.chat("chat-0"))
+        tabs.layouts[tab] = Layout.pane(.chat("chat-0"))
           .adding(pane, beside: .chat("chat-0"), down: false)
         let scene = Workspace(fixture, workspace.p, tabs, live: false)
         scene.appearance = workspace.appearance

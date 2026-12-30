@@ -55,6 +55,7 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   public var activeRunID: String?
   public var pendingSummary: String?
   public var unread = false
+  public var failed: Bool?
   public var needsYou: Bool { status == .needsYou }
 }
 

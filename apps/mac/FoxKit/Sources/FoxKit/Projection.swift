@@ -289,7 +289,8 @@ extension WireThread {
       model: modelSelection, activeRunID: activeRunId,
       pendingSummary: pendingRuntimeRequest?.summary,
       unread: status != "cancelled" && status != "interrupted" && lastVisitedAt != nil
-        && date(completion ?? "") > date(lastVisitedAt ?? ""))
+        && date(completion ?? "") > date(lastVisitedAt ?? ""),
+      failed: status == "failed" && pendingRuntimeRequest == nil ? true : nil)
   }
 }
 extension WireProject {

@@ -188,7 +188,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   }
   var opened = Set<String>()
   var shell = ShellState()
-  var active: String?
+  private(set) var active: String?
+  var visibleChats = Set<String>()
+  private var selecting = false
   var s: Style
   init(_ s: Style) {
     self.s = s
@@ -228,8 +230,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       var shown = rows
       if rows.count > 6 && !expanded.contains(key) {
         shown = Array(rows.prefix(6))
-        if let selected = rows.dropFirst(6).first(where: { $0.id == active }) {
-          shown[5] = selected
+        let visible = rows.dropFirst(6).filter { $0.id == active || visibleChats.contains($0.id) }
+        for chat in visible.reversed() {
+          if let index = shown.lastIndex(where: { $0.id != active && !visibleChats.contains($0.id) }
+          ) {
+            shown[index] = chat
+          }
         }
       }
       for chat in shown {
@@ -274,9 +280,13 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       section(
         p.name, rootChats.filter { $0.projectID == p.id }, project: p)
     }
+    selecting = true
+    defer { selecting = false }
     table.reloadData()
     if let i = entries.firstIndex(where: { $0.chat?.id == active && active != nil }) {
       table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
+    } else {
+      table.deselectAll(nil)
     }
   }
   func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
@@ -292,6 +302,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     if let i = entries.firstIndex(where: { $0.project?.id == id }) { table.scrollRowToVisible(i) }
   }
   func tableViewSelectionDidChange(_ notification: Notification) {
+    guard !selecting else { return }
     let i = table.selectedRow
     if entries.indices.contains(i), let chat = entries[i].chat, chat.id != active { choose?(chat) }
   }
@@ -316,9 +327,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       guard let digits = e.countLabel else { return 0 }
       let count = s.label(digits, -4, s.sidebarMuted)
       count.alignment = .right
+      count.lineBreakMode = .byClipping
       count.setAccessibilityElement(false)
       count.autoresizingMask = [.minXMargin]
-      let width = ceil(count.intrinsicContentSize.width)
+      let width = ceil(count.intrinsicContentSize.width) + 2
       view.put(count, w - rightInset - width, y, width, height)
       return width + 8
     }
@@ -367,6 +379,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       return cell
     }
     let selected = chat.id == active
+    let inLayout = visibleChats.contains(chat.id)
+    if inLayout && !selected {
+      let dot = Surface()
+      dot.paint(s.sidebarMuted, 2)
+      cell.put(dot, 3, floor((h - 4) / 2), 4, 4)
+    }
     cell.tint = { [weak cell, style = s] hovering in
       cell?.paint(hovering ? style.hover : selected ? style.sidebarSelected : .clear, 8)
     }
@@ -383,7 +401,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     let label = s.label(
       chat.title, -1, s.sidebarText, selected || chat.unread ? .semibold : .regular)
     label.autoresizingMask = [.width]
-    label.setAccessibilityLabel("\(chat.title), \(chat.status.title)")
+    label.setAccessibilityLabel(
+      "\(chat.title), \(chat.status.title)"
+        + (selected ? ", focused pane" : inLayout ? ", visible pane" : ""))
     cell.name = label
     cell.put(label, left, y, w - left - 53, s.size + 4)
     if let summary = e.summary {
@@ -425,36 +445,63 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
 final class DragHandle: Surface {
   var vertical = true
   var rule: NSColor?
+  var accent: NSColor?
   var drag: ((CGFloat) -> Void)?
+  var resize: ((CGFloat) -> Void)?
+  var ratio: CGFloat = 0.5
+  var axisOrigin: CGFloat = 0
+  var axisLength: CGFloat = 1
+  private var hovered = false
+  private var dragging = false
+  private var grabOffset: CGFloat = 0
+
+  override var acceptsFirstResponder: Bool { resize != nil }
+  override var mouseDownCanMoveWindow: Bool { false }
   override func resetCursorRects() {
     addCursorRect(bounds, cursor: vertical ? .resizeLeftRight : .resizeUpDown)
   }
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+    addTrackingArea(
+      NSTrackingArea(
+        rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect],
+        owner: self))
+  }
+  override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
+  override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+  override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
+  override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
+  override func mouseDown(with event: NSEvent) {
+    guard let resize else { return }
+    window?.makeFirstResponder(self)
+    if event.clickCount == 2 { resize(0.5); return }
+    guard let p = superview?.convert(event.locationInWindow, from: nil) else { return }
+    grabOffset = (vertical ? p.x : p.y) - axisOrigin - floor(axisLength * ratio)
+    dragging = true
+    needsDisplay = true
+  }
   override func mouseDragged(with event: NSEvent) {
-    if let p = superview?.convert(event.locationInWindow, from: nil) { drag?(vertical ? p.x : p.y) }
+    guard let p = superview?.convert(event.locationInWindow, from: nil) else { return }
+    let position = vertical ? p.x : p.y
+    if dragging { resize?((position - axisOrigin - grabOffset) / max(1, axisLength)) }
+    drag?(position)
+  }
+  override func mouseUp(with event: NSEvent) { dragging = false; needsDisplay = true }
+  override func keyDown(with event: NSEvent) {
+    switch event.keyCode {
+    case 123 where vertical, 126 where !vertical: resize?(ratio - 0.05)
+    case 124 where vertical, 125 where !vertical: resize?(ratio + 0.05)
+    default: super.keyDown(with: event)
+    }
   }
   override func draw(_ dirtyRect: NSRect) {
-    (rule ?? .separatorColor).setFill()
+    let highlighted = hovered || dragging || window?.firstResponder === self
+    ((highlighted ? accent : rule) ?? .separatorColor).setFill()
     (vertical
-      ? NSRect(x: bounds.midX.rounded(), y: 0, width: 1, height: bounds.height)
-      : NSRect(x: 0, y: bounds.midY.rounded(), width: bounds.width, height: 1)).fill()
+      ? NSRect(x: floor(bounds.midX), y: 0, width: 1, height: bounds.height)
+      : NSRect(x: 0, y: floor(bounds.midY), width: bounds.width, height: 1)).fill()
   }
-}
-
-final class TabButton: ActionButton {
-  var drop: ((NSPoint) -> Void)?
-  var select: (() -> Void)?
-  private var start = NSPoint.zero
-  override func mouseDown(with event: NSEvent) {
-    start = event.locationInWindow
-    window?.makeFirstResponder(self)
-    highlight(true)
-  }
-  override func mouseUp(with event: NSEvent) {
-    highlight(false)
-    let p = event.locationInWindow
-    if hypot(p.x - start.x, p.y - start.y) > 5 { drop?(p) } else { select?() }
-  }
-  @objc func activateTab() { select?() }
 }
 
 func webAddress(_ input: String) -> URL? {
@@ -469,6 +516,7 @@ final class Browser: Surface, NSTextFieldDelegate {
   let back, go, reload: ActionButton
   let empty: NSTextField
   var page: WKWebView?
+  var titleChanged: (() -> Void)?
   #if !FOX_STORE
     var previewStyle: Style?
     var console = PreviewConsole()
@@ -478,7 +526,6 @@ final class Browser: Surface, NSTextFieldDelegate {
     let toolbarRule = Surface()
     let drawerRule = Surface()
     var sendButton: ActionButton?
-    var paneActions: [ActionButton] = []
     var sendToAgent: ((String) -> Void)?
     private var previewObserver: PreviewObserver?
     var usesPreviewControls = true
@@ -534,7 +581,7 @@ final class Browser: Surface, NSTextFieldDelegate {
       previewStyle = style
       toolbarRule.paint(style.line.withAlphaComponent(0.3))
       drawerRule.paint(style.line.withAlphaComponent(0.3))
-      for button in paneActions + [consoleButton, sendButton].compactMap({ $0 }) {
+      for button in [consoleButton, sendButton].compactMap({ $0 }) {
         button.contentTintColor = style.text
       }
       if let text = consoleView?.documentView as? NSTextView {
@@ -586,29 +633,24 @@ final class Browser: Surface, NSTextFieldDelegate {
     #if !FOX_STORE
       if usesPreviewControls {
         let logHeight = consoleOpen ? min(145, floor(height / 3)) : 0
-        let reserved = CGFloat(paneActions.count) * 27
-        let consoleWidth: CGFloat = width - reserved < 365 ? 54 : 100
-        let toolbarRight = width - reserved
+        let consoleWidth: CGFloat = width < 365 ? 54 : 100
         back.isEnabled = page?.canGoBack == true
-        for (index, action) in paneActions.enumerated() {
-          put(action, toolbarRight + CGFloat(index) * 27 - 1, 7, 26, 26)
-        }
         if let consoleButton, let style = previewStyle {
           consoleButton.paint(consoleOpen ? style.raised : .clear, 6)
           consoleButton.setAccessibilitySelected(consoleOpen)
           consoleButton.title =
-            width - reserved < 365
+            width < 365
             ? String(console.entries.count) : "Console (\(console.entries.count))"
-          put(consoleButton, toolbarRight - consoleWidth - 39, 7, consoleWidth, 26)
+          put(consoleButton, width - consoleWidth - 39, 7, consoleWidth, 26)
         }
         if let sendButton {
           sendButton.isEnabled = page?.url != nil
           sendButton.contentTintColor =
             sendButton.isEnabled ? previewStyle?.text : previewStyle?.muted
-          put(sendButton, toolbarRight - 34, 7, 26, 26)
+          put(sendButton, width - 34, 7, 26, 26)
         }
         go.isHidden = true
-        put(address, 65, 8, toolbarRight - 110 - consoleWidth, 24)
+        put(address, 65, 8, width - 110 - consoleWidth, 24)
         put(empty, 10, (header + height - logHeight) / 2 - 12, width - 20, 24)
         if let page { put(page, 0, header, width, height - header - logHeight) }
         put(toolbarRule, 0, header - 1, width, 1)

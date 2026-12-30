@@ -19,88 +19,443 @@ extension Layout {
   }
 }
 
-extension Workspace {
-  func drop(_ point: NSPoint, tab: String, pane: Pane?) {
-    guard let window, let source = tabs.layouts[tab] else { return }
-    let moved = pane.map(Layout.pane) ?? source
-    let local = convert(point, from: nil)
-    if !bounds.contains(local) {
-      owner?.detach(tab, pane, at: window.convertPoint(toScreen: point))
-      return
-    }
-    let x = strip.convert(point, from: nil).x
-    let index = Int(max(x, 0) / tabWidth)
-    if local.y < 43 {
-      if pane == nil {
-        tabs.move(tab, to: index)
-        rebuildStrip()
-        needsLayout = true
-        changed?()
-        return
-      }
-      if !tabs.ids.indices.contains(index) || tabs.ids[index] == tab {
-        separate(tab, pane)
-        return
-      }
-      let other = tabs.ids[index]
-      guard let tree = tabs.layouts[other], let target = tree.leaves.last else { return }
-      merge(tab, pane, moved, other, target, false)
-      return
-    }
-    guard let active = tabs.active,
-      let (target, view) = panes.first(where: {
-        !$0.value.isHidden && $0.value.bounds.contains($0.value.convert(point, from: nil))
-      })
-    else { return }
-    let hit = view.convert(point, from: nil)
-    if tab == active, let pane, let tree = tabs.layout, pane != target,
-      hit.x < view.bounds.width * 0.75, hit.y < view.bounds.height * 0.75
-    {
-      tabs.layouts[active] = tree.swapping(pane, target)
-      displayTab()
-      focus(pane)
-    } else {
-      merge(tab, pane, moved, active, target, hit.y > view.bounds.height * 0.75)
+enum PaneDrop: Equatable {
+  case left, right, top, bottom, swap
+
+  init(at point: NSPoint, in rect: NSRect) {
+    let x = (point.x - rect.minX) / max(1, rect.width)
+    let y = (point.y - rect.minY) / max(1, rect.height)
+    let edges: [(Self, CGFloat)] = [(.left, x), (.right, 1 - x), (.top, y), (.bottom, 1 - y)]
+    let closest = edges.min { $0.1 < $1.1 }
+    self = closest.flatMap { $0.1 < 0.25 ? $0.0 : nil } ?? .swap
+  }
+
+  func preview(in rect: NSRect) -> NSRect {
+    switch self {
+    case .left, .right:
+      let left = floor(rect.width / 2)
+      return self == .left
+        ? NSRect(x: rect.minX, y: rect.minY, width: left, height: rect.height)
+        : NSRect(x: rect.minX + left, y: rect.minY, width: rect.width - left, height: rect.height)
+    case .top, .bottom:
+      let top = floor(rect.height / 2)
+      return self == .top
+        ? NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: top)
+        : NSRect(x: rect.minX, y: rect.minY + top, width: rect.width, height: rect.height - top)
+    case .swap: return rect
     }
   }
+
+  func placing(_ moved: Layout, at target: Pane) -> Layout {
+    let before = self == .left || self == .top
+    return .split(
+      UUID(), self == .top || self == .bottom, 0.5,
+      before ? moved : .pane(target), before ? .pane(target) : moved)
+  }
+}
+
+enum WorkspaceDrop: Equatable {
+  case reorder, insert(Int), tab(String, Pane), pane(String, Pane, PaneDrop), window
+}
+
+final class DragDecoration: Surface {
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+@MainActor final class WorkspaceDrag {
+  let tab: String
+  let pane: Pane?
+  let start: NSPoint
+  let width: CGFloat
+  let offset: CGFloat
+  var order: [String]
+  var point: NSPoint
+  var moving = false
+  var inStrip = false
+  var drop: WorkspaceDrop?
+  var dwell: (tab: String, since: TimeInterval)?
+  var timer: Timer?
+  var previewWindow: NSPanel?
+
+  init(tab: String, pane: Pane?, point: NSPoint, width: CGFloat, offset: CGFloat, order: [String]) {
+    self.tab = tab
+    self.pane = pane
+    start = point
+    self.point = point
+    self.width = width
+    self.offset = offset
+    self.order = order
+  }
+}
+
+extension Workspace {
+  static let workspaceEvents = NSEvent.addLocalMonitorForEvents(
+    matching: [.leftMouseDown, .rightMouseDown, .otherMouseUp, .keyDown]) {
+      value in
+      // AppKit delivers local event monitors on the main thread.
+      nonisolated(unsafe) let event = value
+      let handled = MainActor.assumeIsolated {
+        (event.window?.contentView as? Workspace).map { $0.route(event) == nil } ?? false
+      }
+      return handled ? nil : event
+    }
+
+  func route(_ event: NSEvent) -> NSEvent? {
+    if event.type == .keyDown {
+      if event.keyCode == 53, dragSession != nil {
+        cancelDrag()
+        return nil
+      }
+      let flags = event.modifierFlags.intersection([.control, .shift, .command, .option])
+      if event.keyCode == 48, flags == .control || flags == [.control, .shift],
+        palette == nil, window?.attachedSheet == nil
+      {
+        let step = flags.contains(.shift) ? -1 : 1
+        if tabs.ids.count == 1 && leaves.count > 1 {
+          cycle(step)
+        } else {
+          cycleTab(step)
+        }
+        return nil
+      }
+    } else if event.type == .otherMouseUp {
+      let point = convert(event.locationInWindow, from: nil)
+      if event.buttonNumber == 2, bar.frame.contains(point),
+        let tab = tabs.ids.first(where: { id in
+          guard let cell = tabCells[id] else { return false }
+          return cell.bounds.contains(cell.convert(event.locationInWindow, from: nil))
+        })
+      {
+        close(tab)
+        return nil
+      }
+    } else if palette == nil && !overlay, let (pane, host) = pane(at: event.locationInWindow) {
+      let point = convert(event.locationInWindow, from: nil)
+      let inDivider = handles.values.contains {
+        $0.frame.contains(canvas.convert(event.locationInWindow, from: nil))
+      }
+      if inspector?.frame.contains(point) != true && !inDivider {
+        let hit = host.hitTest(canvas.convert(event.locationInWindow, from: nil))
+        if event.type == .leftMouseDown, hit?.acceptsFirstResponder != true, !(hit is NSControl) {
+          focus(pane)
+        } else {
+          focus(pane, takingResponder: false)
+        }
+      }
+    }
+    return event
+  }
+
+  func pane(at point: NSPoint) -> (Pane, PaneView)? {
+    panes.first {
+      !$0.value.isHidden && $0.value.bounds.contains($0.value.convert(point, from: nil))
+    }
+  }
+
+  func beginDrag(tab: String, pane: Pane?, at point: NSPoint) {
+    cancelDrag()
+    let offset = strip.convert(point, from: nil).x - (tabCells[tab]?.frame.minX ?? 0)
+    dragSession = WorkspaceDrag(
+      tab: tab, pane: pane, point: point, width: tabWidth,
+      offset: offset, order: tabs.ids)
+  }
+
+  func trackDrag(at point: NSPoint, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    guard let drag = dragSession else { return }
+    drag.point = point
+    if !drag.moving {
+      guard hypot(point.x - drag.start.x, point.y - drag.start.y) >= 4 else { return }
+      drag.moving = true
+      if drag.pane == nil, let cell = tabCells[drag.tab] { strip.raise(cell) }
+      let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self, weak drag] timer in
+        let running = MainActor.assumeIsolated {
+          guard let self, let drag, self.dragSession === drag else { return false }
+          if self.scrollDuringDrag(drag) || drag.dwell != nil { self.trackDrag(at: drag.point) }
+          return true
+        }
+        if !running { timer.invalidate() }
+      }
+      drag.timer = timer
+      RunLoop.main.add(timer, forMode: .common)
+      RunLoop.main.add(timer, forMode: .eventTracking)
+    }
+    let local = convert(point, from: nil)
+    let stripHit = bar.frame.insetBy(dx: -24, dy: -24).contains(local)
+    let documentX = strip.convert(point, from: nil).x
+    drag.inStrip = drag.pane == nil && stripHit && bounds.contains(local)
+    let previous = drag.drop
+    drag.drop = nil
+    if !bounds.contains(local) {
+      drag.drop = .window
+    } else if drag.inStrip, let index = drag.order.firstIndex(of: drag.tab) {
+      let center = documentX - drag.offset + (tabWidth - 2) / 2
+      var destination = index
+      while destination > 0 && center < (CGFloat(destination) - 0.5) * tabWidth - 1 {
+        destination -= 1
+      }
+      while destination + 1 < drag.order.count
+        && center > (CGFloat(destination) + 1.5) * tabWidth - 1
+      {
+        destination += 1
+      }
+      if index != destination {
+        drag.order.remove(at: index)
+        drag.order.insert(drag.tab, at: destination)
+      }
+      drag.drop = .reorder
+      placeTabs(animated: index != destination)
+    } else if drag.pane != nil, header.frame.minY <= local.y && local.y < header.frame.maxY,
+      local.x >= bar.frame.minX - 10 && local.x <= split.frame.minX
+    {
+      let index = Int(max(0, documentX) / tabWidth)
+      drag.drop = .insert(min(tabs.ids.count, Int(max(0, documentX + tabWidth / 2) / tabWidth)))
+      if bar.frame.contains(local), tabs.ids.indices.contains(index), tabs.ids[index] != drag.tab {
+        let id = tabs.ids[index]
+        if drag.dwell?.tab != id { drag.dwell = (id, now) }
+        if let dwell = drag.dwell, now - dwell.since >= 0.5, let target = tabs.focused(in: id),
+          canPlace(drag, in: id, at: target, on: .right)
+        {
+          drag.drop = .tab(id, target)
+        }
+      } else {
+        drag.dwell = nil
+      }
+    } else if let id = tabs.active, let (target, view) = pane(at: point),
+      inspector?.frame.contains(local) != true
+    {
+      let side = PaneDrop(at: view.convert(point, from: nil), in: view.bounds)
+      if canPlace(drag, in: id, at: target, on: side) { drag.drop = .pane(id, target, side) }
+    }
+    if !bar.frame.contains(local) { drag.dwell = nil }
+    if !drag.inStrip && previous == .reorder { placeTabs(animated: true) }
+    if !drag.inStrip, previous == nil { placeTabs() }
+    drawDrop(drag, local: local)
+  }
+
+  private func scrollDuringDrag(_ drag: WorkspaceDrag) -> Bool {
+    let local = convert(drag.point, from: nil)
+    guard bounds.contains(local), bar.frame.insetBy(dx: -24, dy: -12).contains(local) else {
+      return false
+    }
+    let edge: CGFloat = 26
+    let left = local.x - bar.frame.minX
+    let right = bar.frame.maxX - local.x
+    let speed =
+      left < edge
+      ? -min(14, (edge - left) * 0.42)
+      : right < edge ? min(14, (edge - right) * 0.42) : 0
+    let clip = bar.contentView
+    let limit = max(0, strip.frame.width - clip.bounds.width)
+    let x = min(limit, max(0, clip.bounds.minX + speed))
+    guard x != clip.bounds.minX else { return false }
+    clip.scroll(to: NSPoint(x: x, y: 0))
+    bar.reflectScrolledClipView(clip)
+    return true
+  }
+
+  private func drawDrop(_ drag: WorkspaceDrag, local: NSPoint) {
+    dropHighlight.isHidden = true
+    insertionMark.isHidden = true
+    dragPreview.isHidden = drag.inStrip
+    if !drag.inStrip {
+      let name = (drag.pane ?? tabs.focused(in: drag.tab)).map(paneTitle) ?? "Tab"
+      let label = (dragPreview.subviews.first as? NSTextField) ?? s.label("", -2, s.text, .medium)
+      label.stringValue = name
+      label.lineBreakMode = .byTruncatingTail
+      let width = min(176, max(70, ceil(label.intrinsicContentSize.width) + 20))
+      dragPreview.put(label, 10, 2, width - 20, 22)
+      dragPreview.paint(s.activeTab, 6, s.tabEdge)
+      dragPreview.layer?.zPosition = 5
+      dragPreview.layer?.shadowOpacity = 0.27
+      dragPreview.layer?.shadowRadius = 5
+      if drag.drop == .window, live, let window, window.isVisible {
+        let panel =
+          drag.previewWindow
+          ?? NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 26),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        if drag.previewWindow == nil {
+          panel.isReleasedWhenClosed = false
+          panel.backgroundColor = .clear
+          panel.isOpaque = false
+          panel.hasShadow = true
+          panel.ignoresMouseEvents = true
+          panel.level = .floating
+          panel.appearanceSource = window
+          dragPreview.removeFromSuperview()
+          panel.contentView = dragPreview
+          drag.previewWindow = panel
+        }
+        let screen = window.convertPoint(toScreen: drag.point)
+        panel.setFrame(
+          NSRect(x: screen.x + 12, y: screen.y - 38, width: width, height: 26),
+          display: true)
+        if !panel.isVisible { panel.orderFront(nil) }
+      } else {
+        hidePreviewWindow(drag)
+        put(
+          dragPreview, min(bounds.width - width, max(0, local.x + 12)),
+          min(bounds.height - 26, max(0, local.y + 13)), width, 26)
+      }
+    } else {
+      hidePreviewWindow(drag)
+    }
+    switch drag.drop {
+    case .pane(let id, let target, let side):
+      let destination = tabs.layouts[id]
+      let tree =
+        drag.tab == id && side != .swap
+        ? drag.pane.flatMap { destination?.removing($0) } : destination
+      if let targetFrame = tree?.frame(of: target, in: canvas.bounds) {
+        showDrop(side.preview(in: convert(targetFrame, from: canvas)))
+      }
+    case .tab(let id, _):
+      if let cell = tabCells[id] {
+        showDrop(cell.convert(cell.bounds, to: self).intersection(bar.frame))
+      }
+    case .insert(let index):
+      let boundary = convert(NSPoint(x: CGFloat(index) * tabWidth, y: 0), from: strip).x
+      let x = min(bar.frame.maxX, max(bar.frame.minX, boundary))
+      insertionMark.paint(s.accent, 1)
+      insertionMark.layer?.zPosition = 5
+      insertionMark.isHidden = false
+      put(insertionMark, x - 1, bar.frame.minY, 2, bar.frame.height)
+    default: break
+    }
+  }
+
+  private func showDrop(_ rect: NSRect) {
+    dropHighlight.paint(s.accent.withAlphaComponent(0.21), 0, s.accent)
+    dropHighlight.layer?.zPosition = 4
+    dropHighlight.isHidden = false
+    put(dropHighlight, rect.minX, rect.minY, rect.width, rect.height)
+  }
+
+  func cancelDrag() {
+    guard let drag = dragSession else { return }
+    clearDrag(drag)
+    placeTabs(animated: drag.moving)
+    revealActiveTab()
+  }
+
+  private func hidePreviewWindow(_ drag: WorkspaceDrag) {
+    if let panel = drag.previewWindow {
+      panel.orderOut(nil)
+      panel.contentView = nil
+      drag.previewWindow = nil
+    }
+  }
+
+  private func clearDrag(_ drag: WorkspaceDrag) {
+    drag.timer?.invalidate()
+    hidePreviewWindow(drag)
+    dragSession = nil
+    dropHighlight.removeFromSuperview()
+    dragPreview.removeFromSuperview()
+    insertionMark.removeFromSuperview()
+    tabCells[drag.tab]?.button.highlight(false)
+  }
+
+  func endDrag(at point: NSPoint) {
+    guard let drag = dragSession else { return }
+    if drag.moving { trackDrag(at: point) }
+    clearDrag(drag)
+    if drag.drop != .reorder { placeTabs() }
+    revealActiveTab()
+    guard drag.moving else {
+      if let pane = drag.pane { focus(pane) } else { selectTab(drag.tab) }
+      return
+    }
+    guard let source = tabs.layouts[drag.tab] else { return }
+    let moved = drag.pane.map(Layout.pane) ?? source
+    switch drag.drop {
+    case .reorder:
+      if let index = drag.order.firstIndex(of: drag.tab) { tabs.move(drag.tab, to: index) }
+      rebuildStrip()
+      placeTabs(animated: true)
+      changed?()
+    case .insert(let index): separate(drag.tab, drag.pane, at: index)
+    case .tab(let id, let target): merge(drag.tab, drag.pane, moved, id, target, .right)
+    case .pane(let id, let target, let side): merge(drag.tab, drag.pane, moved, id, target, side)
+    case .window:
+      if let window { owner?.detach(drag.tab, drag.pane, at: window.convertPoint(toScreen: point)) }
+    case nil: break
+    }
+  }
+
+  private func canPlace(_ drag: WorkspaceDrag, in dest: String, at target: Pane, on side: PaneDrop)
+    -> Bool
+  {
+    guard let original = tabs.layouts[dest], let source = tabs.layouts[drag.tab] else {
+      return false
+    }
+    let moved = drag.pane.map { [$0] } ?? source.leaves
+    guard !moved.contains(target) else { return false }
+    if side == .swap {
+      if drag.tab == dest { return drag.pane != nil }
+      return original.leaves.count - 1 + moved.count <= 4
+        && !source.leaves.contains(target) && Set(original.leaves).isDisjoint(with: moved)
+    }
+    let rest = drag.tab == dest ? original.leaves.filter { $0 != drag.pane } : original.leaves
+    return rest.count + moved.count <= 4 && Set(rest).isDisjoint(with: moved)
+  }
+
   func merge(
-    _ source: String, _ pane: Pane?, _ moved: Layout, _ dest: String, _ target: Pane, _ down: Bool
+    _ source: String, _ pane: Pane?, _ moved: Layout, _ dest: String, _ target: Pane,
+    _ side: PaneDrop
   ) {
     guard !moved.leaves.contains(target), let original = tabs.layouts[dest] else { return }
-    let tree = source == dest ? pane.flatMap { original.removing($0) } : original
-    guard let tree, tree.leaves.count + moved.leaves.count <= 4,
-      Set(tree.leaves).isDisjoint(with: moved.leaves)
-    else {
-      report("Choose a different pane or a tab with room.")
-      return
+    let selected = pane ?? tabs.focused(in: source) ?? moved.leaves.first
+    if side == .swap {
+      if source == dest {
+        guard let pane else { return }
+        tabs.replace(dest, with: original.swapping(pane, target))
+      } else {
+        guard let sourceTree = tabs.layouts[source], !sourceTree.leaves.contains(target),
+          Set(original.leaves).isDisjoint(with: moved.leaves),
+          original.leaves.count - 1 + moved.leaves.count <= 4
+        else { return }
+        let replacement =
+          pane.map { sourceTree.replacing($0, with: .pane(target)) } ?? .pane(target)
+        let focusReplaced = pane == nil || tabs.focused(in: source) == pane
+        tabs.replace(source, with: replacement)
+        if focusReplaced { tabs.remember(target, in: source) }
+        tabs.replace(dest, with: original.replacing(target, with: moved))
+      }
+    } else {
+      let tree = source == dest ? pane.flatMap { original.removing($0) } : original
+      guard let tree, tree.leaves.count + moved.leaves.count <= 4,
+        Set(tree.leaves).isDisjoint(with: moved.leaves)
+      else { return }
+      if source != dest { extract(source, pane) }
+      tabs.replace(dest, with: tree.replacing(target, with: side.placing(moved, at: target)))
     }
-    if source != dest { extract(source, pane) }
-    tabs.layouts[dest] = tree.replacing(
-      target, with: .split(UUID(), down, 0.5, .pane(target), moved))
     tabs.active = dest
+    if let selected { tabs.remember(selected, in: dest) }
     zoomed = nil
     displayTab()
-    focus(moved.leaves.first)
+    focus(selected)
   }
+
   func extract(_ source: String, _ pane: Pane?) {
     if let pane, let rest = tabs.layouts[source]?.removing(pane) {
-      tabs.layouts[source] = rest
-      if pane == .chat(source), let index = tabs.ids.firstIndex(of: source) {
-        let new = UUID().uuidString
-        tabs.layouts[new] = tabs.layouts.removeValue(forKey: source)
-        tabs.ids[index] = new
-        if tabs.active == source { tabs.active = new }
-      }
+      tabs.replace(source, with: rest)
     } else {
       tabs.close(source)
     }
   }
-  func separate(_ tab: String, _ pane: Pane?) {
-    guard let pane, (tabs.layouts[tab]?.leaves.count ?? 0) > 1 else { return }
+
+  func separate(_ tab: String, _ pane: Pane?, at index: Int? = nil) {
+    guard let pane, let tree = tabs.layouts[tab] else { return }
+    if tree.leaves.count == 1 {
+      guard let index, let old = tabs.ids.firstIndex(of: tab) else { return }
+      tabs.move(tab, to: index - (index > old ? 1 : 0))
+      rebuildStrip()
+      changed?()
+      return
+    }
     extract(tab, pane)
-    let id = UUID().uuidString
-    tabs.open(id)
-    tabs.layouts[id] = .pane(pane)
+    tabs.insert(.pane(pane), at: index)
     zoomed = nil
     displayTab()
     focus(pane)
@@ -115,7 +470,10 @@ extension Application: NSWindowDelegate {
     installMenus()
     root.attention.refresh()
   }
-  func windowDidResignKey(_ notification: Notification) { root.attention.refresh() }
+  func windowDidResignKey(_ notification: Notification) {
+    workspace.cancelDrag()
+    root.attention.refresh()
+  }
   func windowWillClose(_ notification: Notification) {
     guard let parent else { return }
     parent.workspace.drafts.merge(workspace.drafts) { original, _ in original }
@@ -126,23 +484,25 @@ extension Application: NSWindowDelegate {
     let w = workspace
     guard let tree = w.tabs.layouts[tab] else { return }
     let moved = pane.map(Layout.pane) ?? tree
-    if w.tabs.ids.count == 1 && moved == tree {
-      if let point { main.setFrameTopLeftPoint(point) }
-      return
-    }
     var saved = SavedWorkspace(w)
     saved.tabs = Tabs()
     let newID = pane == nil ? tab : UUID().uuidString
-    saved.tabs.open(newID)
-    saved.tabs.layouts[newID] = moved
+    saved.tabs.insert(moved, id: newID, focused: pane ?? w.tabs.focused(in: tab))
     let ids = Set(moved.leaves.compactMap(\.chatID))
     saved.drafts = saved.drafts.filter { ids.contains($0.key) }
+    var transferred = [Pane: PaneView]()
+    for leaf in moved.leaves {
+      if let host = w.panes.removeValue(forKey: leaf) ?? w.parked.removeValue(forKey: leaf) {
+        host.removeFromSuperview()
+        transferred[leaf] = host
+      }
+    }
     w.extract(tab, pane)
     root.workspace.drafts.merge(w.drafts) { original, _ in original }
     w.displayTab()
-    root.spawn(saved, point)
+    root.spawn(saved, point, transferring: transferred)
   }
-  func spawn(_ saved: SavedWorkspace, _ point: NSPoint?) {
+  func spawn(_ saved: SavedWorkspace, _ point: NSPoint?, transferring: [Pane: PaneView] = [:]) {
     let child = Application(server: workspace.server, live: workspace.live)
     children.append(child)
     child.parent = self
@@ -153,7 +513,12 @@ extension Application: NSWindowDelegate {
     saved.restore(w)
     w.drafts.merge(workspace.drafts) { _, shared in shared }
     w.tabs = saved.tabs
+    for (pane, host) in transferring {
+      w.bindPane(host, to: pane)
+      w.parked[pane] = host
+    }
     sync(child)
+    w.focus(w.selected, markRead: false)
     child.main.center()
     if let frame = saved.frame { child.main.setFrame(from: frame) }
     if let point { child.main.setFrameTopLeftPoint(point) }

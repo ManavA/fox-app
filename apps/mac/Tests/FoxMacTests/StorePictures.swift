@@ -165,8 +165,10 @@
     w.focus(.chat("chat-0"))
     w.showPanel(.chat("chat-2"), down: true)
     try #require(w.leaves.count == 4)
-    if case .split(_, _, _, .split(let divider, _, _, _, _), _) = w.tabs.layout {
-      w.tabs.layouts["chat-0"] = w.tabs.layout?.resized(divider, 0.445)
+    if let id = w.tabs.active,
+      case .split(_, _, _, .split(let divider, _, _, _, _), _) = w.tabs.layout
+    {
+      w.tabs.layouts[id] = w.tabs.layout?.resized(divider, 0.445)
     }
     try await capture("03-four-panes", w)
   }

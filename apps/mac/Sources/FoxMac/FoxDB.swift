@@ -4,8 +4,7 @@ import FoxKit
 extension Workspace {
   func inspectDatabase() {
     guard
-      let project = shell.chats.first(where: { $0.id == (selected?.chatID ?? current?.id) })?
-        .projectID, let panel = inspector("FoxDB")
+      let project = contextChat?.projectID, let panel = inspector("FoxDB")
     else { return }
     let search = NSSearchField()
     search.placeholderString = "Find decisions"

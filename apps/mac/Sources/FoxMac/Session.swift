@@ -146,10 +146,11 @@ struct SavedWorkspace: Codable {
     tabs = w.p.restore ? w.tabs : Tabs()
     #if !FOX_STORE
       if w.p.restore {
-        let open = Set(tabs.ids)
-        tabTitles = w.shell.chats.reduce(into: [:]) { titles, chat in
-          if open.contains(chat.id) { titles[chat.id] = chat.title }
-        }
+        let snapshot = tabs
+        tabTitles = Dictionary(
+          uniqueKeysWithValues: snapshot.ids.compactMap { id in
+            snapshot.focused(in: id).map { (id, w.paneTitle($0)) }
+          })
       }
     #endif
     drafts = w.drafts.compactMapValues {
@@ -161,7 +162,10 @@ struct SavedWorkspace: Codable {
       w.recoveredDrafts = recoveredDrafts ?? []
     #endif
     w.sidebar.pins = pins ?? []
-    if w.p.restore { w.tabs = tabs }
+    if w.p.restore {
+      w.tabs = tabs
+      w.restoredTabs = true
+    }
     w.drafts = drafts.mapValues { item in
       let draft = Draft(w.p)
       draft.text = item.text

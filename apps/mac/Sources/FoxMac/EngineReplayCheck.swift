@@ -115,7 +115,7 @@
         state.chats.contains(where: { $0.id == chat }) else { continue }
       var tabs = Tabs()
       tabs.open(chat)
-      guard tabs.active == chat, tabs.layout?.leaves == [.chat(chat)] else {
+      guard tabs.active != nil, tabs.layout?.leaves == [.chat(chat)] else {
         throw EngineCheckError.failed("The chat did not open in the workspace.")
       }
       return

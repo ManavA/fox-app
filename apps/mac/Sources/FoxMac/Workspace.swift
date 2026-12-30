@@ -7,8 +7,10 @@ final class Workspace: Surface {
   let live: Bool
   var p: Preferences
   var tabs: Tabs
+  var lastDisplayedTab: String?
   var shell = ShellState()
   var hasShell = false
+  var restoredTabs = false
   var drafts = [String: Draft]()
   let canvas = Surface()
   var panes = [Pane: PaneView](), parked = [Pane: PaneView]()
@@ -20,14 +22,26 @@ final class Workspace: Surface {
     #if !FOX_STORE
       if inspector != nil && bounds.width < 1100 { return true }
     #endif
-    return bounds.width < (leaves.count > 1 ? 980 : 800)
+    return bounds.width < 800
   }
   let notice = NSTextField(labelWithString: "")
-  var terminals = [TerminalInfo]()
+  var terminals = [TerminalInfo]() {
+    didSet {
+      guard terminals != oldValue else { return }
+      for (pane, host) in panes.merging(parked, uniquingKeysWith: { first, _ in first }) {
+        guard case .terminal(let chat, let id) = pane,
+          let info = terminals.first(where: { $0.threadId == chat && $0.terminalId == id })
+        else { continue }
+        host.name(host.program, folder: (info.cwd as NSString).lastPathComponent)
+      }
+      rebuildStrip()
+    }
+  }
   var permissions = Set<String>()
   var providers = [Provider]()
   var archived = [String]()
   var pendingChats = Set<String>()
+  var unreadSubmitted = Set<String>()
   var defaultModel: FoxModel? {
     let list = providers.filter { !$0.models.isEmpty }
     guard let agent = list.first(where: { $0.instanceId == p.agent }) ?? list.first,
@@ -54,7 +68,7 @@ final class Workspace: Surface {
     needsLayout = true
   }
   var sidebar: SourceList
-  let header = Surface(), headerRule = Surface()
+  let header = WorkspaceTitleBar(), headerRule = Surface()
   lazy var toggle = s.button("Toggle Sidebar", "sidebar.left") { [weak self] in
     self?.toggleSidebar()
   }
@@ -64,7 +78,7 @@ final class Workspace: Surface {
   lazy var shellButton = s.button("Split with Terminal", "terminal") { [weak self] in
     self?.addTerminal()
   }
-  let rail = SidebarSurface(), bar = OverlayScroll(), strip = Surface()
+  let rail = SidebarSurface(), bar = TabScroll(), strip = TabStrip()
   let divider = DragHandle()
   var status: NSTextField
   var settings, newTab: ActionButton
@@ -121,6 +135,7 @@ final class Workspace: Surface {
     bar.automaticallyAdjustsContentInsets = false
     bar.drawsBackground = false
     bar.documentView = strip
+    strip.exited = { [weak self] in self?.releaseTabWidths() }
     divider.drag = { [weak self] x in
       self?.tabs.sideWidth = max(195, min(380, x))
       self?.needsLayout = true
@@ -138,6 +153,7 @@ final class Workspace: Surface {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     window?.appearance = appearance
+    _ = Self.workspaceEvents
   }
   func configure() {
     appearance = s.appearance
@@ -202,6 +218,7 @@ final class Workspace: Surface {
       host.removeFromSuperview()
       panes[key] = nil
     }
+    parked = parked.filter { !($0.value.content is Conversation) }
     displayTab()
   }
   #if !FOX_STORE
@@ -227,17 +244,30 @@ final class Workspace: Surface {
     }
   #endif
   func update(_ state: ShellState) {
+    let initial = !hasShell
     hasShell = true
     shell = state
+    unreadSubmitted.formIntersection(state.chats.lazy.filter(\.unread).map(\.id))
     let ids = Set(shell.chats.map(\.id))
-    for id in tabs.ids where !pendingChats.contains(id) {
-      var tree: Layout? = tabs.layouts[id] ?? .pane(.chat(id))
+    pendingChats.subtract(ids)
+    let hadTab = tabs.active != nil
+    for id in tabs.ids {
+      var tree = tabs.layouts[id]
       for pane in tree?.leaves ?? [] {
-        if let chat = pane.chatID, !ids.contains(chat) { tree = tree?.removing(pane) }
+        if let chat = pane.chatID, !ids.contains(chat), !pendingChats.contains(chat) {
+          tree = tree?.removing(pane)
+        }
       }
-      if tree == nil { tabs.close(id) } else { tabs.layouts[id] = tree }
+      if let tree { tabs.replace(id, with: tree) } else { tabs.close(id) }
     }
-    if tabs.active == nil, let first = shell.chats.first { tabs.open(first.id) }
+    if tabs.active == nil, (initial && !restoredTabs || hadTab) {
+      let elsewhere = (owner?.root.children ?? []).filter { $0.workspace !== self }
+      if let first = shell.chats.first(where: { row in
+        !elsewhere.contains { $0.workspace.tabs.containing(.chat(row.id)) != nil }
+      }) {
+        tabs.open(first.id)
+      }
+    }
     displayTab()
   }
   func open(_ id: String) {
@@ -253,34 +283,41 @@ final class Workspace: Surface {
       other.workspace.open(id)
       return
     }
-    if live && connected && shell.chats.first(where: { $0.id == id })?.unread == true {
-      dispatch(.markRead(id, true))
-    }
-    if let existing = tabs.layouts.first(where: { $0.value.leaves.contains(.chat(id)) })?.key,
-      tabs.layouts[id]?.leaves.contains(.chat(id)) != true
-    {
-      tabs.active = existing
-      displayTab()
-      focus(.chat(id))
-      return
-    }
     tabs.open(id)
     displayTab()
-    focus(leaves.first)
+    focus(selected)
+  }
+  func selectTab(_ id: String) {
+    guard tabs.layouts[id] != nil else { return }
+    if id != tabs.active {
+      overlay = false
+      zoomed = nil
+      tabs.active = id
+      displayTab()
+    }
+    revealActiveTab()
+    focus(selected)
   }
   func close(_ id: String) {
+    guard tabs.ids.contains(id) else { return }
     if tabs.ids.count == 1 {
       window?.close()
       return
     }
-    tabs.close(id)
-    zoomed = nil
+    closeTabs([id])
+  }
+  func closeTabs(_ ids: [String]) {
+    guard !ids.isEmpty else { return }
+    let previous = tabs.active
+    holdTabWidths()
+    for id in ids { tabs.close(id) }
+    if tabs.active != previous { zoomed = nil }
     displayTab()
-    focus(leaves.first)
+    if tabs.active != previous { focus(selected) }
   }
   func newChat(_ project: String? = nil) {
     guard connected else { return }
-    guard let project = project ?? current?.projectID ?? shell.projects.first?.id else {
+    guard let project = project ?? contextChat?.projectID ?? shell.projects.first?.id else {
       addProject()
       return
     }
@@ -295,12 +332,14 @@ final class Workspace: Surface {
     let id = UUID().uuidString
     pendingChats.insert(id)
     Task {
-      defer { pendingChats.remove(id) }
       do {
         try await server.send(.newChat(projectID: project, id: id, title: "New chat"))
         try await server.send(.selectModel(id, model))
         open(id)
-      } catch { report(error.localizedDescription) }
+      } catch {
+        pendingChats.remove(id)
+        report(error.localizedDescription)
+      }
     }
   }
   func conversation(_ id: String) -> Conversation {
@@ -308,10 +347,16 @@ final class Workspace: Surface {
     owner?.root.workspace.drafts[id] = draft
     drafts[id] = draft
     let view = Conversation(id, draft, p, server, live: live)
+    bindConversation(view)
+    return view
+  }
+
+  func bindConversation(_ view: Conversation) {
+    let id = view.id
     view.transcript.activity = { [weak self] command in
       guard let self else { return }
       sidebar.running[id] = command
-      sidebar.update(shell, current?.id)
+      updateSidebar()
     }
     view.transcript.openWeb = { [weak self] in
       guard let self, let destination = owner?.root.destination else { return }
@@ -320,58 +365,22 @@ final class Workspace: Surface {
       #if FOX_STORE
         NSWorkspace.shared.open(url)
       #else
-        showPanel(.web)
-        guard let browser = panes[.web]?.content as? Browser else { return }
+        guard let browser = showBrowser() else { return }
         browser.address.stringValue = url.absoluteString
         browser.loadPage()
       #endif
     }
     view.edited = { [weak self] in self?.changed?() }
     view.report = { [weak self] in self?.report($0) }
-    return view
   }
   var tabWidth: CGFloat = 180
-  func rebuildStrip() {
-    strip.subviews = []
-    for id in tabs.ids {
-      let b = TabButton()
-      let root = tabs.layouts[id]?.leaves.first
-      b.title = shell.chats.first { $0.id == root?.chatID }?.title ?? "New chat"
-      if case .terminal = root { b.title = "〉 " + b.title }
-      if case .web = root { b.title = "Browser" }
-      b.toolTip = b.title
-      let active = tabs.active == id
-      let paragraph = NSMutableParagraphStyle()
-      paragraph.lineBreakMode = .byTruncatingTail
-      b.isBordered = false
-      b.attributedTitle = NSAttributedString(
-        string: b.title, attributes: [
-          .font: s.font(-2, active ? .semibold : .regular),
-          .foregroundColor: active ? s.text : s.muted,
-          .paragraphStyle: paragraph,
-        ])
-      b.alignment = .left
-      b.lineBreakMode = .byTruncatingTail
-      b.setAccessibilityLabel("Tab, " + b.title)
-      b.setAccessibilitySelected(tabs.active == id)
-      b.select = { [weak self] in self?.open(id) }
-      b.target = b
-      b.action = #selector(TabButton.activateTab)
-      b.drop = { [weak self] point in self?.drop(point, tab: id, pane: nil) }
-      let close = s.button("Close " + b.title, "xmark") { [weak self] in self?.close(id) }
-      close.contentTintColor = s.muted
-      let cell = Surface()
-      let background = active ? s.activeTab : s.sidebar
-      let edge = active ? s.tabEdge : nil
-      cell.paint(background, 7, edge)
-      b.interaction = { [weak cell, style = s] hovering, pressing in
-        cell?.paint(pressing ? style.pressed : hovering ? style.hover : background, 7, edge)
-      }
-      close.setInteraction(hover: s.hover, pressed: s.pressed)
-      cell.subviews = [b, close]
-      strip.addSubview(cell)
-    }
-  }
+  var heldTabWidth: CGFloat?
+  var tabCells = [String: WorkspaceTab]()
+  var lastTabViewport: CGFloat = 0
+  var scrollActiveTab = true
+  var dragSession: WorkspaceDrag?
+  let dropHighlight = DragDecoration(), dragPreview = DragDecoration()
+  let insertionMark = DragDecoration()
   func performCommand(_ name: String) { commands.first { $0.title == name }?.run() }
   func toggleSidebar() {
     if compact { overlay.toggle() } else { tabs.sidebar.toggle() }
@@ -380,7 +389,7 @@ final class Workspace: Surface {
   func showPalette(panes: Bool = false) {
     overlay = false
     palette?.removeFromSuperview()
-    var options = shell.chats.filter { !panes || $0.id != tabs.active }.map { chat in
+    var options = shell.chats.filter { !panes || !leaves.contains(.chat($0.id)) }.map { chat in
       Command("Chat", chat.title) { [weak self] in
         if panes { self?.showPanel(.chat(chat.id)) } else { self?.open(chat.id) }
       }
@@ -412,13 +421,14 @@ final class Workspace: Surface {
         Command("Terminal", "Resume " + info.label) { [weak self] in
           guard let self else { return }
           let pane = Pane.terminal(info.threadId, info.terminalId)
-          if let existing = tabs.layouts.first(where: { $0.value.leaves.contains(pane) })?.key {
-            open(existing)
-            focus(pane)
+          if let existing = tabs.containing(pane) {
+            tabs.remember(pane, in: existing)
+            selectTab(existing)
           } else {
-            let id = UUID().uuidString
-            tabs.layouts[id] = .pane(pane)
-            open(id)
+            tabs.insert(.pane(pane))
+            zoomed = nil
+            displayTab()
+            focus(pane)
           }
         }
       }
@@ -467,7 +477,7 @@ final class Workspace: Surface {
     let h = bounds.height
     if !compact { overlay = false }
     let sw: CGFloat =
-      !compact && tabs.sidebar ? min(tabs.sideWidth, w - (leaves.count > 1 ? 740 : 485)) : 0
+      !compact && tabs.sidebar ? min(tabs.sideWidth, w - 485) : 0
     let rw = overlay ? min(w - 64, tabs.sideWidth) : sw
     shade.isHidden = !overlay
     put(shade, 0, 0, w, h)
@@ -496,21 +506,10 @@ final class Workspace: Surface {
     header.put(headerRule, 0, 41, room, 1)
     put(shellButton, w - 70, 6, 28, 28)
     put(split, w - 38, 6, 28, 28)
-    let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
-    tabWidth = max(146, min(240, fit))
-    let tabsWidth = tabWidth * CGFloat(tabs.ids.count)
-    put(bar, left, 6, min(available, tabsWidth), 29)
-    put(newTab, bar.frame.maxX, 6, 28, 28)
-    strip.frame = NSRect(x: 0, y: 0, width: tabsWidth, height: 29)
-    for (i, cell) in strip.subviews.enumerated() {
-      cell.frame = NSRect(x: CGFloat(i) * tabWidth, y: 0, width: tabWidth - 2, height: 29)
-      cell.put(cell.subviews[0], 10, 1, tabWidth - 38, 27)
-      cell.put(cell.subviews[1], tabWidth - 30, 2, 24, 24)
-      if tabs.ids[i] == tabs.active { cell.scrollToVisible(cell.bounds) }
-    }
+    layoutTabs(left: left, available: available)
     notice.isHidden = warning.isEmpty
     put(notice, sw + 10, 44, room - 20, 22)
-    let top: CGFloat = warning.isEmpty ? 46 : 70
+    let top: CGFloat = warning.isEmpty ? 42 : 70
     #if FOX_STORE
       let reserved = inspector != nil && room >= 920 ? 500 : 0
       put(canvas, sw, top, room - CGFloat(reserved), h - top)

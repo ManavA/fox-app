@@ -239,8 +239,10 @@ final class Welcome: Surface {
         let titles = state.tabTitles ?? [:]
         let first = max(0, (state.tabs.ids.firstIndex(of: active) ?? 0) - 7)
         let visible = Array(state.tabs.ids.dropFirst(first).prefix(8))
-        return (visible.map { titles[$0] ?? "Chat" }, titles[active] ?? "Chat",
-          visible.firstIndex(of: active))
+        func title(_ id: String) -> String {
+          titles[id] ?? state.tabs.focused(in: id)?.chatID.flatMap { titles[$0] } ?? "Chat"
+        }
+        return (visible.map(title), title(active), visible.firstIndex(of: active))
       }.value
       guard !Task.isCancelled, app == nil, main.contentView === welcome,
         let snapshot

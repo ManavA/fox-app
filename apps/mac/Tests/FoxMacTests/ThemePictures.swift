@@ -42,7 +42,10 @@ struct ThemePictures {
     let bitmap = environment["FOX_THEME_BITMAP"] == "1"
     if !bitmap { try await waitForIdle() }
     let application = NSApplication.shared
-    if !bitmap { try #require(application.setActivationPolicy(.accessory)) }
+    if !bitmap {
+      _ = application.setActivationPolicy(.accessory)
+      try #require(!application.isActive)
+    }
 
     let fixture = FixtureServer(sample: true)
     let fullSize = NSSize(width: 1440, height: 900)
@@ -121,12 +124,16 @@ struct ThemePictures {
         #expect(workspace.search.icon.image != nil)
         #expect(workspace.search.icon.contentTintColor == workspace.s.sidebarText)
         let id = try #require(workspace.tabs.active)
-        let index = try #require(workspace.tabs.ids.firstIndex(of: id))
-        let active = workspace.strip.subviews[index]
+        let active = try #require(workspace.tabCells[id])
         #expect(active.layer?.borderWidth == 1)
         #expect(active.layer?.backgroundColor == workspace.s.activeTab.cgColor)
         if environment["FOX_THEME_REAL_RUN_ONLY"] == "1" {
           try await captureRealRun(in: workspace, shot: shot)
+          continue
+        }
+        if environment["FOX_THEME_TABS_ONLY"] == "1" {
+          try await captureRealRun(in: workspace, shot: shot)
+          try await captureTabs(in: workspace, fixture: fixture, shot: shot)
           continue
         }
         let transcript = try #require(workspace.primary?.transcript)
@@ -145,7 +152,7 @@ struct ThemePictures {
 
         let pane = Pane.terminal("chat-0", "sample-terminal")
         let original = try #require(workspace.tabs.layout)
-        workspace.tabs.layouts["chat-0"] = original.adding(
+        workspace.tabs.layouts[id] = original.adding(
           pane, beside: .chat("chat-0"), down: false)
         workspace.displayTab()
         let terminal = try #require(workspace.panes[pane]?.content as? TerminalView)
@@ -159,10 +166,11 @@ struct ThemePictures {
         terminal.onTitle = nil
         try await shot("terminal", terminal: terminal)
         terminal.disconnect()
-        workspace.tabs.layouts["chat-0"] = original
+        workspace.tabs.layouts[id] = original
         workspace.displayTab()
 
         try await captureRealRun(in: workspace, shot: shot)
+        try await captureTabs(in: workspace, fixture: fixture, shot: shot)
 
         if environment["FOX_THEME_CORE_ONLY"] != "1" {
           let tab = try #require(workspace.strip.subviews.first?.subviews.first as? TabButton)
@@ -268,6 +276,102 @@ struct ThemePictures {
     ]
   }
 
+  private func captureTabs(
+    in w: Workspace, fixture: FixtureServer,
+    shot: (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
+  ) async throws {
+    let window = try #require(w.window)
+    let saved = w.tabs
+    let shell = w.shell
+    let first = Pane.chat("chat-0")
+    let second = Pane.chat("chat-1")
+    let terminalPane = Pane.terminal("chat-0", "sample-terminal")
+    let selected = try #require(saved.active)
+    var expanded = shell
+    let titles = [
+      "Update the map legend", "Review trail segments", "Investigate a failing test",
+      "Check accessibility", "Compare route profiles", "Draft the release notes",
+      "Tune map rendering", "Verify the offline tiles", "Clean up waypoints",
+      "Inspect the elevation data", "Organize recent routes", "Check the build",
+    ]
+    for (index, title) in titles.enumerated() {
+      let status: ChatStatus = index == 1 ? .working : index == 3 ? .needsYou : .done
+      expanded.chats.append(
+        .init(
+          id: "sample-\(index)", projectID: "trail", title: title,
+          status: status, updatedAt: .distantPast, unread: index == 5,
+          failed: index == 2 ? true : nil))
+      w.tabs.open("sample-\(index)")
+    }
+    w.tabs.active = selected
+    w.update(expanded)
+    if let transcript = w.primary?.transcript {
+      transcript.accept(.snapshot(comparisonChat(at: .distantPast)))
+      transcript.scrollToEnd()
+    }
+    defer {
+      w.cancelDrag()
+      w.tabs = saved
+      w.update(shell)
+      w.layoutSubtreeIfNeeded()
+    }
+    try await shot("tabs-many", window, nil, nil, nil)
+    let cell = try #require(w.tabCells[selected])
+    let button = cell.button
+    let start = NSPoint(x: 37, y: 13)
+    let end = NSPoint(x: w.tabWidth + 58, y: 13)
+    button.mouseDown(with: try workspaceMouse(.leftMouseDown, start, in: button))
+    button.mouseDragged(with: try workspaceMouse(.leftMouseDragged, end, in: button))
+    try await shot("tab-dragging", window, nil, nil, nil)
+    w.cancelDrag()
+
+    let source = try #require(w.tabs.containing(second))
+    let sourceButton = try #require(w.tabCells[source]?.button)
+    let target = try #require(w.panes[first])
+    sourceButton.mouseDown(with: try workspaceMouse(.leftMouseDown, start, in: sourceButton))
+    sourceButton.mouseDragged(
+      with: try workspaceMouse(
+        .leftMouseDragged,
+        NSPoint(x: target.bounds.maxX - 25, y: target.bounds.midY), in: target))
+    try #require(w.dragSession?.drop == .pane(selected, first, .right))
+    try await shot("tab-drop-right", window, nil, nil, nil)
+    w.cancelDrag()
+
+    w.tabs = saved
+    w.update(shell)
+    w.showPanel(terminalPane)
+    w.focus(first)
+    w.layoutSubtreeIfNeeded()
+    let terminal = try #require(w.panes[terminalPane]?.content as? TerminalView)
+    await withCheckedContinuation { continuation in
+      terminal.onTitle = { _ in continuation.resume() }
+      terminal.connect(
+        fixture.terminal(
+          .init(chatID: "chat-0", terminalID: "sample-terminal"), size: terminal.terminalSize))
+    }
+    terminal.onTitle = nil
+    defer { terminal.disconnect() }
+    try await shot("panes-2", window, nil, nil, terminal)
+    w.tabs.close(source)
+    let left = Layout.split(UUID(), true, 0.5, .pane(first), .pane(second))
+    let right = Layout.split(UUID(), true, 0.5, .pane(terminalPane), .pane(.web))
+    w.tabs.replace(selected, with: .split(UUID(), false, 0.5, left, right))
+    w.displayTab()
+    if let chat = w.panes[second]?.content as? Conversation {
+      chat.transcript.accept(
+        .snapshot([
+          .init(id: "readme-user", role: .user, text: "Check the README.", createdAt: .distantPast),
+          .init(
+            id: "readme-result", role: .assistant,
+            text: "The setup steps and sample trail names match the current build.",
+            createdAt: .distantPast.addingTimeInterval(1)),
+        ]))
+    }
+    try await shot("panes-4", window, nil, nil, terminal)
+    w.focus(terminalPane)
+    try await shot("panes-focus-terminal", window, nil, nil, terminal)
+  }
+
   private func captureRealRun(
     in workspace: Workspace,
     shot: (String, NSWindow, NSMenu?, NSView?, TerminalView?) async throws -> Void
@@ -287,7 +391,32 @@ struct ThemePictures {
     try await shot("real-run-open", window, nil, nil, nil)
     transcript.toggleGroup("thinking")
     transcript.toggleGroup("search")
+
+    var activityCursor = Cursor()
+    let activityFixture = try JSONDecoder().decode(WireChat.self, from: Data(Self.activity.utf8))
+    let activityUpdate = activityCursor.apply(activityFixture)
+    transcript.accept(try #require(activityUpdate))
+    try #require(transcript.items.contains { $0.id == "test-live" && $0.state == .running })
+    try #require(transcript.items.contains { $0.id == "approval-live" && !$0.responses.isEmpty })
+    transcript.toggle("thinking-live")
+    transcript.scrollToStart()
+    try await shot("activity", window, nil, nil, nil)
+    transcript.toggle("thinking-live")
   }
+
+  private static let activity = #"""
+    {"kind":"snapshot","snapshotSequence":5,"projection":{
+      "runs":[{"id":"live","status":"running","userMessageId":"user"}],
+      "messages":[
+        {"id":"user","runId":"live","role":"user","text":"Check why the trail preview is blank.","streaming":false,"createdAt":"2026-04-01T10:00:00Z"}
+      ],
+      "turnItems":[
+        {"id":"thinking-live","runId":"live","type":"reasoning","text":"The preview has route data. I’ll check where the renderer chooses which tiles to draw.","status":"completed","startedAt":"2026-04-01T10:00:02Z","completedAt":"2026-04-01T10:00:04Z"},
+        {"id":"test-live","runId":"live","type":"command_execution","input":"swift test --filter TrailPreviewTests","status":"running","startedAt":"2026-04-01T10:00:05Z"},
+        {"id":"approval-live","runId":"live","type":"approval_request","status":"waiting","requestId":"preview-request","requestKind":"command-execution","prompt":"Allow the preview check to start?","command":{"text":"swift run TrailPreviewCheck"},"startedAt":"2026-04-01T10:00:06Z"}
+      ]
+    }}
+    """#
 
   private static let realRun = #"""
     {"kind":"snapshot","snapshotSequence":15,"projection":{

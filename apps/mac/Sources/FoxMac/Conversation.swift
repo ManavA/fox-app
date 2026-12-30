@@ -79,7 +79,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   var activeRunID: String?
   let s: Style
   let server: any FoxServer
-  var stream: Task<Void, Never>?
+  private var stream: Task<Void, Never>?
+  private let live: Bool
   var edited: (() -> Void)?
   var report: ((String) -> Void)?
   var working = false {
@@ -98,6 +99,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     self.id = id
     self.draft = draft
     self.server = server
+    self.live = live
     let s = Style(p)
     self.s = s
     transcript = Transcript(s)
@@ -171,8 +173,18 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     refresh()
     draft.visible = self
-    if live { listen() }
   }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if live && window != nil {
+      listen()
+    } else {
+      stream?.cancel()
+      stream = nil
+    }
+  }
+
   private func listen() {
     stream?.cancel()
     stream = Task { [weak self, server, id] in

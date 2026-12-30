@@ -1,0 +1,437 @@
+import AppKit
+import FoxKit
+
+final class WorkspaceTitleBar: Surface {
+  override var mouseDownCanMoveWindow: Bool { false }
+
+  override func mouseDown(with event: NSEvent) {
+    guard let window else { return }
+    if event.clickCount == 2 {
+      switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+      case "Minimize": window.performMiniaturize(nil)
+      case "None": break
+      default: window.performZoom(nil)
+      }
+    } else {
+      window.performDrag(with: event)
+    }
+  }
+}
+
+final class TabScroll: OverlayScroll {
+  override var mouseDownCanMoveWindow: Bool { false }
+
+  override func scrollWheel(with event: NSEvent) {
+    if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) {
+      super.scrollWheel(with: event)
+    } else if let documentView {
+      let step = event.hasPreciseScrollingDeltas ? 1.0 : 16.0
+      let limit = max(0, documentView.frame.width - contentView.bounds.width)
+      let x = contentView.bounds.minX - event.scrollingDeltaY * step
+      contentView.scroll(to: NSPoint(x: min(limit, max(0, x)), y: 0))
+      reflectScrolledClipView(contentView)
+    }
+  }
+}
+
+final class TabStrip: Surface {
+  var exited: (() -> Void)?
+  override var mouseDownCanMoveWindow: Bool { false }
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+    addTrackingArea(
+      NSTrackingArea(
+        rect: .zero, options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect], owner: self))
+  }
+  func raise(_ tab: WorkspaceTab) {
+    sortSubviews(
+      { first, second, context in
+        guard let context else { return .orderedSame }
+        let raised = Unmanaged<WorkspaceTab>.fromOpaque(context).takeUnretainedValue()
+        if first === second { return .orderedSame }
+        if first === raised { return .orderedDescending }
+        if second === raised { return .orderedAscending }
+        return .orderedSame
+      }, context: Unmanaged.passUnretained(tab).toOpaque())
+  }
+
+  override func mouseExited(with event: NSEvent) { exited?() }
+}
+
+final class TabButton: ActionButton {
+  weak var workspace: Workspace?
+  var tabID = ""
+  override var mouseDownCanMoveWindow: Bool { false }
+  override var acceptsFirstResponder: Bool { true }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    super.hitTest(point) == nil ? nil : self
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    highlight(true)
+    workspace?.beginDrag(tab: tabID, pane: nil, at: event.locationInWindow)
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    workspace?.trackDrag(at: event.locationInWindow)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    highlight(false)
+    workspace?.endDrag(at: event.locationInWindow)
+  }
+
+  override func otherMouseUp(with event: NSEvent) {
+    if event.buttonNumber == 2 { workspace?.close(tabID) }
+  }
+
+  @objc func activateTab() { workspace?.selectTab(tabID) }
+
+  override func menu(for event: NSEvent) -> NSMenu? { workspace?.tabMenu(tabID) }
+
+  @objc func runTabAction(_ item: NSMenuItem) {
+    guard let action = TabAction(rawValue: item.tag) else { return }
+    workspace?.perform(action, on: tabID)
+  }
+}
+
+enum TabAction: Int, CaseIterable {
+  case close, closeOthers, closeRight, moveLeft, moveRight, detach, rename
+
+  var title: String {
+    switch self {
+    case .close: "Close"
+    case .closeOthers: "Close Others"
+    case .closeRight: "Close to the Right"
+    case .moveLeft: "Move Tab Left"
+    case .moveRight: "Move Tab Right"
+    case .detach: "Move to New Window"
+    case .rename: "Rename…"
+    }
+  }
+}
+
+final class WorkspaceTab: Surface {
+  let button = TabButton()
+  let close: ActionButton
+  let title: NSTextField
+  let count: NSTextField
+  let mark = NSImageView()
+
+  init(_ workspace: Workspace, _ id: String) {
+    let s = workspace.s
+    title = s.label("", -2)
+    count = s.label("", -4)
+    close = s.button("Close tab", "xmark") { [weak workspace] in workspace?.close(id) }
+    super.init(frame: .zero)
+    button.workspace = workspace
+    button.tabID = id
+    button.isBordered = false
+    button.title = ""
+    button.target = button
+    button.action = #selector(TabButton.activateTab)
+    title.lineBreakMode = .byTruncatingTail
+    count.alignment = .center
+    for view in [title, count, mark] { view.setAccessibilityElement(false) }
+    button.subviews = [mark, title, count]
+    subviews = [button, close]
+    setAccessibilityElement(false)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+  override var mouseDownCanMoveWindow: Bool { false }
+
+  func bind(
+    _ s: Style, name: String, active: Bool, count total: Int, tooltip: String,
+    symbol: String, tint: NSColor, status: String?
+  ) {
+    let background = active ? s.activeTab : s.sidebar
+    let edge = active ? s.tabEdge : nil
+    paint(background, 7, edge)
+    button.interaction = { [weak self] hover, pressed in
+      self?.paint(pressed ? s.pressed : hover ? s.hover : background, 7, edge)
+    }
+    title.stringValue = name
+    title.textColor = active ? s.text : s.muted
+    title.font = s.font(-2, active ? .semibold : .regular)
+    mark.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+    mark.contentTintColor = tint
+    count.stringValue = total > 1 ? String(total) : ""
+    count.font = s.font(-4, .medium)
+    count.textColor = s.muted
+    count.paint(s.panel, 4)
+    count.isHidden = total < 2
+    button.toolTip = tooltip
+    toolTip = tooltip
+    button.setAccessibilityLabel(
+      ([name, status, total > 1 ? "\(total) panes" : nil]
+        .compactMap { $0 }).joined(separator: ", "))
+    button.setAccessibilityRole(.radioButton)
+    button.setAccessibilitySelected(active)
+    close.setAccessibilityLabel("Close " + name)
+    close.contentTintColor = s.muted
+    close.setInteraction(hover: s.hover, pressed: s.pressed)
+    needsLayout = true
+  }
+
+  override func layout() {
+    super.layout()
+    let w = bounds.width
+    put(button, 0, 0, w, bounds.height)
+    put(close, w - 26, 3, 23, 23)
+    button.put(mark, 8, 8, 13, 13)
+    let extra: CGFloat = count.isHidden ? 0 : 19
+    let titleHeight = ceil(title.fittingSize.height)
+    button.put(title, 27, floor((bounds.height - titleHeight) / 2), w - 56 - extra, titleHeight)
+    let badgeHeight = ceil(count.fittingSize.height) + 2
+    button.put(count, w - 45, floor((bounds.height - badgeHeight) / 2), 15, badgeHeight)
+  }
+}
+
+enum TabAttention: Int, Comparable {
+  case unread = 1
+  case working, failed, needsYou
+  static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+
+  var label: String {
+    switch self {
+    case .needsYou: "Needs you"
+    case .failed: "Failed"
+    case .working: "Working"
+    case .unread: "Unread result"
+    }
+  }
+  var symbol: String {
+    switch self {
+    case .needsYou: "exclamationmark.circle.fill"
+    case .failed: "xmark.circle.fill"
+    case .working: "circle.dotted"
+    case .unread: "checkmark.circle.fill"
+    }
+  }
+  func tint(_ s: Style) -> NSColor {
+    switch self {
+    case .needsYou: s.amber
+    case .failed: s.red
+    case .working: s.blue
+    case .unread: s.green
+    }
+  }
+}
+
+extension Workspace {
+  func paneTitle(_ pane: Pane) -> String {
+    switch pane {
+    case .chat(let id): shell.chats.first { $0.id == id }?.title ?? "New chat"
+    case .terminal(let chat, let id):
+      (panes[pane] ?? parked[pane])?.program
+        ?? terminals.first { $0.threadId == chat && $0.terminalId == id }?.label
+        ?? TerminalRef(chatID: chat, terminalID: id).agent?.rawValue.capitalized ?? "Shell"
+    case .web, .browser: (panes[pane] ?? parked[pane])?.browserTitle ?? "Browser"
+    }
+  }
+
+  func attention(for pane: Pane) -> TabAttention? {
+    if case .terminal(let chat, let id) = pane {
+      if (panes[pane] ?? parked[pane])?.terminalStopped == true { return .failed }
+      if terminals.first(where: { $0.threadId == chat && $0.terminalId == id })?
+        .hasRunningSubprocess
+        == true
+      {
+        return .working
+      }
+    }
+    guard case .chat(let id) = pane, let chat = shell.chats.first(where: { $0.id == id }) else {
+      return nil
+    }
+    if chat.status == .needsYou && chat.failed != true { return .needsYou }
+    if chat.failed == true { return .failed }
+    if chat.status == .working { return .working }
+    if chat.status == .done && chat.unread { return .unread }
+    return nil
+  }
+
+  func rebuildStrip() {
+    let wanted = Set(tabs.ids)
+    if let dragSession, Set(dragSession.order) != wanted { cancelDrag() }
+    for id in tabCells.keys.filter({ !wanted.contains($0) }) {
+      tabCells.removeValue(forKey: id)?.removeFromSuperview()
+    }
+    for id in tabs.ids {
+      guard let pane = tabs.focused(in: id), let layout = tabs.layouts[id] else { continue }
+      let tab = tabCells[id] ?? WorkspaceTab(self, id)
+      if tab.superview == nil { strip.addSubview(tab) }
+      tabCells[id] = tab
+      let priority = layout.leaves.compactMap { attention(for: $0) }.max()
+      let tooltip = layout.leaves.map { leaf in
+        [paneTitle(leaf), attention(for: leaf)?.label].compactMap { $0 }.joined(separator: " · ")
+      }.joined(separator: "\n")
+      tab.bind(
+        s, name: paneTitle(pane), active: tabs.active == id, count: layout.leaves.count,
+        tooltip: tooltip, symbol: priority?.symbol ?? pane.symbol,
+        tint: priority?.tint(s) ?? s.muted, status: priority?.label)
+      let actions: [TabAction] = [.moveLeft, .moveRight]
+      tab.button.setAccessibilityCustomActions(
+        actions.filter { canPerform($0, on: id) }.map { action in
+          NSAccessibilityCustomAction(name: action.title) { [weak self] in
+            guard let self else { return false }
+            perform(action, on: id)
+            return true
+          }
+        })
+    }
+    strip.setAccessibilityRole(.tabGroup)
+    strip.setAccessibilityChildren(
+      tabs.ids.compactMap { tabCells[$0] }.flatMap { [$0.button, $0.close] })
+    needsLayout = true
+  }
+
+  func layoutTabs(left: CGFloat, available: CGFloat) {
+    let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
+    tabWidth = heldTabWidth ?? dragSession?.width ?? max(110, min(220, fit))
+    let total = tabWidth * CGFloat(tabs.ids.count)
+    let viewport = min(available, total)
+    if viewport != lastTabViewport { scrollActiveTab = true }
+    lastTabViewport = viewport
+    put(bar, left, 6, viewport, 29)
+    put(newTab, bar.frame.maxX, 6, 28, 28)
+    strip.frame = NSRect(x: 0, y: 0, width: total, height: 29)
+    bar.fitScrollers(horizontal: true, vertical: false)
+    placeTabs()
+    if scrollActiveTab, dragSession?.moving != true {
+      scrollActiveTab = false
+      if let id = tabs.active, let cell = tabCells[id] { cell.scrollToVisible(cell.bounds) }
+    }
+  }
+
+  func placeTabs(animated: Bool = false) {
+    let drag = dragSession
+    let order = drag?.order ?? tabs.ids
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration =
+        animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.15 : 0
+      context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      for (index, id) in order.enumerated() {
+        guard let cell = tabCells[id] else { continue }
+        let moving = drag?.moving == true && drag?.pane == nil && drag?.tab == id
+        let x: CGFloat
+        if let drag, moving && drag.inStrip {
+          x = strip.convert(drag.point, from: nil).x - drag.offset
+        } else {
+          x = CGFloat(index) * tabWidth
+        }
+        let rect = NSRect(x: x, y: 0, width: tabWidth - 2, height: 29)
+        cell.layer?.zPosition = moving && drag?.inStrip == true ? 1 : 0
+        cell.layer?.shadowColor = NSColor.black.cgColor
+        cell.layer?.shadowRadius = 4
+        cell.layer?.shadowOffset = CGSize(width: 0, height: -2)
+        cell.layer?.shadowOpacity = moving && drag?.inStrip == true ? 0.33 : 0
+        cell.alphaValue = moving && drag?.inStrip == false ? 0.45 : 1
+        if context.duration > 0 && !moving {
+          cell.animator().frame = rect
+        } else {
+          cell.frame = rect
+        }
+      }
+    }
+  }
+
+  func revealActiveTab() {
+    scrollActiveTab = true
+    needsLayout = true
+  }
+
+  func holdTabWidths() {
+    guard let window,
+      bar.frame.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    else { return }
+    heldTabWidth = tabWidth
+  }
+
+  func releaseTabWidths() {
+    guard heldTabWidth != nil else { return }
+    heldTabWidth = nil
+    revealActiveTab()
+  }
+
+  func cycleTab(_ direction: Int) {
+    guard let id = tabs.active, let index = tabs.ids.firstIndex(of: id) else { return }
+    selectTab(tabs.ids[(index + direction + tabs.ids.count) % tabs.ids.count])
+  }
+
+  func selectTabNumber(_ number: Int) {
+    guard (1...9).contains(number) else { return }
+    if number == 9, let last = tabs.ids.last {
+      selectTab(last)
+    } else if tabs.ids.indices.contains(number - 1) {
+      selectTab(tabs.ids[number - 1])
+    }
+  }
+
+  func canPerform(_ action: TabAction, on id: String) -> Bool {
+    guard let index = tabs.ids.firstIndex(of: id) else { return false }
+    switch action {
+    case .close: return true
+    case .closeOthers: return tabs.ids.count > 1
+    case .detach: return owner != nil
+    case .moveLeft: return index > 0
+    case .closeRight, .moveRight: return index < tabs.ids.count - 1
+    case .rename:
+      guard case .chat(let chat) = tabs.focused(in: id) else { return false }
+      return shell.chats.contains { $0.id == chat }
+    }
+  }
+
+  func perform(_ action: TabAction, on id: String) {
+    guard canPerform(action, on: id), let index = tabs.ids.firstIndex(of: id) else { return }
+    switch action {
+    case .close: close(id)
+    case .closeOthers: closeTabs(tabs.ids.filter { $0 != id })
+    case .closeRight: closeTabs(Array(tabs.ids.dropFirst(index + 1)))
+    case .moveLeft, .moveRight:
+      tabs.move(id, to: index + (action == .moveLeft ? -1 : 1))
+      rebuildStrip()
+      placeTabs(animated: true)
+      revealActiveTab()
+      changed?()
+    case .detach: owner?.detach(id, nil)
+    case .rename:
+      if case .chat(let chatID) = tabs.focused(in: id),
+        let chat = shell.chats.first(where: { $0.id == chatID })
+      {
+        rename(chat)
+      }
+    }
+  }
+
+  func tabMenu(_ id: String) -> NSMenu {
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    menu.appearance = appearance
+    for action in TabAction.allCases where action != .rename || canPerform(action, on: id) {
+      if action == .moveLeft || action == .rename { menu.addItem(.separator()) }
+      let binding = commands.first { $0.title == action.title }
+      let item = menu.addItem(
+        withTitle: action.title, action: #selector(TabButton.runTabAction(_:)),
+        keyEquivalent: binding?.key ?? "")
+      item.keyEquivalentModifierMask = binding?.flags ?? []
+      item.target = tabCells[id]?.button
+      item.tag = action.rawValue
+      item.isEnabled = canPerform(action, on: id)
+    }
+    return menu
+  }
+}
+
+extension Pane {
+  var symbol: String {
+    switch self {
+    case .chat: "bubble.left"
+    case .terminal: "terminal"
+    case .web, .browser: "globe"
+    }
+  }
+}

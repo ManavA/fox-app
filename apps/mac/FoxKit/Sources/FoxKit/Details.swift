@@ -135,7 +135,7 @@ public struct ServerFolder: Decodable, Sendable { public let name, fullPath: Str
 public enum NativeAgent: String, Sendable, CaseIterable {
   case claude, codex, opencode, deepseek, antigravity
 }
-public struct TerminalInfo: Decodable, Sendable {
+public struct TerminalInfo: Decodable, Sendable, Equatable {
   public let threadId, terminalId, cwd, label, status: String
   package let hasRunningSubprocess: Bool?
   init(
