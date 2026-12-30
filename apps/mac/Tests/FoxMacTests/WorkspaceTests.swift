@@ -547,7 +547,9 @@ import Testing
 }
 
 @Test @MainActor func sidebarCountsMatchOpenSections() throws {
-  let sidebar = SourceList(Style(Preferences()))
+  var preferences = Preferences()
+  preferences.sidebarAgentsByState = true
+  let sidebar = SourceList(Style(preferences))
   let snapshot = Data(
     #"""
     {"kind":"snapshot","snapshot":{"snapshotSequence":1,"projects":[
@@ -569,18 +571,32 @@ import Testing
   sidebar.pins = ["pin", "wait", "archived", "worker"]
   sidebar.opened = ["p"]
   sidebar.update(shell.state, nil)
-  for (name, ids) in [
-    ("Needs you", ["wait"]), ("Pinned", ["pin"]), ("Settled", ["done"]),
-    ("Project", ["pin", "wait"]), ("Empty", []),
-  ] {
-    let index = try #require(sidebar.entries.firstIndex { $0.name == name })
-    let header = sidebar.entries[index]
-    #expect(header.count == ids.count)
-    #expect(header.countLabel == (ids.isEmpty ? nil : String(ids.count)))
-    if name == "Settled" { #expect(header.accessibilityName == "Settled, 1 chat") }
-    let rows = sidebar.entries.dropFirst(index + 1).prefix { $0.chat != nil }
-    #expect(Set(rows.compactMap { $0.chat?.id }) == Set(ids))
+  let settledIndex = try #require(sidebar.entries.firstIndex { $0.name == "Settled" })
+  let shelf = try #require(sidebar.tableView(sidebar.table, viewFor: nil, row: settledIndex))
+  try #require(shelf.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
+
+  func expectSections(_ sections: [(String, [String])]) throws {
+    #expect(sidebar.entries.filter { $0.chat == nil }.map(\.name) == sections.map { $0.0 })
+    for (name, ids) in sections {
+      let index = try #require(sidebar.entries.firstIndex { $0.name == name })
+      let header = sidebar.entries[index]
+      #expect(header.count == ids.count)
+      #expect(header.countLabel == (ids.isEmpty ? nil : String(ids.count)))
+      if name == "Settled" { #expect(header.accessibilityName == "Settled, 1 chat") }
+      let rows = sidebar.entries.dropFirst(index + 1).prefix { $0.chat != nil }
+      #expect(rows.filter { $0.depth == 0 }.compactMap { $0.chat?.id } == ids)
+    }
   }
+  try expectSections([("Pinned", ["pin", "wait"]), ("Settled", ["done"])])
+  #expect(sidebar.entries.first { $0.chat?.id == "worker" }?.depth == 1)
+  sidebar.pins.remove("wait")
+  sidebar.update(shell.state, nil)
+  try expectSections([("Pinned", ["pin"]), ("Needs you", ["wait"]), ("Settled", ["done"])])
+
+  preferences.boringSidebarEnabled = true
+  sidebar.s = Style(preferences)
+  sidebar.update(shell.state, nil)
+  try expectSections([("No project", []), ("Project", ["pin", "wait"]), ("Empty", []), ("Settled", ["done"])])
   let removed = Data(
     #"""
     {"kind":"thread.removed","sequence":2,"location":"active","threadId":"pin"}
@@ -598,8 +614,35 @@ import Testing
   let parentArchived = shell.apply(try decoder.decode(WireShell.self, from: removedParent))
   #expect(parentArchived)
   sidebar.update(shell.state, nil)
-  #expect(sidebar.entries.first { $0.name == "Project" }?.count == 1)
+  #expect(sidebar.entries.first { $0.name == "Project" }?.count == 2)
   #expect(sidebar.entries.filter { $0.chat?.id == "worker" }.count == 1)
+
+  preferences.boringSidebarEnabled = false
+  sidebar.s = Style(preferences)
+  var flat = shell.state
+  flat.chats += [
+    .init(id: "done2", projectID: "p", title: "Finished", status: .done, updatedAt: .now),
+    .init(id: "working", projectID: "p", title: "Running", status: .working, updatedAt: .now),
+    .init(id: "idle", projectID: "p", title: "Ready", status: .idle, updatedAt: .now),
+    .init(id: "grouped", projectID: "p", title: "Grouped chat", status: .idle, updatedAt: .now,
+      namedGroup: .init(id: "named", name: "Notes")),
+    .init(id: "snoozed", projectID: "p", title: "Waiting until tomorrow", status: .idle, updatedAt: .now,
+      snoozedUntil: .now.addingTimeInterval(3600)),
+    .init(id: "settled", projectID: "p", title: "Settled chat", status: .done, updatedAt: .now,
+      settledOverride: "settled"),
+  ]
+  sidebar.update(flat, nil)
+  #expect(sidebar.entries.filter { $0.chat == nil }.map(\.name) ==
+    ["Pinned", "Needs you", "Done", "Working", "Idle", "Notes", "Snoozed", "Settled"])
+  let groupIndex = try #require(sidebar.entries.firstIndex { $0.group?.id == "named" })
+  let groupRow = try #require(sidebar.tableView(sidebar.table, viewFor: nil, row: groupIndex))
+  try #require(groupRow.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
+  #expect(!sidebar.entries.contains { $0.chat?.id == "grouped" })
+  sidebar.setSearch("Grouped chat")
+  #expect(sidebar.entries.compactMap(\.chat?.id) == ["grouped"])
+  sidebar.setSearch("")
+  sidebar.filter = .snoozed
+  #expect(sidebar.entries.compactMap(\.chat?.id) == ["snoozed"])
 }
 
 @Test @MainActor func activityLayoutAt700Points() throws {

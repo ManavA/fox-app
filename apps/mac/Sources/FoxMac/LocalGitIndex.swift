@@ -54,6 +54,13 @@
       return Set(data.split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
     }
 
+    func unstagedPaths() throws -> Set<String> {
+      try checkCheckout()
+      let tracked = try git(["diff", "--name-only", "--no-renames", "-z", "--"])
+      let untracked = try git(["ls-files", "--others", "--exclude-standard", "-z", "--"])
+      return Set((tracked + untracked).split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
+    }
+
     func patch(_ path: String, staged: Bool) throws -> Patch {
       try checkCheckout()
       try checkPath(path)

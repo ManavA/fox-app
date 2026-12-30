@@ -1,0 +1,198 @@
+#if !FOX_STORE
+  import AppKit
+  import FoxKit
+  import Network
+
+  @MainActor final class PalettePortForwards {
+    private let queue = DispatchQueue(label: "Fox port forwarding")
+    private var forwards: [UInt16: Forward] = [:]
+
+    private final class Forward {
+      let listener: NWListener
+      var connections: [UUID: Task<Void, Never>] = [:]
+      var local: UInt16? { listener.port?.rawValue }
+
+      init(_ listener: NWListener) { self.listener = listener }
+      deinit {
+        listener.cancel()
+        for connection in connections.values { connection.cancel() }
+      }
+    }
+
+    func start(
+      _ remote: UInt16, server: RemoteServer,
+      report: @escaping @MainActor @Sendable (String) -> Void
+    ) {
+      guard remote > 0, forwards[remote] == nil,
+        !forwards.values.contains(where: { $0.local == remote }), forwards.count < 16
+      else {
+        report("This port is already forwarded or used by another forward.")
+        return
+      }
+      do {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        let forward = Forward(listener)
+        forwards[remote] = forward
+        listener.newConnectionHandler = { [weak self] connection in
+          Task { @MainActor in
+            guard let self, let forward = self.forwards[remote], let local = forward.local,
+              forward.connections.count < 16
+            else {
+              connection.cancel()
+              return
+            }
+            let id = UUID()
+            connection.start(queue: self.queue)
+            forward.connections[id] = Task.detached { [weak self] in
+              await Self.serve(connection, local: local, remote: remote, server: server)
+              await self?.finish(remote: remote, connection: id)
+            }
+          }
+        }
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+          Task { @MainActor in
+            guard let self, let listener, self.forwards[remote]?.listener === listener else {
+              return
+            }
+            switch state {
+            case .ready:
+              guard let local = listener.port?.rawValue, self.forwards[local] == nil else {
+                self.forwards[remote] = nil
+                report("Couldn’t assign a loopback port. Try again.")
+                return
+              }
+              report("Forwarded port \(remote) to 127.0.0.1:\(local).")
+            case .failed, .waiting:
+              self.forwards[remote] = nil
+              report("Couldn’t open a listener on this Mac.")
+            default: break
+            }
+          }
+        }
+        listener.start(queue: queue)
+      } catch { report("Couldn’t open a listener on this Mac.") }
+    }
+
+    func stopAll() { forwards.removeAll() }
+
+    func level(start: @escaping () -> Void) -> Palette.Level {
+      var actions = forwards.keys.sorted().compactMap { remote -> Command? in
+        guard let local = forwards[remote]?.local,
+          let url = URL(string: "http://127.0.0.1:\(local)/")
+        else { return nil }
+        let address = "127.0.0.1:\(local)"
+        return Command(
+          "Forwarded", address, icon: "point.2.connected.trianglepath.dotted",
+          searchTerms: "remote port \(remote)",
+          next: { [weak self] in
+            Palette.Level(
+              prompt: "Port \(remote) · " + address,
+              commands: [
+                Command(address, "Open in browser", icon: "arrow.up.right.square") {
+                  NSWorkspace.shared.open(url)
+                },
+                Command(address, "Copy address", icon: "doc.on.doc") { () -> Void in
+                  NSPasteboard.general.clearContents()
+                  NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                },
+                Command(address, "Stop forwarding", icon: "stop.circle") { [weak self] in
+                  self?.forwards[remote] = nil
+                },
+              ])
+          })
+      }
+      actions.append(Command("Forward a port", "Forward a port…", icon: "plus", start))
+      return Palette.Level(prompt: "Search forwarded ports…", commands: actions)
+    }
+
+    private func finish(remote: UInt16, connection: UUID) {
+      forwards[remote]?.connections[connection] = nil
+    }
+
+    private nonisolated static func sameUser(_ connection: NWConnection, local: UInt16) async
+      -> Bool
+    {
+      guard case .hostPort(let host, let port) = connection.endpoint,
+        String(describing: host) == "127.0.0.1"
+      else { return false }
+      let peer = "127.0.0.1:\(port.rawValue)"
+      let target = "n" + peer + "->127.0.0.1:\(local)"
+      let process = Process()
+      let output = Pipe()
+      process.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+      process.arguments = ["-nP", "-iTCP@" + peer, "-F", "un"]
+      process.standardOutput = output
+      process.standardError = FileHandle.nullDevice
+      do { try process.run() } catch { return false }
+      let timeout = Task {
+        try? await Task.sleep(for: .seconds(5))
+        if !Task.isCancelled, process.isRunning { process.terminate() }
+      }
+      defer { timeout.cancel() }
+      guard let data = try? output.fileHandleForReading.readToEnd(),
+        let data = String(data: data, encoding: .utf8)
+      else { return false }
+      var owner: UInt32?
+      for field in data.split(separator: "\n") {
+        if field.first == "p" {
+          owner = nil
+        } else if field.first == "u" {
+          owner = UInt32(field.dropFirst())
+        } else if field == target {
+          return owner == getuid()
+        }
+      }
+      return false
+    }
+
+    private nonisolated static func serve(
+      _ connection: NWConnection, local: UInt16, remote: UInt16, server: RemoteServer
+    ) async {
+      defer { connection.cancel() }
+      guard await sameUser(connection, local: local), !Task.isCancelled,
+        let socket = try? await server.openPalettePortTunnel(remote)
+      else { return }
+      await withTaskCancellationHandler {
+        await withTaskGroup(of: Void.self) { group in
+          group.addTask {
+            do {
+              while let data = try await receive(connection) { try await socket.send(.data(data)) }
+            } catch {}
+          }
+          group.addTask {
+            do {
+              while case .data(let bytes) = try await socket.receive() {
+                try await withCheckedThrowingContinuation {
+                  (done: CheckedContinuation<Void, Error>) in
+                  connection.send(
+                    content: bytes,
+                    completion: .contentProcessed { error in
+                      if let error { done.resume(throwing: error) } else { done.resume() }
+                    })
+                }
+              }
+            } catch {}
+          }
+          _ = await group.next()
+          connection.cancel()
+          socket.cancel(with: .normalClosure, reason: nil)
+          group.cancelAll()
+        }
+      } onCancel: {
+        connection.cancel()
+        socket.cancel(with: .goingAway, reason: nil)
+      }
+    }
+
+    private nonisolated static func receive(_ connection: NWConnection) async throws -> Data? {
+      try await withCheckedThrowingContinuation { done in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 32 * 1024) {
+          data, _, _, error in
+          if let error { done.resume(throwing: error) } else { done.resume(returning: data) }
+        }
+      }
+    }
+  }
+#endif

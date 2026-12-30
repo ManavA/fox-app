@@ -425,22 +425,37 @@ final class ActivityRow: ActionButton {
 }
 
 private final class MessageCopyButton: ActionButton {
-  var showOnHover = false { didSet { needsDisplay = true } }
+  var showOnHover = false { didSet { updateVisibility() } }
+  private var focused = false
+  private var voiceOverObservation: NSKeyValueObservation?
 
-  override func draw(_ dirtyRect: NSRect) {
-    if showOnHover || window?.firstResponder === self || NSWorkspace.shared.isVoiceOverEnabled {
-      super.draw(dirtyRect)
+  override var acceptsFirstResponder: Bool { true }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    voiceOverObservation = window == nil ? nil : NSWorkspace.shared.observe(\.isVoiceOverEnabled) {
+      [weak self] _, _ in
+      Task { @MainActor in self?.updateVisibility() }
     }
+    updateVisibility()
   }
 
   override func becomeFirstResponder() -> Bool {
-    defer { needsDisplay = true }
-    return super.becomeFirstResponder()
+    guard super.becomeFirstResponder() else { return false }
+    focused = true
+    updateVisibility()
+    return true
   }
 
   override func resignFirstResponder() -> Bool {
-    defer { needsDisplay = true }
-    return super.resignFirstResponder()
+    guard super.resignFirstResponder() else { return false }
+    focused = false
+    updateVisibility()
+    return true
+  }
+
+  private func updateVisibility() {
+    alphaValue = showOnHover || focused || NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0
   }
 }
 

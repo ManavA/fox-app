@@ -57,7 +57,7 @@
       name = "Install SwiftPM product";
       runOnlyForDeploymentPostprocessing = 0;
       shellPath = /bin/bash;
-      shellScript = "set -eu\nmkdir -p \"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH\"\ninstall -m755 \"$FOX_PRODUCT\" \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\"\nres=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nmkdir -p \"$res\"\ncp ../../store/privacy-page.txt PrivacyInfo.xcprivacy ../../assets/fox/macos/{AppIcon.icns,Assets.car} \"$res/\"\ncp ../../apps/mobile/assets/context-chip-icons/provider-*.png ../../apps/mac/Resources/provider-grok.svg \"$res/\"\ncp ../../apps/mobile/assets/antigravity.png \"$res/provider-antigravity.png\"\ncp ../../apps/mac/Vendor/Ghostty/LICENSE \"$res/Ghostty-LICENSE\"\n";
+      shellScript = "set -eu\nmkdir -p \"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH\"\ninstall -m755 \"$FOX_PRODUCT\" \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\"\nres=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nmkdir -p \"$res\"\ncp ../../store/privacy-page.txt PrivacyInfo.xcprivacy ../../assets/fox/macos/{AppIcon.icns,Assets.car} \"$res/\"\ncp ../../apps/mobile/assets/context-chip-icons/provider-*.png ../../apps/mac/Resources/provider-grok.svg ../../apps/mac/Sources/FoxMac/Localization/Localizable.xcstrings \"$res/\"\ncp ../../apps/mobile/assets/antigravity.png \"$res/provider-antigravity.png\"\ncp ../../apps/mac/Vendor/Ghostty/LICENSE \"$res/Ghostty-LICENSE\"\n";
     };
     100000000000000000000009 = {
       isa = XCBuildConfiguration;

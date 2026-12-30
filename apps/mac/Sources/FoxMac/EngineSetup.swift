@@ -29,7 +29,6 @@
     private var terminalWatch: Task<Void, Never>?
     private var terminalRow: SetupRow?
     private var fromSettings = false
-    private var firstRun = false
     private var embeddedDisplay: ((NSView) -> Void)?
     private var embeddedSummary: ((Int, Bool) -> Void)?
 
@@ -68,17 +67,9 @@
       else { displayPage() }
     }
 
-    func agents(firstRun: Bool = false) {
-      fromSettings = false
-      self.firstRun = firstRun
-      displayPage()
-      window.makeKeyAndOrderFront(nil)
-    }
-
     func manage(_ row: SetupRow, github: GitHubSetup? = nil) {
       guard terminal == nil else { return }
       fromSettings = true
-      firstRun = false
       if row.driver == "github" { model.github = github }
       model.select(row)
       displayPage()
@@ -92,16 +83,11 @@
     private func displayPage() {
       model.style = controller?.workspace.s
       window.appearanceSource = controller?.main
-      window.title = firstRun ? "Set Up Fox" : fromSettings ? model.focused?.title ?? "Agents" : "Agents"
+      window.title = fromSettings ? model.focused?.title ?? "Agents" : "Agents"
       window.contentView = NSHostingView(
         rootView: AgentSetupPage(
-          model: model, firstRun: firstRun, focusedOnly: fromSettings,
-          done: { [weak self] in self?.window.close() },
-          openProject: firstRun
-            ? { [weak self] in
-              self?.window.close()
-              self?.openProject()
-            } : nil))
+          model: model, focusedOnly: fromSettings,
+          done: { [weak self] in self?.window.close() }))
     }
 
     private func run(_ command: SetupCommand, for row: SetupRow) {

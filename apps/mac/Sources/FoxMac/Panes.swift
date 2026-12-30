@@ -102,6 +102,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     updateChrome()
     term.prefixEnabled = prefs.terminalPrefix == true
     term.optionAsMeta = prefs.optionMeta == true
+    term.setTypography(family: prefs.terminalFont ?? "Menlo", size: prefs.terminalFontSize ?? 14)
     paint(NSColor(rgb: Int(term.theme.background)))
     hints.font = s.font(-3, .medium, mono: true)
     hints.textColor = s.accent
@@ -315,6 +316,7 @@ extension Workspace {
       })
     sidebar.providers = Dictionary(providers.map { ($0.instanceId, $0) }, uniquingKeysWith: { first, _ in first })
     sidebar.visibleChats = chats
+    sidebar.projectOrder = orderedSettingsProjects.map(\.id)
     sidebar.update(shell, current?.id)
   }
 
@@ -328,6 +330,7 @@ extension Workspace {
     }
     for (key, view) in panes { view.focused = key == pane }
     if changedSelection {
+      needsLayout = true
       updateSidebar()
       rebuildStrip()
       changed?()
@@ -546,7 +549,7 @@ extension Workspace {
           }
           let merged = [chat.draft.text, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
           chat.draft.text = merged
-          chat.editor.string = merged
+          chat.editor.setPrompt(merged, style: chat.s)
           chat.refresh()
           self.focus(.chat(chat.id))
           self.report("Preview added to the draft. Review it before sending.")
@@ -587,6 +590,9 @@ extension Workspace {
           info?.title ?? "New chat",
           folder: shell.projects.first { $0.id == info?.projectID }?.name ?? "")
         chat.online = connected
+        chat.waitingWorkers = shell.chats.filter { $0.parentID == chat.id && $0.needsYou }
+        chat.workerApprovals.enabled = connected
+        chat.workerApprovals.observe(chat.waitingWorkers, live: live && connected && chat.window != nil)
         chat.activeRunID = info?.activeRunID
         let instance = info?.model?.instanceId ?? ""
         let provider = sidebar.providers[instance]
@@ -664,7 +670,22 @@ extension Workspace {
           axisIsDown ? rect.width : 7, axisIsDown ? 7 : rect.height)
       }
     }
-    if let tree = zoomed.map(Layout.pane) ?? tabs.layout { place(tree, canvas.bounds) }
+    let tree = zoomed.map(Layout.pane) ?? tabs.layout
+    let shown = tree?.presentation(in: canvas.bounds, focused: selected)
+    let collapsed = tree != shown
+    switchPane.isHidden = !collapsed
+    var room = canvas.bounds
+    if collapsed {
+      let shortcut = commands.first { $0.title == "Next Pane" }?.shortcut ?? "F6"
+      switchPane.title = NativeStrings.text("Switch Pane") + "  " + shortcut
+      switchPane.contentTintColor = s.text
+      switchPane.paint(s.panel, 6, s.line)
+      let width = ceil(switchPane.intrinsicContentSize.width) + 20
+      canvas.put(switchPane, room.maxX - width - 9, 3, width, 24)
+      canvas.addSubview(switchPane, positioned: .above, relativeTo: nil)
+      room = room.divided(atDistance: 30, from: .minYEdge).remainder
+    }
+    if let shown { place(shown, room) }
     for (key, host) in panes { host.isHidden = !visible.contains(key) }
     for (key, handle) in Array(handles) where !used.contains(key) {
       handle.removeFromSuperview()

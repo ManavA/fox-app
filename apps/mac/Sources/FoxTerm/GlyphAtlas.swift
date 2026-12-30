@@ -11,9 +11,7 @@ struct Glyph: Hashable {
 final class GlyphAtlas {
   static let side = 1024
   private var slots = [Glyph: Int]()
-  private let fonts: [CTFont] = ["Menlo", "Menlo-Bold", "Menlo-Italic", "Menlo-BoldItalic"].map {
-    CTFontCreateWithName($0 as CFString, 28, nil)
-  }
+  private let fonts: [CTFont]
   private let bitmap = CGContext(
     data: nil, width: 36, height: 38, bitsPerComponent: 8, bytesPerRow: 144,
     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -48,8 +46,14 @@ final class GlyphAtlas {
   }
   private(set) var texture: MTLTexture?
   private let device: MTLDevice?
-  init(_ device: MTLDevice?) {
+  init(_ device: MTLDevice?, family: String = "Menlo") {
     self.device = device
+    let font = CTFontCreateWithName(family as CFString, 28, nil)
+    let bold = CTFontSymbolicTraits.traitBold
+    let italic = CTFontSymbolicTraits.traitItalic
+    fonts = [CTFontSymbolicTraits(), bold, italic, [bold, italic]].map { traits in
+      CTFontCreateCopyWithSymbolicTraits(font, 28, nil, traits, [bold, italic]) ?? font
+    }
     reset()
   }
   private func reset() {

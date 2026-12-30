@@ -170,3 +170,42 @@ import Testing
   #expect(view.accessibilitySelectedText() == "old界\n123456789\nend")
   view.disconnect()
 }
+
+@Test @MainActor func largerTerminalTypeResizesTheGridAndKeepsTheFontChoice() {
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 720, height: 456))
+  let original = view.terminalSize
+  view.setTypography(family: "Monaco", size: 26)
+  #expect(view.terminalSize.cols < original.cols)
+  #expect(view.terminalSize.rows < original.rows)
+  #expect(view.fontSize == 26)
+  view.setTypography(family: "Menlo", size: 14)
+  #expect(view.terminalSize == original)
+}
+
+private final class ClearingTerminal: TerminalHistorySession {
+  let commands = AsyncStream<String>.makeStream()
+
+  func events() -> AsyncThrowingStream<TerminalEvent, Error> {
+    AsyncThrowingStream { $0.finish() }
+  }
+
+  func write(_ bytes: Data) async throws {
+    commands.continuation.yield(String(decoding: bytes, as: UTF8.self))
+  }
+
+  func clearHistory() async throws { commands.continuation.yield("clear history") }
+  func resize(_ size: TerminalSize) async throws {}
+}
+
+@Test @MainActor func screenClearPreservesTheHistoryAndHistoryClearRedraws() async {
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
+  let session = ClearingTerminal()
+  var commands = session.commands.stream.makeAsyncIterator()
+  view.connect(session)
+  view.clearScreen(nil)
+  #expect(await commands.next() == "\u{c}")
+  view.clearHistory(nil)
+  #expect(await commands.next() == "clear history")
+  #expect(await commands.next() == "\u{c}")
+  view.disconnect()
+}

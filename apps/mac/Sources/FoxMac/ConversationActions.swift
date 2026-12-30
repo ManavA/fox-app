@@ -238,7 +238,7 @@ extension NSMenu {
             try await remote.rewindChat(id, to: check, restoreFiles: files)
             let merged = [draft.text, message.text].filter { !$0.isEmpty }.joined(separator: "\n\n")
             draft.text = merged
-            draft.visible?.editor.string = merged
+            if let view = draft.visible { view.editor.setPrompt(merged, style: view.s) }
             append(restored)
             draft.visible?.window?.makeFirstResponder(draft.visible?.editor)
           }

@@ -1,0 +1,73 @@
+#if !FOX_STORE
+  import AppKit
+  import FoxKit
+
+  extension Settings {
+    var scopedProject: Project? {
+      guard [.threads, .sourceControl, .worktrees].contains(page) else { return nil }
+      return workspace.shell.projects.first { $0.id == scopeProjectID }
+    }
+
+    private var scopeCheckouts: [Project] {
+      guard let project = scopedProject else { return [] }
+      guard let key = project.repositoryKey else { return [project] }
+      return workspace.orderedSettingsProjects.filter { $0.repositoryKey == key }
+    }
+
+    var scopedProjectIDs: [String] {
+      let ids = scopeCheckouts.map(\.id)
+      if let scopeCheckoutID, ids.contains(scopeCheckoutID) { return [scopeCheckoutID] }
+      return ids
+    }
+
+    func configureSettingsScope() {
+      guard [.threads, .sourceControl, .worktrees].contains(page) else { return }
+      let projects = workspace.orderedSettingsProjects
+      let names = ["All projects"] + distinctDisplayNames(projects.map(\.name))
+      let selected = projects.firstIndex { $0.id == scopeProjectID }.map { $0 + 1 } ?? 0
+      let project = Choice("Project", names, names[selected]) { [weak self] value in
+        guard let self, let index = names.firstIndex(of: value) else { return }
+        scopeProjectID = index == 0 ? nil : projects[index - 1].id
+        scopeCheckoutID = nil
+        render()
+      }
+      project.isEnabled = !projects.isEmpty
+      let device = workspace.owner?.destination?.base.host ?? "Connected environment"
+      let computer = Choice("Computer", [device], device) { _ in }
+      computer.toolTip = "Settings for the environment connected to this window."
+      computer.isEnabled = false
+      let style = workspace.s
+      let controls = NSStackView(views: [
+        style.label("Applying settings for", -2, style.muted), project,
+        style.label("on", -2, style.muted), computer,
+      ])
+      controls.orientation = .horizontal
+      controls.alignment = .centerY
+      controls.spacing = 6
+      let checkouts = scopeCheckouts
+      if !checkouts.isEmpty {
+        let labels = ["All checkouts"] + distinctDisplayNames(checkouts.map { project in
+          project.path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? project.name
+        })
+        let current = checkouts.firstIndex { $0.id == scopeCheckoutID }.map { $0 + 1 } ?? 0
+        let checkout = Choice(
+          "Checkout", labels, labels[current]
+        ) {
+          [weak self] value in
+          guard let self, let index = labels.firstIndex(of: value) else { return }
+          scopeCheckoutID = index == 0 ? nil : checkouts[index - 1].id
+          render()
+        }
+        for (item, project) in zip(checkout.itemArray.dropFirst(), checkouts) {
+          item.toolTip = project.path
+        }
+        controls.addArrangedSubview(checkout)
+      }
+      let spacer = NSView()
+      spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+      controls.addArrangedSubview(spacer)
+      scopeBar = controls
+      addSubview(controls)
+    }
+  }
+#endif

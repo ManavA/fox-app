@@ -96,7 +96,10 @@ final class Workspace: Surface {
   var overlay = false
   var compact: Bool {
     #if !FOX_STORE
-      if inspector != nil && bounds.width < 1100 { return true }
+      if let inspector {
+        let limit: CGFloat = inspector.sideBySide || inspector.files != nil ? 1260 : 1100
+        if bounds.width < limit { return true }
+      }
     #endif
     return bounds.width < 800
   }
@@ -152,6 +155,9 @@ final class Workspace: Surface {
     newChat()
     focused?.startWithoutProject()
   }
+  let startHint = NSTextField(labelWithString: "")
+  lazy var reopenHint = s.button("Reopen Closed Tab") { [weak self] in self?.reopenClosedTab() }
+  lazy var switchPane = s.button("Switch Pane") { [weak self] in self?.cycle(1) }
   var connected = true
   var warning = ""
   func report(_ value: String) {
@@ -221,6 +227,7 @@ final class Workspace: Surface {
     self.p = p
     self.tabs = tabs
     self.live = live
+    if live { NativeStrings.choice = p.language }
     let style = Style(p)
     s = style
     sidebar = SourceList(style)
@@ -385,6 +392,9 @@ final class Workspace: Surface {
     }
     sidebar.create = { [weak self] in self?.newChat($0.id) }
     sidebar.choose = { [weak self] chat in self?.open(chat.id) }
+    sidebar.projectMoved = { [weak self] in self?.moveProject($0, before: $1) }
+    sidebar.groupMoved = { [weak self] in self?.setSidebarGroup($0, group: $1) }
+    sidebar.sidebarAction = { [weak self] in self?.performSidebarAction($0, chats: $1, group: $2) }
     status.font = s.font(-2, .medium)
     status.textColor = s.text
     status.lineBreakMode = .byTruncatingMiddle
@@ -422,6 +432,7 @@ final class Workspace: Surface {
   }
   func apply(_ value: Preferences, refreshSettings: Bool = true) {
     p = value
+    if live { NativeStrings.choice = value.language }
     s = Style(value)
     configure()
     owner?.applyChromeAppearance(refreshSettings: refreshSettings)
@@ -446,16 +457,18 @@ final class Workspace: Surface {
   #if !FOX_STORE
     func applySettings(_ value: Preferences, refreshSettings: Bool = true) {
       let previous = p
-      if previous.look != value.look || previous.mode != value.mode
-        || previous.wide != value.wide || previous.size != value.size
+      if previous.settingsStyleDiffers(from: value)
+        || previous.wide != value.wide || previous.size != value.size || previous.language != value.language
       {
         apply(value, refreshSettings: refreshSettings)
         return
       }
       p = value
+      if previous.sidebarProjectSortOrder != value.sidebarProjectSortOrder { updateSidebar() }
       for host in Array(panes.values) + Array(parked.values) {
         (host.content as? Conversation)?.editor.sendReturn = value.sendReturn
         if previous.terminalColors != value.terminalColors
+          || previous.terminalFont != value.terminalFont || previous.terminalFontSize != value.terminalFontSize
           || previous.terminalPrefix != value.terminalPrefix
           || previous.terminalPrefixSpace != value.terminalPrefixSpace || previous.optionMeta != value.optionMeta
         {
@@ -475,7 +488,9 @@ final class Workspace: Surface {
     for id in tabs.ids {
       var tree = tabs.layouts[id]
       for pane in tree?.leaves ?? [] {
-        if let chat = pane.chatID, !ids.contains(chat), !pendingChats.contains(chat), drafts[chat]?.newChat == nil {
+        if let chat = pane.chatID, !ids.contains(chat), !pendingChats.contains(chat), drafts[chat]?.newChat == nil,
+          owner?.root.archivedPaletteChats[chat] == nil
+        {
           tree = tree?.removing(pane)
         }
       }
@@ -493,6 +508,7 @@ final class Workspace: Surface {
     displayTab()
   }
   func open(_ id: String) {
+    rememberRecentPaletteChat(id)
     overlay = false
     zoomed = nil
     if live, let root = owner?.root,
@@ -608,6 +624,9 @@ final class Workspace: Surface {
       #endif
     }
     view.workspace = self
+    view.workerApprovals.openWorker = { [weak self] in self?.open($0) }
+    view.workerApprovals.edited = { [weak view] in view?.needsLayout = true }
+    view.workerApprovals.errors = { [weak self] in self?.report($0) }
     view.edited = { [weak self] in self?.changed?() }
     view.report = { [weak self] in self?.report($0) }
   }
@@ -625,6 +644,7 @@ final class Workspace: Surface {
     needsLayout = true
   }
   func showPalette(panes: Bool = false) {
+    guard panes else { return showCommandPalette() }
     overlay = false
     palette?.removeFromSuperview()
     var options = shell.chats.filter { !panes || !leaves.contains(.chat($0.id)) }.map { chat in
@@ -799,7 +819,9 @@ final class Workspace: Surface {
         put(inspector, w - width, top, width, h - top)
       }
     #else
-      let width = inspector == nil ? 0 : min(inspectorWidth, max(330, room - 470), room)
+      let preferred = inspector?.sideBySide == true || inspector?.files != nil
+        ? max(510, inspectorWidth) : inspectorWidth
+      let width = inspector == nil ? 0 : min(preferred, max(330, room - 470), room)
       let docked = room - width >= 470
       put(canvas, sw, top, room - (docked ? width : 0), h - top)
       layoutPanes()
@@ -814,7 +836,8 @@ final class Workspace: Surface {
     let ready = hasShell && leaves.isEmpty && connected
     let empty = ready && !shell.projects.contains { $0.path != scratchRoot }
     start.isHidden = !ready || empty
-    start.title = "New chat"
+    start.title = NativeStrings.text("New chat")
+    start.setAccessibilityLabel(start.title)
     start.imagePosition = .imageLeading
     start.paint(s.panel, 10, s.line)
     canvas.put(start, canvas.bounds.midX - 80, canvas.bounds.midY - 20, 160, 40)
@@ -842,10 +865,26 @@ final class Workspace: Surface {
         x += size + 8
       }
     }
+    let shortcut = commands.first { $0.title == "New Chat…" }?.shortcut
+    startHint.stringValue = shortcut ?? ""
+    startHint.font = s.font(-3)
+    startHint.textColor = s.muted
+    startHint.alignment = .center
+    startHint.isHidden = start.isHidden || startHint.stringValue.isEmpty
+    let canReopen = !tabs.recentlyClosed.isEmpty
+    let reopenShortcut = commands.first { $0.title == "Reopen Closed Tab" }?.shortcut ?? ""
+    reopenHint.title = [NativeStrings.text("Reopen Closed Tab"), reopenShortcut].filter { !$0.isEmpty }.joined(separator: "  ")
+    reopenHint.contentTintColor = s.muted
+    reopenHint.isHidden = start.isHidden || !canReopen
+    let hintWidth = ceil(startHint.intrinsicContentSize.width)
+    let reopenWidth = canReopen ? ceil(reopenHint.intrinsicContentSize.width) + 14 : 0
+    let hintX = canvas.bounds.midX - (hintWidth + reopenWidth) / 2
+    canvas.put(startHint, hintX, start.frame.maxY + 5, hintWidth, 23)
+    canvas.put(reopenHint, hintX + hintWidth, start.frame.maxY + 5, reopenWidth, 23)
     if let palette {
-      let width = min(w - 24, 560)
+      let width = min(w - 24, palette.centered ? 576 : 560)
       let x = min(w - width - 12, max(12, canvas.frame.midX - width / 2))
-      put(palette, floor(x), 52, width, palette.height(fitting: h - 64))
+      palette.place(in: self, width: width, leading: x)
     }
   }
 }

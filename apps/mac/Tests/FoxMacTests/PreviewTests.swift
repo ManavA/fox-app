@@ -38,9 +38,15 @@
       browser.recordConsole("TypeError: preview data is unavailable", from: url, page: url)
       #expect(browser.consoleButton?.title == "Console (1)")
       #expect(browser.reload.isEnabled == false)
+      func controls(_ view: NSView) -> [NSControl] {
+        (view as? NSControl).map { [$0] } ?? view.subviews.flatMap(controls(_:))
+      }
+
       let pane = PaneView(browser, "Preview", Style(Preferences()))
       pane.frame = NSRect(x: 0, y: 0, width: 520, height: 570)
       pane.layoutSubtreeIfNeeded()
+      let forward = try #require(controls(browser).first { $0.accessibilityLabel() == "Forward" })
+      #expect(!forward.isEnabled)
       #expect(pane.header.frame.height == 30)
       #expect(!pane.label.isHidden)
       #expect(browser.frame.minY == pane.header.frame.maxY)

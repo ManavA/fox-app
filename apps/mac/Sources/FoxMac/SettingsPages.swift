@@ -1,6 +1,5 @@
-#if !FOX_STORE
-  import AppKit
-  import FoxKit
+import AppKit
+import FoxKit
 
   @MainActor
   final class SettingsRows: NSScrollView {
@@ -34,7 +33,10 @@
       let width = max(0, min(720, contentSize.width - 12))
       let left = floor((contentSize.width - width) / 2)
       var y: CGFloat = 4
-      for section in sections where !section.items.isEmpty {
+      for section in sections {
+        section.title.isHidden = section.items.isEmpty
+        section.card.isHidden = section.items.isEmpty
+        guard !section.items.isEmpty else { continue }
         if !section.title.stringValue.isEmpty {
           body.put(section.title, left + 8, y, width - 16, 19)
           y += 25
@@ -49,6 +51,17 @@
         y += rowY + 21
       }
       body.setFrameSize(NSSize(width: contentSize.width, height: max(y, contentSize.height)))
+    }
+
+    func reveal(_ title: String) -> Bool {
+      guard let row = sections.lazy.flatMap(\.items).first(where: { $0.label == title }) else {
+        return false
+      }
+      layoutSubtreeIfNeeded()
+      body.scrollToVisible(body.convert(row.bounds, from: row))
+      row.paint(style.sidebarSelected, 5)
+      if let focus = row.focusControl { window?.makeFirstResponder(focus) }
+      return true
     }
 
     func clear() {
@@ -107,12 +120,13 @@
     }
 
     func toggle(
-      _ title: String, state: String, icon: String = "externaldrive", on: Bool,
+      _ title: String, state: String, icon: String = "externaldrive", on: Bool, enabled: Bool = true,
       change: @escaping (Bool) -> Void
     ) {
       let control = SettingsSwitch()
       control.setAccessibilityLabel(title)
       control.state = on ? .on : .off
+      control.isEnabled = enabled
       control.change = { [weak control] in
         guard let control else { return }
         change(control.state == .on)
@@ -121,29 +135,20 @@
       item(title, state, icon: icon, controls: [control])
     }
 
-    func preview(_ view: SettingsPreview) {
+    func block(_ view: NSView, height: CGFloat? = nil) {
       let section = current
       let row = SettingsItem(
         style, "", "", icon: "", image: nil, details: [], controls: [],
         multilineTitle: false)
-      row.preview = view
+      row.block = (view, height ?? view.intrinsicContentSize.height)
       row.addSubview(view)
       section.card.addSubview(row)
       sections[sections.count - 1].items.append(row)
       needsLayout = true
     }
-  }
-
-  @MainActor
-  private final class SettingsSwitch: NSSwitch {
-    var change: (() -> Void)?
-    init() {
-      super.init(frame: .zero)
-      target = self
-      action = #selector(invoke)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    @objc private func invoke() { change?() }
+    #if !FOX_STORE
+    func preview(_ view: SettingsPreview) { block(view, height: 136) }
+    #endif
   }
 
   @MainActor
@@ -154,7 +159,11 @@
     private let details: [NSTextField]
     private let controls: [NSView]
     private let separator = Surface()
-    var preview: SettingsPreview?
+    var block: (view: NSView, height: CGFloat)?
+    var label: String { title.stringValue }
+    var focusControl: NSControl? {
+      controls.compactMap { $0 as? NSControl }.first { $0.isEnabled }
+    }
 
     init(
       _ style: Style, _ name: String, _ subtitle: String, icon symbol: String, image: NSImage?,
@@ -164,7 +173,9 @@
       title.font = style.font(-1)
       title.textColor = style.text
       title.toolTip = name
-      state = style.label(subtitle, -2, style.muted)
+      state = NSTextField(wrappingLabelWithString: subtitle)
+      state.font = style.font(-2)
+      state.textColor = style.muted
       state.toolTip = subtitle.isEmpty ? nil : subtitle
       self.details = details.map { value in
         let field = NSTextField(wrappingLabelWithString: value)
@@ -174,10 +185,12 @@
         return field
       }
       self.controls = controls
+      let disabled = !controls.isEmpty && controls.allSatisfy { ($0 as? NSControl)?.isEnabled == false }
+      if disabled { title.textColor = style.muted }
       super.init(frame: .zero)
-      icon.image = image ?? NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+      icon.image = image ?? (symbol.isEmpty ? nil : NSImage(systemSymbolName: symbol, accessibilityDescription: nil))
       icon.imageScaling = .scaleProportionallyDown
-      icon.contentTintColor = style.accent
+      icon.contentTintColor = disabled ? style.muted : style.accent
       icon.setAccessibilityElement(false)
       separator.paint(style.line.withAlphaComponent(0.23))
       subviews = [separator, icon, title, state] + controls + self.details
@@ -185,11 +198,11 @@
     required init?(coder: NSCoder) { fatalError() }
 
     func place(width: CGFloat, separated: Bool) -> CGFloat {
-      if let preview {
-        put(preview, 7, 5, width - 14, 136)
-        return 147
+      if let block {
+        put(block.view, 8, 6, width - 16, block.height)
+        return block.height + 12
       }
-      let left: CGFloat = 43
+      let left: CGFloat = icon.image == nil ? 13 : 43
       let hasState = !state.stringValue.isEmpty
       let titleHeight = ceil(title.font?.boundingRectForFont.height ?? 16) + 2
       let stateHeight = ceil(state.font?.boundingRectForFont.height ?? 15) + 2
@@ -197,16 +210,17 @@
       var right = width - 12
       separator.isHidden = !separated
       put(separator, left, 0, width - left - 12, 1)
-      put(icon, 13, 11, 19, 19)
+      let center = top + titleHeight / 2
+      put(icon, 13, round(center - 9.5), 19, 19)
       let controlHeight: CGFloat = 25
       for control in controls.reversed() {
         let intrinsic = control is NSTextField ? 220 : control.intrinsicContentSize.width
         let controlWidth = min(max(36, intrinsic + 6), max(36, floor(width * 0.40)))
         right -= controlWidth
-        let center = hasState ? top + titleHeight / 2 + 1 : 22
         let height = control is NSSwitch ? control.intrinsicContentSize.height : controlHeight
-        let inset = control is NSSwitch ? 6.0 : 0.0
-        put(control, right + inset, floor(center - height / 2), controlWidth - inset, height)
+        let controlContentWidth = control is NSSwitch ? intrinsic : controlWidth
+        put(control, right + controlWidth - controlContentWidth, round(center - height / 2),
+          controlContentWidth, height)
         right -= 7
       }
       let labelWidth = max(1, right - left)
@@ -216,8 +230,10 @@
       put(title, left, top, labelWidth, titleSize)
       var y = top + titleSize
       if hasState {
-        put(state, left, y, width - left - 12, stateHeight)
-        y += stateHeight
+        let height = ceil(state.cell?.cellSize(
+          forBounds: NSRect(x: 0, y: 0, width: labelWidth, height: 2_000)).height ?? stateHeight)
+        put(state, left, y + 2, labelWidth, max(stateHeight, height))
+        y += max(stateHeight, height) + 2
       }
       for detail in details {
         let detailWidth = max(1, width - left - 16)
@@ -232,6 +248,7 @@
     }
   }
 
+#if !FOX_STORE
   extension Settings {
     func showHostPage() {
       let rows = SettingsRows(workspace.s)
@@ -240,11 +257,11 @@
         let version =
           (Bundle.main.object(forInfoDictionaryKey: "FoxReleaseVersion") as? String)
           ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-        rows.section("Application")
+        rows.section("App")
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         let versionLabel = [version, build.map { "Build " + $0 }].compactMap { $0 }
         rows.item(
-          "Fox", versionLabel.isEmpty ? "Development build" : versionLabel.joined(separator: ", "),
+          "Version", versionLabel.isEmpty ? "Development build" : versionLabel.joined(separator: ", "),
           icon: "app.fill",
           image: Bundle.main.bundleIdentifier == nil ? nil : NSApp.applicationIconImage)
         rows.section("Updates")
@@ -275,32 +292,33 @@
         rows.item("What’s new", icon: "sparkles", controls: [
           rows.action("View", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) }
         ])
-        rows.section("Resources")
-        rows.item(
-          "foxapp.us", "News, downloads and help", icon: "globe",
-          controls: [
-            rows.action("Visit", for: "foxapp.us") {
-              NSWorkspace.shared.open(URL(string: "https://foxapp.us")!)
-            }
-          ])
-        let licence = rows.action("View", for: "open-source licences") { [weak self] in
-          guard let self, let window, workspace.live else { return }
-          let form = SettingsForm(title: "Open-source licences", verb: "Done")
-          for (title, file) in [("Fox", "Fox-LICENSE"), ("Ghostty", "Ghostty-LICENSE")] {
-            if let url = Bundle.main.url(forResource: file, withExtension: nil),
-              let text = try? String(contentsOf: url, encoding: .utf8)
-            {
-              form.multiline(title, value: text).isEditable = false
-            }
+        if let app = workspace.owner?.root, app.localSetup != nil {
+          let open = rows.action("Open", for: "welcome page") { [weak app] in
+            app?.showFirstRun()
           }
-          form.present(on: window) { nil }
+          rows.item("Welcome page", "Choose a look, set up agents and import projects.",
+            icon: "list.bullet", controls: [open])
         }
-        rows.item(
-          "Open-source licences", "Fox and Ghostty (MIT)", icon: "doc.text", controls: [licence])
+        rows.section("Legal")
+        let privacy = rows.action("View guide", for: "privacy policy") {
+          if let url = URL(string: "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md") {
+            NSWorkspace.shared.open(url)
+          }
+        }
+        rows.item("Privacy policy", "Fox sends no usage data unless you set that up.",
+          icon: "hand.raised", controls: [privacy])
+        let licence = rows.action("View licenses", for: "open-source licenses") { [weak self] in
+          self?.select(.licenses)
+        }
+        rows.item("Open-source licenses", "Notices for dependencies, assets, and optional tools used by Fox.",
+          icon: "doc.text", controls: [licence])
+        return
+      }
+      if page == .chat {
+        composerSettings(rows)
         return
       }
       guard workspace.connected, let server = workspace.server as? RemoteServer else {
-        if page == .chat { composerSettings(rows) }
         if page == .sourceControl { githubCard(rows, github: nil, available: false) }
         rows.section("Environment")
         rows.item(
@@ -326,6 +344,9 @@
             if let prefs = data.2 {
               restartPreferences(rows, server, prefs: prefs)
             }
+            let open = rows.action("Open", for: "diagnostics") { [weak self] in self?.select(.diagnostics) }
+            rows.section("Diagnostics")
+            rows.item("Diagnostics", icon: "wrench.and.screwdriver", controls: [open])
           case .learning:
             async let learning = server.settingsLearning()
             async let skills = server.settingsSkills()
@@ -335,9 +356,7 @@
           case .computers:
             async let computers = try? server.settingsComputers()
             async let memory = try? server.settingsMemory()
-            async let clients = try? server.settingsClients()
-            async let chats = try? server.settingsSharedChats()
-            let data = await (computers, memory, clients, chats)
+            let data = await (computers, memory)
             try Task.checkCancellation()
             rows.clear()
             if let computers = data.0 {
@@ -346,7 +365,17 @@
               rows.section("Paired computers")
               rows.item("Environments", "Unavailable on this connection.", icon: "desktopcomputer")
             }
-            sharing(rows, server, clients: data.2, chats: data.3)
+          case .access:
+            async let clients = try? server.settingsClients()
+            async let chats = try? server.settingsSharedChats()
+            let data = await (clients, chats)
+            try Task.checkCancellation()
+            rows.clear()
+            sharing(rows, server, clients: data.0, chats: data.1)
+          case .archived:
+            let chats = try await server.archivedChats()
+            try Task.checkCancellation()
+            showArchived(rows, chats: chats, server: server)
           case .tools:
             async let tools = server.settingsTools()
             async let discovered = server.settingsAgentTools()
@@ -369,14 +398,10 @@
               githubCard(rows, github: nil, available: false)
             }
             if let preferences { sourcePreferences(rows, server, prefs: preferences) }
-          case .chat, .worktrees:
+          case .worktrees:
             let prefs = try await server.hostPreferences()
             try Task.checkCancellation()
-            switch section {
-            case .chat: chatPreferences(rows, server, prefs: prefs)
-            case .worktrees: worktreePreferences(rows, server, prefs: prefs)
-            default: break
-            }
+            worktreePreferences(rows, server, prefs: prefs)
           case .scheduling:
             let schedules = try await server.schedules()
             try Task.checkCancellation()
@@ -387,10 +412,10 @@
             diagnostics(rows, data: data)
           default: break
           }
+          revealSearchTarget(in: rows)
         } catch {
           guard !Task.isCancelled, hostGeneration == generation else { return }
           rows.clear()
-          if section == .chat { composerSettings(rows) }
           rows.item(
             "Settings unavailable", "Check the connection and your access.", icon: "wifi.slash",
             controls: [rows.action("Retry", for: "settings") { [weak self] in self?.render() }])
@@ -603,65 +628,6 @@
       }
     }
 
-    func sharing(
-      _ rows: SettingsRows, _ server: RemoteServer,
-      clients: [SettingsClient]?, chats: [SettingsSharedChat]?
-    ) {
-      rows.section("Sharing & access")
-      let devices = (clients ?? []).filter { $0.pairedComputer != true }
-      if devices.isEmpty {
-        rows.item(
-          "Authorized clients",
-          clients == nil ? "Unavailable on this connection." : "Devices appear here after pairing.",
-          icon: "desktopcomputer")
-      }
-      for client in devices {
-        let name = client.client.label ?? client.client.os ?? client.client.deviceType.capitalized
-        let status = client.current ? "This session" : client.connected ? "Connected" : "Offline"
-        var controls: [NSView] = []
-        if !client.current {
-          controls.append(
-            rows.action("Revoke", for: name, destructive: true) { [weak self, weak rows] in
-              guard let self, let rows else { return }
-              confirm(
-                "Revoke access for \(name)?", message: "The client will need to pair again.",
-                action: "Revoke"
-              ) {
-                self.hostAction(rows) { try await server.revoke(sessionID: client.sessionId) }
-              }
-            })
-        }
-        rows.item(
-          name, status, icon: client.client.deviceType == "mobile" ? "iphone" : "desktopcomputer",
-          controls: controls)
-      }
-      rows.section("Shared chats")
-      if chats?.isEmpty != false {
-        rows.item(
-          "Guest links", chats == nil ? "Unavailable on this connection." : "No active links.",
-          icon: "link")
-      }
-      for chat in chats ?? [] {
-        let open = rows.action("Open", for: chat.title) { [weak self] in
-          self?.workspace.open(chat.threadId)
-          self?.window?.close()
-        }
-        let stop = rows.action("Revoke", for: chat.title, destructive: true) {
-          [weak self, weak rows] in
-          guard let self, let rows else { return }
-          confirm(
-            "Revoke access to \(chat.title)?", message: "The guest link will stop working.",
-            action: "Revoke"
-          ) {
-            self.hostAction(rows) { try await server.settingsStopSharing(chat) }
-          }
-        }
-        rows.item(
-          chat.title, chat.guestName ?? "Active link", icon: "link", controls: [open, stop])
-      }
-
-    }
-
     func environments(
       _ rows: SettingsRows, _ server: RemoteServer, computers: SettingsComputers,
       memory: SettingsMemory?
@@ -841,41 +807,5 @@
       }
     }
 
-    func confirm(
-      _ title: String, message: String, action: String, perform: @escaping () -> Void = {}
-    ) {
-      guard let window, workspace.live else { return }
-      let alert = NSAlert()
-      alert.messageText = title
-      alert.informativeText = message
-      alert.addButton(withTitle: action)
-      if action != "Done" {
-        alert.addButton(withTitle: "Cancel")
-        alert.buttons[0].keyEquivalent = ""
-        alert.buttons[1].keyEquivalent = "\u{1b}"
-      }
-      alert.beginSheetModal(for: window) { result in
-        if result == .alertFirstButtonReturn { perform() }
-      }
-    }
-
-    func hostAction(_ rows: SettingsRows, perform: @escaping () async throws -> Void) {
-      let generation = hostGeneration
-      rows.clear()
-      rows.text("Saving…")
-      Task { [weak self, weak rows] in
-        do {
-          try await perform()
-          guard let self, hostGeneration == generation else { return }
-          render()
-        } catch {
-          guard let self, let rows, hostGeneration == generation else { return }
-          rows.clear()
-          rows.item(
-            "Change unconfirmed", "Refresh before trying again.", icon: "exclamationmark.circle",
-            controls: [rows.action("Refresh", for: "settings") { [weak self] in self?.render() }])
-        }
-      }
-    }
   }
 #endif

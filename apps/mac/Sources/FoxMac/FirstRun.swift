@@ -537,58 +537,55 @@ import FoxKit
 
   private func agentColumns(_ hosted: NSView) -> NSView {
     hosted.paint(style.panel, 16, style.line)
-    guard steps.contains(.permissions) else { return hosted }
-    let tile = permissionsTile()
-    let pair = OnboardingAgentColumns(hosted, tile)
-    pair.expanded = agentsExpanded
-    pair.hasReadyAgent = (readyAgentCount ?? 0) > 0
-    return pair
+    #if FOX_STORE
+      return hosted
+    #else
+      guard steps.contains(.permissions) else { return hosted }
+      let tile = permissionsTile()
+      let pair = OnboardingAgentColumns(hosted, tile)
+      pair.expanded = agentsExpanded
+      pair.hasReadyAgent = (readyAgentCount ?? 0) > 0
+      return pair
+    #endif
   }
 
-  private func permissionsTile() -> NSView {
-    let tile = stack()
-    tile.alignment = .centerX
-    tile.spacing = 13
-    tile.edgeInsets = NSEdgeInsets(top: 18, left: 16, bottom: 18, right: 16)
-    tile.paint(style.panel, 16, style.line)
-    let state: String
-    let complete: Bool
-    #if FOX_STORE
-      state = ""
-      complete = false
-    #else
+  #if !FOX_STORE
+    private func permissionsTile() -> NSView {
+      let tile = stack()
+      tile.alignment = .centerX
+      tile.spacing = 13
+      tile.edgeInsets = NSEdgeInsets(top: 18, left: 16, bottom: 18, right: 16)
+      tile.paint(style.panel, 16, style.line)
       let granted = permissionRows.filter { permissionState[$0.id] == "Granted" }.count
-      complete = granted == permissionRows.count && controlOn
-      state = complete ? "All \(granted) granted"
+      let complete = granted == permissionRows.count && controlOn
+      let state = complete ? "All \(granted) granted"
         : granted == 0 ? "None granted yet" : "\(granted) of \(permissionRows.count) granted"
-    #endif
-    let symbol = complete ? "checkmark" : "hand.raised"
-    let icon = NSImageView(image: NSImage(systemSymbolName: symbol,
-      accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 28, weight: .medium)) ?? NSImage())
-    icon.contentTintColor = complete ? .white : style.accent
-    icon.paint(complete ? style.green : style.accent.withAlphaComponent(0.12), 14)
-    icon.widthAnchor.constraint(equalToConstant: 54).isActive = true
-    icon.heightAnchor.constraint(equalToConstant: 54).isActive = true
-    tile.addArrangedSubview(icon)
-    tile.addArrangedSubview(style.label("Permissions of this Mac", 0, nil, .semibold))
-    tile.addArrangedSubview(style.label(state, -1, style.muted))
-    let purpose = NSTextField(wrappingLabelWithString: "Agents can then use your apps and read your folders without a question each time.")
-    purpose.alignment = .center
-    purpose.font = style.font(-2)
-    purpose.textColor = style.muted
-    tile.addArrangedSubview(purpose)
-    purpose.widthAnchor.constraint(equalTo: tile.widthAnchor, constant: -32).isActive = true
-    tile.addArrangedSubview(button(complete ? "Show" : "Grant", accent: !complete, compact: true, plain: complete) { [weak self] in
-      guard let self else { return }
-      #if !FOX_STORE
+      let symbol = complete ? "checkmark" : "hand.raised"
+      let icon = NSImageView(image: NSImage(systemSymbolName: symbol,
+        accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 28, weight: .medium)) ?? NSImage())
+      icon.contentTintColor = complete ? .white : style.accent
+      icon.paint(complete ? style.green : style.accent.withAlphaComponent(0.12), 14)
+      icon.widthAnchor.constraint(equalToConstant: 54).isActive = true
+      icon.heightAnchor.constraint(equalToConstant: 54).isActive = true
+      tile.addArrangedSubview(icon)
+      tile.addArrangedSubview(style.label("Permissions of this Mac", 0, nil, .semibold))
+      tile.addArrangedSubview(style.label(state, -1, style.muted))
+      let purpose = NSTextField(wrappingLabelWithString: "Agents can then use your apps and read your folders without a question each time.")
+      purpose.alignment = .center
+      purpose.font = style.font(-2)
+      purpose.textColor = style.muted
+      tile.addArrangedSubview(purpose)
+      purpose.widthAnchor.constraint(equalTo: tile.widthAnchor, constant: -32).isActive = true
+      tile.addArrangedSubview(button(complete ? "Show" : "Grant", accent: !complete, compact: true, plain: complete) { [weak self] in
+        guard let self else { return }
         permissionPage = complete ? guidedRows.count + 1 : controlOn
           ? guidedRows.firstIndex { permissionState[$0.id] != "Granted" } ?? guidedRows.count
           : -1
-      #endif
-      move(to: .permissions)
-    })
-    return tile
-  }
+        move(to: .permissions)
+      })
+      return tile
+    }
+  #endif
 
   private func permissions() -> NSView {
     let content = stack()

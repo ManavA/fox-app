@@ -64,12 +64,6 @@ public final class RemoteServer: FoxServer {
     return config.scratchWorkspaceRoot
   }
 
-  package func ensureScratchProject() async throws -> String {
-    struct Result: Decodable, Sendable { let projectId: String }
-    let result: Result = try await read("projects.ensureScratch", [String: String]())
-    return result.projectId
-  }
-
   package func setChatSettled(_ id: String, settled: Bool) async throws {
     var payload = ["type": settled ? "thread.settle" : "thread.unsettle",
       "commandId": UUID().uuidString, "threadId": id]
@@ -175,7 +169,7 @@ enum TerminalSink: Sendable {
   }
 }
 
-private struct RemoteTerminal: GridSession {
+private struct RemoteTerminal: GridSession, TerminalHistorySession {
   let server: RemoteServer
   let ref: TerminalRef
   let size: TerminalSize
@@ -220,6 +214,10 @@ private struct RemoteTerminal: GridSession {
         WireWrite(threadId: ref.chatID, terminalId: ref.terminalID, data: chunk, reply: reply))
     }
   }
+  func clearHistory() async throws {
+    try await server.link.call("terminal.clear", ["threadId": ref.chatID, "terminalId": ref.terminalID])
+  }
+
   func resize(_ size: TerminalSize) async throws {
     try await server.link.resize(ref, size)
   }
@@ -416,11 +414,12 @@ extension RemoteServer {
     return item?.row
   }
   public func folders(_ partialPath: String) async throws -> [ServerFolder] {
-    struct Folders: Decodable { let entries: [ServerFolder] }
-    let data = try await link.response(Wire.browse, ["partialPath": partialPath])
-    guard let result = try? JSONDecoder().decode(ResultFrame<Folders>.self, from: data) else {
-      throw FoxClientError.invalidFrame
-    }
-    return result.exit.value.entries
+    try await browseFolders(partialPath).entries
+  }
+
+  package func browseFolders(_ partialPath: String) async throws -> ServerFolders {
+    try await read(Wire.browse, ["partialPath": partialPath])
   }
 }
+
+extension RemoteServer: ServerFolderReader {}

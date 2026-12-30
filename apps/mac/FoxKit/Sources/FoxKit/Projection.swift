@@ -296,11 +296,21 @@ extension WireThread {
       requestID: pendingRuntimeRequest?.id,
       resultID: latestRunId,
       interrupted: status == "interrupted",
-      resultAt: completion.map(date))
+      resultAt: completion.map(date), namedGroup: group, snoozedAt: snoozedAt.map(date))
   }
 }
 extension WireProject {
-  var row: Project { Project(id: id, name: title, path: workspaceRoot) }
+  var row: Project {
+    Project(id: id, name: title, path: workspaceRoot, createdAt: createdAt.map(date),
+      pinnedAt: pinnedAt.map(date),
+      repositoryKey: repositoryIdentity?.origin?.canonicalKey ?? repositoryIdentity?.canonicalKey)
+  }
+}
+
+struct WireRepositoryIdentity: Codable, Sendable {
+  struct Origin: Codable, Sendable { let canonicalKey: String }
+  let canonicalKey: String
+  let origin: Origin?
 }
 
 struct Cursor {

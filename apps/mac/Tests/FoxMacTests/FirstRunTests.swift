@@ -578,12 +578,18 @@ private actor DraftServerProbe: FoxServer {
   #expect(sidebar.entries.contains { $0.name == "Working" })
   #expect(sidebar.entries.contains { $0.name == "Settled" })
   sidebar.setSearch("villages")
+  #expect(sidebar.entries.allSatisfy { $0.project == nil })
+  var grouped = Preferences()
+  grouped.boringSidebarEnabled = true
+  sidebar.s = Style(grouped)
+  sidebar.update(shell, nil)
   #expect(sidebar.entries.contains { $0.project?.id == "scope" })
   #expect(sidebar.entries.contains { $0.chat?.id == "a" })
   #expect(!sidebar.entries.contains { $0.chat?.id == "b" })
 }
 
-@Test @MainActor func messageCopyDoesNotIncreaseRowHeight() {
+@Test @MainActor func messageCopyDoesNotIncreaseRowHeight() throws {
+  _ = NSApplication.shared
   let style = Style(Preferences())
   let row = MessageRow()
   let message = ChatMessage(id: "answer", role: .assistant, text: "A short answer", createdAt: .now)
@@ -592,6 +598,22 @@ private actor DraftServerProbe: FoxServer {
     toggleGroup: {}, failure: nil, toggle: {}, respond: { _ in })
   let box = row.subviews[0]
   #expect(height == box.frame.maxY + 8)
+
+  let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: height),
+    styleMask: .titled, backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = row
+  defer { window.close() }
+  let copy = try #require(row.subviews.compactMap { $0 as? ActionButton }
+    .first { $0.accessibilityLabel() == "Copy answer" })
+  let idleAlpha: CGFloat = NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0
+  #expect(copy.alphaValue == idleAlpha)
+  #expect(copy.contentTintColor == style.muted)
+  #expect(window.makeFirstResponder(copy))
+  #expect(window.firstResponder === copy)
+  #expect(copy.alphaValue == 1)
+  #expect(window.makeFirstResponder(nil))
+  #expect(copy.alphaValue == idleAlpha)
 }
 
 #if !FOX_STORE
@@ -644,7 +666,9 @@ private actor DraftServerProbe: FoxServer {
 #endif
 
 @Test @MainActor func sidebarProjectScopeIncludesOnlyThatProject() {
-  let sidebar = SourceList(Style(Preferences()))
+  var preferences = Preferences()
+  preferences.boringSidebarEnabled = true
+  let sidebar = SourceList(Style(preferences))
   let projects = [
     Project(id: "one", name: "Map", path: "/map"),
     Project(id: "two", name: "Notes", path: "/notes"),

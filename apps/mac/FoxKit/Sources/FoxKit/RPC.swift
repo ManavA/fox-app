@@ -527,6 +527,16 @@ actor Link {
 }
 
 extension Link {
+  func voiceModels(action: VoiceModelAction?, id: String?) async throws -> VoiceModelCatalog {
+    guard stopped == nil else { throw FoxClientError.disconnected }
+    return try await auth.voiceModels(action: action, id: id)
+  }
+  #if os(macOS) && !FOX_STORE
+  func openPreviewTunnel(port: UInt16) async throws -> URLSessionWebSocketTask {
+    guard stopped == nil else { throw FoxClientError.disconnected }
+    return try await auth.openPreviewTunnel(port: port)
+  }
+  #endif
   func transfer(_ path: String, bytes: Data? = nil, mime: String? = nil) async throws -> Data {
     try await auth.transfer(path, bytes: bytes, mime: mime)
   }

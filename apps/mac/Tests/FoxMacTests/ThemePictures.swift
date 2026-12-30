@@ -3,6 +3,7 @@ import FoxTerm
 import QuartzCore
 import SwiftUI
 import Testing
+import WebKit
 
 @testable import FoxKit
 @testable import FoxMac
@@ -65,10 +66,10 @@ struct ThemePictures {
     defer { settingsWindow.close(); window.close() }
 
     var frame = 0
-    func shot(_ name: String, in target: NSWindow = window, menu: NSMenu? = nil, anchor: NSView? = nil) async throws {
+    func shot(_ name: String, in target: NSWindow = window, menu: NSMenu? = nil, anchor: NSView? = nil, terminal: TerminalView? = nil) async throws {
       frame += 1
       try await capture(target, name, style: workspace.s, frameNumber: frame, in: folder,
-        bitmap: bitmap, menu: menu, anchor: anchor, terminal: nil)
+        bitmap: bitmap, menu: menu, anchor: anchor, terminal: terminal)
     }
     func key(_ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags) throws {
       let event = try pressKey(text, code: code, flags: modifiers, in: window)
@@ -104,6 +105,14 @@ struct ThemePictures {
     if !bitmap, environment["FOX_DAILY_MENUS"] == "1" {
       try await shot("03-copy-menu", menu: message.menu, anchor: message)
     }
+
+    let exit = try #require(NSEvent.enterExitEvent(
+      with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 2, trackingNumber: 1,
+      userData: nil))
+    message.mouseExited(with: exit)
+    try #require(message.subviews.compactMap { $0 as? ActionButton }
+      .contains { $0.accessibilityLabel() == "Copy answer" && $0.alphaValue == 0 })
 
     chat.editor.string = "An unfinished draft"
     chat.editor.setSelectedRange(NSRange(location: 0, length: 0))
@@ -165,6 +174,136 @@ struct ThemePictures {
       settings.select(.keyboard)
     #endif
     try await shot("14-shortcuts", in: settingsWindow)
+
+    settings.shortcutSearch.stringValue = "Terminal"
+    settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification,
+      object: settings.shortcutSearch))
+    try await shot("20-shortcuts-search", in: settingsWindow)
+    settings.page = .general
+    settings.render()
+    try await shot("21-language", in: settingsWindow)
+    #if FOX_STORE
+      settings.page = .terminal
+      settings.render()
+      try await shot("32-terminal-settings", in: settingsWindow)
+    #endif
+
+    try key("j", 38, .command)
+    try #require(workspace.leaves.count == 2)
+    window.setContentSize(NSSize(width: 530, height: 640))
+    workspace.layoutSubtreeIfNeeded()
+    try #require(!workspace.switchPane.isHidden)
+    let terminalPane = try #require(workspace.selected)
+    let terminalView = try #require(workspace.panes[terminalPane]?.content as? TerminalView)
+    if case .terminal(let chatID, let terminalID) = terminalPane {
+      await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
+        let title = terminalView.onTitle
+        terminalView.onTitle = { name in
+          terminalView.onTitle = title
+          title?(name)
+          ready.resume()
+        }
+        terminalView.connect(fixture.terminal(.init(chatID: chatID, terminalID: terminalID),
+          size: terminalView.terminalSize))
+      }
+    }
+    let original = terminalView.fontSize
+    try key("=", 24, .command)
+    try #require(terminalView.fontSize == original + 1)
+    try await shot("22-compact-terminal", terminal: terminalView)
+    try key("0", 29, .command)
+    let selected = workspace.selected
+    workspace.switchPane.performClick(nil)
+    try #require(workspace.selected != selected)
+    try await shot("23-compact-chat")
+    window.setContentSize(NSSize(width: 1120, height: 730))
+    workspace.layoutSubtreeIfNeeded()
+    try #require(workspace.switchPane.isHidden)
+    let terminal = try #require(workspace.leaves.first { if case .terminal = $0 { true } else { false } })
+    workspace.closePane(terminal)
+
+    let active = try #require(workspace.focused)
+    active.editor.setPrompt("Please review " + Conversation.fileReference("Sources/MapCamera.swift"),
+      style: workspace.s)
+    active.editor.didChangeText()
+    try await shot("24-file-mention")
+    try #require(active.draft.text.hasSuffix("(./Sources/MapCamera.swift)"))
+    workspace.inspectFiles(path: "Sources/MapCamera.swift", line: 4)
+    let files = try #require(workspace.inspector?.files)
+    await files.load?.value
+    await files.preview?.value
+    try #require(files.tree.numberOfRows == 3)
+    try await shot("25-files")
+    files.tree.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+    await files.preview?.value
+    try #require(files.image.image != nil && !files.image.isHidden)
+    try await shot("33-file-image")
+    workspace.inspector?.dismiss()
+
+    try key("d", 2, .command)
+    let comparison = try #require(workspace.inspector)
+    await comparison.loadTask?.value
+    comparison.diff("Sources/MapCamera.swift")
+    await comparison.previewTask?.value
+    comparison.layoutControl.selectItem(withTitle: "Side by Side")
+    comparison.layoutControl.change()
+    try await shot("26-side-by-side")
+    comparison.dismiss()
+
+    var shell = state
+    let group = NamedChatGroup(id: "trail-work", name: "Trail work")
+    if shell.chats.count > 1 {
+      shell.chats[0].namedGroup = group
+      shell.chats[1].namedGroup = group
+    }
+    if shell.chats.count > 2 { shell.chats[2].settledOverride = "settled" }
+    workspace.update(shell)
+    try await shot("27-sidebar-group")
+    #if !FOX_STORE
+      let browser = try #require(workspace.showBrowser())
+      try await shot("28-browser-controls")
+      let preview = WKWebView()
+      browser.page = preview
+      browser.empty.isHidden = true
+      try key("f", 3, .command)
+      try #require(browser.finding)
+      try key("=", 24, .command)
+      try #require(preview.pageZoom > 1)
+      try await shot("34-browser-find")
+      if let pane = workspace.selected { workspace.closePane(pane) }
+    #endif
+
+    var worker = try #require(shell.chats.first { $0.id != active.id })
+    worker.title = "Camera Worker"
+    worker.parentID = active.id
+    worker.status = .needsYou
+    let choices = [ApprovalChoice(decision: .accept, label: "Allow once", warning: nil, scope: nil)]
+    let request = ChatMessage(id: "worker-request", role: .question, text: "Run camera tests?",
+      createdAt: .now, requestID: "worker-approval", state: .waiting,
+      detail: .approval(prompt: "Run camera tests?", command: "swift test --filter Camera",
+        choices: choices, decision: nil))
+    let parent = try #require(workspace.focused)
+    parent.workerApprovals.observe([worker], live: false)
+    parent.workerApprovals.accept(.upsert(request), worker: worker.id)
+    try #require(parent.workerApprovals.count == 1)
+    try await shot("29-worker-approval")
+    parent.workerApprovals.accept(.remove(request.id), worker: worker.id)
+    try #require(parent.workerApprovals.count == 0)
+
+    workspace.performCommand("Add Project…")
+    let folders = try #require(workspace.palette)
+    await folders.searchTask?.value
+    try #require(folders.choices.contains { $0.title == "trail-atlas/" })
+    try await shot("30-server-folders")
+    let folderIndex = try #require(folders.choices.firstIndex { $0.title == "trail-atlas/" })
+    folders.select(folderIndex)
+    folders.performSelection()
+    let nested = try #require(workspace.palette)
+    await nested.searchTask?.value
+    try #require(nested.choices.contains { $0.title == "Sources/" })
+    try await shot("31-server-subfolder")
+
+
   }
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_THEME_PICTURES"] != nil))
@@ -240,7 +379,12 @@ struct ThemePictures {
     settingsWindow.contentView = settings
 
     var frameNumber = 0
-    for look in Look.allCases where environment["FOX_THEME_ONLY"].map({ $0 == look.id }) ?? true {
+    let themes = environment["FOX_THEME_ONLY"]?.split(separator: ",").map {
+      $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+    for look in Look.allCases where themes.map({
+      $0.contains(look.id.lowercased()) || $0.contains(look.label.lowercased())
+    }) ?? true {
       for (name, mode): (String, Mode) in [("light", .light), ("dark", .dark)]
       where environment["FOX_THEME_MODE"].map({ $0 == name }) ?? true {
         let prefix = "\(look.label)-\(name)"
@@ -644,6 +788,15 @@ struct ThemePictures {
     let view = try #require(window.contentView)
     view.layoutSubtreeIfNeeded()
     let workspace = view as? Workspace
+    // The centered palette shades the whole canvas, including the verification pixel.
+    let expectedCanvas: NSColor
+    if workspace?.palette?.centered == true, let rgb = style.canvas.usingColorSpace(.sRGB) {
+      let transmission: CGFloat = style.dark ? 0.62 : 0.85
+      expectedCanvas = NSColor(srgbRed: rgb.redComponent * transmission,
+        green: rgb.greenComponent * transmission, blue: rgb.blueComponent * transmission, alpha: 1)
+    } else {
+      expectedCanvas = style.canvas
+    }
     let sample = NSPoint(
       x: (workspace?.canvas.frame.minX ?? view.bounds.maxX - 19) + 6, y: view.bounds.maxY - 7)
     func hasTerminalText(_ rep: NSBitmapImageRep, real: Bool) -> Bool {
@@ -671,9 +824,9 @@ struct ThemePictures {
       }
       let pixel = view.isFlipped ? sample : NSPoint(x: sample.x, y: view.bounds.height - sample.y)
       let color = pixelColor(rep, at: pixel, size: view.bounds.size)
-      guard matches(color, style.canvas) else {
+      guard matches(color, expectedCanvas) else {
         throw CaptureFailure.staleFrame(
-          name, expected: "\(style.canvas)", actual: "\(String(describing: color))")
+          name, expected: "\(expectedCanvas)", actual: "\(String(describing: color))")
       }
     } else {
       try await waitForIdle()
@@ -712,7 +865,7 @@ struct ThemePictures {
           try #require(!NSApp.isActive && !window.isKeyWindow)
           if let candidate = windowImage(window) {
             lastColor = pixelColor(candidate, at: canvas, size: window.frame.size)
-            if matches(lastColor, style.canvas),
+            if matches(lastColor, expectedCanvas),
               matches(pixelColor(candidate, at: stamp, size: window.frame.size), nonce, within: 7)
             {
               blankTerminal = !hasTerminalText(candidate, real: true)
@@ -730,14 +883,14 @@ struct ThemePictures {
           }
           if lastColor == nil { throw CaptureFailure.windowImageUnavailable }
           throw CaptureFailure.staleFrame(
-            name, expected: "\(style.canvas)", actual: "\(String(describing: lastColor))")
+            name, expected: "\(expectedCanvas)", actual: "\(String(describing: lastColor))")
         }
         rep = frame
       }
       let sampled = pixelColor(rep, at: canvas, size: window.frame.size)
-      guard matches(sampled, style.canvas) else {
+      guard matches(sampled, expectedCanvas) else {
         throw CaptureFailure.staleFrame(
-          name, expected: "\(style.canvas)", actual: "\(String(describing: sampled))")
+          name, expected: "\(expectedCanvas)", actual: "\(String(describing: sampled))")
       }
       let sx = CGFloat(rep.pixelsWide) / window.frame.width
       let sy = CGFloat(rep.pixelsHigh) / window.frame.height

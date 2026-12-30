@@ -1,0 +1,201 @@
+import AppKit
+import Foundation
+import FoxKit
+import Testing
+
+@testable import FoxMac
+
+@MainActor
+struct SettingsPaletteParityTests {
+  @Test func settingsSidebarUsesShippedOrder() {
+    #if !FOX_STORE
+      #expect(Settings.mainPages.map(\.rawValue) == [
+        "General", "Appearance", "Chat", "Keyboard shortcuts", "Voice",
+        "Providers", "Agent defaults", "Tools", "Learning", "Computer control",
+        "Projects", "Source control & issues", "Environments", "Sharing & access",
+        "Archived chats", "About",
+      ])
+    #endif
+  }
+
+  @Test func paletteSearchMatchesAllWordsAndKeepsOrder() {
+    let preferences = Preferences()
+    let palette = Palette(
+      Style(preferences, offscreen: true),
+      [
+        Command("Actions", "Find in chat") {},
+        Command("Actions", "Open settings") {},
+        Command("Actions", "Open chat settings") {},
+      ],
+      "Search")
+    palette.field.stringValue = "chat settings open"
+    palette.filter()
+    #expect(palette.choices.map(\.title) == ["Open chat settings"])
+  }
+
+  @Test func emptyQueryLeavesTheFullPaletteListVisible() {
+    let palette = Palette(Style(Preferences(), offscreen: true), [
+      Command("Actions", "Open settings"),
+      Command("Recent chats", "Example"),
+    ], "Search commands")
+    palette.centered = true
+    let surface = Surface(frame: NSRect(x: 0, y: 0, width: 1100, height: 700))
+    surface.addSubview(palette)
+    palette.place(in: surface, width: 576, leading: 0)
+    palette.layoutSubtreeIfNeeded()
+    #expect(palette.frame.height == 420)
+    #expect(palette.scroll.frame.height > 300)
+    #expect(palette.table.numberOfRows == 2)
+    #expect(palette.empty.isHidden)
+    #expect(palette.table.tableColumns.first?.width == palette.scroll.contentSize.width)
+  }
+
+  @Test func themeSlotsAndImportedColorsRoundTrip() throws {
+    let bytes = Data("""
+      {"version":1,"name":"Local theme","appearance":"light",
+       "colors":{"accent":"oklch(0 0 0)","canvas":"#ff00ff"},
+       "variants":{"dark":{"accent":"#ffaa55"}}}
+      """.utf8)
+    let custom = try CustomTheme.importFoxFile(bytes)
+    #expect(custom.light?.accent == 0)
+    #expect(custom.light?.canvas == 0xff00ff)
+    #expect(custom.dark?.accent == 0xffaa55)
+    var preferences = Preferences()
+    preferences.customThemes = [custom]
+    preferences.chooseTheme(custom.look, for: .light)
+    preferences.chooseTheme(.terminal, for: .dark)
+    let data = try JSONEncoder().encode(preferences)
+    let saved = try JSONDecoder().decode(Preferences.self, from: data)
+    #expect(saved.theme(for: .light).id == custom.id)
+    #expect(saved.theme(for: .dark) == .terminal)
+    #expect(!Style(saved, offscreen: true, systemDark: false).dark)
+    #expect(Style(saved, offscreen: true, systemDark: true).dark)
+  }
+}
+
+#if !FOX_STORE
+  extension SettingsPaletteParityTests {
+    @Test func nativeRowsSearchByShippedNameAndAlias() {
+      #expect(Settings.searchResults("appearance ansi").first?.title == "Terminal colors")
+      #expect(Settings.searchResults("keep awake").first?.page == .maintenance)
+      #expect(!Settings.searchResults("wsl only").contains { $0.page == .computers })
+    }
+
+    @Test func settingsAndDiffToolbarShareLayout() throws {
+      let fixture = FixtureServer()
+      let workspace = Workspace(fixture, Preferences(), Tabs(), live: false)
+      let settings = Settings(workspace)
+      settings.select(.chat)
+      func picker(in view: NSView) -> Choice? {
+        if let control = view as? Choice, control.accessibilityLabel() == "Diff layout" {
+          return control
+        }
+        return view.subviews.lazy.compactMap { picker(in: $0) }.first
+      }
+      let choice = try #require(picker(in: settings))
+      #expect(choice.titleOfSelectedItem == "Stacked")
+      choice.selectItem(withTitle: "Side by side")
+      choice.change()
+      #expect(workspace.p.diffLayout == .split)
+      let inspector = Inspector("Changes", "sample", fixture, workspace)
+      workspace.inspector = inspector
+      #expect(inspector.sideBySide)
+      inspector.setSideBySide(false)
+      #expect(workspace.p.diffLayout == .stacked)
+      settings.restoreDeviceDefaults()
+      #expect(workspace.p.diffLayout == nil)
+      #expect(!inspector.sideBySide)
+    }
+
+    @Test func restoreEveryDeviceSetting() throws {
+      let fixtures: [String: Any] = [
+        "look": "fox-paper", "mode": "Dark", "language": "fr", "wide": false,
+        "sendReturn": false, "alerts": true, "alertKinds": ["requests": false],
+        "alertSound": "Glass", "terminalColors": "Dark", "needsYouAlert": "off",
+        "doneAlert": "off", "failedAlert": "off", "confirmThreadDelete": false,
+        "attentionPanelEnabled": false, "diffLayout": "split",
+        "confirmThreadUnpin": true, "confirmThreadArchive": true, "sidebarProjectSortOrder": "manual",
+        "timestampFormat": "24-hour", "sidebarAgentsByState": true,
+        "sidebarWorkingShelfEnabled": false, "boringSidebarEnabled": true,
+        "lightTheme": "fox-paper", "darkTheme": "fox-green-phosphor",
+        "browserDefaultZoomFactor": 1.25, "browserDefaultAppearance": "dark",
+        "browserSearchEngine": "custom", "browserCustomSearchUrl": "https://example.test/?q=%s",
+        "snapShotEnabled": true, "snapShotIncludeAccessibility": true, "snapShotPlaySound": false,
+        "snapShotSound": "click", "snapShotFlash": false, "snapShotAnimations": false,
+      ]
+      let data = try JSONEncoder().encode(Preferences())
+      #expect(Set(Settings.deviceSettings.map(\.key)) == Set(fixtures.keys))
+      for setting in Settings.deviceSettings {
+        var values = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        values["origin"] = "https://example.test"
+        values[setting.key] = fixtures[setting.key]
+        var preferences = try JSONDecoder().decode(
+          Preferences.self, from: JSONSerialization.data(withJSONObject: values))
+        #expect(setting.changed(preferences))
+        setting.restore(&preferences)
+        #expect(!setting.changed(preferences))
+        #expect(preferences.origin == "https://example.test")
+      }
+    }
+  }
+#endif
+
+extension SettingsPaletteParityTests {
+  @Test func nestedPaletteDispatchAndBack() {
+    var didRun = false
+    var didDismiss = false
+    let palette = Palette(Style(Preferences(), offscreen: true), [
+      Command("Actions", "New chat in...", next: {
+        Palette.Level(prompt: "Search projects…", commands: [
+          Command("Projects", "Example") { didRun = true },
+        ])
+      }),
+      Command("Actions", "Open settings"),
+    ], "Search commands")
+    palette.dismiss = { didDismiss = true }
+    #expect(palette.choices.map(\.title) == ["New chat in...", "Open settings"])
+    palette.performSelection()
+    #expect(palette.field.placeholderString == "Search projects…")
+    #expect(!didDismiss)
+    palette.escape()
+    #expect(palette.choices.map(\.title) == ["New chat in...", "Open settings"])
+    palette.performSelection()
+    palette.performSelection()
+    #expect(didRun)
+    #expect(didDismiss)
+  }
+}
+
+extension SettingsPaletteParityTests {
+  @Test func alertSettingsUseContractKeysAndDefaults() throws {
+    let cases: [(AttentionKind, String, AlertMode)] = [
+      (.request, "needsYouAlert", .sound),
+      (.finished, "doneAlert", .quiet),
+      (.failed, "failedAlert", .quiet),
+    ]
+    for (kind, key, defaultMode) in cases {
+      var preferences = Preferences()
+      #expect(preferences.alertMode(kind) == defaultMode)
+      preferences.setAlertMode(.off, for: kind)
+      let data = try JSONEncoder().encode(preferences)
+      let encoded = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      #expect(encoded[key] as? String == "off")
+      let saved = try JSONDecoder().decode(Preferences.self, from: data)
+      #expect(saved.alertMode(kind) == .off)
+      for (other, _, expected) in cases where other != kind {
+        #expect(saved.alertMode(other) == expected)
+      }
+    }
+    var migrated = Preferences()
+    migrated.alerts = true
+    migrated.alertSound = "Silent"
+    migrated.alertKinds = ["failed": false]
+    #expect(migrated.alertMode(.request) == .quiet)
+    #expect(migrated.alertMode(.failed) == .off)
+    migrated.setBackgroundAlerts(false)
+    #expect(AttentionKind.allCases.allSatisfy { migrated.alertMode($0) == .off })
+    migrated.setBackgroundAlerts(true)
+    #expect(migrated.alertMode(.request) == .quiet)
+    #expect(migrated.alertMode(.failed) == .off)
+  }
+}

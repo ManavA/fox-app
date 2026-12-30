@@ -100,13 +100,14 @@ actor SignIn {
   deinit { session.invalidateAndCancel() }
 
   private func fetch<T: Decodable>(
-    _ path: String, token: String? = nil, form: Data? = nil, json: Data? = nil
+    _ path: String, token: String? = nil, form: Data? = nil, json: Data? = nil,
+    method: String? = nil
   )
     async throws -> T
   {
     var req = URLRequest(url: endpoint.base.appending(path: path), timeoutInterval: 12)
     if let token {
-      req.httpMethod = path == "api/auth/session" ? "GET" : "POST"
+      req.httpMethod = method ?? (path == "api/auth/session" ? "GET" : "POST")
       req.setValue(
         (proof == nil ? "Bearer " : "DPoP ") + token, forHTTPHeaderField: "Authorization")
     }
@@ -241,6 +242,16 @@ actor SignIn {
       _ = try await refresh()
     }
   }
+
+  func voiceModels(action: VoiceModelAction?, id: String?) async throws -> VoiceModelCatalog {
+    try await renewIfNeeded()
+    let saved = try await credential()
+    if let action, let id {
+      return try await fetch("api/voice/models/" + action.rawValue, token: saved.token,
+        json: JSONEncoder().encode(["modelId": id]))
+    }
+    return try await fetch("api/voice/models", token: saved.token, method: "GET")
+  }
   private func credential() async throws -> SessionGrant {
     guard !signedOut, let environment else { throw FoxClientError.needsPairing }
     if let grant { return grant }
@@ -320,6 +331,31 @@ actor SignIn {
         sessionID: identity.sessionId)
     )
   }
+
+  #if os(macOS) && !FOX_STORE
+  func openPreviewTunnel(port: UInt16) async throws -> URLSessionWebSocketTask {
+    try await renewIfNeeded()
+    let saved = try await credential()
+    let ticket: WireTicket
+    do {
+      ticket = try await fetch("api/auth/websocket-ticket/media", token: saved.token)
+    } catch FoxClientError.invalidEndpoint {
+      ticket = try await fetch("api/auth/websocket-ticket", token: saved.token)
+    }
+    var target = URLComponents(url: endpoint.base.appending(path: "api/preview/tunnel"),
+      resolvingAgainstBaseURL: false)
+    target?.scheme = endpoint.base.scheme == "https" ? "wss" : "ws"
+    target?.queryItems = [
+      URLQueryItem(name: "port", value: String(port)),
+      URLQueryItem(name: "wsTicket", value: ticket.ticket),
+    ]
+    guard let url = target?.url else { throw FoxClientError.invalidEndpoint }
+    let socket = session.webSocketTask(with: URLRequest(url: url, timeoutInterval: 12))
+    socket.maximumMessageSize = 1024 * 1024
+    socket.resume()
+    return socket
+  }
+  #endif
 }
 
 extension FoxClientError: LocalizedError {

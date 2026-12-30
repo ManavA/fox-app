@@ -106,6 +106,12 @@ extension Workspace {
         return nil
       }
       let flags = event.modifierFlags.intersection([.control, .shift, .command, .option])
+      if event.characters == "+", (flags == .command || flags == [.command, .shift]),
+        window?.attachedSheet == nil
+      {
+        performCommand("Larger Text")
+        return nil
+      }
       if event.keyCode == 53, flags.isEmpty, handleEscape() { return nil }
       if event.keyCode == 48, flags == .control || flags == [.control, .shift],
         palette == nil, window?.attachedSheet == nil

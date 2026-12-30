@@ -169,6 +169,7 @@ extension RemoteServer {
     struct Input: Encodable {
       let cwd, query: String
       let limit = 18
+      let kind = "file"
     }
     struct Result: Decodable, Sendable {
       struct File: Decodable { let path: String }
@@ -274,5 +275,49 @@ extension RemoteServer {
     }
     let result: Result = try await read("orchestration.getThreadProjection", Input(threadId: chat))
     return result.thread
+  }
+}
+
+package struct ProjectFileEntry: Decodable, Sendable {
+  package let path, kind: String
+  package let ignored: Bool?
+}
+
+package struct ProjectFileEntries: Decodable, Sendable {
+  package let entries: [ProjectFileEntry]
+  package let truncated: Bool
+}
+
+package protocol ProjectFilesReader: ProjectReader {
+  func projectEntries(cwd: String, directory: String?, query: String) async throws -> ProjectFileEntries
+  func projectFile(_ path: String, chat: String) async throws -> (text: String, truncated: Bool)
+  func openProjectFile(cwd: String, path: String, line: Int?) async throws
+}
+
+extension RemoteServer: ProjectFilesReader {
+  package func projectEntries(cwd: String, directory: String? = nil, query: String = "") async throws -> ProjectFileEntries {
+    if !query.isEmpty {
+      struct Input: Encodable, Sendable {
+        let cwd, query: String
+        let limit = 150
+      }
+      return try await read("projects.searchEntries", Input(cwd: cwd, query: String(query.prefix(256))))
+    }
+    var input = ["cwd": cwd]
+    input["directoryPath"] = directory
+    return try await read("projects.listEntries", input)
+  }
+
+  package func openProjectFile(cwd: String, path: String, line: Int?) async throws {
+    struct Input: Encodable, Sendable {
+      struct Position: Encodable, Sendable { let line: Int? }
+      let cwd, projectRoot: String
+      let editor = "vscode"
+      let position: Position
+    }
+    let separator = cwd.hasPrefix("/") ? "/" : "\\"
+    let relative = path.replacingOccurrences(of: "/", with: separator)
+    let fullPath = cwd + (cwd.hasSuffix(separator) ? "" : separator) + relative
+    try await link.call("shell.openInEditor", Input(cwd: fullPath, projectRoot: cwd, position: .init(line: line)))
   }
 }

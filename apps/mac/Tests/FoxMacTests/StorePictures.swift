@@ -162,8 +162,13 @@
     w.showPanel(.terminal("chat-0", "sample"))
     w.toggleSidebar()
     w.showPanel(.chat("chat-3"), down: true)
-    w.focus(.chat("chat-0"))
-    w.showPanel(.chat("chat-2"), down: true)
+    let target = Pane.chat("chat-0")
+    let moved = Pane.chat("chat-2")
+    let destination = try #require(w.tabs.active)
+    let source = try #require(w.tabs.containing(moved))
+    try #require(source != destination)
+    let sourceLayout = try #require(w.tabs.layouts[source])
+    w.merge(source, nil, sourceLayout, destination, target, .bottom)
     try #require(w.leaves.count == 4)
     if let id = w.tabs.active,
       case .split(_, _, _, .split(let divider, _, _, _, _), _) = w.tabs.layout

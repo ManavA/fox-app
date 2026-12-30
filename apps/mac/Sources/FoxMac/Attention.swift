@@ -6,14 +6,20 @@ extension ShellState {
   func waiting(front: Bool) -> [Chat] { front || stale ? [] : chats.filter(\.needsYou) }
 }
 
+enum AlertMode: String, CaseIterable, Codable {
+  case off, quiet, sound
+
+  var title: String { rawValue.capitalized }
+}
+
 enum AttentionKind: String, CaseIterable {
   case request, finished, failed
 
   var title: String {
     switch self {
-    case .request: "Requests"
-    case .finished: "Finished runs"
-    case .failed: "Failed runs"
+    case .request: "Needs you"
+    case .finished: "Done"
+    case .failed: "Failed"
     }
   }
 
@@ -30,7 +36,36 @@ enum AttentionKind: String, CaseIterable {
 }
 
 extension Preferences {
-  func alertKindEnabled(_ kind: AttentionKind) -> Bool { alertKinds?[kind.rawValue] ?? true }
+  func alertMode(_ kind: AttentionKind) -> AlertMode {
+    guard alerts != false else { return .off }
+    let saved = switch kind {
+    case .request: needsYouAlert
+    case .finished: doneAlert
+    case .failed: failedAlert
+    }
+    if let saved { return saved }
+    if alerts == true {
+      guard alertKinds?[kind.rawValue] != false else { return .off }
+      return alertSound == "Silent" ? .quiet : .sound
+    }
+    return kind == .request ? .sound : .quiet
+  }
+
+  mutating func setAlertMode(_ mode: AlertMode, for kind: AttentionKind) {
+    switch kind {
+    case .request: needsYouAlert = mode
+    case .finished: doneAlert = mode
+    case .failed: failedAlert = mode
+    }
+  }
+
+  mutating func setBackgroundAlerts(_ enabled: Bool) {
+    if alerts == true {
+      let legacyModes = AttentionKind.allCases.map { ($0, alertMode($0)) }
+      for (kind, mode) in legacyModes { setAlertMode(mode, for: kind) }
+    }
+    alerts = enabled ? nil : false
+  }
 }
 
 @MainActor final class Attention: NSObject, UNUserNotificationCenterDelegate {
@@ -100,11 +135,14 @@ extension Preferences {
     let front = frontChat
     lastFrontChat = front
     let current = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
-    setWaiting(chats.filter { $0.id != front && $0.needsYou })
+    let muted = workspace.p.mutedChats ?? []
+    let waiting = chats.filter { $0.id != front && $0.needsYou && !muted.contains($0.id) }
+    setWaiting(waiting, showPanel: workspace.p.attentionPanelEnabled != false)
     for (id, notice) in pending {
       let row = current[notice.chat.id]
-      if workspace.p.alerts != true || !workspace.p.alertKindEnabled(notice.kind)
+      if workspace.p.alertMode(notice.kind) == .off || muted.contains(notice.chat.id)
         || row == nil || front == notice.chat.id
+        || (notice.kind != .request && row.map { Self.snoozedForCompletion($0) } == true)
         || (notice.kind == .request && (row?.requestID != notice.chat.requestID || row?.needsYou != true))
       {
         remove(id)
@@ -112,27 +150,61 @@ extension Preferences {
     }
     let old = observations
     observations = current
-    guard workspace.p.alerts == true, center != nil else { return }
-    for chat in chats where chat.id != front {
+    if let front, let chat = current[front], let view = NSApp.keyWindow?.contentView,
+      NSWorkspace.shared.isVoiceOverEnabled
+    {
+      for announcement in Self.runAnnouncements(previous: old[front], current: chat) {
+        NSAccessibility.post(element: view, notification: .announcementRequested,
+          userInfo: [.announcement: announcement, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+      }
+    }
+    guard center != nil else { return }
+    for chat in chats where chat.id != front && !muted.contains(chat.id) {
       if let kind = AttentionKind.outcome(previous: old[chat.id], current: chat),
-        workspace.p.alertKindEnabled(kind)
+        workspace.p.alertMode(kind) != .off, kind == .request || !Self.snoozedForCompletion(chat)
       {
         post(chat, kind: kind, workspace: workspace)
       }
     }
   }
 
-  private func setWaiting(_ chats: [Chat]) {
-    guard !chats.isEmpty else {
+  static func snoozedForCompletion(_ chat: Chat, now: Date = .now) -> Bool {
+    guard let wake = chat.snoozedUntil else { return false }
+    if now < wake { return true }
+    guard let finish = chat.resultAt, let began = chat.snoozedAt else { return false }
+    return began <= finish && finish < wake
+  }
+
+  static func runAnnouncements(previous: Chat?, current: Chat) -> [String] {
+    guard let previous else { return [] }
+    var messages = [String]()
+    if current.status == .working, let id = current.activeRunID, previous.activeRunID != id {
+      messages.append(NativeStrings.text("Run started"))
+    }
+    switch AttentionKind.outcome(previous: previous, current: current) {
+    case .request: messages.append(NativeStrings.text("Needs your answer"))
+    case .finished: messages.append(NativeStrings.text("Run finished"))
+    case .failed: messages.append(NativeStrings.text("Run failed"))
+    case nil:
+      if previous.activeRunID != nil, current.activeRunID == nil,
+        previous.status == .working, current.status != .working
+      {
+        messages.append(NativeStrings.text("Run ended"))
+      }
+    }
+    return messages
+  }
+
+  private func setWaiting(_ chats: [Chat], showPanel: Bool = true) {
+    NSApp.dockTile.badgeLabel = chats.isEmpty ? nil : String(chats.count)
+    guard showPanel, !chats.isEmpty else {
       if let item {
         NSStatusBar.system.removeStatusItem(item)
         self.item = nil
       }
-      NSApp.dockTile.badgeLabel = nil
       return
     }
     let count = String(chats.count)
-    NSApp.dockTile.badgeLabel = count
     let entry = item ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item = entry
     entry.button?.title = clientName + " " + count
@@ -172,12 +244,13 @@ extension Preferences {
         content.body = String(row.displayText.prefix(240))
         pending[id]?.request = request
       }
+      let mode = workspace.p.alertMode(kind)
       let sound = workspace.p.alertSound ?? "Default"
-      if sound == "Default" { content.sound = .default }
+      if mode == .sound && !["Glass", "Pop"].contains(sound) { content.sound = .default }
       do {
         try await center.add(.init(identifier: id, content: content, trigger: nil))
         guard pending[id] != nil, frontChat != chat.id else { remove(id); return }
-        if ["Glass", "Pop"].contains(sound), await center.notificationSettings().soundSetting == .enabled {
+        if mode == .sound, ["Glass", "Pop"].contains(sound), await center.notificationSettings().soundSetting == .enabled {
           NSSound(named: NSSound.Name(sound))?.play()
         }
       } catch { remove(id) }

@@ -81,7 +81,13 @@
       chat.transcript.flush()
       #expect(workspace.inspector == nil)
       let panel = try #require(workspace.inspector("Changes"))
-      panel.render(await fixture.checkout("/sample/trail-atlas"))
+      let checkout = await fixture.checkout("/sample/trail-atlas")
+      panel.changesScope = .turn
+      workspace.chromeChangesCount = nil
+      panel.render(checkout)
+      #expect(workspace.chromeChangesCount == checkout.workingTree.files.count)
+      panel.changesScope = .uncommitted
+      panel.render(checkout)
       panel.diff("Sources/MapCamera.swift")
       await panel.previewTask?.value
       #expect(Inspector.suggestCommit(["Sources/MapCamera.swift"]) == "Update MapCamera.swift")

@@ -23,7 +23,7 @@ final class ComposerSuggestions: Surface {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ values: [String]) {
+  func show(_ values: [String], descriptions: [String: String] = [:]) {
     let visible = Array(values.prefix(7))
     guard self.values != visible else { return }
     self.values = visible
@@ -32,7 +32,18 @@ final class ComposerSuggestions: Surface {
       button.removeFromSuperview()
     }
     buttons = self.values.map { value in
-      let button = style.button(value) { [weak self] in self?.choose?(value) }
+      let path = value.hasPrefix("@") ? String(value.dropFirst()) : nil
+      let name = path.map { ($0 as NSString).lastPathComponent } ?? value
+      let detail = path ?? descriptions[value] ?? ""
+      let button = style.button(name) { [weak self] in self?.choose?(value) }
+      let title = NSMutableAttributedString(string: (path == nil ? "›  " : "◇  ") + name,
+        attributes: [.font: style.font(-2, .medium), .foregroundColor: style.text])
+      if !detail.isEmpty && detail != name {
+        title.append(NSAttributedString(string: "   " + detail,
+          attributes: [.font: style.font(-3), .foregroundColor: style.muted]))
+      }
+      button.attributedTitle = title
+      button.setAccessibilityLabel(detail.isEmpty || detail == name ? name : name + ", " + detail)
       button.alignment = .left
       button.lineBreakMode = .byTruncatingMiddle
       rows.addArrangedSubview(button)
@@ -126,10 +137,11 @@ extension Conversation {
         showModelMenu()
         return
       } else {
-        let replacement =
-          value.hasPrefix("@")
-          ? Self.fileReference(String(value.dropFirst())) : value
-        replaceSuggestion(replacement + " ", range: range)
+        if value.hasPrefix("@") {
+          editor.insertFileMention(String(value.dropFirst()), in: range, style: s)
+        } else {
+          replaceSuggestion(value + " ", range: range)
+        }
       }
       dismissSuggestions()
       window?.makeFirstResponder(editor)
@@ -142,7 +154,11 @@ extension Conversation {
       suggestions.show(
         Array(Set(appCommands + commands + skills)).sorted().filter {
           $0.localizedStandardContains(token)
-        })
+        }, descriptions: Dictionary(
+          [("/clear", "Start with fresh context"), ("/model", "Choose a model")]
+            + (provider?.slashCommands ?? []).map { ("/" + $0.name, $0.description ?? "Agent command") }
+            + (provider?.skills ?? []).map { ("/" + $0.name, $0.description ?? "Skill") },
+          uniquingKeysWith: { first, _ in first }))
     } else if draft.newChat == nil, let remote = server as? RemoteServer {
       let id = self.id
       suggestionTask = Task { [weak self] in
@@ -227,20 +243,96 @@ extension Conversation {
       historyEntries = transcript.items.reversed().filter {
         $0.role == .user && $0.state != .queued && !$0.text.isEmpty
       }.map(\.text)
-      historyDraft = editor.string
+      historyDraft = editor.promptText
     }
     guard !historyEntries.isEmpty else { return false }
     let index = (historyPosition ?? -1) - direction
     guard index < historyEntries.count else { return true }
     historyPosition = index < 0 ? nil : index
     applyingHistory = true
-    editor.string = historyPosition.map { historyEntries[$0] } ?? historyDraft
+    editor.setPrompt(historyPosition.map { historyEntries[$0] } ?? historyDraft, style: s)
     let string = editor.string as NSString
     let cursor = direction < 0 ? 0 : string.length
     editor.setSelectedRange(NSRange(location: cursor, length: 0))
-    draft.text = editor.string
+    draft.text = editor.promptText
     applyingHistory = false
     refresh()
+    return true
+  }
+}
+
+@MainActor
+private final class FileMention: NSTextAttachment {
+  let reference: String
+
+  init(path: String, reference: String, style: Style) {
+    self.reference = reference
+    let name = (path as NSString).lastPathComponent
+    let font = style.font(-2, .medium)
+    let title = NSAttributedString(string: name,
+      attributes: [.font: font, .foregroundColor: style.text])
+    let size = NSSize(width: ceil(title.size().width) + 16, height: ceil(title.size().height) + 4)
+    let icon = NSImage(size: size, flipped: false) { bounds in
+      style.raised.setFill()
+      let chip = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+      chip.fill()
+      style.line.setStroke()
+      chip.stroke()
+      title.draw(at: NSPoint(x: 8, y: 2))
+      return true
+    }
+    icon.accessibilityDescription = name
+    super.init(data: nil, ofType: nil)
+    attachmentCell = NSTextAttachmentCell(imageCell: icon)
+    bounds = NSRect(origin: NSPoint(x: 0, y: -2), size: size)
+  }
+
+  required init?(coder: NSCoder) { return nil }
+}
+
+extension Editor {
+  private static let fileReferencePattern = try! NSRegularExpression(
+    pattern: #"\[(?:\\.|[^\]\\\n])*\]\(\./([^()\n]+)\)"#)
+
+  var promptText: String { Self.wireText(attributedString()) }
+
+  private static func wireText(_ value: NSAttributedString) -> String {
+    let text = NSMutableString(string: value.string)
+    value.enumerateAttribute(.attachment, in: NSRange(location: 0, length: value.length),
+      options: .reverse) { attachment, range, _ in
+      if let file = attachment as? FileMention { text.replaceCharacters(in: range, with: file.reference) }
+    }
+    return text as String
+  }
+
+  func setPrompt(_ text: String, style: Style) {
+    let value = NSMutableAttributedString(string: text, attributes: typingAttributes)
+    let plain = text as NSString
+    let matches = Self.fileReferencePattern.matches(in: text, range: NSRange(location: 0, length: plain.length))
+    for match in matches.reversed() {
+      guard let path = plain.substring(with: match.range(at: 1)).removingPercentEncoding,
+        Conversation.fileReference(path) == plain.substring(with: match.range)
+      else { continue }
+      let attachment = NSAttributedString(attachment: FileMention(
+        path: path, reference: plain.substring(with: match.range), style: style))
+      value.replaceCharacters(in: match.range, with: attachment)
+    }
+    textStorage?.setAttributedString(value)
+  }
+
+  func insertFileMention(_ path: String, in range: NSRange, style: Style) {
+    let attachment = FileMention(path: path, reference: Conversation.fileReference(path), style: style)
+    let value = NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
+    value.append(NSAttributedString(string: " ", attributes: typingAttributes))
+    insertText(value, replacementRange: range)
+  }
+
+  func copyPromptSelection() -> Bool {
+    let selected = selectedRange()
+    guard selected.length > 0, NSMaxRange(selected) <= attributedString().length else { return false }
+    let board = NSPasteboard.general
+    board.clearContents()
+    board.setString(Self.wireText(attributedString().attributedSubstring(from: selected)), forType: .string)
     return true
   }
 }

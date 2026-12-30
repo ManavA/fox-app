@@ -173,7 +173,22 @@ final class Transcript: OverlayScroll {
   private var matchingDetails = Set<String>()
   private var matches = [(id: String, occurrence: Int)]()
   private var selectedMatch: Int?
+  private var destinationMessage: String?
   var matchChanged: ((Int?, Int) -> Void)?
+
+  func revealMessage(_ id: String) {
+    destinationMessage = id
+    flush()
+    revealDestinationMessage()
+  }
+
+  private func revealDestinationMessage() {
+    guard let id = destinationMessage, let row = indices[id], contentSize.height > 0 else { return }
+    destinationMessage = nil
+    contentView.scroll(to: NSPoint(x: 0, y: max(0, offsets[row] - 12)))
+    reflectScrolledClipView(contentView)
+    refresh(follow: false)
+  }
 
   func find(_ text: String) {
     flush()
@@ -330,6 +345,7 @@ final class Transcript: OverlayScroll {
       for (i, row) in rows.enumerated() { indices[row.id] = i }
       resetRows()
       if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
+      revealDestinationMessage()
     case .remove(let id):
       searchCache[id] = nil
       pending[id] = nil
@@ -386,6 +402,7 @@ final class Transcript: OverlayScroll {
     pending.removeAll(keepingCapacity: true)
     reportActivity()
     if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
+    revealDestinationMessage()
   }
   func scrollToMessage(_ id: String) {
     guard let index = indices[id], offsets.indices.contains(index) else { return }

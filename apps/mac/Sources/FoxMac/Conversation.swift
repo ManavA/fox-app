@@ -22,15 +22,28 @@ import UniformTypeIdentifiers
 
 final class Editor: NSTextView {
   var intake: ((NSPasteboard) -> Bool)?
-  override func paste(_ sender: Any?) { if intake?(.general) != true { super.paste(sender) } }
+  var mention: ((String, String) -> Bool)?
+  override func paste(_ sender: Any?) {
+    if intake?(.general) != true { pasteAsPlainText(sender) }
+  }
+  override func copy(_ sender: Any?) {
+    if !copyPromptSelection() { super.copy(sender) }
+  }
   override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-    if sender.draggingPasteboard.availableType(from: [.fileURL, .png, .tiff]) != nil {
+    if sender.draggingPasteboard.availableType(from: [ProjectFilesView.referenceType, .fileURL, .png, .tiff]) != nil {
       return .copy
     }
     return super.draggingEntered(sender)
   }
   override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-    intake?(sender.draggingPasteboard) == true || super.performDragOperation(sender)
+    if let file = sender.draggingPasteboard.propertyList(forType: ProjectFilesView.referenceType) as? [String: String],
+      let path = file["path"], let chat = file["chat"], let mention
+    {
+      let point = convert(sender.draggingLocation, from: nil)
+      setSelectedRange(NSRange(location: characterIndexForInsertion(at: point), length: 0))
+      return mention(chat, path)
+    }
+    return intake?(sender.draggingPasteboard) == true || super.performDragOperation(sender)
   }
   let edits = UndoManager()
   override var undoManager: UndoManager? { edits }
@@ -141,6 +154,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   let attach, send, stop: ActionButton
   let files = OverlayScroll()
   lazy var suggestions = ComposerSuggestions(s)
+  lazy var workerApprovals = WorkerApprovals(s, server: server)
+  var waitingWorkers = [Chat]()
   var suggestionTask: Task<Void, Never>?
   lazy var sendOptions = s.button("Queue or Steer", "chevron.down") { [weak self] in
     self?.showSendOptions()
@@ -242,7 +257,13 @@ final class Conversation: Surface, NSTextViewDelegate {
     transcript.answers = draft.answers
     transcript.answer = { [weak self] key, value in self?.answer(key, value) }
     composer.paint(s.panel, 14, s.line.withAlphaComponent(0.6))
-    editor.isRichText = false
+    editor.isRichText = true
+    editor.importsGraphics = true
+    editor.mention = { [weak self] chat, path in
+      guard let self, chat == id else { return false }
+      editor.insertFileMention(path, in: editor.selectedRange(), style: s)
+      return true
+    }
     editor.drawsBackground = false
     editor.font = s.font()
     editor.textColor = s.text
@@ -255,7 +276,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     editor.isVerticallyResizable = true
     editor.autoresizingMask = [.width]
     editor.textContainer?.widthTracksTextView = true
-    editor.string = draft.text
+    editor.setPrompt(draft.text, style: s)
     editor.delegate = self
     editor.sendReturn = p.sendReturn
     editor.setAccessibilityLabel("Message \(clientName)")
@@ -269,7 +290,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       transcript.rewind = { [weak self] message in self?.rewind(message) }
     #endif
     attach.run = { [weak self] in self?.pick() }
-    editor.registerForDraggedTypes(editor.registeredDraggedTypes + [.fileURL, .png, .tiff])
+    editor.registerForDraggedTypes(editor.registeredDraggedTypes + [ProjectFilesView.referenceType, .fileURL, .png, .tiff])
     editor.intake = { [weak self] in self?.intake($0) ?? false }
     transcript.thread = id
     transcript.remote = server as? any ProjectReader
@@ -307,6 +328,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       stream?.cancel()
       stream = nil
     }
+    workerApprovals.observe(waitingWorkers, live: live && window != nil && online)
   }
 
   func finishDraftLaunch(text: String, messageID: String, attachments: [FoxKit.Attachment]) {
@@ -350,7 +372,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   required init?(coder: NSCoder) { fatalError() }
   deinit { stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
   func textDidChange(_ notification: Notification) {
-    draft.text = editor.string
+    draft.text = editor.promptText
     if !applyingHistory { historyPosition = nil }
     refresh()
     updateSuggestions()
@@ -573,7 +595,11 @@ final class Conversation: Surface, NSTextViewDelegate {
       put(branch, permission.frame.minX - branchWidth - 5, rowY, branchWidth, 26)
     }
     let findHeight: CGFloat = finding ? 38 : 0
-    put(transcript, 0, findHeight, bounds.width, max(0, base - 6 - findHeight))
+    let requests = workerApprovals.height
+    put(transcript, 0, findHeight, bounds.width, max(0, base - 6 - findHeight - requests))
+    if requests > 0 {
+      put(workerApprovals, floor((bounds.width - w) / 2), base - requests - 5, w, requests)
+    }
     if finding { put(findBar, 0, 0, bounds.width, findHeight) }
     put(composer, floor((bounds.width - w) / 2), base, w, h)
     composer.put(freshSessionButton, 10, 4, 156, 23)

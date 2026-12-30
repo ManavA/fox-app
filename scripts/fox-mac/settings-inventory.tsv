@@ -1,0 +1,339 @@
+# Route	Row or inventory entry	Disposition	Evidence or reason
+about	app-version	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
+about	automatic-updates	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
+about	beta-versions	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
+about	cli-command	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
+about	mobile-app	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
+about	open-source-licenses	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
+about	privacy-policy	native	SettingsPages.swift links the same telemetry guide as web.
+about	update-track	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
+about	welcome-page	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
+access	all-clients	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	connect-device-approval	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	connections-environment	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	environment-icon	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	hold-webhooks-while-offline	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	mcp-url	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	network-access	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	phone-pairing	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	preview-tunnel	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	publish-agent-activity	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	shared-threads	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	t3-connect	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	tailscale-https	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+access	wsl-backend	excluded	Windows Subsystem for Linux is unavailable on macOS.
+appearance	app-look	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	chat-width	partial	Settings.swift moves the native width picker into Appearance; Full and shared client storage are missing.
+appearance	code-font	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	code-theme	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	color-scheme	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	effort-display	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	environment-identification	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	font-smoothing	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	html-preview-width	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	interface-font	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	math-rendering	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	panel-animations	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	prompt-font	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	quick-terminal	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	separate-fonts	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	setting-appearance-contrast	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	setting-glass-opacity	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	shared-panel-width	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	sidebar-row-layout	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	terminal-close-confirmation	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	terminal-colors	native	Settings.swift terminal color choice; themePreviewUsesSavedTerminalColors
+appearance	terminal-command-marks	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	terminal-cursor	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	terminal-font	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	terminal-history	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	terminal-input-highlighting	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	terminal-look	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	terminal-option-as-alt	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	terminal-paste-confirmation	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	terminal-readable-colors	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	theme	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+appearance	word-wrap	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+archived	archive	partial	Native server archive list, unarchive and delete; search and project grouping incomplete.
+browser	agent-browser-access	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	agent-device-access	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-auto-show-floating-preview	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-default-appearance	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-default-profile	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-default-viewport	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-default-zoom	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-link-target	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-profiles	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-recording-frame-rate	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-recording-key-presses	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-recording-mouse-presses	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	browser-search-engine	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	device-hub	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	device-platform-support	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+browser	device-sources	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+chat	chat-detail	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	composer-rich-text	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	default-diff-file-state	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	diff-color-scheme	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	diff-layout	native	Settings and Inspector use the same stacked/split device preference; settingsAndDiffToolbarShareLayout.
+chat	file-link-open-target	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	follow-up-behavior	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	hide-whitespace-changes	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	open-threads-at-last-user-message	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	pin-workspace-pane	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	proactive-panels	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	pull-request-links-open-in-app	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	resize-image-attachments	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	screen-reader-announcements	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	screen-reader-window-title	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	send-shortcut	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	side-thread-open-target	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	skills-in-slash-menu	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	tool-call-visibility	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+chat	window-layout	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+computer-control	computer-control	partial	Native macOS permission screens; shipped host selector and provider controls incomplete.
+connections	linked-environments	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
+connections	load-balancing	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
+connections	local-environment	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
+connections	paired-computers	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
+connections	pull-request-routing	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
+connections	remote-environments	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
+diagnostics	telemetry-export	partial	Native resource snapshot; live process and trace panels incomplete.
+dynamic	KEYBINDING_SEARCH_ITEMS	partial	Shipped dynamic inventory; native does not yet reproduce all generated rows.
+dynamic	PROVIDER_SEARCH_ITEMS	partial	Shipped dynamic inventory; native does not yet reproduce all generated rows.
+dynamic	sourceControlHostSearchItems(sourceControlClients.definitions)	partial	Shipped dynamic inventory; native does not yet reproduce all generated rows.
+general	archive-confirmation	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	attention-panel	partial	Settings.swift writes attentionPanelEnabled; native status menu toggles, desktop alert shortcut missing.
+general	attention-panel-shortcut	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	delete-confirmation	native	Settings.swift and SidebarActions.swift bind confirmThreadDelete; restoreEveryDeviceSetting.
+general	host-request-notifications	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	in-app-notifications	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	language	native	Settings.swift Language choice; device setting round trip
+general	navigation-entries	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	phone-alerts	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	project-grouping	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	project-order	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	quit-action	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	quit-confirmation	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	super-agent-mode	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	telemetry	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	thread-notifications	native	Settings.swift notification choice; Attention.swift mode and key; alertSettingsUseContractKeysAndDefaults
+general	time-format	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	unpin-confirmation	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	usage-limits-show-used	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+general	working-shelf	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+jsx	AccessClientsSettings.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	AccessSettingsSection.tsx (5)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	AcpSessionManagementSection.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	AddCodexAccountDialog.tsx (2)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	AddProviderInstanceDialog.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	AppearanceSettingsPanel.tsx (9)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ArchivedThreadsPanel.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	BackgroundActivitySettings.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	BranchNamingSettings.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	CliCommandSettingsRow.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	CodexCliSwitch.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	CodexSetupSection.tsx (4)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ComputerControlSettings.tsx (8)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ConnectionsSettings.tsx (11)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	DatabaseStorageNotice.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	EnvironmentsMap.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	FoxAgents.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	IntegrationsSettings.tsx (15)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	IssueTrackerSettings.tsx (7)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	KeepTerminalsRow.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	KeybindingsSettings.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	LabsSettingsPanel.tsx (16)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	LinkedEnvironmentsSettings.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	LocalEnvironmentSetting.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	MemorySyncSettings.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	MicrophoneTest.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	MobileAppSettingsRow.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	NotificationSettings.tsx (4)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	PairedComputersSettings.tsx (2)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	PairingRelaySettings.tsx (2)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	PhoneAlertsSettings.tsx (5)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProjectActionsList.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProjectActionsSettings.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProjectDefaultsSettings.tsx (8)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProjectRepositoriesSettings.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProjectSettingsPanel.tsx (7)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProjectWorktreeLayoutSettings.tsx (2)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProjectsSettings.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProviderAuthenticationSection.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProviderEnvironmentSection.tsx (2)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProviderInstanceDetail.tsx (5)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProviderSettingsForm.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProviderSettingsPanel.tsx (6)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProviderSetupSection.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ProviderWizardAuthenticationStep.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	QuickTerminalRow.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	QuitActionSetting.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ReadAloudSettingsSection.tsx (9)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SavedEnvironmentRows.tsx (8)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SavedSkills.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ScheduledTasksSettings.tsx (8)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SecretsSettings.tsx (2)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SettingsPanels.tsx (56)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SharedThreadsSettings.tsx (2)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SidebarNavigationSettings.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SidebarRowLayoutRow.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SkillLearning.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SnapShotSettings.tsx (6)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SnoozePresetsSettings.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SourceControlAccountSettings.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SourceControlSettings.tsx (2)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SourceControlWritingSettings.tsx (6)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	StorageSettings.tsx (12)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	SwarmLimitSettings.tsx (5)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	TelemetrySettings.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	TerminalBehaviorSettings.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	TerminalInputSettings.tsx (3)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	TextGeneratorsSettings.tsx (2)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ThreadTitleInstructionsSettings.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	ToolsSettingsPanel.tsx (8)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	TypographySettings.tsx (9)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	UsageProviderSettings.tsx (2)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	VoiceSettingsPanel.tsx (26)	structure	Generated JSX row count; catches additions outside settings search.
+jsx	WorktreesSettings.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
+keybindings	keybindings	partial	Native shortcut viewer; editable rules and context expressions absent.
+labs	agents-by-state	web	Experimental controls depend on shipped client feature implementations.
+labs	background-compaction-beta	web	Experimental controls depend on shipped client feature implementations.
+labs	boring-sidebar	web	Experimental controls depend on shipped client feature implementations.
+labs	boring-sidebar-multiline	web	Experimental controls depend on shipped client feature implementations.
+labs	broadcast-mode	web	Experimental controls depend on shipped client feature implementations.
+labs	delete-old-tool-calls	web	Experimental controls depend on shipped client feature implementations.
+labs	fold-background-updates	web	Experimental controls depend on shipped client feature implementations.
+labs	guest-links	web	Experimental controls depend on shipped client feature implementations.
+labs	keep-running-in-tray	web	Experimental controls depend on shipped client feature implementations.
+labs	thread-group-tint	web	Experimental controls depend on shipped client feature implementations.
+labs	thread-groups	web	Experimental controls depend on shipped client feature implementations.
+labs	thread-popout-windows	web	Experimental controls depend on shipped client feature implementations.
+labs	workflow-skipped-runs	web	Experimental controls depend on shipped client feature implementations.
+labs	workflows-beta	web	Experimental controls depend on shipped client feature implementations.
+labs	worktree-fast-checkout	web	Experimental controls depend on shipped client feature implementations.
+learning	learning	partial	Native skills and learning data; the shipped management UI is incomplete.
+learning	learning-tests	partial	Native skills and learning data; the shipped management UI is incomplete.
+maintenance	agent-feedback	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
+maintenance	background-activity	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
+maintenance	continue-threads-after-server-update	native	SettingsManagement.swift host flag uses continueThreadsAfterServerUpdate
+maintenance	diagnostics	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
+maintenance	git-fetch-interval	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
+maintenance	keep-awake-while-agents-work	native	SettingsManagement.swift host flag uses keepAwakeWhileAgentsWork
+maintenance	keep-terminals-running	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
+maintenance	provider-update-checks	native	SettingsManagement.swift host flag uses enableProviderUpdateChecks
+maintenance	storage-artifacts	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
+maintenance	storage-delete-now	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
+page	about	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
+page	access	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+page	appearance	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
+page	archived	partial	Native server archive list, unarchive and delete; search and project grouping incomplete.
+page	beta	excluded	Shipped legacy route redirects to a current settings page.
+page	browser	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+page	chat	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
+page	computer-control	partial	Native macOS permission screens; shipped host selector and provider controls incomplete.
+page	connections	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
+page	devices	excluded	Shipped legacy route redirects to a current settings page.
+page	diagnostics	partial	Native resource snapshot; live process and trace panels incomplete.
+page	diffs	excluded	Shipped legacy route redirects to a current settings page.
+page	general	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
+page	integrations	excluded	Shipped legacy route redirects to a current settings page.
+page	keybindings	partial	Native shortcut search, per-command editing and terminal prefix; new rules, predicates and keybindings.json absent.
+page	labs	web	Experimental controls depend on shipped client feature implementations.
+page	learning	partial	Native skills and learning data; the shipped management UI is incomplete.
+page	maintenance	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
+page	open-source-licenses	partial	Native packaged license text; complete shipped dependency notices missing.
+page	projects	partial	Native project list and folder picker; project edit and checkout settings incomplete.
+page	providers	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
+page	scheduled-tasks	partial	Native interval tasks; full schedule editor, webhooks and task details incomplete.
+page	secrets	web	Secret-provider capability and native management UI are missing.
+page	snap-shot	web	Shipped capture and animation pipeline has no native settings integration.
+page	source-control	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+page	storage	excluded	Shipped legacy route redirects to a current settings page.
+page	threads	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+page	tools	partial	Native MCP inventory and basic management; the full project-scoped inventory is incomplete.
+page	voice	web	Native voice settings editor and model/microphone controls are missing.
+page	worktrees	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
+projects	foxdb-diagnostics	partial	Native project list and folder picker; project edit and checkout settings incomplete.
+projects	project-actions	partial	Native project list and folder picker; project edit and checkout settings incomplete.
+projects	project-overview	partial	Native project list and folder picker; project edit and checkout settings incomplete.
+projects	project-repositories	partial	Native project list and folder picker; project edit and checkout settings incomplete.
+providers	compact-idle-threads	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
+providers	fox-db-agents	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
+providers	fox-skills	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
+providers	native-terminal-fox-tools	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
+providers	provider-auto-update	native	SettingsAgents.swift binds autoUpdateProviders and providers:manage; host settings contract test.
+providers	provider-health-check-interval	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
+providers	providers	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
+providers	saved-skills	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
+providers	text-generators	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
+providers	usage-providers	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
+scheduled-tasks	scheduled-tasks	partial	Native interval tasks; full schedule editor, webhooks and task details incomplete.
+secrets	secret-providers	web	Secret-provider capability and native management UI are missing.
+secrets	secret-providers-add	web	Secret-provider capability and native management UI are missing.
+snap-shot	snap-shot-accessibility	web	Shipped capture and animation pipeline has no native settings integration.
+snap-shot	snap-shot-animations	web	Shipped capture and animation pipeline has no native settings integration.
+snap-shot	snap-shot-enabled	web	Shipped capture and animation pipeline has no native settings integration.
+snap-shot	snap-shot-flash	web	Shipped capture and animation pipeline has no native settings integration.
+snap-shot	snap-shot-shortcut	web	Shipped capture and animation pipeline has no native settings integration.
+snap-shot	snap-shot-sound	web	Shipped capture and animation pipeline has no native settings integration.
+source-control	automatic-pull	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+source-control	follow-change-request-templates	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+source-control	issue-trackers	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+source-control	pull-request-merge-method	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+source-control	remove-agent-credits-on-merge	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+source-control	review-guide-instructions	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+source-control	review-guide-model	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+source-control	review-guides	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+source-control	source-control	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+source-control	source-control-writer-model	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+source-control	source-control-writing-style	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
+threads	add-project-starts-in	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	at-a-limit	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	auto-settle-inactive-threads	native	SettingsManagement.swift binds sidebarAutoSettleAfterDays and contract null; inactivitySettingEncodesOffAsNull.
+threads	auto-settle-merged-threads	native	SettingsManagement.swift binds sidebarAutoSettleOnMerge on the active host; host settings contract test.
+threads	days-before-auto-settle	native	SettingsManagement.swift validates 1 through 90 and writes sidebarAutoSettleAfterDays.
+threads	default-model	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	default-permissions	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	fallback-model	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	ghq-clone-layout	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	keep-threads-with-pull-requests	native	SettingsManagement.swift binds sidebarAutoSettleKeepPullRequests; host settings contract test.
+threads	new-threads	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	project-defaults	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	prompt-suggestions	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	remote-swarm-workers	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	response-streaming	native	SettingsManagement.swift selects both contract responseStreamingMode values on the active host.
+threads	snooze-options	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	swarm-depth-limit	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	swarm-run-on	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	swarm-tell-clashes	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	swarm-worker-limit	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	swarm-workers	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	text-generation-model	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+threads	thread-title-instructions	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
+tools	mcp-servers	partial	Native MCP inventory and basic management; the full project-scoped inventory is incomplete.
+voice	dictation-shortcut-mode	web	Native voice settings editor and model/microphone controls are missing.
+voice	microphone-test	web	Native voice settings editor and model/microphone controls are missing.
+voice	read-aloud	web	Native voice settings editor and model/microphone controls are missing.
+voice	remove-filler-words	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-correction-word	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-dictionary	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-hardware	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-language	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-models	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-post-processing	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-post-processing-model	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-project-dictionary	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-silence-filtering	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-streaming	web	Native voice settings editor and model/microphone controls are missing.
+voice	speech-translate-to-english	web	Native voice settings editor and model/microphone controls are missing.
+voice	transcription-test	web	Native voice settings editor and model/microphone controls are missing.
+voice	voice-microphone	web	Native voice settings editor and model/microphone controls are missing.
+voice	voice-raw-audio	web	Native voice settings editor and model/microphone controls are missing.
+voice	voice-transcription-destination	web	Native voice settings editor and model/microphone controls are missing.
+worktrees	start-from-origin	native	SettingsManagement.swift binds newWorktreesStartFromOrigin on the active host; host settings contract test.
+worktrees	storage-worktree-keep-when	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
+worktrees	storage-worktrees	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
+worktrees	storage-worktrees-location	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
+worktrees	worktree-branch-naming	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
+worktrees	worktree-submodules	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.

@@ -40,6 +40,10 @@ extension Workspace {
     #if !FOX_STORE
       if let setup = owner?.root.localSetup { setup.openProject(); return }
     #endif
+    if let remote = server as? any ServerFolderReader {
+      browseServerFolders(remote)
+      return
+    }
     prompt("Add Project", "Enter an existing folder on the connected server.", "~/", submit: "Add")
     { [weak self] value in
       guard let self else { return }
@@ -64,6 +68,68 @@ extension Workspace {
       }
     }
   }
+  private func browseServerFolders(_ remote: any ServerFolderReader, initial: String = "~/") {
+    overlay = false
+    palette?.removeFromSuperview()
+    let view = Palette(s, [], "Browse Server Folders")
+    view.field.stringValue = initial
+    view.dismiss = { [weak self] in self?.hidePalette() }
+    view.search = { [weak self, weak view] input in
+      guard let view else { return }
+      view.searchTask?.cancel()
+      view.showResults([], empty: "Loading folders…")
+      view.searchTask = Task { [weak self, weak view] in
+        do {
+          try await Task.sleep(for: .milliseconds(120))
+          let path = input.trimmingCharacters(in: .whitespacesAndNewlines)
+          let query = path.isEmpty ? "~/" : path
+          let result = try await remote.browseFolders(query)
+          guard !Task.isCancelled else { return }
+          let parent = result.parentPath
+          let separator = parent.hasPrefix("/") ? "/" : "\\"
+          let directoryQuery = query == "~" || query.hasSuffix("/") || query.hasSuffix("\\")
+          let typedName = query.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last
+          let exact = result.entries.first {
+            $0.fullPath == query || (query.hasPrefix("~/") && $0.name == (typedName ?? ""))
+          }?.fullPath
+          let folder = directoryQuery ? parent : exact
+          var actions = [Command]()
+          if let folder {
+            let name = folder.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? folder
+            actions.append(Command("Project", "Add “" + name + "”") { [weak self] in
+              guard let self else { return }
+              let id = UUID().uuidString
+              dispatch(.newProject(id: id, title: name, path: folder)) { [weak self] in self?.newChat(id) }
+            })
+          }
+          if directoryQuery {
+            let parts = parent.split(separator: Character(separator))
+            if let last = parts.last, parts.count > 1 || separator == "/" {
+              let up = String(parent.dropLast(last.count))
+              actions.append(Command("Folder", "Enclosing Folder") { [weak self] in
+                self?.browseServerFolders(remote, initial: up)
+              })
+            }
+          }
+          actions += result.entries.map { folder in
+            Command("Folder", folder.name + separator) { [weak self] in
+              self?.browseServerFolders(remote, initial: folder.fullPath + separator)
+            }
+          }
+          view?.showResults(actions, empty: "No folders match this path.")
+        } catch {
+          if !Task.isCancelled { view?.showResults([], empty: error.localizedDescription) }
+        }
+      }
+    }
+    palette = view
+    addSubview(view)
+    view.search?(initial)
+    needsLayout = true
+    layoutSubtreeIfNeeded()
+    window?.makeFirstResponder(view.field)
+  }
+
   func rename(_ chat: Chat) {
     prompt("Rename Chat", "Choose a name for this conversation.", chat.title, submit: "Rename") {
       [weak self] value in
