@@ -27,7 +27,7 @@ extension Workspace {
     }
   }
 
-  func updateEnvironmentBadge(sidebarWidth width: CGFloat, above material: NSView) {
+  func updateEnvironmentBadge(sidebarWidth width: CGFloat) {
     let mode = p.environmentIdentificationMode ?? "artwork"
     let assigned = switch mode {
     case "dev-artwork": "Dev"
@@ -38,7 +38,7 @@ extension Workspace {
     let theme = p.theme(for: s.dark ? .dark : .light)
     let showArtwork = !assigned.isEmpty && mode != "pill" && theme.group != "Custom themes"
     if showArtwork {
-      if environmentArtwork.superview == nil { rail.addSubview(environmentArtwork, positioned: .above, relativeTo: material) }
+      if environmentArtwork.superview == nil { rail.addSubview(environmentArtwork, positioned: .below, relativeTo: nil) }
       environmentArtwork.stage = assigned
       environmentArtwork.tint = s.accent
       environmentArtwork.frame = NSRect(x: 0, y: 0, width: width, height: 72)

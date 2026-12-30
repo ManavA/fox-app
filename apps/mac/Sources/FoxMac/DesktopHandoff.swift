@@ -150,6 +150,7 @@
         result.doneAlert = (settings["doneAlert"] as? String).flatMap(AlertMode.init)
         result.failedAlert = (settings["failedAlert"] as? String).flatMap(AlertMode.init)
         result.confirmThreadDelete = settings["confirmThreadDelete"] as? Bool
+        result.confirmTerminalClose = settings["confirmTerminalClose"] as? Bool
         result.confirmThreadUnpin = settings["confirmThreadUnpin"] as? Bool
         result.confirmThreadArchive = settings["confirmThreadArchive"] as? Bool
         result.sidebarProjectSortOrder = (settings["sidebarProjectSortOrder"] as? String).flatMap(ProjectSortOrder.init)
@@ -216,7 +217,7 @@
         result.showTabs = (settings["windowLayout"] as? String).map { $0 == "tabs" }
         result.pinnedWorkspacePane = (settings["pinnedWorkspacePane"] as? String).flatMap(PinnedChatPane.init)
         result.openChatAtLastMessage = settings["openThreadsAtLastUserMessage"] as? Bool
-        result.chatDetail = (settings["chatDetail"] as? String).flatMap(ChatDetail.init)
+        result.chatDetail = (settings["chatDetail"] as? String).flatMap(ChatDetail.init) ?? result.chatDetail
         result.toolCallVisibility = (settings["toolCallVisibility"] as? String).flatMap(ToolCallVisibility.init)
         result.diffIgnoreWhitespace = settings["diffIgnoreWhitespace"] as? Bool
         result.diffFilesCollapsed = settings["diffFilesCollapsed"] as? Bool
@@ -230,6 +231,14 @@
           result.sendShortcut = mode
           result.sendReturn = mode != .modifier
         }
+      }
+      if let stored = storage?["t3.pullRequests.preferences"],
+        let preferences = try? JSONDecoder().decode(PullRequestListPreferences.self, from: Data(stored.utf8)) {
+        result.pullRequestList = preferences
+      }
+      if let stored = storage?["t3code:usage-page-preferences:v1"],
+        let preferences = try? JSONSerialization.jsonObject(with: Data(stored.utf8)) as? [String: Any] {
+        result.usageReportDays = preferences["windowDays"] as? Int
       }
       return result
     }

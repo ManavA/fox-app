@@ -38,6 +38,19 @@ final class Inspector: Surface {
   private(set) var s: Style
   let titleLabel, status: NSTextField
   let close, refresh: ActionButton
+  var maximized = false
+  lazy var maximize = s.button("Maximize panel", "arrow.up.left.and.arrow.down.right") { [weak self] in
+    self?.toggleMaximized()
+  }
+  func toggleMaximized() {
+    maximized.toggle()
+    let name = maximized ? "Restore panel size" : "Maximize panel"
+    maximize.toolTip = name
+    maximize.setAccessibilityLabel(name)
+    maximize.image = NSImage(systemSymbolName: maximized
+      ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", accessibilityDescription: nil)
+    workspace?.needsLayout = true
+  }
   let list = OverlayScroll()
   lazy var detail = OverlayScroll.forText(wrap: s.wordWrap)
   let doc = Surface()
@@ -504,9 +517,10 @@ final class Inspector: Surface {
     let w = bounds.width
     let h = bounds.height
     let l = min(floor(h * 0.3), CGFloat(doc.subviews.count) * 30 + 12)
-    put(titleLabel, 16, 9, w - 100, 26)
+    put(titleLabel, 16, 9, w - 133, 26)
     put(close, w - 40, 8, 28, 28)
-    put(refresh, w - 74, 8, 28, 28)
+    put(maximize, w - 73, 8, 28, 28)
+    put(refresh, w - 106, 8, 28, 28)
     if let content = customContent ?? files {
       put(content, 0, 39, w, h - 39)
       return

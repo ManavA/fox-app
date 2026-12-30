@@ -357,7 +357,7 @@ extension GeneralSettingsTests {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = .current
     let date = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 2, hour: 18, minute: 45)))
-    let message = ChatMessage(id: "trail-map", role: .assistant, text: "The trail is 6.4 km.", createdAt: date)
+    let message = ChatMessage(id: "trail-map", role: .user, text: "Check the trail distance.", createdAt: date)
     func render() -> String? {
       _ = row.bind(message, width: 800, style: workspace.s, open: false, answer: nil, agent: "Codex",
         root: nil, proposal: nil, groupCount: nil, showGroup: false, toggleGroup: {},

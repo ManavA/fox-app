@@ -7,12 +7,74 @@ struct NewChatChoices: Codable, Equatable {
   var permission: String
   var branch: String? = nil
   var worktree = false
+  var worktreePath: String?
   var scratch: Bool?
+  var group: NamedChatGroup?
+  var triage: TriageDraft?
+  var interactionMode: String?
   var commandID = UUID().uuidString
   var messageID = UUID().uuidString
 
+  mutating func pick(_ ref: Branch?) {
+    branch = ref?.current == true ? nil : ref?.name
+    worktree = branch != nil
+    worktreePath = worktree ? ref?.worktreePath : nil
+  }
+
+  func launchWorkspace(defaultBranch: String? = nil) -> FirstMessage.Workspace {
+    .init(worktree: worktree, branch: branch ?? (worktree ? defaultBranch : nil), worktreePath: worktreePath)
+  }
+
   static let permissions = ["approval-required", "auto-accept-edits", "auto", "full-access"]
   static let permissionNames = ["Supervised", "Auto-accept edits", "Auto", "Full access"]
+  static let permissionDescriptions = [
+    "Ask before running actions that require approval.",
+    "Accept edits automatically and ask before other protected actions.",
+    "Let the agent decide when it needs approval.",
+    "Allow the agent to act without asking for approval.",
+  ]
+}
+
+enum DraftBranches {
+  case loading
+  case ready([Branch])
+  case failed(String)
+}
+
+extension Branch {
+  var draftBadge: String { current ? "Current" : worktreePath != nil ? "Worktree" : "Create worktree" }
+}
+
+enum DraftFeedback: Equatable {
+  case opening
+  case failed(String)
+  case notice(String)
+  case link(String, String, String?)
+
+  var heading: String {
+    switch self {
+    case .opening: "Opening draft…"
+    case .failed: "Couldn’t start a new chat"
+    case .notice: ""
+    case .link(let title, _, _): title
+    }
+  }
+
+  var action: String? {
+    if case .link(_, _, let action) = self { return action }
+    return "Try again"
+  }
+
+  var detail: String {
+    switch self {
+    case .opening: ""
+    case .failed(let error):
+      ["The project is still available. Try opening the draft again.", error]
+        .filter { !$0.isEmpty }.joined(separator: "\n")
+    case .notice(let notice): notice
+    case .link(_, let detail, _): detail
+    }
+  }
 }
 
 extension Workspace {
@@ -73,9 +135,24 @@ extension Conversation {
   var hasDraftProject: Bool { !isScratchChat && (draftProject != nil || draft.newChat?.folder != nil) }
   var canLaunchDraft: Bool { hasDraftProject || isScratchChat }
 
+  func showDraftFailure(_ feedback: DraftFeedback?, retry: (() -> Void)? = nil) {
+    draftFeedback = feedback
+    showLinkAlternative(nil)
+    retryDraft = retry
+    refresh()
+  }
+
+  func showLinkAlternative(_ title: String?, action: (() -> Void)? = nil) {
+    draftLinkAlternative.title = title ?? ""
+    draftLinkAlternative.run = action
+    draftLinkAlternative.isHidden = title == nil
+    needsLayout = true
+  }
+
   func startWithoutProject() {
     guard let remote = server as? RemoteServer, workspace?.scratchRoot != nil,
       !draft.sending, let original = draft.newChat, draft.pendingFirstMessage == nil else { return }
+    showDraftFailure(.opening)
     let request = Task { [weak self] in
       do {
         let id = try await remote.ensureScratchProject()
@@ -83,29 +160,45 @@ extension Conversation {
         draft.newChat?.projectID = id
         draft.newChat?.scratch = true
         draft.newChat?.folder = nil
-        draft.newChat?.branch = nil
-        draft.newChat?.worktree = false
+        draft.newChat?.pick(nil)
         draft.registeredFolder = false
-        refresh()
+        showDraftFailure(nil)
         window?.makeFirstResponder(editor)
-      } catch { self?.report?(error.localizedDescription) }
+      } catch {
+        guard let self, !Task.isCancelled, draft.newChat == original else { return }
+        showDraftFailure(.failed(error.localizedDescription)) { [weak self] in self?.startWithoutProject() }
+      }
     }
     scratchTask?.cancel()
     scratchTask = request
   }
 
-  func updateDraftBranch() {
+  func updateDraftBranch(force: Bool = false) {
     let current = hasDraftProject && draft.newChat != nil ? draftProject?.path ?? draft.newChat?.folder : nil
-    guard draftBranchPath != current else { return }
+    guard force || draftBranchPath != current else { return }
     draftBranchPath = current
     draftBranchName = nil
     draftBranchTask?.cancel()
+    draftBranches = .ready([])
     guard let current, let reader = server as? any ProjectReader else { return }
+    draftBranches = .loading
     draftBranchTask = Task { [weak self] in
-      let checkout = try? await reader.checkout(current)
-      guard let self, !Task.isCancelled, draftBranchPath == current else { return }
-      draftBranchName = checkout?.refName
-      refresh()
+      do {
+        let checkout = try await reader.checkout(current)
+        let branches = if checkout.isRepo, let remote = reader as? RemoteServer {
+          try await remote.branches(current)
+        } else {
+          [Branch]()
+        }
+        guard let self, !Task.isCancelled, draftBranchPath == current else { return }
+        draftBranchName = checkout.refName
+        draftBranches = .ready(branches)
+        refresh()
+      } catch {
+        guard let self, !Task.isCancelled, draftBranchPath == current else { return }
+        draftBranches = .failed(error.localizedDescription)
+        refresh()
+      }
     }
   }
 
@@ -113,11 +206,13 @@ extension Conversation {
     guard let workspace, draft.newChat != nil, !draft.sending else { return }
     let existing = workspace.shell.projects.first { $0.path == path }
     if draft.newChat?.folder == path || (existing != nil && draft.newChat?.projectID == existing?.id) { return }
+    draftFeedback = nil
+    retryDraft = nil
     draft.registeredFolder = false
     draft.newChat?.projectID = existing?.id ?? UUID().uuidString
     draft.newChat?.scratch = nil
     draft.newChat?.folder = existing == nil ? path : nil
-    draft.newChat?.branch = nil
+    draft.newChat?.pick(nil)
     workspace.recentDraftFolders.removeAll { $0 == path }
     workspace.recentDraftFolders.insert(path, at: 0)
     workspace.recentDraftFolders = Array(workspace.recentDraftFolders.prefix(8))
@@ -126,29 +221,46 @@ extension Conversation {
 
   func refreshDraftControls() {
     updateDraftBranch()
+    if workspace?.live == true && draft.newChat != nil && window != nil { loadProjectTools() }
     let empty = isHero
+    refreshAwayChats()
+    let triage = draft.newChat?.triage
+    triageMachine.stringValue = triage?.label(connected: online) ?? ""
+    triageMachine.isHidden = !empty || triage == nil
+    triageCommand.isHidden = triageMachine.isHidden
     heroHeading.stringValue = hasDraftProject ? "What should we build?" : "Add a project to start"
     let title = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
     heroProject.title = isScratchChat ? "No project" : title ?? "Open Folder…"
-    scratchLink.isHidden = !empty || isScratchChat || workspace?.scratchRoot == nil || draft.newChat == nil
+    scratchLink.isHidden = triage != nil || !empty || isScratchChat || workspace?.scratchRoot == nil || draft.newChat == nil
     heroProject.setAccessibilityLabel(heroProject.title)
     let editable = !draft.sending && draft.pendingFirstMessage == nil
     heroProject.isEnabled = draft.newChat != nil && editable
     heroHeading.isHidden = !empty
-    heroProject.isHidden = !empty || (draft.newChat == nil && title == nil)
+    heroProject.isHidden = triage != nil || !empty || (draft.newChat == nil && title == nil)
     let new = draft.newChat != nil
+    draftGroupLabel.stringValue = draft.newChat?.group.map { "In group \($0.name)" } ?? ""
+    draftGroupLabel.isHidden = !empty || draftGroupLabel.stringValue.isEmpty
+    draftFeedbackHeading.stringValue = draftFeedback?.heading ?? ""
+    draftFeedbackHeading.isHidden = !empty || draftFeedbackHeading.stringValue.isEmpty
+    draftFeedbackDetail.stringValue = draftFeedback?.detail ?? ""
+    draftFeedbackDetail.isHidden = !empty || draftFeedbackDetail.stringValue.isEmpty
+    draftRetry.title = draftFeedback?.action ?? "Try again"
+    draftRetry.isHidden = !empty || retryDraft == nil
+    draftRetry.imagePosition = .imageLeading
     permission.isHidden = !new && !empty
     checkout.isHidden = isScratchChat || !new && !empty
     branch.isHidden = isScratchChat || !new && !empty && existingCheckout?.branch == nil
     if let choices = draft.newChat {
       permission.selectItem(at: NewChatChoices.permissions.firstIndex(of: choices.permission) ?? 0)
-      checkout.selectItem(at: choices.worktree ? 1 : 0)
+      checkout.title = choices.worktreePath != nil ? "Previous worktree" : choices.worktree ? "New worktree" : "Current checkout"
+      checkoutExplanation.isHidden = !choices.worktree || choices.worktreePath != nil || draftFeedback != nil
       branch.title = choices.branch ?? draftBranchName ?? "Current branch"
       branch.isEnabled = hasDraftProject && editable
       checkout.isEnabled = hasDraftProject && editable
       permission.isEnabled = editable
     } else {
-      checkout.selectItem(at: existingCheckout?.worktreePath == nil ? 0 : 1)
+      checkout.title = "Current checkout"
+      checkoutExplanation.isHidden = true
       checkout.isEnabled = false
       branch.title = existingCheckout?.branch ?? "Current branch"
       branch.isEnabled = false
@@ -159,6 +271,17 @@ extension Conversation {
         permission.isEnabled = existingCheckout != nil && online && !draft.sending
       #endif
     }
+    let permissionIndex = permission.indexOfSelectedItem
+    if NewChatChoices.permissionDescriptions.indices.contains(permissionIndex) {
+      permission.toolTip = NewChatChoices.permissionNames[permissionIndex] + " · " + NewChatChoices.permissionDescriptions[permissionIndex]
+      permission.setAccessibilityHelp(NewChatChoices.permissionDescriptions[permissionIndex])
+    }
+    #if !FOX_STORE
+      if workspace?.owner?.root.localSetup != nil && permission.item(withTitle: "Super agent mode…") == nil {
+        permission.menu?.addItem(.separator())
+        permission.menu?.chatAction("Super agent mode…") { [weak self] in self?.toggleComposerSuperAgent() }
+      }
+    #endif
     hint.stringValue = if new && !canLaunchDraft {
       "Choose a project above to start a chat"
     } else {
@@ -171,98 +294,144 @@ extension Conversation {
 
   func showDraftProjects(anchor: NSView? = nil) {
     guard let workspace, draft.newChat != nil else { return }
-    if workspace.projectPickerGroups.isEmpty && workspace.recentDraftFolders.isEmpty && workspace.scratchRoot == nil {
-      workspace.chooseDraftFolder(self)
-      return
+    let popover = NSPopover()
+    popover.appearance = appearance
+    popover.behavior = .transient
+    let computer = workspace.serverInfo?.name ?? workspace.owner?.destination?.base.host ?? "This machine"
+    let projects = workspace.shell.projects.filter { $0.path != workspace.scratchRoot }
+    let home = workspace.owner?.root.composerHome ?? workspace.owner?.root
+    let other = ([home].compactMap { $0 } + (home?.composerPeers.values.map { $0 } ?? []))
+      .map(\.workspace).filter { $0 !== workspace && $0.connected && $0.hasShell }
+    var targets = [String: (Workspace, Project)]()
+    var paired = [String: Workspace.ProjectChoice]()
+    let hosts = Dictionary(other.compactMap { host in
+      host.serverInfo.map { ($0.environmentID, host) }
+    }, uniquingKeysWith: { first, _ in first })
+    var seen = Set<String>()
+    func row(_ project: Project, id: String, computer: String, group: String? = nil) -> DraftProjectRow {
+      seen.insert(id)
+      return DraftProjectRow(id: id, title: group == nil ? project.name : project.path,
+        path: project.path, computer: computer, pinned: project.pinnedAt != nil,
+        image: ProjectMark.image(project, style: s), group: group)
     }
-    let menu = NSMenu()
-    menu.appearance = appearance
-    for group in workspace.projectPickerGroups {
-      guard let first = group.first else { continue }
-      if group.count == 1 {
-        menu.chatAction(first.name) { [weak self] in self?.selectProjectChoice(first) }
-      } else {
-        let root = menu.addItem(withTitle: first.name, action: nil, keyEquivalent: "")
-        let checkouts = NSMenu()
-        for project in group {
-          checkouts.chatAction(project.title) { [weak self] in self?.selectProjectChoice(project) }
+    var rows = workspace.projectPickerGroups.flatMap { group -> [DraftProjectRow] in
+      let heading = group.count > 1 ? group.first?.name : nil
+      return group.map { choice in
+        let project = choice.project
+        if let destination = choice.destination {
+          let key = destination.environmentID + ":" + project.id
+          if let target = hosts[destination.environmentID] {
+            targets[key] = (target, project)
+          } else {
+            paired[key] = choice
+          }
+          return row(project, id: key, computer: hosts[destination.environmentID]?.serverInfo?.name
+            ?? destination.base.host ?? "Connected computer", group: heading)
         }
-        root.submenu = checkouts
+        targets[project.id] = (workspace, project)
+        return row(project, id: project.id, computer: computer, group: heading)
       }
     }
-    let recent = workspace.recentDraftFolders.filter { path in
-      !workspace.shell.projects.contains { $0.path == path }
-    }
-    if !recent.isEmpty {
-      if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-      for folder in recent {
-        let item = menu.addItem(withTitle: folder, action: #selector(selectDraftProject), keyEquivalent: "")
-        item.representedObject = folder
-        item.target = self
+    for host in other {
+      for project in host.shell.projects where project.path != host.scratchRoot {
+        let key = (host.serverInfo?.environmentID ?? "") + ":" + project.id
+        guard !seen.contains(key) else { continue }
+        targets[key] = (host, project)
+        rows.append(row(project, id: key, computer: host.serverInfo?.name ?? "Connected computer"))
       }
     }
-    if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-    if workspace.scratchRoot != nil {
-      menu.chatAction("Start without a project") { [weak self] in self?.startWithoutProject() }
+    let recent = workspace.recentDraftFolders.filter { path in !projects.contains { $0.path == path } }.map {
+      DraftProjectRow(id: $0, title: ($0 as NSString).lastPathComponent, path: $0, computer: computer, pinned: false)
     }
-    menu.addItem(withTitle: "Open Folder…", action: #selector(openDraftFolder), keyEquivalent: "").target = self
-    menu.popUp(positioning: nil, at: .zero, in: anchor ?? heroProject)
-  }
-
-  private func selectProjectChoice(_ choice: Workspace.ProjectChoice) {
-    if choice.destination == nil { setDraftFolder(choice.project.path) }
-    else { workspace?.newChat(in: choice) }
-  }
-
-  @objc private func openDraftFolder() { workspace?.chooseDraftFolder(self) }
-
-  @objc private func selectDraftProject(_ item: NSMenuItem) {
-    if let path = item.representedObject as? String { setDraftFolder(path) }
+    let picker = DraftProjectPicker(s, rows: rows + recent, selected: draft.newChat?.projectID,
+      select: { [weak self, weak popover] row in
+        popover?.close()
+        guard let self else { return }
+        if let (target, project) = targets[row.id], target !== workspace {
+          moveComposer(to: target, matching: project, exact: true)
+        } else if let choice = paired[row.id] {
+          workspace.newChat(in: choice)
+        } else {
+          setDraftFolder(row.path)
+          window?.makeFirstResponder(editor)
+        }
+      }, pin: { [weak self] row in
+        guard let self, let (target, project) = targets[row.id],
+          target.permissions.contains("orchestration:operate"), let remote = target.server as? RemoteServer else { return nil }
+        Task {
+          do { try await remote.pinProject(project.id, pinned: !row.pinned) }
+          catch {
+            draftProjectPopover?.close()
+            showDraftFailure(.notice(error.localizedDescription))
+          }
+        }
+        return !row.pinned
+      }, add: { [weak self, weak popover] in
+        popover?.close()
+        if let self { workspace.chooseDraftFolder(self) }
+      }, scratch: workspace.scratchRoot == nil ? nil : { [weak self, weak popover] in
+        popover?.close()
+        self?.startWithoutProject()
+      })
+    popover.contentSize = NSSize(width: 288, height: picker.preferredHeight)
+    popover.contentViewController = picker
+    draftProjectPopover = popover
+    let trigger = anchor ?? heroProject
+    popover.show(relativeTo: trigger.bounds, of: trigger, preferredEdge: .maxY)
   }
 
   func showDraftBranches() {
-    guard let path = draftProject?.path ?? draft.newChat?.folder else { return }
-    #if !FOX_STORE
-      if workspace?.owner?.root.localSetup != nil {
-        branch.isEnabled = false
-        Task { [weak self] in
-          let names = await Task.detached { try? LocalGitIndex.branchNames(in: path) }.value
-          guard let self, (draftProject?.path ?? draft.newChat?.folder) == path else { return }
-          refresh()
-          if window?.isKeyWindow == true { draftBranchMenu(names ?? []) }
-        }
-        return
-      }
-    #endif
-    draftBranchMenu([])
+    draftBranchMenu().popUp(positioning: nil, at: .zero, in: branch)
   }
 
-  private func draftBranchMenu(_ names: [String]) {
+  func draftBranchMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    menu.addItem(withTitle: draftBranchName.map { "Current branch (\($0))" } ?? "Current branch", action: #selector(selectDraftBranch), keyEquivalent: "").target = self
-    for name in names {
-      let item = menu.addItem(withTitle: name, action: #selector(selectDraftBranch), keyEquivalent: "")
-      item.target = self
-      item.representedObject = name
-      item.state = draft.newChat?.branch == name ? .on : .off
-    }
-    if names.isEmpty {
-      menu.chatAction("Choose branch…") { [weak self] in
-        guard let self else { return }
-        prompt("Branch", "Enter a branch on the connected computer.",
-          draft.newChat?.branch ?? "", submit: "Choose") { [weak self] value in
-          self?.draft.newChat?.branch = value
-          self?.refresh()
-        }
+    menu.autoenablesItems = false
+    let current = draftBranchName ?? "Current branch"
+    menu.chatAction("\(current)   Current") { [weak self] in self?.selectDraftBranch(nil) }
+    switch draftBranches {
+    case .loading:
+      menu.chatAction("Loading…", enabled: false) {}
+    case .failed(let error):
+      let item = menu.addItem(withTitle: "Couldn’t load branches", action: nil, keyEquivalent: "")
+      item.toolTip = error
+      menu.chatAction("Try again") { [weak self] in self?.updateDraftBranch(force: true) }
+    case .ready(let refs):
+      for ref in refs where !ref.current {
+        menu.chatAction("\(ref.name)   \(ref.draftBadge)") { [weak self] in self?.selectDraftBranch(ref) }
+        menu.items.last?.toolTip = ref.worktreePath
+        menu.items.last?.state = draft.newChat?.branch == ref.name ? .on : .off
       }
     }
-    menu.popUp(positioning: nil, at: .zero, in: branch)
+    return menu
   }
 
-  @objc private func selectDraftBranch(_ item: NSMenuItem) {
-    draft.newChat?.branch = item.representedObject as? String
+  func selectDraftBranch(_ ref: Branch?) {
+    draft.newChat?.pick(ref)
     refresh()
+  }
+
+  func draftCheckoutMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    menu.autoenablesItems = false
+    menu.chatAction("Current checkout") { [weak self] in self?.selectDraftBranch(nil) }
+    menu.items.last?.state = draft.newChat?.worktree == true ? .off : .on
+    menu.chatAction("New worktree") { [weak self] in
+      self?.draft.newChat?.worktree = true
+      self?.draft.newChat?.worktreePath = nil
+      self?.refresh()
+    }
+    if case .ready(let refs) = draftBranches {
+      for ref in refs where !ref.current && ref.worktreePath != nil {
+        menu.chatAction("Previous worktree · \(ref.name)") { [weak self] in self?.selectDraftBranch(ref) }
+        menu.items.last?.toolTip = ref.worktreePath
+        menu.items.last?.state = draft.newChat?.worktreePath == ref.worktreePath ? .on : .off
+      }
+    }
+    addCheckoutActions(to: menu)
+    return menu
   }
 
   func sendFirstMessage(
@@ -282,20 +451,22 @@ extension Conversation {
       if let pending = draft.pendingFirstMessage {
         message = pending
       } else {
-        let branch = if choices.worktree && choices.branch == nil, let server = server as? RemoteServer,
+        let branch = if choices.worktree && choices.worktreePath == nil && choices.branch == nil, let server = server as? RemoteServer,
           let cwd = draftProject?.path ?? choices.folder {
           try await server.checkout(cwd).refName
         } else { choices.branch }
         message = FirstMessage(
           commandID: choices.commandID, chat: id, project: project, model: model,
-          permission: choices.permission, workspace: .init(worktree: choices.worktree, branch: branch),
-          messageID: choices.messageID, text: text, attachments: attachments)
+          permission: choices.permission, workspace: choices.launchWorkspace(defaultBranch: branch),
+          messageID: choices.messageID, text: text, attachments: attachments, group: choices.group,
+          interaction: choices.interactionMode ?? "default")
         draft.pendingFirstMessage = message
         workspace.owner?.root.save()
       }
       try await server.send(.firstMessage(message))
       draft.pendingFirstMessage = nil
       draft.newChat = nil
+      draft.visible?.showDraftFailure(nil)
       draft.launched = true
       let defaults = workspace.owner?.root.workspace ?? workspace
       defaults.p.lastDraftPermission = choices.permission

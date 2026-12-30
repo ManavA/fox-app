@@ -122,17 +122,32 @@ extension RemoteServer {
     } while refs.count < 10000
     return refs
   }
-  package func createWorktree(_ cwd: String, _ name: String) async throws -> String {
+  package func createWorktree(_ cwd: String, _ name: String, newBranch: String? = nil) async throws -> String {
     struct Input: Encodable {
       let cwd, refName: String
+      let newRefName: String?
       let path = WireNull()
     }
     struct Result: Decodable {
       struct Tree: Decodable { let path: String }
       let worktree: Tree
     }
-    let result: Result = try await read("vcs.createWorktree", Input(cwd: cwd, refName: name))
+    let result: Result = try await read("vcs.createWorktree", Input(cwd: cwd, refName: name, newRefName: newBranch))
     return result.worktree.path
+  }
+  package func openWorkspaceTerminal(
+    _ ref: TerminalRef, cwd: String, worktree: String, size: TerminalSize, model: FoxModel?
+  ) async throws {
+    struct Input: Encodable, Sendable {
+      let threadId, terminalId, cwd, worktreePath: String
+      let cols, rows: Int
+      let nativeAgentAction: String?
+      let nativeModelSelection: FoxModel?
+    }
+    try await link.call(Wire.open, Input(
+      threadId: ref.chatID, terminalId: ref.terminalID, cwd: cwd, worktreePath: worktree,
+      cols: size.cols, rows: size.rows, nativeAgentAction: ref.agent == nil ? nil : "start",
+      nativeModelSelection: model))
   }
   package func startChat(
     project: String, id: String, model: FoxModel, mode: String, branch: String?, path: String?

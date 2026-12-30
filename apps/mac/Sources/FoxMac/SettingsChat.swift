@@ -6,6 +6,14 @@ enum ChatDetail: String, Codable, CaseIterable {
 
   var title: String { rawValue.capitalized }
 
+  var explanation: String {
+    switch self {
+    case .brief: "Steps folded into short summaries"
+    case .normal: "Recent steps and live output"
+    case .everything: "All thinking, inputs and output, opened"
+    }
+  }
+
   func opensGroup(stepCount: Int) -> Bool {
     self == .everything || (self == .normal && stepCount <= 5)
   }

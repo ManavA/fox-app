@@ -145,6 +145,7 @@ final class Welcome: Surface {
   let store = NativeKeychain()
   var app: Application?
   private let connectJoinNotices = ConnectJoinNotices()
+  var pendingPromptLink: URL?
   var task: Task<Void, Never>?
   lazy var engine = Engine()
   var localHost: Engine.Host?
@@ -407,6 +408,8 @@ final class Welcome: Surface {
                 defaults.set(true, forKey: importKey)
               }
             }
+            controller.workspace.pendingDraftLink = pendingPromptLink
+            pendingPromptLink = nil
             app = controller
             controller.backgroundServiceRunning = { [weak self] in self?.engine.backgroundRunning == true }
             controller.workspace.updater = updater
@@ -624,6 +627,14 @@ final class Welcome: Surface {
         if app == nil { showEngineError(error.localizedDescription) }
         sender.reply(toApplicationShouldTerminate: false)
       }
+    }
+  }
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    for url in urls where DraftLink.handles(url) {
+      if let workspace = app?.workspace, workspace.hasShell { workspace.openDraftLink(url) }
+      else if let workspace = app?.workspace { workspace.pendingDraftLink = url }
+      else { pendingPromptLink = url }
     }
   }
 

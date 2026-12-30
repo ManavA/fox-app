@@ -66,7 +66,7 @@ private let frames = #"""
 @Test func verifyServerBeforeExchange() throws {
   for version in [nil, Wire.version + 1] {
     let descriptor = WireDescriptor(
-      environmentId: "a", label: "Test", serverVersion: "1.0", orchestrationProtocolVersion: version
+      environmentId: "a", label: "Test", serverVersion: "1.0", orchestrationProtocolVersion: version, capabilities: nil
     )
     #expect(throws: FoxClientError.incompatibleServer(version ?? 1)) {
       try descriptor.validate(expectedID: "a")
@@ -74,7 +74,7 @@ private let frames = #"""
   }
   let other = WireDescriptor(
     environmentId: "b", label: "Test", serverVersion: "1.0",
-    orchestrationProtocolVersion: Wire.version)
+    orchestrationProtocolVersion: Wire.version, capabilities: nil)
   #expect(throws: FoxClientError.environmentChanged) { try other.validate(expectedID: "a") }
 }
 

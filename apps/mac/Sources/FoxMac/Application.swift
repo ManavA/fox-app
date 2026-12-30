@@ -10,6 +10,8 @@ import FoxKit
 
 @MainActor final class Application: NSObject {
   weak var parent: Application?
+  weak var composerHome: Application?
+  var composerPeers = [String: Application]()
   var children = [Application]()
   var restoredWindows = [SavedWorkspace]()
   var connectJoinNotices = ConnectJoinNotices()
@@ -23,7 +25,14 @@ import FoxKit
     var allowPhoneNetwork: (() async throws -> Void)?
   #endif
   private var pendingFirstRun: FirstRunProgress?
+  @objc private func rememberComposerActivity() {
+    guard NSApp.keyWindow === main else { return }
+    workspace.awayLastActive = .now
+    scheduleSave()
+  }
+
   @objc private func resumePermissionStatus() {
+    if main.isVisible { workspace.becameActiveForComposer() }
     #if !FOX_STORE
       firstRun?.checkPermissions()
     #endif
@@ -371,6 +380,9 @@ import FoxKit
       self, selector: #selector(resumePermissionStatus),
       name: NSApplication.didBecomeActiveNotification, object: nil)
     if !hidden {
+      workspace.becameActiveForComposer()
+      NotificationCenter.default.addObserver(self, selector: #selector(rememberComposerActivity),
+        name: NSApplication.willResignActiveNotification, object: nil)
       attention.start(self)
       if workspace.live, parent == nil { quitShortcutMonitor.install(for: self) }
       if workspace.p.quick == true { quick.configure(self, enabled: true) }
@@ -483,6 +495,12 @@ import FoxKit
     let w = workspace
     let wasConnected = w.connected
     if case .ready(let info) = state {
+      workspace.serverInfo = info
+      if let remote = w.server as? RemoteServer, info.permissions.contains("orchestration:operate") {
+        Task { [weak w] in w?.canStoreComposerSecret = (try? await remote.composerSecretAvailability()) == true }
+      } else {
+        w.canStoreComposerSecret = false
+      }
       w.connected = true
       w.permissions = info.permissions
       w.appearanceStage = Self.appearanceStage(info.version)
@@ -675,6 +693,11 @@ import FoxKit
     }
     add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) }
     }
+    for action in [TabAction.closeRight, .moveLeft, .moveRight, .markUnread, .mute] {
+      add("Tab", action.title) { _, workspace in
+        if let tab = workspace.tabs.active { workspace.perform(action, on: tab) }
+      }
+    }
     add("Pane", "Move Pane to New Tab") { _, w in
       if let tab = w.tabs.active { w.separate(tab, w.selected) }
     }
@@ -706,7 +729,19 @@ import FoxKit
     add("View", "Search Project…", "f", [.command, .shift]) { _, w in
       if w.terminal == nil { w.findProjectFile(contents: true) }
     }
-    add("View", "FoxDB") { _, w in w.inspectDatabase() }
+    add("View", "FoxDB") { _, w in w.toggleFoxPanel() }
+    add("View", "Pull requests") { _, w in w.openReport(.pulls) }
+    for filter in SourceList.Filter.allCases {
+      add("View", "Sidebar: " + filter.rawValue) { _, workspace in workspace.sidebar.filter = filter }
+    }
+    add("View", "Issues") { _, w in w.showSidebarIssues() }
+    #if !FOX_STORE
+      add("View", "Needs you") { _, w in w.openWorkLibrary(.needs) }
+    #endif
+    add("View", "Usage") { _, w in w.openReport(.usage) }
+    add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
+    add("Chat", "First Message") { _, w in w.focused?.transcript.scrollToStart() }
+    add("Chat", "Latest Message") { _, w in w.focused?.transcript.scrollToEnd() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
     #if FOX_STORE
       add(clientName, "Access Settings…") { a, _ in a.root.openSettings(.permissions) }
@@ -749,6 +784,11 @@ import FoxKit
       a.root.quick.app = a.root
       a.root.quick.show(a.workspace.selected?.chatID)
     }
+    add("File", "Open in Favorite Editor", "o", [.command, .option]) { _, w in
+      w.focused?.openFavoriteDraftEditor()
+    }
+    add("File", "Open Prompt Link…") { _, w in w.askForDraftLink() }
+    add("Chat", "Start triage") { _, w in w.startTriageDraft() }
     add("File", "New Chat…", "n") { _, w in
       w.newChat()
     }
@@ -951,6 +991,7 @@ import FoxKit
         w.addTerminal()
       }
     }
+    add("Pane", "Toggle Terminal Drawer") { _, w in w.toggleTerminalDrawer() }
     add("Pane", "Zoom Pane") { _, w in w.toggleZoom(w.selected) }
     #if !FOX_STORE
       add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showBrowser() }

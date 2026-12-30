@@ -1,4 +1,5 @@
 import AppKit
+@preconcurrency import AVFoundation
 import FoxKit
 import UniformTypeIdentifiers
 
@@ -7,11 +8,22 @@ struct Attachment: Codable, Sendable, Equatable {
   var text = ""
   var bytes: Data?
   var data: Data { bytes ?? Data(text.utf8) }
+  enum PreviewKind { case image, audio, file }
+  var previewKind: PreviewKind {
+    if mime.hasPrefix("image/") { return .image }
+    if mime.hasPrefix("audio/") { return .audio }
+    return .file
+  }
   var mime: String {
     if let source = CGImageSourceCreateWithData(data as CFData, nil),
       let type = CGImageSourceGetType(source)
     {
-      return UTType(type as String)?.preferredMIMEType ?? "application/octet-stream"
+      let identifier = type as String
+      let standard = [
+        "public.png": "image/png", "public.jpeg": "image/jpeg", "com.compuserve.gif": "image/gif",
+        "org.webmproject.webp": "image/webp", "public.heic": "image/heic",
+      ]
+      return standard[identifier] ?? UTType(identifier)?.preferredMIMEType ?? "image/unknown"
     }
     let type = UTType(filenameExtension: (name as NSString).pathExtension)
     return type?.conforms(to: .image) == true
@@ -65,6 +77,8 @@ final class PreviewButton: NSButton {
     popover?.appearance = effectiveAppearance
   }
   var external: URL?
+  private var player: AVAudioPlayer?
+  var isAudio: Bool { player != nil }
   var data: Data?
   var task: Task<Void, Never>?
   deinit { task?.cancel() }
@@ -85,6 +99,13 @@ final class PreviewButton: NSButton {
   required init?(coder: NSCoder) { fatalError() }
   func show(_ data: Data) {
     self.data = data
+    if let audio = try? AVAudioPlayer(data: data) {
+      player = audio
+      image = NSImage(systemSymbolName: "play.circle", accessibilityDescription: nil)
+      setAccessibilityLabel("Play " + title)
+      imageScaling = .scaleNone
+      return
+    }
     if let source = CGImageSourceCreateWithData(data as CFData, nil),
       let cg = CGImageSourceCreateThumbnailAtIndex(
         source, 0,
@@ -101,6 +122,10 @@ final class PreviewButton: NSButton {
     }
   }
   @objc func preview() {
+    if let player {
+      if player.isPlaying { player.pause() } else { player.play() }
+      return
+    }
     if let url = external {
       external = nil
       title = "Loading…"
@@ -177,57 +202,191 @@ extension Conversation {
     draft.loadingFiles += 1
     refresh()
     Task {
-      defer {
-        draft.loadingFiles -= 1
-        draft.visible?.refresh()
-      }
       do {
         let resize = resizeImageAttachments
         let files = try await Task.detached {
           let files = try Attachment.read(urls, remaining: 83_886_080)
           return resize ? files.map { $0.scaledImage() } : files
         }.value
-        appendPrepared(files)
-      } catch { report?("Choose nonempty files up to 50 MB each and 80 MB total.") }
+        finishComposerIntake(success: appendPrepared(files))
+      } catch {
+        finishComposerIntake(success: false)
+        report?("Choose nonempty files up to 50 MB each and 80 MB total.")
+      }
     }
   }
-  func append(_ values: [Attachment]) {
+  @discardableResult
+  func append(_ values: [Attachment]) -> Bool {
     appendPrepared(resizeImageAttachments ? values.map { $0.scaledImage() } : values)
   }
 
-  private func appendPrepared(_ values: [Attachment]) {
+  private func appendPrepared(_ values: [Attachment]) -> Bool {
     let all = draft.files + values
     guard all.count <= 100, all.reduce(0, { $0 + $1.data.count }) <= 83_886_080,
       values.allSatisfy({ $0.data.count <= 10_485_760 || !$0.mime.hasPrefix("image/") })
     else {
       report?("Limit of 100 files, 10 MB per picture and 80 MB total.")
-      return
+      return false
     }
     draft.files = all
     draft.visible?.refresh()
+    return true
   }
+  func showAttachmentMenu() {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    menu.chatAction("Files…") { [weak self] in self?.pick() }
+    if workspace?.owner?.destination?.local == true {
+      menu.chatAction("Folder…") { [weak self] in self?.pickComposerFolder() }
+    }
+    if workspace?.canStoreComposerSecret == true && workspace?.permissions.contains("orchestration:operate") == true {
+      menu.chatAction("Secret…") { [weak self] in self?.askForComposerSecret() }
+    }
+    if menu.items.count == 1 { pick() }
+    else { menu.popUp(positioning: nil, at: .zero, in: attach) }
+  }
+
+  func pickComposerFolder() {
+    guard let window, workspace?.owner?.destination?.local == true else { return }
+    let panel = NSOpenPanel()
+    panel.prompt = "Attach"
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.directoryURL = (existingCheckout?.worktreePath ?? draftProject?.path).map { URL(filePath: $0) }
+    panel.beginSheetModal(for: window) { [weak self] outcome in
+      if outcome == .OK, let folder = panel.url { self?.appendComposerFolder(folder.path) }
+    }
+  }
+
+  func appendComposerFolder(_ path: String) {
+    guard !draft.sending, draft.pendingFirstMessage == nil else { return }
+    let text = [draft.text, Self.fileReference(path) + " "].filter { !$0.isEmpty }.joined(separator: " ")
+    editor.setPrompt(text, style: s)
+    textDidChange(Notification(name: NSText.didChangeNotification))
+  }
+
+  func askForComposerSecret() {
+    guard let remote = server as? RemoteServer, let window else { return }
+    let name = NSTextField()
+    name.placeholderString = "Name, for example API_KEY"
+    let value = NSSecureTextField()
+    value.placeholderString = "Secret value"
+    let fields = Surface(frame: NSRect(x: 0, y: 0, width: 300, height: 62))
+    fields.put(name, 0, 0, 300, 26)
+    fields.put(value, 0, 34, 300, 26)
+    let alert = NSAlert()
+    alert.messageText = "Attach secret"
+    alert.informativeText = "Fox saves the value on the connected computer and puts a reference in the prompt."
+    alert.accessoryView = fields
+    alert.addButton(withTitle: "Add secret")
+    alert.addButton(withTitle: "Cancel")
+    alert.beginSheetModal(for: window) { [weak self] response in
+      let secret = value.stringValue
+      value.stringValue = ""
+      guard response == .alertFirstButtonReturn, let self else { return }
+      let key = name.stringValue
+      guard Self.validComposerSecretName(key), !secret.isEmpty else {
+        report?("Enter a name and a secret value.")
+        return
+      }
+      draft.loadingFiles += 1
+      refresh()
+      Task {
+        do {
+          let file = try await remote.storeComposerSecret(secret, thread: id)
+          draft.visible?.appendComposerSecret(key, file: file)
+          finishComposerIntake(success: true)
+        } catch {
+          finishComposerIntake(success: false)
+          report?("Could not secure the secret. Try again.")
+        }
+      }
+    }
+  }
+
+  static func validComposerSecretName(_ name: String) -> Bool {
+    name.range(of: #"^[A-Za-z_][A-Za-z0-9_]{0,63}$"#, options: .regularExpression) != nil
+  }
+
+  func appendComposerSecret(_ name: String, file: String) {
+    guard Self.validComposerSecretName(name), !file.contains(where: { $0.isNewline || $0 == "`" }) else { return }
+    let reference = "\(name) (saved in `\(file)`; read it inside commands and never print it)"
+    guard !draft.text.contains(reference) else { return }
+    editor.setPrompt([draft.text, reference].filter { !$0.isEmpty }.joined(separator: " "), style: s)
+    textDidChange(Notification(name: NSText.didChangeNotification))
+  }
+
+  func uploadComposerFile(
+    _ index: Int,
+    using upload: (Attachment) async throws -> FoxKit.Attachment
+  ) async throws -> FoxKit.Attachment {
+    if let uploaded = draft.uploadedFiles[index] { return uploaded }
+    guard draft.files.indices.contains(index) else { throw FoxClientError.invalidFrame }
+    let file = draft.files[index]
+    do {
+      let result = try await upload(file)
+      if draft.files.indices.contains(index), draft.files[index] == file {
+        draft.uploadedFiles[index] = result
+        draft.failedUploads.remove(index)
+      }
+      return result
+    } catch {
+      if draft.files.indices.contains(index), draft.files[index] == file { draft.failedUploads.insert(index) }
+      throw error
+    }
+  }
+
+  func retryComposerFile(_ index: Int) {
+    guard let remote = server as? RemoteServer, draft.loadingFiles == 0, !draft.sending else { return }
+    draft.loadingFiles += 1
+    refresh()
+    Task {
+      do {
+        _ = try await uploadComposerFile(index) { file in
+          try await remote.upload(name: file.name, mime: file.mime, data: file.data)
+        }
+        finishComposerIntake(success: true)
+      } catch {
+        finishComposerIntake(success: false)
+        report?("Couldn’t upload the attachment. Try again.")
+      }
+    }
+  }
+
   func previews() {
     files.isHidden = draft.files.isEmpty
-    guard displayed != draft.files else { return }
+    guard displayed != draft.files || displayedFailedUploads != draft.failedUploads else { return }
     displayed = draft.files
+    displayedFailedUploads = draft.failedUploads
     let doc = Surface()
     for (i, file) in displayed.enumerated() {
       let x = CGFloat(i) * 184
       let button = PreviewButton(file.name, style: s)
       button.show(file.data)
       button.paint(s.raised, 7)
-      doc.put(button, x, 0, 150, 48)
+      let height: CGFloat = displaysInlineFile ? 22 : 48
+      doc.put(button, x, 0, draft.failedUploads.contains(i) ? 116 : 150, height)
+      if draft.failedUploads.contains(i) {
+        let retry = s.button(file.mime.hasPrefix("image/") ? "Retry image upload" : "Retry upload", "arrow.clockwise") {
+          [weak self] in self?.retryComposerFile(i)
+        }
+        doc.put(retry, x + 118, 10, 28, 26)
+      }
       doc.put(
         s.button("Remove " + file.name, "xmark") { [weak self] in
-          guard let self, draft.files.indices.contains(i) else { return }
+          guard let self, !draft.sending, draft.loadingFiles == 0, draft.files.indices.contains(i) else { return }
           draft.files.remove(at: i)
+          draft.uploadedFiles = draft.uploadedFiles.reduce(into: [:]) { result, entry in
+            if entry.key != i { result[entry.key > i ? entry.key - 1 : entry.key] = entry.value }
+          }
+          draft.failedUploads = Set(draft.failedUploads.filter { $0 != i }.map { $0 > i ? $0 - 1 : $0 })
           refresh()
-        }, x + 151, 10, 26, 26)
+        }, x + 151, displaysInlineFile ? 0 : 10, 26, displaysInlineFile ? 22 : 26)
     }
-    doc.frame.size = NSSize(width: CGFloat(displayed.count) * 184, height: 48)
+    doc.frame.size = NSSize(width: CGFloat(displayed.count) * 184, height: displaysInlineFile ? 22 : 48)
     files.documentView = doc
     files.drawsBackground = false
-    files.hasHorizontalScroller = true
+    files.hasHorizontalScroller = !displaysInlineFile
     files.autohidesScrollers = true
   }
 }

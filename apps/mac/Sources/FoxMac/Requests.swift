@@ -12,7 +12,7 @@ extension ChatMessage {
     switch requestKind {
     case "file-change": return agent + " wants to edit " + name
     case "file-read": return agent + " wants to read " + name
-    default: return agent + (command == nil ? " needs permission" : " wants to run a command")
+    default: return command == nil ? agent + " needs permission" : "Command approval"
     }
   }
   var activityInProgress: Bool {
@@ -36,10 +36,10 @@ extension ChatMessage {
         stopped
         ? "Stopped command"
         : state == .failed && (code ?? 0) == 0
-          ? "Command failed" : active ? "Running" : "Ran"
-      return (verb, input ?? text)
+          ? "Command failed" : active ? "Running…" : "Ran"
+      return (active || stopped || (state == .failed && (code ?? 0) == 0) ? verb : "$", input ?? text)
     case .thinking:
-      return (stopped ? "Stopped thinking" : "Thinking", nil)
+      return (stopped ? "Stopped thinking" : active ? "Thinking" : "Thought", nil)
     default:
       let verb = activityVerb ?? (text.hasPrefix("<think>") ? "Thinking" : text)
       let prefix = stopped ? "Stopped: " : state == .failed ? "Failed: " : ""
@@ -53,7 +53,7 @@ extension ChatMessage {
     var minus: Int?
     switch detail {
     case .tool(_, _, let code):
-      if let code, code != 0 { exit = "exit \(code)" }
+      if let code { exit = "exit \(code)" }
     case .diff(_, let patch):
       plus = additions
       minus = deletions
@@ -65,11 +65,23 @@ extension ChatMessage {
     default: break
     }
     return (
-      exit, duration.flatMap { $0 >= 1 ? String(format: "%.1f s", $0) : nil },
+      exit, duration.flatMap(Self.activityTime),
       plus.map { "+\($0)" }, minus.map { "−\($0)" }
     )
   }
+  private static func activityTime(_ seconds: Double) -> String? {
+    guard seconds >= 1, let whole = Int(exactly: seconds.rounded(.down)) else { return nil }
+    if whole < 60 { return "\(whole)s" }
+    let hours = whole / 3600
+    let minutes = whole / 60 % 60
+    let remainder = whole % 60
+    if hours == 0 { return "\(minutes)m \(remainder)s" }
+    if minutes > 0 { return "\(hours)h \(minutes)m \(remainder)s" }
+    return remainder > 0 ? "\(hours)h \(remainder)s" : "\(hours)h"
+  }
+
   var responses: [String] {
+    if case .approval = detail, let responseCapability, responseCapability != "live" { return [] }
     if [.completed, .cancelled, .interrupted, .failed].contains(state), requestID != nil {
       return []
     }
@@ -264,14 +276,21 @@ extension Conversation {
     }
   #endif
   func respond(_ row: ChatMessage, _ label: String, _ command: FoxCommand) {
+    respond(row, label) { [server] in try await server.send(command) }
+  }
+
+  func respond(_ row: ChatMessage, _ label: String, operation: @escaping () async throws -> Void) {
     let key = row.id
-    guard online, draft.answers[key] == nil, transcript.items.contains(row) else { return }
+    guard online, draft.answers[key] == nil,
+      transcript.items.contains(row) || pendingComposerRequests.contains(row) else { return }
     draft.answers[key] = label
     transcript.answered(key, label)
+    refresh()
     Task {
-      do { try await server.send(command) } catch {
+      do { try await operation() } catch {
         draft.answers[key] = nil
         transcript.answered(key, nil)
+        refresh()
         report?(error.localizedDescription)
       }
     }

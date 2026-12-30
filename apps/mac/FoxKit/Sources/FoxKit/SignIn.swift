@@ -341,7 +341,9 @@ actor SignIn {
         name: descriptor.label, version: descriptor.serverVersion,
         environmentID: descriptor.environmentId, protocolVersion: Wire.version,
         permissions: Set(identity.permissions ?? identity.scopes ?? []),
-        sessionID: identity.sessionId)
+        sessionID: identity.sessionId,
+        pagedSettledChats: descriptor.capabilities?.shellOlderSettled == true
+          && descriptor.capabilities?.shellThreadFamilies == true)
     )
   }
 

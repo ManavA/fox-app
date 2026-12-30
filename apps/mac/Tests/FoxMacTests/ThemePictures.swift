@@ -9,6 +9,8 @@ import WebKit
 @testable import FoxMac
 
 @MainActor private final class CaptureWindow: NSWindow {
+  var fixtureBackingScale: CGFloat?
+  override var backingScaleFactor: CGFloat { fixtureBackingScale ?? super.backingScaleFactor }
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
 }
@@ -36,6 +38,333 @@ import WebKit
 @Suite(.serialized)
 @MainActor
 struct ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SHARED_LOOK_PICTURES"] != nil))
+  func captureSharedLook() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let root = URL(filePath: try #require(env["FOX_SHARED_LOOK_PICTURES"]))
+    let bitmap = env["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    let window = CaptureWindow(
+      contentRect: NSRect(x: 30, y: 35, width: 1440, height: 900),
+      styleMask: [.titled, .fullSizeContentView, .closable, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    if bitmap { window.fixtureBackingScale = 2 }
+    defer { window.close() }
+
+    let fixture = FixtureServer()
+    let app = Application(server: fixture, live: false, window: window)
+    let workspace = app.workspace
+    workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
+      [
+        {"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex",
+           "models":[{"slug":"gpt-5.4","name":"GPT-5.4","capabilities":{"optionDescriptors":[
+            {"id":"reasoningEffort","label":"Reasoning","type":"select","role":"reasoning","currentValue":"medium",
+             "options":[{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"}]}]}}]},
+        {"status":"ready","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude",
+           "models":[{"slug":"claude-opus-4-6","name":"Claude Opus 4.6"}]}
+      ]
+      """.utf8))
+    workspace.scratchRoot = "/sample/scratch"
+    workspace.status.stringValue = ""
+    workspace.hasShell = true
+    let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+    let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+    let start = Date.now.addingTimeInterval(-14_400)
+    let run = "distance"
+    let chat = Chat(id: "distance", projectID: trail.id, title: "Fix the distance function",
+      status: .idle, updatedAt: start, model: FoxModel(instanceId: "codex", model: "gpt-5.4"))
+    let messages: [ChatMessage] = [
+      .init(id: "prompt", role: .user, text: "Fix the distance function and check both argument orders.",
+        createdAt: start, runID: run),
+      .init(id: "failed", role: .tool, text: "node --input-type=module",
+        createdAt: start.addingTimeInterval(1), isCommand: true, runID: run, state: .failed,
+        detail: .tool(input: "node --input-type=module", output: """
+          AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+          -5 !== 5
+          {
+            generatedMessage: true,
+            code: 'ERR_ASSERTION',
+            actual: -5,
+            expected: 5,
+            operator: 'strictEqual',
+            diff: 'simple'
+          }
+
+          Node.js v26.15.1
+          """, exitCode: 1)),
+      .init(id: "edit", role: .diff, text: "trail-map/distance.ts",
+        createdAt: start.addingTimeInterval(2), runID: run,
+        detail: .diff(path: "trail-map/distance.ts", patch: "-return a - b\n+return Math.abs(a - b)")),
+      .init(id: "diff", role: .tool, text: "git diff", createdAt: start.addingTimeInterval(3),
+        isCommand: true, runID: run, detail: .tool(input: "git diff", output: "", exitCode: 0)),
+      .init(id: "verify", role: .tool, text: "node --input-type=module",
+        createdAt: start.addingTimeInterval(4), duration: 2, isCommand: true, runID: run,
+        detail: .tool(input: #"node --input-type=module -e 'import assert from "node:assert/strict"; import {distance} from "./distance.ts"'"#,
+          output: "", exitCode: 0)),
+      .init(id: "answer", role: .assistant, text: """
+        ## Distance fix
+
+        - Updated `distance.ts:1` to use `Math.abs(a - b)`, so swapping the inputs gives the same non-negative distance.
+        - Ran `git diff`. The whitespace check, TypeScript type check, and four runtime assertions passed.
+
+        | Call | Result |
+        | --- | ---: |
+        | `distance(3, 8)` | 5 |
+        | `distance(8, 3)` | 5 |
+
+        ```typescript
+        export function distance(a: number, b: number) {
+          return Math.abs(a - b);
+        }
+        ```
+
+        ```sh
+        git diff
+        git diff --check
+        tsc --noEmit distance.ts
+        ```
+        """, createdAt: start.addingTimeInterval(5), runID: run),
+    ]
+    var frame = 0
+    for mode in [Mode.light, .dark] {
+      let folder = root.appending(path: mode.rawValue.lowercased())
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      func shot(_ name: String) async throws {
+        frame += 1
+        try await capture(window, name, style: workspace.s, frameNumber: frame, in: folder,
+          bitmap: bitmap, menu: nil, anchor: nil, terminal: nil, scale: 2)
+      }
+      workspace.closeTabs(workspace.tabs.ids)
+      workspace.tabs = Tabs()
+      var preferences = Preferences()
+      preferences.mode = mode
+      preferences.agent = "codex"
+      preferences.model = "gpt-5.4"
+      preferences.boringSidebarEnabled = true
+      preferences.sidebarAgentsByState = true
+      workspace.apply(preferences)
+      workspace.update(.init(projects: [trail]))
+      workspace.newChat(trail.id)
+      let draft = try #require(workspace.focused)
+      draft.draftBranchName = "main"
+      draft.refresh()
+      try await shot("new-chat")
+
+      workspace.closeTabs(workspace.tabs.ids)
+      preferences.boringSidebarEnabled = true
+      preferences.sidebarAgentsByState = false
+      preferences.sidebarProjectSortOrder = .manual
+      workspace.apply(preferences)
+      if workspace.sidebar.s.sidebarAgentsByState {
+        workspace.rail.subviews.compactMap { $0 as? ActionButton }
+          .first { $0.accessibilityLabel() == "Show project folders" }?.invoke()
+      }
+      workspace.tabs.projectOrder = [notes.id, trail.id]
+      workspace.update(.init(projects: [notes, trail], chats: [chat]))
+      workspace.open(chat.id)
+      if mode == .dark { _ = workspace.tabs.reopen { _ in false } }
+      let conversation = try #require(workspace.focused)
+      conversation.existingCheckout = try JSONDecoder().decode(ComposerCheckout.self,
+        from: Data(#"{"branch":"main","runtimeMode":"full-access"}"#.utf8))
+      conversation.checkoutStatus = try JSONDecoder().decode(Checkout.self, from: Data("""
+        {"isRepo":true,"hasPrimaryRemote":true,"isDefaultRef":true,"refName":"main","workingTree":{"files":[
+          {"path":"distance.ts","insertions":9,"deletions":1},
+          {"path":"distance.test.ts","insertions":16,"deletions":0}
+        ]}}
+        """.utf8))
+      workspace.chromeChangesCount = 2
+      conversation.acceptChatUpdate(.snapshot(messages))
+      conversation.refresh()
+      let transcript = conversation.transcript
+      workspace.layoutSubtreeIfNeeded()
+      transcript.scrollToEnd()
+      try await shot("main-one-chat")
+
+      preferences.look = .oled
+      preferences.boringSidebarEnabled = true
+      preferences.sidebarAgentsByState = true
+      workspace.apply(preferences)
+      if !workspace.sidebar.s.sidebarAgentsByState {
+        workspace.rail.subviews.compactMap { $0 as? ActionButton }
+          .first { $0.accessibilityLabel() == "List agents by state" }?.invoke()
+      }
+      _ = workspace.tabs.reopen { _ in false }
+      workspace.layoutSubtreeIfNeeded()
+      let alternateChat = try #require(workspace.focused)
+      alternateChat.checkoutStatus = conversation.checkoutStatus
+      alternateChat.existingCheckout = conversation.existingCheckout
+      alternateChat.acceptChatUpdate(.snapshot(messages))
+      alternateChat.refresh()
+      let alternate = alternateChat.transcript
+      alternate.toggleRun(run)
+      let failed = try #require(messages.first { $0.id == "failed" })
+      let failedIndex = try #require(alternate.items.firstIndex { $0.id == failed.id })
+      if !alternate.groupIsOpen(failedIndex) { alternate.toggleGroup(failed.id) }
+      if !alternate.detailIsOpen(failed) { alternate.toggle(failed.id) }
+      alternate.scrollToMessage("failed")
+      let offset = alternate.contentView.bounds.minY
+      alternate.contentView.scroll(to: NSPoint(x: 0, y: offset + 253))
+      alternate.reflectScrolledClipView(alternate.contentView)
+      try await shot("conversation-table-and-code")
+    }
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_COMPOSER_PICTURES"] != nil))
+  func captureComposerParity() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    let folder = URL(filePath: try #require(environment["FOX_COMPOSER_PICTURES"]))
+    let bitmap = environment["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    let fixture = FixtureServer(sample: true)
+    var stream = fixture.shell().makeAsyncIterator()
+    let initial = try #require(try await stream.next())
+    let window = CaptureWindow(contentRect: NSRect(x: 30, y: 35, width: 1440, height: 900),
+      styleMask: [.titled, .fullSizeContentView, .closable, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let app = Application(server: fixture, live: false, window: window)
+    let workspace = app.workspace
+    workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
+      [
+        {"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex",
+          "models":[{"slug":"gpt-5.4","name":"GPT-5.4","capabilities":{"optionDescriptors":[
+            {"id":"reasoningEffort","label":"Reasoning","type":"select","role":"reasoning","currentValue":"medium",
+              "options":[{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},
+                {"id":"xhigh","label":"Extra High"},{"id":"max","label":"Max"}]},
+            {"id":"ultracode","label":"Ultracode","type":"boolean","currentValue":false}]}},
+            {"slug":"gpt-5.4-mini","name":"GPT-5.4 mini"}]},
+        {"status":"ready","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude",
+          "models":[{"slug":"claude-opus-4-6","name":"Claude Opus 4.6"}]},
+        {"status":"ready","instanceId":"antigravity","driver":"antigravity","displayName":"Antigravity",
+          "models":[{"slug":"gemini-3-pro","name":"Gemini 3 Pro"}]}
+      ]
+      """.utf8))
+    workspace.scratchRoot = "/scratch"
+    let sourceProject = try #require(initial.projects.first)
+    let project = Project(id: sourceProject.id, name: "trail-map", path: sourceProject.path)
+    var existing = try #require(initial.chats.first)
+    existing.title = "Fix the distance function"
+    existing.status = .idle
+    existing.pendingSummary = nil
+    existing.requestID = nil
+    existing.updatedAt = .now.addingTimeInterval(-14_400)
+    existing.model = FoxModel(instanceId: "codex", model: "gpt-5.4")
+    let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+    let messages = Self.comparisonChat(at: existing.updatedAt)
+    var serial = 0
+    for (mode, name) in [(Mode.light, "light"), (.dark, "dark")] {
+      let target = folder.appending(path: name)
+      try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+      var p = workspace.p
+      p.mode = mode
+      workspace.apply(p)
+      workspace.update(.init(projects: [project]))
+      workspace.closeTabs(workspace.tabs.ids)
+      workspace.newChat(project.id)
+      func shot(_ name: String, menu: NSMenu? = nil, anchor: NSView? = nil) async throws {
+        serial += 1
+        try await capture(window, name, style: workspace.s, frameNumber: serial, in: target,
+          bitmap: bitmap, menu: menu, anchor: anchor, terminal: nil)
+      }
+      let draft = try #require(workspace.focused)
+      draft.draftBranchName = "main"
+      draft.refresh()
+      try await shot("new-chat")
+      let model = NSHostingView(rootView: draft.modelPicker())
+      model.appearance = draft.appearance
+      draft.put(model, max(10, draft.bounds.width - 640), 28, 554, 392)
+      try await shot("new-chat-agent-model-menu")
+      try await shot("new-chat-effort-menu")
+      model.removeFromSuperview()
+      let picker = DraftProjectPicker(draft.s, rows: [
+        .init(id: project.id, title: project.name, path: project.path, computer: "This machine", pinned: true),
+        .init(id: notes.id, title: notes.name, path: notes.path, computer: "This machine", pinned: false),
+      ], selected: project.id, select: { _ in }, pin: { _ in nil }, add: {}, scratch: {})
+      picker.search("")
+      draft.put(picker.view, max(0, draft.bounds.midX - 144), 310, 288, picker.preferredHeight)
+      try await shot("new-chat-project-menu")
+      picker.view.removeFromSuperview()
+      if !bitmap {
+        try await shot("new-chat-workspace-menu", menu: draft.draftCheckoutMenu(), anchor: draft.checkout)
+        try await shot("new-chat-permissions-menu", menu: draft.permission.menu, anchor: draft.permission)
+        try await shot("new-chat-branch-menu", menu: draft.draftBranchMenu(), anchor: draft.branch)
+      }
+      let choices = draft.draft.newChat
+      draft.draft.newChat?.projectID = nil
+      draft.draft.newChat?.scratch = true
+      draft.refresh()
+      try await shot("new-chat-no-project")
+      draft.draft.newChat = choices
+      draft.refresh()
+      draft.showDraftFailure(.failed("The worktree could not be created.")) { [weak draft] in draft?.showDraftFailure(nil) }
+      try await shot("draft-failure")
+      draft.showDraftFailure(nil)
+      draft.replaceComposerPrompt("Use these trail notes to sketch the distance labels. Keep miles and kilometers consistent.")
+      draft.append([Attachment(name: "trail-notes.txt", text: "Distance between miles and kilometers")])
+      try await shot("composer-with-attachment")
+      workspace.closeTabs(workspace.tabs.ids)
+      workspace.update(.init(projects: [notes, project], chats: [existing]))
+      workspace.open(existing.id)
+      let conversation = try #require(workspace.focused)
+      conversation.checkoutStatus = try JSONDecoder().decode(Checkout.self, from: Data("""
+        {"isRepo":true,"hasPrimaryRemote":true,"isDefaultRef":true,"refName":"main","workingTree":{"files":[
+          {"path":"Sources/distance.ts","insertions":9,"deletions":1},
+          {"path":"Tests/distance.test.ts","insertions":16,"deletions":0}
+        ]}}
+        """.utf8))
+      workspace.layoutSubtreeIfNeeded()
+      workspace.chromeChangesCount = 2
+      conversation.existingCheckout = try JSONDecoder().decode(ComposerCheckout.self,
+        from: Data(#"{"branch":"main","runtimeMode":"full-access"}"#.utf8))
+      conversation.acceptChatUpdate(.snapshot(messages))
+      conversation.refresh()
+      try await shot("main-one-chat")
+      conversation.working = true
+      try await shot("composer-running")
+      conversation.replaceComposerPrompt("Also check the labels on small screens.")
+      try await shot("composer-running-alternate-send")
+      if !bitmap {
+        try await shot("composer-running-send-options", menu: conversation.sendActionMenu(), anchor: conversation.sendOptions)
+      }
+      conversation.replaceComposerPrompt("")
+      conversation.working = false
+      let question = Question(id: "units", text: "Which units should the trail map show by default?",
+        choices: [.init(label: "Miles", value: "miles", description: "Use miles for all route labels."),
+          .init(label: "Kilometers", value: "km", description: "Use kilometers for all route labels."),
+          .init(label: "Follow device locale", value: "locale", description: "Use the device’s measurement preference.")],
+        allowsText: true, multiple: false, required: true, header: "Distance units")
+      let input = ChatMessage(id: "input", role: .question, text: question.text, createdAt: .now,
+        requestID: "question", state: .waiting, detail: .questions([question]))
+      conversation.acceptChatUpdate(.snapshot(messages + [input]))
+      try await shot("question-card")
+      var approval = ChatMessage(id: "test", role: .question, text: "Run tests", createdAt: .now,
+        requestID: "approval", state: .waiting, detail: .approval(prompt: "Run tests",
+          command: "npm test -- distance", choices: [
+            .init(decision: .accept, label: "Approve", warning: nil, scope: nil),
+            .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
+            .init(decision: .cancel, label: "Cancel", warning: nil, scope: nil),
+          ], decision: nil))
+      approval.reason = "Verify the new distance labels and unit conversions."
+      approval.directory = "/trail-map"
+      conversation.acceptChatUpdate(.snapshot(messages + [approval]))
+      try await shot("approval-card")
+      let plan = ChatMessage(id: "plan", role: .assistant,
+        text: "1. Verify distance calculations in both directions.\n2. Format labels for miles and kilometers.\n3. Add tests for zero and negative coordinates.",
+        createdAt: .now, proposedPlan: true)
+      conversation.acceptChatUpdate(.snapshot(messages + [plan]))
+      try await shot("plan-card")
+      workspace.closeTabs(workspace.tabs.ids)
+    }
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_DAILY_PICTURES"] != nil))
   func captureDailyChat() async throws {
     let environment = ProcessInfo.processInfo.environment
@@ -783,7 +1112,8 @@ struct ThemePictures {
   private func capture(
     _ window: NSWindow, _ name: String, style: Style, frameNumber: Int, in folder: URL,
     bitmap: Bool,
-    menu: NSMenu?, anchor: NSView?, terminal: TerminalView?
+    menu: NSMenu?, anchor: NSView?, terminal: TerminalView?, scale: CGFloat? = nil,
+    overlay: NSView? = nil
   ) async throws {
     let view = try #require(window.contentView)
     view.layoutSubtreeIfNeeded()
@@ -812,13 +1142,29 @@ struct ThemePictures {
     }
     let rep: NSBitmapImageRep
     if bitmap {
-      rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      if let scale {
+        rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil,
+          pixelsWide: Int(view.bounds.width * scale), pixelsHigh: Int(view.bounds.height * scale),
+          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+          bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = view.bounds.size
+      } else {
+        rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      }
       view.cacheDisplay(in: view.bounds, to: rep)
       if let terminal, let image = terminal.offscreenBitmap() {
         var rect = terminal.convert(terminal.bounds, to: view)
         rect.origin.y = view.bounds.height - rect.maxY
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        if let overlay, let context = NSGraphicsContext.current?.cgContext {
+          var covered = overlay.convert(overlay.bounds, to: view)
+          covered.origin.y = view.bounds.height - covered.maxY
+          context.beginPath()
+          context.addRect(view.bounds)
+          context.addRect(covered)
+          context.clip(using: .evenOdd)
+        }
         NSImage(cgImage: image, size: rect.size).draw(in: rect)
         NSGraphicsContext.restoreGraphicsState()
       }
@@ -1019,4 +1365,500 @@ struct ThemePictures {
     else { return nil }
     return NSBitmapImageRep(cgImage: image)
   }
+}
+
+extension ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_CONVERSATION_PICTURES"] != nil))
+  func captureConversationParity() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let root = URL(filePath: try #require(env["FOX_CONVERSATION_PICTURES"]))
+    let bitmap = env["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    let fixture = FixtureServer(sample: true)
+    var shell = fixture.shell().makeAsyncIterator()
+    let state = try #require(try await shell.next())
+    let window = CaptureWindow(contentRect: NSRect(x: 40, y: 40, width: 1440, height: 900),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
+      defer: false)
+    let app = Application(server: fixture, live: false, window: window)
+    defer { window.close() }
+    let workspace = app.workspace
+    workspace.providers = await fixture.providers()
+    workspace.update(state)
+    let started = Date().addingTimeInterval(-39)
+    let run = "route-check"
+    let prompt = ChatMessage(id: "prompt", role: .user,
+      text: "Fix the distance result so it stays nonnegative, run git diff, then explain the result in Markdown with a table and a code example.",
+      createdAt: started, runID: run)
+    let failedOutput = (["AssertionError: values do not match", "-5 !== 5", "",
+      "    at checkDistance (Tests/DistanceTests.swift:14)", ""] +
+      (1...26).map { "Fixture case \($0): expected a nonnegative result" }).joined(separator: "\n")
+    let commands = ["git status --short", "git status --short", "cat Sources/Distance.swift",
+      "cat Tests/DistanceTests.swift README.md", "swift test --filter DistanceTests",
+      "git diff --check", "swift test --filter DistanceTests"].enumerated().map { index, command in
+      ChatMessage(id: "command-\(index)", role: .tool, text: command,
+        createdAt: started.addingTimeInterval(Double(index) * 4 + 2), duration: 2, isCommand: true,
+        runID: run, state: index == 4 ? .failed : .completed,
+        detail: .tool(input: command, output: index == 4 ? failedOutput : index == 6
+          ? "Tests: 4 passed, 0 failed" : "", exitCode: index == 4 ? 1 : 0))
+    }
+    let edit = ChatMessage(id: "edit", role: .diff, text: "Sources/Distance.swift",
+      createdAt: started.addingTimeInterval(23), additions: 1, deletions: 1, runID: run,
+      detail: .diff(path: "Sources/Distance.swift",
+        patch: "@@ -1,3 +1,3 @@\n func distance(_ a: Int, _ b: Int) -> Int {\n-  return a - b\n+  return abs(a - b)\n }"))
+    let work = (commands + [edit]).sorted { $0.createdAt < $1.createdAt }
+    let answer = ChatMessage(id: "answer", role: .assistant, text: """
+      ## Distance fix
+      - Updated `Sources/Distance.swift:1` to use `abs(a - b)`, so swapping the inputs gives the same nonnegative distance.
+      - Ran `git diff --check`. The test suite passed all four fixture cases.
+
+      | Call | Result |
+      | --- | ---: |
+      | `distance(3, 8)` | 5 |
+      | `distance(8, 3)` | 5 |
+
+      ```swift
+      func distance(_ a: Int, _ b: Int) -> Int {
+        return abs(a - b)
+      }
+      ```
+
+      ```bash
+      git diff --check
+      ```
+      """, createdAt: started.addingTimeInterval(39), runID: run)
+    var frame = 0
+    for mode in [Mode.light, .dark] {
+      let folder = root.appending(path: mode.rawValue.lowercased())
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      var preferences = Preferences()
+      preferences.mode = mode
+      preferences.look = .fox
+      workspace.apply(preferences)
+      window.setContentSize(NSSize(width: 1440, height: 900))
+      workspace.layoutSubtreeIfNeeded()
+      let chat = try #require(workspace.focused)
+      let transcript = chat.transcript
+      func views(_ view: NSView) -> [NSView] {
+        view.subviews + view.subviews.flatMap(views)
+      }
+      func shot(_ name: String) async throws {
+        frame += 1
+        try await capture(window, name, style: workspace.s, frameNumber: frame, in: folder,
+          bitmap: bitmap, menu: nil, anchor: nil, terminal: nil)
+      }
+      var thinking = ChatMessage(id: "thinking", role: .tool,
+        text: "I’ll check both directions and the zero-distance case.",
+        createdAt: .now, runID: run, state: .running, detail: .thinking)
+      transcript.accept(.snapshot([prompt] + work + [thinking]))
+      transcript.toggle("thinking")
+      chat.working = true
+      chat.activeRunID = run
+      transcript.scrollToEnd()
+      try await shot("conversation-running")
+      var running = try #require(commands.last)
+      running.state = .running
+      running.detail = .tool(input: "swift test --filter DistanceTests", output: nil, exitCode: nil)
+      transcript.accept(.upsert(running))
+      transcript.flush()
+      try await shot("composer-running")
+      chat.working = false
+      chat.activeRunID = nil
+      thinking.state = .completed
+      thinking.duration = 3
+      transcript.accept(.snapshot([prompt] + work + [answer]))
+      transcript.scrollToStart()
+      try await shot("conversation-finished-collapsed")
+      transcript.toggleRun(run)
+      transcript.toggleGroup(try #require(work.first?.id))
+      transcript.scrollToStart()
+      try await shot("conversation-finished-expanded")
+      transcript.scrollToMessage("command-4")
+      try await shot("conversation-long-command-output")
+      transcript.toggle("edit")
+      transcript.scrollToMessage("edit")
+      try await shot("conversation-diff-expanded")
+      transcript.scrollToEnd()
+      try await shot("conversation-table-and-code")
+      if let event = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+        trackingNumber: 1, userData: nil) {
+        transcript.sheet.subviews.compactMap { $0 as? MessageRow }.first { row in
+          views(row).contains { $0.accessibilityLabel() == "Copy answer" }
+        }?.mouseEntered(with: event)
+      }
+      try await shot("conversation-message-actions-hover")
+      chat.showFind()
+      chat.findBar.field.stringValue = "distance"
+      chat.findBar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+      try await shot("conversation-find-in-chat")
+      chat.hideFind()
+      var worker = ChatMessage(id: "worker", role: .tool, text: "Review fixtures", createdAt: started,
+        duration: 4, runID: "worker-run", state: .completed,
+        detail: .tool(input: "Review the fixture coverage.", output: "Both directions are covered.", exitCode: nil),
+        activityVerb: "Subagent", activitySubject: "Fixture review", targetChatID: "worker-fixture",
+        activityDriver: "codex")
+      let activeWorker = ChatMessage(id: "worker-active", role: .tool, text: "Review route labels",
+        createdAt: Date().addingTimeInterval(-2), runID: "worker-run", state: .running,
+        detail: .tool(input: "Review route labels", output: nil, exitCode: nil),
+        activityVerb: "Subagent", activitySubject: "Route labels", activityDriver: "claudeAgent")
+      transcript.accept(.snapshot([prompt, answer, worker, activeWorker]))
+      transcript.scrollToEnd()
+      try await shot("conversation-subagents")
+      worker.state = .failed
+      worker.text = "Usage limit reached"
+      worker.activityVerb = nil
+      worker.activitySubject = nil
+      worker.failureClass = "usage_limit"
+      worker.retryAt = Date().addingTimeInterval(1800)
+      worker.detail = .tool(input: nil, output: "Retry after 4:30 PM.", exitCode: nil)
+      transcript.accept(.snapshot([prompt, answer, worker]))
+      transcript.scrollToEnd()
+      try await shot("conversation-error")
+      var attachment = prompt
+      attachment.attachments = [
+        .init(type: .file, id: "field-report", name: "route-notes.txt", mimeType: "text/plain", sizeBytes: 128),
+        .init(type: .image, id: "sample-route", name: "route-preview.png", mimeType: "image/png", sizeBytes: 128),
+      ]
+      transcript.accept(.snapshot([attachment] + work + [answer]))
+      transcript.toggle("prompt")
+      transcript.scrollToStart()
+      let preview = try #require(views(transcript).compactMap { $0 as? PreviewButton }
+        .first(where: { $0.accessibilityLabel() == "Preview route-preview.png" }))
+      preview.show(SampleProject.mapPreview)
+      try await shot("conversation-attachment")
+      let request = ChatMessage(id: "question", role: .question, text: "Which checks should run?",
+        createdAt: .now, requestID: "question-request", state: .waiting, detail: .questions([
+          .init(id: "checks", text: "Which checks should run?", choices: [
+            .init(label: "Unit tests", value: "unit", description: "Validate the distance function."),
+            .init(label: "UI tests", value: "ui", description: "Open the route preview."),
+          ], allowsText: true, multiple: true),
+        ]))
+      transcript.accept(.snapshot([prompt, answer, request]))
+      transcript.scrollToEnd()
+      try await shot("question-card")
+      let approval = ChatMessage(id: "approval", role: .question, text: "Run tests?",
+        createdAt: .now, requestKind: "command-execution", requestID: "approval-request", state: .waiting,
+        detail: .approval(prompt: "Run tests?", command: "swift test --filter DistanceTests", choices: [
+          .init(decision: .accept, label: "Allow once", warning: nil, scope: nil),
+          .init(decision: .acceptForSession, label: "Allow for this chat", warning: nil, scope: nil),
+          .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
+        ], decision: nil))
+      transcript.accept(.snapshot([prompt, answer, approval]))
+      transcript.scrollToEnd()
+      try await shot("approval-card")
+      let plan = ChatMessage(id: "plan", role: .assistant,
+        text: "## Proposed plan\n\n1. Reproduce the reversed coordinates.\n2. Update the distance function.\n3. Run the fixture tests.",
+        createdAt: .now, proposedPlan: true)
+      transcript.accept(.snapshot([prompt, answer, plan]))
+      transcript.toggle("plan")
+      transcript.scrollToEnd()
+      try await shot("plan-card")
+      transcript.toggle("plan")
+      try await shot("plan-card-collapsed")
+      let history = (0..<16).flatMap { index in
+        [ChatMessage(id: "prompt-\(index)", role: .user,
+          text: "Check fixture case \(index + 1).", createdAt: started),
+          ChatMessage(id: "answer-\(index)", role: .assistant,
+            text: "The route preview passed fixture case \(index + 1).", createdAt: .now)]
+      }
+      transcript.accept(.snapshot(history))
+      transcript.scrollToStart()
+      transcript.setTurnPreview(true)
+      try await shot("conversation-minimap")
+      transcript.setTurnPreview(false)
+      transcript.accept(.snapshot([prompt] + work + [answer]))
+      transcript.scrollToStart()
+      try await shot("conversation-scroll-to-end")
+      for width in [700, 900] {
+        window.setContentSize(NSSize(width: width, height: 700))
+        workspace.layoutSubtreeIfNeeded()
+        transcript.scrollToStart()
+        try await shot("workspace-\(width)x700")
+      }
+    }
+  }
+}
+
+extension ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_WINDOW_FRAME_PICTURES"] != nil))
+  func captureWindowFrame() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let folder = URL(filePath: try #require(env["FOX_WINDOW_FRAME_PICTURES"]))
+    let bitmap = env["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    #if FOX_STORE
+      let edition = "store"
+    #else
+      let edition = "direct"
+    #endif
+    let fixture = FixtureServer()
+    let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map",
+      icon: .init(kind: "monogram", name: nil, color: "fuchsia", emoji: nil, text: "TM"))
+    let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes",
+      icon: .init(kind: "monogram", name: nil, color: "pink", emoji: nil, text: "FN"))
+    let start = Date.now.addingTimeInterval(-14_400)
+    let chat = Chat(id: "distance", projectID: trail.id, title: "Fix the distance function",
+      status: .idle, updatedAt: start, model: FoxModel(instanceId: "codex", model: "gpt-5.4"),
+      resultID: "distance-check", resultAt: start)
+    let messages: [ChatMessage] = [
+      .init(id: "prompt", role: .user, text: "Fix the distance function and check both argument orders.", createdAt: start),
+      .init(id: "change", role: .diff, text: "", createdAt: start.addingTimeInterval(4),
+        runID: "distance-check", detail: .diff(path: "distance.ts", patch: nil)),
+      .init(id: "answer", role: .assistant, text: """
+        ## Distance fix
+
+        - Updated `distance.ts:1` to use `Math.abs(a - b)`, so swapping the inputs gives the same non-negative distance.
+        - Ran `git diff`. The whitespace check, TypeScript check, and four runtime assertions passed.
+
+        | Call | Result |
+        | --- | ---: |
+        | distance(3, 8) | 5 |
+        | distance(8, 3) | 5 |
+
+        ```typescript
+        export function distance(a: number, b: number) {
+          return Math.abs(a - b);
+        }
+        ```
+
+        ```sh
+        git diff
+        git diff --check
+        tsc --noEmit distance.ts
+        ```
+        """, createdAt: start.addingTimeInterval(12), runID: "distance-check"),
+    ]
+    let fakeTerminal = WindowFrameTerminal()
+    var frame = 0
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for mode in [Mode.light, .dark] {
+      let window = CaptureWindow(
+        contentRect: NSRect(x: 30, y: 35, width: 1440, height: 900),
+        styleMask: [.titled, .fullSizeContentView, .closable, .resizable],
+        backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      if bitmap { window.fixtureBackingScale = 2 }
+      defer { window.close() }
+      let app = Application(server: fixture, live: false, window: window)
+      let workspace = app.workspace
+      workspace.scratchRoot = "/sample/scratch"
+      workspace.status.stringValue = ""
+      workspace.serverInfo = .init(name: "Sample Mac", version: "2", environmentID: "sample-mac")
+      workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
+        [
+          {"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex",
+           "models":[{"slug":"gpt-5.4","name":"GPT-5.4"}]},
+          {"status":"ready","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude",
+           "models":[{"slug":"claude-opus-4-6","name":"Claude Opus 4.6"}]}
+        ]
+        """.utf8))
+      var preferences = Preferences()
+      preferences.mode = mode
+      preferences.boringSidebarEnabled = true
+      preferences.sidebarProjectSortOrder = .manual
+      workspace.tabs.projectOrder = [notes.id, trail.id]
+      workspace.apply(preferences)
+      workspace.sidebar.hasRegenerateTitle = true
+      workspace.sidebar.canSaveSkills = true
+      workspace.sidebar.canMoveChats = true
+      workspace.sidebar.canGroupChats = false
+      workspace.sidebar.canHandOffChats = true
+      workspace.sidebar.popOut = nil
+      workspace.sidebarProjectPin = { _, _ in }
+      let issues = try JSONDecoder().decode(SidebarIssues.self,
+        from: Data(#"{"entries":[],"errors":[],"nextCursors":{}}"#.utf8))
+      workspace.sidebarIssueFetch = { _, _, _ in issues }
+
+      func shot(_ name: String, menu: NSMenu? = nil, anchor: NSView? = nil,
+        terminal: TerminalView? = nil) async throws
+      {
+        frame += 1
+        let prefix = "\(edition)-\(mode.rawValue.lowercased())"
+        workspace.layoutSubtreeIfNeeded()
+        if workspace.current != nil {
+          let count = mode == .dark && name == "sidebar-many-chats" ? 0 : 2
+          workspace.chromeChangesCount = count
+          workspace.layoutSubtreeIfNeeded()
+        }
+        var snapshotMenu: WindowFrameMenu?
+        if bitmap, let menu, let anchor {
+          let isFilter = name == "sidebar-filter-menu"
+          let width: CGFloat
+          switch name {
+          case "sidebar-filter-menu": width = 288
+          case "sidebar-chat-menu": width = 228
+          case "sidebar-project-menu": width = 152
+          case "workspace-tab-menu": width = 128
+          default: width = 164
+          }
+          let view = WindowFrameMenu(menu, style: workspace.s, width: width, searchProjects: isFilter)
+          let rect = anchor.convert(anchor.bounds, to: workspace)
+          let x: CGFloat
+          let y: CGFloat
+          switch name {
+          case "sidebar-filter-menu":
+            x = rect.minX
+            y = rect.maxY + 5
+          case "sidebar-chat-menu", "sidebar-project-menu":
+            x = rect.midX
+            y = rect.midY
+          case "workspace-tab-menu":
+            x = rect.midX - 14
+            y = rect.midY
+          default:
+            x = workspace.bounds.width - width - 8
+            y = rect.maxY + 2
+          }
+          workspace.put(view, x, y, width, view.bounds.height)
+          snapshotMenu = view
+        }
+        defer { snapshotMenu?.removeFromSuperview() }
+        try await capture(window, "\(prefix)-\(name)", style: workspace.s, frameNumber: frame,
+          in: folder, bitmap: bitmap, menu: menu, anchor: anchor, terminal: terminal, scale: 2, overlay: snapshotMenu)
+      }
+
+      workspace.update(.init())
+      try await shot("main-empty")
+      workspace.sidebarListSwitch.invoke()
+      workspace.update(.init(projects: [notes, trail], chats: [chat]))
+      workspace.open(chat.id)
+      if mode == .light {
+        workspace.newChat(trail.id)
+        if let draftTab = workspace.tabs.active { workspace.close(draftTab) }
+        workspace.open(chat.id)
+      }
+      let conversation = try #require(workspace.focused)
+      conversation.acceptChatUpdate(.snapshot(messages))
+      conversation.existingCheckout = try JSONDecoder().decode(ComposerCheckout.self,
+        from: Data(#"{"branch":"main","runtimeMode":"full-access"}"#.utf8))
+      workspace.chromeChangesCount = 2
+      conversation.refresh()
+      workspace.layoutSubtreeIfNeeded()
+      conversation.transcript.scrollToEnd()
+      try await shot("main-one-chat")
+
+      do {
+        let row = try #require(workspace.sidebar.entries.firstIndex { $0.chat?.id == chat.id })
+        let project = try #require(workspace.sidebar.entries.firstIndex { $0.project?.id == trail.id })
+        let chatAnchor = try #require(workspace.sidebar.table.view(atColumn: 0, row: row, makeIfNecessary: true))
+        let projectAnchor = try #require(workspace.sidebar.table.view(atColumn: 0, row: project, makeIfNecessary: true))
+        try await shot("sidebar-filter-menu", menu: workspace.sidebarFilterMenu(), anchor: workspace.sidebarFilter)
+        try await shot("sidebar-chat-menu", menu: workspace.sidebar.contextMenu(row), anchor: chatAnchor)
+        try await shot("sidebar-project-menu", menu: workspace.sidebar.contextMenu(project), anchor: projectAnchor)
+      }
+
+      _ = workspace.tabs.reopen { _ in false }
+      preferences.look = mode == .dark ? .oled : Look(rawValue: "classic")!
+      workspace.apply(preferences)
+      workspace.chromeChangesCount = 2
+      workspace.focused?.acceptChatUpdate(.snapshot(messages))
+      workspace.focused?.transcript.scrollToEnd()
+      workspace.sidebarListSwitch.invoke()
+      var rows = [chat]
+      func row(_ title: String, _ status: ChatStatus, summary: String? = nil,
+        settled: Bool = false, snoozed: Bool = false, pinned: Bool = false, request: String? = nil) {
+        let index = rows.count
+        let id = "chat-\(index)"
+        rows.append(Chat(id: id, projectID: index.isMultiple(of: 2) ? notes.id : trail.id,
+          title: title, status: status, updatedAt: .now.addingTimeInterval(-Double(index + 4) * 60),
+          model: FoxModel(instanceId: index.isMultiple(of: 2) ? "claudeAgent" : "codex",
+            model: index.isMultiple(of: 2) ? "claude-opus-4-6" : "gpt-5.4"),
+          pendingSummary: summary, unread: status == .done && !settled,
+          snoozedUntil: snoozed ? .now.addingTimeInterval(10_800) : nil,
+          settledOverride: settled ? "settled" : nil, pendingRequestKind: request))
+        if pinned { workspace.sidebar.pins.insert(id) }
+      }
+      row("Map release checklist", .done, pinned: true)
+      row("Field notes index", .done, pinned: true)
+      row("Choose the map legend", .needsYou, summary: "Which distance units?", request: "user_input")
+      row("Approve the map tile update", .needsYou, summary: "git diff --stat", request: "command")
+      row("Document trail markers", .done)
+      row("Review trail map", .done)
+      row("Draft campground notes", .done)
+      row("Prepare ranger index", .done)
+      row("Check elevation labels", .working)
+      row("Check offline route tiles", .working)
+      row("Review weekend trails", .idle, snoozed: true)
+      row("Update sample coordinates", .idle, snoozed: true)
+      row("Clean up route labels", .idle, settled: true)
+      row("Consolidate map fixtures", .idle, settled: true)
+      row("Fix distance labels", .idle, settled: true)
+      workspace.update(.init(projects: [notes, trail], chats: rows))
+      workspace.sidebar.expandedShelves = mode == .dark ? ["Settled"] : []
+      workspace.updateSidebar()
+      try await shot("sidebar-many-chats")
+      workspace.sidebar.expandedShelves = mode == .light ? ["Settled"] : []
+      workspace.updateSidebar()
+      try await shot("sidebar-settled-chats")
+      workspace.sidebar.expandedShelves = ["Snoozed"]
+      workspace.updateSidebar()
+      try await shot("sidebar-snoozed-chats")
+
+      workspace.sidebar.expandedShelves = []
+      preferences.look = .fox
+      workspace.apply(preferences)
+      workspace.focused?.acceptChatUpdate(.snapshot(messages))
+      workspace.chromeChangesCount = 2
+      workspace.sidebar.pins = []
+      workspace.update(.init(projects: [trail], chats: [chat]))
+      _ = workspace.tabs.reopen { _ in false }
+      let chatTab = try #require(workspace.tabs.containing(.chat(chat.id)))
+      workspace.newChat(trail.id)
+      let pane = Pane.terminal(chat.id, "frame-terminal")
+      let terminalTab = workspace.tabs.insert(.pane(pane))
+      workspace.displayTab()
+      workspace.panes[pane]?.terminalTitle("Terminal 1")
+      workspace.selectTab(chatTab)
+      workspace.releaseTabWidths()
+      try await shot("tab-strip-three-tabs")
+      workspace.closeTabs(workspace.tabs.ids.filter { $0 != chatTab })
+      _ = workspace.tabs.reopen { _ in false }
+      do {
+        preferences.look = mode == .dark ? .oled : Look(rawValue: "classic")!
+        workspace.apply(preferences)
+        workspace.tabs.layouts[chatTab] = .split(UUID(), false, 0.595, .pane(.chat(chat.id)), .pane(pane))
+        workspace.displayTab()
+        if let focused = workspace.focused {
+          focused.acceptChatUpdate(.snapshot(messages))
+          workspace.layoutSubtreeIfNeeded()
+          focused.transcript.scrollToEnd()
+        }
+        let terminal = try #require(workspace.panes[pane]?.content as? TerminalView)
+        #expect(workspace.tabs.layouts[terminalTab] == nil)
+        await withCheckedContinuation { continuation in
+          terminal.onTitle = { _ in continuation.resume() }
+          terminal.connect(fakeTerminal)
+        }
+        terminal.onTitle = nil
+        workspace.focused?.acceptChatUpdate(.upsert(.init(id: "check", role: .tool, text: "git diff --stat",
+          createdAt: .now, isCommand: true, state: .running,
+          detail: .tool(input: "git diff --stat", output: " distance.ts | 2 +-", exitCode: nil))))
+        let tab = try #require(workspace.tabCells[chatTab]?.button)
+        try await shot("workspace-tab-menu", menu: workspace.tabMenu(chatTab), anchor: tab, terminal: terminal)
+        try await shot("workspace-split-menu", menu: workspace.splitMenu(), anchor: workspace.split, terminal: terminal)
+        terminal.disconnect()
+      }
+    }
+  }
+}
+
+private struct WindowFrameTerminal: TerminalSession {
+  func events() -> AsyncThrowingStream<TerminalEvent, Error> {
+    AsyncThrowingStream { continuation in
+      continuation.yield(.snapshot(Data("trail-map % git diff --stat\r\n distance.ts | 2 +-\r\n trail-map % ".utf8)))
+      continuation.yield(.title("Terminal 1"))
+      continuation.finish()
+    }
+  }
+  func write(_ bytes: Data) async throws {}
+  func resize(_ size: TerminalSize) async throws {}
 }

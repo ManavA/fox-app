@@ -121,6 +121,7 @@ struct Preferences: Codable {
   var doneAlert: AlertMode?
   var failedAlert: AlertMode?
   var confirmThreadDelete: Bool?
+  var confirmTerminalClose: Bool?
   var confirmThreadUnpin: Bool?
   var confirmThreadArchive: Bool?
   var confirmQuit: QuitShortcut?
@@ -135,6 +136,9 @@ struct Preferences: Codable {
   var telemetryTierUpdatedAt: String?
   var sidebarProjectSortOrder: ProjectSortOrder?
   var sidebarAgentsByState: Bool?
+  var sidebarRecentQueries: [String]?
+  var pullRequestList: PullRequestListPreferences?
+  var usageReportDays: Int?
   var sidebarWorkingShelfEnabled: Bool?
   var boringSidebarEnabled: Bool?
   var mutedChats: Set<String>?
@@ -182,7 +186,6 @@ struct Preferences: Codable {
   var terminalCursorBlink: Bool?
   var terminalLook: Bool?
   var confirmTerminalPaste: Bool?
-  var confirmTerminalClose: Bool?
   var terminalOptionAsAlt: String?
   var quickTerminalShortcut: AttentionShortcut?
 
@@ -229,6 +232,7 @@ struct Preferences: Codable {
   var terminalPrefix: Bool?
   var optionMeta: Bool?
   var origin = ""
+  var favoriteDraftEditor: String?
   var agent = "codex"
   var model = ""
   var lastDraftPermission: String?
@@ -274,6 +278,7 @@ struct Preferences: Codable {
       || sidebarProjectGroupingMode != other.sidebarProjectGroupingMode
       || usageLimitsShowUsed != other.usageLimitsShowUsed
       || sidebarAgentsByState != other.sidebarAgentsByState
+      || chatDetail != other.chatDetail
       || sidebarWorkingShelfEnabled != other.sidebarWorkingShelfEnabled || boringSidebarEnabled != other.boringSidebarEnabled
   }
 }
@@ -329,10 +334,14 @@ extension NSColor {
 @MainActor struct Style {
   let canvas, sidebar, panel, raised, line, text, muted, accent, onAccent, message,
     red, amber, green, blue, sidebarText, sidebarMuted, tabEdge, hover, pressed,
-    codeBackground, sidebarSelected, activeTab, codeMuted, codeAdded, codeRemoved,
-    inlineCode, inlineLink, inlineCodeSurface: NSColor
+    codeBackground, codeHeader, sidebarSelected, sidebarAdditionalSelection, activeTab, codeMuted, codeAdded, codeRemoved,
+    inlineCode, inlineLink, inlineCodeSurface, windowLine, codeLine, composerSurface, composerLine: NSColor
+  let sidebarSelectionEdge, titlebarSurface, titlebarLine, proofLine: NSColor
+  let composerHighlight, composerBottom: NSColor?
+  let sidebarGrainOpacity: CGFloat
   let settingsControlAccent: NSColor
   let code: [String: NSColor]
+  var sendHover: NSColor { accent.mixed(toward: canvas, amount: 0.12).readable(on: [onAccent]) }
   var keyword: NSColor { code["keyword"] ?? text }
   var approvalCodeSurface: NSColor { panel.mixed(toward: text, amount: 0.06) }
   var approvalCodeInk: NSColor { (code["foreground"] ?? text).readable(on: [approvalCodeSurface]) }
@@ -364,9 +373,9 @@ extension NSColor {
     return settings?["AppleInterfaceStyle"] as? String == "Dark"
   }
 
-  init(_ p: Preferences, offscreen: Bool = false, systemDark: Bool? = nil) {
+  init(_ p: Preferences, offscreen: Bool = false, systemDark: Bool? = nil, sidebarState: Bool? = nil) {
     htmlPreviewWidth = p.htmlPreviewWidth ?? "chat"
-    column = (p.chatWidth ?? (p.wide == false ? .comfortable : .wide)).column
+    column = p.chatWidth?.column ?? (p.wide == false ? Measures.narrowColumn : Measures.column)
     size = CGFloat(p.fontSizeInterface ?? p.size)
     interfaceFont = p.fontFamilySans ?? p.interfaceFont
     monospaceFont = p.fontFamilyCode ?? p.terminalFont
@@ -384,9 +393,9 @@ extension NSColor {
     confirmThreadUnpin = p.confirmThreadUnpin == true
     confirmThreadArchive = p.confirmThreadArchive == true
     timestampFormat = p.timestampFormat ?? .locale
-    sidebarAgentsByState = p.sidebarAgentsByState == true
+    sidebarAgentsByState = sidebarState ?? (p.sidebarAgentsByState == true)
     sidebarWorkingShelfEnabled = p.sidebarWorkingShelfEnabled != false
-    sidebarGroupChatsByProject = p.boringSidebarEnabled == true
+    sidebarGroupChatsByProject = p.boringSidebarEnabled == true && sidebarState != true
     browserZoom = p.browserDefaultZoomFactor ?? 1
     browserAppearance = p.browserDefaultAppearance
     browserSearchEngine = p.browserSearchEngine ?? .duckduckgo
@@ -405,6 +414,8 @@ extension NSColor {
     let terminalForeground = NSColor(rgb: colors.terminalText)
     canvas = terminalLook ? terminalCanvas : NSColor(rgb: colors.canvas)
     let sidebarBase = terminalLook ? terminalCanvas : NSColor(rgb: colors.sidebar)
+    let grainOpacity = look.id == "t3-chat" ? Measures.t3ChatGrainOpacity : Measures.sidebarGrainOpacity
+    sidebarGrainOpacity = grainOpacity
     sidebar = sidebarBase
     panel = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.05) : NSColor(rgb: colors.panel)
     raised = terminalLook ? panel : NSColor(rgb: colors.raised)
@@ -412,9 +423,19 @@ extension NSColor {
     let ink = terminalLook ? terminalForeground : NSColor(rgb: colors.text)
     hover = NSColor(rgb: colors.hover)
     pressed = NSColor(rgb: colors.active)
-    activeTab = pressed
-    sidebarSelected = NSColor(rgb: colors.selected)
-    let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, sidebarSelected]
+    let selectionFill = NSColor(rgb: colors.selected)
+    let raisedSelection = look == .fox || dark && look == .oled
+      ? selectionFill.mixed(toward: raised, amount: 0.12) : raised
+    sidebarSelected = raisedSelection
+    activeTab = raisedSelection.mixed(toward: sidebar, amount: dark ? 0.12 : 0.10)
+    sidebarAdditionalSelection = hover.mixed(toward: sidebarSelected, amount: 0.45)
+    let composerBase = dark ? raised.mixed(toward: canvas, amount: 0.12) : panel
+    let composerOpacity = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+      ? 1 : p.glassOpacity == nil ? 1 : glassOpacity
+    composerSurface = composerBase.withAlphaComponent(composerOpacity)
+    let composerBackdrop = canvas.mixed(toward: composerBase, amount: composerOpacity)
+    titlebarSurface = dark && look == .oled ? panel : sidebar
+    let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, activeTab, composerBackdrop, titlebarSurface]
     let contrast = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     text = ink.readable(on: backgrounds)
     let adjustment = CGFloat(min(200, max(50, p.appearanceContrast ?? 100)) - 100) / 100
@@ -426,7 +447,20 @@ extension NSColor {
     }
     line = contrast ? text : adjusted(NSColor(rgb: colors.line))
     muted = contrast ? text : adjusted(NSColor(rgb: colors.muted)).readable(on: backgrounds)
-    tabEdge = NSColor(rgb: colors.line).readable(on: [sidebar, activeTab], minimum: 3)
+    windowLine = contrast ? text : canvas.mixed(toward: line, amount: 0.52)
+    codeLine = contrast ? text : canvas.mixed(toward: line, amount: 0.92)
+    let input = line.mixed(toward: ink, amount: 0.14)
+    titlebarLine = contrast ? text : look == .oled && dark && adjustment == 0 ? ink.withAlphaComponent(0.3) : input
+    proofLine = contrast ? text : line
+    tabEdge = contrast ? text : activeTab.mixed(toward: dark ? sidebar : line, amount: 0.26)
+    sidebarSelectionEdge = contrast ? text : dark ? .clear : sidebarSelected.mixed(toward: line, amount: 0.55)
+    composerLine = contrast ? text : dark ? composerBackdrop.mixed(toward: input, amount: 0.30) : line
+    composerHighlight = dark && !contrast
+      ? composerBackdrop.mixed(toward: look == .oled ? ink : input, amount: look == .oled ? 0.06 : 0.12)
+      : nil
+    composerBottom = dark && !contrast
+      ? composerBase.mixed(toward: canvas, amount: look == .oled ? 0.18 : 0.08)
+        .withAlphaComponent(composerOpacity) : nil
     settingsControlAccent = NSColor(rgb: colors.accent)
     accent = settingsControlAccent.readable(on: backgrounds)
     onAccent = NSColor(rgb: colors.onAccent).readable(on: [accent])
@@ -434,23 +468,23 @@ extension NSColor {
     amber = NSColor(rgb: colors.amber).readable(on: backgrounds)
     green = NSColor(rgb: colors.successForeground).readable(on: backgrounds)
     blue = NSColor(rgb: colors.infoForeground).readable(on: backgrounds)
-    // The sidebar grain changes the base by at most four sRGB steps.
-    let sidebarSurfaces =
-      [sidebar, hover, pressed, sidebarSelected]
+    let sidebarSurfaces = [sidebar, hover, pressed, sidebarSelected, sidebarAdditionalSelection]
       + [0, 0xffffff].map {
-        sidebarBase.mixed(toward: NSColor(rgb: $0), amount: 4.0 / 255)
+        sidebarBase.mixed(toward: NSColor(rgb: $0), amount: grainOpacity)
       }
     sidebarText = NSColor(rgb: colors.sidebarText).readable(on: sidebarSurfaces)
     sidebarMuted =
       contrast
       ? sidebarText
       : NSColor(rgb: colors.sidebarMuted).readable(on: sidebarSurfaces)
-    let codeSurface = NSColor(rgb: colors.codeBackground)
+    let header = NSColor(rgb: colors.codeBackground)
+    let codeSurface = dark && look == .oled ? header.mixed(toward: ink, amount: 0.11) : header
+    codeHeader = header
     codeBackground = codeSurface
     let codeSurfaces = [codeSurface, canvas, panel]
     let syntax = AppearanceCodeColors.palette(p.codeTheme, dark: dark) ?? colors.code
     code = syntax.mapValues { NSColor(rgb: $0).readable(on: codeSurfaces) }
-    codeMuted = NSColor(rgb: colors.muted).readable(on: [codeSurface, hover, pressed])
+    codeMuted = adjusted(NSColor(rgb: colors.muted)).readable(on: [codeSurface, header, hover, pressed])
     let diffSurfaces = [codeSurface, canvas, panel]
     if p.diffColors == .blueOrange {
       codeAdded = NSColor(rgb: dark ? 0x78b9ff : 0x1154a2).readable(on: diffSurfaces)
@@ -459,10 +493,12 @@ extension NSColor {
       codeAdded = NSColor(rgb: colors.addedForeground).readable(on: diffSurfaces)
       codeRemoved = NSColor(rgb: colors.removedForeground).readable(on: diffSurfaces)
     }
-    let chip = canvas.mixed(toward: text, amount: 0.08)
+    let chip = !dark && look.id == "t3-chat" ? message : canvas.mixed(toward: text, amount: 0.08)
     inlineCodeSurface = chip
     inlineLink = accent.readable(on: [chip])
-    inlineCode = NSColor(rgb: dark ? 0xffb59b : 0xa8350c).readable(on: [chip])
+    let chipInk = look == .oled || (dark && look == .fox)
+      ? NSColor(rgb: dark ? 0xffb59b : 0xa8350c) : ink
+    inlineCode = chipInk.readable(on: [chip])
 
     let terminalBackground = NSColor(rgb: colors.terminalBackground)
     let selection = NSColor(rgb: colors.terminalSelection)
@@ -475,6 +511,17 @@ extension NSColor {
         .terminalRGB,
       ansi: colors.ansi.map(terminalInk), selection: UInt32(colors.terminalSelection))
   }
+  func chromeFill(selected: Bool, hovering: Bool, pressing: Bool = false) -> NSColor {
+    if pressing { return pressed }
+    if selected { return activeTab }
+    return hovering ? hover : .clear
+  }
+
+  func symbol(_ name: String, label: String? = nil, size: CGFloat = Measures.compactSymbol) -> NSImage? {
+    NSImage(systemSymbolName: name, accessibilityDescription: label)?
+      .withSymbolConfiguration(.init(pointSize: size, weight: Measures.symbolWeight))
+  }
+
   func paneFocusInk(terminalBackground: UInt32? = nil) -> NSColor {
     guard let terminalBackground else { return accent }
     let surfaces = [canvas, panel, NSColor(rgb: Int(terminalBackground))]
@@ -517,11 +564,12 @@ extension NSColor {
     b.run = action
     b.target = b
     b.action = #selector(ActionButton.invoke)
-    b.font = font(-2, .medium)
+    b.font = font(-2)
     b.isBordered = false
     b.contentTintColor = text
     if let symbol {
-      b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+      b.image = self.symbol(symbol, label: title)
+      b.contentTintColor = muted
       b.imagePosition = .imageOnly
     }
     return b
@@ -532,10 +580,50 @@ class ActionButton: NSButton {
     didSet { updateTrackingAreas() }
   }
   private var hovering = false
+  var responderChanged: ((Bool) -> Void)?
+
+  private var chromeFocus: NSColor?
+
+  func setChromeFocus(_ ink: NSColor) {
+    chromeFocus = ink
+    focusRingType = .none
+    needsDisplay = true
+  }
+
+  override func becomeFirstResponder() -> Bool {
+    let focused = super.becomeFirstResponder()
+    if focused {
+      if chromeFocus != nil { needsDisplay = true }
+      responderChanged?(true)
+    }
+    return focused
+  }
+
+  override func resignFirstResponder() -> Bool {
+    let resigned = super.resignFirstResponder()
+    if resigned {
+      if chromeFocus != nil { needsDisplay = true }
+      responderChanged?(false)
+    }
+    return resigned
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    guard let chromeFocus, let window, window.isKeyWindow, window.firstResponder === self else { return }
+    let width = Measures.focusWidth
+    let path = NSBezierPath(roundedRect: bounds.insetBy(dx: width / 2, dy: width / 2),
+      xRadius: Measures.rowRadius, yRadius: Measures.rowRadius)
+    path.lineWidth = width
+    chromeFocus.setStroke()
+    path.stroke()
+  }
+
+  func refreshInteraction() { interaction?(hovering, isHighlighted) }
 
   func setInteraction(hover: NSColor, pressed: NSColor) {
     interaction = { [weak self] hovering, pressing in
-      self?.paint(pressing ? pressed : hovering ? hover : .clear, 6)
+      self?.paint(pressing ? pressed : hovering ? hover : .clear, Measures.rowRadius)
     }
   }
   override func updateTrackingAreas() {
@@ -558,6 +646,8 @@ class ActionButton: NSButton {
     super.highlight(flag)
     interaction?(hovering, flag)
   }
+  var feedbackTask: Task<Void, Never>?
+
   var run: (() -> Void)?
   @objc func invoke() { run?() }
 }
@@ -638,7 +728,82 @@ private final class ChoiceChevron: NSImageView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 class Surface: NSView {
+  private var drawsHairline = false
+  private var insetHighlight: CAShapeLayer?
+  private var surfaceGradient: CAGradientLayer?
+
+  func setSurfaceGradient(from top: NSColor, to bottom: NSColor?) {
+    guard let bottom, let layer else {
+      surfaceGradient?.removeFromSuperlayer()
+      surfaceGradient = nil
+      return
+    }
+    let gradient = surfaceGradient ?? CAGradientLayer()
+    gradient.colors = [top.cgColor, bottom.cgColor]
+    gradient.startPoint = CGPoint(x: 0.5, y: layer.isGeometryFlipped ? 0 : 1)
+    gradient.endPoint = CGPoint(x: 0.5, y: layer.isGeometryFlipped ? 1 : 0)
+    if surfaceGradient == nil { layer.insertSublayer(gradient, at: 0) }
+    surfaceGradient = gradient
+    updateHairline()
+  }
+
+  func setInsetHighlight(_ color: NSColor?) {
+    guard let color, let layer else {
+      insetHighlight?.removeFromSuperlayer()
+      insetHighlight = nil
+      return
+    }
+    let highlight = insetHighlight ?? CAShapeLayer()
+    highlight.strokeColor = color.cgColor
+    highlight.fillColor = nil
+    if insetHighlight == nil { layer.addSublayer(highlight) }
+    insetHighlight = highlight
+    updateHairline()
+  }
+
+  override func layout() {
+    super.layout()
+    updateHairline()
+  }
   override var isFlipped: Bool { true }
+
+  func paintChrome(_ color: NSColor, radius: CGFloat, edge: NSColor?) {
+    paint(color, radius, edge)
+    drawsHairline = edge != nil
+    updateHairline()
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    updateHairline()
+  }
+
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    updateHairline()
+  }
+
+  private func updateHairline() {
+    let weight = Measures.hairline(in: window)
+    if drawsHairline && layer?.borderColor != nil { layer?.borderWidth = weight }
+    guard let layer, bounds.width > 0, bounds.height > 0,
+      surfaceGradient != nil || insetHighlight != nil else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    if let surfaceGradient {
+      surfaceGradient.frame = layer.bounds.insetBy(dx: weight, dy: weight)
+      surfaceGradient.cornerRadius = max(0, layer.cornerRadius - weight)
+    }
+    if let insetHighlight {
+      let inset = weight * 1.5
+      let radius = max(0, layer.cornerRadius - inset)
+      insetHighlight.frame = layer.bounds
+      insetHighlight.lineWidth = weight
+      insetHighlight.path = CGPath(roundedRect: layer.bounds.insetBy(dx: inset, dy: inset),
+        cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+    CATransaction.commit()
+  }
 }
 extension NSView {
   func paint(_ color: NSColor, _ radius: CGFloat = 0, _ border: NSColor? = nil) {
@@ -647,6 +812,10 @@ extension NSView {
     layer?.cornerRadius = radius
     layer?.borderWidth = border == nil ? 0 : 1
     layer?.borderColor = border?.cgColor
+  }
+  func paintHairline(_ color: NSColor, radius: CGFloat, edge: NSColor?) {
+    paint(color, radius, edge)
+    if edge != nil { layer?.borderWidth = Measures.hairline(in: window) }
   }
   func put(_ v: NSView, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
     if v.superview !== self { addSubview(v) }

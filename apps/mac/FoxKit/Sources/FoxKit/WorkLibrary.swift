@@ -89,14 +89,26 @@ extension RemoteServer {
     return result.threads
   }
 
-  package func searchChatHistory(_ query: String) async throws -> [ChatSearchMatch] {
+  package func searchChatHistory(_ query: String, olderSettled: OlderSettledShelf? = nil) async throws
+    -> [ChatSearchMatch]
+  {
     struct Input: Encodable {
       let query: String
+      let olderSettledBefore: String?
       let limit = 30
     }
-    struct Result: Decodable, Sendable { let matches: [ChatSearchMatch] }
+    struct Result: Decodable, Sendable {
+      let matches: [ChatSearchMatch]
+      let snapshotSequence: Int?
+      let threads: [WireThread]?
+    }
     guard (2...200).contains(query.count) else { return [] }
-    let result: Result = try await read("orchestration.searchThreads", Input(query: query))
+    let result: Result = try await read("orchestration.searchThreads",
+      Input(query: query, olderSettledBefore: olderSettled?.before))
+    if let olderSettled, let sequence = result.snapshotSequence, let threads = result.threads, !threads.isEmpty {
+      try Task.checkCancellation()
+      try await link.mergeOlderSettled(OlderSettledPage(snapshotSequence: sequence, threads: threads), for: olderSettled)
+    }
     return result.matches
   }
 

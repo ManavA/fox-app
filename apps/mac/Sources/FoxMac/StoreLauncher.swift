@@ -12,6 +12,7 @@
     var app: Application?
     private let connectJoinNotices = ConnectJoinNotices()
     private var pendingPairedProject: String?
+    var pendingPromptLink: URL?
     var task: Task<Void, Never>?
     private var pending: URL?
     private var launched = false
@@ -48,6 +49,12 @@
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+      if let first = urls.first, DraftLink.handles(first) {
+        if let workspace = app?.workspace, workspace.hasShell { workspace.openDraftLink(first) }
+        else if let workspace = app?.workspace { workspace.pendingDraftLink = first }
+        else { pendingPromptLink = first }
+        return
+      }
       guard let first = urls.first, let link = try? storeLink(first.absoluteString) else { return }
       if launched { confirm(link) } else { pending = link }
     }
@@ -174,6 +181,8 @@
               controller.signedOut = { [weak self] in
                 self?.recent.removeAll { $0 == destination }
               }
+              controller.workspace.pendingDraftLink = pendingPromptLink
+              pendingPromptLink = nil
               app = controller
               controller.start()
               if let project = pendingPairedProject {

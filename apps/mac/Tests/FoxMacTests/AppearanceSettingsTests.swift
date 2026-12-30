@@ -156,7 +156,10 @@ extension AppearanceSettingsTests {
     p.codeTheme = "github"
     let custom = Style(p, offscreen: true)
     #expect(custom.line.contrast(with: custom.canvas) > standard.line.contrast(with: standard.canvas))
+    #expect(custom.windowLine.contrast(with: custom.canvas) > standard.windowLine.contrast(with: standard.canvas))
+    #expect(custom.codeLine.contrast(with: custom.canvas) > standard.codeLine.contrast(with: standard.canvas))
     #expect(custom.glassOpacity == 0.45)
+    #expect(custom.composerSurface.alphaComponent == 0.45)
     #expect(!custom.wordWrap)
     #expect(custom.htmlAttachmentWidth(available: 1400, chat: 780) == 1368)
     #expect(custom.monospaceSize == 17)

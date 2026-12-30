@@ -38,11 +38,17 @@ enum Wire {
   static let checkpointRollback = "checkpoint.rollback"
 }
 
+struct WireShellCapabilities: Codable, Sendable {
+  let shellOlderSettled: Bool?
+  let shellThreadFamilies: Bool?
+}
+
 struct WireDescriptor: Codable, Sendable {
   let environmentId: String
   let label: String
   let serverVersion: String
   let orchestrationProtocolVersion: Int?
+  let capabilities: WireShellCapabilities?
 }
 
 struct WireToken: Codable, Sendable {
@@ -56,6 +62,7 @@ struct WireTicket: Codable, Sendable {
 }
 
 struct WireShellInput: Codable, Sendable {
+  let omitOlderSettled: Bool?
   let afterSequence: Int?
   let eventLogId: String?
   let requestCompletionMarker: Bool?
@@ -128,6 +135,8 @@ struct WireProject: Codable, Sendable {
   let updatedAt: String?
   let pinnedAt: String?
   let repositoryIdentity: WireRepositoryIdentity?
+  let scripts: [ComposerProjectScript]?
+  let projectIcon: NamedChatGroup.Icon?
 }
 
 struct WireLineage: Codable, Sendable {
@@ -138,6 +147,8 @@ struct WireLineage: Codable, Sendable {
 struct WirePending: Codable, Sendable {
   let id: String
   let summary: String?
+  let createdAt: String
+  let kind: String?
 }
 
 struct WireBackgroundTask: Codable, Sendable {
@@ -161,6 +172,8 @@ struct WireThread: Codable, Sendable {
   let modelSelection: FoxModel?
   let activeRunId: String?
   let lastVisitedAt: String?
+  let snoozedUntil: String?
+  let settledOverride: String?
   let latestRunId: String?
   let latestRunCompletedAt: String?
   let latestUserAuthoredMessageAt: String?
@@ -168,12 +181,15 @@ struct WireThread: Codable, Sendable {
   let latestRunQuiet: Bool?
   let lastResultAt: String?
   let group: NamedChatGroup?
-  let settledOverride: String?
-  let snoozedUntil: String?
   let snoozedAt: String?
   let archivedAt: String?
-  let createdAt: String?
   let pendingBackgroundTasks: [WireBackgroundTask]?
+  let pinnedAt: String?
+  let pinOrderKey: String?
+  let activeOrderKey: String?
+  let settledAt: String?
+  let unsettledAt: String?
+  let createdAt: String?
 }
 
 struct WireSnapshot: Codable, Sendable {
@@ -181,6 +197,7 @@ struct WireSnapshot: Codable, Sendable {
   let eventLogId: String?
   let projects: [WireProject]
   let threads: [WireThread]
+  let olderSettled: OlderSettledShelf?
 }
 
 struct WireShell: Codable, Sendable {
@@ -210,12 +227,38 @@ struct WireRun: Codable, Sendable {
   let id: String
   let status: String
   let userMessageId: String
+  let activeAttemptId: String?
+  let startedAt: String?
+  let completedAt: String?
+}
+
+struct WireResponseCapability: Codable, Sendable {
+  let type: String?
+}
+
+struct WireRuntimeRequest: Codable, Sendable {
+  let id: String
+  let responseCapability: WireResponseCapability
+}
+
+struct WireTurnUsage: Codable, Sendable {
+  let usageStatus: String?
+  let inputTokens: Int?
+  let outputTokens: Int?
+}
+
+struct WireProviderTurn: Codable, Sendable {
+  let id: String
+  let runAttemptId: String?
+  let turnTokenUsage: WireTurnUsage?
 }
 
 struct WireProjection: Codable, Sendable {
   let messages: [WireMessage]
   let turnItems: [WireItem]
   let runs: [WireRun]?
+  let runtimeRequests: [WireRuntimeRequest]?
+  let providerTurns: [WireProviderTurn]?
 }
 
 struct WireMessage: Codable, Sendable {
@@ -226,6 +269,7 @@ struct WireMessage: Codable, Sendable {
   let createdAt: String
   let runId: String?
   let attachments: [Attachment]?
+  let scheduledTaskId: String?
 }
 
 struct WireOption: Codable, Sendable {
@@ -243,6 +287,7 @@ struct WireQuestion: Codable, Sendable {
   let required: Bool?
   let minSelections: Int?
   let initialAnswer: String?
+  let header: String?
 }
 
 struct WireDeferredWork: Codable, Sendable {
@@ -280,6 +325,12 @@ struct WireItem: Codable, Sendable {
   let checkpointId: String?
   let scopeId: String?
   let toolName: String?
+  let scheduledTaskId: String?
+  let inputIntent: String?
+  let targetThreadId: String?
+  let childThreadId: String?
+  let driver: String?
+  let phase: String?
   let command: WireCommandText?
   let exitCode: Int?
   let completedAt: String?
