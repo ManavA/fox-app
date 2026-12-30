@@ -104,6 +104,11 @@ final class Welcome: Surface {
   let engine = Engine()
   var localHost: Engine.Host?
   var retryCount = 0
+  private lazy var updater = Updater()
+  private var updatePipe: Pipe?
+  private var updateWorker: Process?
+  private var startingUpdate = false
+  private var handoffSettings: DesktopHandoff.Settings?
   var saved: Destination? {
     UserDefaults.standard.data(forKey: "destination").flatMap {
       try? JSONDecoder().decode(Destination.self, from: $0)
@@ -116,7 +121,31 @@ final class Welcome: Surface {
     main.center()
     showWelcome()
     main.makeKeyAndOrderFront(nil)
-    engine.onExit = { [weak self] in self?.restartEngine() }
+    engine.onExit = { [weak self] in
+      guard self?.startingUpdate == false else { return }
+      self?.restartEngine()
+    }
+    if Bundle.main.bundleIdentifier == "com.foxapp.desktop",
+      !UserDefaults.standard.bool(forKey: "nativeDesktopSettingsImported") {
+      let environment = ProcessInfo.processInfo.environment
+      handoffSettings = DesktopHandoff.loadSettings(environment)
+      let defaults = UserDefaults.standard
+      if let automatic = handoffSettings?.automaticUpdates,
+        defaults.object(forKey: "nativeAutomaticDownloads") == nil {
+        defaults.set(automatic, forKey: "nativeAutomaticDownloads")
+      }
+      if let beta = handoffSettings?.betaUpdates, defaults.object(forKey: "nativeUpdateChannel") == nil {
+        defaults.set((beta ? UpdateChannel.beta : .latest).rawValue, forKey: "nativeUpdateChannel")
+      }
+    }
+    // An upgraded local build commits after its first usable workspace.
+    if saved?.local == false { UpdateSwap.markStarted(CommandLine.arguments) }
+    updater?.changed = { [weak self] in self?.app?.refreshUpdate() }
+    updater?.install = { [weak self] stage, force in
+      guard let self else { return false }
+      return try await installUpdate(stage, force: force)
+    }
+    updater?.start()
     engine.computerWindow = { [weak self] in self?.app?.main }
     engine.computerPermissions = { [weak self] in self?.app?.localSetup?.explainComputerPermissions() }
     welcome.local.run = { [weak self] in
@@ -140,7 +169,8 @@ final class Welcome: Surface {
       connect(local: false, link: url)
     }
     welcome.back.run = { [weak self] in self?.showWelcome() }
-    connect(local: saved?.local ?? true, previous: saved)
+    if let saved { connect(local: saved.local, previous: saved) }
+    else if handoffSettings?.localEnvironmentEnabled != false { connect(local: true) }
   }
   func showWelcome() {
     task?.cancel()
@@ -232,10 +262,42 @@ final class Welcome: Surface {
             let key = try await store.workspaceKey(destination)
             try Task.checkCancellation()
             UserDefaults.standard.set(try JSONEncoder().encode(destination), forKey: "destination")
+            let defaults = UserDefaults.standard
+            let importKey = "nativeDesktopDraftsImported:" + info.environmentID
+            var storage: [String: String]?
+            if Bundle.main.bundleIdentifier == "com.foxapp.desktop", !defaults.bool(forKey: importKey) {
+              let environment = ProcessInfo.processInfo.environment
+              let resources = Bundle.main.resourceURL
+              storage = await Task.detached(priority: .utility) {
+                DesktopHandoff.loadStorage(environment, resources: resources)
+              }.value
+            }
+            try Task.checkCancellation()
+            let handoff = DesktopHandoff(settings: handoffSettings, storage: storage)
+            if storage != nil, defaults.data(forKey: "appearance") == nil {
+              defaults.set(try? JSONEncoder().encode(handoff.preferences(Preferences())), forKey: "appearance")
+            }
             let controller = Application(
               server: server, window: main, destination: destination, workspaceKey: key)
             controller.disconnect = { [weak self] in self?.showWelcome() }
+            if storage != nil {
+              let drafts = handoff.drafts(for: info.environmentID)
+              controller.workspace.recoveredDrafts.append(contentsOf: drafts.unsent)
+              for (id, message) in drafts.threads
+                where controller.workspace.drafts[id] == nil {
+                let draft = Draft(controller.workspace.p)
+                draft.text = message.text
+                draft.files = message.files
+                controller.workspace.drafts[id] = draft
+              }
+              controller.persistImportedDrafts = {
+                defaults.set(true, forKey: importKey)
+              }
+            }
             app = controller
+            controller.workspace.updater = updater
+            controller.refreshUpdate()
+            controller.updateStarted = { UpdateSwap.markStarted(CommandLine.arguments) }
             welcome.starting = false
             if local {
               controller.localSetup = EngineSetup(controller, server: server, local: true)
@@ -243,6 +305,17 @@ final class Welcome: Surface {
             }
             controller.connection(state)
             controller.start()
+            if let bounds = handoffSettings?.mainWindowBounds, let screen = NSScreen.screens.first,
+              let frame = bounds.frame(in: screen.frame, visible: screen.visibleFrame) {
+              main.setFrame(frame, display: true)
+              if handoffSettings?.mainWindowMaximized == true, !main.isZoomed { main.zoom(nil) }
+              main.saveFrame(usingName: "FoxWorkspace")
+            }
+            if handoffSettings != nil {
+              defaults.set(true, forKey: "nativeDesktopSettingsImported")
+              defaults.set(true, forKey: "nativeSetupOffered")
+              handoffSettings = nil
+            }
             if local, !UserDefaults.standard.bool(forKey: "nativeSetupOffered") {
               UserDefaults.standard.set(true, forKey: "nativeSetupOffered")
               controller.localSetup?.start()
@@ -288,7 +361,61 @@ final class Welcome: Surface {
     retryCount += 1
     connect(local: true, previous: previous, delay: min(4_000, 250 << min(retryCount, 4)))
   }
+  private func installUpdate(_ stage: UpdateStage, force: Bool) async throws -> Bool {
+    guard let app, !startingUpdate, force || (app.canRestartForUpdate && main.attachedSheet == nil)
+    else { return false }
+    startingUpdate = true
+    defer { startingUpdate = false }
+    let target = Bundle.main.bundleURL.standardizedFileURL
+    let swap = try await Task.detached(priority: .utility) {
+      try UpdateSwap.prepare(stage, target: target, trust: UpdateTrust(running: target))
+    }.value
+    var armed = false
+    defer {
+      if !armed { try? FileManager.default.removeItem(at: swap.stage.directory) }
+    }
+    guard force || (app.canRestartForUpdate && main.attachedSheet == nil) else { return false }
+    guard let remote = app.workspace.server as? RemoteServer else { return false }
+    // The host accounts for work outside this window, such as scheduled jobs and hidden terminals.
+    let handoff = UUID()
+    var stoppedHost = false
+    if app.destination?.local == true, engine.mayStopHost,
+      await remote.reserveDesktopHandoff(handoff) {
+      do {
+        try await engine.stop()
+        stoppedHost = true
+      } catch {
+        await remote.releaseDesktopHandoff(handoff)
+        throw error
+      }
+    } else if !force {
+      // Other owners keep their server. An unreachable or busy host postpones the restart.
+      if app.destination?.local == true, engine.mayStopHost { return false }
+      guard await remote.desktopIdle() else { return false }
+    }
+    let pipe = Pipe()
+    let child = Process()
+    child.executableURL = Bundle.main.executableURL
+    child.arguments = [
+      "--fox-update-worker", String(swap.stage.directory.lastPathComponent.dropFirst(".fox-replace-".count)),
+    ]
+    child.standardInput = pipe
+    do { try child.run() }
+    catch {
+      if stoppedHost { restartEngine() }
+      throw error
+    }
+    // Persist drafts synchronously before restarting. A connected external host keeps its work.
+    app.save()
+    updatePipe = pipe
+    updateWorker = child
+    armed = true
+    NSApp.terminate(nil)
+    return true
+  }
+
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    if updatePipe != nil { return .terminateNow }
     guard engine.mayStopHost else { return .terminateNow }
     let alert = NSAlert()
     alert.messageText = "Quit Fox?"
@@ -328,6 +455,10 @@ final class Welcome: Surface {
     engine.detach()
     app?.save()
     task?.cancel()
+    if let updatePipe, updateWorker?.isRunning == true {
+      try? updatePipe.fileHandleForWriting.write(contentsOf: Data([1]))
+      // Leave the writer open until exit, so the worker cannot exchange a running bundle.
+    }
   }
 }
 #endif

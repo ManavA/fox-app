@@ -44,6 +44,18 @@ public final class RemoteServer: FoxServer {
     self.expectedID = expectedID
     link = Link(auth: auth, model: model)
   }
+  #if os(macOS) && !FOX_STORE
+    package func desktopIdle() async -> Bool {
+      (try? await link.desktopActivity("GET", handoff: nil)) == true
+    }
+    package func reserveDesktopHandoff(_ id: UUID) async -> Bool {
+      (try? await link.desktopActivity("POST", handoff: id)) == true
+    }
+    package func releaseDesktopHandoff(_ id: UUID) async {
+      _ = try? await link.desktopActivity("DELETE", handoff: id)
+    }
+  #endif
+
   public func pairingToken() async throws -> String { try await link.pairingToken() }
   public func signOut() async throws { try await link.signOut() }
   public func revoke(sessionID: String) async throws { try await link.revoke(sessionID) }

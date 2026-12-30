@@ -238,20 +238,42 @@
       addSubview(rows)
       if page == .about {
         let version =
-          Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+          (Bundle.main.object(forInfoDictionaryKey: "FoxReleaseVersion") as? String)
+          ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         rows.section("Application")
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         let versionLabel = [version, build.map { "Build " + $0 }].compactMap { $0 }
         rows.item(
           "Fox", versionLabel.isEmpty ? "Development build" : versionLabel.joined(separator: " · "),
-          icon: "app.fill", image: NSApp.applicationIconImage)
-        rows.item(
-          "Updates", "Manual updates through foxapp.us", icon: "arrow.down.circle",
-          controls: [
-            rows.action("Visit", for: "Fox website") {
+          icon: "app.fill", image: Bundle.main.bundleIdentifier == nil ? nil : NSApp.applicationIconImage)
+        rows.section("Updates")
+        if let updater = workspace.updater {
+          let action: ActionButton
+          switch updater.state {
+          case .available:
+            action = rows.action("Download", for: "update") { updater.download() }
+          case .ready:
+            action = rows.action("Update now", for: "Fox") { updater.apply(force: true) }
+          default:
+            action = rows.action("Check now", for: "updates") { updater.check() }
+            action.isEnabled = ![.checking, .downloading, .installing].contains(updater.state)
+          }
+          rows.item("Software update", updater.state.text, icon: "arrow.down.circle", controls: [action])
+          rows.toggle("Automatic downloads", state: "", icon: "arrow.down.to.line",
+            on: updater.automatic) { updater.automatic = $0 }
+          let choice = Choice("Update channel", ["Stable", "Beta"], updater.channel.title) {
+            updater.channel = $0 == "Beta" ? .beta : .latest
+          }
+          rows.picker("Update channel", choice, icon: "point.3.connected.trianglepath.dotted")
+        } else {
+          rows.item("Updates", "Download updates from foxapp.us", icon: "arrow.down.circle",
+            controls: [rows.action("Visit", for: "Fox website") {
               NSWorkspace.shared.open(URL(string: "https://foxapp.us")!)
-            }
-          ])
+            }])
+        }
+        rows.item("What’s new", icon: "sparkles", controls: [
+          rows.action("View", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) }
+        ])
         rows.section("Resources")
         rows.item(
           "foxapp.us", "News, downloads and help", icon: "globe",

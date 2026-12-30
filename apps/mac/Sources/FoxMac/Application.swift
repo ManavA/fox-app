@@ -27,6 +27,35 @@ import FoxKit
   var disconnect: (() -> Void)?
   #if !FOX_STORE
     var localSetup: EngineSetup?
+    private var hasTerminalList = false
+    var persistImportedDrafts: (() -> Void)?
+    var updateStarted: (() -> Void)?
+    var canRestartForUpdate: Bool {
+      workspace.connected && workspace.hasShell && !workspace.shell.stale && hasTerminalList
+        && !workspace.shell.chats.contains { $0.status == .working || $0.activeRunID != nil }
+        && workspace.terminals.allSatisfy { $0.hasRunningSubprocess == false }
+        && workspace.pendingChats.isEmpty
+        && workspace.drafts.values.allSatisfy { !$0.sending && $0.loadingFiles == 0 }
+    }
+
+    private func showRecoveredDrafts() {
+      let form = SettingsForm(title: "Recovered drafts", verb: "Done")
+      for (index, draft) in workspace.recoveredDrafts.enumerated() {
+        let files = draft.files.map(\.name).joined(separator: ", ")
+        let label = files.isEmpty ? "Draft \(index + 1)" : "Draft \(index + 1) · \(files)"
+        form.multiline(label, value: draft.text).isEditable = false
+      }
+      form.present(on: main) { nil }
+    }
+
+    func refreshUpdate() {
+      let update = workspace.updater?.state
+      if case .ready = update { workspace.readyUpdate = true }
+      else { workspace.readyUpdate = false }
+      if let settings = preferences?.contentView as? Settings, settings.page == .about {
+        settings.render()
+      }
+    }
   #endif
   #if FOX_STORE
     var signedOut: (() -> Void)?
@@ -107,6 +136,9 @@ import FoxKit
     main.setContentSize(NSSize(width: 1230, height: 820))
     installMenus()
     main.center()
+    #if !FOX_STORE
+      if workspace.p.restore { main.setFrameUsingName("FoxWorkspace") }
+    #endif
     main.setFrameAutosaveName("FoxWorkspace")
     let center = NSWorkspace.shared.notificationCenter
     center.addObserver(
@@ -123,6 +155,13 @@ import FoxKit
           guard !Task.isCancelled else { return }
           workspace?.update(shell)
           if let self {
+            #if !FOX_STORE
+              if persistImportedDrafts != nil { save() }
+              if !shell.stale {
+                updateStarted?()
+                updateStarted = nil
+              }
+            #endif
             children.forEach(sync)
             for saved in restoredWindows { spawn(saved, nil) }
             restoredWindows = []
@@ -131,9 +170,19 @@ import FoxKit
         }
       } catch { if workspace?.connected == true { workspace?.report(error.localizedDescription) } }
     }
-    terminalTask = Task { [weak workspace] in
+    terminalTask = Task { [weak workspace, weak self] in
       guard let server = workspace?.server else { return }
-      do { for try await info in server.terminals() { workspace?.terminals = info } } catch {
+      do {
+        for try await info in server.terminals() {
+          workspace?.terminals = info
+          #if !FOX_STORE
+            self?.hasTerminalList = true
+          #endif
+        }
+      } catch {
+        #if !FOX_STORE
+          self?.hasTerminalList = false
+        #endif
         workspace?.terminals = []
       }
     }
@@ -182,6 +231,9 @@ import FoxKit
       }
     } else {
       w.connected = false
+      #if !FOX_STORE
+        hasTerminalList = false
+      #endif
       w.permissions.removeAll()
       w.status.stringValue = machine + "  ·  Offline"
       switch state {
@@ -227,6 +279,10 @@ import FoxKit
     }
     if let workspaceKey, let data = try? saved.sealed(using: workspaceKey) {
       defaults.set(data, forKey: destination.key)
+      #if !FOX_STORE
+        persistImportedDrafts?()
+        persistImportedDrafts = nil
+      #endif
     }
   }
   func showSettings() { openSettings() }
@@ -346,6 +402,11 @@ import FoxKit
     add("File", "New Chat…", "n") { _, w in
       if w.terminal != nil { w.addTerminal(tab: true) } else { w.newChat() }
     }
+    #if !FOX_STORE
+      if !root.workspace.recoveredDrafts.isEmpty {
+        add("File", "Recovered Drafts…") { app, _ in app.root.showRecoveredDrafts() }
+      }
+    #endif
     add("File", "Add Project…") { _, w in w.addProject() }
     add("Chat", "Stop Agent Group…") { _, w in if let id = w.selected?.chatID { w.stopGroup(id) } }
     add("Chat", "Rename Chat…") { _, w in

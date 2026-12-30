@@ -69,6 +69,19 @@ final class Workspace: Surface {
   var settings, search, newTab: ActionButton
   var inspector: Inspector?
   #if !FOX_STORE
+    var updater: Updater?
+    var recoveredDrafts = [SavedWorkspace.Message]()
+    var readyUpdate = false { didSet { needsLayout = true } }
+    lazy var updateRow: ActionButton = {
+      let button = s.button("Update ready", "arrow.down.circle") { [weak self] in
+        self?.owner?.openSettings(.about)
+      }
+      button.imagePosition = .imageLeading
+      button.alignment = .left
+      button.contentTintColor = s.accent
+      button.setAccessibilityLabel("Update ready. Open About settings.")
+      return button
+    }()
     var workLibrary: NSWindow?
     var inspectorWidth: CGFloat = 410
     lazy var inspectorHandle = InspectorHandle { [weak self] width in
@@ -421,7 +434,13 @@ final class Workspace: Surface {
     put(toggle, lights, 6, 28, 28)
     rail.put(title, lights + 35, 9, min(92, rw - lights - 108), 22)
     rail.put(search, rw - 39, 6, 28, 28)
-    rail.put(sidebar, 8, 44, rw - 16, h - 86)
+    #if !FOX_STORE
+      updateRow.isHidden = !readyUpdate
+      if readyUpdate { rail.put(updateRow, 10, h - 68, rw - 20, 25) }
+      rail.put(sidebar, 8, 44, rw - 16, h - (readyUpdate ? 121 : 86))
+    #else
+      rail.put(sidebar, 8, 44, rw - 16, h - 86)
+    #endif
     rail.put(add, rw - 70, 6, 28, 28)
     rail.put(settings, 10, h - 35, 28, 28)
     rail.put(status, 44, h - 31, rw - 56, 22)

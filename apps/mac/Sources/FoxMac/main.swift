@@ -3,6 +3,9 @@ import FoxKit
 
 let began = DispatchTime.now().uptimeNanoseconds
 #if !FOX_STORE
+if CommandLine.arguments.dropFirst().first == "--fox-update-worker" {
+  exit(UpdateSwap.installWorker(Array(CommandLine.arguments.dropFirst())))
+}
 let replayPhase = CommandLine.arguments.dropFirst().first.flatMap(EngineReplayPhase.init)
 if CommandLine.arguments.contains("--check-engine") || replayPhase != nil {
   let clock = ContinuousClock()

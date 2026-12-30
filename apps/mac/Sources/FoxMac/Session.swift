@@ -130,7 +130,13 @@ struct SavedWorkspace: Codable {
   var pins: Set<String>?
   var tabs: Tabs
   var drafts: [String: Message]
+  #if !FOX_STORE
+    var recoveredDrafts: [Message]?
+  #endif
   @MainActor init(_ w: Workspace) {
+    #if !FOX_STORE
+      recoveredDrafts = w.recoveredDrafts.isEmpty ? nil : w.recoveredDrafts
+    #endif
     pins = w.sidebar.pins
     tabs = w.p.restore ? w.tabs : Tabs()
     drafts = w.drafts.compactMapValues {
@@ -138,6 +144,9 @@ struct SavedWorkspace: Codable {
     }
   }
   @MainActor func restore(_ w: Workspace) {
+    #if !FOX_STORE
+      w.recoveredDrafts = recoveredDrafts ?? []
+    #endif
     w.sidebar.pins = pins ?? []
     if w.p.restore { w.tabs = tabs }
     w.drafts = drafts.mapValues { item in

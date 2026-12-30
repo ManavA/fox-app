@@ -78,7 +78,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       case .permissions:
         keywords = "accessibility screen recording full disk access notifications microphone computer control super agent"
       case .tools: keywords = "MCP servers"
-      case .about: keywords = "version licenses"
+      case .about: keywords = "version licenses updates automatic downloads channel"
       case .more: keywords = "fallback browser web"
       default: keywords = ""
       }

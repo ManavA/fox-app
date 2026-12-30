@@ -170,6 +170,29 @@ actor SignIn {
       try await store?.save(nil, base: endpoint.base, environmentID: environment)
     }
   }
+  #if os(macOS) && !FOX_STORE
+    func desktopActivity(_ method: String, handoff: UUID? = nil) async throws -> Bool {
+      try await renewIfNeeded()
+      let grant = try await credential()
+      let url = endpoint.base.appending(path: "api/desktop/activity")
+      var request = URLRequest(url: url, timeoutInterval: 2)
+      request.httpMethod = method
+      request.setValue((proof == nil ? "Bearer " : "DPoP ") + grant.token,
+        forHTTPHeaderField: "Authorization")
+      if let proof {
+        request.setValue(try proof.sign(method, url: url, token: grant.token), forHTTPHeaderField: "DPoP")
+      }
+      if let handoff { request.setValue(handoff.uuidString, forHTTPHeaderField: "x-t3-desktop-handoff") }
+      let (data, response) = try await session.data(for: request)
+      let status = (response as? HTTPURLResponse)?.statusCode
+      if method == "GET", status == 200 {
+        struct Activity: Decodable { let working: Bool }
+        return try !JSONDecoder().decode(Activity.self, from: data).working
+      }
+      return status == 204
+    }
+  #endif
+
   func pairingToken() async throws -> String {
     struct Pair: Decodable { let credential: String }
     guard let grant else { throw FoxClientError.disconnected }

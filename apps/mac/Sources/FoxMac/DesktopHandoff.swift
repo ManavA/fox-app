@@ -1,0 +1,171 @@
+#if !FOX_STORE
+  import AppKit
+  import FoxKit
+
+  struct DesktopHandoff: Sendable {
+    struct Settings: Decodable, Sendable {
+      struct Bounds: Decodable, Sendable {
+        let x: Double, y: Double, width: Double, height: Double
+
+        func frame(in screen: CGRect, visible: CGRect) -> CGRect? {
+          guard width >= 400, height >= 350, [x, y, width, height].allSatisfy(\.isFinite) else {
+            return nil
+          }
+          let size = CGSize(width: min(width, visible.width), height: min(height, visible.height))
+          return CGRect(
+            x: min(max(x, visible.minX), visible.maxX - size.width),
+            y: min(max(screen.maxY - y - height, visible.minY), visible.maxY - size.height),
+            width: size.width, height: size.height)
+        }
+      }
+
+      var localEnvironmentEnabled: Bool?
+      var automaticUpdates: Bool?
+      var betaUpdates: Bool?
+      var mainWindowBounds: Bounds?
+      var mainWindowMaximized: Bool?
+    }
+
+    private struct Drafts: Decodable {
+      struct State: Decodable {
+        let draftsByThreadKey: [String: Message]
+        let draftThreadsByThreadKey: [String: DraftThread]?
+      }
+      struct DraftThread: Decodable {
+        let environmentId: String
+        let promotedTo: Promotion?
+        struct Promotion: Decodable {
+          let environmentId: String
+          let threadId: String
+        }
+      }
+      struct Message: Decodable {
+        let prompt: String
+        let attachments: [Image]?
+      }
+      struct Image: Decodable {
+        let name: String
+        let dataUrl: String
+      }
+      let state: State
+    }
+
+    let settings: Settings?
+    let storage: [String: String]?
+
+    static func loadSettings(_ environment: [String: String]) -> Settings? {
+      let home = URL(
+        filePath: environment["HOME"] ?? NSHomeDirectory(), directoryHint: .isDirectory)
+      guard
+        let state = try? LocalOwner.stateDirectory(
+          home: home, override: environment["T3CODE_HOME"]),
+        let data = try? Data(contentsOf: state.appending(path: "desktop-settings.json"))
+      else { return nil }
+      return try? JSONDecoder().decode(Settings.self, from: data)
+    }
+
+    static func loadStorage(_ environment: [String: String], resources: URL?) -> [String: String]? {
+      guard let resources else { return nil }
+      let engine = resources.appending(path: "engine")
+      let script = engine.appending(path: "import-desktop.mjs")
+      guard FileManager.default.isReadableFile(atPath: script.path) else { return nil }
+      let profile: URL
+      if let explicit = environment["T3CODE_DESKTOP_USER_DATA_DIR"], !explicit.isEmpty {
+        profile = URL(filePath: explicit, directoryHint: .isDirectory)
+      } else {
+        guard environment["T3CODE_HOME"] == nil else { return nil }
+        profile = URL(
+          filePath: environment["HOME"] ?? NSHomeDirectory(), directoryHint: .isDirectory
+        )
+        .appending(path: "Library/Application Support/Fox")
+      }
+      let storage = profile.appending(path: "Local Storage/leveldb", directoryHint: .isDirectory)
+      guard FileManager.default.fileExists(atPath: storage.appending(path: "CURRENT").path) else {
+        return [:]
+      }
+      let process = Process()
+      process.executableURL = engine.appending(path: "bin/node")
+      process.arguments = [script.path, storage.path]
+      process.environment = [
+        "PATH": "/usr/bin:/bin", "HOME": environment["HOME"] ?? NSHomeDirectory(),
+      ]
+      process.standardInput = FileHandle.nullDevice
+      process.standardError = FileHandle.nullDevice
+      let output = Pipe()
+      process.standardOutput = output
+      do {
+        try process.run()
+        let bytes = try output.fileHandleForReading.readToEnd() ?? Data()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        return try JSONDecoder().decode([String: String].self, from: bytes)
+      } catch { return nil }
+    }
+
+    func preferences(_ original: Preferences) -> Preferences {
+      var result = original
+      let mode = storage?["t3code:theme-appearance-mode"] ?? storage?["t3code:theme"]
+      switch mode {
+      case "light": result.mode = .light
+      case "dark": result.mode = .dark
+      case "system": result.mode = .system
+      default: break
+      }
+      switch storage?["t3code:theme"] {
+      case "fox-basic": result.look = .oled
+      case "paper": result.look = .paper
+      case "terminal": result.look = .terminal
+      default: break
+      }
+      if let value = storage?["t3code:client-settings:v1"],
+        let settings = try? JSONSerialization
+          .jsonObject(with: Data(value.utf8)) as? [String: Any]
+      {
+        if let key = settings["sendShortcut"] as? String,
+          ["enter", "mod-enter", "mod-enter-multiline"].contains(key)
+        {
+          result.sendReturn = key == "enter"
+        }
+      }
+      return result
+    }
+
+    func drafts(for environment: String)
+      -> (threads: [String: SavedWorkspace.Message], unsent: [SavedWorkspace.Message])
+    {
+
+      guard let value = storage?["t3code:composer-drafts:v1"],
+        let state = try? JSONDecoder().decode(Drafts.self, from: Data(value.utf8)).state
+      else { return ([:], []) }
+      let prefix = environment + ":"
+      var result = [String: SavedWorkspace.Message]()
+      var unsent = [SavedWorkspace.Message]()
+      for (key, message) in state.draftsByThreadKey.sorted(by: { $0.key < $1.key }) {
+        let localDraft = state.draftThreadsByThreadKey?[key]
+        guard
+          localDraft?.environmentId == environment || (localDraft == nil && key.hasPrefix(prefix))
+        else { continue }
+        let files = (message.attachments ?? []).compactMap { image -> Attachment? in
+          let url = storage?[image.dataUrl] ?? image.dataUrl
+          guard url.hasPrefix("data:image/"), let comma = url.firstIndex(of: ","),
+            url[..<comma].hasSuffix(";base64"),
+            let bytes = Data(base64Encoded: String(url[url.index(after: comma)...]))
+          else { return nil }
+          return Attachment(name: image.name, bytes: bytes)
+        }
+        guard !message.prompt.isEmpty || !files.isEmpty else { continue }
+        let draft = SavedWorkspace.Message(text: message.prompt, files: files)
+        if let localDraft {
+          if let promotion = localDraft.promotedTo, promotion.environmentId == environment {
+            if result[promotion.threadId] == nil { result[promotion.threadId] = draft }
+          } else {
+            unsent.append(draft)
+          }
+        } else {
+          result[String(key.dropFirst(prefix.count))] = draft
+        }
+      }
+      return (result, unsent)
+    }
+  }
+#endif

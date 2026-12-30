@@ -483,6 +483,12 @@ actor Link {
     close(.needsPairing)
     try await auth.forget()
   }
+  #if os(macOS) && !FOX_STORE
+    func desktopActivity(_ method: String, handoff: UUID?) async throws -> Bool {
+      try await auth.desktopActivity(method, handoff: handoff)
+    }
+  #endif
+
   func pairingToken() async throws -> String { try await auth.pairingToken() }
   func revoke(_ id: String) async throws { try await auth.revoke(id) }
   func refresh() async throws {
