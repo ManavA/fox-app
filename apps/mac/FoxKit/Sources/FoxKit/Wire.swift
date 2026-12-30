@@ -199,12 +199,33 @@ struct WireRun: Codable, Sendable {
   let id: String
   let status: String
   let userMessageId: String
+  var activeAttemptId: String?
+  var startedAt: String?
+  var completedAt: String?
 }
 
 struct WireProjection: Codable, Sendable {
   let messages: [WireMessage]
   let turnItems: [WireItem]
   let runs: [WireRun]?
+  var runtimeRequests: [WireRuntimeRequest]?
+  var providerTurns: [WireProviderTurn]?
+}
+
+struct WireRuntimeRequest: Codable, Sendable {
+  struct Capability: Codable, Sendable { let type: String }
+  let id: String
+  let responseCapability: Capability
+}
+
+struct WireProviderTurn: Codable, Sendable {
+  struct Usage: Codable, Sendable {
+    let usageStatus: String
+    let inputTokens, outputTokens: Int?
+  }
+  let id: String
+  let runAttemptId: String?
+  let turnTokenUsage: Usage?
 }
 
 struct WireMessage: Codable, Sendable {
@@ -215,6 +236,7 @@ struct WireMessage: Codable, Sendable {
   let createdAt: String
   let runId: String?
   let attachments: [Attachment]?
+  var scheduledTaskId: String?
 }
 
 struct WireOption: Codable, Sendable {
@@ -270,6 +292,12 @@ struct WireItem: Codable, Sendable {
   let checkpointId: String?
   let scopeId: String?
   let toolName: String?
+  var scheduledTaskId: String?
+  var inputIntent: String?
+  var targetThreadId: String?
+  var childThreadId: String?
+  var driver: String?
+  var phase: String?
   let command: WireCommandText?
   let exitCode: Int?
   let completedAt: String?

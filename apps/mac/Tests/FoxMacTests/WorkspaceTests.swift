@@ -689,7 +689,7 @@ import Testing
     let edit = item.activityMetadata
     #expect(edit.duration == nil && edit.additions == "+1" && edit.deletions == "−1")
     item.detail = .tool(input: "git diff --check", output: nil, exitCode: 0)
-    #expect(item.activityMetadata.exit == nil)
+    #expect(item.activityMetadata.exit == "exit 0")
     item.isCommand = true
     item.state = .failed
     #expect(item.activityTitle.verb == "Command failed")

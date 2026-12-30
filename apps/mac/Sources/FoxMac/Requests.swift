@@ -12,7 +12,7 @@ extension ChatMessage {
     switch requestKind {
     case "file-change": return agent + " wants to edit " + name
     case "file-read": return agent + " wants to read " + name
-    default: return agent + (command == nil ? " needs permission" : " wants to run a command")
+    default: return command == nil ? agent + " needs permission" : "Command approval"
     }
   }
   var activityInProgress: Bool {
@@ -36,10 +36,10 @@ extension ChatMessage {
         stopped
         ? "Stopped command"
         : state == .failed && (code ?? 0) == 0
-          ? "Command failed" : active ? "Running" : "Ran"
-      return (verb, input ?? text)
+          ? "Command failed" : active ? "Running…" : "Ran"
+      return (active || stopped || (state == .failed && (code ?? 0) == 0) ? verb : "$", input ?? text)
     case .thinking:
-      return (stopped ? "Stopped thinking" : "Thinking", nil)
+      return (stopped ? "Stopped thinking" : active ? "Thinking" : "Thought", nil)
     default:
       let verb = activityVerb ?? (text.hasPrefix("<think>") ? "Thinking" : text)
       let prefix = stopped ? "Stopped: " : state == .failed ? "Failed: " : ""
@@ -53,7 +53,7 @@ extension ChatMessage {
     var minus: Int?
     switch detail {
     case .tool(_, _, let code):
-      if let code, code != 0 { exit = "exit \(code)" }
+      if let code { exit = "exit \(code)" }
     case .diff(_, let patch):
       plus = additions
       minus = deletions
@@ -70,6 +70,7 @@ extension ChatMessage {
     )
   }
   var responses: [String] {
+    if case .approval = detail, let responseCapability, responseCapability != "live" { return [] }
     if [.completed, .cancelled, .interrupted, .failed].contains(state), requestID != nil {
       return []
     }
@@ -264,6 +265,10 @@ extension Conversation {
     }
   #endif
   func respond(_ row: ChatMessage, _ label: String, _ command: FoxCommand) {
+    respond(row, label) { [server] in try await server.send(command) }
+  }
+
+  func respond(_ row: ChatMessage, _ label: String, operation: @escaping () async throws -> Void) {
     let key = row.id
     guard online, draft.answers[key] == nil,
       transcript.items.contains(row) || pendingComposerRequests.contains(row) else { return }
@@ -271,7 +276,7 @@ extension Conversation {
     transcript.answered(key, label)
     refresh()
     Task {
-      do { try await server.send(command) } catch {
+      do { try await operation() } catch {
         draft.answers[key] = nil
         transcript.answered(key, nil)
         refresh()

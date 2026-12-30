@@ -7,6 +7,8 @@ struct WireEvent: Codable, Sendable {
   let item: WireItem?
   let run: WireRun?
   let removed: String?
+  let request: WireRuntimeRequest?
+  let providerTurn: WireProviderTurn?
   private struct Removal: Codable { let messageId: String }
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: Keys.self)
@@ -14,6 +16,10 @@ struct WireEvent: Codable, Sendable {
     message = type == "message.updated" ? try c.decode(WireMessage.self, forKey: .payload) : nil
     item = type == "turn-item.updated" ? try c.decode(WireItem.self, forKey: .payload) : nil
     run = type == "run.updated" ? try c.decode(WireRun.self, forKey: .payload) : nil
+    request = type == "runtime-request.updated"
+      ? try c.decode(WireRuntimeRequest.self, forKey: .payload) : nil
+    providerTurn = type == "provider-turn.updated"
+      ? try c.decode(WireProviderTurn.self, forKey: .payload) : nil
     removed =
       type == "imported-message.removed"
       ? try c.decode(Removal.self, forKey: .payload).messageId : nil
@@ -24,6 +30,8 @@ struct WireEvent: Codable, Sendable {
     try c.encodeIfPresent(run, forKey: .payload)
     try c.encodeIfPresent(message, forKey: .payload)
     try c.encodeIfPresent(item, forKey: .payload)
+    try c.encodeIfPresent(request, forKey: .payload)
+    try c.encodeIfPresent(providerTurn, forKey: .payload)
     if let removed { try c.encode(Removal(messageId: removed), forKey: .payload) }
   }
 }
@@ -38,7 +46,7 @@ extension WireMessage {
     ChatMessage(
       id: id, role: .init(rawValue: role) ?? .system, text: text, createdAt: date(createdAt),
       streaming: streaming, runID: runId, state: streaming ? .running : .completed,
-      attachments: attachments ?? [])
+      attachments: attachments ?? [], scheduledTaskID: scheduledTaskId)
   }
 }
 extension WireItem {
@@ -150,10 +158,10 @@ extension WireItem {
       row.text = text ?? ""
       row.detail = .thinking
     case "proposed_plan":
-        row = ChatMessage(
-          id: id, role: .assistant, text: "## Proposed plan\n\n" + (markdown ?? ""),
-          createdAt: time, streaming: streaming ?? false, runID: runId, state: row.state,
-          proposedPlan: true)
+      row = ChatMessage(
+        id: id, role: .assistant, text: "## Proposed plan\n\n" + (markdown ?? ""),
+        createdAt: time, streaming: streaming ?? false, runID: runId, state: row.state,
+        proposedPlan: true)
     case "command_execution":
       row.detail = .tool(input: input?.display, output: output?.display, exitCode: exitCode)
     case "dynamic_tool":
@@ -181,6 +189,8 @@ extension WireItem {
         row.activitySubject = name
       }
       row.detail = .tool(input: prompt, output: result ?? progress, exitCode: nil)
+      row.targetChatID = childThreadId
+      row.activityDriver = driver
     case "file_change":
       row = ChatMessage(
         id: id, role: .diff, text: diffStr ?? fileName ?? "", createdAt: time, runID: runId,
@@ -192,6 +202,11 @@ extension WireItem {
       case "error":
         row.text = errorTitle
         body = failureField("message")
+        row.failureClass = failureField("class")
+        row.retryAt = failureField("resetAt").map(date)
+        row.verificationURL = failureField("verificationUrl")
+        row.localBaseRef = failureField("localBaseRef")
+        row.retryPreparation = failureField("code") == Wire.workspacePreparationFailure
       case "handoff":
         if continuedAfterLimit == true, row.state != .failed, let target = toProviderInstanceId {
           row.text = "Continued with " + target
@@ -216,9 +231,11 @@ extension WireItem {
         body = nil
       case "fork":
         row.text = "Chat forked"
+        row.targetChatID = targetThreadId
         body = nil
       default:
         row.text = "Chat created"
+        row.targetChatID = targetThreadId
         body = nil
       }
       row.detail = .tool(input: nil, output: body, exitCode: nil)
@@ -319,6 +336,15 @@ struct Cursor {
   private(set) var rowIDs: [String: Set<String>] = [:]
   private(set) var queued: Set<String> = []
   private(set) var userRows: [String: ChatMessage] = [:]
+  private var inputItems: [String: WireItem] = [:]
+  private var requestCapabilities: [String: String] = [:]
+  private var requests: [String: ChatMessage] = [:]
+  private var attempts: [String: String] = [:]
+  private var turns: [String: WireProviderTurn] = [:]
+  private var usageByAttempt: [String: [String: Int]] = [:]
+  private var replies: [String: ChatMessage] = [:]
+  private var replyItems: [String: WireItem] = [:]
+  private var runRows: [String: WireRun] = [:]
   private var compactPrompts: Set<String> = []
   private var compactions: Set<String> = []
   private var compactStops: [String: String] = [:]
@@ -402,6 +428,20 @@ extension Cursor {
       queued = Set((p.runs ?? []).filter { $0.status == "queued" }.map(\.userMessageId))
       hidden = Set((p.runs ?? []).filter { $0.status == "rolled_back" }.map(\.id))
       compactions = Set(p.turnItems.filter { $0.type == "compaction" }.compactMap(\.runId))
+      for request in p.runtimeRequests ?? [] {
+        requestCapabilities[request.id] = request.responseCapability.type
+      }
+      for turn in p.providerTurns ?? [] { recordUsage(turn) }
+      for run in p.runs ?? [] {
+        attempts[run.id] = run.activeAttemptId
+        runRows[run.id] = run
+      }
+      for item in p.turnItems where item.type == "user_message" {
+        if let id = item.messageId { inputItems[id] = item }
+      }
+      for item in p.turnItems where item.type == "assistant_message" {
+        if let id = item.messageId { replyItems[id] = item }
+      }
       let withdrawn = Set(p.turnItems.compactMap(\.withdrawnReplyID))
       let messages = p.messages.filter { !withdrawn.contains($0.id) }.compactMap {
         visible(project($0))
@@ -412,33 +452,77 @@ extension Cursor {
     guard advance(item.sequence), let event = item.event else { return nil }
     if let id = event.removed {
       userRows[id] = nil
+      inputItems[id] = nil
+      replies[id] = nil
+      replyItems[id] = nil
       queued.remove(id)
       return .remove(id)
     }
     if let run = event.run {
       let id = run.userMessageId
+      runRows[run.id] = run
+      if attempts[run.id] != run.activeAttemptId {
+        attempts[run.id] = run.activeAttemptId
+        updateReplies(run: run.id, emit: remove)
+      }
       if run.status == "rolled_back" {
         hidden.insert(run.id)
         queued.remove(id)
         for key in rowIDs.removeValue(forKey: run.id) ?? [] {
           userRows[key] = nil
+          inputItems[key] = nil
+          replies[key] = nil
+          replyItems[key] = nil
           remove(.remove(key))
         }
         return nil
       }
       if run.status == "queued" {
         queued.insert(id)
-      } else if queued.remove(id) == nil {
-        return nil
-      }
+      } else { queued.remove(id) }
       if var row = userRows[id] {
         row.state = RowState(rawValue: run.status) ?? .completed
-        return .upsert(row)
+        applyRun(run, to: &row)
+        userRows[id] = row
+        return visible(row).map(ChatUpdate.upsert)
       }
+    }
+    if let request = event.request {
+      requestCapabilities[request.id] = request.responseCapability.type
+      guard var row = requests[request.id], row.responseCapability != request.responseCapability.type else { return nil }
+      row.responseCapability = request.responseCapability.type
+      requests[request.id] = row
+      return visible(row).map(ChatUpdate.upsert)
+    }
+    if let turn = event.providerTurn {
+      let previousAttempt = turns[turn.id]?.runAttemptId
+      recordUsage(turn)
+      for (run, attempt) in attempts where attempt == turn.runAttemptId {
+        updateReplies(run: run, emit: remove)
+      }
+      if let previousAttempt, previousAttempt != turn.runAttemptId {
+        for (run, attempt) in attempts where attempt == previousAttempt { updateReplies(run: run, emit: remove) }
+      }
+      return nil
     }
     if let message = event.message { return visible(project(message)).map(ChatUpdate.upsert) }
     if let item = event.item {
-      if let reply = item.withdrawnReplyID { return .remove(reply) }
+      if item.type == "user_message", let id = item.messageId {
+        inputItems[id] = item
+        guard var row = userRows[id] else { return nil }
+        applyInput(item, to: &row)
+        userRows[id] = row
+        return visible(row).map(ChatUpdate.upsert)
+      }
+      if let reply = item.withdrawnReplyID {
+        if let run = replies.removeValue(forKey: reply)?.runID { rowIDs[run]?.remove(reply) }
+        replyItems[reply] = nil
+        return .remove(reply)
+      }
+      if item.type == "assistant_message", let id = item.messageId {
+        replyItems[id] = item
+        return replies[id].flatMap { visible($0) }.map(ChatUpdate.upsert)
+      }
       if let row = visible(project(item, remove: remove)) { return .upsert(row) }
       if let id = item.id, let run = item.runId, rowIDs[run]?.remove(id) != nil {
         return .remove(id)
@@ -448,10 +532,44 @@ extension Cursor {
   }
 
   private mutating func visible(_ value: ChatMessage?) -> ChatMessage? {
-    guard let row = value, let run = row.runID else { return value }
+    guard var row = value else { return nil }
+    if let request = row.requestID, row.role == .question {
+      row.responseCapability = requestCapabilities[request]
+      requests[request] = row
+    }
+    guard let run = row.runID else { return row }
     guard !hidden.contains(run) else { return nil }
     rowIDs[run, default: []].insert(row.id)
+    if row.role == .assistant {
+      row.assistantPhase = replyItems[row.id]?.phase
+      row.projectedItemID = replyItems[row.id]?.id
+      row.contextTokens = contextTokens(run)
+      replies[row.id] = row
+    }
     return row
+  }
+
+  private func contextTokens(_ run: String) -> Int? {
+    guard let attempt = attempts[run], let counts = usageByAttempt[attempt], !counts.isEmpty else { return nil }
+    return counts.values.reduce(0, +)
+  }
+
+  private mutating func recordUsage(_ turn: WireProviderTurn) {
+    if let previous = turns[turn.id]?.runAttemptId { usageByAttempt[previous]?[turn.id] = nil }
+    turns[turn.id] = turn
+    guard let attempt = turn.runAttemptId, let usage = turn.turnTokenUsage, usage.usageStatus == "complete",
+      let input = usage.inputTokens, let output = usage.outputTokens else { return }
+    usageByAttempt[attempt, default: [:]][turn.id] = input + output
+  }
+
+  private mutating func updateReplies(run: String, emit: (ChatUpdate) -> Void) {
+    let tokens = contextTokens(run)
+    for id in rowIDs[run] ?? [] {
+      guard var reply = replies[id], reply.contextTokens != tokens else { continue }
+      reply.contextTokens = tokens
+      replies[id] = reply
+      emit(.upsert(reply))
+    }
   }
   private mutating func project(
     _ item: WireItem, remove: (ChatUpdate) -> Void = { _ in }
@@ -479,8 +597,22 @@ extension Cursor {
         compactPrompts.insert(run)
       }
       if queued.contains(row.id) { row.state = .queued }
+      if let id = row.runID, let run = runRows[id] { applyRun(run, to: &row) }
+      if let item = inputItems[row.id] { applyInput(item, to: &row) }
       userRows[row.id] = row
     }
     return row
+  }
+
+  private func applyInput(_ item: WireItem, to row: inout ChatMessage) {
+    row.scheduledTaskID = item.scheduledTaskId ?? row.scheduledTaskID
+    row.inputIntent = item.inputIntent
+    row.deliveryState = RowState(rawValue: item.status ?? "")
+  }
+
+  private func applyRun(_ run: WireRun, to row: inout ChatMessage) {
+    row.runState = run.status
+    row.runStartedAt = run.startedAt.map(date)
+    row.runCompletedAt = run.completedAt.map(date)
   }
 }

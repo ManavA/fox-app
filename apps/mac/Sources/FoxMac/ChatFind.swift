@@ -1,5 +1,7 @@
 import AppKit
 
+enum TranscriptFindState { case ready, loading, failed }
+
 enum ChatFind {
   static func ranges(in text: String, query: String) -> [NSRange] {
     guard !query.isEmpty else { return [] }
@@ -40,7 +42,9 @@ final class ChatFindBar: Surface, NSSearchFieldDelegate {
   weak var chat: Conversation?
   let field = NSSearchField()
   let count: NSTextField
-  let previous, next, close: ActionButton
+  let previous, next, close, retry: ActionButton
+  private var state = TranscriptFindState.ready
+  private var result: (Int?, Int) = (nil, 0)
 
   init(_ chat: Conversation) {
     self.chat = chat
@@ -51,6 +55,7 @@ final class ChatFindBar: Surface, NSSearchFieldDelegate {
     }
     next = s.button("Next match", "chevron.down") { [weak chat] in chat?.transcript.stepMatch(1) }
     close = s.button("Close Find", "xmark") { [weak chat] in chat?.hideFind() }
+    retry = s.button("Retry", "arrow.clockwise") { [weak chat] in chat?.transcript.retryFind() }
     super.init(frame: .zero)
     paint(s.panel, 0, s.line)
     field.delegate = self
@@ -81,12 +86,15 @@ final class ChatFindBar: Surface, NSSearchFieldDelegate {
   }
 
   func update(index: Int?, total: Int) {
+    result = (index, total)
     let query = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-    let message = query.isEmpty ? "" : index.map { "\($0 + 1) of \(total)" } ?? "0 matches"
+    let message = query.isEmpty ? "" : state == .loading ? "Searching…" : state == .failed
+      ? "Search failed" : index.map { "\($0 + 1) of \(total)" } ?? "0 matches"
     let changed = count.stringValue != message
     count.stringValue = message
-    previous.isEnabled = total > 0
-    next.isEnabled = total > 0
+    previous.isEnabled = state == .ready && total > 0
+    next.isEnabled = previous.isEnabled
+    retry.isHidden = state != .failed
     if changed, window?.isKeyWindow == true, !message.isEmpty {
       NSAccessibility.post(
         element: field, notification: .announcementRequested,
@@ -96,12 +104,20 @@ final class ChatFindBar: Surface, NSSearchFieldDelegate {
     }
   }
 
+  func setState(_ value: TranscriptFindState) {
+    state = value
+    update(index: result.0, total: result.1)
+    needsLayout = true
+  }
+
   override func layout() {
     super.layout()
     let width = min(420, bounds.width)
     let left = bounds.width - width
-    put(field, left + 8, 6, max(20, width - 173), 26)
-    put(count, bounds.width - 157, 10, 65, 20)
+    let retrySpace: CGFloat = retry.isHidden ? 0 : 28
+    put(field, left + 8, 6, max(20, width - 173 - retrySpace), 26)
+    put(count, bounds.width - 165 - retrySpace, 10, 73, 20)
+    put(retry, bounds.width - 119, 5, 26, 27)
     for (index, button) in [previous, next, close].enumerated() {
       put(button, bounds.width - 89 + CGFloat(index * 27), 5, 26, 27)
     }
@@ -112,6 +128,7 @@ extension Conversation {
   func showFind() {
     finding = true
     transcript.matchChanged = { [weak self] in self?.findBar.update(index: $0, total: $1) }
+    transcript.searchStateChanged = { [weak self] in self?.findBar.setState($0) }
     needsLayout = true
     layoutSubtreeIfNeeded()
     transcript.find(findBar.field.stringValue)
