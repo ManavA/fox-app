@@ -237,6 +237,8 @@ struct Preferences: Codable {
   var model = ""
   var lastDraftPermission: String?
   var favoriteModels: [String]?
+  var draftWorktreeRepositories: [String: [String]]?
+  var draftWorktreeBases: [String: String]?
 
   static func decodeSaved(_ data: Data) throws -> Preferences {
     let decoder = JSONDecoder()

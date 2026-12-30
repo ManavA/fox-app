@@ -253,7 +253,7 @@ import Testing
   chat.deleteStash(displaced.id)
   #expect(workspace.composerStash.isEmpty)
   #expect(chat.composerToolsMenu().items.contains { $0.title == "Show stash" })
-  #expect(chat.permission.toolTip?.contains("Allow the agent to act without asking") == true)
+  #expect(chat.permission.toolTip?.contains("Allow commands and edits without prompts") == true)
   chat.selectComposerMode("plan")
   #expect(chat.draft.newChat?.interactionMode == "plan")
   chat.selectComposerMode("default")
@@ -536,4 +536,255 @@ import Testing
   #expect(draft.draft.text.hasSuffix("Review"))
   await draft.applyDraftLink(payload, url: linked, scratch: true)?.value
   #expect(draft.isScratchChat)
+}
+
+@Test @MainActor func newChatMatchesShippedContextGeometry() async throws {
+  let server = FixtureServer(sample: true)
+  let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+  var stream = server.shell().makeAsyncIterator()
+  let shell = try #require(try await stream.next())
+  workspace.update(shell)
+  workspace.frame.size = NSSize(width: 1440, height: 900)
+  workspace.newChat(try #require(shell.projects.first?.id))
+  workspace.layoutSubtreeIfNeeded()
+  let chat = try #require(workspace.focused)
+  chat.draftBranchName = "main"
+  chat.refresh()
+  chat.layout()
+  #expect(chat.draftFolder.frame.minX - chat.permission.frame.maxX == 4)
+  #expect(chat.permission.frame.minX - chat.branch.frame.maxX == 4)
+  #expect(chat.permission.frame.width < 120)
+  #expect(chat.branch.title == "main")
+}
+
+@Test @MainActor func choosingCurrentBranchPreservesNewWorktreeChoice() {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat("trail-map")
+  guard let chat = workspace.focused else { Issue.record("Draft did not open"); return }
+  chat.draft.newChat?.worktree = true
+  chat.selectDraftBranch(nil)
+  #expect(chat.draft.newChat?.worktree == true)
+  #expect(chat.draft.newChat?.branch == nil)
+}
+
+@Test @MainActor func newChatProjectDialogUsesSelectedDestinationAndKeepsErrors() async {
+  let project = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  var commands: [String] = []
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: .init(
+    root: { "/sample" },
+    create: { name in
+      commands.append("create " + name)
+      throw FoxClientError.rejected("A project with that name exists.")
+    },
+    clone: { url, path in commands.append("clone " + url + " " + path); return project },
+    pick: { project, _ in commands.append("pick " + project.id) }, folder: {}
+  ), root: "/sample")
+  dialog.field.stringValue = "trail-map"
+  await dialog.runPrimary()?.value
+  #expect(dialog.step == .newProject)
+  #expect(dialog.field.stringValue == "trail-map")
+  #expect(dialog.statusText == FoxClientError.rejected("").localizedDescription)
+  dialog.open(.repository, input: "file:///sample/trail-map")
+  #expect(dialog.runPrimary() == nil)
+  #expect(dialog.step == .repository)
+  #expect(dialog.statusText == "Enter a valid Git clone URL.")
+  let url = "https://github.com/studio-mac/trail-map.git"
+  dialog.open(.repository, input: url)
+  #expect(dialog.runPrimary() == nil)
+  #expect(dialog.step == .destination(url))
+  #expect(dialog.field.stringValue == "/sample/trail-map")
+  await dialog.runPrimary()?.value
+  #expect(commands == ["create trail-map", "clone \(url) /sample/trail-map", "pick trail"])
+}
+
+@Test @MainActor func newChatMenuControlsChooseEveryPermissionAndSearchRefs() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat("trail-map")
+  let chat = try #require(workspace.focused)
+  for (index, mode) in NewChatChoices.permissions.enumerated() {
+    chat.selectDraftPermission(index)
+    #expect(chat.draft.newChat?.permission == mode)
+    #expect(chat.permission.title == NewChatChoices.permissionNames[index])
+  }
+  let branches = try JSONDecoder().decode([Branch].self, from: Data("""
+    [{"name":"main","current":true},{"name":"field-notes","current":false}]
+    """.utf8))
+  chat.draftBranchName = "main"
+  chat.draftBranches = .ready(branches)
+  let picker = chat.makeDraftBranchPicker()
+  picker.search("")
+  #expect(picker.visibleTitles == ["main", "field-notes"])
+  picker.search("NOTES")
+  #expect(picker.visibleTitles == ["field-notes"])
+  picker.search("no match")
+  #expect(picker.visibleTitles.isEmpty)
+}
+
+@Test @MainActor func newChatPermissionChoicesHonorProviderAndManagedPolicy() throws {
+  let provider = try JSONDecoder().decode(Provider.self, from: Data("""
+    {"status":"ready","instanceId":"claudeAgent","driver":"claudeAgent","models":[
+      {"slug":"sonnet","name":"Sonnet"}],
+      "supportedRuntimeModes":["approval-required","auto","full-access"]}
+    """.utf8))
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.providers = [provider]
+  workspace.newChat("trail-map")
+  let chat = try #require(workspace.focused)
+  chat.configureModels([provider], FoxModel(instanceId: "claudeAgent", model: "sonnet"))
+  chat.draftPermissionPolicy = .init(organization: "Studio", limits: .init(maxRuntimeMode: "auto"))
+  chat.draftPermissionLimits = [.init(mode: "auto", reason: "project-settings")]
+  #expect(chat.availableDraftPermissions == [0, 2, 3])
+  #expect(chat.draftPermissionDenial(2) == "This project's Claude settings turn auto mode off.")
+  #expect(chat.draftPermissionDenial(3) == "Studio limits chats to Auto.")
+  chat.selectDraftPermission(0)
+  chat.selectDraftPermission(2)
+  #expect(chat.draft.newChat?.permission == "approval-required")
+  chat.selectDraftPermission(3)
+  #expect(chat.draft.newChat?.permission == "approval-required")
+}
+
+@Test @MainActor func newWorktreeRemoteBaseSurvivesRestorationAndReachesLaunch() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat("trail-map")
+  let chat = try #require(workspace.focused)
+  chat.draft.newChat?.worktree = true
+  chat.setDraftStartFromRemote(true)
+  let ref = try JSONDecoder().decode(Branch.self, from: Data("""
+    {"name":"field-notes","current":false,"worktreePath":"/sample/field-notes"}
+    """.utf8))
+  chat.chooseDraftRef(ref)
+  let choices = try #require(chat.draft.newChat)
+  let decoded = try JSONDecoder().decode(NewChatChoices.self, from: JSONEncoder().encode(choices))
+  #expect(decoded == choices)
+  let wire = try JSONDecoder().decode([String: StringOrBool].self,
+    from: JSONEncoder().encode(decoded.launchWorkspace()))
+  #expect(wire["type"] == .text("worktree"))
+  #expect(wire["baseRef"] == .text("field-notes"))
+  #expect(wire["startFromOrigin"] == .flag(true))
+  #expect(wire["worktreePath"] == nil)
+  chat.selectCurrentDraftCheckout()
+  #expect(chat.draft.newChat?.startFromOrigin != true)
+}
+
+private enum StringOrBool: Decodable, Equatable {
+  case text(String), flag(Bool)
+  init(from decoder: any Decoder) throws {
+    let value = try decoder.singleValueContainer()
+    if let string = try? value.decode(String.self) { self = .text(string) }
+    else { self = .flag(try value.decode(Bool.self)) }
+  }
+}
+
+@Test @MainActor func noProjectShortcutUsesScratchAndHidesCheckoutControls() async throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.scratchRoot = "/sample/no-project"
+  workspace.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")]))
+  workspace.newChat("trail")
+  let chat = try #require(workspace.focused)
+  var calls = 0
+  chat.draftLinkPort = .init(scratch: { calls += 1; return "scratch" },
+    clone: { _ in throw CancellationError() }, checkout: { _, _ in throw CancellationError() })
+  chat.replaceComposerPrompt("Check the route")
+  chat.scratchLink.invoke()
+  await chat.scratchTask?.value
+  #expect(calls == 1)
+  #expect(chat.draft.newChat?.projectID == "scratch")
+  #expect(chat.draft.newChat?.scratch == true)
+  #expect(chat.branch.isHidden && chat.checkout.isHidden)
+  #expect(chat.draft.text == "Check the route")
+}
+
+@Test @MainActor func newChatRefActionsUseCreateAndCheckoutHandlers() throws {
+  var created: String?
+  var checkedOut: String?
+  let picker = DraftBranchPicker(Style(Preferences()), current: "main", selected: nil, state: .ready([]),
+    choose: { _ in }, retry: {}, create: { created = $0 }, checkout: { checkedOut = $0 })
+  picker.search("field notes")
+  #expect(picker.visibleTitles == ["Create new ref \"field-notes\""])
+  picker.chooseHighlighted()
+  #expect(created == "field-notes")
+  picker.search("gh pr checkout '#42'")
+  #expect(picker.visibleTitles.first == "Checkout pull request")
+  picker.chooseHighlighted()
+  #expect(checkedOut == "42")
+  picker.search("main")
+  #expect(picker.visibleTitles == ["main"])
+}
+
+@Test @MainActor func newChatProjectPickerUsesCurrentMachineRepresentative() {
+  let picker = DraftProjectPicker(Style(Preferences()), rows: [
+    .init(id: "trail-here", title: "trail-map", path: "/sample/trail-map", computer: "Sample Mac",
+      pinned: false, repositoryKey: "sample/trail-map"),
+    .init(id: "trail-there", title: "trail-map", path: "/sample/trail-map", computer: "Sample Linux",
+      pinned: true, repositoryKey: "sample/trail-map"),
+    .init(id: "notes", title: "field-notes", path: "/sample/field-notes", computer: "Sample Linux",
+      pinned: false),
+  ], selected: "trail-here", select: { _ in }, pin: { _ in nil }, add: {}, scratch: nil)
+  picker.search("")
+  #expect(picker.visibleRows.map(\.id) == ["trail-here", "notes"])
+  #expect(picker.visibleRows.first?.pinned == true)
+  #expect(picker.showComputers)
+}
+
+@Test @MainActor func newChatWorktreeRepositoriesKeepExplicitSelectionAndPlainBase() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  workspace.update(.init(projects: [project]))
+  workspace.newChat(project.id)
+  let chat = try #require(workspace.focused)
+  chat.draft.newChat?.worktree = true
+  chat.draftCheckoutIsRepo = false
+  chat.draftRepositories = [
+    .init(path: "/sample/trail-map/maps", name: "maps", state: "git", hasCommits: true),
+    .init(path: "/sample/trail-map/notes", name: "notes", state: "git", hasCommits: true),
+  ]
+  #expect(chat.selectedDraftRepositories == ["/sample/trail-map/maps", "/sample/trail-map/notes"])
+  chat.chooseDraftRepositories([])
+  chat.setDraftRepositoryBase(" main ")
+  let choices = try #require(chat.draft.newChat)
+  let wire = choices.launchWorkspace(defaultBranch: chat.plainDraftWorktreeBase)
+  #expect(wire.baseRef == "main")
+  #expect(wire.repositories?.isEmpty == true)
+  #expect(workspace.p.draftWorktreeRepositories?[project.id] == [])
+  chat.chooseDraftRepositories(["/sample/trail-map/notes", "/sample/unknown"])
+  #expect(chat.draft.newChat?.repositories == ["/sample/trail-map/notes"])
+}
+
+@Test @MainActor func newChatForgeDialogLooksUpAndPublishesWithExplicitChoice() async throws {
+  let project = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  let forge = DraftForge(kind: "github", label: "GitHub", status: "available", auth: .init(
+    status: "authenticated", account: .init(value: "studio-mac")))
+  var calls: [String] = []
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: .init(
+    root: { "/sample" }, create: { _ in (project, nil) }, clone: { _, _ in project },
+    pick: { _, _ in }, folder: {},
+    lookup: { provider, repository in
+      calls.append("lookup \(provider) \(repository)")
+      return .init(provider: provider, nameWithOwner: repository, url: "https://github.com/studio-mac/field-notes",
+        sshUrl: "git@github.com:studio-mac/field-notes.git")
+    }, publish: { provider, cwd, repository in calls.append("publish \(provider) \(cwd) \(repository)") }
+  ), root: "/sample")
+  dialog.open(.forge(forge), input: "studio-mac/field-notes")
+  await dialog.runPrimary()?.value
+  #expect(dialog.field.stringValue == "/sample/field-notes")
+  guard case .destination = dialog.step else { Issue.record("Missing clone confirmation"); return }
+  dialog.open(.newProject, input: "trail-map")
+  dialog.selectPublishForge(forge)
+  await dialog.runPrimary()?.value
+  #expect(calls == ["lookup github studio-mac/field-notes", "publish github /sample/trail-map studio-mac/trail-map"])
+}
+
+@Test @MainActor func newChatRefMenuRefreshesWithoutDiscardingSearch() throws {
+  let picker = DraftBranchPicker(Style(Preferences()), current: nil, selected: nil, state: .loading,
+    choose: { _ in }, retry: {})
+  picker.search("notes")
+  #expect(picker.visibleTitles.isEmpty)
+  let refs = [
+    Branch(name: "main", current: true, worktreePath: nil),
+    Branch(name: "field-notes", current: false, worktreePath: nil),
+  ]
+  picker.update(current: "main", state: .ready(refs))
+  #expect(picker.visibleTitles == ["field-notes"])
+  picker.update(current: nil, state: .failed("Offline"))
+  #expect(picker.visibleTitles == ["Try again"])
 }

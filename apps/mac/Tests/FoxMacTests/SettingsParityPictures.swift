@@ -156,7 +156,8 @@ struct SettingsParityPictures {
       (.general, 3), (.appearance, 7), (.chat, 4), (.keyboard, 19), (.voice, 2), (.agents, 3),
     ]
     #if FOX_STORE
-      let pages = common
+      let positions = Dictionary(uniqueKeysWithValues: common)
+      let pages = Settings.pages.map { ($0, positions[$0] ?? 1) }
     #else
       let pages = common + [(.threads, 4), (.tools, 1), (.learning, 1), (.permissions, 1)]
     #endif

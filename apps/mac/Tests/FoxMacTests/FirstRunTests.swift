@@ -241,8 +241,7 @@ import SwiftUI
     prefs.look = .fox
     app.workspace.apply(prefs)
     #if FOX_STORE
-      let storeWelcome = StoreWelcome()
-      storeWelcome.appearance = app.workspace.appearance
+      let storeWelcome = StoreWelcome(app.workspace.s)
       try await shot("launcher-store-link", app, storeWelcome)
       storeWelcome.method.selectedSegment = 1
       storeWelcome.change()

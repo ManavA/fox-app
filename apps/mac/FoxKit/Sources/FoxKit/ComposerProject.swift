@@ -24,10 +24,14 @@ extension RemoteServer {
 }
 
 extension RemoteServer {
-  package func cloneLinkedRepository(_ url: URL) async throws -> String {
+  package func draftProjectsRoot() async throws -> String? {
     struct Config: Decodable { let newProjectsRoot: String? }
     let config: Config = try await read(Wire.config, [String: String]())
-    guard let root = config.newProjectsRoot else {
+    return config.newProjectsRoot
+  }
+
+  package func cloneLinkedRepository(_ url: URL) async throws -> String {
+    guard let root = try await draftProjectsRoot() else {
       throw FoxClientError.rejected("This machine cannot clone from a link.")
     }
     let name = url.lastPathComponent.replacingOccurrences(of: "\\.git$", with: "", options: [.regularExpression, .caseInsensitive])
@@ -40,7 +44,34 @@ extension RemoteServer {
   }
 
   package func prepareLinkedCheckout(_ url: URL, cwd: String) async throws -> LinkedCheckout {
-    try await read("git.preparePullRequestThread", ["reference": url.absoluteString, "cwd": cwd, "mode": "worktree"])
+    try await prepareDraftCheckout(url.absoluteString, cwd: cwd, worktree: true)
+  }
+
+  package struct DraftPullRequest: Decodable, Sendable {
+    package let title, headBranch, baseBranch, state: String
+    package let number: Int
+  }
+
+  package func resolveDraftPullRequest(_ reference: String, cwd: String) async throws -> DraftPullRequest {
+    struct Result: Decodable, Sendable { let pullRequest: DraftPullRequest }
+    let result: Result = try await read("git.resolvePullRequest", ["reference": reference, "cwd": cwd])
+    return result.pullRequest
+  }
+
+  package func prepareDraftCheckout(_ reference: String, cwd: String, worktree: Bool) async throws -> LinkedCheckout {
+    try await read("git.preparePullRequestThread", [
+      "reference": reference, "cwd": cwd, "mode": worktree ? "worktree" : "local"
+    ])
+  }
+
+  package func createDraftRef(_ name: String, cwd: String) async throws -> String {
+    struct Input: Encodable {
+      let cwd, refName: String
+      let switchRef = true
+    }
+    struct Result: Decodable, Sendable { let refName: String }
+    let result: Result = try await read("vcs.createRef", Input(cwd: cwd, refName: name))
+    return result.refName
   }
 }
 
@@ -280,5 +311,132 @@ extension RemoteServer {
     let data = try await link.snapshot("subscribeProjectClones")
     let clones = try JSONDecoder().decode(Chunk<[Clone]>.self, from: data).values.flatMap { $0 }
     return clones.first(where: { $0.projectId == project }).map { ($0.phase, $0.error) }
+  }
+}
+
+package struct DraftPermissionPolicy: Decodable, Sendable {
+  package struct Limits: Decodable, Sendable {
+    package let maxRuntimeMode: String?
+    package init(maxRuntimeMode: String?) { self.maxRuntimeMode = maxRuntimeMode }
+  }
+
+  package let organization: String
+  package let limits: Limits?
+
+  package init(organization: String, limits: Limits?) {
+    self.organization = organization
+    self.limits = limits
+  }
+}
+
+package struct DraftPermissionLimit: Decodable, Sendable {
+  package let mode, reason: String
+  package init(mode: String, reason: String) {
+    self.mode = mode
+    self.reason = reason
+  }
+}
+
+extension RemoteServer {
+  package func draftPermissionPolicy() async throws -> DraftPermissionPolicy? {
+    struct Result: Decodable, Sendable { let managedPolicy: DraftPermissionPolicy? }
+    let result: Result = try await read(Wire.config, [String: String]())
+    return result.managedPolicy
+  }
+
+  package func draftPermissionLimits(_ instance: String, cwd: String) async throws -> [DraftPermissionLimit] {
+    struct Result: Decodable, Sendable { let limits: [DraftPermissionLimit] }
+    let result: Result = try await read("server.getProviderRuntimeModeLimits", ["instanceId": instance, "cwd": cwd])
+    return result.limits
+  }
+}
+
+package struct DraftRepository: Decodable, Sendable {
+  package let path, name, state: String
+  package let hasCommits: Bool?
+  package init(path: String, name: String, state: String, hasCommits: Bool?) {
+    self.path = path
+    self.name = name
+    self.state = state
+    self.hasCommits = hasCommits
+  }
+}
+
+extension RemoteServer {
+  package func draftRepositories(_ project: String?) async throws -> [DraftRepository] {
+    guard let project else { return [] }
+    struct Result: Decodable, Sendable { let folders: [DraftRepository] }
+    let result: Result = try await read("workspace.listFolders", ["projectId": project])
+    return result.folders
+  }
+}
+
+package struct DraftForge: Decodable, Sendable, Equatable {
+  package struct Auth: Decodable, Sendable, Equatable {
+    package struct Account: Decodable, Sendable, Equatable {
+      package let value: String?
+      package init(value: String?) { self.value = value }
+    }
+    package let status: String
+    package let account: Account?
+    package init(status: String, account: Account?) {
+      self.status = status
+      self.account = account
+    }
+  }
+  package let kind, label, status: String
+  package let auth: Auth
+  package init(kind: String, label: String, status: String, auth: Auth) {
+    self.kind = kind
+    self.label = label
+    self.status = status
+    self.auth = auth
+  }
+
+  package var canRead: Bool { status == "available" && auth.status != "unauthenticated" }
+  package var canPublish: Bool { status == "available" && auth.status == "authenticated" }
+}
+
+package struct DraftForgeRepository: Decodable, Sendable {
+  package let provider, nameWithOwner, url, sshUrl: String
+  package init(provider: String, nameWithOwner: String, url: String, sshUrl: String) {
+    self.provider = provider
+    self.nameWithOwner = nameWithOwner
+    self.url = url
+    self.sshUrl = sshUrl
+  }
+  package var cloneURL: String {
+    ["github", "forgejo", "tanstack-source", "cursor-origin"].contains(provider) ? url : sshUrl
+  }
+}
+
+extension RemoteServer {
+  package func draftForges() async throws -> (forges: [DraftForge], ghq: Bool) {
+    struct Result: Decodable, Sendable { let sourceControlProviders: [DraftForge] }
+    struct Config: Decodable, Sendable {
+      struct Settings: Decodable, Sendable {
+        let offeredSourceControlProviders: [String: Bool]?
+        let ghqCloneLayout: Bool?
+      }
+      let settings: Settings?
+    }
+    async let configuration: Config = read(Wire.config, [String: String]())
+    let discovery: Result = try await read("server.discoverSourceControl", [String: String]())
+    let settings = try await configuration.settings
+    let offered = discovery.sourceControlProviders.filter {
+      settings?.offeredSourceControlProviders?[$0.kind] ?? ($0.kind == "github")
+    }
+    return (offered, settings?.ghqCloneLayout == true)
+  }
+
+  package func draftLookupRepository(_ provider: String, repository: String) async throws -> DraftForgeRepository {
+    try await read("sourceControl.lookupRepository", ["provider": provider, "repository": repository])
+  }
+
+  package func draftPublishRepository(_ provider: String, cwd: String, repository: String) async throws {
+    struct Result: Decodable, Sendable { let repository: DraftForgeRepository }
+    let _: Result = try await read("sourceControl.publishRepository", [
+      "provider": provider, "cwd": cwd, "repository": repository, "visibility": "private",
+    ])
   }
 }

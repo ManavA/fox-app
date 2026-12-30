@@ -105,7 +105,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
     case secrets = "Secrets"
     case labs = "Labs"
     case about = "About"
-    case permissions = "Computer control"
+    #if FOX_STORE
+      case permissions = "Session access"
+    #else
+      case permissions = "Computer control"
+    #endif
     case learning = "Learning"
     case computers = "Environments"
     case tools = "Tools"

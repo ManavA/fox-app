@@ -111,6 +111,15 @@ final class Conversation: Surface, NSTextViewDelegate {
   var draftBranchPath: String?
   var draftBranchName: String?
   var draftBranches = DraftBranches.ready([])
+  var draftCheckoutIsRepo: Bool?
+  var draftRepositories = [DraftRepository]()
+  lazy var draftRepositoryButton: ActionButton = {
+    let button = s.button("Repositories", "folder.badge.gearshape") { [weak self] in self?.showDraftRepositories() }
+    button.font = s.font(-3)
+    button.imagePosition = .imageLeading
+    return button
+  }()
+  lazy var draftRepositoryBaseLabel = s.label("", -3, s.muted)
   var scratchTask: Task<Void, Never>?
   lazy var scratchLink: ActionButton = {
     let button = s.button("or start without a project") { [weak self] in self?.startWithoutProject() }
@@ -121,13 +130,17 @@ final class Conversation: Surface, NSTextViewDelegate {
   var isHero: Bool {
     draft.newChat != nil || (!draft.launched && hasSnapshot && transcript.items.isEmpty)
   }
-  lazy var heroHeading = s.label("", 15)
+  lazy var heroHeading = s.label("", 16)
   lazy var heroProject: ActionButton = {
-    let button = s.button("Open Folder") { [weak self] in self?.showDraftProjects() }
+    let button = s.button("Choose a project") { [weak self] in
+      guard let self else { return }
+      if hasPickableDraftProject || hasDraftProject { showDraftProjects() }
+      else { openDraftProjectDialog() }
+    }
     button.font = s.font(2, .medium)
     return button
   }()
-  var draftProjectPopover: NSPopover?
+  var draftFloatingMenu: DraftFloatingMenu?
   var draftLinkPort: DraftLinkPort?
   var draftFeedback: DraftFeedback?
   var retryDraft: (() -> Void)?
@@ -164,36 +177,26 @@ final class Conversation: Surface, NSTextViewDelegate {
     button.font = s.font(-3)
     return button
   }()
-  lazy var permission = Choice("Permissions", NewChatChoices.permissionNames, "") { [weak self] title in
-    guard let self, let index = NewChatChoices.permissionNames.firstIndex(of: title) else { return }
-    let mode = NewChatChoices.permissions[index]
-    if draft.newChat != nil {
-      draft.newChat?.permission = mode
-      refresh()
-    }
-    #if !FOX_STORE
-      if draft.newChat == nil, let remote = server as? RemoteServer {
-        let apply = {
-          self.changeChat {
-            try await remote.configureChat(self.id, permissions: mode)
-            self.existingCheckout = try await remote.composerCheckout(self.id)
-            self.refresh()
-          }
-        }
-        if mode == "approval-required" { apply() }
-        else {
-          confirmChat("Change permissions to \(title.lowercased())?",
-            "This sets permissions for agent work in this chat.", action: "Change Permissions", apply)
-        }
-      }
-    #endif
-  }
+  lazy var permission: ActionButton = {
+    let button = s.button("Permissions") { [weak self] in self?.showDraftPermissions() }
+    button.imagePosition = .imageLeading
+    button.contentTintColor = s.muted
+    button.font = s.font(-3)
+    return button
+  }()
+  var draftContextPopover: NSPopover?
+  var switchingDraftBranch = false
+  var draftPermissionIndex = 0
+  var draftPermissionPolicy: DraftPermissionPolicy?
+  var draftPermissionLimits: [DraftPermissionLimit] = []
+  var draftPermissionTarget: DraftPermissionTarget?
+  var draftPermissionTask: Task<Void, Never>?
   lazy var checkout: ActionButton = {
     let button = s.button("Current checkout", "folder") { [weak self] in
       guard let self else { return }
       loadDraftMachines()
       loadProjectTools()
-      draftCheckoutMenu().popUp(positioning: nil, at: .zero, in: checkout)
+      showDraftWorkspaceMenu()
     }
     button.imagePosition = .imageLeading
     button.alignment = .left
@@ -326,6 +329,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     attach = s.button("Attach files", "paperclip") {}
 
     send = s.button("Send", "arrow.up") {}
+    send.image = s.symbol("arrow.up", size: 15)?.withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
     send.alignment = .center
     stop = s.button("Stop", "stop.fill") {}
     chooseAgent = s.button("Choose agent") {}
@@ -409,15 +413,6 @@ final class Conversation: Surface, NSTextViewDelegate {
     stop.contentTintColor = s.red
     stop.isHidden = true
     chooseAgent.run = { [weak self] in self?.openAgentSettings?() }
-    for choice in [permission] {
-      choice.font = s.font(-3)
-      choice.isBordered = false
-      choice.contentTintColor = s.muted
-      (choice.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
-    }
-    for (index, name) in ["hand.raised", "pencil", "shield.lefthalf.filled", "lock.slash"].enumerated() {
-      permission.item(at: index)?.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
-    }
     heroHeading.alignment = .center
     refresh()
     draft.visible = self
@@ -429,10 +424,11 @@ final class Conversation: Surface, NSTextViewDelegate {
       if window == nil { speech.cancel() }
     #endif
     if window == nil {
+      draftContextPopover?.close()
+      draftContextPopover = nil
       modelPopover?.close()
       modelPopover = nil
-      draftProjectPopover?.close()
-      draftProjectPopover = nil
+      closeDraftFloatingMenu(restoreFocus: false)
     }
     if live && window != nil && draft.newChat == nil {
       listen()
@@ -628,8 +624,9 @@ final class Conversation: Surface, NSTextViewDelegate {
     #endif
     stop.isEnabled = online
     send.isEnabled =
-      online && !changingModel && !draft.sending && !draft.sendHeld && draft.heldAttachmentSend == nil
-      && (draft.newChat == nil || draft.pendingFirstMessage != nil || (canLaunchDraft && currentModel != nil))
+      online && !changingModel && !draft.sending && !draft.sendHeld && draft.heldAttachmentSend == nil && !switchingDraftBranch
+      && (draft.newChat == nil || draft.pendingFirstMessage != nil
+        || (canLaunchDraft && currentModel != nil && draftManagedPermissionDenial(draftPermissionIndex) == nil))
       && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty || draft.loadingFiles > 0)
     if case .approval = composerRequest.message?.detail {
@@ -656,10 +653,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     cancelQueuedEdit.isEnabled = !draft.sending
     contextLabel.stringValue = contextUsage?.percent.map { "\($0)% context" } ?? ""
     contextLabel.isHidden = !s.terminal || contextLabel.stringValue.isEmpty || draft.freshContext
-    let status = composerAvailability?.title
+    let status = composerAvailability?.title ?? (draft.newChat == nil ? nil : draftManagedPermissionDenial(draftPermissionIndex))
     sendingStatus.stringValue = status ?? ""
     sendingStatus.isHidden = status == nil
-    send.setAccessibilityLabel(status ?? (draft.queueEdit != nil ? "Update queued message" : working ? "Queue message" : "Submit message"))
+    send.setAccessibilityLabel(status ?? (draft.queueEdit != nil ? "Update queued message" : working ? "Queue message" : draft.newChat != nil ? "Send message" : "Submit message"))
     send.toolTip = send.accessibilityLabel()
     #if !FOX_STORE
       chatActions.isHidden = true
@@ -671,6 +668,13 @@ final class Conversation: Surface, NSTextViewDelegate {
     needsLayout = true
   }
   private func paintSend(hovering: Bool, pressing: Bool) {
+    if draft.newChat != nil {
+      let fill = send.isEnabled ? (hovering && !pressing ? s.sendHover : s.accent)
+        : s.text.withAlphaComponent(0.12)
+      send.paint(fill, Measures.sendSize / 2)
+      send.contentTintColor = send.isEnabled ? s.onAccent : s.muted
+      return
+    }
     let disabledFill = s.composerSurface.mixed(toward: s.text, amount: 0.12)
     let fill = !send.isEnabled ? disabledFill
       : pressing ? s.accent : hovering ? s.sendHover : s.accent
@@ -838,32 +842,44 @@ final class Conversation: Surface, NSTextViewDelegate {
       let triage = draft.newChat?.triage != nil
       let inline = !triage && hasDraftProject && (workspace?.bounds.width ?? bounds.width) >= 1024
         && bounds.width >= 650
+      let chooseProject = !triage && draft.newChat != nil && !hasDraftProject && !isScratchChat
       heroHeading.stringValue = triage ? "What went wrong?" : inline ? "What should we build in "
-        : hasDraftProject ? "What should we build?" : "What should we work on?"
+        : hasDraftProject ? "What should we build?" : chooseProject ? "to start" : "What should we work on?"
       let name = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
-      heroProject.title = inline ? (name ?? "Project") + "?" : isScratchChat ? "No project" : name ?? "Open Folder…"
-      let projectFont = s.font(inline ? 15 : -1, .medium)
+      heroProject.title = inline ? (name ?? "Project") + "?" : isScratchChat ? "No project"
+        : chooseProject ? (hasPickableDraftProject ? "Choose a project" : "Add a project") : name ?? "Choose a project"
+      heroProject.setAccessibilityLabel(heroProject.title)
+      let projectFont = s.font(inline || chooseProject ? 16 : -1, .medium)
       heroProject.font = projectFont
       let projectText = NSMutableAttributedString(string: heroProject.title,
         attributes: [.font: projectFont, .foregroundColor: s.text])
       if inline, projectText.length > 0 {
-        projectText.addAttribute(.font, value: s.font(15),
+        projectText.addAttribute(.font, value: s.font(16),
           range: NSRange(location: projectText.length - 1, length: 1))
+      }
+      if draftFloatingMenu?.anchor === heroProject {
+        let length = projectText.length - (inline ? 1 : 0)
+        if length > 0 { projectText.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 0, length: length)) }
       }
       heroProject.attributedTitle = projectText
       let projectWidth = min(290, ceil(projectText.size().width))
-      if inline {
+      if inline || chooseProject {
         let headingWidth = ceil((heroHeading.stringValue as NSString)
-          .size(withAttributes: [.font: s.font(15)]).width)
-        let start = floor(bounds.midX - (headingWidth + projectWidth) / 2)
+          .size(withAttributes: [.font: s.font(16)]).width)
+        let start = floor(bounds.midX - (headingWidth + projectWidth + 4) / 2)
         heroHeading.alignment = .left
         heroProject.alignment = .left
-        put(heroHeading, start, base - 84, headingWidth + 2, 38)
-        put(heroProject, start + headingWidth, base - 85, projectWidth + 4, 38)
+        if chooseProject {
+          put(heroProject, start, base - 84, projectWidth + 4, 38)
+          put(heroHeading, start + projectWidth + 4, base - 84, headingWidth + 2, 38)
+        } else {
+          put(heroHeading, start, base - 84, headingWidth + 2, 38)
+          put(heroProject, start + headingWidth + 4, base - 84, projectWidth + 4, 38)
+        }
       } else {
         heroHeading.alignment = .center
         heroProject.alignment = .center
-        put(heroHeading, 8, base - 76, bounds.width - 16, 38)
+        put(heroHeading, 8, base - 84, bounds.width - 16, 38)
         put(heroProject, bounds.midX - (projectWidth + 18) / 2, base - 39, projectWidth + 18, 27)
       }
       if triage {
@@ -873,8 +889,8 @@ final class Conversation: Surface, NSTextViewDelegate {
         put(triageMachine, x, base - 35, machine, 23)
         put(triageCommand, x + machine + 10, base - 36, command, 23)
       }
-      put(scratchLink, bounds.midX - 116, base - (inline ? 42 : 20), 232, 22)
-      if !inline && !scratchLink.isHidden {
+      put(scratchLink, bounds.midX - 116, base - (inline || chooseProject ? 39 : 20), 232, 22)
+      if !inline && !chooseProject && !scratchLink.isHidden {
         heroHeading.frame.origin.y -= 14
         heroProject.frame.origin.y -= 14
       }
@@ -897,20 +913,29 @@ final class Conversation: Surface, NSTextViewDelegate {
       put(draftRetry, composerX + w - retryWidth - 8, feedbackY, retryWidth, 28)
       put(draftLinkAlternative, composerX + w - 165, feedbackY + 31, 157, 23)
     }
-    draftFolder.isHidden = isScratchChat
     draftFolder.contentTintColor = s.muted
     draftFolder.isEnabled = !draft.sending && draft.pendingFirstMessage == nil && (draft.newChat != nil || online)
     if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden {
       let x = floor((bounds.width - w) / 2)
-      let rowY = base + h + Measures.composerContextGap
-      let choiceWidth = min(135, max(102, w / 4))
-      let folderWidth: CGFloat = draftFolder.isHidden ? 0 : 30
-      let branchWidth = min(125, branch.intrinsicContentSize.width + 6)
+      let rowY = base + h + Measures.composerContextGap + (isHero ? 2 : 0)
+      let choiceWidth = min(160, max(100, checkout.intrinsicContentSize.width + 14))
+      let folderWidth: CGFloat = draftFolder.isHidden ? 0 : 26
+      let permissionWidth = min(136, ceil(permission.intrinsicContentSize.width) + 16)
+      let branchWidth = min(125, ceil(branch.intrinsicContentSize.width) + 14)
       branch.alignment = .left
       put(checkout, x + 7, rowY, choiceWidth, Measures.composerContextHeight)
       put(draftFolder, x + w - folderWidth - 8, rowY, folderWidth, Measures.composerContextHeight)
-      put(permission, x + w - folderWidth - choiceWidth - 12, rowY, choiceWidth, Measures.composerContextHeight)
-      put(branch, isHero ? permission.frame.minX - branchWidth - 5 : x + 7, rowY, branchWidth, Measures.composerContextHeight)
+      put(permission, draftFolder.frame.minX - permissionWidth - 4, rowY, permissionWidth, Measures.composerContextHeight)
+      put(branch, isHero ? permission.frame.minX - branchWidth - 4 : x + 7, rowY, branchWidth, Measures.composerContextHeight)
+      if !draftRepositoryButton.isHidden {
+        let width = min(160, draftRepositoryButton.intrinsicContentSize.width + 14)
+        let right = branch.isHidden ? permission.frame.minX : branch.frame.minX
+        put(draftRepositoryButton, right - width - 4, rowY, width, Measures.composerContextHeight)
+      }
+      if !draftRepositoryBaseLabel.isHidden {
+        let width = min(320, draftRepositoryBaseLabel.intrinsicContentSize.width + 10)
+        put(draftRepositoryBaseLabel, draftRepositoryButton.frame.minX - width - 4, rowY, width, Measures.composerContextHeight)
+      }
       let tree = checkoutStatus?.workingTree
       let totals = tree?.files.reduce(into: (0, 0)) { result, file in
         result.0 += file.insertions
@@ -958,7 +983,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       + (attachmentHeight == 0 ? Measures.composerTextTop : Measures.composerAttachmentTextTop)
     let textInset = Measures.composerTextInset
     let editorInset = Measures.composerEditorInset
-    composer.put(hint, textInset, textY, w - 2 * textInset, s.size + 6)
+    composer.put(hint, textInset, textY + (isHero ? 2 : 0), w - 2 * textInset, s.size + 6)
     composer.put(scroll, editorInset, textY, w - 2 * editorInset, h - textY - Measures.composerEditorBottom)
     if canInlineFile {
       composer.put(files, textWidth + 22, textY - Measures.composerContextGap, 182, 24)
@@ -975,7 +1000,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       composer.put(microphone, right - Measures.composerMicrophoneSlot, y, Measures.composerMicrophoneWidth, actionHeight)
       composer.put(voiceStatus, 43, y + 5, 119, 19)
       composer.put(cancelVoiceDownload, 166, y, 113, actionHeight)
-      let trailing = right - Measures.composerOverflowSlot - Measures.composerMicrophoneSlot
+      microphone.isHidden = draft.newChat != nil && !speech.active
+      let trailing = right - Measures.composerOverflowSlot - (microphone.isHidden ? 0 : Measures.composerMicrophoneSlot)
     #else
       let trailing = right - Measures.composerOverflowSlot
     #endif

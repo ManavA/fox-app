@@ -215,7 +215,7 @@ extension Conversation {
     }
   }
 
-  private func waitForLinkedClone(_ project: String, remote: RemoteServer) async throws {
+  func waitForLinkedClone(_ project: String, remote: RemoteServer) async throws {
     let clock = ContinuousClock()
     let deadline = clock.now + .seconds(180)
     while clock.now < deadline {

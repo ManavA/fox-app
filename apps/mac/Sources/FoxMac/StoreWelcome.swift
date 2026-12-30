@@ -17,8 +17,7 @@
     var pair: ((URL) -> Void)?
     var resume: ((Destination) -> Void)?
 
-    init() {
-      let s = Style(Preferences())
+    init(_ s: Style = Style(Preferences())) {
       canvas = s.canvas
       heading = s.label("Welcome to FoxApp", 12, nil, .semibold)
       instructions = NSTextField(wrappingLabelWithString: "")
@@ -27,6 +26,7 @@
       sample = s.button("Try a sample project") {}
       policy = s.button("Privacy Policy") { StoreWelcome.privacy() }
       super.init(frame: .zero)
+      appearance = s.appearance
       paint(s.canvas)
       logo.image = NSApp.applicationIconImage
       heading.alignment = .center
@@ -50,6 +50,7 @@
       recent.target = self
       recent.action = #selector(reconnect)
       recent.setAccessibilityLabel("Recent servers")
+      recent.isHidden = true
       submit.run = { [weak self] in
         guard let self else { return }
         do {
