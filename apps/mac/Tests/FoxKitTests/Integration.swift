@@ -29,7 +29,10 @@ import Testing
     .enabled(if: ProcessInfo.processInfo.environment["FOX_KIT_LIVE"] == "1"),
     .timeLimit(.minutes(1)))
   func liveReplay() async throws { try await isolatedServer(exercise) }
-
+  @Test(
+    .enabled(if: ProcessInfo.processInfo.environment["FOX_KIT_LIVE"] == "1"),
+    .timeLimit(.minutes(1)))
+  func discoverRunningOwner() async throws { try await isolatedServer(nil) }
   @Test(
     .enabled(if: ProcessInfo.processInfo.environment["FOX_TERM_LIVE"] == "1"),
     .timeLimit(.minutes(1)))
@@ -37,7 +40,9 @@ import Testing
     try await isolatedServer(terminalViewers, built: true)
   }
 
-  private func isolatedServer(_ run: (URL) async throws -> Void, built: Bool = false) async throws {
+  private func isolatedServer(_ run: ((URL) async throws -> Void)?, built: Bool = false)
+    async throws
+  {
     let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       .deletingLastPathComponent().deletingLastPathComponent()
     let tmp = mac.appending(path: ".build/replay-" + UUID().uuidString)
@@ -49,11 +54,13 @@ import Testing
     let process = Process()
     process.currentDirectoryURL = mac.deletingLastPathComponent().deletingLastPathComponent()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = [
-      "node", built ? "apps/server/dist/bin.mjs" : "apps/server/src/bin.ts", "--host", "127.0.0.1",
-      "--port", String(port),
-      "--dev-url", base, "--auto-bootstrap-project-from-cwd", work.path,
-    ]
+    process.arguments =
+      [
+        "node", built ? "apps/server/dist/bin.mjs" : "apps/server/src/bin.ts", "--host",
+        "127.0.0.1", "--port", String(port),
+      ] + (run == nil ? [] : ["--dev-url", base]) + [
+        "--auto-bootstrap-project-from-cwd", work.path,
+      ]
     process.environment = [
       "PATH": ProcessInfo.processInfo.environment["PATH"] ?? "",
       "HOME": tmp.path, "TMPDIR": tmp.path, "SHELL": "/bin/sh",
@@ -66,13 +73,19 @@ import Testing
     try process.run()
     defer {
       if process.isRunning { process.terminate() }
-      process.waitUntilExit()
+      process.reap()
     }
     for try await line in pipe.fileHandleForReading.bytes.lines {
       guard let range = line.range(of: "pairingUrl: ") else { continue }
       let raw = String(line[range.upperBound...])
       guard raw.hasPrefix(base + "/pair#token="), let link = URL(string: raw) else {
         throw FoxClientError.invalidEndpoint
+      }
+      guard let run else {
+        let owner = try await LocalOwner.discover(override: tmp.appending(path: "server").path)
+        #expect(owner?.pid == process.processIdentifier)
+        #expect(owner?.base.port == port)
+        return
       }
       try await run(link)
       return
@@ -87,6 +100,8 @@ import Testing
     var shell = server.shell().makeAsyncIterator()
     let initial = try #require(try await shell.next())
     let project = try #require(initial.projects.first)
+    #expect(try await server.providers().contains { $0.instanceId == "devReplay" })
+    _ = try await server.folders(project.path + "/")
     let id = UUID().uuidString
     var mirror = server.shell().makeAsyncIterator()
     #expect(try await mirror.next() == initial)
@@ -101,6 +116,8 @@ import Testing
     #expect(rows.isEmpty)
     let mirrored = try #require(try await mirror.next())
     #expect(mirrored.chats.contains { $0.id == id })
+    try await server.send(.selectModel(id, .init(instanceId: "devReplay", model: "multi-turn")))
+    try await server.send(.markRead(id, true))
     try await server.send(.message(id, text: "First sample"))
     var messages: [ChatMessage] = []
     while let update = try await chat.next() {
@@ -111,7 +128,13 @@ import Testing
     }
     try await server.send(.stop(id))
 
-    let term = server.terminal(TerminalRef(chatID: id), size: TerminalSize(cols: 80, rows: 24))
+    let ref = TerminalRef(chatID: id)
+    let grid = TerminalSize(cols: 80, rows: 24)
+    try await server.send(.openTerminal(ref, cwd: project.path, size: grid))
+    var tabs = server.terminals().makeAsyncIterator()
+    let open = try #require(try await tabs.next())
+    #expect(open.contains { $0.ref == ref })
+    let term = server.terminal(ref, size: grid)
     var events = term.events().makeAsyncIterator()
     guard case .snapshot = try await events.next() else { throw FoxClientError.invalidFrame }
     try await term.write(Data("echo $((181+322))ready\r".utf8))
@@ -168,8 +191,133 @@ import Testing
       throw FoxClientError.invalidFrame
     }
     #expect(history.filter { $0.role == .user }.map(\.id) == messages.map(\.id))
+    try await server.send(.closeTerminal(ref))
     try await server.send(.archive(id))
     try await server.send(.unarchive(id))
+    await server.notify(.sleep)
+    await server.notify(.wake)
+    while let state = await states.next() { if case .ready = state { break } }
+    await server.notify(.networkChanged)
+    let base = try Endpoint(link: link).base
+    let store = MemoryStore()
+    let token = try await server.pairingToken()
+    let model = FoxModel(instanceId: "devReplay", model: "multi-turn")
+    let other = try RemoteServer(
+      base: base, credential: .pairing(token), model: model, store: store)
+    var second = other.connection().makeAsyncIterator()
+    var info: ServerInfo?
+    while let state = await second.next() {
+      if case .ready(let value) = state {
+        info = value
+        break
+      }
+    }
+    let session = try #require(info?.sessionID)
+    try await other.refresh()
+    let restored = try RemoteServer(
+      base: base, credential: .stored, model: model, expectedEnvironmentID: info?.environmentID,
+      store: store)
+    var third = restored.shell().makeAsyncIterator()
+    #expect(try await third.next() != nil)
+    try await server.revoke(sessionID: session)
+    let expired = try RemoteServer(
+      base: base, credential: .stored, model: model, expectedEnvironmentID: info?.environmentID,
+      store: store)
+    var last = ConnectionState.connecting
+    for await state in expired.connection() {
+      last = state
+      if case .ready = state { break }
+    }
+    #expect(last == .needsPairing)
+    #expect(await store.data == nil)
+    let nested = URL(filePath: project.path).appending(path: "subproject")
+    try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: false)
+    let newID = UUID().uuidString
+    try await server.send(.newProject(id: newID, title: "Nested", path: nested.path))
+    while let value = try await shell.next() {
+      if value.projects.contains(where: { $0.id == newID }) { break }
+    }
+    try await server.send(.delete(id))
+    try await server.signOut()
+  }
+#endif
+
+private actor MemoryStore: SessionStore {
+  var data: Data?
+  func load(base: URL, environmentID: String) -> Data? { data }
+  func save(_ value: Data?, base: URL, environmentID: String) { data = value }
+}
+
+#if os(macOS)
+  @Test(
+    .enabled(if: ProcessInfo.processInfo.environment["FOX_KIT_LIVE"] == "1"),
+    .timeLimit(.minutes(1)))
+  func localRelay() async throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let process = Process()
+    let input = Pipe()
+    let output = Pipe()
+    process.currentDirectoryURL = root.appending(path: "infra/relay")
+    process.executableURL = URL(filePath: "/usr/bin/env")
+    process.standardInput = input
+    process.standardOutput = output
+    process.environment = [
+      "PATH": ProcessInfo.processInfo.environment["PATH"] ?? "",
+      "HOME": root.appending(path: "apps/mac/.build").path, "T3CODE_TELEMETRY_ENABLED": "false",
+      "T3CODE_NO_BROWSER": "1",
+    ]
+    // The repository's story handler accepts real HTTP requests in process. No public DNS or cloud account.
+    process.arguments = [
+      "node", "--input-type=module", "-e",
+      #"""
+      import * as Story from "./testkit/story/Story.ts";
+      import * as Effect from "effect/Effect";
+      import * as TestClock from "effect/testing/TestClock";
+      import {createInterface} from "node:readline";
+      const lines=createInterface({input:process.stdin})[Symbol.asyncIterator]();
+      const story=Story.make({startTime:Date.now()});
+      const host=Story.Host.ref("env-kit"),user=Story.User.ref("kit");
+      const serve=Story.do("native connect",({ctx})=>Effect.gen(function*(){
+        for(let i=0;i<2;i++){
+          const line=yield* Effect.promise(()=>lines.next());
+          if(line.done) return;
+          const {path,headers,body}=JSON.parse(line.value);
+          const res=yield* ctx.fetch(path,{method:"POST",headers,body});
+          console.log(JSON.stringify([res.status,res.text]));
+        }
+      }));
+      await Effect.runPromise(story(Story.User.link(user,host),serve).pipe(Effect.provide(TestClock.layer())));
+      """#,
+    ]
+    try process.run()
+    defer {
+      try? input.fileHandleForWriting.close()
+      if process.isRunning { process.terminate() }
+      process.reap()
+    }
+    let relay = try RelayClient(issuer: #require(URL(string: "https://relay.example.test")))
+    var lines = output.fileHandleForReading.bytes.lines.makeAsyncIterator()
+    let route = try await relay.resolve("env-kit", "session-kit") { req in
+      let payload: [String: Any] = [
+        "path": req.url!.path, "headers": req.allHTTPHeaderFields ?? [:],
+        "body": String(decoding: req.httpBody!, as: UTF8.self),
+      ]
+      try input.fileHandleForWriting.write(
+        contentsOf: JSONSerialization.data(withJSONObject: payload) + Data([10]))
+      guard let line = try await lines.next(),
+        let fields = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [Any],
+        fields.count == 2, let status = fields.first as? Int, let body = fields.last as? String
+      else { throw FoxClientError.invalidFrame }
+      guard status == 200 else { throw FoxClientError.rejected("Relay HTTP \(status)") }
+      return Data(body.utf8)
+    }
+    #expect(route.base.scheme == "https")
+    guard case .pairing(let token) = route.credential else {
+      Issue.record("Missing bootstrap")
+      return
+    }
+    #expect(!token.isEmpty)
   }
 
   private func terminalViewers(_ link: URL) async throws {
@@ -261,5 +409,16 @@ import Testing
     #expect(lines == burst)
     #expect(dropped && grid == small)
     print("Live terminal: 94x30 shared, 60x18 takeover, offline output and resume checked")
+  }
+#endif
+
+#if os(macOS)
+  extension Process {
+    // waitUntilExit can miss the exit on a cooperative thread and never return.
+    fileprivate func reap() {
+      let limit = Date(timeIntervalSinceNow: 5)
+      while isRunning, Date() < limit { usleep(20_000) }
+      if isRunning { kill(processIdentifier, SIGKILL) }
+    }
   }
 #endif

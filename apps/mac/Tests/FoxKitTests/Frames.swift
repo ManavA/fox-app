@@ -77,3 +77,143 @@ private let frames = #"""
     orchestrationProtocolVersion: Wire.version)
   #expect(throws: FoxClientError.environmentChanged) { try other.validate(expectedID: "a") }
 }
+
+@Test func runtimeRows() throws {
+  for type in ["approval_request", "reasoning"] {
+    let data = Data(
+      #"{"id":"i","type":"\#(type)","requestId":"r","prompt":"Check?","text":"Thinking","status":"running"}"#
+        .utf8)
+    #expect(try JSONDecoder().decode(WireItem.self, from: data).row != nil)
+  }
+}
+
+#if os(macOS)
+  @Test func ownershipEvidence() throws {
+    let r = LocalOwner.Record(
+      version: 1, port: 18090, pid: 42, ownerId: nil, devUrl: nil, serverVersion: "1",
+      startedAt: "2026-01-01T00:00:00.000Z", origin: "http://127.0.0.1:18090", serviceManaged: nil)
+    let then = Date(timeIntervalSince1970: 1_767_225_600)
+    #expect(try r.verify(processStart: then, listener: 42, lock: 42).port == 18090)
+    for (start, pid, lock) in [
+      (Optional(then.addingTimeInterval(60)), Int32(42), Optional(Int32(42))), (nil, 42, 42),
+      (then, 43, 42), (then, 42, nil),
+    ] {
+      #expect(throws: FoxClientError.invalidEndpoint) {
+        try r.verify(processStart: start, listener: pid, lock: lock)
+      }
+    }
+    #expect(
+      try LocalOwner.stateDirectory(
+        home: URL(filePath: "/sample"), override: "~/work", development: true
+      ).path == "/sample/work/userdata")
+  }
+#endif
+
+@Test func queuedDelivery() throws {
+  let data = Data(
+    #"{"kind":"snapshot","snapshotSequence":10,"projection":{"runs":[{"id":"r","status":"queued","userMessageId":"m"}],"messages":[{"id":"m","role":"user","text":"Wait","streaming":false,"runId":"r","createdAt":"2026-01-01T00:00:00.000Z"}],"turnItems":[]}}"#
+      .utf8)
+  var cursor = Cursor()
+  guard case .snapshot(let rows) = cursor.apply(try JSONDecoder().decode(WireChat.self, from: data))
+  else {
+    Issue.record("No snapshot")
+    return
+  }
+  #expect(rows.first?.state == .queued)
+  let change = Data(
+    #"{"kind":"event","sequence":11,"event":{"type":"run.updated","payload":{"id":"r","status":"running","userMessageId":"m"}}}"#
+      .utf8)
+  guard case .upsert(let row) = cursor.apply(try JSONDecoder().decode(WireChat.self, from: change))
+  else {
+    Issue.record("No promotion")
+    return
+  }
+  #expect(row.state == .running)
+}
+
+@MainActor @Test func isolatedCache() async throws {
+  let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().appending(path: ".build/" + UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let key = Data(repeating: 1, count: 32)
+  let cache = try SnapshotCache(directory: root, environmentID: "a", key: key)
+  let view = ChatViewState("chat")
+  let item = ChatMessage(id: "x", role: .assistant, text: "Hi", createdAt: Date())
+  try await cache.save([item], id: view.id)
+  try await cache.save(ShellState())
+  #expect(await cache.shell()?.stale == true)
+  let saved = try #require(await cache.messages(view.id))
+  view.apply(.snapshot(saved))
+  let original = try #require(view.rows.first)
+  var next = item
+  next.text = "Hi there"
+  view.apply(.upsert(next))
+  #expect(view.stale && view.rows.first === original && original.message.text == next.text)
+  let other = try SnapshotCache(directory: root, environmentID: "b", key: key)
+  #expect(await other.messages(view.id) == nil)
+  let rotated = try SnapshotCache(
+    directory: root, environmentID: "a", key: Data(repeating: 2, count: 32))
+  #expect(await rotated.shell() == nil)
+}
+
+@Test func sharedSupervisor() async throws {
+  let pool = ServerPool()
+  let base = try #require(URL(string: "https://example.test"))
+  let model = FoxModel(instanceId: "devReplay", model: "multi-turn")
+  let first = try await pool.server(
+    environmentID: "a", base: base, credential: .stored, model: model)
+  let second = try await pool.server(
+    environmentID: "a", base: base, credential: .stored, model: model)
+  #expect(first === second)
+  await pool.notify(.background)
+  await pool.notify(.sleep)
+  await pool.notify(.wake)
+  await pool.notify(.networkChanged)
+  var states = first.connection().makeAsyncIterator()
+  #expect(await states.next() == .waiting(retryAt: .distantFuture))
+  await pool.remove("a")
+}
+
+@Test func multipleAnswers() throws {
+  let value = WireAnswer(
+    type: Wire.runtimeRequestRespond, commandId: "c", threadId: "t", requestId: "r",
+    answers: ["a": .text("custom"), "b": .choices([]), "c": .choices(["one", "two"])],
+    decision: nil, feedback: nil)
+  let data = try JSONEncoder().encode(value)
+  let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  let answers = try #require(fields["answers"] as? [String: Any])
+  #expect(answers["b"] as? [String] == [])
+  #expect(answers["c"] as? [String] == ["one", "two"])
+  #expect(answers["a"] as? String == "custom")
+}
+
+@Test func rollbackRows() throws {
+  let input =
+    #"{"kind":"snapshot","snapshotSequence":1,"projection":{"runs":[{"id":"r","status":"completed","userMessageId":"m"}],"messages":[{"id":"m","role":"user","text":"Hi","createdAt":"","runId":"r","streaming":false}],"turnItems":[{"id":"i","runId":"r","type":"reasoning","text":"Plan"}]}}"#
+  let event =
+    #"{"kind":"event","sequence":2,"event":{"type":"run.updated","payload":{"id":"r","status":"rolled_back","userMessageId":"m"}}}"#
+  func decode(_ text: String) throws -> WireChat {
+    try JSONDecoder().decode(WireChat.self, from: Data(text.utf8))
+  }
+  var cursor = Cursor()
+  _ = cursor.apply(try decode(input))
+  var removed = Set<String>()
+  cursor.changes(try decode(event)) { if case .remove(let key) = $0 { removed.insert(key) } }
+  #expect(removed == ["m", "i"])
+  #expect(
+    cursor.apply(try decode(input.replacingOccurrences(of: "completed", with: "rolled_back")))
+      == .snapshot([]))
+}
+
+@MainActor @Test func rejectUnboundPreview() async throws {
+  let root = URL(filePath: #filePath).deletingLastPathComponent()
+  let cache = try SnapshotCache(
+    directory: root, environmentID: "a", key: Data(repeating: 1, count: 32))
+  let view = ChatViewState("t")
+  view.apply(.snapshot([.init(id: "m", role: .user, text: "old", createdAt: .now)]))
+  let server = try RemoteServer(
+    base: #require(URL(string: "https://example.test")), credential: .stored,
+    model: .init(instanceId: "test", model: "test"), expectedEnvironmentID: "b")
+  await view.run(server, cache: cache)
+  #expect(view.rows.isEmpty && view.error == .environmentChanged)
+}

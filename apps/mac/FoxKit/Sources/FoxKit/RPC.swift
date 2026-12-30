@@ -23,6 +23,7 @@ private func request<T: Encodable>(_ id: String, _ tag: String, _ payload: T) th
 
 private final class Subscription {
   let feed: Feed
+  var terminals: [TerminalInfo] = []
   var cursor = Cursor()
   var size: TerminalSize?
   var id: String = ""
@@ -30,13 +31,14 @@ private final class Subscription {
 
   func start(_ shell: ShellProjection) throws -> String {
     switch feed {
+    case .terminals: return try request(id, Wire.terminals, [String: String]())
     case .shell:
       return try request(
         id, Wire.shell,
         WireShellInput(
           afterSequence: shell.cursor.after, eventLogId: shell.cursor.log,
           requestCompletionMarker: true))
-    case .chat(let chat, _):
+    case .chat(let chat, _), .timeline(let chat, _):
       return try request(
         id, Wire.chat,
         WireChatInput(
@@ -60,13 +62,30 @@ private final class Subscription {
   ) throws {
     let decoder = JSONDecoder()
     switch feed {
+    case .terminals(let c):
+      for item in try decoder.decode(Chunk<TerminalChange>.self, from: data).values {
+        if let all = item.terminals {
+          terminals = all
+        } else if let terminal = item.terminal {
+          terminals.removeAll { $0.ref == terminal.ref }
+          terminals.append(terminal)
+        } else if item.type == "remove" {
+          terminals.removeAll { $0.threadId == item.threadId && $0.terminalId == item.terminalId }
+        }
+      }
+      c.yield(terminals)
     case .shell:
       for item in try decoder.decode(Chunk<WireShell>.self, from: data).values {
         if shell.apply(item) { for c in observers.values { c.yield(shell.state) } }
       }
+    case .timeline(_, let c):
+      for item in try decoder.decode(Chunk<WireChat>.self, from: data).values {
+        cursor.changes(item) { c.yield(.change($0)) }
+        if item.kind == "synchronized" { c.yield(.stale(false)) }
+      }
     case .chat(_, let c):
       for item in try decoder.decode(Chunk<WireChat>.self, from: data).values {
-        if let change = cursor.apply(item) { c.yield(change) }
+        cursor.changes(item) { c.yield($0) }
       }
     case .terminal(_, _, let c):
       for item in try decoder.decode(Chunk<WireTerminal>.self, from: data).values {
@@ -105,13 +124,18 @@ actor Link {
   private var listeners: [UUID: AsyncStream<ConnectionState>.Continuation] = [:]
   private var feeds: [UUID: Subscription] = [:]
   private var socket: URLSessionWebSocketTask?
+  private var asleep = false
+  private var background = false
+  private var paused: CheckedContinuation<Void, Never>?
+  private var retry: Task<Void, Error>?
+  private var probe: Task<Void, Never>?
   private var runner: Task<Void, Never>?
   private var state: ConnectionState = .connecting {
     didSet { for c in listeners.values { c.yield(state) } }
   }
   private var stopped: FoxClientError?
   private var serial = 0
-  private var pending: [String: CheckedContinuation<Void, Error>] = [:]
+  private var pending: [String: CheckedContinuation<Data, Error>] = [:]
   private var awaitingPong = false
 
   init(auth: SignIn, model: FoxModel) {
@@ -149,6 +173,12 @@ actor Link {
       if shell.cursor.sequence != nil { c.yield(shell.state) }
       if feeds[shellKey] != nil { return }
       key = shellKey
+    case .terminals(let c):
+      key = UUID()
+      c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
+    case .timeline(_, let c):
+      key = UUID()
+      c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
     case .chat(_, let c):
       key = UUID()
       c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
@@ -172,7 +202,10 @@ actor Link {
 
   private func remove(_ key: UUID) async {
     if observers.removeValue(forKey: key) != nil {
-      if observers.isEmpty { await remove(shellKey) }
+      if observers.isEmpty {
+        shell.state.stale = true
+        await remove(shellKey)
+      }
       return
     }
     listeners[key] = nil
@@ -210,6 +243,9 @@ actor Link {
   }
 
   func call<T: Encodable & Sendable>(_ tag: String, _ payload: T) async throws {
+    _ = try await response(tag, payload)
+  }
+  func response<T: Encodable & Sendable>(_ tag: String, _ payload: T) async throws -> Data {
     guard let socket else { throw stopped ?? FoxClientError.disconnected }
     try Task.checkCancellation()
     let id = next()
@@ -219,7 +255,7 @@ actor Link {
       fail(id)
     }
     defer { deadline.cancel() }
-    try await withTaskCancellationHandler {
+    return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { c in
         pending[id] = c
         Task {
@@ -237,6 +273,32 @@ actor Link {
   private func fail(_ id: String) {
     pending.removeValue(forKey: id)?.resume(throwing: FoxClientError.disconnected)
   }
+  func notify(_ signal: ServerSignal) async {
+    guard stopped == nil else { return }
+    switch signal {
+    case .sleep: asleep = true
+    case .background: background = true
+    case .wake: asleep = false
+    case .foreground: background = false
+    case .networkChanged: break
+    }
+    retry?.cancel()
+    if asleep || background {
+      state = .waiting(retryAt: .distantFuture)
+      disconnect()
+      return
+    }
+    paused?.resume()
+    paused = nil
+    guard let socket else { return }
+    probe?.cancel()
+    awaitingPong = true
+    probe = Task {
+      do { try await Task.sleep(for: .seconds(3)) } catch { return }
+      if awaitingPong && self.socket === socket { socket.cancel() }
+    }
+    do { try await socket.send(.string(#"{"_tag":"Ping"}"#)) } catch { socket.cancel() }
+  }
   private func connect() {
     guard runner == nil else { return }
     runner = Task { await run() }
@@ -245,6 +307,12 @@ actor Link {
   private func run() async {
     var delay = 0.25
     while !Task.isCancelled {
+      if asleep || background {
+        state = .waiting(retryAt: .distantFuture)
+        await withCheckedContinuation { paused = $0 }
+        guard stopped == nil else { return }
+        continue
+      }
       state = .connecting
       let began = ContinuousClock.now
       do {
@@ -253,9 +321,13 @@ actor Link {
           ws.cancel()
           return
         }
+        if asleep || background {
+          ws.cancel()
+          continue
+        }
         try await serve(ws, info)
       } catch let failure as FoxClientError where failure != .disconnected {
-        state = failure == .needsPairing ? .needsPairing : .failed(String(describing: failure))
+        state = failure == .needsPairing ? .needsPairing : .failed(failure.localizedDescription)
         close(failure)
         return
       } catch is DecodingError {
@@ -267,10 +339,13 @@ actor Link {
       }
       disconnect()
       guard stopped == nil else { return }
+      if asleep || background { continue }
       if began.duration(to: .now) > .seconds(30) { delay = 0.25 }
       let pause = Double.random(in: delay / 2...delay)
       state = .waiting(retryAt: Date().addingTimeInterval(pause))
-      try? await Task.sleep(for: .seconds(pause))
+      retry = Task { try await Task.sleep(for: .seconds(pause)) }
+      try? await retry?.value
+      retry = nil
       delay = min(delay * 2, 15)
     }
   }
@@ -281,6 +356,13 @@ actor Link {
     let heartbeat = Task {
       while !Task.isCancelled {
         try await Task.sleep(for: .seconds(15))
+        do { try await auth.renewIfNeeded() } catch FoxClientError.needsPairing {
+          try? await signOut()
+          return
+        } catch {
+          ws.cancel()
+          return
+        }
         if awaitingPong {
           ws.cancel()
           return
@@ -303,8 +385,11 @@ actor Link {
       case .data(let bytes): data = bytes
       @unknown default: continue
       }
+      guard !asleep, !background, stopped == nil else { return }
       let frame = try JSONDecoder().decode(Frame.self, from: data)
       if frame._tag == "Pong" {
+        probe?.cancel()
+        probe = nil
         awaitingPong = false
         if socket == nil {
           socket = ws
@@ -318,7 +403,7 @@ actor Link {
       if frame._tag == "Exit" {
         let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : .rejected("RPC")
         if let c = pending.removeValue(forKey: id) {
-          if let error { c.resume(throwing: error) } else { c.resume() }
+          if let error { c.resume(throwing: error) } else { c.resume(returning: data) }
         } else if let key = feeds.first(where: { $0.value.id == id })?.key {
           finish(key, error)
         }
@@ -332,16 +417,38 @@ actor Link {
       }
     }
   }
+  func signOut() async throws {
+    state = .needsPairing
+    close(.needsPairing)
+    try await auth.forget()
+  }
+  func pairingToken() async throws -> String { try await auth.pairingToken() }
+  func revoke(_ id: String) async throws { try await auth.revoke(id) }
+  func refresh() async throws {
+    do { _ = try await auth.refresh() } catch FoxClientError.needsPairing {
+      try await signOut()
+      throw FoxClientError.needsPairing
+    }
+  }
   func cut() { socket?.cancel() }
   private func disconnect() {
+    probe?.cancel()
+    probe = nil
     cut()
+    shell.state.stale = true
     socket = nil
     for id in Array(pending.keys) { fail(id) }
-    for sub in feeds.values { sub.id = "" }
+    for sub in feeds.values {
+      if case .timeline(_, let c) = sub.feed { c.yield(.stale(true)) }
+      sub.id = ""
+    }
   }
   func close(_ error: FoxClientError = .disconnected) {
     stopped = error
     runner?.cancel()
+    retry?.cancel()
+    paused?.resume()
+    paused = nil
     disconnect()
     for key in Array(feeds.keys) { finish(key, error) }
     for c in listeners.values { c.finish() }

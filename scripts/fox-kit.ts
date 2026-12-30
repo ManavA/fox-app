@@ -69,6 +69,13 @@ export const generate = Effect.gen(function* () {
     "message.dispatch",
     "thread.stop",
     "runtime-request.respond",
+    "thread.delete",
+    "thread.model-selection.set",
+    "thread.visit",
+    "thread.mark-unread",
+    "queued-run.edit",
+    "queued-message.promote-to-steer",
+    "checkpoint.rollback",
   ];
   const commandShape = (name: string) => {
     const found = command.anyOf?.find((x) => x.properties?.type?.enum?.[0] === name);
@@ -108,6 +115,12 @@ export const generate = Effect.gen(function* () {
     shell: o.ORCHESTRATION_V2_WS_METHODS.subscribeShell,
     chat: o.ORCHESTRATION_V2_WS_METHODS.subscribeThread,
     dispatch: o.ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+    config: WS_METHODS.serverGetConfig,
+    browse: WS_METHODS.filesystemBrowse,
+    mutate: WS_METHODS.projectsMutate,
+    terminals: WS_METHODS.subscribeTerminalMetadata,
+    open: WS_METHODS.terminalOpen,
+    close: WS_METHODS.terminalClose,
     attach: WS_METHODS.terminalAttach,
     write: WS_METHODS.terminalWrite,
     resize: WS_METHODS.terminalResize,
@@ -145,13 +158,13 @@ export const generate = Effect.gen(function* () {
         "Send",
         commandShape("message.dispatch"),
         "type commandId threadId createdBy creationSource messageId text attachments dispatchMode",
-        { attachments: "[String]", dispatchMode: "[String: String]" },
+        { attachments: "[Attachment]", dispatchMode: "[String: String]" },
       ),
       record(
         "Answer",
         commandShape("runtime-request.respond"),
-        "type commandId threadId requestId answers",
-        { answers: "[String: String]" },
+        "type commandId threadId requestId answers decision feedback",
+        { decision: "ApprovalDecision", answers: "[String: QuestionAnswer]" },
       ),
       record("Rename", commandShape("thread.metadata.update"), "type commandId threadId title"),
       record(
@@ -168,9 +181,17 @@ export const generate = Effect.gen(function* () {
       record("Pending", document(o.OrchestrationV2PendingRuntimeRequestSummary), "id"),
       record(
         "Thread",
-        shapes.Thread,
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath",
-        { lineage: "WireLineage", pendingRuntimeRequest: "WirePending", status: "String" },
+        {
+          ...shapes.Thread,
+          required: shapes.Thread.required?.filter((k) => k !== "modelSelection") ?? [],
+        },
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt latestRunCompletedAt latestRunQuiet lastResultAt",
+        {
+          modelSelection: "FoxModel",
+          lineage: "WireLineage",
+          pendingRuntimeRequest: "WirePending",
+          status: "String",
+        },
       ),
       record("Snapshot", shapes.Snapshot, "snapshotSequence eventLogId projects threads", {
         projects: "[WireProject]",
@@ -191,18 +212,54 @@ export const generate = Effect.gen(function* () {
         projection: "WireProjection",
         event: "WireEvent",
       }),
-      record("Projection", shapes.Projection, "messages turnItems", {
-        messages: "[WireMessage]",
-        turnItems: "[WireItem]",
+      record("Run", document(o.OrchestrationV2Run), "id status userMessageId", {
+        status: "String",
       }),
-      record("Message", shapes.Message, "id role text streaming createdAt"),
-      record("Option", question.properties?.options?.items ?? {}, "label"),
-      record("Question", question, "id question options", { options: "[WireOption]" }),
+      record(
+        "Projection",
+        { ...shapes.Projection, required: ["messages", "turnItems"] },
+        "messages turnItems runs",
+        {
+          runs: "[WireRun]",
+          messages: "[WireMessage]",
+          turnItems: "[WireItem]",
+        },
+      ),
+      record(
+        "Message",
+        {
+          ...shapes.Message,
+          required: shapes.Message.required?.filter((k) => k !== "attachments") ?? [],
+        },
+        "id role text streaming createdAt runId attachments",
+        { attachments: "[Attachment]" },
+      ),
+      record(
+        "Option",
+        { ...question.properties?.options?.items, required: ["label"] },
+        "label value description",
+      ),
+      record(
+        "Question",
+        question,
+        "id question options allowCustomAnswer multiSelect required minSelections initialAnswer",
+        {
+          options: "[WireOption]",
+        },
+      ),
       record(
         "Item",
         shapes.Item,
-        "id type title startedAt updatedAt requestId questions diffStr fileName",
-        { questions: "[WireQuestion]" },
+        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName command exitCode",
+        {
+          questions: "[WireQuestion]",
+          status: "String",
+          input: "JSONValue",
+          output: "JSONValue",
+          options: "[ApprovalChoice]",
+          decision: "ApprovalDecision",
+          command: "WireCommandText",
+        },
       ),
       record(
         "History",

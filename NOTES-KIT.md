@@ -1,11 +1,15 @@
-# FoxKit
+# FoxKit round 2
 
-The handoff is 6ddb2e6f75. FoxServer is unchanged. RemoteServer accepts a direct pairing link, a bearer, or a loopback desktop host’s rotating bootstrap token callback. Pass a FoxModel for new chats. Credentials stay in memory. The host owns persistence and token issuance.
+See KIT2-READY for calls. FoxServer covers typed requests and answers, tool activity, diffs, attachment references, per-chat models, queued delivery, projects, server folders, checkpoints, read state, permissions and terminals. Undo rolls back history and restores files.
 
-I adapted the owner’s per-connection request tracking, cancellation, and resume approach. The transport and projections use Fox’s contracts. Reconnect restores subscriptions with event-log or terminal generation cursors and never retries commands.
+LocalOwner.discover checks the selected home, exclusive lock holder, process, listener and descriptor twice across the handshake where applicable. It never starts a server. Explicit pairing remains necessary.
 
-Run `node scripts/fox-kit.ts` to regenerate. `vp test run scripts/fox-kit.test.ts` checks drift. In apps/mac, `FOX_KIT_LIVE=1 swift test --disable-sandbox` starts an isolated Replay server and exercises pairing, shell, chat, send, stop, terminal echo, resize, reconnect, rename, archive and restore. Seven Swift tests passed. FoxKit also compiled as a static library for arm64 iOS 17. Desktop bootstrap passed separately against the built server.
+Keep one ServerPool per profile. Forward lifecycle signals, remove signed-out environments and supply SessionStore from the app. Preserve the relay device key securely. Server policy permits revoking another session. Sign-out forgets local credentials. Renewable pairing links support refresh. Connect requires a fresh relay exchange at expiry.
 
-Run `swift run --disable-sandbox -c release fox-kit-probe` with FOX_PAIRING_LINK or FOX_SERVER_URL and FOX_BEARER_TOKEN. Three local bearer runs with one project and six chats took 17.40–41.92 ms from main to first shell, with 13.02–13.09 MiB peak RSS. These measure the probe alone.
+Pass the expected environment ID and a separate profile cache key to use encrypted previews. ShellViewState and ChatViewState mark cached data stale. Observe individual message rows. Request tracking and resume adapt the owner's reference design. No new reference code was copied this round.
 
-Direct connections only. No relay, DPoP, disk cache or background lifecycle handling. Terminal writes require UTF-8. Tool and question rows are summaries. Please expose question IDs and approval decisions, model selection and queued delivery in the shared interface.
+In apps/mac, FOX_KIT_LIVE=1 swift test --disable-sandbox passed 18 active tests including foreground discovery, Replay and the repository relay with simulated cloud boundaries. The separate FOX_KIT_LOAD=1 release test applied all 600,000 updates in 60.002 seconds across 200 cursors and 50,000 rows. Main-actor row mutations took 0.726 seconds. Peak test RSS was 67.58 MiB. This excludes network and rendering.
+
+The arm64 iOS 17 library compiled. Regenerate with node scripts/fox-kit.ts. Generator checks and drift test passed.
+
+Remaining integration work includes app lifecycle wiring, Keychain storage and uploading new attachment bytes. Native agent programs and production cloud accounts were not exercised.

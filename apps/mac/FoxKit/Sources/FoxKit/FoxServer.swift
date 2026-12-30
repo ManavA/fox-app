@@ -1,13 +1,17 @@
 import Foundation
+
 public protocol FoxServer: Sendable {
-  func connection() -> AsyncStream<ConnectionState>            // connecting, ready(ServerInfo), waiting(retryAt), needsPairing, failed
-  func shell() -> AsyncThrowingStream<ShellState, Error>       // projects, chats, groups with status: needsYou, done, working, idle
-  func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> // snapshot, then changes
-  func send(_ command: FoxCommand) async throws                // new chat, message, stop, answer, rename, archive ...
+  func connection() -> AsyncStream<ConnectionState>
+  func shell() -> AsyncThrowingStream<ShellState, Error>
+  func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error>  // snapshot, then changes
+  func send(_ command: FoxCommand) async throws
+  func providers() async throws -> [Provider]
+  func folders(_ partialPath: String) async throws -> [ServerFolder]
+  func terminals() -> AsyncThrowingStream<[TerminalInfo], Error>
   func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession
 }
 public protocol TerminalSession: Sendable {
-  func events() -> AsyncThrowingStream<TerminalEvent, Error>   // snapshot(Data), output(Data), title, exit(code)
+  func events() -> AsyncThrowingStream<TerminalEvent, Error>
   func write(_ bytes: Data) async throws
   func resize(_ size: TerminalSize) async throws
 }
@@ -17,36 +21,49 @@ public typealias ProjectID = String
 
 public struct ServerInfo: Sendable, Equatable {
   public let name, version: String
+  public var environmentID = ""
+  public var protocolVersion = 2
+  public var permissions: Set<String> = []
+  public var sessionID: String?
 }
 
 public enum ConnectionState: Sendable, Equatable {
-  case connecting, ready(ServerInfo), waiting(retryAt: Date), needsPairing, failed(String)
+  case connecting
+  case ready(ServerInfo)
+  case waiting(retryAt: Date)
+  case needsPairing
+  case failed(String)
 }
 
-public enum ChatStatus: String, Sendable, CaseIterable {
+public enum ChatStatus: String, Codable, Sendable, CaseIterable {
   case needsYou, done, working, idle
 }
 
-public struct Project: Sendable, Identifiable, Equatable {
+public struct Project: Codable, Sendable, Identifiable, Equatable {
   public let id: ProjectID
   public let name, path: String
 }
 
-public struct Chat: Sendable, Identifiable, Equatable {
+public struct Chat: Codable, Sendable, Identifiable, Equatable {
   public let id: ChatID
   public let projectID: ProjectID
   public var title: String
   public var status: ChatStatus
   public var updatedAt: Date
   public var parentID: ChatID?
+  public var model: FoxModel?
+  public var activeRunID: String?
+  public var unread = false
+  public var needsYou: Bool { status == .needsYou }
 }
 
-public struct ChatGroup: Sendable, Identifiable, Equatable {
+public struct ChatGroup: Codable, Sendable, Identifiable, Equatable {
   public let id, title: String
   public let workerIDs: [ChatID]
 }
 
-public struct ShellState: Sendable, Equatable {
+public struct ShellState: Codable, Sendable, Equatable {
+  public internal(set) var stale = false
   public var projects: [Project]
   public var chats: [Chat]
   public var groups: [ChatGroup]
@@ -57,14 +74,19 @@ public struct ShellState: Sendable, Equatable {
   }
 }
 
-public struct ChatMessage: Sendable, Identifiable, Equatable {
-  public enum Role: String, Sendable { case user, assistant, system, tool, diff, question }
+public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
+  public enum Role: String, Codable, Sendable { case user, assistant, system, tool, diff, question }
   public let id: String
   public let role: Role
   public var text: String
   public let createdAt: Date
   public var options: [String] = []
   public var streaming = false
+  public var requestID: String?
+  public var runID: String?
+  public var state: RowState = .completed
+  public var detail: RowDetail?
+  public var attachments: [Attachment] = []
 }
 
 public enum ChatUpdate: Sendable, Equatable {
@@ -76,7 +98,19 @@ public enum ChatUpdate: Sendable, Equatable {
 public enum FoxCommand: Sendable {
   case newChat(projectID: ProjectID, id: ChatID, title: String)
   case message(ChatID, text: String)
+  case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate)
+  case editQueued(ChatID, runID: String, text: String)
+  case steerQueued(ChatID, runID: String, targetRunID: String)
+  case approve(ChatID, requestID: String, decision: ApprovalDecision, feedback: String? = nil)
+  case selectModel(ChatID, FoxModel)
+  case newProject(id: ProjectID, title: String, path: String)
+  case delete(ChatID)
+  case undo(ChatID, scopeID: String, checkpointID: String)
+  case markRead(ChatID, Bool)
+  case openTerminal(TerminalRef, cwd: String, size: TerminalSize, model: FoxModel? = nil)
+  case closeTerminal(TerminalRef)
   case stop(ChatID)
+  case respond(ChatID, requestID: String, answers: [String: QuestionAnswer])
   case answer(ChatID, requestID: String, answers: [String: String])
   case rename(ChatID, title: String)
   case archive(ChatID)
@@ -101,5 +135,8 @@ public struct TerminalSize: Sendable, Equatable {
 }
 
 public enum TerminalEvent: Sendable, Equatable {
-  case snapshot(Data), output(Data), title(String), exit(Int)
+  case snapshot(Data)
+  case output(Data)
+  case title(String)
+  case exit(Int)
 }
