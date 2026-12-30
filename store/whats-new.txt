@@ -1,1 +1,1 @@
-Explore Trail Atlas offline in FoxApp, pair with your Fox server, and review agent conversations, code changes and terminal output in one Mac window.
+Fox-App brings attachments, optional alerts, worker groups, movable panes, Changes and FoxDB to the Mac. Explore them in the Trail Atlas sample.

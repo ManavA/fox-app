@@ -81,6 +81,9 @@
     func showWelcome() {
       task?.cancel()
       app?.save()
+      for child in app?.children ?? [] { child.main.close() }
+      app?.closeQuickEntry()
+      app?.attention.stop()
       app?.preferences?.close()
       app?.shellTask?.cancel()
       app?.terminalTask?.cancel()
@@ -101,7 +104,8 @@
       fox.addItem(
         withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
       fox.addItem(
-        withTitle: "Quit \(clientName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        withTitle: "Quit \(clientName)", action: #selector(NSApplication.terminate(_:)),
+        keyEquivalent: "q")
       let edit = NSMenu(title: "Edit")
       bar.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
       for (label, key, action) in [("Paste", "v", "paste:"), ("Select All", "a", "selectAll:")] {
@@ -110,13 +114,13 @@
       NSApp.mainMenu = bar
     }
 
-    func sample() {
+    func sample(hidden: Bool = false) {
       task?.cancel()
       welcome.secret.stringValue = ""
       let controller = Application(server: FixtureServer(sample: true), window: main)
       controller.disconnect = { [weak self] in self?.showWelcome() }
       app = controller
-      controller.start()
+      controller.start(hidden: hidden)
       task = Task {
         for await state in controller.workspace.server.connection() {
           controller.connection(state)

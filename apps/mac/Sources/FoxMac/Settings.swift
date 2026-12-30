@@ -1,5 +1,6 @@
 import AppKit
 import FoxKit
+import UserNotifications
 
 final class Settings: Surface {
   enum Page: String, CaseIterable {
@@ -21,7 +22,7 @@ final class Settings: Surface {
     NSSize(
       width: web == nil ? 570 : 880,
       height: web != nil
-        ? 650 : page == .keys || page == .agents ? 450 : 350)
+        ? 650 : page == .keys || page == .agents ? 450 : 375)
   }
   init(_ workspace: Workspace) {
     self.workspace = workspace
@@ -39,7 +40,20 @@ final class Settings: Surface {
   func change(_ mutation: (inout Preferences) -> Void) {
     var p = workspace.p
     mutation(&p)
+    let old = workspace.p
     workspace.apply(p)
+    if let owner = workspace.owner {
+      workspace.commands = owner.catalog()
+      if workspace.live {
+        for child in owner.children {
+          child.workspace.apply(p)
+          child.workspace.commands = child.catalog()
+        }
+        (owner.children.first { $0.main.isKeyWindow } ?? owner).installMenus()
+        if old.quick != p.quick { owner.root.quick.configure(owner.root, enabled: p.quick == true) }
+        owner.root.attention.refresh()
+      }
+    }
     render()
   }
   func render() {
@@ -57,7 +71,7 @@ final class Settings: Surface {
     ]
     for (i, item) in Page.allCases.enumerated() {
       #if FOX_STORE
-      if item == .more { continue }
+        if item == .more { continue }
       #endif
       let b = s.button("  " + item.rawValue, icons[i]) { [weak self] in
         self?.page = item
@@ -85,11 +99,29 @@ final class Settings: Surface {
     func note(_ text: String) {
       let v = NSTextField(wrappingLabelWithString: text)
       v.font = s.font(-2)
-      v.textColor = s.muted
+      v.textColor = s.text
       addSubview(v)
     }
     switch page {
     case .general:
+      row(
+        "Background alerts",
+        Choice("Background alerts", ["On", "Off"], p.alerts == true ? "On" : "Off") {
+          [weak self] value in
+          Task { @MainActor in
+            let allowed =
+              value == "On"
+              ? try? await UNUserNotificationCenter.current().requestAuthorization(options: [
+                .alert, .badge,
+              ]) : false
+            self?.change { $0.alerts = allowed == true }
+          }
+        })
+      row(
+        "Chat width",
+        Choice("Chat width", ["Wide", "Standard"], p.wide == false ? "Standard" : "Wide") {
+          [weak self] value in self?.change { $0.wide = value == "Wide" }
+        })
       row(
         "Reopen tabs and panes",
         Choice("Restore workspace", ["Yes", "No"], p.restore ? "Yes" : "No") { [weak self] choice in
@@ -101,10 +133,11 @@ final class Settings: Surface {
           [weak self] choice in self?.change { $0.sendReturn = choice == "Return" }
         })
       #if FOX_STORE
-      note("Shift-Return always adds a line.")
+        note("Shift-Return always adds a line.")
       #else
-      note(
-        "Shift-Return always adds a line. Open More to connect to settings in the Fox web client.")
+        note(
+          "Shift-Return always adds a line. Open More to connect to settings in the Fox web client."
+        )
       #endif
     case .appearance:
       row(
@@ -143,9 +176,9 @@ final class Settings: Surface {
           [weak self] slug in self?.change { $0.model = slug }
         })
       #if FOX_STORE
-      let empty = "No providers available."
+        let empty = "No providers available."
       #else
-      let empty = "No providers available. Manage providers in More."
+        let empty = "No providers available. Manage providers in More."
       #endif
       note(
         catalog.isEmpty
@@ -154,7 +187,7 @@ final class Settings: Surface {
       )
     case .agents:
       if workspace.providers.isEmpty {
-        note("No agents reported. Check the connection or open More → providers.")
+        note("No agents reported. Check the connection and server settings.")
         break
       }
       let list = NSScrollView()
@@ -163,7 +196,8 @@ final class Settings: Surface {
       doc.autoresizingMask = [.width]
       for (i, provider) in workspace.providers.enumerated() {
         let y = CGFloat(i) * 44
-        doc.put(s.label(provider.title, -1), 6, y, 225, 32)
+        if let image = provider.icon { doc.put(NSImageView(image: image), 6, y + 6, 20, 20) }
+        doc.put(s.label(provider.title, -1), 32, y, 197, 32)
         let state = provider.status ?? "Unknown"
         let value = s.label(
           state.capitalized, -2, state == "ready" ? s.green : state == "error" ? s.red : s.muted)
@@ -191,15 +225,29 @@ final class Settings: Surface {
         "⌘F searches history. ⇧⌘C starts copy mode. Enable ⌃B for pane shortcuts. Press it twice to send it to the shell."
       )
     case .keys:
+      row(
+        "Global  ⌃⌥⌘Space",
+        Choice("Global shortcut", ["Off", "Quick Entry"], p.quick == true ? "Quick Entry" : "Off") {
+          [weak self] in
+          let on = $0 == "Quick Entry"
+          self?.change { $0.quick = on }
+        })
       let list = NSScrollView()
       let doc = Surface()
-      let shortcuts = workspace.commands.filter { !$0.key.isEmpty }
+      let shortcuts = workspace.commands.sorted { !$0.key.isEmpty && $1.key.isEmpty }
       doc.frame = NSRect(x: 0, y: 0, width: 365, height: CGFloat(shortcuts.count) * 32)
       doc.autoresizingMask = [.width]
       for (i, command) in shortcuts.enumerated() {
         let y = CGFloat(i) * 32
         doc.put(s.label(command.title, -2), 8, y, 235, 30)
-        doc.put(s.label(command.shortcut, -2, s.accent), 248, y, 100, 30)
+        let button = ShortcutButton()
+        button.title = command.shortcut.isEmpty ? "Set…" : command.shortcut
+        button.toolTip = button.title
+        button.setAccessibilityLabel(command.title + " shortcut. Delete resets.")
+        button.isBordered = false
+        button.contentTintColor = s.accent
+        button.record = { [weak self] in self?.assign($0, to: command) ?? false }
+        doc.put(button, 242, y, 112, 30)
       }
       list.documentView = doc
       list.hasVerticalScroller = true
@@ -237,8 +285,8 @@ final class Settings: Surface {
         self?.navigate(route)
       }
       row("Fox web server", origin)
-      row("Web settings page", choose)
-      let button = s.button("Open in Fox") { [weak self] in
+      row("Open settings for", choose)
+      let button = s.button("Open Web Settings") { [weak self] in
         self?.navigate(choose.titleOfSelectedItem ?? "general")
       }
       button.isBordered = true
@@ -246,7 +294,9 @@ final class Settings: Surface {
       if let web {
         addSubview(web)
       } else {
-        note("Enter your Fox web server address to open the selected page here.")
+        note(
+          "Use your Fox web address. Choose Providers to connect an agent, Devices to review access or Scheduled Tasks to manage automations."
+        )
       }
     }
     window?.setContentSize(idealSize)

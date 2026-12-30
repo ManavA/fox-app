@@ -26,6 +26,9 @@ contents="$bundle/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 install -m755 "$binary" "$contents/MacOS/FoxMac"
 cp ../../assets/fox/macos/AppIcon.icns "$contents/Resources/"
+cp ../mobile/assets/context-chip-icons/provider-*.png "$contents/Resources/"
+cp ../mobile/assets/antigravity.png "$contents/Resources/provider-antigravity.png"
+cp Resources/provider-grok.svg "$contents/Resources/"
 cp Vendor/Ghostty/LICENSE "$contents/Resources/Ghostty-LICENSE"
 cat >"$contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

@@ -2,6 +2,7 @@ import AppKit
 import FoxKit
 
 final class Workspace: Surface {
+  weak var owner: Application?
   let server: any FoxServer
   let live: Bool
   var p: Preferences
@@ -55,6 +56,7 @@ final class Workspace: Surface {
   var title: NSTextField
   var status: NSTextField
   var settings, search, newTab: ActionButton
+  var inspector: Inspector?
   var palette: Palette?
   var commands = [Command]()
   var changed: (() -> Void)?
@@ -105,14 +107,16 @@ final class Workspace: Surface {
     notice.font = s.font(-2)
     strip.paint(s.sidebar)
     sidebar.s = s
+    sidebar.stopGroup = { [weak self] in self?.stopGroup($0.id) }
     sidebar.rename = { [weak self] in self?.rename($0) }
     sidebar.archive = { [weak self] in self?.archive($0) }
     sidebar.create = { [weak self] in self?.newChat($0.id) }
     sidebar.choose = { [weak self] chat in self?.open(chat.id) }
     title.font = s.font(-2, .semibold)
     title.textColor = s.text
-    status.font = s.font(-3)
-    status.textColor = s.muted
+    status.font = s.font(-2, .medium)
+    status.textColor = s.text
+    status.lineBreakMode = .byTruncatingMiddle
     for button in [toggle, shellButton, split, settings, search, newTab, add] {
       button.contentTintColor = s.text
     }
@@ -147,11 +151,21 @@ final class Workspace: Surface {
   func open(_ id: String) {
     overlay = false
     zoomed = nil
+    if live, let root = owner?.root,
+      let other = ([root] + root.children).first(where: { app in
+        app.workspace !== self
+          && app.workspace.tabs.layouts.values.contains { $0.leaves.contains(.chat(id)) }
+      }), !tabs.layouts.values.contains(where: { $0.leaves.contains(.chat(id)) })
+    {
+      other.main.makeKeyAndOrderFront(nil)
+      other.workspace.open(id)
+      return
+    }
     if live && connected && shell.chats.first(where: { $0.id == id })?.unread == true {
       dispatch(.markRead(id, true))
     }
     if let existing = tabs.layouts.first(where: { $0.value.leaves.contains(.chat(id)) })?.key,
-      !tabs.ids.contains(id)
+      tabs.layouts[id]?.leaves.contains(.chat(id)) != true
     {
       tabs.active = existing
       displayTab()
@@ -182,6 +196,10 @@ final class Workspace: Surface {
       report("Connect a provider in Settings to start a chat.")
       return
     }
+    if let remote = server as? RemoteServer {
+      NewChat(self, remote, project).present(self)
+      return
+    }
     let id = UUID().uuidString
     pendingChats.insert(id)
     Task {
@@ -194,13 +212,27 @@ final class Workspace: Surface {
     }
   }
   func conversation(_ id: String) -> Conversation {
-    let draft = drafts[id] ?? Draft(p)
+    let draft = owner?.root.workspace.drafts[id] ?? drafts[id] ?? Draft(p)
+    owner?.root.workspace.drafts[id] = draft
     drafts[id] = draft
     let view = Conversation(id, draft, p, server, live: live)
     view.transcript.activity = { [weak self] command in
       guard let self else { return }
       sidebar.running[id] = command
       sidebar.update(shell, current?.id)
+    }
+    view.transcript.openWeb = { [weak self] in
+      guard let self, let destination = owner?.root.destination else { return }
+      let url = destination.base.appending(component: destination.environmentID).appending(
+        component: id)
+      #if FOX_STORE
+        NSWorkspace.shared.open(url)
+      #else
+        showPanel(.web)
+        guard let browser = panes[.web]?.content as? Browser else { return }
+        browser.address.stringValue = url.absoluteString
+        browser.loadPage()
+      #endif
     }
     view.edited = { [weak self] in self?.changed?() }
     view.report = { [weak self] in self?.report($0) }
@@ -226,12 +258,7 @@ final class Workspace: Surface {
       b.select = { [weak self] in self?.open(id) }
       b.target = b
       b.action = #selector(TabButton.activateTab)
-      b.move = { [weak self] x in
-        guard let self else { return }
-        tabs.move(id, to: Int(x / tabWidth))
-        rebuildStrip()
-        needsLayout = true
-      }
+      b.drop = { [weak self] point in self?.drop(point, tab: id, pane: nil) }
       let close = s.button("Close " + b.title, "xmark") { [weak self] in self?.close(id) }
       close.contentTintColor = s.muted
       let cell = Surface()
@@ -256,8 +283,11 @@ final class Workspace: Surface {
     if panes {
       options =
         commands.filter {
-          ["Split with Terminal", "Split with Browser", "Codex Terminal", "Claude Code Terminal"]
-            .contains($0.title)
+          [
+            "Changes", "FoxDB", "Split with Terminal", "Split with Browser", "Codex Terminal",
+            "Claude Code Terminal",
+          ]
+          .contains($0.title)
         }
         + options
     } else {
@@ -354,7 +384,7 @@ final class Workspace: Surface {
     put(shellButton, w - 70, 6, 28, 28)
     put(split, w - 38, 6, 28, 28)
     let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
-    tabWidth = max(146, min(260, fit))
+    tabWidth = max(146, min(284, fit))
     strip.frame = NSRect(
       x: 0, y: 0, width: max(available, tabWidth * CGFloat(tabs.ids.count)), height: 29)
     for (i, cell) in strip.subviews.enumerated() {
@@ -366,8 +396,13 @@ final class Workspace: Surface {
     notice.isHidden = warning.isEmpty
     put(notice, sw + 10, 44, room - 20, 22)
     let top: CGFloat = warning.isEmpty ? 46 : 70
-    put(canvas, sw, top, room, h - top)
+    let reserved = inspector != nil && room >= 920 ? 500 : 0
+    put(canvas, sw, top, room - CGFloat(reserved), h - top)
     layoutPanes()
+    if let inspector {
+      let width = min(500, room)
+      put(inspector, w - width, top, width, h - top)
+    }
     start.isHidden = !hasShell || !leaves.isEmpty || !connected
     start.title = shell.projects.isEmpty ? "Add Project" : "New Chat"
     start.imagePosition = .imageLeading

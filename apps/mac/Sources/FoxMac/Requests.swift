@@ -67,7 +67,7 @@ extension ChatMessage {
       return [prompt == command ? nil : prompt, reason, directory, command].compactMap { $0 }
         .joined(separator: "\n")
     case .checkpoint: return "Checkpoint"
-    default: return text + attachments.map { "\n📎 " + $0.name }.joined()
+    default: return text
     }
   }
 }

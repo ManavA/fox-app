@@ -298,3 +298,30 @@ extension FoxClientError: LocalizedError {
     }
   }
 }
+
+extension SignIn {
+  func transfer(_ path: String, bytes: Data?, mime: String?) async throws -> Data {
+    let prefix = bytes == nil ? "/api/assets/" : "/api/attachments/upload/"
+    guard path.hasPrefix(prefix), !path.contains("\\"), !path.contains(".."),
+      let url = URL(string: path, relativeTo: endpoint.base)?.absoluteURL,
+      url.host == endpoint.base.host, url.path.hasPrefix(prefix)
+    else { throw FoxClientError.invalidEndpoint }
+    var request = URLRequest(
+      url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+    if let bytes {
+      request.httpMethod = "POST"
+      request.setValue(mime, forHTTPHeaderField: "Content-Type")
+      request.httpBody = bytes
+    }
+    let (stream, response) = try await session.bytes(for: request)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+      response.expectedContentLength <= 52_428_800
+    else { throw FoxClientError.rejected("Attachment transfer") }
+    var result = Data()
+    for try await byte in stream {
+      guard result.count < 52_428_800 else { throw FoxClientError.invalidFrame }
+      result.append(byte)
+    }
+    return result
+  }
+}

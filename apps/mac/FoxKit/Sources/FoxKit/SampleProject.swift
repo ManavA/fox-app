@@ -6,6 +6,18 @@ struct SampleProject {
   ])
   var history = [ChatID: [ChatMessage]]()
 
+  static let cameraPatch = """
+    @@ -50,3 +50,4 @@
+     func zoom(by scale: CGFloat, at anchor: CGPoint) {
+    -    center *= scale
+    +    let offset = center - anchor
+    +    center = anchor + offset * scale
+     }
+    """
+  static let report = Data(
+    "Sample field report · North Ridge\nPinch near the trail marker. The marker drifts toward the edge of the screen."
+      .utf8)
+
   init() {
     let now = Date()
     func conversation(
@@ -30,6 +42,11 @@ struct SampleProject {
       "The trail marker slides away from my fingers when I zoom in. Can we keep it in place?",
       "I changed the camera to scale around the pinch point. The trail marker stays under your fingers.",
       .needsYou, minutesAgo: 2)
+    history[zoom]?[0].attachments = [
+      .init(
+        type: .file, id: "field-report", name: "Sample field report.txt",
+        mimeType: "text/plain", sizeBytes: Self.report.count)
+    ]
     shell.chats[0].pendingSummary = "Run camera tests?"
     history[zoom]?.insert(
       .init(
@@ -47,14 +64,7 @@ struct SampleProject {
         id: "patch", role: .diff, text: "MapCamera.swift", createdAt: now,
         detail: .diff(
           path: "Sources/MapCamera.swift",
-          patch: """
-            @@ -50,3 +50,4 @@
-             func zoom(by scale: CGFloat, at anchor: CGPoint) {
-            -    center *= scale
-            +    let offset = center - anchor
-            +    center = anchor + offset * scale
-             }
-            """)),
+          patch: Self.cameraPatch)),
       .init(
         id: "check", role: .assistant,
         text:
@@ -70,7 +80,8 @@ struct SampleProject {
     let tiles = conversation(
       "Offline map size",
       "How much space would we need to save the entire North Ridge loop for a weekend hike?",
-      "At zoom levels 10 through 16, the loop covers **1,284 tiles**. The latest pack averages 32 KB per tile, so the map needs about **41 MB**. Allow another 3 MB for contours and trail labels.", minutesAgo: 14
+      "At zoom levels 10 through 16, the loop covers **1,284 tiles**. The latest pack averages 32 KB per tile, so the map needs about **41 MB**. Allow another 3 MB for contours and trail labels.",
+      minutesAgo: 14
     )
     history[tiles]! += [
       .init(
@@ -97,11 +108,14 @@ struct SampleProject {
     ]
     let contours = conversation(
       "Contour labels", "Keep elevation labels readable on steep slopes.",
-      "I spaced the labels 120 points apart and skipped curves tighter than the label width. That leaves room for two labels near the summit.", minutesAgo: 45
+      "I spaced the labels 120 points apart and skipped curves tighter than the label width. That leaves room for two labels near the summit.",
+      minutesAgo: 45
     )
+    shell.chats[2].parentID = tiles
     history[contours]! += [
       .init(
-        id: "compare", role: .user, text: "How does that change the North Ridge map?", createdAt: now),
+        id: "compare", role: .user, text: "How does that change the North Ridge map?",
+        createdAt: now),
       .init(
         id: "counts", role: .assistant,
         text: """
@@ -116,10 +130,28 @@ struct SampleProject {
           The biggest change is on the **switchbacks**. You can now follow the trail through all eight turns without a number covering the path.
           """, createdAt: now),
     ]
-    _ = conversation(
+    let export = conversation(
       "GPX export", "What should we include in the route file?",
       "Save the track, elevation and named waypoints. Leave timestamps out of shared routes so the file doesn’t reveal when someone was on the trail.",
-      .idle, minutesAgo: 120)
+      minutesAgo: 120)
+    history[export]! += [
+      .init(
+        id: "waypoints", role: .user, text: "Which stops belong in the North Ridge file?",
+        createdAt: now),
+      .init(
+        id: "route", role: .assistant,
+        text: """
+          I kept three waypoints so the route is easy to follow offline.
+
+          - **Trailhead** at the north car park
+          - **Spring** just before the switchbacks
+          - **Summit** at the ridge lookout
+
+          The export is **84 KB**. It includes the full track between stops.
+          """, createdAt: now),
+    ]
+    shell.chats[3].parentID = tiles
+    shell.groups = [.init(id: tiles, title: "Offline map size", workerIDs: [contours, export])]
     _ = conversation(
       "Compass heading", "Why does the needle spin when we cross north?",
       "The animation travels from 359° to 1° the long way around. Use the shortest signed angle between readings.",
@@ -148,4 +180,67 @@ struct SampleProject {
 
     \u{1b}[36mtrail-atlas\u{1b}[0m  main  $
     """
+}
+
+extension FixtureServer: ProjectReader {
+  package func directory(_ id: String) -> String? { "/sample/trail-atlas" }
+  package func asset(_ resource: [String: String]) throws -> Data {
+    guard resource["attachmentId"] == "field-report" else { throw FoxClientError.invalidFrame }
+    return SampleProject.report
+  }
+  package func checkout(_ cwd: String) -> Checkout {
+    Checkout(
+      sourceControlProvider: nil, isRepo: true, hasPrimaryRemote: false, isDefaultRef: true,
+      refName: "main",
+      workingTree: .init(
+        files: [
+          .init(path: "Sources/MapCamera.swift", insertions: 2, deletions: 1),
+          .init(path: "Tests/MapCameraTests.swift", insertions: 12, deletions: 0),
+        ], filesOmitted: false), pr: nil)
+  }
+  package func patch(_ cwd: String, path: String) -> String {
+    if path == "Sources/MapCamera.swift" { return SampleProject.cameraPatch }
+    return """
+      @@ -24,0 +25,12 @@
+      +@Test func restoresViewport() {
+      +    var camera = MapCamera()
+      +    let start = camera.center
+      +    let edge = CGPoint(x: 12, y: 24)
+      +
+      +    camera.zoom(by: 2, at: edge)
+      +    #expect(camera.center != start)
+      +
+      +    camera.zoom(by: 0.5, at: edge)
+      +    #expect(camera.center == start)
+      +}
+      +
+      """
+  }
+  package func readiness(_ project: String, _ chat: String) -> Readiness {
+    Readiness(
+      state: "ready", branch: "main", callers: .init(status: "All updated"),
+      radar: .init(status: "No conflicts"), tests: .init(status: "4 passed"),
+      notes: .init(status: "Up to date"), next: [])
+  }
+  package func modules(_ project: String, _ chat: String) -> ModuleMap {
+    ModuleMap(
+      modules: [
+        .init(id: "TrailAtlas", files: 8, symbols: 36),
+        .init(id: "MapCamera", files: 2, symbols: 9),
+      ], modulesTotal: 2,
+      edges: [.init(from: "TrailAtlas", to: "MapCamera", calls: 4, certain: 4)])
+  }
+  package func decisions(_ project: String, query: String, cursor: Int?, reference: String?)
+    -> Decisions
+  {
+    let entry = Decisions.Entry(
+      title: "Keep the pinch point fixed", handle: "zoom",
+      body:
+        "Scale the offset from the fingers to the map center. Scaling from the origin moves the trail marker away from the hiker’s fingers.",
+      author: "Trail Atlas · Sample", at: nil)
+    let match =
+      query.isEmpty
+      || [entry.title, entry.body ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
+    return Decisions(entries: match ? [entry] : [], nextCursor: nil)
+  }
 }

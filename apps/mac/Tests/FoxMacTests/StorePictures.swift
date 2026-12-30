@@ -30,14 +30,16 @@
     prefs.size = 17
     w.apply(prefs)
 
+    var themes = [CGImage]()
     func capture(_ name: String, _ view: NSView) async throws {
-      let width: CGFloat = switch name {
-      case "06-connect": 1024
-      case "04-terminal": 1200
-      case "02-chats", "05-themes": 1152
-      case "03-four-panes": 1504
-      default: 1280
-      }
+      let width: CGFloat =
+        switch name {
+        case "04-changes", "05-foxdb": 1440
+        case "02-workers": 1440
+        case "06-themes": 1040
+        case "03-four-panes": 1712
+        default: 1280
+        }
       window.setContentSize(NSSize(width: width, height: width * 5 / 8))
       view.layoutSubtreeIfNeeded()
       if view === w {
@@ -45,9 +47,9 @@
           if let chat = host.content as? Conversation {
             var stream = server.chat(chat.id).makeAsyncIterator()
             if let update = try await stream.next() { chat.transcript.accept(update) }
-            if name == "01-approval" || name == "04-terminal" { chat.transcript.toggle("patch") }
-            if name == "02-chats" { chat.transcript.toggle("tool") }
-            if name == "03-four-panes" && chat.id == "chat-0" { chat.transcript.toggle("patch") }
+            if name == "01-approval" { chat.transcript.toggle("patch") }
+            if name == "02-workers" { chat.transcript.toggle("tool") }
+            if name == "04-changes" || name == "05-foxdb" { chat.transcript.toggle("patch") }
             chat.transcript.flush()
             chat.transcript.scrollToEnd()
           }
@@ -90,47 +92,82 @@
           data: nil, width: 2880, height: 1800, bitsPerComponent: 8,
           bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
           bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-      rgb.draw(try #require(image.cgImage), in: CGRect(x: 0, y: 0, width: 2880, height: 1800))
+      let frame = try #require(image.cgImage)
+      if name == "06-themes" {
+        themes.append(frame)
+        guard themes.count == 4 else { return }
+        for (i, theme) in themes.enumerated() {
+          rgb.draw(
+            theme, in: CGRect(x: i % 2 * 1440, y: (1 - i / 2) * 900, width: 1440, height: 900))
+        }
+      } else {
+        rgb.draw(frame, in: CGRect(x: 0, y: 0, width: 2880, height: 1800))
+      }
       let result = NSBitmapImageRep(cgImage: try #require(rgb.makeImage()))
       let bytes = try #require(result.representation(using: .png, properties: [:]))
       try bytes.write(to: folder.appending(path: name + ".png"))
       #expect(!window.isVisible)
     }
-    try await capture("02-chats", w)
     w.open("chat-0")
     try await capture("01-approval", w)
     w.open("chat-2")
-    prefs.look = .paper
-    w.apply(prefs)
-    try await capture("05-themes", w)
+    w.showPanel(.chat("chat-3"))
+    try await capture("02-workers", w)
+    w.closePane(.chat("chat-3"))
+    w.toggleSidebar()
+    prefs.mode = .dark
+    prefs.size = 15
+    for look in [Look.fox, .paper, .oled, .terminal] {
+      prefs.look = look
+      w.apply(prefs)
+      try await capture("06-themes", w)
+    }
+    w.toggleSidebar()
     try await server.send(.approve("chat-0", requestID: "verify", decision: .accept))
     w.update(try #require(try await shell.next()))
     w.open("chat-0")
     prefs.look = .fox
     prefs.mode = .dark
-    prefs.size = 15
+    prefs.size = 17
+    w.apply(prefs)
+    w.inspectChanges()
+    let changes = try #require(w.inspector)
+    await changes.loadTask?.value
+    await changes.previewTask?.value
+    try #require(changes.doc.subviews.count == 2)
+    changes.diff("Tests/MapCameraTests.swift")
+    await changes.previewTask?.value
+    try await capture("04-changes", w)
+    changes.dismiss()
+    prefs.look = .oled
+    w.apply(prefs)
+    w.inspectDatabase()
+    let database = try #require(w.inspector)
+    await database.loadTask?.value
+    try #require(database.status.stringValue.contains("Ready"))
+    let picker = try #require(database.controls.arrangedSubviews.first as? Choice)
+    picker.selectItem(withTitle: "Memory")
+    picker.change()
+    await database.loadTask?.value
+    let decision = try #require(database.doc.subviews.first as? ActionButton)
+    decision.run?()
+    await database.loadTask?.value
+    try #require(
+      (database.detail.documentView as? NSTextView)?.string.contains("Scale the offset") == true)
+    try await capture("05-foxdb", w)
+    database.dismiss()
+    prefs.look = .fox
+    prefs.size = 14
     w.apply(prefs)
     w.showPanel(.terminal("chat-0", "sample"))
     w.toggleSidebar()
-    try await capture("04-terminal", w)
-    w.toggleSidebar()
     w.showPanel(.chat("chat-3"), down: true)
     w.focus(.chat("chat-0"))
-    w.showPanel(.chat("chat-1"), down: true)
+    w.showPanel(.chat("chat-2"), down: true)
     try #require(w.leaves.count == 4)
     if case .split(_, _, _, .split(let divider, _, _, _, _), _) = w.tabs.layout {
-      w.tabs.layouts["chat-0"] = w.tabs.layout?.resized(divider, 0.49)
+      w.tabs.layouts["chat-0"] = w.tabs.layout?.resized(divider, 0.445)
     }
     try await capture("03-four-panes", w)
-    let welcome = StoreWelcome()
-    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    welcome.logo.image = NSImage(contentsOf: root.appending(path: "assets/fox/macos/AppIcon.icns"))
-    window.appearance = NSApp.effectiveAppearance
-    window.contentView = welcome
-    welcome.reset([])
-    welcome.method.selectedSegment = 1
-    welcome.change()
-    try await capture("06-connect", welcome)
   }
 #endif

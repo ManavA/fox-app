@@ -1,26 +1,21 @@
-# Fox Native · APP round 3
+# Fox Native · APP round 4
 
-Idle chats show time without icons. Sections fold after six chats. Pins stay in the encrypted workspace. Hover for actions. The tinted sidebar shares a title bar with tabs. Waiting summaries come from the server. Running commands appear for mounted chats.
+Wide chats default to a centered 1,120-point column. Settings → General offers Standard. Projects show counts. Terminal headers prioritize the program. The footer shows host and state.
 
-Approvals describe the action. ⌥⌘1–9 chooses a visible option in the focused chat. Provider choices take precedence. Edit previews require an adjacent pending edit with matching run and path. Expanding a tool fetches omitted output or patches. Completed steps fold together.
+Paste, drop or pick files in the editor. Sending uploads bytes through signed URLs. Preview images and text in either place. Limits are 10 MiB per picture, 50 per file and 80 total. External Markdown images load on click.
 
-Terminal panes follow the theme. ⌘F searches history. ⇧⌘C starts copy mode. Enable ⌃B hints in Settings. Agents and access scopes reflect the server. Added browser reload, Markdown tables, task marks and link destinations.
+Background alerts are opt-in. Waiting chats appear in the Dock count and menu bar. Approvals with warnings require opening the chat.
 
-## Evidence
+View → Changes uses the selected chat’s checkout. Checkboxes stage paths at commit time. View → FoxDB offers Ready, module relations and decision search.
 
-scripts/fox-mac/check-app.sh runs isolated release checks. 43 tests passed. Standalone welcome bitmap took 321 ms. Replay used 64 MiB with 20 created chats and six shells. Separate 5,000-message scroll/stream p95s were 1.37/0.19 ms for layer updates and 9.02/8.84 ms for bitmaps.
-Reviewed 21 offscreen images in app-pictures3. The ad hoc bundle verified but its offscreen probe aborted in the sandbox. The standalone binary rendered.
+Drag pane titles to the center to swap, right or bottom to split, onto a tab to join, or outside to detach. Drag tabs outside for windows. Restore includes detached layouts.
 
-## Remaining
+Open workers under Agent groups. Stop All asks first. New Chat selects project, checkout, provider, model and permissions. Code headers offer copy and wrap. Mermaid opens the web chat. In Shortcuts, click a binding to record, Delete to reset. Global Quick Entry defaults off.
 
-No pane drag or tear-off, server history or welcome counts, image uploads, inline images, code block controls, Mermaid viewer, shortcut editing, notifications, menu item, quick entry, FoxDB or Git panels. Access is read-only.
+## Evidence and limits
 
-On screen, verify packaged launch, traffic lights, hover, VoiceOver, approval focus across splits, provider session scope, reconnect, IME, clipboard and sustained 120 Hz presentation and memory.
+Replay verified uploads, patches, commits, isolated worktrees and six shells. Reviewed 24 offscreen captures in app-pictures4. Ad hoc bundle verified. FoxKit built for iOS 17.
 
-## Intended commits
+Release welcome bitmap took 279 ms first, 91–101 ms warm. Retained bitmap scroll/stream p95 measured 3.13/1.52 ms with matching final frames. Full redraw missed 8 ms at 9.14/9.23 ms.
 
-- feat(mac) Simplify sidebar and unify window controls
-- feat(kit) Fetch omitted turn details
-- feat(mac) Review approvals, tool results and Markdown
-- feat(mac) Theme terminals and add search, prefix keys and settings
-- test(mac) Check release performance and capture Replay sessions
+Verify desktop delivery, hotkey, drag, clipboard, launch presentation, indexed FoxDB and pull requests. A separate server staging method would enable immediate index updates.

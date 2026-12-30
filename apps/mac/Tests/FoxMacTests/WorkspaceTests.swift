@@ -90,7 +90,8 @@ import Testing
     Issue.record("Missing sent message")
     return
   }
-  #expect(message.text == "Check this\nFile: Example.swift\nlet x = 42")
+  #expect(message.text == "Check this")
+  #expect(message.attachments.first?.name == "Example.swift")
   let option = try #require(question.options.first)
   restored.transcript.accept(.snapshot(rows))
   restored.answer(question.id, option)
@@ -128,13 +129,28 @@ import Testing
     let transcript = try #require(workspace.primary?.transcript)
     transcript.accept(.snapshot(rows))
     let rep = try #require(workspace.bitmapImageRepForCachingDisplay(in: workspace.bounds))
-    func render() {
+    let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
+    func render(_ region: NSRect? = nil) {
       workspace.layoutSubtreeIfNeeded()
-      workspace.cacheDisplay(in: workspace.bounds, to: rep)
+      if let region {
+        let cg = context.cgContext
+        cg.saveGState()
+        cg.translateBy(x: region.minX, y: workspace.bounds.height - region.maxY)
+        // The shared divider owns the first column of the transcript.
+        cg.clip(to: transcript.bounds.divided(atDistance: 1, from: .minXEdge).remainder)
+        cg.setFillColor(workspace.s.canvas.cgColor)
+        cg.fill(transcript.bounds)
+        transcript.displayIgnoringOpacity(transcript.bounds, in: context)
+        cg.restoreGState()
+      } else {
+        workspace.cacheDisplay(in: workspace.bounds, to: rep)
+      }
+
     }
     render()
     func measure(_ name: String, _ advance: (Int) -> Void) {
       var samples = [Double]()
+      var incremental = [Double]()
       var updates = [Double]()
       var layers = [Double]()
       var peak = 0
@@ -148,6 +164,22 @@ import Testing
           peak = max(peak, transcript.mounted)
         }
       }
+      // The window chrome, sidebar and composer stay unchanged during this trace.
+      render()
+      let dirty = transcript.convert(transcript.bounds, to: workspace).integral
+      for i in 0..<180 {
+        autoreleasepool {
+          let start = ProcessInfo.processInfo.systemUptime
+          advance(i)
+          render(dirty)
+          incremental.append(1000 * (ProcessInfo.processInfo.systemUptime - start))
+        }
+      }
+      print(name, "retained bitmap p95", incremental.sorted()[170])
+      let retained = rep.representation(using: .png, properties: [:])
+      render()
+      let full = rep.representation(using: .png, properties: [:])
+      #expect(retained != nil && retained == full, "Retained and full frames must match")
       for i in 0..<180 {
         autoreleasepool {
           let start = ProcessInfo.processInfo.systemUptime
@@ -317,4 +349,153 @@ import Testing
   term.enterCopyMode(nil)
   host.layoutSubtreeIfNeeded()
   #expect(term.terminalSize == size)
+}
+
+@Test func pictureIntake() throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+    UUID().uuidString + ".png")
+  let bytes = Data(
+    base64Encoded:
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aL8AAAAASUVORK5CYII="
+  )!
+  try bytes.write(to: url)
+  defer { try? FileManager.default.removeItem(at: url) }
+  #expect(try Attachment.read([url], remaining: 1024).count == 1)
+  #expect(throws: (any Error).self) { try Attachment.read([url], remaining: 1) }
+}
+
+@Test @MainActor func backgroundAttention() async throws {
+  let server = FixtureServer()
+  var stream = server.shell().makeAsyncIterator()
+  let shell = try #require(try await stream.next())
+  #expect(!shell.chats.filter(\.needsYou).isEmpty)
+  #expect(shell.waiting(front: true).isEmpty)
+  #expect(shell.waiting(front: false) == shell.chats.filter(\.needsYou))
+}
+
+@Test @MainActor func changesCommand() {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let app = Application(server: FixtureServer(), live: false)
+  #expect(app.workspace.commands.contains { $0.title == "Changes" })
+}
+
+@Test @MainActor func foxDBCommand() {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let app = Application(server: FixtureServer(), live: false)
+  #expect(app.workspace.commands.contains { $0.title == "FoxDB" })
+}
+
+@Test @MainActor func moduleRelations() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let remote = try RemoteServer(
+    base: URL(string: "https://example.invalid")!, credential: .stored,
+    model: .init(instanceId: "test", model: "test"))
+  let workspace = Workspace(remote, Preferences(), Tabs(), live: false)
+  let panel = Inspector("FoxDB", "test", remote, workspace)
+  let json =
+    #"{"modulesTotal":2,"modules":[{"id":"ui","files":3,"symbols":4}],"edges":[{"from":"ui","to":"state","calls":8,"certain":7}]}"#
+  panel.map(try JSONDecoder().decode(ModuleMap.self, from: Data(json.utf8)))
+  #expect((panel.detail.documentView as? NSTextView)?.string.contains("ui → state") == true)
+}
+
+@Test @MainActor func tearOffCommand() {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let app = Application(server: FixtureServer(), live: false)
+  #expect(app.workspace.commands.contains { $0.title == "Move Tab to New Window" })
+}
+
+@Test @MainActor func paneTransitions() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let server = FixtureServer()
+  let app = Application(server: server, live: false)
+  var stream = server.shell().makeAsyncIterator()
+  let shell = try #require(try await stream.next())
+  let a = shell.chats[0].id
+  let b = shell.chats[1].id
+  let w = app.workspace
+  w.update(shell)
+  w.open(a)
+  w.open(b)
+  w.merge(a, nil, .pane(.chat(a)), b, .chat(b), false)
+  #expect(w.leaves == [.chat(b), .chat(a)])
+  w.tabs.layouts[b] = w.tabs.layout?.swapping(.chat(b), .chat(a))
+  #expect(w.leaves == [.chat(a), .chat(b)])
+  w.drafts[a]?.text = "Detach this draft"
+  w.separate(b, .chat(a))
+  app.detach(try #require(w.tabs.active), nil)
+  let child = try #require(app.children.first)
+  #expect(child.workspace.leaves == [.chat(a)])
+  #expect(child.workspace.drafts[a] === w.drafts[a])
+  #expect(w.leaves == [.chat(b)])
+  var saved = SavedWorkspace(w)
+  saved.windows = [SavedWorkspace(child.workspace)]
+  let key = SymmetricKey(size: .bits256)
+  #expect(
+    try SavedWorkspace.open(saved.sealed(using: key), using: key).windows?.first?.tabs.layout?
+      .leaves == [.chat(a)])
+}
+
+@Test @MainActor func groupCommand() {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let app = Application(server: FixtureServer(), live: false)
+  #expect(app.workspace.commands.contains { $0.title == "Stop Agent Group…" })
+}
+
+@Test func groupFromWorker() async throws {
+  let server = FixtureServer()
+  var stream = server.shell().makeAsyncIterator()
+  let state = try #require(try await stream.next())
+  let group = try #require(state.groups.first)
+  #expect(state.team(group.workerIDs[0]).map(\.id) == [group.id] + group.workerIDs)
+}
+
+@Test @MainActor func newChatCommand() {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let app = Application(server: FixtureServer(), live: false)
+  #expect(app.workspace.commands.contains { $0.title == "New Chat…" })
+}
+
+@Test @MainActor func fencedCode() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let server = FixtureServer()
+  var stream = server.chat("chat-0").makeAsyncIterator()
+  guard case .snapshot(let items) = try await stream.next() else {
+    throw FoxClientError.invalidFrame
+  }
+  var row = try #require(items.first { $0.role == .assistant })
+  row.text = "Example\n```swift\nlet a = 3\n```\n$x_i$"
+  let app = Application(server: server, live: false)
+  var shell = server.shell().makeAsyncIterator()
+  app.workspace.update(try #require(try await shell.next()))
+  app.workspace.layoutSubtreeIfNeeded()
+  let view = try #require(app.workspace.primary)
+  view.transcript.accept(.snapshot([row]))
+  func buttons(_ v: NSView) -> [String] {
+    v.subviews.flatMap(buttons) + [(v as? NSButton)?.title ?? ""]
+  }
+  #expect(buttons(view).contains("Wrap"))
+}
+
+@Test @MainActor func quickEntryCommand() {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let app = Application(server: FixtureServer(), live: false)
+  #expect(app.workspace.commands.contains { $0.title == "Quick Entry…" })
+}
+
+@Test @MainActor func editShortcut() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let app = Application(server: FixtureServer(), live: false)
+  let settings = Settings(app.workspace)
+  let cmd = try #require(app.workspace.commands.first { $0.title == "Quick Entry…" })
+  #expect(app.workspace.p.quick != true)
+  let reserved = settings.assign(
+    .init(key: "q", flags: NSEvent.ModifierFlags.command.rawValue), to: cmd)
+  #expect(reserved == false)
+  let success = settings.assign(
+    .init(key: "u", flags: NSEvent.ModifierFlags.command.rawValue), to: cmd)
+  #expect(success)
+  #expect(app.workspace.commands.first { $0.title == cmd.title }?.key == "u")
+  let cleared = settings.assign(nil, to: cmd)
+  #expect(cleared)
+  #expect(app.workspace.commands.first { $0.title == cmd.title }?.key == "")
 }

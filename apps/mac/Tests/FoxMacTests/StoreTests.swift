@@ -25,6 +25,9 @@ import Testing
     return
   }
   #expect(rows.count < 30)
+  #expect(rows.flatMap(\.attachments).count == 1)
+  var shell = server.shell().makeAsyncIterator()
+  #expect(try await shell.next()?.groups.first?.workerIDs.count == 2)
   #expect(rows.contains { $0.role == .diff })
   let request = try #require(rows.first { $0.requestID == "verify" })
   try await server.send(.approve("chat-0", requestID: "verify", decision: .accept))

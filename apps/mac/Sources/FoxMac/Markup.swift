@@ -93,7 +93,7 @@ extension Style {
             : line.prefix(6).lowercased() == "- [x] "
               ? "☑ " + String(line.dropFirst(6))
               : line.hasPrefix("- ") ? "• " + String(line.dropFirst(2)) : line
-        if !plain.contains(where: { "*_[]`~".contains($0) }) {
+        if plain.contains("$") || !plain.contains(where: { "*_[]`~".contains($0) }) {
           add(plain, heading ? font(2, .medium) : prose, text)
           continue
         }
@@ -135,6 +135,9 @@ extension Style {
 }
 
 final class MessageRow: Surface {
+  var thread: String?
+  var openWeb: (() -> Void)?
+  weak var remote: (any ProjectReader)?
   private let box = Surface()
   private lazy var body = NSTextField(wrappingLabelWithString: "")
   private var disclosureButton: ActionButton?
@@ -149,8 +152,8 @@ final class MessageRow: Surface {
     for child in box.subviews where child !== disclosureButton && !(child is NSTextField) {
       child.removeFromSuperview()
     }
-    let column = min(780, width - 32)
-    let indent = item.role == .user ? floor(column * 0.14) : 0
+    let column = min(s.column, width - 32)
+    let indent = item.role == .user ? floor(column * 0.10) : 0
     let w = column - indent
     let x = floor((width - column) / 2) + indent
 
@@ -199,7 +202,12 @@ final class MessageRow: Surface {
       box.put(control, inset, y, w - 2 * inset, 24)
       y += 26
     }
-    if !disclosure || open {
+    if !disclosure, item.role == .assistant, item.text.contains("```") || item.text.contains("![") {
+      body.isHidden = true
+      let blocks = renderBlocks(item, s, w - 2 * inset)
+      box.put(blocks, inset, y, w - 2 * inset, blocks.frame.height)
+      y += blocks.frame.height
+    } else if !disclosure || open {
       body.isHidden = false
       body.isSelectable = true
       var content = item
@@ -251,6 +259,20 @@ final class MessageRow: Surface {
       y += height
     } else {
       (box.subviews.first { $0 is NSTextField })?.isHidden = true
+    }
+    for file in item.attachments {
+      let button = PreviewButton(file.name, style: s)
+      let h: CGFloat = file.type == .image ? 120 : 34
+      box.put(button, inset, y, w - 2 * inset, h)
+      y += h
+      if let remote {
+        button.task = Task { [weak button] in
+          do {
+            let data = try await remote.asset(["_tag": "attachment", "attachmentId": file.id])
+            button?.show(data)
+          } catch { button?.title = file.name + " (preview unavailable)" }
+        }
+      }
     }
     if question && !item.responses.isEmpty {
       var left = inset

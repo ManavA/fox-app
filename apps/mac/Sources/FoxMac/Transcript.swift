@@ -2,6 +2,9 @@ import AppKit
 import FoxKit
 
 final class Transcript: NSScrollView {
+  var thread: String?
+  var openWeb: (() -> Void)?
+  weak var remote: (any ProjectReader)?
   var root: String?
   var agent = "Agent" {
     didSet {
@@ -328,6 +331,9 @@ final class Transcript: NSScrollView {
           let proposal = proposedEdit(at: i)
           if let proposal, failures[proposal.id] == nil { load(proposal) }
           if expanded.contains(id), failures[id] == nil { load(items[i]) }
+          row.thread = thread
+          row.openWeb = openWeb
+          row.remote = remote
           let height = row.bind(
             item, width: w, style: style, open: expanded.contains(id), answer: answers[id],
             agent: agent, root: root, proposal: proposal,

@@ -125,6 +125,8 @@ struct SavedWorkspace: Codable {
     let text: String
     let files: [Attachment]
   }
+  var windows: [SavedWorkspace]?
+  var frame: String?
   var pins: Set<String>?
   var tabs: Tabs
   var drafts: [String: Message]

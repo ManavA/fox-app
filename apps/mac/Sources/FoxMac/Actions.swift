@@ -96,3 +96,60 @@ extension Workspace {
     }
   }
 }
+
+extension ShellState {
+  var agentTree: [(Chat, Int)] {
+    guard !groups.isEmpty else { return [] }
+    let children = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0.workerIDs) })
+    let rows = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
+    let workers = Set(groups.flatMap(\.workerIDs))
+    var seen = Set<String>()
+    var result = [(Chat, Int)]()
+    for group in groups where !workers.contains(group.id) {
+      var stack = [(group.id, 0)]
+      while let (id, depth) = stack.popLast() {
+        guard let row = rows[id], seen.insert(id).inserted else { continue }
+        result.append((row, depth))
+        for child in (children[id] ?? []).reversed() { stack.append((child, depth + 1)) }
+      }
+    }
+    return result
+  }
+  func team(_ id: String) -> [Chat] {
+    let tree = agentTree
+    guard let index = tree.firstIndex(where: { $0.0.id == id }),
+      let start = tree[...index].lastIndex(where: { $0.1 == 0 })
+    else { return [] }
+    return [tree[start].0] + tree.dropFirst(start + 1).prefix { $0.1 > 0 }.map { $0.0 }
+  }
+}
+extension Workspace {
+  func stopGroup(_ id: String) {
+    let team = shell.team(id)
+    guard connected, let window, let lead = team.first else {
+      report("Select an agent group first.")
+      return
+    }
+    let alert = NSAlert()
+    alert.messageText = "Stop " + lead.title + " and its workers?"
+    alert.informativeText = team.dropFirst().map(\.title).joined(separator: "\n")
+    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: "Stop All")
+    alert.beginSheetModal(for: window) { [weak self] result in
+      guard let self, result == .alertSecondButtonReturn, connected else { return }
+      Task {
+        var failed = [String]()
+        for chat in team where chat.status == .working || chat.needsYou {
+          guard
+            shell.chats.contains(where: { $0.id == chat.id && $0.activeRunID == chat.activeRunID })
+          else {
+            failed.append(chat.title)
+            continue
+          }
+          do { try await server.send(.stop(chat.id)) } catch { failed.append(chat.title) }
+        }
+        if !failed.isEmpty { report("Could not stop " + failed.joined(separator: ", ")) }
+      }
+    }
+  }
+}

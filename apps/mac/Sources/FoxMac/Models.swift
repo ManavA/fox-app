@@ -21,6 +21,7 @@ extension Conversation {
       var title = provider.title
       if agent.itemTitles.contains(title) { title += " (\(provider.instanceId))" }
       agent.addItem(withTitle: title)
+      agent.lastItem?.image = provider.icon
     }
     if let i = catalog.firstIndex(where: { $0.instanceId == selected?.instanceId }) {
       agent.selectItem(at: i)
