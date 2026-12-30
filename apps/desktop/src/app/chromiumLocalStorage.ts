@@ -357,6 +357,7 @@ export class ChromiumLocalStorageReadError extends Schema.TaggedError<ChromiumLo
 export const readChromiumLocalStorage = Effect.fn("desktop.chromiumLocalStorage.read")(function* (
   directory: string,
   origin: string,
+  acceptKey?: (key: string) => boolean,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -424,8 +425,9 @@ export const readChromiumLocalStorage = Effect.fn("desktop.chromiumLocalStorage.
   for (const [id, { key: rawKey, entry }] of entries) {
     if (!id.startsWith(prefix) || entry.value === null) continue;
     const key = decodeChromiumString(rawKey.subarray(prefix.length));
+    if (key === null || (acceptKey && !acceptKey(key))) continue;
     const value = decodeChromiumString(entry.value);
-    if (key !== null && value !== null) items.set(key, value);
+    if (value !== null) items.set(key, value);
   }
   return items;
 });

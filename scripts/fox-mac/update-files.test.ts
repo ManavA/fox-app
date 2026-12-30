@@ -11,16 +11,21 @@ import { writeUpdateFiles } from "./update-files.ts";
 const PACK = `
 import plistlib, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "w") as archive:
-    archive.writestr("Fox.app/Contents/Info.plist", plistlib.dumps({"FoxReleaseVersion": sys.argv[2]}))
+    info = {"FoxReleaseVersion": sys.argv[2]}
+    if sys.argv[3] == "native":
+        info.update(CFBundleExecutable="FoxMac", LSMinimumSystemVersion="14.0")
+    archive.writestr("Fox.app/Contents/Info.plist", plistlib.dumps(info))
 `;
 
 /** A folder as release-mac.sh leaves it. */
-const releaseFolder = Effect.fn(function* (version: string, packed = version) {
+const releaseFolder = Effect.fn(function* (version: string, packed = version, kind = "electron") {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const folder = yield* fs.makeTempDirectoryScoped();
   const name = `${folder}/Fox-${version}-arm64`;
-  yield* spawner.exitCode(ChildProcess.make("python3", ["-I", "-c", PACK, `${name}.zip`, packed]));
+  yield* spawner.exitCode(
+    ChildProcess.make("python3", ["-I", "-c", PACK, `${name}.zip`, packed, kind]),
+  );
   yield* fs.writeFileString(`${name}.dmg`, "disk image");
   const record = yield* spawner.string(
     ChildProcess.make("bash", [
@@ -63,6 +68,16 @@ it.layer(NodeServices.layer)("update files", (it) => {
         });
         assert.isTrue(yield* fs.exists(`${folder}/${name}.blockmap`));
       }
+    }),
+  );
+
+  it.effect("keeps the native release away from macOS 13 installs", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { folder } = yield* releaseFolder("2.0.0-beta.6", "2.0.0-beta.6", "native");
+      const file = yield* writeUpdateFiles(folder);
+      const manifest = parseUpdateManifest(yield* fs.readFileString(file), file, "macOS");
+      assert.equal(manifest.extras.minimumSystemVersion, "23.0.0");
     }),
   );
 

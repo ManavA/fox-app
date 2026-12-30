@@ -8,6 +8,19 @@ if [[ ! -f Vendor/Ghostty/libghostty-vt.a ]]; then
   echo "Run scripts/fox-mac/build-ghostty-vt.sh first." >&2
   exit 1
 fi
+# Set FOX_MAC_RELEASE_VERSION to build the Developer ID release identity.
+release_version=${FOX_MAC_RELEASE_VERSION:-}
+bundle_id=com.foxapp.native
+version=0.2
+if [[ -n $release_version ]]; then
+  if [[ ! $release_version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]]; then
+    echo "FOX_MAC_RELEASE_VERSION must be MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-beta.NUMBER." >&2
+    exit 2
+  fi
+  bundle_id=com.foxapp.desktop
+  version=${release_version%%-*}
+  out="$PWD/.build/distribution"
+fi
 flags=(--disable-sandbox --build-system native --scratch-path "${FOX_MAC_SWIFT_SCRATCH:-${TMPDIR:-/tmp}/fox-mac-bundle}" -c release)
 swift build "${flags[@]}" --product FoxMac
 binary="$(swift build "${flags[@]}" --show-bin-path)/FoxMac"
@@ -24,17 +37,17 @@ cp ../mobile/assets/antigravity.png "$contents/Resources/provider-antigravity.pn
 cp Resources/provider-grok.svg "$contents/Resources/"
 cp ../../LICENSE "$contents/Resources/Fox-LICENSE"
 cp Vendor/Ghostty/LICENSE "$contents/Resources/Ghostty-LICENSE"
-cat >"$contents/Info.plist" <<'PLIST'
+cat >"$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.foxapp.native</string>
+<key>CFBundleIdentifier</key><string>$bundle_id</string>
 <key>CFBundleName</key><string>Fox</string>
 <key>CFBundleExecutable</key><string>FoxMac</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>0.2</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSScreenCaptureUsageDescription</key><string>Fox uses screen capture when an authorized agent needs to see an app.</string>
 <key>NSMicrophoneUsageDescription</key><string>Fox uses the microphone for dictation.</string>
@@ -43,6 +56,12 @@ cat >"$contents/Info.plist" <<'PLIST'
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
+if [[ -n $release_version ]]; then
+  plutil -insert FoxReleaseVersion -string "$release_version" "$contents/Info.plist"
+  mkdir -p "$contents/Resources/engine"
+  "$repo/scripts/node_modules/.bin/esbuild" "$scripts/import-desktop.ts" --bundle --platform=node \
+    --format=esm --target=node26 --outfile="$contents/Resources/engine/import-desktop.mjs"
+fi
 plutil -lint "$contents/Info.plist"
 (
   cd "$repo"

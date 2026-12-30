@@ -47,10 +47,13 @@ const decodeRelease = Schema.decodeUnknownEffect(
   ),
 );
 
-const READ_VERSION = `
+const READ_BUNDLE = `
 import plistlib, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as archive:
-    print(plistlib.loads(archive.read("Fox.app/Contents/Info.plist"))["FoxReleaseVersion"])
+    info = plistlib.loads(archive.read("Fox.app/Contents/Info.plist"))
+    print(info["FoxReleaseVersion"])
+    print(info.get("CFBundleExecutable", "Fox"))
+    print(info.get("LSMinimumSystemVersion", ""))
 `;
 
 /** The feed that a version belongs in, or undefined for one that must not be released. */
@@ -91,12 +94,19 @@ export const writeUpdateFiles = Effect.fn("writeUpdateFiles")(function* (folder:
     return yield* new UpdateFilesError({ reason: `${record} is for ${release.version}.` });
   }
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const packed = (yield* spawner.string(
-    ChildProcess.make("python3", ["-I", "-c", READ_VERSION, path.join(folder, archive)]),
-  )).trim();
+  const [packed, executable, minimum] = (yield* spawner.string(
+    ChildProcess.make("python3", ["-I", "-c", READ_BUNDLE, path.join(folder, archive)]),
+  ))
+    .trim()
+    .split("\n");
   if (packed !== version) {
     return yield* new UpdateFilesError({
       reason: `${archive} contains Fox ${packed || "without a version"}.`,
+    });
+  }
+  if (executable === "FoxMac" && minimum !== "14.0") {
+    return yield* new UpdateFilesError({
+      reason: "Update the Darwin minimum in the feed to match this app’s macOS requirement.",
     });
   }
   const files = [];
@@ -125,7 +135,8 @@ export const writeUpdateFiles = Effect.fn("writeUpdateFiles")(function* (folder:
         version,
         files,
         releaseDate: DateTime.formatIso(yield* DateTime.now),
-        extras: {},
+        // Beta 5’s updater compares Darwin kernel versions, not macOS marketing versions.
+        extras: executable === "FoxMac" ? { minimumSystemVersion: "23.0.0" } : {},
       },
       { platformLabel: "macOS" },
     ),

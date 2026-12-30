@@ -92,6 +92,25 @@ class ReleaseCheckTest(unittest.TestCase):
     def test_accepts_release(self):
         self.check()
 
+    def test_native_release_identity_and_resources(self):
+        (self.resources / "app.asar").unlink()
+        executable = self.info.parent / "MacOS/FoxMac"
+        executable.write_bytes(bytes.fromhex("cffaedfe0c000001") + b"--permission-card permission-card-open notNow")
+        executable.chmod(0o755)
+        info = plistlib.loads(self.info.read_bytes())
+        info.update(CFBundleIdentifier="com.foxapp.desktop", CFBundleName="Fox",
+                    CFBundleExecutable="FoxMac", FoxReleaseVersion="2.0.0-beta.6")
+        self.info.write_bytes(plistlib.dumps(info))
+        for name in ("engine/server/bin.mjs", "engine/bin/node", "engine/import-desktop.mjs",
+                     "Fox-LICENSE", "Ghostty-LICENSE"):
+            resource = self.resources / name
+            resource.parent.mkdir(parents=True, exist_ok=True)
+            resource.write_text("Native resource.\n")
+        self.check()
+        info["CFBundleIdentifier"] = "com.foxapp.native"
+        self.info.write_bytes(plistlib.dumps(info))
+        self.check("CFBundleIdentifier")
+
     def test_rejects_manifest_version(self):
         (self.root / "apps/web/package.json").write_text('{"version":"0.1.18"}')
         self.check("apps/web/package.json")

@@ -71,30 +71,47 @@ def check_app(root, app):
     permission_check = runpy.run_path(str(PERMISSIONS))
     resources = app / "Contents/Resources"
     plist = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-    numeric = VERSION.split("-")[0]
-    expect("FoxReleaseVersion", plist.get("FoxReleaseVersion"), VERSION)
+    native = plist.get("CFBundleExecutable") == "FoxMac"
+    release_version = plist.get("FoxReleaseVersion")
+    if native:
+        expect("CFBundleIdentifier", plist.get("CFBundleIdentifier"), "com.foxapp.desktop")
+        expect("CFBundleName", plist.get("CFBundleName"), "Fox")
+        if not isinstance(release_version, str) or not re.fullmatch(
+            r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-beta\.(0|[1-9][0-9]*))?",
+            release_version,
+        ):
+            raise ValueError("FoxReleaseVersion must be a stable version or beta")
+    else:
+        expect("FoxReleaseVersion", release_version, VERSION)
+    numeric = release_version.split("-")[0]
     for field in ("CFBundleShortVersionString", "CFBundleVersion"):
         expect(field, plist.get(field), numeric)
-    executable = app / "Contents/MacOS/Fox"
+    executable = app / ("Contents/MacOS/FoxMac" if native else "Contents/MacOS/Fox")
     with executable.open("rb") as binary:
         if binary.read(8) != bytes.fromhex("cffaedfe0c000001"):
             raise ValueError("Fox.app must be built for Apple silicon")
-    archive = resources / "app.asar"
-    package = json.loads(permission_check["read_asar_file"](archive, "package.json"))
-    expect("app.asar/package.json version", package.get("version"), VERSION)
-    index = permission_check["read_asar_file"](archive, f'{permission_check["RENDERER"]}/index.html')
-    stamp = re.search(rb'<meta name="fox-version" content="([^"]+)">', index)
-    expect("packaged web version", stamp[1].decode() if stamp else None, VERSION)
-    for name in (
-        "LICENSE", "NOTICE", "TRADEMARK.md", "LICENSE.electron.txt", "LICENSES.chromium.html",
-        "foxdb/LICENSE", "foxdb/skill/SKILL.md",
-    ):
-        file = resources / name
-        if not file.is_file() or file.stat().st_size == 0:
-            raise ValueError(f"missing Contents/Resources/{name}")
-    feed = resources / "app-update.yml"
-    if not feed.is_file() or feed.read_bytes() != FEED.read_bytes():
-        raise ValueError("Contents/Resources/app-update.yml must name Fox's own releases")
+    if native:
+        for name in ("engine/server/bin.mjs", "engine/bin/node", "engine/import-desktop.mjs",
+                      "Fox-LICENSE", "Ghostty-LICENSE"):
+            if not (resources / name).is_file():
+                raise ValueError(f"missing Contents/Resources/{name}")
+    else:
+        archive = resources / "app.asar"
+        package = json.loads(permission_check["read_asar_file"](archive, "package.json"))
+        expect("app.asar/package.json version", package.get("version"), VERSION)
+        index = permission_check["read_asar_file"](archive, f'{permission_check["RENDERER"]}/index.html')
+        stamp = re.search(rb'<meta name="fox-version" content="([^"]+)">', index)
+        expect("packaged web version", stamp[1].decode() if stamp else None, VERSION)
+        for name in (
+            "LICENSE", "NOTICE", "TRADEMARK.md", "LICENSE.electron.txt", "LICENSES.chromium.html",
+            "foxdb/LICENSE", "foxdb/skill/SKILL.md",
+        ):
+            file = resources / name
+            if not file.is_file() or file.stat().st_size == 0:
+                raise ValueError(f"missing Contents/Resources/{name}")
+        feed = resources / "app-update.yml"
+        if not feed.is_file() or feed.read_bytes() != FEED.read_bytes():
+            raise ValueError("Contents/Resources/app-update.yml must name Fox's own releases")
     for name in ("fox", "foxd"):
         file = resources / "foxdb" / name
         if not file.is_file() or file.stat().st_size == 0 or not os.access(file, os.X_OK):

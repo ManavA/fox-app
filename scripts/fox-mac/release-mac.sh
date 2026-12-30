@@ -46,7 +46,8 @@ mkdir -p "$2"
 out=$(cd "$2" && pwd)
 version=$(plutil -extract FoxReleaseVersion raw "$source/Contents/Info.plist") ||
   die "Fox.app is missing its release version."
-arch=$(lipo -archs "$source/Contents/MacOS/Fox")
+executable=$(plutil -extract CFBundleExecutable raw "$source/Contents/Info.plist")
+arch=$(lipo -archs "$source/Contents/MacOS/$executable")
 [[ $arch == arm64 ]] || die "Fox.app must be built for Apple silicon."
 name=Fox-$version-$arch${test:+-TEST-DO-NOT-PUBLISH}
 for kind in dmg zip json; do
