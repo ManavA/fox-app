@@ -25,7 +25,7 @@ final class Inspector: Surface {
   private(set) var s: Style
   let titleLabel, status: NSTextField
   let close, refresh: ActionButton
-  let list = NSScrollView(), detail = NSTextView.scrollableTextView()
+  let list = OverlayScroll(), detail = OverlayScroll.forText()
   let doc = Surface()
   let controls = NSStackView()
   var revision = 0
@@ -98,16 +98,7 @@ final class Inspector: Surface {
     workspace?.needsLayout = true
   }
   func show(_ value: String) {
-    let result = NSMutableAttributedString()
-    for line in value.prefix(250000).split(separator: "\n", omittingEmptySubsequences: false) {
-      result.append(
-        NSAttributedString(
-          string: String(line) + "\n",
-          attributes: [
-            .font: s.font(-2, mono: true),
-            .foregroundColor: line.hasPrefix("+") ? s.green : line.hasPrefix("-") ? s.red : s.text,
-          ]))
-    }
+    let result = s.highlight(String(value.prefix(250000)), language: "diff")
     let text = detail.documentView as? NSTextView
     text?.textStorage?.setAttributedString(result)
     text?.scrollToBeginningOfDocument(nil)

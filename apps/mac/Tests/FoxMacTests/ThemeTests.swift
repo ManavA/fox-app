@@ -1,7 +1,8 @@
 import AppKit
-import FoxKit
+import FoxTerm
 import Testing
 
+@testable import FoxKit
 @testable import FoxMac
 
 @MainActor
@@ -32,6 +33,43 @@ struct NativeThemeTests {
     #expect(window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
     #expect(preferences.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
   }
+  @Test func irisSwitchRepaintsAnOpenTerminalSplit() throws {
+    _ = NSApplication.shared
+    let app = Application(server: FixtureServer(), live: false)
+    defer { app.main.close() }
+    let workspace = app.workspace
+    workspace.update(
+      ShellState(
+        projects: [.init(id: "project", name: "Project", path: "/sample/project")],
+        chats: [
+          .init(
+            id: "chat", projectID: "project", title: "Chat", status: .idle, updatedAt: .distantPast)
+        ]))
+    workspace.open("chat")
+    let pane = Pane.terminal("chat", "terminal")
+    let layout = try #require(workspace.tabs.layout)
+    workspace.tabs.layouts["chat"] = layout.adding(pane, beside: .chat("chat"), down: false)
+    workspace.displayTab()
+    let terminal = try #require(workspace.panes[pane]?.content as? TerminalView)
+
+    var value = Preferences()
+    value.look = try #require(Look(rawValue: "iris"))
+    value.mode = .light
+    workspace.apply(value)
+    let lightCanvas = workspace.s.canvas
+    let lightTerminal = terminal.theme.background
+    value.mode = .dark
+    workspace.apply(value)
+
+    #expect(workspace.panes[pane]?.content === terminal)
+    #expect(workspace.s.canvas != lightCanvas)
+    #expect(workspace.layer?.backgroundColor == workspace.s.canvas.cgColor)
+    #expect(workspace.primary?.layer?.backgroundColor == workspace.s.canvas.cgColor)
+    #expect(terminal.theme.background == workspace.s.terminalTheme.background)
+    #expect(terminal.theme.background != lightTerminal)
+    #expect(app.main.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+  }
+
   @Test func themePickerShowsSelectionAndAppliesIt() throws {
     _ = NSApplication.shared
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
@@ -44,15 +82,17 @@ struct NativeThemeTests {
     let picker = try #require(controls(settings).compactMap { $0 as? ThemePicker }.first)
     #expect(picker.selectedItem?.representedObject as? String == Look.fox.id)
     #expect(picker.itemArray.filter { $0.image != nil }.count == Look.allCases.count)
-    let paper = try #require(picker.itemArray.first { $0.representedObject as? String == Look.paper.id })
+    let paper = try #require(
+      picker.itemArray.first { $0.representedObject as? String == Look.paper.id })
     picker.menu?.update()
     #expect(paper.isEnabled)
     picker.select(paper)
     _ = picker.sendAction(picker.action, to: picker.target)
     #expect(workspace.p.look == .paper)
-    let mode = try #require(controls(settings).compactMap { $0 as? Choice }.first {
-      $0.accessibilityLabel() == "Mode"
-    })
+    let mode = try #require(
+      controls(settings).compactMap { $0 as? Choice }.first {
+        $0.accessibilityLabel() == "Mode"
+      })
     #expect(!mode.isEnabled)
     #expect(mode.titleOfSelectedItem == "Light")
     #expect(mode.toolTip == "This theme is always light.")
@@ -73,7 +113,7 @@ extension NativeThemeTests {
         let ratio = text.contrast(with: background)
         #expect(ratio >= minimum, "\(name), \(role): \(ratio)")
       }
-      check("active tab", s.text, s.panel)
+      check("active tab", s.text, s.activeTab)
       check("inactive tab", s.muted, s.sidebar)
       check("tab edge", s.tabEdge, s.sidebar, 3)
       check("header icon", s.text, s.sidebar, 3)
@@ -90,20 +130,34 @@ extension NativeThemeTests {
       }
       check("sidebar hover title", s.sidebarText, s.hover)
       check("sidebar hover muted text", s.sidebarMuted, s.hover)
-      check("active tab close icon", s.muted, s.panel, 3)
+      check("active tab close icon", s.muted, s.activeTab, 3)
       check("selected sidebar title", s.sidebarText, s.sidebarSelected)
       check("selected sidebar muted text", s.sidebarMuted, s.sidebarSelected)
       check("message text", s.text, s.message)
       check("button text on accent", s.onAccent, s.accent)
-      for (role, color) in s.code { check("code \(role)", color, s.codeBackground) }
+      check("inline code", s.inlineCode, s.inlineCodeSurface)
+      check("linked inline code", s.inlineLink, s.inlineCodeSurface)
+      check("selected sidebar hover title", s.sidebarText, s.pressed)
+      check("selected sidebar hover muted text", s.sidebarMuted, s.pressed)
+      check("bubble link", s.accent, s.message)
+      check("transcript link", s.accent, s.canvas)
+      check("code label", s.codeMuted, s.codeBackground)
+      check("code button hover", s.codeMuted, s.hover, 3)
+      check("code button pressed", s.codeMuted, s.pressed, 3)
+      for background in [s.codeBackground, s.canvas, s.panel] {
+        for (role, color) in s.code { check("code \(role)", color, background) }
+        check("added code", s.codeAdded, background)
+        check("removed code", s.codeRemoved, background)
+      }
       let terminal = s.terminalTheme
       for (index, rgb) in ([terminal.foreground] + (terminal.ansi ?? [])).enumerated() {
         let text = NSColor(rgb: Int(rgb))
         check("terminal color \(index)", text, NSColor(rgb: Int(terminal.background)))
         check("selected terminal color \(index)", text, NSColor(rgb: Int(terminal.selection)))
       }
-      check("terminal cursor", NSColor(rgb: Int(terminal.cursor)),
-            NSColor(rgb: Int(terminal.background)), 3)
+      check(
+        "terminal cursor", NSColor(rgb: Int(terminal.cursor)),
+        NSColor(rgb: Int(terminal.background)), 3)
     }
   }
 
@@ -115,14 +169,20 @@ extension NativeThemeTests {
       #expect(try decoder.decode(Look.self, from: Data("\"\(name)\"".utf8)) == look)
     }
     #if !FOX_STORE
-      let legacy = DesktopHandoff(settings: nil, storage: [
-        "t3code:theme": "t3-chat-dark", "t3code:theme-follow-system": "true",
-      ]).preferences(Preferences())
+      let legacy = DesktopHandoff(
+        settings: nil,
+        storage: [
+          "t3code:theme": "t3-chat-dark", "t3code:theme-follow-system": "true",
+        ]
+      ).preferences(Preferences())
       #expect(legacy.look.id == "t3-chat")
       #expect(legacy.mode == .system)
-      let classic = DesktopHandoff(settings: nil, storage: [
-        "t3code:theme": "dark", "t3code:theme-follow-system": "false",
-      ]).preferences(Preferences())
+      let classic = DesktopHandoff(
+        settings: nil,
+        storage: [
+          "t3code:theme": "dark", "t3code:theme-follow-system": "false",
+        ]
+      ).preferences(Preferences())
       #expect(classic.look.id == "fox-t3-code")
       #expect(classic.mode == .dark)
     #endif
@@ -131,9 +191,11 @@ extension NativeThemeTests {
       #expect(try decoder.decode(Look.self, from: data) == look)
       for mode in Mode.allCases {
         #if !FOX_STORE
-          let handoff = DesktopHandoff(settings: nil, storage: [
-            "t3code:theme": look.id, "t3code:theme-appearance-mode": mode.rawValue.lowercased(),
-          ])
+          let handoff = DesktopHandoff(
+            settings: nil,
+            storage: [
+              "t3code:theme": look.id, "t3code:theme-appearance-mode": mode.rawValue.lowercased(),
+            ])
           let value = handoff.preferences(Preferences())
           #expect(value.look == look)
           #expect(value.mode == mode)
@@ -151,5 +213,141 @@ extension NativeThemeTests {
         }
       }
     }
+  }
+}
+
+extension NativeThemeTests {
+  @Test(arguments: ["sh", "bash", "zsh", "shell", "console", "fish"])
+  func shellColors(_ language: String) throws {
+    let source = #"git diff --check "$HOME" ./src/app.ts | grep 'error' # result"#
+    let style = Style(Preferences(), offscreen: true)
+    let value = style.highlight(source, language: language)
+    let command = try #require(
+      value.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+    for (word, role) in [
+      ("git", "function"), ("diff", "keyword"), ("--check", "attribute"), ("'", "string"),
+      ("$HOME", "variable"), ("./src/app.ts", "string"), ("|", "operator"), ("# result", "comment"),
+    ] {
+      let range = (source as NSString).range(of: word)
+      #expect(
+        value.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor
+          == style.code[role])
+    }
+    #expect(command == style.code["function"])
+  }
+
+  @Test func tableAlignmentAndInlineCode() throws {
+    let style = Style(Preferences(), offscreen: true)
+    let value = style.rich(
+      .init(
+        id: "table", role: .assistant,
+        text:
+          "| Call | Result | Name | Note |\n| --- | --- | --- | ---: |\n| `distance()` | 5 | Map | Passed |",
+        createdAt: .distantPast))
+    for (word, alignment) in [
+      ("Result", NSTextAlignment.right), ("5", .right), ("Map", .left), ("Note", .right),
+    ] {
+      let range = (value.string as NSString).range(of: word)
+      let paragraph = try #require(
+        value.attribute(.paragraphStyle, at: range.location, effectiveRange: nil)
+          as? NSParagraphStyle)
+      #expect(paragraph.alignment == alignment)
+      let block = try #require(paragraph.textBlocks.first)
+      #expect(block.width(for: .border, edge: .minX) == 0)
+      #expect(block.width(for: .border, edge: .maxX) == 0)
+      #expect(block.width(for: .border, edge: .minY) == 0)
+      #expect(block.width(for: .border, edge: .maxY) == 1)
+    }
+    let inline = (value.string as NSString).range(of: "distance()")
+    #expect(
+      value.attribute(.backgroundColor, at: inline.location, effectiveRange: nil) as? NSColor
+        == style.inlineCodeSurface)
+  }
+
+  @Test func scrollbarsOnlyForOverflowAndAlwaysOverlay() {
+    let scroll = OverlayScroll(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+    let document = NSView(frame: NSRect(x: 0, y: 0, width: 190, height: 100))
+    scroll.documentView = document
+    scroll.fitScrollers(horizontal: true, vertical: true)
+    #expect(!scroll.hasHorizontalScroller && !scroll.hasVerticalScroller)
+    document.setFrameSize(NSSize(width: 260, height: 160))
+    scroll.fitScrollers(horizontal: true, vertical: true)
+    #expect(scroll.hasHorizontalScroller && scroll.hasVerticalScroller)
+    scroll.scrollerStyle = .legacy
+    NotificationCenter.default.post(
+      name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+    #expect(scroll.scrollerStyle == .overlay)
+    #expect(scroll.contentSize == NSSize(width: 200, height: 100))
+  }
+
+  @Test func userBubbleHugsShortTextAndCapsLongText() {
+    let style = Style(Preferences(), offscreen: true)
+    let row = MessageRow()
+    for (text, short) in [
+      ("Looks good", true), (String(repeating: "A longer message. ", count: 50), false),
+    ] {
+      let width: CGFloat = 600
+      _ = row.bind(
+        .init(id: "prompt", role: .user, text: text, createdAt: .distantPast),
+        width: width, style: style, open: false, answer: nil, agent: "", root: nil,
+        proposal: nil, groupCount: nil, showGroup: false, toggleGroup: {}, failure: nil,
+        toggle: {}, respond: { _ in })
+      let bubble = row.subviews[0].frame
+      #expect(bubble.maxX == 584)
+      let cap: CGFloat = (width - 32) * 0.75
+      #expect(short ? bubble.width < 140 : bubble.width == cap)
+    }
+  }
+}
+
+extension NativeThemeTests {
+  @Test(arguments: [
+    ("typescript", "interface Task { label: string }; Math.abs(-2)", "Math", "variable.builtin"),
+    ("javascript", "const item = { value: 3 }; item.value", "value", "property"),
+    ("swift", "let number: Int = 0", "Int", "type"),
+    ("python", "if True:\n    print('yes')", "print", "variable.builtin"),
+    ("rust", "let n: u16 = 0;", "u16", "type"),
+    ("go", "package main", "package", "keyword"),
+    ("json", #"{"done":true}"#, "\"done\"", "property"),
+    ("html", #"<a href="/files">Files</a>"#, "href", "attribute"),
+    ("css", ".item { color: red; }", "color", "property"),
+    ("yaml", "name: Trail Map", "name", "property"),
+    ("markdown", "# Getting started", "#", "keyword"),
+  ])
+  func languageColors(_ language: String, _ source: String, _ word: String, _ role: String) throws {
+    let style = Style(Preferences(), offscreen: true)
+    let value = style.highlight(source, language: language)
+    let index = (source as NSString).range(of: word).location
+    #expect(value.string == source)
+    #expect(
+      value.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
+        == style.code[role])
+  }
+
+  @Test func composerShowsOneAgentChoiceAndFillsSend() async throws {
+    let fixture = FixtureServer(sample: true)
+    let conversation = Conversation(
+      "chat-0", Draft(Preferences()), Preferences(), fixture, live: false)
+    #expect(
+      !conversation.chooseAgent.isHidden && conversation.agent.isHidden
+        && conversation.model.isHidden)
+    let catalog = await fixture.providers()
+    let provider = try #require(catalog.first { !$0.models.isEmpty })
+    let model = try #require(provider.models.first)
+    conversation.configureModels(catalog, nil)
+    #expect(
+      conversation.chooseAgent.isHidden && !conversation.agent.isHidden
+        && conversation.model.isHidden)
+    #expect(conversation.agent.titleOfSelectedItem == "Choose agent")
+    conversation.configureModels(
+      catalog, FoxModel(instanceId: provider.instanceId, model: model.slug))
+    #expect(!conversation.model.isHidden)
+    #expect(conversation.model.titleOfSelectedItem == model.name)
+    #expect(!conversation.send.isEnabled)
+    conversation.draft.text = "Run the tests"
+    conversation.refresh()
+    #expect(conversation.send.isEnabled)
+    #expect(conversation.send.layer?.backgroundColor == conversation.s.accent.cgColor)
+    #expect(conversation.send.layer?.cornerRadius == 15)
   }
 }

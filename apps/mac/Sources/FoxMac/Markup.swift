@@ -3,137 +3,212 @@ import FoxKit
 
 extension Style {
   func rich(_ message: ChatMessage) -> NSAttributedString {
-    let body = NSMutableAttributedString()
-    let para = NSMutableParagraphStyle()
-    para.lineSpacing = 3
-    para.lineBreakMode = .byWordWrapping
-    func add(_ value: String, _ f: NSFont, _ color: NSColor, _ bg: NSColor? = nil) {
-      var attrs: [NSAttributedString.Key: Any] = [
-        .font: f, .foregroundColor: color, .paragraphStyle: para,
-      ]
-      attrs[.backgroundColor] = bg
-      body.append(NSAttributedString(string: value, attributes: attrs))
+    if message.role == .diff { return highlight(message.text, language: "diff") }
+    if message.isCommand == true || message.requestKind == "command" {
+      return highlight(message.text, language: "shell")
     }
-    let mono = font(-1, mono: true)
-    let prose = font(0, .init(-0.14))
-    var code = false
-    var grid: NSTextTable?
-    var tableRow = 0
-    for line in message.text.trimmingCharacters(in: .newlines).components(separatedBy: "\n") {
-      if message.role == .assistant && line.hasPrefix("```") {
-        code.toggle()
+    if message.role == .tool {
+      return NSAttributedString(
+        string: message.text,
+        attributes: [
+          .font: font(-1, mono: true), .foregroundColor: muted,
+        ])
+    }
+    let body = NSMutableAttributedString()
+    let lines = message.text.trimmingCharacters(in: .newlines).components(separatedBy: "\n")
+    let markdown = message.role != .user
+    var index = 0
+    var gap = false
+    while index < lines.count {
+      let line = lines[index]
+      if markdown, index + 1 < lines.count,
+        let header = Self.tableCells(line), let separators = Self.tableCells(lines[index + 1]),
+        header.count == separators.count, separators.allSatisfy(Self.isTableSeparator)
+      {
+        var rows = [header]
+        index += 2
+        while index < lines.count, let cells = Self.tableCells(lines[index]),
+          cells.count == header.count
+        {
+          rows.append(cells)
+          index += 1
+        }
+        appendTable(rows, separators: separators, to: body)
+        gap = true
         continue
       }
-      if message.role == .assistant && !code && line.hasPrefix("|") && line.hasSuffix("|") {
-        let cells = line.dropFirst().dropLast().split(
-          separator: "|", omittingEmptySubsequences: false
-        ).map { $0.trimmingCharacters(in: .whitespaces) }
-        if cells.allSatisfy({ $0.allSatisfy { "-:".contains($0) } }) { continue }
-        if grid?.numberOfColumns != cells.count {
-          let table = NSTextTable()
-          table.numberOfColumns = cells.count
-          table.layoutAlgorithm = .fixedLayoutAlgorithm
-          table.collapsesBorders = true
-          grid = table
-          tableRow = 0
-        }
-        if let grid {
-          for (column, cell) in cells.enumerated() {
-            if body.length > 0 { add("\n", prose, text) }
-            let block = NSTextTableBlock(
-              table: grid, startingRow: tableRow, rowSpan: 1, startingColumn: column, columnSpan: 1)
-            block.setWidth(5, type: .absoluteValueType, for: .padding)
-            block.setWidth(1, type: .absoluteValueType, for: .border)
-            block.setBorderColor(self.line.withAlphaComponent(0.45))
-            block.backgroundColor = tableRow == 0 ? raised : panel
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.textBlocks = [block]
-            body.append(
-              NSAttributedString(
-                string: cell.isEmpty ? " " : cell.replacingOccurrences(of: "`", with: ""),
-                attributes: [
-                  .font: font(-1, tableRow == 0 ? .semibold : .regular), .foregroundColor: text,
-                  .paragraphStyle: paragraph,
-                ]))
-          }
-          tableRow += 1
-          continue
-        }
+      index += 1
+      if markdown && line.isEmpty {
+        gap = true
+        continue
       }
-      grid = nil
-      if body.length > 0 { add("\n", prose, text) }
-      if message.role == .diff {
-        let color =
-          line.hasPrefix("+++") || line.hasPrefix("---")
-          ? muted : line.hasPrefix("+") ? green : line.hasPrefix("-") ? red : muted
-        add(line, mono, color)
-      } else if code || message.role == .tool || message.requestKind != nil {
-        let start = body.length
-        add(line, mono, self.code["foreground"] ?? text, codeBackground)
-        let source = line as NSString
-        for match in Self.tokens.matches(
-          in: line, range: NSRange(location: 0, length: source.length))
-        {
-          let role = Self.tokenRoles.first { match.range(withName: $0).location != NSNotFound }
-          let c = role.flatMap { self.code[$0] } ?? text
-          body.addAttribute(
-            .foregroundColor, value: c,
-            range: NSRange(location: start + match.range.location, length: match.range.length))
-        }
-      } else {
-        let heading = line.hasPrefix("#")
-        let plain =
-          heading
-          ? String(line.drop(while: { $0 == "#" || $0 == " " }))
-          : line.hasPrefix("- [ ] ")
-            ? "☐ " + String(line.dropFirst(6))
-            : line.prefix(6).lowercased() == "- [x] "
-              ? "☑ " + String(line.dropFirst(6))
-              : line.hasPrefix("- ") ? "• " + String(line.dropFirst(2)) : line
-        if plain.contains("$") || !plain.contains(where: { "*_[]`~".contains($0) }) {
-          add(plain, heading ? font(2, .medium) : prose, text)
-          continue
-        }
-        let parsed = try? AttributedString(
-          markdown: plain, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-        guard let parsed else {
-          add(plain, font(), text)
-          continue
-        }
-        for run in parsed.runs {
-          let intent = run.inlinePresentationIntent
-          let inline = intent?.contains(.code) == true
-          let bold = heading || intent?.contains(.stronglyEmphasized) == true
-          var f = inline ? mono : bold ? font(heading ? 2 : 0, .medium) : prose
-          if intent?.contains(.emphasized) == true {
-            f = NSFontManager.shared.convert(f, toHaveTrait: .italicFontMask)
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.lineSpacing = markdown ? 5 : 3
+      paragraph.paragraphSpacingBefore = gap && body.length > 0 ? 9 : 0
+      gap = false
+      var content = line
+      var face = font()
+      let heading = markdown ? line.prefix(while: { $0 == "#" }).count : 0
+      if (1...6).contains(heading), line.dropFirst(heading).first == " " {
+        content = String(line.dropFirst(heading + 1))
+        face = font([8, 5, 3, 1, 0, 0][heading - 1], .semibold)
+        paragraph.paragraphSpacingBefore = body.length > 0 ? 12 : 0
+        paragraph.paragraphSpacing = 6
+      } else if markdown,
+        let list = Self.listMarker.firstMatch(
+          in: line, range: NSRange(line.startIndex..., in: line))
+      {
+        let input = line as NSString
+        let marker = input.substring(with: list.range(at: 2))
+        let indent = CGFloat(input.substring(with: list.range(at: 1)).count / 2) * 14
+        let bullet =
+          switch marker.lowercased() {
+          case "- [ ]": "☐"
+          case "- [x]": "☑"
+          case "-", "*", "+": "•"
+          default: marker
           }
-          let start = body.length
-          add(
-            String(parsed[run.range].characters), f, inline || run.link != nil ? accent : text,
-            inline ? raised : nil)
-          if let link = run.link, webAddress(link.absoluteString) != nil {
-            body.addAttribute(
-              .toolTip, value: link.absoluteString,
-              range: NSRange(location: start, length: body.length - start))
-            body.addAttribute(
-              .link, value: link, range: NSRange(location: start, length: body.length - start))
-          }
-        }
+        paragraph.firstLineHeadIndent = indent
+        paragraph.headIndent =
+          indent + max(18, (bullet as NSString).size(withAttributes: [.font: face]).width + 7)
+        paragraph.tabStops = [NSTextTab(textAlignment: .left, location: paragraph.headIndent)]
+        paragraph.paragraphSpacing = 4
+        content = bullet + "\t" + input.substring(from: NSMaxRange(list.range))
       }
+      appendLine(content, font: face, paragraph: paragraph, markdown: true, to: body)
     }
-    if message.streaming { add(" ▍", font(), accent) }
+    if body.length > 0 { body.deleteCharacters(in: NSRange(location: body.length - 1, length: 1)) }
+    if message.streaming {
+      body.append(
+        NSAttributedString(string: " ▍", attributes: [.font: font(), .foregroundColor: accent]))
+    }
     return body
   }
-  private static let tokenRoles = ["comment", "string", "type", "number", "keyword", "function"]
-  private static let tokens = try! NSRegularExpression(pattern: [
-    #"(?<comment>//.*)"#,
-    #"(?<string>"[^"]*"|'[^']*')"#,
-    #"(?<type>\b(?:number|string|boolean|Int|String|Bool|Double|Float)\b)"#,
-    #"(?<number>\b[0-9]+(?:\.[0-9]+)?\b)"#,
-    #"(?<keyword>\b(?:let|var|func|return|if|else|class|struct|enum|for|in|const|function|async|await|def|import|true|false|nil)\b)"#,
-    #"(?<function>\b[A-Za-z_$][\w$]*)(?=\s*\()"#,
-  ].joined(separator: "|"))
+
+  private static let listMarker = try! NSRegularExpression(
+    pattern: #"^( *)(- \[[ xX]\]|[-*+]|\d+[.)]) +"#)
+  private static let numericCell = try! NSRegularExpression(
+    pattern: #"^[+−-]?(?:\p{Sc}\s*)?\d+(?:(?:[,.]\d+)+)?(?:[eE][+-]?\d+)?(?:\s*%)?$"#)
+
+  private static func tableCells(_ line: String) -> [String]? {
+    let line = line.trimmingCharacters(in: .whitespaces)
+    guard line.contains("|") else { return nil }
+    var cells = [String]()
+    var cell = ""
+    var delimiter = 0
+    var ticks = 0
+    var escaped = false
+    for character in line {
+      if character == "`" && !escaped {
+        ticks += 1
+        cell.append(character)
+        continue
+      }
+      if ticks > 0 {
+        if delimiter == 0 { delimiter = ticks } else if delimiter == ticks { delimiter = 0 }
+        ticks = 0
+      }
+      if character == "|" && !escaped && delimiter == 0 {
+        cells.append(cell.trimmingCharacters(in: .whitespaces))
+        cell = ""
+      } else {
+        if escaped && character == "|" { cell.removeLast() }
+        cell.append(character)
+      }
+      escaped = character == "\\" && !escaped
+    }
+    cells.append(cell.trimmingCharacters(in: .whitespaces))
+    if line.hasPrefix("|") { cells.removeFirst() }
+    if line.hasSuffix("|") && cells.last == "" { cells.removeLast() }
+    return cells.isEmpty ? nil : cells
+  }
+
+  private static func isTableSeparator(_ value: String) -> Bool {
+    value.contains("-")
+      && value.drop(while: { $0 == ":" }).reversed()
+        .drop(while: { $0 == ":" }).allSatisfy { $0 == "-" }
+  }
+
+  private func appendTable(
+    _ rows: [[String]], separators: [String], to body: NSMutableAttributedString
+  ) {
+    let table = NSTextTable()
+    table.numberOfColumns = separators.count
+    table.layoutAlgorithm = .automaticLayoutAlgorithm
+    table.collapsesBorders = true
+    let alignments: [NSTextAlignment] = separators.indices.map { column in
+      let marker = separators[column]
+      if marker.hasSuffix(":") { return marker.hasPrefix(":") ? .center : .right }
+      if marker.hasPrefix(":") { return .left }
+      let values = rows.dropFirst().map {
+        $0[column].trimmingCharacters(in: CharacterSet(charactersIn: "` "))
+      }
+      .filter { !$0.isEmpty }
+      return !values.isEmpty
+        && values.allSatisfy {
+          Self.numericCell.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil
+        } ? .right : .left
+    }
+    for (row, cells) in rows.enumerated() {
+      for (column, cell) in cells.enumerated() {
+        let block = NSTextTableBlock(
+          table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
+        block.setWidth(8, type: .absoluteValueType, for: .padding)
+        block.setWidth(5, type: .absoluteValueType, for: .padding, edge: .minY)
+        block.setWidth(5, type: .absoluteValueType, for: .padding, edge: .maxY)
+        block.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
+        block.setBorderColor(line.withAlphaComponent(0.45), for: .maxY)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.textBlocks = [block]
+        paragraph.alignment = alignments[column]
+        paragraph.lineSpacing = 4
+        appendLine(
+          cell.isEmpty ? " " : cell, font: font(-1, row == 0 ? .semibold : .regular),
+          paragraph: paragraph, markdown: true, to: body)
+      }
+    }
+  }
+
+  private func appendLine(
+    _ line: String, font face: NSFont, paragraph: NSParagraphStyle, markdown: Bool,
+    to body: NSMutableAttributedString
+  ) {
+    let base: [NSAttributedString.Key: Any] = [
+      .font: face, .foregroundColor: text, .paragraphStyle: paragraph,
+    ]
+    if markdown, line.contains(where: { "*_[]`~".contains($0) }),
+      let parsed = try? AttributedString(
+        markdown: line, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+    {
+      for run in parsed.runs {
+        var attrs = base
+        var value = String(parsed[run.range].characters)
+        let intent = run.inlinePresentationIntent
+        if intent?.contains(.stronglyEmphasized) == true {
+          attrs[.font] = font(face.pointSize - size, .semibold)
+        }
+        if intent?.contains(.emphasized) == true, let chosen = attrs[.font] as? NSFont {
+          attrs[.font] = NSFontManager.shared.convert(chosen, toHaveTrait: .italicFontMask)
+        }
+        if intent?.contains(.code) == true {
+          attrs[.font] = font(-1, mono: true)
+          attrs[.foregroundColor] = inlineCode
+          attrs[.backgroundColor] = inlineCodeSurface
+          value = "\u{2009}" + value + "\u{2009}"
+        }
+        if let link = run.link {
+          attrs[.foregroundColor] = attrs[.backgroundColor] == nil ? accent : inlineLink
+          attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+          attrs[.toolTip] = link.absoluteString
+          if webAddress(link.absoluteString) != nil { attrs[.link] = link }
+        }
+        body.append(NSAttributedString(string: value, attributes: attrs))
+      }
+    } else {
+      body.append(NSAttributedString(string: line, attributes: base))
+    }
+    body.append(NSAttributedString(string: "\n", attributes: base))
+  }
 }
 
 final class MessageRow: Surface {
@@ -154,17 +229,26 @@ final class MessageRow: Surface {
     for child in box.subviews where child !== disclosureButton && !(child is NSTextField) {
       child.removeFromSuperview()
     }
-    let column = min(s.column, width - 32)
-    let indent = item.role == .user ? floor(column * 0.10) : 0
-    let w = column - indent
-    let x = floor((width - column) / 2) + indent
+    let column = max(0, min(s.column, width - 32))
+    var w = column
+    let left = floor((width - column) / 2)
 
     let disclosure =
       item.role == .diff || item.role == .tool
       || (item.role == .assistant && item.text.hasPrefix("<think>"))
     let question = item.role == .question && !item.responses.isEmpty
     let user = item.role == .user
-    let inset: CGFloat = user || question ? 14 : open && disclosure ? 10 : 2
+    let inset: CGFloat = user ? 10 : question ? 14 : open && disclosure ? 10 : 2
+    var bubbleMessage = item
+    if user { bubbleMessage.text = item.displayText }
+    let userContent = user ? s.rich(bubbleMessage) : nil
+    if let userContent {
+      let cap = floor(column * 0.75)
+      let natural = ceil(userContent.size().width) + 2 * inset + 6
+      let attachment = item.attachments.isEmpty ? 0 : min(220, cap)
+      w = min(cap, max(natural, attachment))
+    }
+    let x = user ? left + column - w : left
     var y: CGFloat = inset
     if let groupCount {
       let group = s.button(
@@ -200,6 +284,27 @@ final class MessageRow: Surface {
       control.lineBreakMode = .byTruncatingMiddle
       control.font = s.font(-2, .medium)
       control.contentTintColor = item.state == .failed ? s.red : s.muted
+      if item.isCommand == true, case .tool(let input, _, _) = item.detail {
+        let command = String((input ?? item.text).prefix { !$0.isNewline })
+        let display = NSMutableAttributedString(
+          string: title,
+          attributes: [
+            .font: control.font ?? s.font(-2),
+            .foregroundColor: item.state == .failed ? s.red : s.muted,
+          ])
+        let range = (title as NSString).range(
+          of: command, options: [],
+          range: NSRange(
+            location: 6, length: max(0, (title as NSString).length - 6)))
+        if !command.isEmpty && range.location != NSNotFound {
+          display.replaceCharacters(in: range, with: s.highlight(command, language: "shell"))
+        }
+        let truncation = NSMutableParagraphStyle()
+        truncation.lineBreakMode = .byTruncatingMiddle
+        display.addAttribute(
+          .paragraphStyle, value: truncation, range: NSRange(location: 0, length: display.length))
+        control.attributedTitle = display
+      }
       control.setAccessibilityLabel((open ? "Collapse " : "Expand ") + title)
       box.put(control, inset, y, w - 2 * inset, 24)
       y += 26
@@ -229,6 +334,7 @@ final class MessageRow: Surface {
         !output.isEmpty
       {
         content.text = output
+        content.isCommand = false
       }
       let value = NSMutableAttributedString()
       if case .approval(_, _, _, nil) = item.detail, question {
@@ -239,7 +345,11 @@ final class MessageRow: Surface {
             attributes: [.font: s.font(1, .semibold), .foregroundColor: s.text]))
         if let root, content.text.hasPrefix(root + "/") { content.text.removeFirst(root.count + 1) }
       }
-      value.append(s.rich(content))
+      if let userContent, content.text == bubbleMessage.text {
+        value.append(userContent)
+      } else {
+        value.append(s.rich(content))
+      }
       if let proposal, case .diff(_, let patch) = proposal.detail {
         var edit = proposal
         edit.text = patch ?? failure ?? "Loading changes…"

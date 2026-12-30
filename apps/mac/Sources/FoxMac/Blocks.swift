@@ -59,7 +59,7 @@ extension MessageRow {
             label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1_000_000))
               .height) + 2
         stack.put(label, 0, y, width, height)
-        y += height + 8
+        y += height + 12
       case .picture(let alt, let path):
         let button = PreviewButton(alt.isEmpty ? "Image" : alt, style: s)
         stack.put(button, 0, y, width, 142)
@@ -83,38 +83,66 @@ extension MessageRow {
       case .code(let language, let source):
         let card = Surface()
         card.paint(s.codeBackground, 8, s.line)
-        let copy = s.button("Copy") {
+        let copy = s.button("Copy code", "doc.on.doc") {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(source, forType: .string)
         }
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = OverlayScroll.forText()
         let text = scroll.documentView as! NSTextView
         text.isEditable = false
         text.backgroundColor = s.codeBackground
-        var code = item
-        code.text = "```\n" + source + "\n```"
-        text.textStorage?.setAttributedString(s.rich(code))
-        let wrap = s.button("Wrap") {}
+        text.textContainerInset = NSSize(width: 5, height: 4)
+        scroll.backgroundColor = s.codeBackground
+        text.textStorage?.setAttributedString(s.highlight(source, language: language))
+        let wrap = s.button("Wrap lines", "arrow.turn.down.left") {}
+        for control in [wrap, copy] {
+          control.contentTintColor = s.codeMuted
+          control.setInteraction(hover: s.hover, pressed: s.pressed)
+        }
+        let lines = source.utf8.reduce(1) { $0 + ($1 == 10 ? 1 : 0) }
+        let height = min(380, ceil(CGFloat(lines) * (s.size + 3) + 10))
+        card.put(
+          s.label(language.isEmpty ? "Code" : language, -2, s.codeMuted), 12, 4, width - 82, 24)
+        card.put(copy, width - 33, 4, 24, 24)
+        card.put(wrap, width - 61, 4, 24, 24)
+        card.put(scroll, 6, 31, width - 12, height)
+        func update(_ wrapped: Bool, text: NSTextView, scroll: OverlayScroll, button: ActionButton)
+        {
+          guard let container = text.textContainer, let manager = text.layoutManager else { return }
+          text.isHorizontallyResizable = !wrapped
+          container.widthTracksTextView = wrapped
+          let visible = scroll.contentSize
+          if wrapped { text.setFrameSize(visible) }
+          container.containerSize = NSSize(
+            width: wrapped
+              ? max(1, visible.width - 2 * text.textContainerInset.width)
+              : CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude)
+          manager.ensureLayout(for: container)
+          let used = manager.usedRect(for: container)
+          text.setFrameSize(
+            NSSize(
+              width: wrapped
+                ? visible.width
+                : max(visible.width, ceil(used.maxX + 2 * text.textContainerInset.width)),
+              height: max(visible.height, ceil(used.maxY + 2 * text.textContainerInset.height))))
+          scroll.fitScrollers(horizontal: !wrapped, vertical: true)
+          let title = wrapped ? "Unwrap lines" : "Wrap lines"
+          button.image = NSImage(
+            systemSymbolName: wrapped ? "arrow.left.and.right" : "arrow.turn.down.left",
+            accessibilityDescription: title)
+          button.toolTip = title
+          button.setAccessibilityLabel(title)
+          if wrapped {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY))
+          }
+        }
+        update(false, text: text, scroll: scroll, button: wrap)
         wrap.run = { [weak text, weak scroll, weak wrap] in
           guard let text, let scroll, let wrap else { return }
-          let horizontal = !text.isHorizontallyResizable
-          text.isHorizontallyResizable = horizontal
-          text.textContainer?.widthTracksTextView = !horizontal
-          text.textContainer?.containerSize = NSSize(
-            width: horizontal ? 100000 : scroll.contentSize.width, height: 1_000_000)
-          scroll.hasHorizontalScroller = horizontal
-          wrap.title = horizontal ? "Wrap" : "Unwrap"
+          update(text.isHorizontallyResizable, text: text, scroll: scroll, button: wrap)
         }
-        let height = min(
-          380, CGFloat(source.components(separatedBy: "\n").count) * (s.size + 6) + 24)
-        card.put(
-          s.label(language.isEmpty ? "Code" : language, -2, s.accent, .medium), 12, 4, width - 133,
-          26)
-        card.put(copy, width - 58, 3, 52, 26)
-        card.put(wrap, width - 124, 3, 64, 26)
-        card.put(scroll, 6, 34, width - 12, height)
-        wrap.run?()
-        var h = height + 40
+        var h = height + 37
         if language.lowercased() == "mermaid" {
           let web = s.button("Open in web view", nil, { [openWeb] in openWeb?() })
           web.contentTintColor = s.accent

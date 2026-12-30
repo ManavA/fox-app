@@ -56,7 +56,7 @@ private final class ChatCell: NSTableCellView {
   }
 }
 
-final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
+final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegate {
   let table = NSTableView()
   struct Entry {
     let name: String
@@ -109,7 +109,6 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     super.init(frame: .zero)
     drawsBackground = false
     hasVerticalScroller = true
-    scrollerStyle = .overlay
     table.style = .plain
     table.focusRingType = .none
     table.selectionHighlightStyle = .none
@@ -233,11 +232,17 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
       b.font = s.font(-1, .medium)
       b.setAccessibilityLabel((open ? "Collapse " : "Expand ") + project.name)
       b.autoresizingMask = [.width]
-      cell.put(b, 24, 0, w - 28, h)
-      let dot = Surface()
-      let colors = [s.accent, s.green, s.blue, s.amber]
-      dot.paint(colors[(shell.projects.firstIndex(of: project) ?? 0) % colors.count], 4)
-      cell.put(dot, 9, floor(h / 2) - 4, 8, 8)
+      cell.put(b, 38, 0, w - 42, h)
+      let badge = Surface()
+      badge.paint(s.sidebarSelected, 4)
+      let words = project.name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+      let initials = words.count > 1 ? words.prefix(2).compactMap(\.first).map(String.init).joined()
+        : String(words.first?.prefix(2) ?? project.name.prefix(2))
+      let label = s.label(initials.uppercased(), -5, s.sidebarText, .semibold)
+      label.alignment = .center
+      label.lineBreakMode = .byClipping
+      badge.put(label, 0, 1, 26, 17)
+      cell.put(badge, 8, floor((h - 19) / 2), 26, 19)
       return cell
     }
     guard let chat = e.chat else {
@@ -246,7 +251,7 @@ final class SourceList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     }
     let selected = chat.id == active
     cell.tint = { [weak cell, style = s] hovering in
-      cell?.paint(selected ? style.sidebarSelected : hovering ? style.hover : .clear, 8)
+      cell?.paint(hovering ? style.hover : selected ? style.sidebarSelected : .clear, 8)
     }
     let y = h - floor((max(33, s.size + 18) + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16

@@ -27,7 +27,7 @@ import AppKit
 }
 final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
   let field = NSSearchField()
-  let scroll = NSScrollView()
+  let scroll = OverlayScroll()
   let empty = NSTextField(labelWithString: "No matches")
   let table = NSTableView()
   private var s: Style

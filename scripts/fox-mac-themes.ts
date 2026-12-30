@@ -31,6 +31,9 @@ const surfaces = {
   red: "errorForeground",
   amber: "warningForeground",
   codeBackground: "codeBackground",
+  hover: "sidebarRowHover",
+  active: "sidebarRowActive",
+  selected: "sidebarRowSelected",
 } as const;
 
 const tokens = [

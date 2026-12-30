@@ -482,10 +482,35 @@ import Testing
   app.workspace.layoutSubtreeIfNeeded()
   let view = try #require(app.workspace.primary)
   view.transcript.accept(.snapshot([row]))
-  func buttons(_ v: NSView) -> [String] {
-    v.subviews.flatMap(buttons) + [(v as? NSButton)?.title ?? ""]
-  }
-  #expect(buttons(view).contains("Wrap"))
+  func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+  let short = descendants(view)
+  let wrap = try #require(short.compactMap { $0 as? ActionButton }.first {
+    $0.accessibilityLabel() == "Wrap lines"
+  })
+  #expect(wrap.image != nil && wrap.toolTip == "Wrap lines")
+  let copy = try #require(short.compactMap { $0 as? ActionButton }.first {
+    $0.accessibilityLabel() == "Copy code"
+  })
+  #expect(copy.image != nil && copy.toolTip == "Copy code")
+  let shortScroll = try #require(short.compactMap { $0 as? OverlayScroll }.first {
+    ($0.documentView as? NSTextView)?.string == "let a = 3"
+  })
+  #expect(!shortScroll.hasHorizontalScroller && !shortScroll.hasVerticalScroller)
+
+  let longLine = String(repeating: "value + ", count: 180)
+  row.text = "```swift\n" + longLine + "\n```"
+  view.transcript.accept(.snapshot([row]))
+  let long = descendants(view)
+  let longScroll = try #require(long.compactMap { $0 as? OverlayScroll }.first {
+    ($0.documentView as? NSTextView)?.string == longLine
+  })
+  #expect(longScroll.hasHorizontalScroller)
+  let longWrap = try #require(long.compactMap { $0 as? ActionButton }.first {
+    $0.accessibilityLabel() == "Wrap lines"
+  })
+  longWrap.run?()
+  #expect(!longScroll.hasHorizontalScroller && longScroll.hasVerticalScroller)
+  #expect(longWrap.accessibilityLabel() == "Unwrap lines")
 }
 
 @Test @MainActor func quickEntryCommand() {

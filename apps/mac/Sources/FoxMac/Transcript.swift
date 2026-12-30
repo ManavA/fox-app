@@ -1,7 +1,7 @@
 import AppKit
 import FoxKit
 
-final class Transcript: NSScrollView {
+final class Transcript: OverlayScroll {
   var thread: String?
   var openWeb: (() -> Void)?
   weak var remote: (any ProjectReader)?
@@ -166,7 +166,6 @@ final class Transcript: NSScrollView {
     super.init(frame: .zero)
     drawsBackground = false
     hasVerticalScroller = true
-    scrollerStyle = .overlay
     documentView = sheet
     setAccessibilityLabel("Conversation")
     contentView.postsBoundsChangedNotifications = true

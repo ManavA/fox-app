@@ -53,6 +53,7 @@ struct Look: Codable, Equatable {
 struct ThemeColors {
   let canvas, sidebar, panel, raised, line, text, muted, sidebarText, sidebarMuted: Int
   let accent, onAccent, message, red, amber, codeBackground: Int
+  let hover, active, selected: Int
   let success, successForeground, info, infoForeground, added, addedForeground,
     removed, removedForeground: Int
   let code: [String: Int]
@@ -145,7 +146,8 @@ extension NSColor {
 @MainActor struct Style {
   let canvas, sidebar, panel, raised, line, text, muted, accent, onAccent, message,
     red, amber, green, blue, sidebarText, sidebarMuted, tabEdge, hover, pressed,
-    codeBackground, sidebarSelected: NSColor
+    codeBackground, sidebarSelected, activeTab, codeMuted, codeAdded, codeRemoved,
+    inlineCode, inlineLink, inlineCodeSurface: NSColor
   let sidebarOpacity: CGFloat
   let code: [String: NSColor]
   var keyword: NSColor { code["keyword"] ?? text }
@@ -179,25 +181,26 @@ extension NSColor {
     raised = NSColor(rgb: colors.raised)
     message = NSColor(rgb: colors.message)
     let ink = NSColor(rgb: colors.text)
-    let header = sidebar
-    hover = header.mixed(toward: ink, amount: 0.09)
-    pressed = header.mixed(toward: ink, amount: 0.16)
-    sidebarSelected = sidebar.mixed(toward: NSColor(rgb: colors.accent), amount: 0.20)
+    hover = NSColor(rgb: colors.hover)
+    pressed = NSColor(rgb: colors.active)
+    activeTab = pressed
+    sidebarSelected = NSColor(rgb: colors.selected)
     let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, sidebarSelected]
     let contrast = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     text = ink.readable(on: backgrounds)
     line = contrast ? text : NSColor(rgb: colors.line)
     muted = contrast ? text : NSColor(rgb: colors.muted).readable(on: backgrounds)
-    tabEdge = NSColor(rgb: colors.line).readable(on: [header, panel], minimum: 3)
+    tabEdge = NSColor(rgb: colors.line).readable(on: [sidebar, activeTab], minimum: 3)
     accent = NSColor(rgb: colors.accent).readable(on: backgrounds)
     onAccent = NSColor(rgb: colors.onAccent).readable(on: [accent])
     red = NSColor(rgb: colors.red).readable(on: backgrounds)
     amber = NSColor(rgb: colors.amber).readable(on: backgrounds)
     green = NSColor(rgb: colors.successForeground).readable(on: backgrounds)
     blue = NSColor(rgb: colors.infoForeground).readable(on: backgrounds)
-    sidebarText = NSColor(rgb: colors.sidebarText).readable(on: [sidebar, sidebarSelected, hover])
+    let sidebarSurfaces = [sidebar, sidebarSelected, hover, pressed]
+    sidebarText = NSColor(rgb: colors.sidebarText).readable(on: sidebarSurfaces)
     sidebarMuted = contrast ? sidebarText
-      : NSColor(rgb: colors.sidebarMuted).readable(on: [sidebar, sidebarSelected, hover])
+      : NSColor(rgb: colors.sidebarMuted).readable(on: sidebarSurfaces)
     let sidebarSurface = sidebar
     let blends = [0, 0xffffff].map { sidebarSurface.mixed(toward: NSColor(rgb: $0), amount: 0.12) }
     let sidebarColors = [sidebarText, sidebarMuted, text, muted, accent, red, green, blue, amber]
@@ -206,7 +209,15 @@ extension NSColor {
       ? 1 : 0.88
     let codeSurface = NSColor(rgb: colors.codeBackground)
     codeBackground = codeSurface
-    code = colors.code.mapValues { NSColor(rgb: $0).readable(on: [codeSurface]) }
+    let codeSurfaces = [codeSurface, canvas, panel]
+    code = colors.code.mapValues { NSColor(rgb: $0).readable(on: codeSurfaces) }
+    codeMuted = NSColor(rgb: colors.muted).readable(on: [codeSurface, hover, pressed])
+    codeAdded = NSColor(rgb: colors.addedForeground).readable(on: [codeSurface, canvas, panel])
+    codeRemoved = NSColor(rgb: colors.removedForeground).readable(on: [codeSurface, canvas, panel])
+    let chip = canvas.mixed(toward: NSColor(rgb: colors.line), amount: 0.24)
+    inlineCodeSurface = chip
+    inlineLink = accent.readable(on: [chip])
+    inlineCode = NSColor(rgb: colors.code["foreground"] ?? colors.text).readable(on: [chip])
 
     let terminalBackground = NSColor(rgb: colors.terminalBackground)
     let selection = NSColor(rgb: colors.terminalSelection)

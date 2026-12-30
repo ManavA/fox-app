@@ -453,6 +453,7 @@ extension Workspace {
           providers.first { $0.instanceId == info?.model?.instanceId }?.title
           ?? info?.model?.instanceId.capitalized ?? "Agent"
         chat.transcript.root = shell.projects.first { $0.id == info?.projectID }?.path
+        chat.openAgentSettings = { [weak self] in self?.owner?.openSettings(.agents) }
         chat.configureModels(providers, info?.model)
         chat.working = info?.status == .working
       }

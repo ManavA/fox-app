@@ -62,7 +62,7 @@ final class Workspace: Surface {
   lazy var shellButton = s.button("Split with Terminal", "terminal") { [weak self] in
     self?.addTerminal()
   }
-  let rail = Surface(), bar = NSScrollView(), strip = Surface()
+  let rail = Surface(), bar = OverlayScroll(), strip = Surface()
   let divider = DragHandle()
   var title: NSTextField
   var status: NSTextField
@@ -91,7 +91,7 @@ final class Workspace: Surface {
     }
   #endif
   var palette: Palette?
-  var commands = [Command]()
+  var commands = [Command]() { didSet { sidebarShortcuts() } }
   var changed: (() -> Void)?
   private(set) var s: Style
   init(_ server: any FoxServer, _ p: Preferences, _ tabs: Tabs, live: Bool = true) {
@@ -109,7 +109,7 @@ final class Workspace: Surface {
       status = style.label("", -3, style.muted)
     #endif
     settings = style.button("Settings", "gearshape") {}
-    search = style.button("Search chats and commands", "magnifyingglass") {}
+    search = style.button("Search", "magnifyingglass") {}
     newTab = style.button("New chat", "plus") {}
     super.init(frame: .zero)
     // This strip is already positioned inside the full-size title bar.
@@ -127,7 +127,7 @@ final class Workspace: Surface {
     shade.title = ""
     shade.paint(NSColor.black.withAlphaComponent(0.18))
     subviews = [
-      canvas, header, bar, newTab, split, shellButton, notice, shade, rail, divider, toggle,
+      canvas, header, bar, split, shellButton, notice, shade, rail, divider, toggle,
     ]
     notice.alignment = .center
     notice.lineBreakMode = .byTruncatingTail
@@ -159,7 +159,7 @@ final class Workspace: Surface {
     sidebar.create = { [weak self] in self?.newChat($0.id) }
     sidebar.choose = { [weak self] chat in self?.open(chat.id) }
     title.font = s.font(-2, .semibold)
-    title.textColor = s.text
+    title.textColor = s.sidebarMuted
     status.font = s.font(-2, .medium)
     status.textColor = s.text
     status.lineBreakMode = .byTruncatingMiddle
@@ -170,9 +170,25 @@ final class Workspace: Surface {
     #if !FOX_STORE
       updateRow.contentTintColor = s.accent
     #endif
+    for button in [search, newTab, add] {
+      button.imagePosition = .imageLeading
+      button.alignment = .left
+      button.font = s.font(-1, .medium)
+    }
+    sidebarShortcuts()
     settings.run = { [weak self] in self?.performCommand("Settings…") }
     search.run = { [weak self] in self?.showPalette() }
     newTab.run = { [weak self] in self?.newChat() }
+  }
+  private func sidebarShortcuts() {
+    for (button, label, command) in [
+      (search, "Search", "Search…"), (newTab, "New chat", "New Chat…"), (add, "Add project", "Add Project…"),
+    ] {
+      let shortcut = commands.first { $0.title == command }?.shortcut ?? ""
+      button.title = "  " + label
+      button.setAccessibilityLabel(label)
+      button.toolTip = shortcut.isEmpty ? label : "\(label) (\(shortcut))"
+    }
   }
   func apply(_ value: Preferences, refreshSettings: Bool = true) {
     p = value
@@ -353,7 +369,7 @@ final class Workspace: Surface {
       let close = s.button("Close " + b.title, "xmark") { [weak self] in self?.close(id) }
       close.contentTintColor = s.muted
       let cell = Surface()
-      let background = active ? s.panel : s.sidebar
+      let background = active ? s.activeTab : s.sidebar
       let edge = active ? s.tabEdge : nil
       cell.paint(background, 7, edge)
       b.interaction = { [weak cell, style = s] hovering, pressing in
@@ -470,26 +486,32 @@ final class Workspace: Surface {
     let lights: CGFloat = window?.styleMask.contains(.titled) == true ? 78 : 8
     rail.put(tint, 0, 0, rw, h)
     put(toggle, lights, 6, 28, 28)
-    rail.put(title, lights + 35, 9, min(92, rw - lights - 108), 22)
-    rail.put(search, rw - 39, 6, 28, 28)
+    rail.put(search, 10, 44, rw - 20, 28)
+    rail.put(add, 10, 104, rw - 20, 28)
+    if rw > 0 {
+      newTab.imagePosition = .imageLeading
+      rail.put(newTab, 10, 74, rw - 20, 28)
+    } else {
+      newTab.imagePosition = .imageOnly
+      put(newTab, w - 102, 6, 28, 28)
+    }
+    rail.put(title, 12, 140, rw - 24, 20)
     #if !FOX_STORE
       updateRow.isHidden = !readyUpdate
       if readyUpdate { rail.put(updateRow, 10, h - 68, rw - 20, 25) }
-      rail.put(sidebar, 8, 44, rw - 16, h - (readyUpdate ? 121 : 86))
+      rail.put(sidebar, 8, 163, rw - 16, h - (readyUpdate ? 240 : 205))
     #else
-      rail.put(sidebar, 8, 44, rw - 16, h - 86)
+      rail.put(sidebar, 8, 163, rw - 16, h - 205)
     #endif
-    rail.put(add, rw - 70, 6, 28, 28)
     rail.put(settings, 10, h - 35, 28, 28)
     rail.put(status, 44, h - 31, rw - 56, 22)
     put(divider, rw - 3, 42, 6, h - 42)
     let room = w - sw
     let left = sw > 0 ? sw + 5 : lights + 38
-    let available = w - left - 106
+    let available = max(0, w - left - (rw > 0 ? 74 : 106))
     put(header, sw, 0, room, 42)
     header.put(headerRule, 0, 41, room, 1)
     put(bar, left, 6, available, 29)
-    put(newTab, w - 102, 6, 28, 28)
     put(shellButton, w - 70, 6, 28, 28)
     put(split, w - 38, 6, 28, 28)
     let fit = floor(available / CGFloat(max(1, tabs.ids.count)))

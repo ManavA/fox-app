@@ -58,13 +58,14 @@ final class Conversation: Surface, NSTextViewDelegate {
   let transcript: Transcript
   let composer = Surface()
   let editor = Editor()
-  let scroll = NSScrollView()
+  let scroll = OverlayScroll()
   let hint: NSTextField
   let attach, send, stop: ActionButton
-  let files = NSScrollView()
+  let files = OverlayScroll()
   var displayed = [Attachment]()
   let agent, model: Choice
-  let options: ActionButton
+  let options, chooseAgent: ActionButton
+  var openAgentSettings: (() -> Void)?
   #if !FOX_STORE
     lazy var chatActions = s.button("Chat actions", "ellipsis.circle") { [weak self] in
       self?.showChatActions()
@@ -107,6 +108,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     stop = s.button("Stop", "stop.fill") {}
     agent = Choice("Agent", [], "") { _ in }
     model = Choice("Model", [], "") { _ in }
+    chooseAgent = s.button("Choose agent") {}
     options = s.button("Model options", "slider.horizontal.3") {}
     super.init(frame: .zero)
     paint(s.canvas)
@@ -150,6 +152,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     stop.run = { [weak self] in self?.stopRun() }
     stop.contentTintColor = s.red
     stop.isHidden = true
+    chooseAgent.run = { [weak self] in self?.openAgentSettings?() }
     agent.choose = { [weak self] _ in self?.chooseModel(agentChanged: true) }
     model.choose = { [weak self] _ in self?.chooseModel(agentChanged: false) }
     options.run = { [weak self] in self?.showOptions() }
@@ -182,6 +185,9 @@ final class Conversation: Surface, NSTextViewDelegate {
   func refresh() {
     edited?()
     hint.isHidden = !draft.text.isEmpty
+    chooseAgent.isHidden = !catalog.isEmpty
+    agent.isHidden = catalog.isEmpty
+    model.isHidden = provider == nil || model.numberOfItems == 0
     agent.isEnabled = online && !changingModel && !catalog.isEmpty
     model.isEnabled = online && !changingModel && provider != nil
     options.isHidden = currentModel?.options.isEmpty != false
@@ -192,7 +198,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty)
     attach.isEnabled = !draft.sending
-    send.paint(send.isEnabled ? s.accent : s.raised, 15)
+    send.paint(send.isEnabled ? s.accent : .clear, 15)
     send.contentTintColor = send.isEnabled ? s.onAccent : s.muted
     previews()
     needsLayout = true
@@ -295,7 +301,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       let available = w - (working ? 151 : 119) - (options.isHidden ? 0 : 30)
       composer.put(chatActions, w - (working ? 105 : 73), y, 28, 28)
     #endif
-    let a = min(124, floor(available * 0.45))
+    let a = max(0, min(124, model.isHidden ? available : floor(available * 0.45)))
+    composer.put(chooseAgent, 39, y, a, 28)
     composer.put(agent, 39, y, a, 28)
     composer.put(model, 39 + a, y, min(156, available - a), 28)
     composer.put(options, 41 + a + min(156, available - a), y, 28, 28)

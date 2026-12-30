@@ -22,6 +22,7 @@ extension Conversation {
       if agent.itemTitles.contains(title) { title += " (\(provider.instanceId))" }
       agent.addItem(withTitle: title)
       agent.lastItem?.image = provider.icon
+      agent.lastItem?.representedObject = provider.instanceId
     }
     if let i = catalog.firstIndex(where: { $0.instanceId == selected?.instanceId }) {
       agent.selectItem(at: i)
@@ -37,18 +38,18 @@ extension Conversation {
         model.selectItem(at: 0)
       }
     } else {
-      agent.select(nil)
-      model.addItem(withTitle: selected?.model ?? "Choose agent")
-      model.isEnabled = false
+      agent.insertItem(withTitle: "Choose agent", at: 0)
+      agent.item(at: 0)?.isEnabled = false
+      agent.selectItem(at: 0)
     }
     refresh()
   }
   var provider: Provider? { catalog.first { $0.instanceId == draft.selection?.instanceId } }
   var currentModel: Provider.Model? { provider?.models.first { $0.slug == draft.selection?.model } }
   func chooseModel(agentChanged: Bool) {
-    let i = agent.indexOfSelectedItem
-    guard catalog.indices.contains(i) else { return }
-    let p = catalog[i]
+    guard let id = agent.selectedItem?.representedObject as? String,
+      let p = catalog.first(where: { $0.instanceId == id })
+    else { return }
     let j = agentChanged ? 0 : model.indexOfSelectedItem - (model.numberOfItems - p.models.count)
     guard p.models.indices.contains(j) else { return }
     changeModel(FoxModel(instanceId: p.instanceId, model: p.models[j].slug))
