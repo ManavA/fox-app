@@ -128,6 +128,18 @@ public final class RemoteServer: FoxServer {
   public func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> {
     AsyncThrowingStream { c in Task { [link] in await link.subscribe(.chat(id, c)) } }
   }
+  package func workspaceCapabilities() async throws -> WorkspaceCapabilities {
+    struct Configuration: Decodable, Sendable {
+      struct Environment: Decodable, Sendable { let capabilities: WorkspaceCapabilities }
+      let environment: Environment
+    }
+    let config: Configuration = try await read(Wire.config, [String: String]())
+    return config.environment.capabilities
+  }
+
+  package func commandOutput(chat: ChatID, item: String) -> AsyncThrowingStream<CommandOutputFrame, Error> {
+    AsyncThrowingStream { c in Task { [link] in await link.subscribe(.commandOutput(chat, item, c)) } }
+  }
   package func terminalTabIsUnused(_ ref: TerminalRef) async throws -> Bool {
     struct Input: Encodable, Sendable {
       let threadId, terminalId: String
@@ -249,8 +261,36 @@ enum TimelineEvent: Sendable {
   case change(ChatUpdate)
   case stale(Bool)
 }
+package struct WorkspaceCapabilities: Decodable, Sendable {
+  package let commandOutputStreaming: Bool?
+  package let serverBrowser: Bool?
+  private let nativeTerminalAgents: [String]?
+  package let dshInstalled: Bool?
+  package var terminalAgents: Set<NativeAgent> {
+    Set((nativeTerminalAgents ?? []).compactMap(NativeAgent.init(rawValue:)))
+  }
+  package var hasAgentInventory: Bool { nativeTerminalAgents != nil }
+}
+
+struct TerminalCloseInput: Encodable {
+  let threadId, terminalId: String
+  let deleteHistory = true
+
+  init(_ ref: TerminalRef) {
+    threadId = ref.chatID
+    terminalId = ref.terminalID
+  }
+}
+
+package struct CommandOutputFrame: Decodable, Sendable {
+  package let kind, text: String
+  package let running, truncated: Bool
+  package let savedOutputPath: String?
+}
+
 enum Feed: Sendable {
   case setup(String, SetupInput, AsyncThrowingStream<Data, Error>.Continuation)
+  case commandOutput(String, String, AsyncThrowingStream<CommandOutputFrame, Error>.Continuation)
   case timeline(String, AsyncThrowingStream<TimelineEvent, Error>.Continuation)
   case terminals(AsyncThrowingStream<[TerminalInfo], Error>.Continuation)
   case shell(AsyncThrowingStream<ShellState, Error>.Continuation)
@@ -260,6 +300,7 @@ enum Feed: Sendable {
   func finish(_ error: Error?) {
     switch self {
     case .setup(_, _, let c): c.finish(throwing: error)
+    case .commandOutput(_, _, let c): c.finish(throwing: error)
     case .terminals(let c): c.finish(throwing: error)
     case .shell(let c): c.finish(throwing: error)
     case .timeline(_, let c): c.finish(throwing: error)
@@ -338,22 +379,23 @@ extension Link {
       try await call(
         Wire.dispatch,
         Rollback(commandId: key, threadId: id, scopeId: scope, checkpointId: checkpoint))
-    case .openTerminal(let ref, let cwd, let size, let selection, let worktree):
+    case .openTerminal(let ref, let cwd, let size, let selection, let worktree, let startIn):
       struct Open: Encodable {
         let threadId, terminalId, cwd: String
         let cols, rows: Int
         let nativeAgentAction: String?
         let nativeModelSelection: FoxModel?
         let worktreePath: String?
+        let startIn: String?
       }
       try await call(
         Wire.open,
         Open(
           threadId: ref.chatID, terminalId: ref.terminalID, cwd: cwd, cols: size.cols,
           rows: size.rows, nativeAgentAction: ref.agent == nil ? nil : "start",
-          nativeModelSelection: selection, worktreePath: worktree))
+          nativeModelSelection: selection, worktreePath: worktree, startIn: startIn))
     case .closeTerminal(let ref):
-      try await call(Wire.close, ["threadId": ref.chatID, "terminalId": ref.terminalID])
+      try await call(Wire.close, TerminalCloseInput(ref))
     case .renameTerminal(let ref, let name):
       try await call("terminal.rename", [
         "threadId": Optional(ref.chatID), "terminalId": Optional(ref.terminalID), "name": name,

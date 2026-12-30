@@ -11,6 +11,8 @@ final class Workspace: Surface {
   var shell = ShellState()
   var hasShell = false
   var serverInfo: ServerInfo?
+  var workspaceCapabilities: WorkspaceCapabilities?
+  var launchBranches = [ProjectID: String]()
   var canStoreComposerSecret = false
   var awayVisits = [String: Date]()
   var awayLastActive: Date?
@@ -75,7 +77,7 @@ final class Workspace: Surface {
   }
   lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
   lazy var projectMenu = s.button("Project") { [weak self] in self?.openProjectMenu() }
-  lazy var undoClose = s.button("Reopen Closed Tab", "arrow.uturn.backward") { [weak self] in
+  lazy var undoClose = s.button("Reopen tab", "arrow.uturn.backward") { [weak self] in
     self?.reopenClosedTab()
   }
   var chromeProject: Project? {
@@ -105,6 +107,9 @@ final class Workspace: Surface {
   var panes = [Pane: PaneView](), parked = [Pane: PaneView]()
   var handles = [UUID: DragHandle]()
   var zoomed: Pane?
+  var terminalDocks = [Pane: TerminalDock]()
+  var zoomedTerminalTab: String?
+  var terminalCloseConfirmation: ((TerminalClosePrompt, @escaping (Bool) -> Void) -> Void)?
   lazy var shade = s.button("Dismiss sidebar") { [weak self] in self?.toggleSidebar() }
   var overlay = false
   var compact: Bool {
@@ -122,7 +127,7 @@ final class Workspace: Surface {
     didSet {
       guard terminals != oldValue else { return }
       for (pane, host) in panes.merging(parked, uniquingKeysWith: { first, _ in first }) {
-        guard case .terminal(let chat, let id) = pane,
+        guard !host.terminalStopped, case .terminal(let chat, let id) = pane,
           let info = terminals.first(where: { $0.threadId == chat && $0.terminalId == id })
         else { continue }
         host.name(info.label, folder: (info.cwd as NSString).lastPathComponent)
@@ -170,7 +175,10 @@ final class Workspace: Surface {
   }
   let startHint = NSTextField(labelWithString: "")
   lazy var reopenHint = s.button("Reopen Closed Tab") { [weak self] in self?.reopenClosedTab() }
-  lazy var switchPane = s.button("Switch Pane") { [weak self] in self?.cycle(1) }
+  lazy var switchPane = s.button("Switch pane") { [weak self] in self?.showPaneSelection() }
+  lazy var compactTabs: ActionButton = s.button("Workspace tabs", "chevron.down") { [weak self] in
+    self?.showCompactTabMenu()
+  }
   var connected = true
   var warning = ""
   func report(_ value: String) {
@@ -208,10 +216,20 @@ final class Workspace: Surface {
   lazy var newChatAction = SidebarAction("New chat", "square.and.pencil", s) { [weak self] in
     self?.newChat()
   }
-  var inspector: Inspector?
+  var inspector: Inspector? {
+    get {
+      if let selected, let panel = panes[selected]?.content as? Inspector { return panel }
+      return leaves.lazy.compactMap { self.panes[$0]?.content as? Inspector }.first ?? pendingInspector
+    }
+    set { pendingInspector = newValue }
+  }
+  var pendingInspector: Inspector?
+  var restoringInspector: Pane?
   var drawerPanes = [String: Pane]()
   var openingDrawer = false
-  lazy var terminalDrawer = s.button("Toggle terminal drawer", "terminal") { [weak self] in self?.toggleTerminalDrawer() }
+  lazy var revealTerminal = s.button("Show Terminal", "terminal") { [weak self] in
+    self?.toggleWorkspaceSplit(.terminal)
+  }
   #if !FOX_STORE
     var updater: Updater?
     var recoveredDrafts = [SavedWorkspace.Message]()
@@ -227,12 +245,6 @@ final class Workspace: Surface {
       return button
     }()
     var workLibrary: NSWindow?
-    var inspectorWidth: CGFloat = 410
-    lazy var inspectorHandle = InspectorHandle { [weak self] width in
-      guard let self else { return }
-      inspectorWidth = min(640, max(330, width))
-      needsLayout = true
-    }
   #endif
   var palette: Palette?
   var commands = [Command]() { didSet { sidebarShortcuts() } }
@@ -430,7 +442,7 @@ final class Workspace: Surface {
       accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     sidebarQuery.font = s.font(-1)
     let chrome = [toggle, split, settings, newTab, undoClose, back, forward, sidebarFilter, foxMenu,
-      details, rightPanel, projectMenu, terminalDrawer] + footerButtons
+      details, rightPanel, projectMenu, revealTerminal] + footerButtons
     for button in chrome {
       button.image = button.image?.withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
       button.contentTintColor = s.text
@@ -589,26 +601,26 @@ final class Workspace: Surface {
       return
     }
     let previous = tabs.active
-    let former = selected
+    let former = previous.flatMap(tabSubject)
     tabs.open(id)
     rememberPreviousTab(previous)
     displayTab()
-    commitTabVisit(from: former)
+    commitTabVisit(from: former, in: previous)
     focus(selected)
   }
   func selectTab(_ id: String) {
     guard tabs.layouts[id] != nil else { return }
-    let former = selected
+    let previous = tabs.active
+    let former = previous.flatMap(tabSubject)
     if id != tabs.active {
       overlay = false
       zoomed = nil
-      let previous = tabs.active
       tabs.active = id
       rememberPreviousTab(previous)
       displayTab()
     }
     revealActiveTab()
-    commitTabVisit(from: former)
+    commitTabVisit(from: former, in: previous)
     focus(selected)
   }
   func close(_ id: String) {
@@ -623,6 +635,8 @@ final class Workspace: Surface {
     let chats = Set(shell.chats.map(\.id)).union(pendingChats)
     let others = (owner?.root.children ?? []).map(\.workspace).filter { $0 !== self }
     let rootWorkspace = owner?.root.workspace
+    let previous = tabs.active
+    let former = previous.flatMap(tabSubject)
     let reopened = tabs.reopen { pane in
       if let id = pane.chatID, !chats.contains(id), drafts[id]?.newChat == nil { return false }
       if rootWorkspace !== self, rootWorkspace?.tabs.containing(pane) != nil { return false }
@@ -639,16 +653,19 @@ final class Workspace: Surface {
     displayTab()
     focus(selected)
     revealActiveTab()
+    commitTabVisit(from: former, in: previous)
     changed?()
   }
   func closeTabs(_ ids: [String]) {
     guard !ids.isEmpty else { return }
     let previous = tabs.active
+    let former = previous.flatMap(tabSubject)
     holdTabWidths()
     for id in ids.reversed() { tabs.close(id, remembering: true) }
     if tabs.active != previous { zoomed = nil }
     displayTab()
     if tabs.active != previous {
+      commitTabVisit(from: former, in: previous)
       if selected == nil { window?.makeFirstResponder(start) } else { focus(selected) }
     }
     changed?()
@@ -861,7 +878,7 @@ final class Workspace: Surface {
     let controls: [(ActionButton, CGFloat)] = [
       (projectMenu, projectWidth), (foxMenu, hasWorkspaceTab && !scratch ? 28 : 0), (details, detailsWidth),
       (rightPanel, changesWidth + (changesWidth > 0 ? 12 : 0)),
-      (terminalDrawer, current == nil ? 0 : 29), (split, hasSplitMenu ? 62 : 0),
+      (split, hasSplitMenu ? 62 : 0),
     ]
     let toolbarLeft = w - 6 - controls.reduce(0) { $0 + $1.1 }
     put(header, sw, 0, room, 44)
@@ -882,37 +899,13 @@ final class Workspace: Surface {
     }
     undoClose.isHidden = tabs.recentlyClosed.isEmpty
     layoutTabs(left: left, available: max(0, toolbarLeft - left - (undoClose.isHidden ? 28 : 56)))
-    put(undoClose, newTab.frame.maxX, 6, 28, 28)
+    put(undoClose, newTab.frame.maxX, 8, 28, 28)
+    undoClose.isHidden = undoClose.isHidden || !compactTabs.isHidden
     notice.isHidden = warning.isEmpty
     put(notice, sw + 10, 44, room - 20, 22)
     let top: CGFloat = warning.isEmpty ? 44 : 70
-    #if FOX_STORE
-      let maximized = inspector?.maximized == true
-      let reserved = maximized ? Int(room) : inspector != nil && room >= 920 ? 500 : 0
-      put(canvas, sw, top, room - CGFloat(reserved), h - top)
-      layoutPanes()
-      if let inspector {
-        let width = maximized ? room : min(500, room)
-        put(inspector, w - width, top, width, h - top)
-      }
-    #else
-      let preferred = inspector?.sideBySide == true || inspector?.files != nil
-        ? max(510, inspectorWidth) : inspectorWidth
-      let maximized = inspector?.maximized == true
-      let width = maximized ? room : inspector == nil ? 0 : min(preferred, max(330, room - 470), room)
-      let docked = room - width >= 470
-      put(canvas, sw, top, maximized ? 0 : room - (docked ? width : 0), h - top)
-      layoutPanes()
-      if let inspector {
-        put(inspector, w - width, top, width, h - top)
-        inspectorHandle.isHidden = maximized
-        inspectorHandle.width = width
-        put(inspectorHandle, w - width - 3, top, 7, h - top)
-      } else if inspectorHandle.superview === self {
-        inspectorHandle.removeFromSuperview()
-      }
-    #endif
-    canvas.isHidden = inspector?.maximized == true
+    put(canvas, sw, top, room, h - top)
+    layoutPanes()
     let ready = hasShell && leaves.isEmpty && connected
     let empty = ready && !shell.projects.contains { $0.path != scratchRoot }
     start.isHidden = !ready || empty

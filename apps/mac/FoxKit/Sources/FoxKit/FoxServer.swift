@@ -96,6 +96,10 @@ public struct ShellState: Codable, Sendable, Equatable {
   }
 }
 
+public struct PlanStep: Codable, Sendable, Equatable {
+  public let id, text, status: String
+}
+
 public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   public enum Role: String, Codable, Sendable { case user, assistant, system, tool, diff, question }
   public let id: String
@@ -118,6 +122,7 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   public var detail: RowDetail?
   public var attachments: [Attachment] = []
   package var proposedPlan: Bool?
+  package var planSteps: [PlanStep]?
   package var activityVerb: String?
   package var activitySubject: String?
   package var scheduledTaskID: String?
@@ -227,7 +232,7 @@ public enum FoxCommand: Sendable {
   case delete(ChatID)
   case undo(ChatID, scopeID: String, checkpointID: String)
   case markRead(ChatID, Bool)
-  case openTerminal(TerminalRef, cwd: String, size: TerminalSize, model: FoxModel? = nil, worktree: String? = nil)
+  case openTerminal(TerminalRef, cwd: String, size: TerminalSize, model: FoxModel? = nil, worktree: String? = nil, startIn: String? = nil)
   case closeTerminal(TerminalRef)
   case renameTerminal(TerminalRef, name: String?)
   case stop(ChatID)

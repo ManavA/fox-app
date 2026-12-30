@@ -281,7 +281,7 @@ export const generate = Effect.gen(function* () {
       record(
         "Item",
         shapes.Item,
-        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments",
+        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown steps reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments",
         {
           questions: "[WireQuestion]",
           status: "String",
@@ -296,6 +296,7 @@ export const generate = Effect.gen(function* () {
           failure: "JSONValue",
           retry: "WireProviderRetry",
           toolSource: "WireToolSource",
+          steps: "[PlanStep]",
           patterns: "[String]",
           attachments: "[Attachment]",
         },

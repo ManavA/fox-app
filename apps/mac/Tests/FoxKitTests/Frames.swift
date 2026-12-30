@@ -276,3 +276,25 @@ private let frames = #"""
     """#.utf8)
   #expect(cursor.apply(try decoder.decode(WireChat.self, from: event)) == .remove("command"))
 }
+
+
+@Test func terminalClosePayloadDeletesTheSessionsHistory() throws {
+  let ref = TerminalRef(chatID: "trail-map", terminalID: "route-check")
+  let data = try JSONEncoder().encode(TerminalCloseInput(ref))
+  let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  #expect(fields["threadId"] as? String == ref.chatID)
+  #expect(fields["terminalId"] as? String == ref.terminalID)
+  #expect(fields["deleteHistory"] as? Bool == true)
+}
+
+@Test func taskListProjectionRetainsTheChecklist() throws {
+  let data = Data(#"""
+    {"id":"route-tasks","type":"todo_list","status":"completed","steps":[
+     {"id":"check","text":"Check trail-map labels","status":"completed"},
+     {"id":"review","text":"Review field-notes","status":"pending"}
+    ]}
+    """#.utf8)
+  let item = try JSONDecoder().decode(WireItem.self, from: data)
+  #expect(item.row?.planSteps?.map(\.status) == ["completed", "pending"])
+  #expect(item.row?.planSteps?.map(\.text) == ["Check trail-map labels", "Review field-notes"])
+}

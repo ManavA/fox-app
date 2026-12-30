@@ -162,6 +162,10 @@ extension WireItem {
         id: id, role: .assistant, text: "## Proposed plan\n\n" + (markdown ?? ""),
         createdAt: time, streaming: streaming ?? false, runID: runId, state: row.state,
         proposedPlan: true)
+    case "todo_list":
+      guard let steps else { return nil }
+      row.planSteps = steps
+      row.text = "Plan and tasks"
     case "command_execution":
       row.detail = .tool(input: input?.display, output: output?.display, exitCode: exitCode)
     case "dynamic_tool":

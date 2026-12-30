@@ -27,6 +27,9 @@
         let terminal = host.content as? TerminalView
       else { return }
       let menu = NSMenu()
+      menu.chatAction("Rename", enabled: allowsWorkspaceOperation("terminal:operate")) { [weak host] in
+        host?.renameTerminal()
+      }
       menu.chatAction("Find in terminal") { [weak host] in host?.search(true) }
       menu.chatAction("Copy mode") { [weak terminal] in terminal?.enterCopyMode(nil) }
       menu.chatAction("Move terminal to new window") { [weak self] in

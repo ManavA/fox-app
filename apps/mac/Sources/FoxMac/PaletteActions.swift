@@ -185,13 +185,9 @@ extension Workspace {
         self?.changePaletteAppearance { $0.boringSidebarEnabled = $0.boringSidebarEnabled != true }
       })
     if let chat = contextChat {
-      let muted = p.mutedChats?.contains(chat.id) == true
+      let muted = isTabMuted(.chat(chat.id))
       items.append(Command(group, muted ? "Unmute" : "Mute", icon: muted ? "bell" : "bell.slash") { [weak self] in
-        self?.changePaletteAppearance {
-          var mutedChats = $0.mutedChats ?? []
-          if muted { mutedChats.remove(chat.id) } else { mutedChats.insert(chat.id) }
-          $0.mutedChats = mutedChats
-        }
+        self?.toggleTabMute(.chat(chat.id))
       })
     }
     #if !FOX_STORE

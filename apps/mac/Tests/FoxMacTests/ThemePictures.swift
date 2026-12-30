@@ -54,6 +54,7 @@ struct ThemePictures {
     let server = WorkspacePictureServer()
     let app = Application(server: server, live: false, window: window)
     let w = app.workspace
+    w.status.stringValue = ""
     w.providers = [
       .init(status: "ready", instanceId: "codex", driver: "codex", displayName: "Codex",
         models: [.init(slug: "gpt-5.4", name: "GPT-5.4", capabilities: nil)]),
@@ -84,6 +85,7 @@ struct ThemePictures {
       try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
       func shot(_ state: String) async throws {
         serial += 1
+        w.chromeChangesCount = 2
         w.layoutSubtreeIfNeeded()
         w.primary?.transcript.flush()
         w.primary?.transcript.scrollToEnd()
@@ -106,10 +108,14 @@ struct ThemePictures {
       transcript[1].text = transcript[1].text.replacingOccurrences(of: "./Sources/distance.ts", with: "distance.ts")
       transcript[1].text = transcript[1].text.split(separator: "\n", omittingEmptySubsequences: false)
         .filter { !$0.hasPrefix("printf ") }.joined(separator: "\n")
+      for index in transcript.indices { transcript[index].runID = "route-check" }
       let message = ChatMessage(id: "command", role: .tool, text: "", createdAt: date,
-        isCommand: true, detail: .tool(input: "git diff", output: " M distance.ts", exitCode: 0))
+        isCommand: true, runID: "route-check",
+        detail: .tool(input: "git diff", output: " M distance.ts", exitCode: 0))
+      let edit = ChatMessage(id: "patch", role: .diff, text: "", createdAt: date,
+        runID: "route-check", detail: .diff(path: "distance.ts", patch: "+return Math.abs(difference);"))
       let conversation = try #require(w.primary)
-      conversation.acceptChatUpdate(.snapshot([message] + transcript))
+      conversation.acceptChatUpdate(.snapshot([message, edit] + transcript))
       w.newChat(trail.id)
       let terminalTab = w.tabs.insert(.pane(terminals[0]))
       w.selectTab(selected)
@@ -123,13 +129,11 @@ struct ThemePictures {
       for id in w.tabs.ids where id != selected { w.tabs.close(id) }
       w.tabs.active = selected
       w.displayTab()
-      try #require(w.primary).acceptChatUpdate(.snapshot([message] + transcript))
+      try #require(w.primary).acceptChatUpdate(.snapshot([message, edit] + transcript))
       w.inspectChanges()
-      #if !FOX_STORE
-        w.inspectorWidth = 480
-      #endif
       await w.inspector?.loadTask?.value
       await w.inspector?.previewTask?.value
+      for task in w.inspector?.inlineTasks.values.map({ $0 }) ?? [] { await task.value }
       try await shot("workspace-two-panes")
       w.inspector?.dismiss()
       let stack = Layout.split(UUID(), true, 0.52, .pane(terminals[0]),
@@ -149,8 +153,21 @@ struct ThemePictures {
       }
       w.focus(terminals[2], takingResponder: false)
       try await shot("workspace-four-panes")
-      w.focus(chatPane, takingResponder: false)
-      w.showTabActions(selected)
+      if mode == .dark {
+        w.arrangePanes(.split(UUID(), false, 704.0 / 1184.0, .pane(chatPane), .pane(terminals[0])))
+        let additional = try JSONDecoder().decode([TerminalInfo].self, from: Data("""
+          [
+          {"threadId":"distance","terminalId":"terminal-1","cwd":"/sample/trail-map","label":"Terminal 5","status":"running"},
+          {"threadId":"distance","terminalId":"terminal-4","cwd":"/sample/trail-map","label":"Terminal 4","status":"running"},
+          {"threadId":"distance","terminalId":"terminal-5","cwd":"/sample/trail-map","label":"Terminal 6","status":"running"}
+          ]
+          """.utf8))
+        w.terminals = w.terminals.filter { $0.terminalId != "terminal-1" } + additional
+      }
+      w.focus(terminals[0], takingResponder: false)
+      w.layoutSubtreeIfNeeded()
+      let cell = try #require(w.tabCells[selected])
+      w.showTabActions(selected, at: cell.convert(NSPoint(x: 77, y: 17), to: nil))
       try await shot("workspace-tab-menu")
       w.workspaceMenu?.dismiss()
       w.showWorkspaceSplitMenu()
@@ -1547,7 +1564,7 @@ private actor WorkspacePictureTerminal: TerminalSession {
   func resize(_ size: TerminalSize) async throws {}
 }
 
-private final class WorkspacePictureServer: FoxServer, ProjectReader {
+private final class WorkspacePictureServer: FoxServer, ProjectFilesReader {
   let fixture = FixtureServer(sample: true)
   func connection() -> AsyncStream<ConnectionState> { fixture.connection() }
   func shell() -> AsyncThrowingStream<ShellState, Error> { fixture.shell() }
@@ -1584,16 +1601,42 @@ private final class WorkspacePictureServer: FoxServer, ProjectReader {
       diff --git a/preview.html b/preview.html
       --- /dev/null
       +++ b/preview.html
-      @@ -0,0 +1,6 @@
+      @@ -0,0 +1,23 @@
       +<!doctype html>
       +<html lang="en">
+      +<meta charset="UTF-8">
       +<title>Trail map</title>
-      +<h1>Trail map</h1>
-      +<p>Routes around Cedar Ridge</p>
+      +<style>
+      +body { margin: 0; padding: 36px 24px; font-family: system-ui; }
+      +main { max-width: 720px; margin: 0 auto; }
+      +h1 { margin: 0 0 12px; font-size: 28px; }
+      +figure { margin: 18px 0; padding: 18px; border-radius: 12px; }
+      +svg { display: block; width: 100%; height: auto; }
+      +figcaption { padding-top: 8px; font-size: 14px; }
+      +</style>
+      +<main>
+      +<h1>Trail map</h1><p>Routes around Cedar Ridge</p>
+      +<figure>
+      +<svg viewBox="0 0 480 300" role="img" aria-label="Cedar Ridge loop">
+      +<path d="M25 210 L105 110 L190 180 L260 60 L380 125 L455 77"/>
+      +<circle cx="25" cy="210" r="5"/>
+      +</svg>
+      +<figcaption>Cedar Ridge loop</figcaption>
+      +</figure>
+      +</main>
       +</html>
       """
     }
   }
+  func projectEntries(cwd: String, directory: String?, query: String) async throws -> ProjectFileEntries {
+    try JSONDecoder().decode(ProjectFileEntries.self, from: Data("""
+      {"entries":[{"path":"distance.ts","kind":"file"},{"path":"preview.html","kind":"file"}],"truncated":false}
+      """.utf8))
+  }
+  func projectFile(_ path: String, chat: String) async throws -> (text: String, truncated: Bool) {
+    ("export function distance(a: number, b: number) { return Math.abs(a - b); }", false)
+  }
+  func openProjectFile(cwd: String, path: String, line: Int?) async throws {}
   func readiness(_ project: String, _ chat: String) async throws -> Readiness { throw FoxClientError.rejected("Sample data unavailable.") }
   func modules(_ project: String, _ chat: String) async throws -> ModuleMap { throw FoxClientError.rejected("Sample data unavailable.") }
   func decisions(_ project: String, query: String, cursor: Int?, reference: String?) async throws -> Decisions {

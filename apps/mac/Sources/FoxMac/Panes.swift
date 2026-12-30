@@ -26,7 +26,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   var titleChanged: (() -> Void)?
   var terminalStopped: Bool { stopped }
   var focused = false {
-    didSet { if focused != oldValue { updateChrome() } }
+    didSet { if focused != oldValue { updateChrome(); needsLayout = true } }
   }
   var hovered = false {
     didSet { if hovered != oldValue { updateChrome() } }
@@ -35,19 +35,29 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     guard let palette else { return }
     header.paint(focused ? palette.panel : palette.sidebar)
     label.textColor = focused ? palette.text : palette.muted
-    edge.layer?.borderColor = palette.paneFocusInk(
+    edge.layer?.backgroundColor = palette.paneFocusInk(
       terminalBackground: (content as? TerminalView)?.theme.background).cgColor
-    edge.layer?.borderWidth = focused ? 2 : 0
-    edge.isHidden = standalone || !focused
-    close.alphaValue = focused || hovered ? 1 : 0.28
+    edge.isHidden = chatHeaderHidden || standalone || !focused
+    close.alphaValue = focused || hovered ? 1 : 0.68
     zoom.alphaValue = close.alphaValue
-    tools.alphaValue = finding || focused || hovered ? 1 : 0.28
+    tools.alphaValue = finding || focused || hovered ? 1 : 0.68
     #if !FOX_STORE
       terminalMenu?.alphaValue = close.alphaValue
     #endif
   }
   private let folderLabel = NSTextField(labelWithString: "")
   private let find = NSSearchField()
+  private let findStatus = NSTextField(labelWithString: "")
+  private let dropBanner = Surface()
+  private let dropLabel = NSTextField(labelWithString: "")
+  private let dropProgress = NSProgressIndicator()
+  private var dropAction: ActionButton?
+  private var copyDroppedPath: ActionButton?
+  private var gridConflict = false
+  private lazy var useMySize = palette?.button("Use my size") { [weak self] in
+    (self?.content as? TerminalView)?.useMySize(nil)
+  }
+  private weak var renameField: WorkspaceNameField?
   private let tools = Surface()
   #if !FOX_STORE
     var terminalMenu: ActionButton?
@@ -73,6 +83,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   func configure(_ s: Style, _ prefs: Preferences) {
     palette = s
     if let browser = content as? Browser { browser.apply(s) }
+    if let panel = content as? Inspector { panel.apply(s) }
     label.font = s.font(-2, .semibold)
     label.lineBreakMode = .byTruncatingMiddle
     folderLabel.font = s.font(-3)
@@ -109,14 +120,49 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     hints.paint(s.panel, 6)
     hints.alignment = .center
     find.delegate = self
-    find.placeholderString = "Find in history"
-    find.setAccessibilityLabel("Find in terminal history")
+    find.placeholderString = "Find in terminal"
+    find.setAccessibilityLabel("Find in terminal")
+    findStatus.font = s.font(-3)
+    findStatus.textColor = s.muted
+    dropLabel.textColor = s.text
+    dropLabel.font = s.font(-2)
+    dropLabel.lineBreakMode = .byTruncatingTail
+    dropBanner.paint(s.panel, 6, s.line)
+    term.onFindStatus = { [weak self] selected, total in
+      guard let self else { return }
+      findStatus.stringValue = find.stringValue.isEmpty ? "" : total == 0 ? "No results" : "\(selected) of \(total)"
+      for index in [1, 2] { (tools.subviews[index] as? ActionButton)?.isEnabled = total > 0 }
+    }
+    term.onGridConflict = { [weak self] conflict in self?.gridConflict = conflict; self?.needsLayout = true }
+    term.onDropStatus = { [weak self, weak term] status, running, path in
+      guard let self, let palette else { return }
+      dropBanner.isHidden = status == nil
+      dropLabel.stringValue = status ?? ""
+      let action = palette.button(running ? "Cancel" : "Close") { [weak self, weak term] in
+        if running { term?.cancelFileDrop() } else { self?.dropBanner.isHidden = true }
+      }
+      let copy = path.map { path in
+        palette.button("Copy path") {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(path, forType: .string)
+        }
+      }
+      dropAction = status == "Drop to insert the path" ? nil : action
+      copyDroppedPath = copy
+      dropProgress.style = .spinning
+      dropProgress.controlSize = .small
+      dropProgress.isHidden = !running
+      if running { dropProgress.startAnimation(nil) } else { dropProgress.stopAnimation(nil) }
+      dropBanner.subviews = [dropLabel, dropProgress] + [dropAction, copy].compactMap { $0 }
+      needsLayout = true
+    }
     tools.subviews = [
-      s.button("Find in history", "magnifyingglass") { [weak self] in self?.search(true) },
+      s.button("Find in terminal", "magnifyingglass") { [weak self] in self?.search(true) },
       s.button("Previous match", "chevron.up") { [weak term] in term?.findNext() },
       s.button("Next match", "chevron.down") { [weak term] in term?.findNext(older: false) },
       s.button("Close search", "xmark.circle") { [weak self] in self?.search(false) },
     ]
+    for index in [1, 2] { (tools.subviews[index] as? ActionButton)?.isEnabled = false }
     term.modeChanged = { [weak self] prefix, copy in
       self?.prefix = prefix
       self?.copying = copy
@@ -125,6 +171,22 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     terminalTitle(program, stopped: stopped)
     needsLayout = true
   }
+  func renameTerminal() {
+    guard let pane, let workspace, let id = workspace.tabs.active,
+      pane.terminalRef != nil, workspace.allowsWorkspaceOperation("terminal:operate"),
+      renameField?.superview == nil
+    else { return }
+    let field = WorkspaceNameField(workspace.paneTitle(pane), label: "Terminal name",
+      style: workspace.s, returnFocus: responder) { [weak workspace] name in
+      workspace?.renameTab(id, pane: pane, to: name)
+    }
+    renameField = field
+    header.addSubview(field)
+    needsLayout = true
+    layoutSubtreeIfNeeded()
+    field.begin()
+  }
+
   func search(_ enabled: Bool) {
     guard let term = content as? TerminalView else { return }
     finding = enabled
@@ -161,8 +223,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
         rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect],
         owner: self))
   }
-  override func mouseEntered(with event: NSEvent) { hovered = true }
-  override func mouseExited(with event: NSEvent) { hovered = false }
+  override func mouseEntered(with event: NSEvent) { hovered = true; needsLayout = true }
+  override func mouseExited(with event: NSEvent) { hovered = false; needsLayout = true }
 
   func name(_ title: String, folder: String) {
     label.stringValue = title
@@ -176,6 +238,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   let label: NSTextField
   let close, zoom: ActionButton
   var standalone = false
+  var docked = false
+  var chatHeaderHidden = false
   init(_ view: NSView, _ name: String, _ style: Style) {
     content = view
     label = style.label(name, -2, nil, .medium)
@@ -186,7 +250,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     header.host = self
     header.subviews = [kind, label, folderLabel, zoom, close]
     edge.wantsLayer = true
-    subviews = [content, header, edge]
+    dropBanner.isHidden = true
+    subviews = [content, header, edge, dropBanner]
   }
   required init?(coder: NSCoder) { fatalError() }
   var responder: NSView {
@@ -197,11 +262,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     super.layout()
     let w = bounds.width
     let terminal = content is TerminalView
-    header.isHidden = standalone && !finding
-    edge.isHidden = standalone || !focused
+    header.isHidden = chatHeaderHidden || content is Inspector || (standalone && !finding && renameField?.superview == nil)
+    edge.isHidden = chatHeaderHidden || standalone || !focused
     let start: CGFloat = header.isHidden ? 0 : Self.headerHeight
     put(header, 0, 0, w, Self.headerHeight)
-    put(edge, 0, 0, w, bounds.height)
+    put(edge, 0, 0, w, 2)
     let compact = w < 180
     let trailing: CGFloat = compact ? 29 : terminal ? 108 : 57
     let available = max(0, w - Self.textInset - trailing)
@@ -216,6 +281,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     let titleHeight = ceil(label.fittingSize.height)
     let y = floor((Self.headerHeight - titleHeight) / 2)
     header.put(label, Self.textInset, y, titleWidth, titleHeight)
+    if let renameField, renameField.superview === header { header.put(renameField, Self.textInset, 3, min(180, available), 24) }
     let folderBaseline =
       y + label.firstBaselineOffsetFromTop - folderLabel.firstBaselineOffsetFromTop
     header.put(
@@ -224,7 +290,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     header.put(close, w - 29, 2, 26, 26)
     header.put(zoom, w - 55, 2, 26, 26)
     close.isHidden = standalone
-    zoom.isHidden = standalone || compact
+    zoom.isHidden = standalone || compact || (terminal && docked)
     guard terminal else {
       put(content, 0, start, w, bounds.height - start)
       return
@@ -243,8 +309,23 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       tools.put(b, CGFloat(max(0, i - 1) * 26), 0, 26, 26)
     }
     find.isHidden = !finding
-    header.put(find, Self.textInset, 3, w - Self.textInset - 83 - actionsWidth, 24)
-    put(content, Self.textInset, start + 8, w - Self.textInset - 10, bounds.height - start - 16)
+    let countWidth: CGFloat = 67
+    header.put(find, 8, 3, max(0, w - 8 - 83 - actionsWidth - countWidth), 24)
+    findStatus.isHidden = !finding
+    header.put(findStatus, w - 83 - actionsWidth - countWidth, 6, countWidth, 18)
+    put(content, 10, start + 6, max(0, w - 20), max(0, bounds.height - start - 12))
+    if let useMySize {
+      useMySize.isHidden = !gridConflict || (!focused && !hovered) || copying || finding
+      put(useMySize, max(0, w - 102), start + 4, 94, 25)
+    }
+    if !dropBanner.isHidden {
+      let width = max(0, w - 16)
+      put(dropBanner, 8, max(start, bounds.height - 38), width, 30)
+      dropBanner.put(dropLabel, 8, 6, max(0, width - (copyDroppedPath == nil ? 94 : 156)), 18)
+      dropBanner.put(dropProgress, width - 88, 6, 18, 18)
+      if let dropAction { dropBanner.put(dropAction, width - 62, 2, 58, 26) }
+      if let copyDroppedPath { dropBanner.put(copyDroppedPath, width - 146, 2, 82, 26) }
+    }
     hints.isHidden = !prefix && (!copying || finding)
     if !hints.isHidden {
       hints.stringValue =
@@ -276,6 +357,17 @@ final class PaneHeader: Surface {
     }
     return self
   }
+  override func menu(for event: NSEvent) -> NSMenu? {
+    guard let host, let pane = host.pane, pane.terminalRef != nil, let workspace = host.workspace else {
+      return nil
+    }
+    let menu = NSMenu()
+    let allowed = workspace.allowsWorkspaceOperation("terminal:operate")
+    menu.chatAction("Rename", enabled: allowed) { [weak host] in host?.renameTerminal() }
+    menu.chatAction("Close Terminal", enabled: allowed) { [weak workspace] in workspace?.requestPaneClose(pane) }
+    return menu
+  }
+
   override func mouseDown(with event: NSEvent) {
     guard let host, let workspace = host.workspace, let pane = host.pane,
       let id = workspace.tabs.active
@@ -324,6 +416,7 @@ extension Workspace {
     guard let id = tabs.active, let pane, let host = panes[pane] else { return }
     let changedSelection = pane != selected
     tabs.remember(pane, in: id)
+    if zoomedTerminalTab == id { needsLayout = true }
     if zoomed != nil {
       zoomed = pane
       needsLayout = true
@@ -378,33 +471,24 @@ extension Workspace {
   }
 
   func addTerminal(tab: Bool = false, down: Bool = false, agent: NativeAgent? = nil, drawer: Bool = false) {
-    guard connected,
-      let chat = contextChat,
-      let folder = shell.projects.first(where: { $0.id == chat.projectID })
+    guard allowsWorkspaceOperation("terminal:operate"),
+      let folder = workspaceLaunchProject,
+      let chat = (focused ?? primary)?.id ?? contextChat?.id
     else { return }
-    #if FOX_STORE
-      let openInTab = tab
-    #else
-      let openInTab = tab || (!down && bounds.width < 860)
-    #endif
+    let openInTab = tab
     guard openInTab || leaves.count < 4 else {
       report("Close a pane before adding another.")
       return
     }
     let ref =
-      agent.map { TerminalRef(chatID: chat.id, agent: $0) }
-      ?? TerminalRef(chatID: chat.id, terminalID: UUID().uuidString)
+      agent.map { TerminalRef(chatID: chat, agent: $0) }
+      ?? TerminalRef(chatID: chat, terminalID: UUID().uuidString)
     let origin = tabs.active
     let mount = { [weak self] in
       guard let self else { return }
-      let pane = Pane.terminal(chat.id, ref.terminalID)
-      if drawer { self.drawerPanes[chat.id] = pane; self.openingDrawer = false }
-      #if !FOX_STORE
-        let fits = down || self.bounds.width >= 860
-      #else
-        let fits = true
-      #endif
-      if !openInTab && fits && self.tabs.active == origin && self.leaves.count < 4 {
+      let pane = Pane.terminal(chat, ref.terminalID)
+      if drawer { self.drawerPanes[chat] = pane; self.openingDrawer = false }
+      if !openInTab && self.tabs.active == origin && self.leaves.count < 4 {
         self.showPanel(pane, down: down)
       } else {
         self.tabs.insert(.pane(pane))
@@ -418,8 +502,10 @@ extension Workspace {
       Task {
         defer { if drawer { openingDrawer = false } }
         let path: String
-        if let remote = server as? RemoteServer {
-          guard let directory = await remote.directory(chat.id) else {
+        if let newChat = drafts[chat]?.newChat {
+          path = newChat.worktreePath ?? folder.path
+        } else if let remote = server as? RemoteServer {
+          guard let directory = await remote.directory(chat) else {
             report("Checkout unavailable.")
             return
           }
@@ -443,10 +529,10 @@ extension Workspace {
     return panes[browser]?.content as? Browser
   }
 
-  func showPanel(_ value: Pane?, down: Bool = false) {
-    guard let id = tabs.active, let tree = tabs.layout, let target = selected else { return }
+  func showPanel(_ value: Pane?, down: Bool = false, beside anchor: Pane? = nil) {
+    guard let id = tabs.active, let tree = tabs.layout, let target = anchor ?? selected else { return }
     guard let value else {
-      closePane(target)
+      requestPaneClose(target)
       return
     }
     if let existing = tabs.containing(value) {
@@ -463,7 +549,7 @@ extension Workspace {
       return
     }
     let room = panes[target]?.bounds.size ?? .zero
-    let vertical = down || (room.width < 460 && room.height >= 320)
+    let vertical = value.dockSurface == nil && (down || (room.width < 460 && room.height >= 320))
     var updated = tree.adding(value, beside: target, down: vertical)
     #if !FOX_STORE
       if case .terminal = value, !vertical, room.width > 0,
@@ -492,15 +578,38 @@ extension Workspace {
     displayTab()
     focus(selected)
   }
+  private func closeExitedTerminal(_ pane: Pane) {
+    guard let ref = pane.terminalRef, let tab = tabs.containing(pane), let layout = tabs.layouts[tab] else { return }
+    if tab == tabs.active {
+      closePane(pane)
+    } else if let tree = layout.removing(pane) {
+      tabs.replace(tab, with: tree)
+      displayTab()
+    } else {
+      close(tab)
+    }
+    drawerPanes = drawerPanes.filter { $0.value != pane }
+    if allowsWorkspaceOperation("terminal:operate") { dispatch(.closeTerminal(ref)) }
+  }
+
   func makePane(_ key: Pane) -> PaneView {
     let host: PaneView
     switch key {
     case .chat(let id):
       host = PaneView(conversation(id), "Chat", s)
+    case .dock(let surface, _):
+      let content: NSView = mountedInspector(key, surface: surface) ?? s.label("Connect to open this pane.")
+      host = PaneView(content, surface.rawValue, s)
     case .web, .browser:
       let browser = Browser(s)
       host = PaneView(browser, "Browser", s)
     case .terminal(let chat, let id):
+      if let failure = tabs.terminalLaunchFailures[key] {
+        host = PaneView(TerminalLaunchPanel(s, message: failure.message,
+          retry: { [weak self] in self?.retryTerminalLaunch(key) },
+          openChat: { [weak self] in self?.openFailedTerminalAsChat(key) }), "Terminal", s)
+        break
+      }
       let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 580, height: 360))
       host = PaneView(view, "Terminal", s)
       let project = shell.chats.first { $0.id == chat }?.projectID
@@ -526,7 +635,11 @@ extension Workspace {
         host?.terminalTitle(error.localizedDescription, stopped: true)
       }
       view.onExit = { [weak host] code in
-        host?.terminalTitle("Exited (\(code))", stopped: code != 0)
+        host?.terminalTitle(code == 0 ? "Terminal closed" : "Process exited (\(code))", stopped: true)
+        if key.terminalRef?.agent == nil { host?.workspace?.closeExitedTerminal(key) }
+      }
+      if let remote = server as? RemoteServer {
+        view.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: chat) }
       }
       view.prefixAction = { [weak host] keyName in
         guard let self = host?.workspace, self.selected == key else { return }
@@ -535,7 +648,7 @@ extension Workspace {
         case "%", "s": self.addTerminal()
         case "\"": self.addTerminal(down: true)
         case "z": self.toggleZoom(key)
-        case "x": self.closePane(key)
+        case "x": self.requestPaneClose(key)
         case "n": self.cycle(1)
         case "p": self.cycle(-1)
         case "/": host?.search(true)
@@ -553,6 +666,25 @@ extension Workspace {
 
   func bindPane(_ host: PaneView, to key: Pane) {
     if let chat = host.content as? Conversation { bindConversation(chat) }
+    if let terminal = host.content as? TerminalView {
+      terminal.shouldConfirmPaste = { [weak host] in host?.workspace?.tabs.confirmTerminalPaste ?? true }
+      terminal.canWrite = { [weak host] in
+        guard let host, !host.terminalStopped else { return false }
+        return host.workspace?.allowsWorkspaceOperation("terminal:operate") == true
+      }
+      terminal.onAddToChat = { [weak host] text in
+        guard let workspace = host?.workspace else { return }
+        guard let chat = workspace.primary else {
+          workspace.report("Open a chat beside the terminal to add this context.")
+          return
+        }
+        let combined = [chat.draft.text, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        chat.draft.text = combined
+        chat.editor.setPrompt(combined, style: chat.s)
+        chat.refresh()
+        workspace.focus(.chat(chat.id))
+      }
+    }
     if let browser = host.content as? Browser {
       browser.titleChanged = { [weak host] in
         guard let host, let workspace = host.workspace else { return }
@@ -578,17 +710,17 @@ extension Workspace {
     host.workspace = self
     host.pane = key
     host.configure(s, p)
+    if key.terminalRef != nil, !host.terminalStopped {
+      host.name(paneTitle(key), folder: host.folder)
+    }
     host.titleChanged = { [weak host] in
       host?.workspace?.rebuildStrip()
       host?.workspace?.changed?()
     }
-    host.close.run = { [weak host] in host?.workspace?.closePane(key) }
+    host.close.run = { [weak host] in host?.workspace?.requestPaneClose(key) }
     host.zoom.run = { [weak host] in host?.workspace?.toggleZoom(key) }
   }
   func displayTab() {
-    if let inspector, !leaves.contains(where: { $0.chatID == inspector.chat }) {
-      inspector.dismiss()
-    }
     let wanted = Set(leaves)
     let retained = Set(tabs.layouts.values.flatMap(\.leaves))
     for (key, host) in panes where !wanted.contains(key) {
@@ -606,7 +738,7 @@ extension Workspace {
       if let chat = host.content as? Conversation {
         let info = shell.chats.first { $0.id == chat.id }
         host.name(
-          info?.title ?? "New chat",
+          paneTitle(key),
           folder: shell.projects.first { $0.id == info?.projectID }?.name ?? "")
         chat.online = connected
         chat.waitingWorkers = shell.chats.filter { $0.parentID == chat.id && $0.needsYou }
@@ -636,7 +768,10 @@ extension Workspace {
         host.name(paneTitle(key), folder: browser?.page?.url?.host ?? "")
       }
       host.focused = key == selected
-      host.standalone = leaves.count == 1
+      host.standalone = leaves.count == 1 && !host.terminalStopped
+      host.chatHeaderHidden = key == primary.map { .chat($0.id) }
+        && leaves.contains { $0.terminalRef != nil || $0.dockSurface != nil }
+        && leaves.filter { if case .chat = $0 { true } else { false } }.count == 1
       host.needsLayout = true
       if host.superview == nil { canvas.addSubview(host, positioned: .below, relativeTo: nil) }
     }
@@ -656,20 +791,46 @@ extension Workspace {
   func layoutPanes() {
     var visible = Set<Pane>()
     var used = Set<UUID>()
-    func place(_ tree: Layout, _ rect: NSRect) {
+    var usedDocks = Set<Pane>()
+    func place(_ tree: Layout, _ rect: NSRect, terminalGroup: Bool = false) {
+      if !terminalGroup, let first = tree.leaves.first, first.terminalRef != nil,
+        tree.leaves.allSatisfy({ $0.terminalRef != nil })
+      {
+        let dock = terminalDocks[first] ?? TerminalDock(self)
+        terminalDocks[first] = dock
+        usedDocks.insert(first)
+        let room = dock.place(in: rect, terminals: tree.leaves)
+        let shown = zoomedTerminalTab == tabs.active && zoomedTerminalTab != nil
+          ? Layout.pane(tree.leaves.contains(selected ?? first) ? selected ?? first : first)
+          : tree
+        place(shown, room, terminalGroup: true)
+        return
+      }
       switch tree {
       case .pane(let key):
         if let host = panes[key] {
           visible.insert(key)
+          host.docked = terminalGroup
           host.frame = rect
         }
       case .split(let key, let down, let ratio, let a, let b):
         used.insert(key)
         let axisIsDown = down
         let length = down ? rect.height : rect.width
-        let (left, right) = Layout.partition(rect, down: down, ratio: ratio)
-        place(a, left)
-        place(b, right)
+        let rightDock: WorkspaceSplitSurface? = if down {
+          nil
+        } else if b.leaves.allSatisfy({ $0.terminalRef != nil }) {
+          .terminal
+        } else if b.leaves.count == 1 {
+          b.leaves.first?.dockSurface
+        } else { nil }
+        let dockWidth = rightDock.map {
+          min(max(0, length - 300), tabs.dockWidths[$0.rawValue] ?? ($0 == .terminal ? length * (1 - ratio) : 480))
+        }
+        let fraction = dockWidth.map { 1 - $0 / max(1, length) } ?? ratio
+        let (left, right) = Layout.partition(rect, down: down, ratio: fraction)
+        place(a, left, terminalGroup: terminalGroup)
+        place(b, right, terminalGroup: terminalGroup)
         let d = handles[key] ?? DragHandle()
         handles[key] = d
         d.vertical = !axisIsDown
@@ -677,11 +838,20 @@ extension Workspace {
         d.accent = s.accent
         d.resize = { [weak self] fraction in
           guard let self, let id = tabs.active, let tree = tabs.layout else { return }
+          if let rightDock, let target = b.leaves.first {
+            let width = length * (1 - fraction)
+            if width < 140 {
+              if rightDock == .terminal { toggleWorkspaceSplit(.terminal) }
+              else { (panes[target]?.content as? Inspector)?.dismiss() }
+              return
+            }
+            tabs.dockWidths[rightDock.rawValue] = min(max(300, length - 300), max(260, width))
+          }
           tabs.replace(id, with: tree.resized(key, fraction))
           needsLayout = true
           changed?()
         }
-        d.ratio = ratio
+        d.ratio = fraction
         d.axisOrigin = axisIsDown ? rect.minY : rect.minX
         d.axisLength = length
         canvas.put(
@@ -689,14 +859,20 @@ extension Workspace {
           axisIsDown ? rect.width : 7, axisIsDown ? 7 : rect.height)
       }
     }
-    let tree = zoomed.map(Layout.pane) ?? tabs.layout
+    let hiddenTerminal = tabs.active.map { tabs.hiddenStandaloneTerminals.contains($0) } == true
+    revealTerminal.isHidden = !hiddenTerminal
+    if hiddenTerminal {
+      revealTerminal.imagePosition = .imageLeading
+      canvas.put(revealTerminal, max(0, (canvas.bounds.width - 156) / 2),
+        max(0, (canvas.bounds.height - 30) / 2), 156, 30)
+    }
+    let tree = hiddenTerminal ? nil : zoomed.map(Layout.pane) ?? tabs.layout
     let shown = tree?.presentation(in: canvas.bounds, focused: selected)
     let collapsed = tree != shown
     switchPane.isHidden = !collapsed
     var room = canvas.bounds
     if collapsed {
-      let shortcut = commands.first { $0.title == "Next Pane" }?.shortcut ?? "F6"
-      switchPane.title = NativeStrings.text("Switch Pane") + "  " + shortcut
+      switchPane.title = NativeStrings.text("Switch pane")
       switchPane.contentTintColor = s.text
       switchPane.paint(s.panel, 6, s.line)
       let width = ceil(switchPane.intrinsicContentSize.width) + 20
@@ -706,6 +882,10 @@ extension Workspace {
     }
     if let shown { place(shown, room) }
     for (key, host) in panes { host.isHidden = !visible.contains(key) }
+    for (key, dock) in Array(terminalDocks) where !usedDocks.contains(key) {
+      dock.remove()
+      terminalDocks[key] = nil
+    }
     for (key, handle) in Array(handles) where !used.contains(key) {
       handle.removeFromSuperview()
       handles[key] = nil

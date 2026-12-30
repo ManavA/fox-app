@@ -21,6 +21,14 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       }
     }
   }
+  package var onFindStatus: ((Int, Int) -> Void)?
+  package var onGridConflict: ((Bool) -> Void)?
+  package var onAddToChat: ((String) -> Void)?
+  package var canWrite: () -> Bool = { true }
+  package var shouldConfirmPaste: () -> Bool = { true }
+  package var resolveDroppedURL: ((URL) async throws -> String)?
+  package var onDropStatus: ((String?, Bool, String?) -> Void)?
+  private var fileDropTask: Task<Void, Never>?
   public var onTitle: ((String) -> Void)?
   public var onExit: ((Int) -> Void)?
   public var onError: ((Error) -> Void)?
@@ -54,6 +62,22 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
 
   @objc public func clearScreen(_ sender: Any?) { send(Data([12])) }
+
+  @objc func clearScreenAndHistory(_ sender: Any?) {
+    if engine.access({ ft_alternate_screen($0.vt) }) {
+      clearScreen(sender)
+    } else {
+      clearScreen(sender)
+      clearHistory(sender)
+    }
+  }
+
+  @objc func jumpToLatest(_ sender: Any?) {
+    _ = engine.access { $0.scroll(Int(Int32.max)) }
+    clearSelection()
+    manualPan = false
+    invalidate()
+  }
 
   @objc public func clearHistory(_ sender: Any?) {
     if !engine.access({ ft_alternate_screen($0.vt) }) {
@@ -134,6 +158,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     disconnect()
   }
   public func disconnect() {
+    cancelFileDrop()
     releaseSurface()
     reader?.cancel()
     searchTask?.cancel()
@@ -146,6 +171,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   public func connect(_ session: any TerminalSession) {
     disconnect()
     remoteGrid = false
+    onGridConflict?(false)
     copyMode = false
     viewport = Viewport()
     viewport.search = searchText
@@ -206,6 +232,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   private func adoptGrid(_ source: Engine, changed: Bool) {
     guard engine === source else { return }
     remoteGrid = true
+    onGridConflict?(gridSize != terminalSize)
     guard changed else { return }
     manualPan = false
     clearSelection()
@@ -316,6 +343,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     terminalSize = size
     clearSelection()
     if !remoteGrid { engine.access { $0.resize(size) } }
+    onGridConflict?(remoteGrid && gridSize != terminalSize)
     requests?.yield(.resize(size))
   }
   @objc public func useMySize(_ sender: Any?) { requests?.yield(.takeOver(terminalSize)) }
@@ -622,37 +650,143 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   @objc public func paste(_ sender: Any?) {
     if let text = NSPasteboard.general.string(forType: .string) { pasteText(text) }
   }
+  package static func pastePreview(_ text: String) -> String {
+    let normalized = String(text.prefix(2_000))
+      .replacingOccurrences(of: "\r\n", with: "\n")
+      .replacingOccurrences(of: "\r", with: "\n")
+    var preview = ""
+    for scalar in normalized.unicodeScalars {
+      if scalar == "\n" || scalar == "\t" {
+        preview.unicodeScalars.append(scalar)
+      } else if scalar.value < 32, let visible = Unicode.Scalar(0x2400 + scalar.value) {
+        preview.unicodeScalars.append(visible)
+      } else if scalar.value == 127 {
+        preview += "␡"
+      } else if scalar.properties.generalCategory == .control || scalar.properties.generalCategory == .format {
+        preview += "�"
+      } else {
+        preview.unicodeScalars.append(scalar)
+      }
+    }
+    return preview + (text.count > 2_000 ? "…" : "")
+  }
+
   private func pasteText(_ text: String) {
-    guard !text.isEmpty else { return }
-    if text.withCString({ ghostty_paste_is_safe($0, text.utf8.count) })
-      && !text.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
-    {
+    guard !text.isEmpty, canWrite() else { return }
+    let dangerous = text.unicodeScalars.contains {
+      $0.properties.generalCategory == .control || $0.properties.generalCategory == .format
+    }
+    if !shouldConfirmPaste() || !dangerous {
       send(engine.access { $0.paste(text) })
       return
     }
-    guard let window else { return }
+    guard let window, window.attachedSheet == nil else { return }
     let alert = NSAlert()
-    alert.messageText = "Paste into the terminal?"
-    alert.informativeText =
-      "Line breaks or control characters could run commands.\n\n" + String(text.prefix(400))
-    alert.addButton(withTitle: "Cancel")
+    alert.messageText = "Paste this text into the terminal?"
+    alert.informativeText = "It has line breaks or control characters, and the program may run each line as you paste."
+    let preview = NSTextField(wrappingLabelWithString: Self.pastePreview(text))
+    preview.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+    preview.frame = NSRect(x: 0, y: 0, width: 380, height: 116)
+    alert.accessoryView = preview
     alert.addButton(withTitle: "Paste")
+    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+    alert.addButton(withTitle: "Edit first")
     alert.beginSheetModal(for: window) { [weak self, weak engine] response in
-      if response == .alertSecondButtonReturn, let self, self.engine === engine {
-        self.send(self.engine.access { $0.paste(text) })
+      guard let self, self.engine === engine, canWrite() else { return }
+      if response == .alertFirstButtonReturn {
+        send(self.engine.access { $0.paste(text) })
+      } else if response == .alertThirdButtonReturn {
+        editMessage(text)
       }
     }
   }
-  public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { .copy }
+
+  @objc private func writeMessage(_ sender: Any?) { editMessage("") }
+
+  private func editMessage(_ text: String) {
+    guard let window, window.attachedSheet == nil, canWrite() else { return }
+    let alert = NSAlert()
+    alert.messageText = "Write message"
+    let scroll = NSTextView.scrollableTextView()
+    guard let editor = scroll.documentView as? NSTextView else { return }
+    editor.string = text
+    editor.isRichText = false
+    editor.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+    editor.setAccessibilityLabel("Terminal message")
+    scroll.frame = NSRect(x: 0, y: 0, width: 400, height: 130)
+    alert.accessoryView = scroll
+    alert.window.initialFirstResponder = editor
+    alert.addButton(withTitle: "Send")
+    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+    alert.addButton(withTitle: "Insert")
+    alert.beginSheetModal(for: window) { [weak self, weak engine] response in
+      guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn,
+        let self, self.engine === engine, canWrite(), !editor.string.isEmpty
+      else { return }
+      let data = self.engine.access { $0.paste(editor.string) }
+      send(data)
+      if response == .alertFirstButtonReturn { send(Data([13])) }
+      window.makeFirstResponder(self)
+    }
+  }
+  public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    guard canWrite(), fileDropTask == nil else { return [] }
+    onDropStatus?("Drop to insert the path", false, nil)
+    return .copy
+  }
+
+  public override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+    if fileDropTask == nil { onDropStatus?(nil, false, nil) }
+  }
+
   public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
     guard
       let urls = sender.draggingPasteboard.readObjects(
         forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty
     else { return false }
-    pasteText(
-      urls.map { "'" + $0.path.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(
-        separator: " "))
+    return insertDroppedFiles(urls)
+  }
+
+  @discardableResult
+  package func insertDroppedFiles(_ urls: [URL]) -> Bool {
+    guard canWrite(), fileDropTask == nil else { return false }
+    let resolve = resolveDroppedURL
+    let origin = engine
+    fileDropTask = Task { [weak self] in
+      var paths = [String]()
+      defer { self?.fileDropTask = nil }
+      do {
+        for url in urls {
+          try Task.checkCancellation()
+          guard let self, engine === origin, canWrite() else { return }
+          onDropStatus?(url.lastPathComponent, true, nil)
+          let access = url.startAccessingSecurityScopedResource()
+          defer { if access { url.stopAccessingSecurityScopedResource() } }
+          let path = try await resolve?(url) ?? url.path
+          guard !path.unicodeScalars.contains(where: {
+            $0.properties.generalCategory == .control || $0.properties.generalCategory == .format
+          }) else { throw FoxClientError.rejected("The file path contains a control character.") }
+          paths.append("'" + path.replacingOccurrences(of: "'", with: "'\\''") + "' ")
+        }
+        guard !Task.isCancelled, let self else { return }
+        let text = paths.joined()
+        guard engine === origin, canWrite(), requests != nil else {
+          onDropStatus?("Could not insert the paths.", false, text)
+          return
+        }
+        pasteText(text)
+        onDropStatus?(nil, false, nil)
+      } catch {
+        guard !Task.isCancelled else { return }
+        self?.onDropStatus?(error.localizedDescription, false, paths.isEmpty ? nil : paths.joined())
+      }
+    }
     return true
+  }
+
+  package func cancelFileDrop() {
+    fileDropTask?.cancel()
+    onDropStatus?(nil, false, nil)
   }
 
   public func findNext(older: Bool = true) {
@@ -661,16 +795,20 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     let source = engine
     searchTask?.cancel()
     searchTask = Task.detached(priority: .userInitiated) { [weak self] in
-      let span = source.access { screen in
-        Task.isCancelled ? nil : screen.find(needle, older: older)
+      let result = source.access { screen in
+        let span = screen.find(needle, older: older)
+        return (span, screen.findStatus)
       }
       guard !Task.isCancelled else { return }
-      await self?.showMatch(span, source)
+      await self?.showMatch(result.0, source, needle: needle, status: result.1)
     }
   }
   private var searchTask: Task<Void, Never>?
-  private func showMatch(_ span: ClosedRange<Int>?, _ source: Engine) {
-    guard source === engine, !Task.isCancelled else { return }
+  private func showMatch(_ span: ClosedRange<Int>?, _ source: Engine, needle: String,
+    status: (selected: Int, total: Int)
+  ) {
+    guard source === engine, searchText == needle, !Task.isCancelled else { return }
+    onFindStatus?(status.selected, status.total)
     viewport.selection = span
     if let span { reveal(span.lowerBound) }
     invalidate()
@@ -762,18 +900,49 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     pasteText(value)
     return true
   }
+  @objc private func addSelectionToChat(_ sender: Any?) {
+    if let text = accessibilitySelectedText(), !text.isEmpty { onAddToChat?(text) }
+  }
+
+  @objc private func copyCommandOutput(_ sender: NSMenuItem) {
+    guard let output = sender.representedObject as? String, !output.isEmpty else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(output, forType: .string)
+  }
+
+  @objc private func sendCommandToChat(_ sender: NSMenuItem) {
+    if let command = sender.representedObject as? String { onAddToChat?(command) }
+  }
+
   public override func menu(for event: NSEvent) -> NSMenu? {
     let menu = NSMenu()
-    func item(_ label: String, _ action: Selector) {
-      menu.addItem(withTitle: label, action: action, keyEquivalent: "").target = self
+    menu.autoenablesItems = false
+    func item(_ label: String, _ action: Selector, enabled: Bool = true, text: String? = nil) {
+      let entry = menu.addItem(withTitle: label, action: action, keyEquivalent: "")
+      entry.target = self
+      entry.isEnabled = enabled
+      entry.representedObject = text
     }
-    if viewport.selection != nil { item("Copy", #selector(copy(_:))) }
-    item("Paste", #selector(paste(_:)))
-    item("Select All", #selector(selectAll(_:)))
-    item("Copy Mode", #selector(enterCopyMode(_:)))
-    item("Clear Screen", #selector(clearScreen(_:)))
-    item("Clear History", #selector(clearHistory(_:)))
-    if remoteGrid && gridSize != terminalSize { item("Use My Size", #selector(useMySize(_:))) }
+    if onAddToChat != nil {
+      item("Add to chat", #selector(addSelectionToChat(_:)), enabled: viewport.selection != nil)
+    }
+    item("Copy", #selector(copy(_:)), enabled: viewport.selection != nil)
+    let clicked = cell(at: event)
+    if let command = engine.access({ $0.command(at: clicked) }) {
+      menu.addItem(.separator())
+      item("Copy command output", #selector(copyCommandOutput(_:)), enabled: !command.output.isEmpty,
+        text: command.output)
+      if onAddToChat != nil {
+        let context = command.output.isEmpty ? command.input : command.input + "\n" + command.output
+        item("Send command to chat", #selector(sendCommandToChat(_:)), text: context)
+      }
+      menu.addItem(.separator())
+    }
+    item("Paste", #selector(paste(_:)), enabled: canWrite())
+    item("Write message", #selector(writeMessage(_:)), enabled: canWrite())
+    item("Select all", #selector(selectAll(_:)))
+    item("Jump to latest", #selector(jumpToLatest(_:)))
+    item("Clear screen and history", #selector(clearScreenAndHistory(_:)), enabled: canWrite())
     return menu
   }
   public func draggingSession(

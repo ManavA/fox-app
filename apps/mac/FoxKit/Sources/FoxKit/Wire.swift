@@ -309,6 +309,7 @@ struct WireItem: Codable, Sendable {
   let outputOmitted: Bool?
   let textOmitted: Bool?
   let markdown: String?
+  let steps: [PlanStep]?
   let reason: String?
   let deferredWork: WireDeferredWork?
   let failure: JSONValue?

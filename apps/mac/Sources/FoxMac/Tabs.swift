@@ -5,16 +5,17 @@ enum Pane: Codable, Hashable {
   case terminal(String, String)
   case web
   case browser(UUID)
+  case dock(WorkspaceSplitSurface, String)
   var isBrowser: Bool {
     switch self {
     case .web, .browser: true
-    case .chat, .terminal: false
+    case .chat, .terminal, .dock: false
     }
   }
 
   var chatID: String? {
     switch self {
-    case .chat(let id), .terminal(let id, _): id
+    case .chat(let id), .terminal(let id, _), .dock(_, let id): id
     case .web, .browser: nil
     }
   }
@@ -102,7 +103,18 @@ struct Tabs: Codable {
   var draftTitles = [String: String]()
   var lastLaunch: String?
   var hiddenTerminalLayouts = [String: Layout]()
+  var hiddenTerminalFocus = [String: Pane]()
+  var hiddenStandaloneTerminals = Set<String>()
+  var outputItems = [Pane: String]()
+  var terminalListPinned = false
+  var dockWidths = [String: CGFloat]()
+  var changesDiffOptions = ChangesDiffOptions()
+  var comparisonRefs = [String: String]()
+  var terminalLaunchFailures = [Pane: TerminalLaunchFailure]()
+  var confirmTerminalClose = true
+  var confirmTerminalPaste = true
   var markedUnread = Set<Pane>()
+  var unreadTabSubjects = [String: Pane]()
   var mutedTerminals = Set<Pane>()
   struct Closed: Codable {
     let id: String
@@ -120,7 +132,9 @@ struct Tabs: Codable {
 
   private enum CodingKeys: String, CodingKey {
     case ids, active, layouts, focus, sideWidth, sidebar, recentlyClosed, projectOrder
-    case draftTitles, markedUnread, mutedTerminals, lastLaunch, hiddenTerminalLayouts
+    case draftTitles, markedUnread, unreadTabSubjects, mutedTerminals, lastLaunch, hiddenTerminalLayouts, hiddenTerminalFocus, hiddenStandaloneTerminals, outputItems
+    case terminalListPinned, dockWidths, changesDiffOptions, comparisonRefs, terminalLaunchFailures
+    case confirmTerminalClose, confirmTerminalPaste
   }
 
   init(from decoder: Decoder) throws {
@@ -129,8 +143,19 @@ struct Tabs: Codable {
     let selection = try values.decodeIfPresent(String.self, forKey: .active)
     let trees = try values.decodeIfPresent([String: Layout].self, forKey: .layouts) ?? [:]
     hiddenTerminalLayouts = try values.decodeIfPresent([String: Layout].self, forKey: .hiddenTerminalLayouts) ?? [:]
+    hiddenStandaloneTerminals = try values.decodeIfPresent(Set<String>.self, forKey: .hiddenStandaloneTerminals) ?? []
+    outputItems = try values.decodeIfPresent([Pane: String].self, forKey: .outputItems) ?? [:]
+    hiddenTerminalFocus = try values.decodeIfPresent([String: Pane].self, forKey: .hiddenTerminalFocus) ?? [:]
+    terminalListPinned = try values.decodeIfPresent(Bool.self, forKey: .terminalListPinned) ?? false
+    dockWidths = try values.decodeIfPresent([String: CGFloat].self, forKey: .dockWidths) ?? [:]
+    changesDiffOptions = try values.decodeIfPresent(ChangesDiffOptions.self, forKey: .changesDiffOptions) ?? .init()
+    comparisonRefs = try values.decodeIfPresent([String: String].self, forKey: .comparisonRefs) ?? [:]
+    terminalLaunchFailures = try values.decodeIfPresent([Pane: TerminalLaunchFailure].self, forKey: .terminalLaunchFailures) ?? [:]
+    confirmTerminalClose = try values.decodeIfPresent(Bool.self, forKey: .confirmTerminalClose) ?? true
+    confirmTerminalPaste = try values.decodeIfPresent(Bool.self, forKey: .confirmTerminalPaste) ?? true
     lastLaunch = try values.decodeIfPresent(String.self, forKey: .lastLaunch)
     draftTitles = try values.decodeIfPresent([String: String].self, forKey: .draftTitles) ?? [:]
+    unreadTabSubjects = try values.decodeIfPresent([String: Pane].self, forKey: .unreadTabSubjects) ?? [:]
     markedUnread = try values.decodeIfPresent(Set<Pane>.self, forKey: .markedUnread) ?? []
     mutedTerminals = try values.decodeIfPresent(Set<Pane>.self, forKey: .mutedTerminals) ?? []
     sideWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sideWidth) ?? 256

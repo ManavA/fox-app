@@ -90,18 +90,63 @@ final class TabButton: ActionButton {
 
   override func menu(for event: NSEvent) -> NSMenu? { workspace?.tabMenu(tabID) }
 
-  override func rightMouseDown(with event: NSEvent) { showActions() }
+  override func rightMouseDown(with event: NSEvent) {
+    workspace?.showTabActions(tabID, at: event.locationInWindow)
+  }
+
+  override func becomeFirstResponder() -> Bool {
+    let accepted = super.becomeFirstResponder()
+    if accepted { (superview as? WorkspaceTab)?.refreshClose() }
+    return accepted
+  }
+
+  override func resignFirstResponder() -> Bool {
+    let resigned = super.resignFirstResponder()
+    if resigned { (superview as? WorkspaceTab)?.refreshClose(keyboardFocus: false) }
+    return resigned
+  }
 
   override func keyDown(with event: NSEvent) {
-    if event.keyCode == 109 && event.modifierFlags.contains(.shift) { showActions() }
-    else { super.keyDown(with: event) }
+    guard let workspace, let index = workspace.tabs.ids.firstIndex(of: tabID) else {
+      super.keyDown(with: event)
+      return
+    }
+    let ids = workspace.tabs.ids
+    switch event.keyCode {
+    case 109 where event.modifierFlags.contains(.shift):
+      workspace.showTabActions(tabID)
+    case 51, 117:
+      let neighbor = index + 1 < ids.count ? ids[index + 1] : index > 0 ? ids[index - 1] : nil
+      workspace.close(tabID)
+      if let neighbor, let button = workspace.tabCells[neighbor]?.button {
+        window?.makeFirstResponder(button)
+      }
+    case 123, 124:
+      let direction = event.keyCode == 123 ? -1 : 1
+      if event.modifierFlags.contains(.option) {
+        workspace.perform(direction == -1 ? .moveLeft : .moveRight, on: tabID)
+      } else {
+        let next = ids[(index + direction + ids.count) % ids.count]
+        workspace.selectTab(next)
+        if let button = workspace.tabCells[next]?.button { window?.makeFirstResponder(button) }
+      }
+    default: super.keyDown(with: event)
+    }
   }
 
-  private func showActions() {
-    guard let workspace else { return }
-    workspace.showTabActions(tabID)
-  }
+}
 
+struct TerminalClosePrompt {
+  let title: String
+  let message: String
+
+  init(_ busy: [TerminalInfo]) {
+    let labels = busy.map { "“\($0.label)”" }
+    title = labels.count == 1 ? "Close terminal \(labels[0])?" : "Close \(labels.count) terminals?"
+    message = labels.count == 1
+      ? "This stops the running process and clears its history."
+      : "This stops their running processes and clears their histories: \(labels.joined(separator: ", "))."
+  }
 }
 
 enum TabAction: Int, CaseIterable {
@@ -131,10 +176,15 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
   private var nameField: NSTextField?
   var isEditingName: Bool { nameField?.currentEditor() != nil }
   private var finishName: ((String) -> Void)?
-  private let fade = CAGradientLayer()
   private var active = false
   private var hovering = false
-  private var showsClose: Bool { active || hovering }
+  private var keyboardFocus = false
+  private var showsClose: Bool { active || hovering || keyboardFocus }
+
+  func refreshClose(keyboardFocus: Bool = true) {
+    self.keyboardFocus = keyboardFocus
+    close.isHidden = !showsClose
+  }
 
   init(_ workspace: Workspace, _ id: String) {
     let s = workspace.s
@@ -147,11 +197,8 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     button.title = ""
     button.target = button
     button.action = #selector(TabButton.activateTab)
-    title.lineBreakMode = .byClipping
-    title.wantsLayer = true
-    fade.startPoint = CGPoint(x: 0, y: 0.5)
-    fade.endPoint = CGPoint(x: 1, y: 0.5)
-    fade.colors = [NSColor.white.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor]
+    title.lineBreakMode = .byTruncatingTail
+    title.cell?.truncatesLastVisibleLine = true
     for view in [title, mark, muteMark] { view.setAccessibilityElement(false) }
     button.subviews = [mark, muteMark, title]
     subviews = [button, close]
@@ -175,7 +222,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     }
     title.stringValue = name
     title.textColor = active ? s.text : s.muted
-    title.font = s.font(-2, active ? .medium : .regular)
+    title.font = s.font(-3, active ? .medium : .regular)
     mark.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }?
       .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
     mark.isHidden = symbol == nil
@@ -197,9 +244,9 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     needsLayout = true
   }
 
-  func editName(_ style: Style, finish: @escaping (String) -> Void) {
+  func editName(_ style: Style, initial: String? = nil, finish: @escaping (String) -> Void) {
     guard nameField == nil, let window else { return }
-    let field = NSTextField(string: title.stringValue)
+    let field = NSTextField(string: initial ?? title.stringValue)
     field.font = style.font(-2)
     field.textColor = style.text
     field.drawsBackground = false
@@ -264,7 +311,8 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
 
   var preferredWidth: CGFloat {
     let symbol: CGFloat = mark.isHidden ? 0 : 18
-    return min(236, max(104, ceil(title.intrinsicContentSize.width) + 39 + symbol + (muteMark.isHidden ? 0 : 20)))
+    let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 12)]).width
+    return min(236, max(104, ceil(labelWidth) + 46 + symbol + (muteMark.isHidden ? 0 : 20)))
   }
 
   override func layout() {
@@ -275,26 +323,18 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     button.put(mark, 12, 7, 14, 15)
     button.put(muteMark, mark.isHidden ? 12 : 32, 7, 14, 15)
     if let nameField { put(nameField, 6, 3, max(0, w - 33), 22) }
-    let trailing = w - (showsClose ? 25 : 6)
+    let trailing = w - 25
     let titleHeight = ceil(title.fittingSize.height)
     let titleStart: CGFloat = 12 + (mark.isHidden ? 0 : 20) + (muteMark.isHidden ? 0 : 20)
     let titleWidth = max(0, trailing - titleStart)
     button.put(title, titleStart, floor((bounds.height - titleHeight) / 2), titleWidth, titleHeight)
-    let natural = title.intrinsicContentSize.width
-    if natural > titleWidth, titleWidth > 0 {
-      fade.frame = title.bounds
-      fade.locations = [0, NSNumber(value: max(0, 1 - 12 / titleWidth)), 1]
-      title.layer?.mask = fade
-    } else {
-      title.layer?.mask = nil
-    }
 
   }
 }
 
 enum TabAttention: Int, Comparable {
   case unread = 1
-  case working, failed, needsYou
+  case working, subprocess, failed, needsYou
   static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 
   var label: String {
@@ -302,7 +342,8 @@ enum TabAttention: Int, Comparable {
     case .needsYou: "Needs you"
     case .failed: "Failed"
     case .working: "Working"
-    case .unread: "Unread result"
+    case .subprocess: "Running process"
+    case .unread: "Unread"
     }
   }
   var symbol: String {
@@ -310,6 +351,7 @@ enum TabAttention: Int, Comparable {
     case .needsYou: "exclamationmark.circle.fill"
     case .failed: "xmark.circle.fill"
     case .working: "circle.dotted"
+    case .subprocess: "circle.fill"
     case .unread: "checkmark.circle.fill"
     }
   }
@@ -318,6 +360,7 @@ enum TabAttention: Int, Comparable {
     case .needsYou: s.amber
     case .failed: s.red
     case .working: s.blue
+    case .subprocess: s.green
     case .unread: s.green
     }
   }
@@ -326,18 +369,22 @@ enum TabAttention: Int, Comparable {
 extension Workspace {
   func paneTitle(_ pane: Pane) -> String {
     switch pane {
-    case .chat(let id): shell.chats.first { $0.id == id }?.title ?? owner?.root.archivedPaletteChats[id] ?? tabs.draftTitles[id] ?? "New chat"
+    case .chat(let id): return shell.chats.first { $0.id == id }?.title ?? owner?.root.archivedPaletteChats[id] ?? tabs.draftTitles[id] ?? "New chat"
     case .terminal(let chat, let id):
-      terminals.first { $0.threadId == chat && $0.terminalId == id }?.label
+      if let host = panes[pane] ?? parked[pane], host.terminalStopped { return host.program }
+      return terminals.first { $0.threadId == chat && $0.terminalId == id }?.label
         ?? (panes[pane] ?? parked[pane])?.program
         ?? TerminalRef(chatID: chat, terminalID: id).agent?.rawValue.capitalized ?? "Shell"
-    case .web, .browser: (panes[pane] ?? parked[pane])?.browserTitle ?? "Browser"
+    case .dock(let surface, _): return surface.rawValue
+    case .web, .browser: return (panes[pane] ?? parked[pane])?.browserTitle ?? "Browser"
     }
   }
 
   func tabSubject(_ id: String) -> Pane? {
     guard let focused = tabs.focused(in: id) else { return nil }
-    if case .terminal(let chat, _) = focused, tabs.layouts[id]?.leaves.contains(.chat(chat)) == true {
+    if !focused.isBrowser, let chat = focused.chatID,
+      tabs.layouts[id]?.leaves.contains(.chat(chat)) == true
+    {
       return .chat(chat)
     }
     return focused
@@ -350,7 +397,7 @@ extension Workspace {
         .hasRunningSubprocess
         == true
       {
-        return .working
+        return .subprocess
       }
     }
     guard case .chat(let id) = pane, let chat = shell.chats.first(where: { $0.id == id }) else {
@@ -375,16 +422,20 @@ extension Workspace {
       if tab.superview == nil { strip.addSubview(tab) }
       tabCells[id] = tab
       let active = tabs.active == id
-      let priority = layout.leaves.compactMap { leaf -> TabAttention? in
-        if !active, tabs.markedUnread.contains(leaf) { return max(.unread, attention(for: leaf) ?? .unread) }
-        let state = attention(for: leaf)
-        return active && state == .unread ? nil : state
-      }.max()
+      let state = attention(for: pane)
+      let priority = if !active, tabs.markedUnread.contains(tabs.unreadTabSubjects[id] ?? pane) {
+        max(.unread, state ?? .unread)
+      } else {
+        active && state == .unread ? nil : state
+      }
       let tooltip = layout.leaves.map { leaf in
         [paneTitle(leaf), attention(for: leaf)?.label].compactMap { $0 }.joined(separator: " · ")
       }.joined(separator: "\n")
+      let title = if s.terminal, let index = tabs.ids.firstIndex(of: id) {
+        "\(index + 1)  " + paneTitle(pane)
+      } else { paneTitle(pane) }
       tab.bind(
-        s, name: paneTitle(pane), active: active, count: layout.leaves.count,
+        s, name: title, active: active, count: layout.leaves.count,
         tooltip: tooltip, symbol: priority?.symbol,
         tint: priority?.tint(s) ?? s.muted, status: priority?.label, muted: isTabMuted(pane))
       let actions: [TabAction] = [.moveLeft, .moveRight]
@@ -404,6 +455,23 @@ extension Workspace {
   }
 
   func layoutTabs(left: CGFloat, available: CGFloat) {
+    let collapsed = bounds.width <= 800 || (tabs.ids.count > 1 && available < 170)
+    compactTabs.isHidden = !collapsed
+    bar.isHidden = collapsed
+    newTab.isHidden = collapsed
+    if collapsed {
+      let name = tabs.active.flatMap(tabSubject).map(paneTitle) ?? "Workspace tabs"
+      compactTabs.title = "\(name) (\(tabs.ids.count))"
+      compactTabs.setAccessibilityLabel("Workspace tabs")
+      compactTabs.imagePosition = .imageTrailing
+      compactTabs.alignment = .left
+      compactTabs.font = s.font(-2, .medium)
+      compactTabs.contentTintColor = s.text
+      compactTabs.setInteraction(hover: s.hover, pressed: s.pressed)
+      compactTabs.cell?.lineBreakMode = .byTruncatingTail
+      put(compactTabs, left, 8, min(available + 28, compactTabs.intrinsicContentSize.width + 16), 28)
+      return
+    }
     let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
     tabWidth = heldTabWidth ?? dragSession?.width ?? max(110, min(220, fit))
     if dragSession == nil && heldTabWidth == nil {
@@ -547,10 +615,19 @@ extension Workspace {
     case .detach: owner?.detach(id, nil)
     case .rename:
       guard let pane = tabSubject(id) else { return }
-      tabCells[id]?.editName(s) { [weak self] name in self?.renameTab(id, pane: pane, to: name) }
+      if compactTabs.isHidden {
+        tabCells[id]?.editName(s, initial: paneTitle(pane)) { [weak self] name in self?.renameTab(id, pane: pane, to: name) }
+      } else {
+        let field = WorkspaceNameField(paneTitle(pane), label: "Tab name", style: s,
+          returnFocus: compactTabs) { [weak self] name in self?.renameTab(id, pane: pane, to: name) }
+        addSubview(field, positioned: .above, relativeTo: compactTabs)
+        field.frame = compactTabs.frame
+        field.begin()
+      }
     case .unread:
       guard let pane = tabSubject(id) else { return }
       tabs.markedUnread.insert(pane)
+      tabs.unreadTabSubjects[id] = pane
       if tabs.active != id, case .chat(let chat) = pane { markUnread(chat) }
       rebuildStrip()
       changed?()
@@ -562,42 +639,90 @@ extension Workspace {
     }
   }
 
+  func requestPaneClose(_ pane: Pane) {
+    guard let id = tabs.active, leaves.contains(pane) else { return }
+    guard let ref = pane.terminalRef else { closePane(pane); return }
+    if tabs.terminalLaunchFailures.removeValue(forKey: pane) != nil { closePane(pane); return }
+    guard allowsWorkspaceOperation("terminal:operate") else { return }
+    confirmTerminalClose(busyTerminals([ref])) { [weak self] in
+      guard let self, tabs.active == id, leaves.contains(pane),
+        allowsWorkspaceOperation("terminal:operate")
+      else { return }
+      drawerPanes = drawerPanes.filter { $0.value != pane }
+      closePane(pane)
+      dispatch(.closeTerminal(ref))
+    }
+  }
+
+  func closeTerminalFromList(_ pane: Pane) {
+    if let tab = tabs.containing(pane) {
+      if tabs.active != tab { selectTab(tab) }
+      requestPaneClose(pane)
+      return
+    }
+    guard let ref = pane.terminalRef, allowsWorkspaceOperation("terminal:operate") else { return }
+    confirmTerminalClose(busyTerminals([ref])) { [weak self] in
+      guard let self, allowsWorkspaceOperation("terminal:operate"), tabs.containing(pane) == nil else { return }
+      drawerPanes = drawerPanes.filter { $0.value != pane }
+      for (id, layout) in tabs.hiddenTerminalLayouts where layout.leaves.contains(pane) {
+        tabs.hiddenTerminalLayouts[id] = layout.removing(pane)
+        if tabs.hiddenTerminalFocus[id] == pane { tabs.hiddenTerminalFocus[id] = nil }
+      }
+      dispatch(.closeTerminal(ref))
+      changed?()
+    }
+  }
+
   private func closeOtherTabs(keeping id: String) {
     let others = tabs.ids.filter { $0 != id }
-    let activeSessions: [(String, TerminalInfo)] = allowsWorkspaceOperation("terminal:operate")
-      ? others.compactMap { id in
-        guard let ref = terminalTab(id), tabs.layouts[id]?.leaves.count == 1,
-          let info = terminals.first(where: { $0.ref == ref && $0.hasRunningSubprocess != nil })
-        else { return nil }
-        return (id, info)
-      } : []
-    let busy = activeSessions.filter { $0.1.hasRunningSubprocess == true }
-    let confirmed = Set(busy.map { $0.1.ref })
-    func closeApproved() {
-      guard tabs.ids.contains(id) else { return }
-      let rechecked = activeSessions.filter { id, snapshot in
-        guard terminalTab(id) == snapshot.ref,
-          let current = terminals.first(where: { $0.ref == snapshot.ref })
-        else { return false }
-        return current.hasRunningSubprocess == false || confirmed.contains(current.ref)
-      }
-      let skipped = Set(activeSessions.map { $0.0 }).subtracting(rechecked.map { $0.0 })
-      if tabs.active != id { selectTab(id) }
-      closeTabs(others.filter { !skipped.contains($0) })
-      for (_, terminal) in rechecked { dispatch(.closeTerminal(terminal.ref)) }
+    func sessions(in tab: String) -> Set<TerminalRef> {
+      let shown = tabs.layouts[tab]?.leaves ?? []
+      let hidden = tabs.hiddenTerminalLayouts[tab]?.leaves.filter { tabs.containing($0) == nil } ?? []
+      return Set((shown + hidden).compactMap(\.terminalRef))
     }
-    guard !busy.isEmpty else { closeApproved(); return }
+    let authorized = allowsWorkspaceOperation("terminal:operate")
+    let candidates = others.map { (id: $0, layout: tabs.layouts[$0], refs: sessions(in: $0)) }
+    let confirmed = authorized ? busyTerminals(Set(candidates.flatMap(\.refs))) : []
+    let approved = Set(confirmed.map(\.ref))
+    confirmTerminalClose(confirmed) { [weak self] in
+      guard let self, tabs.ids.contains(id) else { return }
+      let canEndSessions = authorized && allowsWorkspaceOperation("terminal:operate")
+      let closing = candidates.filter { candidate in
+        guard let layout = candidate.layout, tabs.layouts[candidate.id] == layout,
+          candidate.refs == sessions(in: candidate.id)
+        else { return false }
+        guard canEndSessions else { return true }
+        return busyTerminals(candidate.refs).allSatisfy { approved.contains($0.ref) }
+      }
+      if let active = tabs.active, closing.contains(where: { $0.id == active }) { selectTab(id) }
+      closeTabs(closing.map(\.id))
+      guard canEndSessions else { return }
+      for ref in Set(closing.flatMap(\.refs)) {
+        drawerPanes = drawerPanes.filter { $0.value.terminalRef != ref }
+        dispatch(.closeTerminal(ref))
+      }
+    }
+  }
+
+  private func busyTerminals(_ refs: Set<TerminalRef>) -> [TerminalInfo] {
+    terminals.filter { refs.contains($0.ref) && $0.hasRunningSubprocess == true }
+  }
+
+  private func confirmTerminalClose(_ busy: [TerminalInfo], approved: @escaping () -> Void) {
+    guard tabs.confirmTerminalClose, !busy.isEmpty else { approved(); return }
+    let prompt = TerminalClosePrompt(busy)
+    if let terminalCloseConfirmation {
+      terminalCloseConfirmation(prompt) { if $0 { approved() } }
+      return
+    }
     guard let window, window.attachedSheet == nil else { return }
-    let labels = busy.map { "“\($0.1.label)”" }
     let alert = NSAlert()
-    alert.messageText = labels.count == 1 ? "Close terminal \(labels[0])?" : "Close \(labels.count) terminals?"
-    alert.informativeText = labels.count == 1
-      ? "This stops the running process and clears its history."
-      : "This stops their running processes and clears their histories: \(labels.joined(separator: ", "))."
+    alert.messageText = prompt.title
+    alert.informativeText = prompt.message
     alert.addButton(withTitle: "Close").hasDestructiveAction = true
     alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
     alert.beginSheetModal(for: window) { response in
-      if response == .alertFirstButtonReturn { closeApproved() }
+      if response == .alertFirstButtonReturn { approved() }
     }
   }
 
@@ -632,12 +757,14 @@ extension Workspace {
     return ref
   }
 
-  func commitTabVisit(from former: Pane?) {
-    guard former != selected else { return }
-    if case .chat(let id) = former, tabs.markedUnread.contains(.chat(id)), drafts[id]?.newChat == nil {
+  func commitTabVisit(from former: Pane?, in previous: String?) {
+    guard previous != tabs.active else { return }
+    let departed = previous.flatMap { tabs.unreadTabSubjects[$0] } ?? former
+    if case .chat(let id) = departed, tabs.markedUnread.contains(.chat(id)), drafts[id]?.newChat == nil {
       markUnread(id)
     }
-    if let pane = selected, tabs.markedUnread.remove(pane) != nil {
+    let arriving = tabs.active.flatMap { tabs.unreadTabSubjects.removeValue(forKey: $0) ?? tabSubject($0) }
+    if let pane = arriving, tabs.markedUnread.remove(pane) != nil {
       rebuildStrip()
       changed?()
     }
@@ -654,19 +781,29 @@ extension Workspace {
 
   func isTabMuted(_ pane: Pane) -> Bool {
     switch pane {
-    case .chat(let chat): return p.mutedChats?.contains(chat) == true
-    case .terminal(let chat, _):
-      return tabs.mutedTerminals.contains(pane) || p.mutedChats?.contains(chat) == true
+    case .chat(let chat):
+      let saved = p.mutedChats ?? []
+      return saved.contains(mutedChatKey(chat)) || saved.contains(chat)
+    case .terminal:
+      return tabs.mutedTerminals.contains(pane)
     default: return false
     }
   }
 
-  private func toggleTabMute(_ pane: Pane) {
+  private func mutedChatKey(_ chat: String) -> String {
+    guard let environment = serverInfo?.environmentID, !environment.isEmpty else { return chat }
+    return "\(environment.utf8.count):\(environment)\(chat)"
+  }
+
+  func toggleTabMute(_ pane: Pane) {
     switch pane {
     case .chat(let chat):
+      let key = mutedChatKey(chat)
+      let mute = !isTabMuted(pane)
       changePaletteAppearance {
         var chats = $0.mutedChats ?? []
-        if !chats.insert(chat).inserted { chats.remove(chat) }
+        chats.remove(chat)
+        if mute { chats.insert(key) } else { chats.remove(key) }
         $0.mutedChats = chats
       }
       for app in [owner?.root].compactMap({ $0 }) + (owner?.root.children ?? []) {
@@ -691,7 +828,7 @@ extension Workspace {
     renameTab(id, pane: pane, to: name)
   }
 
-  private func renameTab(_ id: String, pane: Pane, to name: String) {
+  func renameTab(_ id: String, pane: Pane, to name: String) {
     guard tabs.layouts[id]?.leaves.contains(pane) == true else { return }
     let title = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(128))
       .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -699,6 +836,7 @@ extension Workspace {
     switch pane {
     case .chat(let chat) where drafts[chat]?.newChat != nil:
       tabs.draftTitles[chat] = title.isEmpty ? nil : title
+      panes[pane]?.name(paneTitle(pane), folder: panes[pane]?.folder ?? "")
       rebuildStrip()
       changed?()
     case .chat(let chat):
@@ -713,11 +851,45 @@ extension Workspace {
     }
   }
 
-  func showTabActions(_ id: String) {
+  func showTabActions(_ id: String, at point: NSPoint? = nil) {
     layoutSubtreeIfNeeded()
     guard let cell = tabCells[id] else { return }
-    showWorkspaceMenu(tabMenu(id), at: cell, trailing: true, width: 132,
-      offset: NSPoint(x: 17, y: -15))
+    showWorkspaceMenu(tabMenu(id), at: cell, trailing: false, width: 132, pointer: point)
+  }
+
+  func showCompactTabMenu() {
+    withWorkspaceProjectRef { [weak self] in
+      guard let self else { return }
+      showWorkspaceMenu(compactTabMenu(), at: compactTabs, trailing: false, width: 230)
+    }
+  }
+
+  func compactTabMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    for id in tabs.ids {
+      let title = tabSubject(id).map(paneTitle) ?? "Tab"
+      menu.chatAction(title) { [weak self] in self?.selectTab(id) }
+      menu.items.last?.state = id == tabs.active ? .on : .off
+    }
+    if !tabs.ids.isEmpty { menu.addItem(.separator()) }
+    let launch = NSMenuItem(title: "New tab", action: nil, keyEquivalent: "")
+    launch.submenu = workspaceLaunchMenu()
+    menu.addItem(launch)
+    if let active = tabs.active {
+      for action: TabAction in [.rename, .unread, .mute, .close, .closeOthers, .closeUnused]
+        where canPerform(action, on: active)
+      {
+        let muted = tabSubject(active).map(isTabMuted) ?? false
+        menu.chatAction(action == .mute && muted ? "Unmute" : action.title) { [weak self] in
+          self?.perform(action, on: active)
+        }
+      }
+    }
+    if !tabs.recentlyClosed.isEmpty {
+      menu.chatAction("Reopen tab") { [weak self] in self?.reopenClosedTab() }
+    }
+    return menu
   }
 
   func tabMenu(_ id: String) -> NSMenu {
@@ -727,10 +899,7 @@ extension Workspace {
     for action: TabAction in [.rename, .unread, .mute, .close, .closeOthers, .closeUnused] {
       if action == .closeUnused && !canPerform(action, on: id) { continue }
       if action == .close { menu.addItem(.separator()) }
-      let isExplicitlyMuted = pane.map { pane in
-        if case .chat(let id) = pane { return p.mutedChats?.contains(id) == true }
-        return tabs.mutedTerminals.contains(pane)
-      } ?? false
+      let isExplicitlyMuted = pane.map(isTabMuted) ?? false
       let title = action == .mute && isExplicitlyMuted ? "Unmute" : action.title
       menu.chatAction(title, enabled: canPerform(action, on: id)) { [weak self] in
         self?.perform(action, on: id)
@@ -742,11 +911,22 @@ extension Workspace {
 }
 
 extension Pane {
+  var dockSurface: WorkspaceSplitSurface? {
+    guard case .dock(let surface, _) = self else { return nil }
+    return surface
+  }
+
+  var terminalRef: TerminalRef? {
+    guard case .terminal(let chat, let terminal) = self else { return nil }
+    return TerminalRef(chatID: chat, terminalID: terminal)
+  }
+
   var symbol: String {
     switch self {
     case .chat: "bubble.left"
     case .terminal: "terminal"
     case .web, .browser: "globe"
+    case .dock(let surface, _): surface.symbol
     }
   }
 }

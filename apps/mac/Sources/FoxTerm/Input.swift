@@ -56,4 +56,24 @@ extension Screen {
     dirty = true
     return Int(a)...Int(b)
   }
+  var findStatus: (selected: Int, total: Int) {
+    var selected = 0
+    let total = ft_find_status(vt, &selected)
+    return (selected, total)
+  }
+
+  func command(at index: Int) -> (input: String, output: String)? {
+    var first: Int32 = 0
+    var last: Int32 = 0
+    var end: Int32 = 0
+    guard index >= 0, index < count,
+      ft_command_region(vt, Int32(size.cols), Int32(count), Int32(index), &first, &last, &end)
+    else { return nil }
+    let input = selected(Int(first)...Int(last)).trimmingCharacters(in: .whitespacesAndNewlines)
+    let outputStart = (Int(last) / size.cols + 1) * size.cols
+    let output = outputStart <= Int(end)
+      ? selected(outputStart...Int(end)).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    return input.isEmpty ? nil : (input, output)
+  }
+
 }

@@ -209,3 +209,41 @@ private final class ClearingTerminal: TerminalHistorySession {
   #expect(await commands.next() == "\u{c}")
   view.disconnect()
 }
+
+@Test func shellIntegrationFindsTheCommandAndItsOutput() throws {
+  let screen = Screen(cols: 80, rows: 24)
+  screen.feed(Data("\u{1b}]133;A\u{7}trail-map % \u{1b}]133;B\u{7}git status\r\n\u{1b}]133;C\u{7} M distance.ts\r\n\u{1b}]133;D;0\u{7}\u{1b}]133;A\u{7}trail-map % ".utf8))
+  let command = try #require(screen.command(at: 83))
+  #expect(command.input == "git status")
+  #expect(command.output == "M distance.ts")
+  #expect(screen.command(at: 163) == nil)
+}
+
+@Test @MainActor func pastePreviewShowsControlCharacters() {
+  #expect(TerminalView.pastePreview("tab\tline\r\ntrail-map\u{1b}\u{7f}\u{200d}") == "tab\tline\ntrail-map␛␡�")
+}
+
+
+@Test(.timeLimit(.minutes(1))) @MainActor func droppedFileInsertsBackendPathThroughTheResolver() async throws {
+  final class FileSession: TerminalSession {
+    let writes = AsyncStream<Data>.makeStream()
+    func events() -> AsyncThrowingStream<TerminalEvent, Error> { AsyncThrowingStream { $0.finish() } }
+    func write(_ bytes: Data) async throws { writes.continuation.yield(bytes) }
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+  let fixture = FileSession()
+  var writes = fixture.writes.stream.makeAsyncIterator()
+  var uploading = false
+  terminal.resolveDroppedURL = { url in
+    #expect(url.lastPathComponent == "field notes.txt")
+    return "/work/trail-map/field notes.txt"
+  }
+  terminal.onDropStatus = { _, active, _ in uploading = uploading || active }
+  terminal.connect(fixture)
+  defer { terminal.disconnect() }
+  #expect(terminal.insertDroppedFiles([URL(filePath: "/sample/field-notes/field notes.txt")]))
+  let written = try #require(await writes.next())
+  #expect(String(decoding: written, as: UTF8.self).contains("'/work/trail-map/field notes.txt' "))
+  #expect(uploading)
+}

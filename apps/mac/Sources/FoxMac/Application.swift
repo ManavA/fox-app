@@ -17,6 +17,7 @@ import FoxKit
   let workspace: Workspace
   let main: NSWindow
   var preferences: NSWindow?
+  private var quickTerminal: QuickTerminal?
   var firstRun: FirstRunPage?
   #if !FOX_STORE
     var phoneNetworkURL: (() -> URL?)?
@@ -338,6 +339,15 @@ import FoxKit
       }
       w.connected = true
       w.permissions = info.permissions
+      if let remote = w.server as? RemoteServer {
+        Task { [weak w] in
+          guard let capabilities = try? await remote.workspaceCapabilities(), w?.connected == true,
+            w?.serverInfo?.sessionID == info.sessionID
+          else { return }
+          w?.workspaceCapabilities = capabilities
+          w?.needsLayout = true
+        }
+      }
       #if FOX_STORE
         machine = info.name
       #else
@@ -356,6 +366,7 @@ import FoxKit
         paletteForwards.stopAll()
       #endif
       w.permissions.removeAll()
+      w.workspaceCapabilities = nil
       w.status.stringValue = machine + " (Offline)"
       switch state {
       case .connecting: if w.warning.isEmpty { w.report("Connecting…") }
@@ -431,7 +442,12 @@ import FoxKit
     if preferences?.contentView !== settings { preferences?.contentView = settings }
     preferences?.makeKeyAndOrderFront(nil)
   }
-  @objc func command(_ item: NSMenuItem) { workspace.commands[item.tag].run() }
+  @objc func command(_ item: NSMenuItem) {
+    let command = workspace.commands[item.tag]
+    command.run()
+    if command.title == "Confirm Terminal Close" { item.state = workspace.tabs.confirmTerminalClose ? .on : .off }
+    if command.title == "Confirm Terminal Paste" { item.state = workspace.tabs.confirmTerminalPaste ? .on : .off }
+  }
   func installMenus() {
     #if !FOX_STORE
       root.snapshots.configure(root)
@@ -447,6 +463,8 @@ import FoxKit
         item.keyEquivalentModifierMask = c.flags
         item.target = self
         item.tag = index
+        if c.title == "Confirm Terminal Close" { item.state = workspace.tabs.confirmTerminalClose ? .on : .off }
+        if c.title == "Confirm Terminal Paste" { item.state = workspace.tabs.confirmTerminalPaste ? .on : .off }
       }
       return m
     }
@@ -483,6 +501,16 @@ import FoxKit
     NSApp.windowsMenu = windows
     NSApp.mainMenu = bar
   }
+  func toggleQuickTerminal(from workspace: Workspace) {
+    if let quickTerminal, quickTerminal.presented {
+      quickTerminal.close()
+    } else {
+      let panel = quickTerminal ?? QuickTerminal(workspace.s)
+      quickTerminal = panel
+      panel.open(from: workspace)
+    }
+  }
+
   func catalog() -> [Command] {
     var items = [Command]()
     func add(
@@ -516,6 +544,9 @@ import FoxKit
           panel.setScope(scope)
         }
       }
+    }
+    add("View", "Changes Actions…") { _, w in
+      w.inspector?.showChangesCommands()
     }
     add("View", "Unified Diff") { _, w in
       if w.inspector?.showingChanges == true { w.inspector?.setSideBySide(false) }
@@ -773,16 +804,18 @@ import FoxKit
     add("Pane", "Split with Terminal") { _, w in w.addTerminal() }
     add("Pane", "Split Down", "d", [.shift, .command]) { _, w in w.addTerminal(down: true) }
     add("Pane", "New Terminal Tab", "t", [.option, .command]) { _, w in w.addTerminal(tab: true) }
-    add("Pane", "Toggle Terminal", "j") { _, w in
-      if let key = w.leaves.first(where: {
-        if case .terminal = $0 { return true }
-        return false
-      }) {
-        if w.terminal != nil && w.leaves.count > 1 { w.focus(w.leaves.first) } else { w.focus(key) }
-      } else {
-        w.addTerminal()
-      }
+    add("Pane", "Quick Terminal", "j", [.control, .option, .command]) { a, w in
+      a.root.toggleQuickTerminal(from: w)
     }
+    add("Pane", "Confirm Terminal Close") { _, w in
+      w.tabs.confirmTerminalClose.toggle()
+      w.changed?()
+    }
+    add("Pane", "Confirm Terminal Paste") { _, w in
+      w.tabs.confirmTerminalPaste.toggle()
+      w.changed?()
+    }
+    add("Pane", "Toggle Terminal", "j") { _, w in w.toggleWorkspaceSplit(.terminal) }
     add("Pane", "Zoom Pane", "z", [.control, .option, .command]) { _, w in w.toggleZoom(w.selected) }
     #if !FOX_STORE
       add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showBrowser() }
