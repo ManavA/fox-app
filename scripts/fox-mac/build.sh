@@ -48,5 +48,5 @@ fi
 
 "${ssh[@]}" "rm -rf '$FOX_MAC_DIR/Fox.app' '$FOX_MAC_DIR/apple-speech'"
 tar -C release/fox-mac/mac-arm64 -cf - Fox.app | "${ssh[@]}" "tar -xf - -C '$FOX_MAC_DIR'"
-scp -qB "$here/sign.sh" "$here/release-mac.sh" "$here/describe-release.sh" "$here/check-permissions.py" "$here/entitlements.plist" "$FOX_MAC_HOST:$FOX_MAC_DIR/"
+scp -qB "$here/sign.sh" "$here/decision_runner.py" "$here/release-mac.sh" "$here/describe-release.sh" "$here/check-permissions.py" "$here/entitlements.plist" "$FOX_MAC_HOST:$FOX_MAC_DIR/"
 scp -qB apps/desktop/resources/dmg/dmg-background-latest.svg "$FOX_MAC_HOST:$FOX_MAC_DIR/dmg-background.svg"

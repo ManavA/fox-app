@@ -6,7 +6,12 @@ import * as NodePath from "node:path";
 import { Header } from "tar";
 import { expect, test } from "vite-plus/test";
 import assets from "./runnerCatalog.json" with { type: "json" };
-import { extractRunnerArchive, installRunnerRelease } from "./runnerInstaller.ts";
+import {
+  extractRunnerArchive,
+  installLocalModelRunner,
+  installRunnerRelease,
+  localModelRunnerDownloadBytes,
+} from "./runnerInstaller.ts";
 
 test("runner releases pin the platform archive, exact size, tag, and SHA-256", () => {
   expect(Object.keys(assets).sort()).toEqual(["darwin-arm64", "linux-x64", "linux-x64-cuda"]);
@@ -23,6 +28,15 @@ test("runner releases pin the platform archive, exact size, tag, and SHA-256", (
   expect(assets["linux-x64-cuda"].archives.reduce((sum, asset) => sum + asset.bytes, 0)).toBe(
     672880591,
   );
+});
+
+test("macOS offers no runner download and never requests an archive", async (context) => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "fox-runner-install-"));
+  context.onTestFinished(() => NodeFSP.rm(directory, { recursive: true, force: true }));
+  const request: typeof fetch = () => Promise.reject(new Error("Unexpected runner download"));
+  expect(localModelRunnerDownloadBytes("darwin", "arm64")).toBe(0);
+  await installLocalModelRunner(directory, AbortSignal.timeout(5_000), request, "darwin", "arm64");
+  expect(await NodeFSP.readdir(directory)).toEqual([]);
 });
 
 function tarEntry(path: string, type: "File" | "SymbolicLink", value: string) {
@@ -123,14 +137,14 @@ test("a bad second archive leaves no runner installed and can be retried", async
     return new Response(new Uint8Array(name === first ? program : runtime));
   };
   const signal = AbortSignal.timeout(5_000);
-  await expect(installRunnerRelease(directory, release, "linux", signal, request)).rejects.toThrow(
+  await expect(installRunnerRelease(directory, release, signal, request)).rejects.toThrow(
     "SHA-256 verification failed",
   );
   expect(requests).toEqual([first, second]);
   const root = NodePath.join(directory, "model-runners");
   expect(await NodeFSP.readdir(root)).toEqual([]);
   runtime = libraries;
-  await installRunnerRelease(directory, release, "linux", signal, request);
+  await installRunnerRelease(directory, release, signal, request);
   expect(await NodeFSP.readdir(root)).toEqual([first]);
   expect(await NodeFSP.readFile(NodePath.join(root, first, "cuda/libcuda.so"), "utf8")).toBe(
     "runtime",

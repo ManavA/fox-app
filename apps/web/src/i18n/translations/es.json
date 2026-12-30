@@ -14809,5 +14809,6 @@
   ],
   "6d1433c7ab71db75": "Sin certeza, se dejó como estaba",
   "d3f14bae0a5b1fab": [["free"], " de ", ["total"], " GB de memoria gráfica libres"],
-  "ab08aafbad377d0b": [["size"], " GB de descarga, incluido el ejecutable"]
+  "ab08aafbad377d0b": [["size"], " GB de descarga, incluido el ejecutable"],
+  "7fa1db359f6e9f59": "Esta copia de Fox no incluye el programa que ejecuta los modelos locales."
 }

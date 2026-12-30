@@ -186,6 +186,7 @@ it("offers a way to discard a failed partial download and explains how to set up
     <LocalModelsSettings
       status={{
         ...status,
+        hardware: { ...status.hardware, platform: "linux-graphics" },
         runner: "missing",
         models: [
           { ...model, download: { ...model.download, state: "failed", downloadedBytes: 5 } },
@@ -213,6 +214,7 @@ it("can download the runner again when model files are already present", async (
     <LocalModelsSettings
       status={{
         ...status,
+        hardware: { ...status.hardware, platform: "linux-graphics" },
         runner: "missing",
         trials: [],
         settings: { ...status.settings, modelId: null },
@@ -225,6 +227,41 @@ it("can download the runner again when model files are already present", async (
   );
   await screen.getByRole("button", { name: "Download Local example" }).click();
   expect(actions).toEqual([{ action: "download", modelId: "local" }]);
+});
+
+it("shows the missing Mac bundle and offers only model downloads", async () => {
+  const actions: DecisionAction[] = [];
+  const missing = { ...status, runner: "missing" as const, runnerDownloadBytes: 17_992_012 };
+  const act = (action: DecisionAction) => actions.push(action);
+  await using screen = await render(<LocalModelsSettings status={missing} onAction={act} />);
+  await expect
+    .element(screen.getByText("This copy of Fox does not include the local model runner."))
+    .toBeVisible();
+  await expect.element(screen.getByText(/including the runner/)).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Download Local example" }).click();
+  await screen.rerender(
+    <LocalModelsSettings
+      status={{
+        ...missing,
+        models: [
+          { ...model, download: { ...model.download, state: "installed", downloadedBytes: 10 } },
+        ],
+      }}
+      onAction={act}
+    />,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Download Local example" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Advanced" }).click();
+  await screen
+    .getByRole("textbox", { name: "Path to llama-server on this environment" })
+    .fill("/opt/llama/bin/llama-server");
+  await screen.getByRole("button", { name: "Save" }).click();
+  expect(actions).toEqual([
+    { action: "download", modelId: "local" },
+    { action: "program", programPath: "/opt/llama/bin/llama-server" },
+  ]);
 });
 
 it("shows the selected graphics card and includes the missing runner in the download size", async () => {

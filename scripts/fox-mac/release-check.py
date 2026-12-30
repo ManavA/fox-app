@@ -11,6 +11,8 @@ import struct
 import sys
 from pathlib import Path
 
+from decision_runner import check_payload
+
 VERSION = json.loads((Path(__file__).resolve().parents[2] / "apps/desktop/package.json").read_bytes())["version"]
 PACKAGE_FILES = (
     "apps/server/package.json",
@@ -119,6 +121,7 @@ def check_app(root, app):
         file = resources / "foxdb" / name
         if not file.is_file() or file.stat().st_size == 0 or not os.access(file, os.X_OK):
             raise ValueError(f"missing executable Contents/Resources/foxdb/{name}")
+    check_payload(resources)
     permission_check["check"](app, PERMISSIONS.with_name("entitlements.plist"))
     check_artifact_paths(root, app)
 

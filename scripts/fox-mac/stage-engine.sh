@@ -17,6 +17,8 @@ for required in fox foxd LICENSE skill/SKILL.md; do
   fi
 done
 
+python3 scripts/fox-mac/decision_runner.py stage "$resources"
+
 mkdir -p "$resources"/engine/{bin,lib/node_modules} "$resources"/foxdb/skill "$tools"
 install -m755 "$runtime/bin/node" "$resources/engine/bin/node"
 # Keep exported N-API symbols for bundled addons.
