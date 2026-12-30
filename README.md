@@ -4,6 +4,8 @@
 
 **Run coding agents side by side on your Mac.** Ask Claude Code to plan a change. Give Codex and Muse Code separate branches, then have Grok Build review the diff. Fox keeps the terminal and browser preview beside the chat. Agents can look up the same code graph and saved decisions.
 
+Works with Claude Code, Codex, DeepSeek, Grok Build, Muse Code, Google Antigravity (Gemini), GitHub Copilot, OpenCode, Kiro, Pi, fx and other ACP agents.
+
 [Install beta 2](#install-beta-2) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
 
 ![A lead and two workers check a basket before an approved edit adds a pickup receipt](./docs/images/real-tour.gif)
