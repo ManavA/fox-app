@@ -43,6 +43,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   package var prefixEnabled = false {
     didSet { if !prefixEnabled { prefix = false } }
   }
+  package var alternatePrefix = false
   package var prefixAction: ((String) -> Void)?
   package var modeChanged: ((Bool, Bool) -> Void)?
   private var prefix = false { didSet { if oldValue != prefix { modeChanged?(prefix, copyMode) } } }
@@ -408,12 +409,12 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     if prefixEnabled && !copyMode && !hasMarkedText() {
       let key = event.charactersIgnoringModifiers ?? ""
       let chord =
-        key.lowercased() == "b"
+        (alternatePrefix ? event.keyCode == 49 : key.lowercased() == "b")
         && event.modifierFlags.intersection([.control, .command, .option, .shift]) == .control
       if prefix {
         prefix = false
         if chord {
-          send(Data([2]))
+          send(Data([alternatePrefix ? 0 : 2]))
         } else if key == "[" {
           enterCopyMode(nil)
         } else if key == "?" {

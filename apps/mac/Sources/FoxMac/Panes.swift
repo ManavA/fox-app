@@ -15,6 +15,9 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private let state = Surface()
   private let find = NSSearchField()
   private let tools = Surface()
+  #if !FOX_STORE
+    var terminalMenu: ActionButton?
+  #endif
   private let hints = NSTextField(wrappingLabelWithString: "")
   private var finding = false
   private var prefix = false
@@ -34,9 +37,14 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   func configure(_ s: Style, _ prefs: Preferences) {
     guard let term = content as? TerminalView else { return }
     palette = s
-    term.theme = TerminalTheme(
-      foreground: s.text.terminalRGB, background: s.canvas.terminalRGB, cursor: s.accent.terminalRGB
-    )
+    #if FOX_STORE
+      term.theme = TerminalTheme(
+        foreground: s.text.terminalRGB, background: s.canvas.terminalRGB, cursor: s.accent.terminalRGB
+      )
+    #else
+      term.theme = (prefs.terminalColors ?? .matchTheme).theme(s)
+      term.alternatePrefix = prefs.terminalPrefixSpace == true
+    #endif
     term.prefixEnabled = prefs.terminalPrefix == true
     term.optionAsMeta = prefs.optionMeta == true
     paint(s.canvas, 0, s.muted.withAlphaComponent(0.65))
@@ -143,7 +151,15 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     let full = program + (folder.isEmpty ? "" : "  ·  " + folder)
     label.stringValue = full
     if label.intrinsicContentSize.width > w - 118 { label.stringValue = program }
-    put(label, 26, 8, w - 116, 20)
+    #if FOX_STORE
+      put(label, 26, 8, w - 116, 20)
+    #else
+      put(label, 26, 8, w - 142, 20)
+      if let terminalMenu {
+        terminalMenu.isHidden = finding || copying
+        put(terminalMenu, w - 111, 5, 26, 26)
+      }
+    #endif
     put(close, w - 31, 5, 26, 26)
     put(zoom, w - 58, 5, 26, 26)
     label.isHidden = finding || copying
@@ -162,6 +178,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
         prefix
         ? "C tab   % right   \" down   Z zoom   X close\nN/P cycle   1–9 tab   [ copy   / find   ⌃B send"
         : "Copy mode   ↑↓ move   V select   Y copy   Esc exit"
+      #if !FOX_STORE
+        if prefix, (content as? TerminalView)?.alternatePrefix == true {
+          hints.stringValue = hints.stringValue.replacingOccurrences(of: "⌃B send", with: "⌃Space send")
+        }
+      #endif
       let height =
         ceil(
           hints.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(30, w - 24), height: 200))
@@ -299,7 +320,22 @@ extension Workspace {
     case .chat(let id):
       host = PaneView(conversation(id), "Chat", s)
     case .web:
-      host = PaneView(Browser(s), "Browser", s)
+      let browser = Browser(s)
+      #if !FOX_STORE
+        browser.sendToAgent = { [weak self] text in
+          guard let self, let chat = primary else {
+            self?.report("Open a chat beside the preview to send this context.")
+            return
+          }
+          let merged = [chat.draft.text, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
+          chat.draft.text = merged
+          chat.editor.string = merged
+          chat.refresh()
+          focus(.chat(chat.id))
+          report("Preview added to the draft. Review it before sending.")
+        }
+      #endif
+      host = PaneView(browser, "Browser", s)
     case .terminal(let chat, let id):
       let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 580, height: 360))
       host = PaneView(view, "Terminal", s)
@@ -312,6 +348,14 @@ extension Workspace {
       let program = TerminalRef(chatID: chat, terminalID: id).agent?.rawValue.capitalized ?? "Shell"
       host.program = program
       host.configure(s, p)
+      #if !FOX_STORE
+        let menu = s.button("Terminal actions", "ellipsis.circle") {}
+        menu.run = { [weak self, weak host, weak menu] in
+          guard let self, let host, let menu else { return }
+          showTerminalActions(host, key: key, anchor: menu)
+        }
+        host.terminalMenu = menu
+      #endif
       view.onTitle = { [weak host] title in
         host?.terminalTitle(title == id || title.isEmpty ? program : title)
       }

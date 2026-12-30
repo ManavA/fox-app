@@ -31,7 +31,13 @@ final class Editor: NSTextView {
   override var undoManager: UndoManager? { edits }
   var submit: (() -> Void)?
   var sendReturn = true
+  #if !FOX_STORE
+    var complete: (() -> Bool)?
+  #endif
   override func keyDown(with event: NSEvent) {
+    #if !FOX_STORE
+      if event.keyCode == 48, !hasMarkedText(), complete?() == true { return }
+    #endif
     if [36, 76].contains(event.keyCode), !hasMarkedText() {
       if event.modifierFlags.contains(.command)
         || (sendReturn && event.modifierFlags.intersection([.shift, .option, .control]).isEmpty)
@@ -59,6 +65,13 @@ final class Conversation: Surface, NSTextViewDelegate {
   var displayed = [Attachment]()
   let agent, model: Choice
   let options: ActionButton
+  #if !FOX_STORE
+    lazy var chatActions = s.button("Chat actions", "ellipsis.circle") { [weak self] in
+      self?.showChatActions()
+    }
+    var chatActionPending = false
+    var completionTask: Task<Void, Never>?
+  #endif
   var online = true { didSet { if online != oldValue { refresh() } } }
   var catalog = [Provider]()
   var changingModel = false
@@ -124,6 +137,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     scroll.documentView = editor
     hint.isHidden = !draft.text.isEmpty
     editor.submit = { [weak self] in self?.submit() }
+    #if !FOX_STORE
+      editor.complete = { [weak self] in self?.completeAtCursor() ?? false }
+      transcript.rewind = { [weak self] message in self?.rewind(message) }
+    #endif
     attach.run = { [weak self] in self?.pick() }
     editor.registerForDraggedTypes(editor.registeredDraggedTypes + [.fileURL, .png, .tiff])
     editor.intake = { [weak self] in self?.intake($0) ?? false }
@@ -272,7 +289,12 @@ final class Conversation: Surface, NSTextViewDelegate {
     composer.put(scroll, 10, top, w - 20, h - top - 41)
     let y = h - 38
     composer.put(attach, 8, y, 28, 28)
-    let available = w - (working ? 120 : 88) - (options.isHidden ? 0 : 30)
+    #if FOX_STORE
+      let available = w - (working ? 120 : 88) - (options.isHidden ? 0 : 30)
+    #else
+      let available = w - (working ? 151 : 119) - (options.isHidden ? 0 : 30)
+      composer.put(chatActions, w - (working ? 105 : 73), y, 28, 28)
+    #endif
     let a = min(124, floor(available * 0.45))
     composer.put(agent, 39, y, a, 28)
     composer.put(model, 39 + a, y, min(156, available - a), 28)

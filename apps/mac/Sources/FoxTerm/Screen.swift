@@ -179,17 +179,27 @@ extension Screen {
 
 public struct TerminalTheme: Sendable {
   public let foreground, background, cursor: UInt32
+  package let ansi: [UInt32]?
   public init(
     foreground: UInt32 = 0xdae1ea, background: UInt32 = 0x14171d, cursor: UInt32 = 0xb0cffd
   ) {
     self.foreground = foreground
     self.background = background
     self.cursor = cursor
+    ansi = nil
+  }
+
+  package init(foreground: UInt32, background: UInt32, cursor: UInt32, ansi: [UInt32]) {
+    self.foreground = foreground
+    self.background = background
+    self.cursor = cursor
+    self.ansi = ansi.count == 16 ? ansi : nil
   }
 }
 
 extension Screen {
   func apply(_ colors: TerminalTheme) {
+    let previous = theme
     theme = colors
     func rgb(_ n: UInt32) -> GhosttyColorRgb {
       .init(
@@ -202,6 +212,16 @@ extension Screen {
     ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &fg)
     ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg)
     ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor)
+    if let ansi = colors.ansi {
+      var values = [GhosttyColorRgb](repeating: rgb(0), count: 256)
+      values.withUnsafeMutableBufferPointer { buffer in
+        ghostty_color_palette_default(buffer.baseAddress)
+        for (index, color) in ansi.enumerated() { buffer[index] = rgb(color) }
+        ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, buffer.baseAddress)
+      }
+    } else if previous.ansi != nil {
+      ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, nil)
+    }
     dirty = true
   }
 }

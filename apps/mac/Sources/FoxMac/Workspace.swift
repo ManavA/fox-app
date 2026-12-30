@@ -16,7 +16,12 @@ final class Workspace: Surface {
   var zoomed: Pane?
   lazy var shade = s.button("Dismiss sidebar") { [weak self] in self?.toggleSidebar() }
   var overlay = false
-  var compact: Bool { bounds.width < (leaves.count > 1 ? 980 : 800) }
+  var compact: Bool {
+    #if !FOX_STORE
+      if inspector != nil && bounds.width < 1100 { return true }
+    #endif
+    return bounds.width < (leaves.count > 1 ? 980 : 800)
+  }
   let notice = NSTextField(labelWithString: "")
   var terminals = [TerminalInfo]()
   var permissions = Set<String>()
@@ -28,7 +33,13 @@ final class Workspace: Surface {
     guard let agent = list.first(where: { $0.instanceId == p.agent }) ?? list.first,
       let model = agent.models.first(where: { $0.slug == p.model }) ?? agent.models.first
     else { return nil }
-    return .init(instanceId: agent.instanceId, model: model.slug)
+    #if FOX_STORE
+      return .init(instanceId: agent.instanceId, model: model.slug)
+    #else
+      return .init(
+        instanceId: agent.instanceId, model: model.slug,
+        options: p.settingOptions(agent: agent.instanceId, model: model.slug))
+    #endif
   }
   lazy var add = s.button("Add project", "folder.badge.plus") { [weak self] in self?.addProject() }
   lazy var start = s.button("New Chat", "square.and.pencil") { [weak self] in self?.newChat() }
@@ -57,6 +68,15 @@ final class Workspace: Surface {
   var status: NSTextField
   var settings, search, newTab: ActionButton
   var inspector: Inspector?
+  #if !FOX_STORE
+    var workLibrary: NSWindow?
+    var inspectorWidth: CGFloat = 410
+    lazy var inspectorHandle = InspectorHandle { [weak self] width in
+      guard let self else { return }
+      inspectorWidth = min(640, max(330, width))
+      needsLayout = true
+    }
+  #endif
   var palette: Palette?
   var commands = [Command]()
   var changed: (() -> Void)?
@@ -134,6 +154,28 @@ final class Workspace: Surface {
     }
     displayTab()
   }
+  #if !FOX_STORE
+    func applySettings(_ value: Preferences) {
+      let previous = p
+      if previous.look != value.look || previous.mode != value.mode
+        || previous.wide != value.wide || previous.size != value.size
+      {
+        apply(value)
+        return
+      }
+      p = value
+      for host in Array(panes.values) + Array(parked.values) {
+        (host.content as? Conversation)?.editor.sendReturn = value.sendReturn
+        if previous.terminalColors != value.terminalColors
+          || previous.terminalPrefix != value.terminalPrefix
+          || previous.terminalPrefixSpace != value.terminalPrefixSpace || previous.optionMeta != value.optionMeta
+        {
+          host.configure(s, value)
+        }
+      }
+      changed?()
+    }
+  #endif
   func update(_ state: ShellState) {
     hasShell = true
     shell = state
@@ -317,6 +359,11 @@ final class Workspace: Surface {
           }
         }
       }
+      #if !FOX_STORE
+        options += WorkLibrary.Page.allCases.map { page in
+          Command("Chats", page.rawValue) { [weak self] in self?.openWorkLibrary(page) }
+        }
+      #endif
       options += commands
     }
     let v = Palette(
@@ -396,13 +443,27 @@ final class Workspace: Surface {
     notice.isHidden = warning.isEmpty
     put(notice, sw + 10, 44, room - 20, 22)
     let top: CGFloat = warning.isEmpty ? 46 : 70
-    let reserved = inspector != nil && room >= 920 ? 500 : 0
-    put(canvas, sw, top, room - CGFloat(reserved), h - top)
-    layoutPanes()
-    if let inspector {
-      let width = min(500, room)
-      put(inspector, w - width, top, width, h - top)
-    }
+    #if FOX_STORE
+      let reserved = inspector != nil && room >= 920 ? 500 : 0
+      put(canvas, sw, top, room - CGFloat(reserved), h - top)
+      layoutPanes()
+      if let inspector {
+        let width = min(500, room)
+        put(inspector, w - width, top, width, h - top)
+      }
+    #else
+      let width = inspector == nil ? 0 : min(inspectorWidth, max(330, room - 470), room)
+      let docked = room - width >= 470
+      put(canvas, sw, top, room - (docked ? width : 0), h - top)
+      layoutPanes()
+      if let inspector {
+        put(inspector, w - width, top, width, h - top)
+        inspectorHandle.width = width
+        put(inspectorHandle, w - width - 3, top, 7, h - top)
+      } else if inspectorHandle.superview === self {
+        inspectorHandle.removeFromSuperview()
+      }
+    #endif
     start.isHidden = !hasShell || !leaves.isEmpty || !connected
     start.title = shell.projects.isEmpty ? "Add Project" : "New Chat"
     start.imagePosition = .imageLeading

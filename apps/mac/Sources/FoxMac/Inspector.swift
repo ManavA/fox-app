@@ -30,6 +30,13 @@ final class Inspector: Surface {
   var revision = 0
   var cwd = ""
   var staged = Set<String>()
+  #if !FOX_STORE
+    var localIndex: LocalGitIndex?
+    var selectedPath: String?
+    var showStaged = false
+    var localPatch: LocalGitIndex.Patch?
+    let patchControls = NSStackView()
+  #endif
   var loadTask, previewTask: Task<Void, Never>?
   var busy = false
   var reloadAction: (() -> Void)?
@@ -61,6 +68,7 @@ final class Inspector: Surface {
   required init?(coder: NSCoder) { fatalError() }
   func dismiss() {
     revision += 1
+    previewTask?.cancel()
     removeFromSuperview()
     workspace?.inspector = nil
     workspace?.needsLayout = true
@@ -84,6 +92,9 @@ final class Inspector: Surface {
     revision += 1
     doc.subviews = []
     for child in controls.arrangedSubviews { child.removeFromSuperview() }
+    #if !FOX_STORE
+      clearPatchControls()
+    #endif
     show("")
     status.stringValue = "Loading…"
     needsLayout = true
@@ -113,7 +124,11 @@ final class Inspector: Surface {
     run { [self] in
       guard let root = await remote.directory(chat) else { throw FoxClientError.disconnected }
       cwd = root
-      render(try await remote.checkout(root))
+      let checkout = try await remote.checkout(root)
+      #if !FOX_STORE
+        await refreshIndex(checkout)
+      #endif
+      render(checkout)
     }
   }
   func render(_ value: Checkout) {
@@ -121,8 +136,18 @@ final class Inspector: Surface {
       status.stringValue = "No repository in this folder"
       return
     }
-    let files = value.workingTree.files
-    staged.formIntersection(files.map(\.path))
+    #if FOX_STORE
+      let files = value.workingTree.files
+      staged.formIntersection(files.map(\.path))
+    #else
+      var files = value.workingTree.files.map { (path: $0.path, insertions: $0.insertions, deletions: $0.deletions) }
+      let shown = Set(files.map(\.path))
+      if localIndex != nil {
+        files += staged.subtracting(shown).sorted().map { ($0, 0, 0) }
+      } else {
+        staged.formIntersection(shown)
+      }
+    #endif
     let branch = value.refName ?? "Detached HEAD"
     status.stringValue =
       branch
@@ -134,10 +159,26 @@ final class Inspector: Surface {
     let commit = s.button("Commit selected…") { [weak self] in
       guard let self, !busy, !staged.isEmpty else { return }
       let paths = staged.sorted()
-      prompt("Commit to " + branch, cwd + "\n" + paths.joined(separator: "\n"), submit: "Commit") {
-        [weak self] message in self?.performGit(branch, message, paths)
-      }
+      #if FOX_STORE
+        prompt("Commit to " + branch, cwd + "\n" + paths.joined(separator: "\n"), submit: "Commit") {
+          [weak self] message in self?.performGit(branch, message, paths)
+        }
+      #else
+        let suggested = Self.suggestCommit(paths)
+        prompt("Commit to " + branch, paths.joined(separator: "\n"), suggested, submit: "Commit") {
+          [weak self] message in
+          guard let self else { return }
+          if let index = localIndex {
+            changeIndex { try index.commit(message, paths: Set(paths)) }
+          } else {
+            performGit(branch, message, paths)
+          }
+        }
+      #endif
     }
+    #if !FOX_STORE
+      if localIndex != nil { commit.title = "Commit staged…" }
+    #endif
     commit.isBordered = true
     commit.isEnabled = canWrite && !staged.isEmpty
     if canWrite && !files.isEmpty { controls.addArrangedSubview(commit) }
@@ -148,6 +189,13 @@ final class Inspector: Surface {
       check.toolTip = "Stage for this commit"
       check.setAccessibilityLabel("Stage " + file.path + " for this commit")
       check.isEnabled = canWrite
+      #if !FOX_STORE
+        check.isHidden = !canWrite
+        if localIndex != nil {
+          check.toolTip = "Stage or unstage this file in Git"
+          check.setAccessibilityLabel("Staged changes in " + file.path)
+        }
+      #endif
       check.state = staged.contains(file.path) ? .on : .off
       let button = s.button(file.path + "   +\(file.insertions) −\(file.deletions)") {
         [weak self] in self?.diff(file.path)
@@ -159,6 +207,9 @@ final class Inspector: Surface {
     }
     if let pr = value.pr, pr.state == "open" {
       let open = s.button("Open pull request") { Self.openPR(pr.url) }
+      #if !FOX_STORE
+        open.title = "Open PR"
+      #endif
       open.isBordered = true
       controls.addArrangedSubview(open)
     } else if canWrite, value.hasPrimaryRemote, !value.isDefaultRef,
@@ -175,11 +226,23 @@ final class Inspector: Surface {
           if $0 == .alertSecondButtonReturn { self?.performGit(branch, nil, nil) }
         }
       }
+      #if !FOX_STORE
+        create.title = "Create PR…"
+      #endif
       create.isBordered = true
       controls.addArrangedSubview(create)
     }
     needsLayout = true
-    if let first = files.first { diff(first.path) }
+    #if FOX_STORE
+      if let first = files.first { diff(first.path) }
+    #else
+      if canWrite { addBranchControls(value) }
+      if let previous = selectedPath, files.contains(where: { $0.path == previous }) {
+        diff(previous)
+      } else if let first = files.first {
+        diff(first.path)
+      }
+    #endif
   }
   static func openPR(_ raw: String) {
     if let url = webAddress(raw) { NSWorkspace.shared.open(url) }
@@ -193,11 +256,23 @@ final class Inspector: Surface {
       }
       staged.removeAll()
       reset()
-      render(try await remote.checkout(cwd))
+      let checkout = try await remote.checkout(cwd)
+      #if !FOX_STORE
+        await refreshIndex(checkout)
+      #endif
+      render(checkout)
     }
   }
   @objc func stage(_ check: NSButton) {
     guard let path = check.identifier?.rawValue else { return }
+    #if !FOX_STORE
+      if let index = localIndex {
+        let stage = check.state == .on
+        check.state = staged.contains(path) ? .on : .off
+        changeIndex { try index.stageFile(path, staged: stage) }
+        return
+      }
+    #endif
     staged.formSymmetricDifference([path])
     (controls.arrangedSubviews.first as? NSButton)?.isEnabled = !staged.isEmpty
   }
@@ -208,7 +283,15 @@ final class Inspector: Surface {
       row.paint(selected ? s.accent.withAlphaComponent(0.14) : .clear, s.terminal ? 0 : 6)
     }
     let token = revision
+    previewTask?.cancel()
     show("Loading " + path + "…")
+    #if !FOX_STORE
+      selectedPath = path
+      if let index = localIndex {
+        showLocalPatch(index, path: path, revision: token)
+        return
+      }
+    #endif
     previewTask = Task {
       let result = try? await remote.patch(cwd, path: path)
       if revision == token { show(result?.isEmpty == false ? result! : "No preview for " + path) }
@@ -231,9 +314,18 @@ final class Inspector: Surface {
       row.frame = NSRect(x: 0, y: i * 30, width: Int(doc.bounds.width), height: 30)
       if row.subviews.count == 2 {
         row.put(row.subviews[0], 0, 2, 24, 26)
-        row.put(row.subviews[1], 26, 2, row.bounds.width - 26, 26)
+        let x: CGFloat = row.subviews[0].isHidden ? 9 : 26
+        row.put(row.subviews[1], x, 2, row.bounds.width - x, 26)
       }
     }
-    put(detail, 1, top + l + 6, w - 2, h - top - l - 7)
+    let detailTop = top + l + 6
+    #if FOX_STORE
+      put(detail, 1, detailTop, w - 2, h - detailTop - 1)
+    #else
+      let hasPatchControls = !patchControls.arrangedSubviews.isEmpty
+      let inset = CGFloat(patchControls.arrangedSubviews.count) * 32
+      if hasPatchControls { put(patchControls, 12, detailTop, w - 24, inset - 5) }
+      put(detail, 1, detailTop + inset, w - 2, h - detailTop - inset - 1)
+    #endif
   }
 }

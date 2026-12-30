@@ -81,6 +81,13 @@ extension WireItem {
     case "reasoning":
       row.text = text ?? ""
       row.detail = .thinking
+    #if !FOX_STORE
+      case "proposed_plan":
+        row = ChatMessage(
+          id: id, role: .assistant, text: "## Proposed plan\n\n" + (markdown ?? ""),
+          createdAt: time, streaming: streaming ?? false, runID: runId, state: row.state,
+          proposedPlan: true)
+    #endif
     case "command_execution", "dynamic_tool", "file_search", "web_search":
       row.detail = .tool(input: input?.display, output: output?.display, exitCode: exitCode)
     case "file_change":
@@ -124,7 +131,11 @@ extension WireItem {
     row.directory = command?.cwd
     row.additions = additions
     row.deletions = deletions
-    row.outputOmitted = outputOmitted
+    #if FOX_STORE
+      row.outputOmitted = outputOmitted
+    #else
+      row.outputOmitted = outputOmitted ?? textOmitted
+    #endif
     row.isCommand = type == "command_execution"
     if let completedAt, startedAt != nil {
       row.duration = max(0, date(completedAt).timeIntervalSince(time))

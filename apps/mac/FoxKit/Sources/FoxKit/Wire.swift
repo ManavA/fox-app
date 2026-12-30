@@ -223,6 +223,8 @@ struct WireItem: Codable, Sendable {
   let id: String?
   let type: String?
   let title: String?
+  let markdown: String?
+  let textOmitted: Bool?
   let startedAt: String?
   let updatedAt: String?
   let requestId: String?

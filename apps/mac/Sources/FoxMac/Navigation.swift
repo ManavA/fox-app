@@ -339,6 +339,17 @@ final class Browser: Surface, NSTextFieldDelegate {
   let back, go, reload: ActionButton
   let empty: NSTextField
   var page: WKWebView?
+  #if !FOX_STORE
+    var previewStyle: Style?
+    var console = PreviewConsole()
+    var consoleOpen = false
+    var consoleView: NSScrollView?
+    var consoleButton: ActionButton?
+    var sendButton: ActionButton?
+    var sendToAgent: ((String) -> Void)?
+    private var previewObserver: PreviewObserver?
+    var usesPreviewControls = true
+  #endif
   init(_ s: Style, _ initial: String = "") {
     reload = s.button("Reload", "arrow.clockwise") {}
     back = s.button("Back", "chevron.left") {}
@@ -356,6 +367,26 @@ final class Browser: Surface, NSTextFieldDelegate {
     reload.run = { [weak self] in self?.page?.reload() }
     reload.isEnabled = false
     back.run = { [weak self] in self?.page?.goBack() }
+    #if !FOX_STORE
+      previewStyle = s
+      let log = NSTextView.scrollableTextView()
+      if let text = log.documentView as? NSTextView {
+        text.isEditable = false
+        text.font = s.font(-2, mono: true)
+        text.textColor = s.text
+        text.backgroundColor = s.panel
+        text.textContainerInset = NSSize(width: 10, height: 10)
+        text.setAccessibilityLabel("Browser console errors")
+      }
+      consoleView = log
+      consoleButton = s.button("Console") { [weak self] in
+        guard let self else { return }
+        consoleOpen.toggle()
+        refreshConsole()
+        needsLayout = true
+      }
+      sendButton = s.button("Send to agent…") { [weak self] in self?.sendPreview() }
+    #endif
     if !initial.isEmpty { loadPage() }
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -368,7 +399,18 @@ final class Browser: Surface, NSTextFieldDelegate {
         return
       }
       if page == nil {
-        page = WKWebView()
+        if usesPreviewControls {
+          let config = WKWebViewConfiguration()
+          let observer = PreviewObserver()
+          observer.browser = self
+          observer.configure(config)
+          let browser = WKWebView(frame: .zero, configuration: config)
+          browser.navigationDelegate = observer
+          previewObserver = observer
+          page = browser
+        } else {
+          page = WKWebView()
+        }
         needsLayout = true
       }
       empty.isHidden = true
@@ -384,7 +426,30 @@ final class Browser: Surface, NSTextFieldDelegate {
     put(address, 65, 8, bounds.width - 101, 24)
     put(go, bounds.width - 32, 7, 26, 26)
     put(empty, 10, bounds.midY, bounds.width - 20, 24)
-    if let page { put(page, 0, 40, bounds.width, bounds.height - 40) }
+    #if FOX_STORE
+      if let page { put(page, 0, 40, bounds.width, bounds.height - 40) }
+    #else
+      let header: CGFloat = usesPreviewControls ? 68 : 40
+      let logHeight = usesPreviewControls && consoleOpen ? min(145, bounds.height / 3) : 0
+      if usesPreviewControls {
+        if let consoleButton, let style = previewStyle {
+          consoleButton.paint(consoleOpen ? style.raised : .clear, 6)
+          consoleButton.setAccessibilitySelected(consoleOpen)
+          put(consoleButton, 10, 37, 116, 26)
+        }
+        if let sendButton {
+          sendButton.isEnabled = page?.url != nil
+          sendButton.contentTintColor = sendButton.isEnabled ? previewStyle?.text : previewStyle?.muted
+          put(sendButton, bounds.width - 132, 37, 122, 26)
+        }
+        put(empty, 10, (header + bounds.height - logHeight) / 2 - 12, bounds.width - 20, 24)
+      }
+      if let page { put(page, 0, header, bounds.width, bounds.height - header - logHeight) }
+      if let consoleView {
+        consoleView.isHidden = logHeight == 0
+        if logHeight > 0 { put(consoleView, 0, bounds.height - logHeight, bounds.width, logHeight) }
+      }
+    #endif
   }
 }
 

@@ -196,7 +196,7 @@ extension FixtureServer: ProjectReader {
         files: [
           .init(path: "Sources/MapCamera.swift", insertions: 2, deletions: 1),
           .init(path: "Tests/MapCameraTests.swift", insertions: 12, deletions: 0),
-        ], filesOmitted: false), pr: nil)
+        ], filesOmitted: false, rootPath: nil), pr: nil)
   }
   package func patch(_ cwd: String, path: String) -> String {
     if path == "Sources/MapCamera.swift" { return SampleProject.cameraPatch }

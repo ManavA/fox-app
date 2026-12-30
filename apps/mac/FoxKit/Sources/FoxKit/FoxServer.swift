@@ -96,6 +96,7 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   public var state: RowState = .completed
   public var detail: RowDetail?
   public var attachments: [Attachment] = []
+  package var proposedPlan: Bool?
 }
 
 public enum ChatUpdate: Sendable, Equatable {

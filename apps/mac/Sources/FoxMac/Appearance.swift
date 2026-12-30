@@ -1,4 +1,5 @@
 import AppKit
+import FoxKit
 
 enum Look: String, CaseIterable, Codable {
   case fox = "Fox"
@@ -21,6 +22,18 @@ struct Preferences: Codable {
   var size = 15
   var sendReturn = true
   var restore = true
+  #if !FOX_STORE
+    var terminalColors: TerminalColors?
+    var terminalPrefixSpace: Bool?
+    var terminalLayouts: [String: Layout]?
+    var agentModels: [String: String]?
+    var agentOptions: [String: [String: [ModelSetting]]]?
+    var threadPermissions: String?
+
+    func settingOptions(agent: String, model: String) -> [ModelSetting]? {
+      agentOptions?[agent]?[model]
+    }
+  #endif
   var terminalPrefix: Bool?
   var optionMeta: Bool?
   var origin = ""
