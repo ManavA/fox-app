@@ -20,24 +20,38 @@ enum ChatWidth: String, Codable, CaseIterable {
   }
 }
 
-final class SettingsThemeSlot: NSSegmentedControl {
-  private let choose: (Int) -> Void
+final class SettingsThemeSlot: Surface {
+  private let buttons: [ActionButton]
 
-  init(labels: [String], selected: Int, choose: @escaping (Int) -> Void) {
-    self.choose = choose
+  init(style: Style, labels: [String], selected: Int, choose: @escaping (Int) -> Void) {
+    buttons = labels.enumerated().map { index, title in
+      let button = style.button(title, nil) { choose(index) }
+      let active = index == selected
+      button.isBordered = false
+      button.setAccessibilityRole(.radioButton)
+      button.setAccessibilityLabel(title)
+      button.setAccessibilityValue(active ? 1 : 0)
+      button.font = style.font(-3, .medium)
+      button.contentTintColor = active ? style.text : style.muted
+      button.paint(active ? style.raised : .clear, 5, active ? style.line : nil)
+      return button
+    }
     super.init(frame: .zero)
-    segmentCount = labels.count
-    for (index, title) in labels.enumerated() { setLabel(title, forSegment: index) }
-    selectedSegment = selected
-    trackingMode = .selectOne
-    segmentStyle = .rounded
+    setAccessibilityRole(.radioGroup)
     setAccessibilityLabel("Use for")
-    target = self
-    action = #selector(changeSlot)
+    paint(style.panel.mixed(toward: style.text, amount: 0.14), 7)
+    subviews = buttons
+  }
+
+  override func layout() {
+    super.layout()
+    let width = (bounds.width - 4) / CGFloat(buttons.count)
+    for (index, button) in buttons.enumerated() {
+      put(button, 2 + CGFloat(index) * width, 2, width, bounds.height - 4)
+    }
   }
 
   required init?(coder: NSCoder) { fatalError() }
-  @objc private func changeSlot() { choose(selectedSegment) }
 }
 
 final class SettingsLookCards: Surface {

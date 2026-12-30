@@ -6,6 +6,14 @@ enum ChatDetail: String, Codable, CaseIterable {
 
   var title: String { rawValue.capitalized }
 
+  var explanation: String {
+    switch self {
+    case .brief: "Steps folded into short summaries"
+    case .normal: "Recent steps and live output"
+    case .everything: "All thinking, inputs and output, opened"
+    }
+  }
+
   func opensGroup(stepCount: Int) -> Bool {
     self == .everything || (self == .normal && stepCount <= 5)
   }
@@ -24,6 +32,16 @@ enum FollowUpBehavior: String, Codable, CaseIterable {
 
 enum ScreenReaderAnnouncements: String, Codable, CaseIterable {
   case status, messages, everything
+
+  static func statusChange(from previous: ChatStatus, to next: ChatStatus) -> String? {
+    guard previous != next else { return nil }
+    switch next {
+    case .working: return "The agent started working."
+    case .needsYou: return "The agent needs your attention."
+    case .done: return "The agent finished."
+    case .idle: return previous == .working ? "The agent stopped." : nil
+    }
+  }
 
   var title: String {
     switch self {
@@ -81,119 +99,195 @@ enum SendShortcut: String, Codable, CaseIterable {
   }
 }
 
+enum SideThreadTarget: String, Codable, CaseIterable {
+  case panel, main
+
+  var title: String { self == .panel ? "Side panel" : "Main view" }
+  func opensInPanel(alternate: Bool) -> Bool { (self == .panel) != alternate }
+}
+
+enum FileLinkTarget: String, Codable, CaseIterable {
+  case dialog, panel
+
+  var title: String { self == .dialog ? "Dialog" : "Side panel" }
+}
+
+enum PinnedChatPane: String, Codable, CaseIterable {
+  case none, terminal, changes, files, preview, ready, output, plan
+
+  var title: String {
+    switch self {
+    case .ready: "Ready check"
+    case .output: "Live output"
+    case .plan: "Plan and tasks"
+    default: rawValue.capitalized
+    }
+  }
+}
+
+extension FollowUpBehavior {
+  static func help(for shortcut: SendShortcut) -> String {
+    let keys: String
+    switch shortcut {
+    case .enter: keys = "⌘ + Enter"
+    case .multiline: keys = "⌘ + Enter for single-line prompts or ⌘ + Shift + Enter for multiline prompts"
+    case .modifier: keys = "⌘ + Shift + Enter"
+    }
+    return "Queue follow-ups while the agent runs or steer the current run. Press " + keys
+      + " to do the opposite for one message."
+  }
+}
+
 extension Settings {
   func composerSettings(_ rows: SettingsRows) {
     rows.section("Composer")
-    rows.toggle(
-      "Rich text composer", state: "Show formatted Markdown as you type.",
-      on: workspace.p.richTextComposer != false
-    ) { [weak self] enabled in self?.change { $0.richTextComposer = enabled } }
-    let sendKey = Choice(
-      "Send shortcut", SendShortcut.allCases.map(\.title), workspace.p.effectiveSendShortcut.title
-    ) { [weak self] title in
-      guard let mode = SendShortcut.allCases.first(where: { $0.title == title }) else { return }
-      self?.change {
-        $0.sendShortcut = mode
-        $0.sendReturn = mode != .modifier
-      }
+    chatToggle(rows, "Rich text composer", "Show formatted Markdown as you type.",
+      \.richTextComposer, default: true)
+    let shortcut = workspace.p.effectiveSendShortcut
+    chatChoice(rows, "Send shortcut", "Choose when Enter sends a prompt or inserts a new line",
+      SendShortcut.allCases, shortcut, default: .enter, title: \.title) { prefs, mode in
+      prefs.sendShortcut = mode
+      prefs.sendReturn = mode != .modifier
     }
-    rows.picker(
-      "Send shortcut", sendKey, state: "Choose when Enter sends a prompt or inserts a new line.")
-    rows.toggle(
-      "Resize image attachments",
-      state: "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long chats. Saved on this device.",
-      on: workspace.p.resizeImageAttachments != false
-    ) { [weak self] resize in self?.change { $0.resizeImageAttachments = resize } }
+    chatToggle(rows, "Resize image attachments",
+      "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long chats. Saved on this device.",
+      \.resizeImageAttachments, default: true, reset: "Reset image attachment resizing to default")
     if targetRow == "Show skills in slash menu" { composerAdvancedExpanded = true }
-    let advanced = rows.action(composerAdvancedExpanded ? "Hide" : "Show", for: "Advanced") {
+    let advanced = workspace.s.button("Advanced", composerAdvancedExpanded ? "chevron.down" : "chevron.right") {
       [weak self] in
       guard let self else { return }
       composerAdvancedExpanded.toggle()
+      targetRow = nil
       render()
     }
-    rows.item("Advanced", controls: [advanced])
+    advanced.imagePosition = .imageLeading
+    advanced.contentTintColor = workspace.s.muted
+    advanced.attributedTitle = NSAttributedString(string: "Advanced", attributes: [
+      .font: workspace.s.font(-2), .foregroundColor: workspace.s.muted,
+    ])
+    advanced.image = advanced.image?.withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
+    advanced.setAccessibilityValue(composerAdvancedExpanded ? "Expanded" : "Collapsed")
+    let disclosure = Surface()
+    disclosure.put(advanced, 8, 0, 84, 29)
+    rows.block(disclosure, height: 30, target: "Advanced")
     if composerAdvancedExpanded {
-      rows.toggle(
-        "Show skills in slash menu", state: "Include the agent’s skills in the slash menu.",
-        on: workspace.p.showSkillsInSlashMenu != false
-      ) { [weak self] visible in self?.change { $0.showSkillsInSlashMenu = visible } }
+      chatToggle(rows, "Show skills in slash menu",
+        "Also include skills in the / command menu. Skills always appear when you type $.",
+        \.showSkillsInSlashMenu, default: true, reset: "Reset skills in slash menu to default")
     }
+
     rows.section("Follow-ups")
-    let behaviors = FollowUpBehavior.allCases
-    rows.picker(
-      "Follow-up behavior",
-      Choice(
-        "Follow-up behavior", behaviors.map(\.title),
-        (workspace.p.followUpBehavior ?? .steer).title
-      ) { [weak self] title in
-        guard let value = behaviors.first(where: { $0.title == title }) else { return }
-        self?.change { $0.followUpBehavior = value }
-      },
-      state: "Queue follow-ups while the agent runs or steer the current run. Press ⌘ + Enter to do the opposite for one message.")
+    chatChoice(rows, "Follow-up behavior", FollowUpBehavior.help(for: shortcut),
+      [.queue, .steer], workspace.p.followUpBehavior ?? .steer, default: .steer, title: \.title) {
+        $0.followUpBehavior = $1
+    }
+    rows.section("Subagents and side chats")
+    let side = workspace.p.sideThreadOpenTarget ?? .panel
+    let alternate = side == .panel ? "the main view" : "the side panel"
+    chatChoice(rows, "Open subagents and side chats in",
+      "Where a click opens a subagent, a side chat, or a chat on a linked environment. ⌘-click or middle-click opens it in " + alternate + " instead.",
+      SideThreadTarget.allCases, side, default: .panel, title: \.title,
+      reset: "Reset where subagents and side chats open to default") { $0.sideThreadOpenTarget = $1 }
+    rows.section("File links")
+    chatChoice(rows, "Open file links in",
+      "Where a click on a file in the chat opens it. The dialog leaves the side panel as it is.",
+      FileLinkTarget.allCases, workspace.p.fileLinkOpenTarget ?? .dialog, default: .dialog, title: \.title,
+      reset: "Reset where file links open to default") { $0.fileLinkOpenTarget = $1 }
+
     rows.section("Window")
-    rows.toggle("Tabs", state: "", on: workspace.p.showTabs != false) { [weak self] visible in
-      self?.change { $0.showTabs = visible }
+    chatToggle(rows, "Tabs", "", \.showTabs, default: true, canReset: false)
+    if workspace.p.showTabs != false {
+      chatChoice(rows, "Pin a pane", "", PinnedChatPane.allCases,
+        workspace.p.pinnedWorkspacePane ?? .none, title: \.title) { $0.pinnedWorkspacePane = $1 }
     }
     rows.section("Opening chats")
-    rows.toggle(
-      "Open chats at your last message",
-      state: "Show your last message at the top with the reply below it, instead of jumping to the end.",
-      on: workspace.p.openChatAtLastMessage == true
-    ) { [weak self] atLastMessage in self?.change { $0.openChatAtLastMessage = atLastMessage } }
+    chatToggle(rows, "Open chats at your last message",
+      "Show your last message at the top with the reply below it, instead of jumping to the end.",
+      \.openChatAtLastMessage, default: false)
     rows.section("Activity")
-    let levels = ChatDetail.allCases
-    rows.picker(
-      "Chat detail",
-      Choice("Chat detail", levels.map(\.title), (workspace.p.chatDetail ?? .normal).title) {
-        [weak self] title in
-        guard let value = levels.first(where: { $0.title == title }) else { return }
-        self?.change { $0.chatDetail = value }
-      },
-      state: "How much of the agent’s work a chat shows. Brief folds steps into summaries. Normal shows thinking and each step. Everything opens it all.")
-    let visibility = ToolCallVisibility.allCases
-    rows.picker(
-      "Tool calls in chat",
-      Choice("Tool calls in chat", visibility.map(\.title), (workspace.p.toolCallVisibility ?? .showAll).title) {
-        [weak self] title in self?.change { $0.toolCallVisibility = visibility.first { $0.title == title } }
-      },
-      state: "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.")
+    chatChoice(rows, "Chat detail",
+      "How much of the agent's work a chat shows. Brief folds steps into summaries. Normal shows thinking and each step. Everything opens it all.",
+      ChatDetail.allCases, workspace.p.chatDetail ?? .normal, default: .normal, title: \.title) { $0.chatDetail = $1 }
+    chatChoice(rows, "Tool calls in chat",
+      "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+      ToolCallVisibility.allCases, workspace.p.toolCallVisibility ?? .showAll, default: .showAll, title: \.title) {
+        $0.toolCallVisibility = $1
+    }
+
     rows.section("Diffs & pull requests")
-    let layouts = DiffLayoutPreference.allCases
-    rows.picker(
-      "Diff layout",
-      Choice("Diff layout", layouts.map(\.title), (workspace.p.diffLayout ?? .stacked).title) {
-        [weak self] label in
-        guard let value = layouts.first(where: { $0.title == label }) else { return }
-        self?.change { $0.diffLayout = value }
-      },
-      state: "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.")
-    rows.toggle(
-      "Hide whitespace changes",
-      state: "Set whether the diff panel ignores whitespace-only edits by default.",
-      on: workspace.p.diffIgnoreWhitespace != false
-    ) { [weak self] hide in self?.change { $0.diffIgnoreWhitespace = hide } }
-    let colors = DiffColors.allCases
-    rows.picker(
-      "Diff colors",
-      Choice("Diff colors", colors.map(\.title), (workspace.p.diffColors ?? .redGreen).title) {
-        [weak self] title in
-        self?.change { $0.diffColors = colors.first { $0.title == title } }
-      }, state: "Choose colors for additions and deletions, including change counts.")
+    chatChoice(rows, "Diff layout",
+      "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.",
+      DiffLayoutPreference.allCases, workspace.p.diffLayout ?? .stacked, default: .stacked, title: \.title) {
+        $0.diffLayout = $1
+    }
+    chatToggle(rows, "Hide whitespace changes",
+      "Set whether the diff panel ignores whitespace-only edits by default.",
+      \.diffIgnoreWhitespace, default: true, reset: "Reset diff whitespace changes to default",
+      accessibility: "Hide whitespace changes by default")
+    chatChoice(rows, "Default diff file state",
+      "Start with files expanded or collapsed when opening diffs or a pull request's Code tab.",
+      [false, true], workspace.p.diffFilesCollapsed ?? true, default: true,
+      title: { $0 ? "Collapsed" : "Expanded" }) { $0.diffFilesCollapsed = $1 }
+    chatChoice(rows, "Diff colors", "Choose colors for additions and deletions, including change counts.",
+      DiffColors.allCases, workspace.p.diffColors ?? .redGreen, default: .redGreen, title: \.title,
+      menuTitle: { $0 == .redGreen ? "Red & green (default)" : $0.title }) { $0.diffColors = $1 }
+    chatToggle(rows, "Open subagents, pull requests, and changes panels proactively",
+      "Open active subagents and linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
+      \.proactivePanelsEnabled, default: false, reset: "Reset proactive panels to default")
+    chatToggle(rows, "Open pull requests and issues in Fox",
+      "Clicking a pull request or issue link opens it in Fox. Turn off to open these links like any other link.",
+      \.pullRequestLinksOpenInApp, default: true)
     rows.section("Screen reader")
-    let announcements = ScreenReaderAnnouncements.allCases
-    rows.picker(
-      "Screen reader announcements",
-      Choice("Screen reader announcements", announcements.map(\.title),
-        (workspace.p.screenReaderAnnouncements ?? .status).title
-      ) { [weak self] title in
-        self?.change { $0.screenReaderAnnouncements = announcements.first { $0.title == title } }
-      },
-      state: "What a screen reader hears from the open chat: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.")
-    rows.toggle(
-      "Screen reader window title",
-      state: "Start the window title with the chat’s status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.",
-      on: workspace.p.screenReaderWindowTitle == true
-    ) { [weak self] value in self?.change { $0.screenReaderWindowTitle = value } }
+    chatChoice(rows, "Screen reader announcements",
+      "What a screen reader hears from the open chat: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.",
+      ScreenReaderAnnouncements.allCases, workspace.p.screenReaderAnnouncements ?? .status,
+      default: .status, title: \.title) { $0.screenReaderAnnouncements = $1 }
+    chatToggle(rows, "Screen reader window title",
+      "Start the window title with the chat's status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.",
+      \.screenReaderWindowTitle, default: false)
+  }
+
+  private func chatToggle(
+    _ rows: SettingsRows, _ label: String, _ help: String, _ key: WritableKeyPath<Preferences, Bool?>,
+    default baseline: Bool, canReset: Bool = true, reset: String? = nil, accessibility: String? = nil
+  ) {
+    let current = workspace.p[keyPath: key] ?? baseline
+    let control = SettingsSwitch(accessibility ?? label, on: current) { [weak self] value in
+      self?.change { $0[keyPath: key] = value }
+    }
+    let restore = chatReset(label, reset, changed: canReset && current != baseline) { [weak self] in
+      self?.change { $0[keyPath: key] = baseline }
+    }
+    rows.item(label, help, controls: [control], reset: restore)
+  }
+
+  private func chatChoice<Value: Equatable>(
+    _ rows: SettingsRows, _ label: String, _ help: String, _ options: [Value], _ current: Value,
+    default baseline: Value? = nil, title: @escaping (Value) -> String, menuTitle: ((Value) -> String)? = nil,
+    reset: String? = nil, _ save: @escaping (inout Preferences, Value) -> Void
+  ) {
+    let names = options.map(menuTitle ?? title)
+    let control = Choice(label, names, (menuTitle ?? title)(current)) { [weak self] selected in
+      guard let index = names.firstIndex(of: selected) else { return }
+      self?.change { save(&$0, options[index]) }
+    }
+    control.shownTitle = title(current)
+    if let colors = current as? DiffColors {
+      control.settingsSwatches = colors == .redGreen
+        ? [workspace.s.codeRemoved, workspace.s.codeAdded] : [workspace.s.codeAdded, workspace.s.codeRemoved]
+    }
+    let restore = chatReset(label, reset, changed: baseline != nil && current != baseline) { [weak self] in
+      guard let baseline else { return }
+      self?.change { save(&$0, baseline) }
+    }
+    rows.item(label, help, controls: [control], reset: restore)
+  }
+
+  private func chatReset(
+    _ title: String, _ label: String?, changed: Bool, _ reset: @escaping () -> Void
+  ) -> ActionButton? {
+    guard changed else { return nil }
+    return workspace.s.button(label ?? "Reset " + title.lowercased() + " to default", "arrow.counterclockwise", reset)
   }
 }
 

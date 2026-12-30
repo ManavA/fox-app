@@ -10,10 +10,13 @@ import FoxKit
 
 @MainActor final class Application: NSObject {
   weak var parent: Application?
+  weak var composerHome: Application?
+  var composerPeers = [String: Application]()
   var children = [Application]()
   var restoredWindows = [SavedWorkspace]()
   var connectJoinNotices = ConnectJoinNotices()
   let workspace: Workspace
+  let quickTerminal = QuickTerminal()
   let main: NSWindow
   var preferences: NSWindow?
   var firstRun: FirstRunPage?
@@ -22,7 +25,14 @@ import FoxKit
     var allowPhoneNetwork: (() async throws -> Void)?
   #endif
   private var pendingFirstRun: FirstRunProgress?
+  @objc private func rememberComposerActivity() {
+    guard NSApp.keyWindow === main else { return }
+    workspace.awayLastActive = .now
+    scheduleSave()
+  }
+
   @objc private func resumePermissionStatus() {
+    if main.isVisible { workspace.becameActiveForComposer() }
     #if !FOX_STORE
       firstRun?.checkPermissions()
     #endif
@@ -83,6 +93,7 @@ import FoxKit
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
   private var keybindingsTask: Task<Void, Never>?
+  private var appearanceThemesTask: Task<Void, Never>?
   private var telemetryPolicyTask: Task<Void, Never>?
   private var ownHostTelemetry: GeneralHostConfiguration.Telemetry?
   private var deviceTelemetryID: String?
@@ -92,15 +103,24 @@ import FoxKit
     shellTask?.cancel()
     keybindingsTask?.cancel()
     telemetryPolicyTask?.cancel()
+    appearanceThemesTask?.cancel()
     saveTask?.cancel()
     DistributedNotificationCenter.default().removeObserver(self)
   }
   let workspaceKey: SymmetricKey?
   let destination: Destination?
+  private var linkedChatWindows: [Application] = []
+
+  func retainLinkedChatWindow(_ app: Application) {
+    linkedChatWindows.removeAll { !$0.main.isVisible }
+    linkedChatWindows.append(app)
+  }
+
   var pairedEnvironments: [Destination] = []
   var pairedSessionStore: NativeKeychain?
   var openPairedProject: ((Destination, String) -> Void)?
   var pairedServers: [String: RemoteServer] = [:]
+  var pairedPermissions: [String: Set<String>] = [:]
   private var pairedShellTasks: [Task<Void, Never>] = []
   var disconnect: (() -> Void)?
   #if !FOX_STORE
@@ -295,16 +315,30 @@ import FoxKit
 
   private func monitorPairedProjects() {
     guard let store = pairedSessionStore else { return }
-    for peer in pairedEnvironments where peer.environmentID != destination?.environmentID && !peer.local {
+    for peer in pairedEnvironments where peer.environmentID != destination?.environmentID {
       guard let server = try? RemoteServer(base: peer.base, credential: .stored,
         model: FoxModel(instanceId: "codex", model: "default"), expectedEnvironmentID: peer.environmentID, store: store)
       else { continue }
       pairedServers[peer.environmentID] = server
       pairedShellTasks.append(Task { [weak self] in
+        for await state in server.connection() {
+          guard let self, !Task.isCancelled else { return }
+          if case .ready(let info) = state { pairedPermissions[peer.environmentID] = info.permissions }
+          else { pairedPermissions[peer.environmentID] = nil }
+          if let settings = preferences?.contentView as? Settings, settings.page == .appearance {
+            settings.refreshAppearanceTerminalHosts()
+          }
+        }
+      })
+      pairedShellTasks.append(Task { [weak self] in
         do {
           for try await state in server.shell() {
             guard let self, !Task.isCancelled else { return }
             workspace.pairedProjectShells[peer.environmentID] = (peer, state)
+            linkedChatWindows.removeAll { !$0.main.isVisible }
+            for app in linkedChatWindows where app.destination?.environmentID == peer.environmentID {
+              app.workspace.update(state)
+            }
           }
         } catch {}
       })
@@ -313,11 +347,22 @@ import FoxKit
 
   func start(hidden: Bool = false) {
     if parent == nil && workspace.live {
+      _ = quickTerminal.set(workspace.p.quickTerminalShortcut, owner: self)
       connectJoinNotices.attach(self)
       monitorPairedProjects()
       updateDeviceTelemetry()
       if let server = workspace.server as? RemoteServer {
         observeDeviceTelemetryPolicy(server)
+        appearanceThemesTask = Task { [weak self] in
+          do {
+            for try await themes in server.observeAppearanceThemes() {
+              guard let self, !Task.isCancelled, (workspace.server as? RemoteServer) === server else { return }
+              workspace.acceptAppearanceThemes(themes)
+              for child in children { child.workspace.acceptAppearanceThemes(themes) }
+              saveDevicePreferences()
+            }
+          } catch {}
+        }
         if let destination { deviceTelemetryFleet.watch(destination, server: server) }
       }
       for peer in pairedEnvironments {
@@ -335,6 +380,9 @@ import FoxKit
       self, selector: #selector(resumePermissionStatus),
       name: NSApplication.didBecomeActiveNotification, object: nil)
     if !hidden {
+      workspace.becameActiveForComposer()
+      NotificationCenter.default.addObserver(self, selector: #selector(rememberComposerActivity),
+        name: NSApplication.willResignActiveNotification, object: nil)
       attention.start(self)
       if workspace.live, parent == nil { quitShortcutMonitor.install(for: self) }
       if workspace.p.quick == true { quick.configure(self, enabled: true) }
@@ -447,8 +495,20 @@ import FoxKit
     let w = workspace
     let wasConnected = w.connected
     if case .ready(let info) = state {
+      workspace.serverInfo = info
+      if let remote = w.server as? RemoteServer, info.permissions.contains("orchestration:operate") {
+        Task { [weak w] in w?.canStoreComposerSecret = (try? await remote.composerSecretAvailability()) == true }
+      } else {
+        w.canStoreComposerSecret = false
+      }
       w.connected = true
       w.permissions = info.permissions
+      w.appearanceStage = Self.appearanceStage(info.version)
+      if let remote = w.server as? any AppearanceTerminalHost {
+        Task { [weak w] in
+          if let value = try? await remote.appearanceTerminalSettings() { w?.terminalAppearance = value }
+        }
+      }
       #if FOX_STORE
         machine = info.name
       #else
@@ -488,6 +548,9 @@ import FoxKit
       page.generalHost.phoneTests.removeAll()
       page.generalPhoneDialog?.render()
       page.refreshGeneralHost()
+    }
+    if wasConnected != w.connected, let settings = preferences?.contentView as? Settings, settings.page == .appearance {
+      settings.refreshAppearanceTerminalHosts()
     }
     attention.refresh()
     children.forEach(sync)
@@ -630,6 +693,11 @@ import FoxKit
     }
     add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) }
     }
+    for action in [TabAction.closeRight, .moveLeft, .moveRight, .markUnread, .mute] {
+      add("Tab", action.title) { _, workspace in
+        if let tab = workspace.tabs.active { workspace.perform(action, on: tab) }
+      }
+    }
     add("Pane", "Move Pane to New Tab") { _, w in
       if let tab = w.tabs.active { w.separate(tab, w.selected) }
     }
@@ -661,7 +729,19 @@ import FoxKit
     add("View", "Search Project…", "f", [.command, .shift]) { _, w in
       if w.terminal == nil { w.findProjectFile(contents: true) }
     }
-    add("View", "FoxDB") { _, w in w.inspectDatabase() }
+    add("View", "FoxDB") { _, w in w.toggleFoxPanel() }
+    add("View", "Pull requests") { _, w in w.openReport(.pulls) }
+    for filter in SourceList.Filter.allCases {
+      add("View", "Sidebar: " + filter.rawValue) { _, workspace in workspace.sidebar.filter = filter }
+    }
+    add("View", "Issues") { _, w in w.showSidebarIssues() }
+    #if !FOX_STORE
+      add("View", "Needs you") { _, w in w.openWorkLibrary(.needs) }
+    #endif
+    add("View", "Usage") { _, w in w.openReport(.usage) }
+    add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
+    add("Chat", "First Message") { _, w in w.focused?.transcript.scrollToStart() }
+    add("Chat", "Latest Message") { _, w in w.focused?.transcript.scrollToEnd() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
     #if FOX_STORE
       add(clientName, "Access Settings…") { a, _ in a.root.openSettings(.permissions) }
@@ -704,6 +784,11 @@ import FoxKit
       a.root.quick.app = a.root
       a.root.quick.show(a.workspace.selected?.chatID)
     }
+    add("File", "Open in Favorite Editor", "o", [.command, .option]) { _, w in
+      w.focused?.openFavoriteDraftEditor()
+    }
+    add("File", "Open Prompt Link…") { _, w in w.askForDraftLink() }
+    add("Chat", "Start triage") { _, w in w.startTriageDraft() }
     add("File", "New Chat…", "n") { _, w in
       w.newChat()
     }
@@ -906,6 +991,7 @@ import FoxKit
         w.addTerminal()
       }
     }
+    add("Pane", "Toggle Terminal Drawer") { _, w in w.toggleTerminalDrawer() }
     add("Pane", "Zoom Pane") { _, w in w.toggleZoom(w.selected) }
     #if !FOX_STORE
       add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showBrowser() }

@@ -294,6 +294,8 @@ extension Link {
         WireAnswer(
           type: Wire.runtimeRequestRespond, commandId: key, threadId: id, requestId: request,
           answers: nil, decision: decision, feedback: feedback))
+    case .changeQueued(let id, let run, let action):
+      try await call(Wire.dispatch, ["type": "queued-run." + action.rawValue, "commandId": key, "threadId": id, "runId": run])
     case .editQueued(let id, let run, let text):
       try await call(
         Wire.dispatch,
@@ -357,6 +359,9 @@ extension Link {
           type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
           creationSource: "web", messageId: UUID().uuidString, text: "", attachments: [],
           dispatchMode: Delivery.immediate.wire, freshContext: nil, manualContinuationOfRunId: run))
+    case .dismissQuestion(let id, let request):
+      try await call(Wire.dispatch, ["type": "thread.user-input.dismiss", "threadId": id,
+        "commandId": key, "requestId": request])
     case .answer(let id, let request, let answers):
       try await dispatch(
         .respond(id, requestID: request, answers: answers.mapValues(QuestionAnswer.text)))

@@ -1,0 +1,294 @@
+import AppKit
+import FoxKit
+
+struct StashedPrompt: Codable, Equatable, Identifiable {
+  let id: UUID
+  let text: String
+  let files: [Attachment]
+  let fresh: Bool
+
+  init(text: String, files: [Attachment], fresh: Bool) {
+    id = UUID()
+    self.text = text
+    self.files = files
+    self.fresh = fresh
+  }
+
+  var title: String {
+    text.split(whereSeparator: \.isNewline).first.map { String($0.prefix(85)) }
+      ?? files.first?.name ?? "Fresh session"
+  }
+}
+
+struct QueuedPromptEdit {
+  let run: String
+  let previousText: String
+  let text: String
+}
+
+enum ComposerAvailability: Equatable {
+  case disconnected, waiting, preparingWorktree, sending, stopping
+
+  var title: String {
+    switch self {
+    case .disconnected: "Environment disconnected"
+    case .waiting: "Sending when ready"
+    case .preparingWorktree: "Preparing worktree"
+    case .sending: "Submitting message"
+    case .stopping: "Stopping…"
+    }
+  }
+}
+
+extension Conversation {
+  var composerAvailability: ComposerAvailability? {
+    if !online { return .disconnected }
+    if stoppingRun { return .stopping }
+    if draft.sendHeld || draft.heldAttachmentSend != nil { return .waiting }
+    if draft.sending && draft.newChat?.worktree == true && draft.newChat?.worktreePath == nil { return .preparingWorktree }
+    if draft.sending { return .sending }
+    return nil
+  }
+
+  func composerToolsMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    let mode = draft.newChat?.interactionMode ?? existingCheckout?.interactionMode ?? "default"
+    for (title, value) in [("Normal mode", "default"), ("Plan mode", "plan")] {
+      menu.chatAction(title, enabled: online && !working && !draft.sending) { [weak self] in
+        self?.selectComposerMode(value)
+      }
+      menu.items.last?.state = value == mode ? .on : .off
+    }
+    menu.addItem(.separator())
+    menu.chatAction("Fresh session", enabled: draft.newChat == nil && !working && !draft.sending) { [weak self] in
+      self?.draft.freshContext = true
+      self?.refresh()
+    }
+    menu.chatAction("Compact and send", enabled: draft.newChat == nil && !working && send.isEnabled
+      && !draft.freshContext && draft.queueEdit == nil) { [weak self] in
+        self?.compactAndSend()
+      }
+    menu.chatAction("Keep full history") { [weak self] in
+      guard let self else { return }
+      draft.keepFullHistory.toggle()
+      refresh()
+    }
+    menu.items.last?.state = draft.keepFullHistory ? .on : .off
+    menu.addItem(.separator())
+    if draft.heldAttachmentSend != nil {
+      menu.chatAction("Cancel pending send") { [weak self] in self?.cancelHeldAttachmentSend() }
+    }
+    menu.chatAction("Stash prompt", enabled: canStashPrompt) { [weak self] in self?.stashPrompt() }
+    menu.chatAction("Show stash", enabled: workspace != nil) { [weak self] in self?.showStash() }
+    #if !FOX_STORE
+      if workspace?.owner?.root.localSetup != nil {
+        menu.chatAction("Super agent mode…") { [weak self] in self?.toggleComposerSuperAgent() }
+      }
+      if draft.newChat == nil {
+        menu.chatAction("More chat actions…") { [weak self] in self?.showChatActions() }
+      }
+    #endif
+    return menu
+  }
+
+  #if !FOX_STORE
+    func toggleComposerSuperAgent() {
+      guard let remote = server as? RemoteServer, workspace?.owner?.root.localSetup != nil else { return }
+      Task {
+        do {
+          let status = try await remote.macControlStatus()
+          guard status.superAgentAvailable else {
+            workspace?.owner?.openSettings(.permissions)
+            return
+          }
+          try await remote.setMacSuperAgent(!status.superAgentOn)
+        } catch { report?(error.localizedDescription) }
+      }
+    }
+  #endif
+
+  func showComposerTools() {
+    composerToolsMenu().popUp(positioning: nil, at: .zero, in: composerOverflow)
+  }
+
+  func selectComposerMode(_ mode: String) {
+    guard ["default", "plan"].contains(mode), online, !working, !draft.sending else { return }
+    if draft.newChat != nil {
+      draft.newChat?.interactionMode = mode
+      refresh()
+      return
+    }
+    guard let remote = server as? RemoteServer else { return }
+    Task {
+      do {
+        try await remote.configureChat(id, interaction: mode)
+        existingCheckout = try await remote.composerCheckout(id)
+        refresh()
+      } catch { report?(error.localizedDescription) }
+    }
+  }
+
+  func compactAndSend() {
+    guard online, !working, send.isEnabled, draft.newChat == nil, !draft.freshContext,
+      draft.queueEdit == nil else { return }
+    if draft.keepFullHistory { submit(); return }
+    draft.sendHeld = true
+    refresh()
+    Task {
+      do {
+        try await server.send(.deliver(id, text: "/compact", attachments: [], mode: .immediate))
+        draft.sendHeld = false
+        guard let view = draft.visible else { return }
+        view.refresh()
+        view.submit(queue: true)
+      } catch {
+        draft.sendHeld = false
+        draft.visible?.refresh()
+        report?(error.localizedDescription)
+      }
+    }
+  }
+
+  func cancelHeldAttachmentSend() {
+    draft.heldAttachmentSend = nil
+    refresh()
+  }
+
+  func finishComposerIntake(success: Bool) {
+    draft.loadingFiles = max(0, draft.loadingFiles - 1)
+    if !success { draft.heldAttachmentSend = nil }
+    let pending = draft.loadingFiles == 0 ? draft.heldAttachmentSend : nil
+    if pending != nil { draft.heldAttachmentSend = nil }
+    guard let view = draft.visible else { return }
+    view.refresh()
+    if let pending { view.submit(queue: pending.queue, delivery: pending.delivery) }
+  }
+
+  var canStashPrompt: Bool {
+    workspace != nil && !draft.sending && !draft.sendHeld && draft.loadingFiles == 0
+      && draft.queueEdit == nil && (!draft.text.isEmpty || !draft.files.isEmpty || draft.freshContext)
+  }
+
+  func stashPrompt() {
+    guard canStashPrompt, let workspace else { return }
+    workspace.composerStash.insert(.init(text: draft.text, files: draft.files, fresh: draft.freshContext), at: 0)
+    draft.freshContext = false
+    clearFiles()
+    replaceComposerPrompt("")
+  }
+
+  func restoreStash(_ id: UUID) {
+    guard let workspace, !draft.sending, !draft.sendHeld, draft.loadingFiles == 0, draft.queueEdit == nil,
+      let index = workspace.composerStash.firstIndex(where: { $0.id == id }) else { return }
+    let recovered = workspace.composerStash.remove(at: index)
+    if canStashPrompt { stashPrompt() }
+    draft.files = recovered.files
+    draft.freshContext = recovered.fresh
+    replaceComposerPrompt(recovered.text)
+    workspace.changed?()
+  }
+
+  func deleteStash(_ id: UUID) {
+    workspace?.composerStash.removeAll { $0.id == id }
+    workspace?.changed?()
+  }
+
+  func stashMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    let items = workspace?.composerStash ?? []
+    if items.isEmpty { menu.chatAction("No stashed prompts", enabled: false) {} }
+    for item in items {
+      let row = NSMenu()
+      row.chatAction("Restore stashed prompt") { [weak self] in self?.restoreStash(item.id) }
+      row.chatAction("Delete stashed prompt") { [weak self] in self?.deleteStash(item.id) }
+      menu.addItem(withTitle: item.title, action: nil, keyEquivalent: "").submenu = row
+    }
+    menu.addItem(.separator())
+    menu.chatAction("Close stash") {}
+    return menu
+  }
+
+  func showStash() {
+    stashMenu().popUp(positioning: nil, at: .zero, in: composerOverflow)
+  }
+
+  func replaceComposerPrompt(_ text: String) {
+    editor.setPrompt(text, style: s)
+    editor.edits.removeAllActions()
+    textDidChange(Notification(name: NSText.didChangeNotification))
+  }
+
+  func beginQueueEdit(_ entry: ChatMessage) {
+    guard online, !draft.sending, !draft.sendHeld, let run = entry.runID, entry.state == .queued else { return }
+    cancelQueueEdit()
+    draft.queueEdit = QueuedPromptEdit(run: run, previousText: draft.text, text: entry.text)
+    replaceComposerPrompt(entry.text)
+    window?.makeFirstResponder(editor)
+  }
+
+  func cancelQueueEdit() {
+    guard let edit = draft.queueEdit else { return }
+    draft.queueEdit = nil
+    replaceComposerPrompt(edit.previousText)
+  }
+
+  func submitQueueEdit(_ edit: QueuedPromptEdit) {
+    guard !draft.sending, !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    let text = draft.text
+    draft.sending = true
+    refresh()
+    Task {
+      defer { draft.sending = false; draft.visible?.refresh() }
+      do {
+        try await server.send(.editQueued(id, runID: edit.run, text: text))
+        if draft.queueEdit?.run == edit.run { draft.visible?.cancelQueueEdit() }
+      } catch { report?(error.localizedDescription) }
+    }
+  }
+
+  func showQueueControl() {
+    queueControlMenu().popUp(positioning: nil, at: .zero, in: queueControl)
+  }
+
+  func activateComposerFolder() {
+    if draft.newChat != nil { workspace?.chooseDraftFolder(self) }
+    else { workspace?.inspectFiles() }
+  }
+
+  func loadContextUsage() {
+    guard contextUsageTask == nil, let remote = server as? RemoteServer else { return }
+    contextUsageTask = Task { [weak self, id] in
+      let result = try? await remote.composerContextUsage(id)
+      guard let self, !Task.isCancelled else { return }
+      contextUsageTask = nil
+      if contextUsage != result { contextUsage = result; refresh() }
+    }
+  }
+
+  func queueControlMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    for item in queuedComposerItems {
+      guard let run = item.runID else { continue }
+      let row = NSMenu()
+      row.chatAction("Edit queued message", enabled: online) { [weak self] in self?.beginQueueEdit(item) }
+      row.chatAction("Run now", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
+      row.chatAction("Remove queued message", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .remove) }
+      let title = item.text.split(whereSeparator: \.isNewline).first.map { String($0.prefix(70)) } ?? "Queued attachment"
+      menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = row
+    }
+    return menu
+  }
+
+  func changeQueuedRun(_ run: String, action: QueuedRunAction) {
+    guard online else { return }
+    Task {
+      do {
+        try await server.send(.changeQueued(id, runID: run, action: action))
+        if draft.queueEdit?.run == run { draft.visible?.cancelQueueEdit() }
+      } catch { report?(error.localizedDescription) }
+    }
+  }
+}

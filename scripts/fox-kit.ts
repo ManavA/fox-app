@@ -82,6 +82,9 @@ export const generate = Effect.gen(function* () {
     if (!found) throw new Error(`Missing command ${name}`);
     return found;
   };
+  const pending = document(o.OrchestrationV2PendingRuntimeRequestSummary);
+  const runtimeRequest = document(o.OrchestrationV2RuntimeRequest);
+  const providerTurn = document(o.OrchestrationV2ProviderTurn);
   const shapes = {
     Descriptor: document(env.ExecutionEnvironmentDescriptor),
     Token: document(auth.AuthAccessTokenResult),
@@ -145,13 +148,26 @@ export const generate = Effect.gen(function* () {
         .map(([k, v]) => `  static let ${k} = ${JSON.stringify(v)}`)
         .join("\n")}\n}`,
       record(
+        "ShellCapabilities",
+        document(env.ExecutionEnvironmentCapabilities),
+        "shellOlderSettled shellThreadFamilies",
+      ),
+      record(
         "Descriptor",
-        shapes.Descriptor,
-        "environmentId label serverVersion orchestrationProtocolVersion",
+        {
+          ...shapes.Descriptor,
+          required: shapes.Descriptor.required?.filter((key) => key !== "capabilities") ?? [],
+        },
+        "environmentId label serverVersion orchestrationProtocolVersion capabilities",
+        { capabilities: "WireShellCapabilities" },
       ),
       record("Token", shapes.Token, "access_token token_type expires_in"),
       record("Ticket", shapes.Ticket, "ticket"),
-      record("ShellInput", shapes.ShellInput, "afterSequence eventLogId requestCompletionMarker"),
+      record(
+        "ShellInput",
+        shapes.ShellInput,
+        "omitOlderSettled afterSequence eventLogId requestCompletionMarker",
+      ),
       record(
         "ChatInput",
         shapes.ChatInput,
@@ -186,12 +202,15 @@ export const generate = Effect.gen(function* () {
         {
           ...shapes.Project,
           required:
-            shapes.Project.required?.filter((key) => key !== "createdAt" && key !== "updatedAt") ??
-            [],
+            shapes.Project.required?.filter(
+              (key) => !["createdAt", "updatedAt", "scripts"].includes(key),
+            ) ?? [],
         },
-        "id title workspaceRoot createdAt updatedAt pinnedAt repositoryIdentity",
+        "id title workspaceRoot createdAt updatedAt pinnedAt repositoryIdentity scripts projectIcon",
         {
           repositoryIdentity: "WireRepositoryIdentity",
+          scripts: "[ComposerProjectScript]",
+          projectIcon: "NamedChatGroup.Icon",
         },
       ),
       record(
@@ -199,17 +218,23 @@ export const generate = Effect.gen(function* () {
         document(o.OrchestrationV2AppThreadLineage),
         "parentThreadId relationshipToParent",
       ),
-      record("Pending", document(o.OrchestrationV2PendingRuntimeRequestSummary), "id summary"),
+      record(
+        "Pending",
+        { ...pending, required: pending.required?.filter((key) => key !== "kind") ?? [] },
+        "id summary createdAt kind",
+        { kind: "String" },
+      ),
       "struct WireBackgroundTask: Codable, Sendable {\n  let kind: String\n}",
       record(
         "Thread",
         {
           ...shapes.Thread,
           required:
-            shapes.Thread.required?.filter((k) => k !== "modelSelection" && k !== "createdAt") ??
-            [],
+            shapes.Thread.required?.filter(
+              (k) => !["modelSelection", "createdAt", "settledAt"].includes(k),
+            ) ?? [],
         },
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath modelSelection activeRunId lastVisitedAt latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group settledOverride snoozedUntil snoozedAt archivedAt createdAt pendingBackgroundTasks",
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath branch linkedPullRequest pullRequests branchPullRequest issues modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group snoozedAt archivedAt pendingBackgroundTasks pinnedAt pinOrderKey activeOrderKey settledAt unsettledAt createdAt",
         {
           modelSelection: "FoxModel",
           lineage: "WireLineage",
@@ -218,12 +243,22 @@ export const generate = Effect.gen(function* () {
           settledOverride: "String",
           pendingBackgroundTasks: "[WireBackgroundTask]",
           status: "String",
+          linkedPullRequest: "SidebarPullRequest",
+          pullRequests: "[SidebarPullRequest]",
+          branchPullRequest: "SidebarPullRequest",
+          issues: "[SidebarIssue]",
         },
       ),
-      record("Snapshot", shapes.Snapshot, "snapshotSequence eventLogId projects threads", {
-        projects: "[WireProject]",
-        threads: "[WireThread]",
-      }),
+      record(
+        "Snapshot",
+        shapes.Snapshot,
+        "snapshotSequence eventLogId projects threads olderSettled",
+        {
+          olderSettled: "OlderSettledShelf",
+          projects: "[WireProject]",
+          threads: "[WireThread]",
+        },
+      ),
       record(
         "Shell",
         shapes.Shell,
@@ -239,15 +274,39 @@ export const generate = Effect.gen(function* () {
         projection: "WireProjection",
         event: "WireEvent",
       }),
-      record("Run", document(o.OrchestrationV2Run), "id status userMessageId", {
-        status: "String",
+      record(
+        "Run",
+        document(o.OrchestrationV2Run),
+        "id status userMessageId activeAttemptId startedAt completedAt",
+        {
+          status: "String",
+        },
+      ),
+      record("ResponseCapability", runtimeRequest.properties!.responseCapability!, "type", {
+        type: "String",
+      }),
+      record("RuntimeRequest", runtimeRequest, "id responseCapability", {
+        responseCapability: "WireResponseCapability",
+      }),
+      record(
+        "TurnUsage",
+        providerTurn.properties!.turnTokenUsage!,
+        "usageStatus inputTokens outputTokens",
+        {
+          usageStatus: "String",
+        },
+      ),
+      record("ProviderTurn", providerTurn, "id runAttemptId turnTokenUsage", {
+        turnTokenUsage: "WireTurnUsage",
       }),
       record(
         "Projection",
         { ...shapes.Projection, required: ["messages", "turnItems"] },
-        "messages turnItems runs",
+        "messages turnItems runs runtimeRequests providerTurns",
         {
           runs: "[WireRun]",
+          runtimeRequests: "[WireRuntimeRequest]",
+          providerTurns: "[WireProviderTurn]",
           messages: "[WireMessage]",
           turnItems: "[WireItem]",
         },
@@ -258,7 +317,7 @@ export const generate = Effect.gen(function* () {
           ...shapes.Message,
           required: shapes.Message.required?.filter((k) => k !== "attachments") ?? [],
         },
-        "id role text streaming createdAt runId attachments",
+        "id role text streaming createdAt runId attachments scheduledTaskId",
         { attachments: "[Attachment]" },
       ),
       record(
@@ -268,8 +327,8 @@ export const generate = Effect.gen(function* () {
       ),
       record(
         "Question",
-        question,
-        "id question options allowCustomAnswer multiSelect required minSelections initialAnswer",
+        { ...question, required: question.required?.filter((key) => key !== "header") ?? [] },
+        "id question options allowCustomAnswer multiSelect required minSelections initialAnswer header",
         {
           options: "[WireOption]",
         },
@@ -280,10 +339,13 @@ export const generate = Effect.gen(function* () {
       record(
         "Item",
         shapes.Item,
-        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments",
+        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName scheduledTaskId inputIntent targetThreadId childThreadId driver phase command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments",
         {
           questions: "[WireQuestion]",
           status: "String",
+          inputIntent: "String",
+          driver: "String",
+          phase: "String",
           input: "JSONValue",
           output: "JSONValue",
           options: "[ApprovalChoice]",

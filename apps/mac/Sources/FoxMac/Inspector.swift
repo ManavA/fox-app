@@ -2,17 +2,18 @@ import AppKit
 import FoxKit
 
 extension Workspace {
-  func inspector(_ title: String) -> Inspector? {
-    inspector?.dismiss()
-    guard let chat = contextChat?.id, let remote = server as? any ProjectReader,
+  func inspector(_ title: String, chatID: String? = nil) -> Inspector? {
+    guard let chat = chatID ?? contextChat?.id, let remote = server as? any ProjectReader,
       connected
     else {
       report("Connect and open a chat first.")
       return nil
     }
+    inspector?.dismiss()
     let panel = Inspector(title, chat, remote, self)
     inspector = panel
     addSubview(panel)
+    animateAppearancePanel(panel, showing: true)
     needsLayout = true
     return panel
   }
@@ -37,7 +38,21 @@ final class Inspector: Surface {
   private(set) var s: Style
   let titleLabel, status: NSTextField
   let close, refresh: ActionButton
-  let list = OverlayScroll(), detail = OverlayScroll.forText(wrap: false)
+  var maximized = false
+  lazy var maximize = s.button("Maximize panel", "arrow.up.left.and.arrow.down.right") { [weak self] in
+    self?.toggleMaximized()
+  }
+  func toggleMaximized() {
+    maximized.toggle()
+    let name = maximized ? "Restore panel size" : "Maximize panel"
+    maximize.toolTip = name
+    maximize.setAccessibilityLabel(name)
+    maximize.image = NSImage(systemSymbolName: maximized
+      ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", accessibilityDescription: nil)
+    workspace?.needsLayout = true
+  }
+  let list = OverlayScroll()
+  lazy var detail = OverlayScroll.forText(wrap: s.wordWrap)
   let doc = Surface()
   let controls = NSStackView()
   var revision = 0
@@ -65,7 +80,7 @@ final class Inspector: Surface {
   var patchText = ""
   private var syncingDiff = false
   var sideBySide = false
-  let oldDetail = OverlayScroll.forText(wrap: false)
+  lazy var oldDetail = OverlayScroll.forText(wrap: s.wordWrap)
   lazy var scopeControl = Choice("Changes scope", ChangesScope.allCases.map(\.rawValue), changesScope.rawValue) {
     [weak self] value in
     if let scope = ChangesScope(rawValue: value) { self?.setScope(scope) }
@@ -75,6 +90,15 @@ final class Inspector: Surface {
       self?.setSideBySide(value == "Side by Side")
     }
 
+  var pinnedKind: PinnedChatPane?
+  var customContent: NSView? {
+    didSet {
+      oldValue?.removeFromSuperview()
+      if let customContent { addSubview(customContent) }
+      status.isHidden = customContent != nil
+      needsLayout = true
+    }
+  }
   var files: ProjectFilesView?
   init(_ title: String, _ chat: String, _ server: any ProjectReader, _ workspace: Workspace) {
     self.chat = chat
@@ -116,7 +140,11 @@ final class Inspector: Surface {
   }
   required init?(coder: NSCoder) { fatalError() }
   func apply(_ style: Style) {
+    let wrapChanged = s.wordWrap != style.wordWrap
     s = style
+    if wrapChanged {
+      for scroll in [detail, oldDetail] { scroll.setWordWrap(style.wordWrap) }
+    }
     paint(s.panel, 0, s.line)
     titleLabel.textColor = s.text
     titleLabel.font = s.font(2, .semibold)
@@ -146,7 +174,8 @@ final class Inspector: Surface {
     previewTask?.cancel()
     forceLoadScope?.cancel()
     loadTask?.cancel()
-    removeFromSuperview()
+    if let workspace { workspace.animateAppearancePanel(self, showing: false) }
+    else { removeFromSuperview() }
     workspace?.inspector = nil
     workspace?.needsLayout = true
   }
@@ -338,11 +367,18 @@ final class Inspector: Surface {
       #endif
       check.state = staged.contains(file.path) ? .on : .off
       let button = s.button(file.path) {
-        [weak self] in self?.diff(file.path)
+        [weak self] in self?.toggleDiff(file.path)
       }
       button.alignment = .left
       button.lineBreakMode = .byTruncatingMiddle
-      let stats = s.label("+\(file.insertions) −\(file.deletions)", -4, s.muted)
+      let stats = s.label("", -4, s.muted)
+      let counts = NSMutableAttributedString(string: "+\(file.insertions)", attributes: [
+        .font: s.font(-4), .foregroundColor: s.codeAdded,
+      ])
+      counts.append(NSAttributedString(string: " −\(file.deletions)", attributes: [
+        .font: s.font(-4), .foregroundColor: s.codeRemoved,
+      ]))
+      stats.attributedStringValue = counts
       stats.alignment = .right
       button.setAccessibilityLabel(
         "\(file.path), \(file.insertions) added, \(file.deletions) removed")
@@ -379,12 +415,12 @@ final class Inspector: Surface {
     }
     needsLayout = true
     #if FOX_STORE
-      if let first = files.first { diff(first.path) }
+      if workspace?.p.diffFilesCollapsed == false, let first = files.first { diff(first.path) }
     #else
       if canWrite { addBranchControls(value) }
       if let previous = selectedPath, files.contains(where: { $0.path == previous }) {
         diff(previous)
-      } else if let first = files.first {
+      } else if workspace?.p.diffFilesCollapsed == false, let first = files.first {
         diff(first.path)
       }
     #endif
@@ -433,6 +469,21 @@ final class Inspector: Surface {
     staged.formSymmetricDifference([path])
     (controls.arrangedSubviews.first as? NSButton)?.isEnabled = !staged.isEmpty
   }
+  func toggleDiff(_ path: String) {
+    if selectedPath != path {
+      diff(path)
+      return
+    }
+    revision += 1
+    previewTask?.cancel()
+    selectedPath = nil
+    for row in doc.subviews { row.paint(.clear, 6) }
+    #if !FOX_STORE
+      clearPatchControls()
+    #endif
+    show("")
+  }
+
   func diff(_ path: String) {
     revision += 1
     selectedPath = path
@@ -466,11 +517,12 @@ final class Inspector: Surface {
     let w = bounds.width
     let h = bounds.height
     let l = min(floor(h * 0.3), CGFloat(doc.subviews.count) * 30 + 12)
-    put(titleLabel, 16, 9, w - 100, 26)
+    put(titleLabel, 16, 9, w - 133, 26)
     put(close, w - 40, 8, 28, 28)
-    put(refresh, w - 74, 8, 28, 28)
-    if let files {
-      put(files, 0, 39, w, h - 39)
+    put(maximize, w - 73, 8, 28, 28)
+    put(refresh, w - 106, 8, 28, 28)
+    if let content = customContent ?? files {
+      put(content, 0, 39, w, h - 39)
       return
     }
     let offset: CGFloat = showingChanges ? 31 : 0
@@ -495,7 +547,9 @@ final class Inspector: Surface {
     doc.frame.size = NSSize(width: list.contentSize.width, height: CGFloat(doc.subviews.count) * 30)
     for (i, row) in doc.subviews.enumerated() {
       row.frame = NSRect(x: 0, y: i * 30, width: Int(doc.bounds.width), height: 30)
-      if row.subviews.count == 3 {
+      if row is ActionButton {
+        (row as? ActionButton)?.alignment = .left
+      } else if row.subviews.count == 3 {
         row.put(row.subviews[0], 0, 2, 24, 26)
         let x: CGFloat = row.subviews[0].isHidden ? 9 : 26
         let stats = row.subviews[2]
@@ -522,4 +576,40 @@ final class Inspector: Surface {
     put(detail, left, y, bounds.width - left - 1, bounds.height - y - 1)
   }
 
+}
+
+final class InspectorHandle: Surface {
+  var width: CGFloat = 410
+  let resize: (CGFloat) -> Void
+
+  init(_ resize: @escaping (CGFloat) -> Void) {
+    self.resize = resize
+    super.init(frame: .zero)
+    setAccessibilityRole(.slider)
+    setAccessibilityLabel("Right panel width")
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var acceptsFirstResponder: Bool { true }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+  override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+  override func mouseDragged(with event: NSEvent) {
+    guard let parent = superview else { return }
+    resize(parent.bounds.maxX - parent.convert(event.locationInWindow, from: nil).x)
+  }
+  override func keyDown(with event: NSEvent) {
+    switch event.keyCode {
+    case 123: resize(width + 20)
+    case 124: resize(width - 20)
+    default: super.keyDown(with: event)
+    }
+  }
+  override func accessibilityValue() -> Any? { Int(width) }
+  override func accessibilityPerformIncrement() -> Bool {
+    resize(width + 20)
+    return true
+  }
+  override func accessibilityPerformDecrement() -> Bool {
+    resize(width - 20)
+    return true
+  }
 }

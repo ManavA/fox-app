@@ -64,6 +64,24 @@ extension RemoteServer {
     return result.commits
   }
 
+  package func branchChangesFileCount(_ cwd: String) async throws -> Int? {
+    struct Input: Encodable, Sendable {
+      let cwd: String
+      let sourceKind = "branch-range"
+      let metadataOnly = true
+    }
+    struct Result: Decodable, Sendable {
+      struct Source: Decodable {
+        struct File: Decodable { let path: String }
+        let kind: String
+        let files: [File]?
+      }
+      let sources: [Source]
+    }
+    let result: Result = try await read("review.getDiffPreview", Input(cwd: cwd))
+    return result.sources.first { $0.kind == "branch-range" }?.files?.count
+  }
+
   package func reviewPatch(cwd: String, base: String?, commit: String?) async throws -> String {
     struct Input: Encodable, Sendable {
       let cwd: String

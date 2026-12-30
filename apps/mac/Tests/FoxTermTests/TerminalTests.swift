@@ -209,3 +209,21 @@ private final class ClearingTerminal: TerminalHistorySession {
   #expect(await commands.next() == "\u{c}")
   view.disconnect()
 }
+
+@Test func appearanceTerminalCursorAndShellMarks() throws {
+  let screen = Screen(cols: 32, rows: 6)
+  screen.markCommands = true
+  screen.defaultCursor(style: "underline", blink: false)
+  screen.feed(Data("\u{1b}]133;A\u{7}$ \u{1b}]133;B\u{7}echo hi\r\n\u{1b}]133;C\u{7}hi\r\n\u{1b}]133;D;0\u{7}".utf8))
+  screen.update()
+  #expect(screen.frame.shape == 2)
+  #expect(!screen.frame.blinking)
+  #expect(screen.cells[0].contains { $0.input && $0.text == "e" })
+  let command = try #require(screen.commands.first)
+  #expect(command.succeeded == true)
+  let last = try #require(command.output.last)
+  #expect(screen.selected(command.output.lowerBound...last).contains("hi"))
+  screen.feed(Data("\u{1b}[5 q".utf8))
+  screen.update()
+  #expect(screen.frame.shape == 0 && screen.frame.blinking)
+}

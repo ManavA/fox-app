@@ -150,6 +150,7 @@
         result.doneAlert = (settings["doneAlert"] as? String).flatMap(AlertMode.init)
         result.failedAlert = (settings["failedAlert"] as? String).flatMap(AlertMode.init)
         result.confirmThreadDelete = settings["confirmThreadDelete"] as? Bool
+        result.confirmTerminalClose = settings["confirmTerminalClose"] as? Bool
         result.confirmThreadUnpin = settings["confirmThreadUnpin"] as? Bool
         result.confirmThreadArchive = settings["confirmThreadArchive"] as? Bool
         result.sidebarProjectSortOrder = (settings["sidebarProjectSortOrder"] as? String).flatMap(ProjectSortOrder.init)
@@ -164,6 +165,41 @@
         result.language = settings["language"] as? String
         result.telemetryTier = (settings["telemetryTier"] as? String).flatMap(GeneralTelemetryTier.init)
         result.telemetryTierUpdatedAt = settings["telemetryTierUpdatedAt"] as? String
+        result.appLook = (settings["look"] as? String).flatMap(AppLook.init) ?? result.appLook
+        result.chatWidth = (settings["chatWidth"] as? String).flatMap(ChatWidth.init) ?? result.chatWidth
+        result.appearanceContrast = settings["appearanceContrast"] as? Int ?? result.appearanceContrast
+        result.glassOpacity = settings["glassOpacity"] as? Int ?? result.glassOpacity
+        result.sharedPanelWidth = settings["sharedPanelWidth"] as? Bool ?? result.sharedPanelWidth
+        result.htmlPreviewWidth = settings["htmlPreviewWidth"] as? String ?? result.htmlPreviewWidth
+        result.effortDisplay = settings["effortDisplay"] as? String ?? result.effortDisplay
+        result.mathRenderingEnabled = settings["mathRenderingEnabled"] as? Bool ?? result.mathRenderingEnabled
+        result.panelAnimationDurationMs = settings["panelAnimationDurationMs"] as? Int ?? result.panelAnimationDurationMs
+        result.environmentIdentificationMode = settings["environmentIdentificationMode"] as? String ?? result.environmentIdentificationMode
+        result.sidebarRowLayout = settings["sidebarRowLayout"] as? [String: [String]] ?? result.sidebarRowLayout
+        result.fontFamilySans = settings["fontFamilySans"] as? String ?? result.fontFamilySans
+        result.fontFamilyCode = settings["fontFamilyCode"] as? String ?? result.fontFamilyCode
+        result.fontFamilyComposer = settings["fontFamilyComposer"] as? String ?? result.fontFamilyComposer
+        result.fontFamilyTerminal = settings["fontFamilyTerminal"] as? String ?? result.fontFamilyTerminal
+        result.fontSizeInterface = settings["fontSizeInterface"] as? Int ?? result.fontSizeInterface
+        result.fontSizeCode = settings["fontSizeCode"] as? Int ?? result.fontSizeCode
+        result.fontSizePrompt = settings["fontSizePrompt"] as? Int ?? result.fontSizePrompt
+        result.fontSizeTerminal = settings["fontSizeTerminal"] as? Int ?? result.fontSizeTerminal
+        result.fontSmoothing = settings["fontSmoothing"] as? Bool ?? result.fontSmoothing
+        result.codeTheme = settings["codeTheme"] as? String ?? result.codeTheme
+        result.wordWrap = settings["wordWrap"] as? Bool ?? result.wordWrap
+        result.terminalThemeID = settings["terminalColors"] as? String ?? result.terminalThemeID
+        result.terminalReadableColors = settings["terminalReadableColors"] as? Bool ?? result.terminalReadableColors
+        result.terminalCursorStyle = settings["terminalCursorStyle"] as? String ?? result.terminalCursorStyle
+        result.terminalCursorBlink = settings["terminalCursorBlink"] as? Bool ?? result.terminalCursorBlink
+        result.terminalLook = settings["terminalLook"] as? Bool ?? result.terminalLook
+        result.confirmTerminalPaste = settings["confirmTerminalPaste"] as? Bool ?? result.confirmTerminalPaste
+        result.confirmTerminalClose = settings["confirmTerminalClose"] as? Bool ?? result.confirmTerminalClose
+        result.terminalOptionAsAlt = settings["terminalOptionAsAlt"] as? String ?? result.terminalOptionAsAlt
+        if let shortcut = settings["quickTerminalShortcut"], JSONSerialization.isValidJSONObject(shortcut),
+          let data = try? JSONSerialization.data(withJSONObject: shortcut)
+        {
+          result.quickTerminalShortcut = try? JSONDecoder().decode(AttentionShortcut.self, from: data)
+        }
         result.optionMeta = (settings["terminalOptionAsAlt"] as? Bool) ?? result.optionMeta
         result.timestampFormat = (settings["timestampFormat"] as? String).flatMap(TimestampFormat.init)
         result.attentionPanelEnabled = settings["attentionPanelEnabled"] as? Bool
@@ -173,10 +209,36 @@
           result.attentionPanelShortcut = try? JSONDecoder().decode(AttentionShortcut.self, from: data)
         }
         result.diffLayout = (settings["diffLayout"] as? String).flatMap(DiffLayoutPreference.init)
+        result.richTextComposer = settings["composerRichTextEnabled"] as? Bool
+        result.followUpBehavior = (settings["followUpBehavior"] as? String).flatMap(FollowUpBehavior.init)
+        result.showSkillsInSlashMenu = settings["showSkillsInSlashMenu"] as? Bool
+        result.sideThreadOpenTarget = (settings["sideThreadOpenTarget"] as? String).flatMap(SideThreadTarget.init)
+        result.fileLinkOpenTarget = (settings["fileLinkOpenTarget"] as? String).flatMap(FileLinkTarget.init)
+        result.showTabs = (settings["windowLayout"] as? String).map { $0 == "tabs" }
+        result.pinnedWorkspacePane = (settings["pinnedWorkspacePane"] as? String).flatMap(PinnedChatPane.init)
+        result.openChatAtLastMessage = settings["openThreadsAtLastUserMessage"] as? Bool
+        result.chatDetail = (settings["chatDetail"] as? String).flatMap(ChatDetail.init) ?? result.chatDetail
+        result.toolCallVisibility = (settings["toolCallVisibility"] as? String).flatMap(ToolCallVisibility.init)
+        result.diffIgnoreWhitespace = settings["diffIgnoreWhitespace"] as? Bool
+        result.diffFilesCollapsed = settings["diffFilesCollapsed"] as? Bool
+        result.diffColors = (settings["diffColorScheme"] as? String).flatMap(DiffColors.init)
+        result.proactivePanelsEnabled = settings["proactivePanelsEnabled"] as? Bool
+        result.pullRequestLinksOpenInApp = settings["pullRequestLinksOpenInApp"] as? Bool
+        result.screenReaderAnnouncements =
+          (settings["screenReaderAnnouncements"] as? String).flatMap(ScreenReaderAnnouncements.init)
+        result.screenReaderWindowTitle = settings["screenReaderWindowTitle"] as? Bool
         if let mode = (settings["sendShortcut"] as? String).flatMap(SendShortcut.init) {
           result.sendShortcut = mode
           result.sendReturn = mode != .modifier
         }
+      }
+      if let stored = storage?["t3.pullRequests.preferences"],
+        let preferences = try? JSONDecoder().decode(PullRequestListPreferences.self, from: Data(stored.utf8)) {
+        result.pullRequestList = preferences
+      }
+      if let stored = storage?["t3code:usage-page-preferences:v1"],
+        let preferences = try? JSONSerialization.jsonObject(with: Data(stored.utf8)) as? [String: Any] {
+        result.usageReportDays = preferences["windowDays"] as? Int
       }
       return result
     }

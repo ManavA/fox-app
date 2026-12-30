@@ -3,8 +3,8 @@ import FoxKit
 import UniformTypeIdentifiers
 
 extension Workspace {
-  func inspectFiles(path: String? = nil, line: Int? = nil) {
-    guard let remote = server as? any ProjectFilesReader, let panel = inspector("Files") else { return }
+  func inspectFiles(path: String? = nil, line: Int? = nil, chat: String? = nil) {
+    guard let remote = server as? any ProjectFilesReader, let panel = inspector("Files", chatID: chat) else { return }
     let files = ProjectFilesView(remote, chat: panel.chat, style: s,
       local: owner?.root.destination?.local == true)
     panel.files = files
@@ -29,6 +29,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   private let remote: any ProjectFilesReader
   private let chat: String
   private let local: Bool
+  private let contentsOnly: Bool
   private var style: Style
   private var cwd = ""
   private var root = [FileNode]()
@@ -43,16 +44,17 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   private let search = NSSearchField()
   let tree = NSOutlineView()
   private let listing = OverlayScroll()
-  private let detail = OverlayScroll.forText(wrap: false)
+  private lazy var detail = OverlayScroll.forText(wrap: style.wordWrap)
   let image = NSImageView()
   private let status: NSTextField
   private let open: ActionButton
 
-  init(_ remote: any ProjectFilesReader, chat: String, style: Style, local: Bool) {
+  init(_ remote: any ProjectFilesReader, chat: String, style: Style, local: Bool, contentsOnly: Bool = false) {
     self.remote = remote
     self.chat = chat
     self.style = style
     self.local = local
+    self.contentsOnly = contentsOnly
     status = style.label("", -2, style.muted)
     open = style.button(local ? NativeStrings.text("Open in Editor") : "Open in VS Code on Server") {}
     super.init(frame: .zero)
@@ -86,6 +88,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   deinit { load?.cancel(); preview?.cancel(); expansions.values.forEach { $0.cancel() } }
 
   func apply(_ style: Style) {
+    if self.style.wordWrap != style.wordWrap { detail.setWordWrap(style.wordWrap) }
     self.style = style
     tree.backgroundColor = style.panel
     status.textColor = style.muted
@@ -105,13 +108,18 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
       do {
         if !query.isEmpty { try await Task.sleep(for: .milliseconds(120)) }
         guard let cwd = await remote.directory(chat) else { throw FoxClientError.disconnected }
-        let result = try await remote.projectEntries(cwd: cwd, directory: nil, query: query)
         guard let self, !Task.isCancelled else { return }
         self.cwd = cwd
+        if contentsOnly, let path {
+          showFile(Self.relativePath(path, cwd: cwd), line: line)
+          return
+        }
+        let result = try await remote.projectEntries(cwd: cwd, directory: nil, query: query)
+        guard !Task.isCancelled else { return }
         root = result.entries.map(FileNode.init)
         tree.reloadData()
         status.stringValue = result.truncated ? "More files match. Refine your search." : ""
-        if let path { showFile(path, line: line) }
+        if let path { showFile(Self.relativePath(path, cwd: cwd), line: line) }
         let checkout = try? await remote.checkout(cwd)
         guard !Task.isCancelled else { return }
         changed = Set(checkout?.workingTree.files.map(\.path) ?? [])
@@ -197,6 +205,13 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     return paste
   }
 
+  static func relativePath(_ path: String, cwd: String) -> String {
+    let root = cwd.replacingOccurrences(of: "\\", with: "/")
+    let file = path.replacingOccurrences(of: "\\", with: "/")
+    let prefix = root.hasSuffix("/") ? root : root + "/"
+    return file.hasPrefix(prefix) ? String(file.dropFirst(prefix.count)) : file
+  }
+
   private func showFile(_ path: String, line: Int? = nil) {
     preview?.cancel()
     selectedPath = path
@@ -249,6 +264,12 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
 
   private func showSource(_ source: String, language: String) {
     guard let text = detail.documentView as? NSTextView else { return }
+    if ["md", "markdown"].contains(language), selectedLine == nil {
+      let item = ChatMessage.outgoing(id: "markdown-file", text: String(source.prefix(250_000)), attachments: [])
+      text.textStorage?.setAttributedString(style.rich(item, asMarkdown: true))
+      text.scrollToBeginningOfDocument(nil)
+      return
+    }
     text.textStorage?.setAttributedString(Self.numbered(source, style: style, language: language))
     if let line = selectedLine, line > 0 {
       let value = text.string as NSString
@@ -284,11 +305,14 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   override func layout() {
     super.layout()
     let w = bounds.width, h = bounds.height
-    let split = min(190, floor(w * 0.37))
+    search.isHidden = contentsOnly
+    listing.isHidden = contentsOnly
+    let split = contentsOnly ? 12 : min(190, floor(w * 0.37))
+    let top: CGFloat = contentsOnly ? 12 : 36
     put(search, 12, 3, w - 24, 26)
-    put(listing, 6, 36, split - 6, h - 72)
-    put(detail, split, 36, w - split - 7, h - 72)
-    put(image, split + 4, 39, w - split - 15, h - 78)
+    put(listing, 6, top, split - 6, h - top - 36)
+    put(detail, split, top, w - split - 7, h - top - 36)
+    put(image, split + 4, top + 3, w - split - 15, h - top - 42)
     let actionWidth = ceil(open.intrinsicContentSize.width) + 12
     put(status, 12, h - 31, w - actionWidth - 28, 24)
     put(open, w - actionWidth - 5, h - 31, actionWidth, 24)

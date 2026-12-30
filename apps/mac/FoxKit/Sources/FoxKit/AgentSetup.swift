@@ -59,6 +59,7 @@ package struct GitHubSignIn: Decodable, Sendable {
 struct SetupInput: Encodable, Sendable {
   var instanceId: String?
   var omitKeybindings: Bool?
+  var environmentThemes: Bool?
   var usageLimitSources: Bool?
   var workspaceSnapshotsOnDemand: Bool?
   var providerCatalogsOnDemand: Bool?
@@ -169,6 +170,12 @@ extension RemoteServer {
       "server.updateSettings",
       Input(
         providerInstanceMutation: .init(operation: operation, instanceId: instanceId, instance: instance)))
+  }
+
+  package func setUsageAccess(_ instanceId: String, driver: String, allowed: Bool) async throws {
+    try await updateSetupInstance(instanceId, driver: driver) {
+      $0["usageAccess"] = .string(allowed ? "allowed" : "denied")
+    }
   }
 
   package func enableSetupAgent(_ instanceId: String, driver: String) async throws {

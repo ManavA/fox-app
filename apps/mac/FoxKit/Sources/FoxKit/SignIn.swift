@@ -249,6 +249,12 @@ actor SignIn {
     }
   }
 
+  func chatPullRequestDiff(_ body: Data) async throws -> ChatPullRequestDiff {
+    try await renewIfNeeded()
+    let saved = try await credential()
+    return try await fetch("api/pull-requests/diff", token: saved.token, json: body)
+  }
+
   func voiceModels(action: VoiceModelAction?, id: String?) async throws -> VoiceModelCatalog {
     try await renewIfNeeded()
     let saved = try await credential()
@@ -335,7 +341,9 @@ actor SignIn {
         name: descriptor.label, version: descriptor.serverVersion,
         environmentID: descriptor.environmentId, protocolVersion: Wire.version,
         permissions: Set(identity.permissions ?? identity.scopes ?? []),
-        sessionID: identity.sessionId)
+        sessionID: identity.sessionId,
+        pagedSettledChats: descriptor.capabilities?.shellOlderSettled == true
+          && descriptor.capabilities?.shellThreadFamilies == true)
     )
   }
 

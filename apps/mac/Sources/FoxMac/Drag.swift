@@ -162,7 +162,7 @@ extension Workspace {
     cancelDrag()
     let offset = strip.convert(point, from: nil).x - (tabCells[tab]?.frame.minX ?? 0)
     dragSession = WorkspaceDrag(
-      tab: tab, pane: pane, point: point, width: tabWidth,
+      tab: tab, pane: pane, point: point, width: tabExtent(tab),
       offset: offset, order: tabs.ids)
   }
 
@@ -194,13 +194,13 @@ extension Workspace {
     if !bounds.contains(local) {
       drag.drop = .window
     } else if drag.inStrip, let index = drag.order.firstIndex(of: drag.tab) {
-      let center = documentX - drag.offset + (tabWidth - 2) / 2
+      let center = documentX - drag.offset + (drag.width - 2) / 2
       var destination = index
-      while destination > 0 && center < (CGFloat(destination) - 0.5) * tabWidth - 1 {
+      while destination > 0 && center < tabBoundary(destination - 1, order: drag.order) + tabExtent(drag.order[destination - 1]) / 2 {
         destination -= 1
       }
       while destination + 1 < drag.order.count
-        && center > (CGFloat(destination) + 1.5) * tabWidth - 1
+        && center > tabBoundary(destination + 1, order: drag.order) + tabExtent(drag.order[destination + 1]) / 2
       {
         destination += 1
       }
@@ -213,8 +213,8 @@ extension Workspace {
     } else if drag.pane != nil, header.frame.minY <= local.y && local.y < header.frame.maxY,
       local.x >= bar.frame.minX - 10 && local.x <= split.frame.minX
     {
-      let index = Int(max(0, documentX) / tabWidth)
-      drag.drop = .insert(min(tabs.ids.count, Int(max(0, documentX + tabWidth / 2) / tabWidth)))
+      let index = tabAt(documentX, order: tabs.ids)
+      drag.drop = .insert(tabAt(documentX, order: tabs.ids, byMidpoint: true))
       if bar.frame.contains(local), tabs.ids.indices.contains(index), tabs.ids[index] != drag.tab {
         let id = tabs.ids[index]
         if drag.dwell?.tab != id { drag.dwell = (id, now) }
@@ -293,7 +293,7 @@ extension Workspace {
         showDrop(cell.convert(cell.bounds, to: self).intersection(bar.frame))
       }
     case .insert(let index):
-      let boundary = convert(NSPoint(x: CGFloat(index) * tabWidth, y: 0), from: strip).x
+      let boundary = convert(NSPoint(x: tabBoundary(index, order: tabs.ids), y: 0), from: strip).x
       let x = min(bar.frame.maxX, max(bar.frame.minX, boundary))
       insertionMark.paint(s.accent, 1)
       insertionMark.layer?.zPosition = 5
@@ -445,6 +445,10 @@ extension Application: NSWindowDelegate {
     root.attention.refresh()
   }
   func windowWillClose(_ notification: Notification) {
+    if let composerHome, let id = destination?.environmentID {
+      save()
+      composerHome.composerPeers[id] = nil
+    }
     guard let parent else { return }
     parent.workspace.drafts.merge(workspace.drafts) { original, _ in original }
     parent.workspace.tabs.includeClosed(workspace.tabs)

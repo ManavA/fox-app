@@ -1,5 +1,6 @@
 #if !FOX_STORE
   import AppKit
+  import FoxKit
   @preconcurrency import AVFoundation
   @preconcurrency import Speech
 
@@ -11,6 +12,11 @@
     private var timer: Task<Void, Never>?
     private var captureID: UUID?
     private var stopping = false
+    private var heardSpeech = false
+    private(set) var feedback: String?
+    var status: String? { Self.status(saving: stopping, feedback: feedback) }
+    static func status(saving: Bool, feedback: String?) -> String? { saving ? "Saving…" : feedback }
+    static func completionNotice(heardSpeech: Bool) -> String? { heardSpeech ? nil : "No speech heard" }
     var active: Bool { captureID != nil }
     var changed: (() -> Void)?
     var result: ((String) -> Void)?
@@ -33,6 +39,8 @@
         recognizer.supportsOnDeviceRecognition
       else { report?("On-device dictation is unavailable for the current language."); return }
       let id = UUID()
+      feedback = nil
+      heardSpeech = false
       captureID = id
       changed?()
       authorization = Task { [weak self] in
@@ -65,10 +73,13 @@
         let failure = error != nil
         Task { @MainActor [weak self] in
           guard let self, captureID == id else { return }
-          if let text, !text.isEmpty { result?(text) }
-          if finished { cancel() }
+          if let text, !text.isEmpty {
+            heardSpeech = true
+            result?(text)
+          }
+          if finished { finish() }
           else if failure {
-            if stopping { cancel() } else { fail("Dictation ended. Try again from the composer.") }
+            if stopping || !heardSpeech { finish() } else { fail("Dictation ended. Try again from the composer.") }
           }
         }
       }
@@ -85,12 +96,18 @@
       audio.stop()
       audio.inputNode.removeTap(onBus: 0)
       request.endAudio()
+      changed?()
       timer?.cancel()
       timer = Task { [weak self] in
         try? await Task.sleep(for: .seconds(3))
         guard !Task.isCancelled else { return }
-        self?.cancel()
+        self?.finish()
       }
+    }
+
+    func finish() {
+      feedback = Self.completionNotice(heardSpeech: heardSpeech)
+      cancel()
     }
 
     func cancel() {
@@ -118,6 +135,34 @@
   }
 
   extension Conversation {
+    func refreshVoiceDownloads() {
+      guard let remote = server as? RemoteServer else { return }
+      Task {
+        let models = try? await remote.settingsVoiceModels()
+        let download = models?.models.first { ["downloading", "verifying"].contains($0.state) }
+        pendingVoiceDownload = download?.id
+        refresh()
+      }
+    }
+
+    func cancelComposerVoiceDownload() {
+      guard let remote = server as? RemoteServer else { return }
+      Task {
+        do {
+          try await cancelVoiceDownloadWith { id in
+            _ = try await remote.settingsVoiceModels(action: .cancel, id: id)
+          }
+        } catch { report?("Could not cancel the voice download.") }
+      }
+    }
+
+    func cancelVoiceDownloadWith(_ cancel: (String) async throws -> Void) async throws {
+      guard let id = pendingVoiceDownload else { return }
+      try await cancel(id)
+      if pendingVoiceDownload == id { pendingVoiceDownload = nil }
+      refresh()
+    }
+
     func toggleDictation() {
       if speech.active { speech.stop(); return }
       let base = editor.string
@@ -133,6 +178,7 @@
       speech.report = { [weak self] message in self?.report?(message) }
       speech.changed = { [weak self] in self?.refresh() }
       speech.start()
+      refreshVoiceDownloads()
     }
   }
 #endif

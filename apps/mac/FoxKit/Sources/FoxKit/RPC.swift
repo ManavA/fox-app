@@ -29,7 +29,7 @@ private final class Subscription {
   var id: String = ""
   init(_ feed: Feed) { self.feed = feed }
 
-  func start(_ shell: ShellProjection) throws -> String {
+  func start(_ shell: ShellProjection, pagedSettledChats: Bool) throws -> String {
     switch feed {
     case .setup(let tag, let payload, _): return try request(id, tag, payload)
     case .terminals: return try request(id, Wire.terminals, [String: String]())
@@ -37,6 +37,7 @@ private final class Subscription {
       return try request(
         id, Wire.shell,
         WireShellInput(
+          omitOlderSettled: pagedSettledChats ? true : nil,
           afterSequence: shell.cursor.after, eventLogId: shell.cursor.log,
           requestCompletionMarker: true))
     case .chat(let chat, _), .timeline(let chat, _):
@@ -121,6 +122,7 @@ actor Link {
   let model: FoxModel
   private let auth: SignIn
   private var shell = ShellProjection()
+  private var pagedSettledChats = false
   private let shellKey = UUID()
   private var observers: [UUID: AsyncThrowingStream<ShellState, Error>.Continuation] = [:]
   private var listeners: [UUID: AsyncStream<ConnectionState>.Continuation] = [:]
@@ -140,6 +142,18 @@ actor Link {
   private var lastChunk = [String: Data]()
   private var firstChunk = Set<String>()
   func directory(_ id: String) -> String? { shell.directory(id) }
+
+  @discardableResult
+  func mergeOlderSettled(_ page: OlderSettledPage, for shelf: OlderSettledShelf) throws -> [Chat] {
+    guard shell.state.olderSettled == shelf, page.snapshotSequence >= shelf.asOfSequence else {
+      throw FoxClientError.rejected("Refresh older chats")
+    }
+    let rows = shell.mergeOlderSettled(page)
+    if !rows.isEmpty {
+      for observer in observers.values { observer.yield(shell.state) }
+    }
+    return rows
+  }
   private var pending: [String: CheckedContinuation<Data, Error>] = [:]
   private var awaitingPong = false
 
@@ -234,7 +248,7 @@ actor Link {
   private func start(_ key: UUID, _ ws: URLSessionWebSocketTask) async throws {
     guard let sub = feeds[key], sub.id.isEmpty else { return }
     sub.id = next()
-    let frame = try sub.start(shell)
+    let frame = try sub.start(shell, pagedSettledChats: pagedSettledChats)
     try await ws.send(.string(frame))
   }
 
@@ -402,6 +416,12 @@ actor Link {
   }
 
   private func serve(_ ws: URLSessionWebSocketTask, _ info: ServerInfo) async throws {
+    #if os(macOS)
+      if pagedSettledChats != info.pagedSettledChats {
+        pagedSettledChats = info.pagedSettledChats
+        shell.cursor = Cursor()
+      }
+    #endif
     awaitingPong = true
     try await ws.send(.string(#"{"_tag":"Ping"}"#))
     let heartbeat = Task {
@@ -528,6 +548,11 @@ actor Link {
 }
 
 extension Link {
+  func chatPullRequestDiff(_ body: Data) async throws -> ChatPullRequestDiff {
+    guard stopped == nil else { throw FoxClientError.disconnected }
+    return try await auth.chatPullRequestDiff(body)
+  }
+
   func voiceModels(action: VoiceModelAction?, id: String?) async throws -> VoiceModelCatalog {
     guard stopped == nil else { throw FoxClientError.disconnected }
     return try await auth.voiceModels(action: action, id: id)

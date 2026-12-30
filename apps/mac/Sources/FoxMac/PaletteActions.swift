@@ -242,7 +242,7 @@ extension Workspace {
           let children = self?.shell.chats.filter { $0.parentID == chat.id } ?? []
           return Palette.Level(prompt: "Search subagents…", commands: children.map { child in
             Command("Subagents", child.title, icon: "person.crop.circle", chatID: child.id) { [weak self] in
-              self?.openPaletteChat(child.id)
+              self?.openSideThread(child.id)
             }
           })
         }))
@@ -499,7 +499,7 @@ extension Workspace {
     return prefix + (prefix.hasSuffix("/") ? "" : "/") + relative.joined(separator: "/")
   }
 
-  private func sharePaletteChat(_ chat: Chat, via remote: RemoteServer) {
+  func sharePaletteChat(_ chat: Chat, via remote: RemoteServer) {
     guard let window else { return }
     let alert = NSAlert()
     alert.messageText = "Share “" + chat.title + "” with a guest?"

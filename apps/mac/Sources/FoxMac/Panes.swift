@@ -91,18 +91,27 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       updateChrome()
       return
     }
+    let base = prefs.appearanceTerminalTheme(s)
     #if FOX_STORE
-      term.theme = s.terminalTheme
+      term.theme = base
     #else
-      let base = (prefs.terminalColors ?? .matchTheme).theme(s)
-      term.theme = prefs.importedTerminalLook?.apply(to: base) ?? base
+      if prefs.terminalThemeID == nil, let imported = prefs.importedTerminalLook {
+        term.theme = imported.apply(to: base, ensureReadable: prefs.terminalReadableColors != false)
+      } else {
+        term.theme = base
+      }
       term.alternatePrefix = prefs.terminalPrefixSpace == true
       terminalMenu?.contentTintColor = s.muted
     #endif
     updateChrome()
     term.prefixEnabled = prefs.terminalPrefix == true
-    term.optionAsMeta = prefs.optionMeta == true
-    term.setTypography(family: prefs.terminalFont ?? "Menlo", size: prefs.terminalFontSize ?? 14)
+    term.optionAsMeta = prefs.terminalOptionAsAlt == nil && prefs.optionMeta == true
+    term.optionAsAlt = prefs.terminalOptionAsAlt ?? "off"
+    term.confirmPaste = prefs.confirmTerminalPaste != false
+    term.grayscaleFonts = s.fontSmoothing
+    term.cursorStyle = prefs.terminalCursorStyle ?? "block"
+    term.cursorBlink = prefs.terminalCursorBlink != false
+    term.setTypography(family: s.terminalFont().fontName, size: Int(s.terminalSize))
     paint(NSColor(rgb: Int(term.theme.background)))
     hints.font = s.font(-3, .medium, mono: true)
     hints.textColor = s.accent
@@ -364,7 +373,20 @@ extension Workspace {
     needsLayout = true
     focus(key)
   }
-  func addTerminal(tab: Bool = false, down: Bool = false, agent: NativeAgent? = nil) {
+  func toggleTerminalDrawer() {
+    guard let chat = contextChat, !openingDrawer else { return }
+    if let pane = drawerPanes[chat.id] {
+      if leaves.contains(pane) {
+        closePane(pane)
+      } else {
+        showPanel(pane, down: true)
+      }
+      return
+    }
+    addTerminal(down: true, drawer: true)
+  }
+
+  func addTerminal(tab: Bool = false, down: Bool = false, agent: NativeAgent? = nil, drawer: Bool = false) {
     guard connected,
       let chat = contextChat,
       let folder = shell.projects.first(where: { $0.id == chat.projectID })
@@ -385,6 +407,7 @@ extension Workspace {
     let mount = { [weak self] in
       guard let self else { return }
       let pane = Pane.terminal(chat.id, ref.terminalID)
+      if drawer { self.drawerPanes[chat.id] = pane; self.openingDrawer = false }
       #if !FOX_STORE
         let fits = down || self.bounds.width >= 860
       #else
@@ -400,7 +423,9 @@ extension Workspace {
       }
     }
     if live {
+      if drawer { openingDrawer = true }
       Task {
+        defer { if drawer { openingDrawer = false } }
         let path: String
         if let remote = server as? RemoteServer {
           guard let directory = await remote.directory(chat.id) else {
@@ -411,7 +436,10 @@ extension Workspace {
         } else {
           path = folder.path
         }
-        dispatch(.openTerminal(ref, cwd: path, size: .init(cols: 90, rows: 28)), then: mount)
+        do {
+          try await server.send(.openTerminal(ref, cwd: path, size: .init(cols: 90, rows: 28)))
+          mount()
+        } catch { report(error.localizedDescription) }
       }
     } else {
       mount()
@@ -463,9 +491,13 @@ extension Workspace {
     focus(value)
   }
   func closePane(_ value: Pane) {
+    closeTerminals(in: [value]) { [weak self] in self?.removePane(value) }
+  }
+
+  private func removePane(_ value: Pane) {
     guard let id = tabs.active, let tree = tabs.layout else { return }
     guard let next = tree.removing(value) else {
-      close(id)
+      removeTabs([id])
       return
     }
     zoomed = nil
@@ -480,6 +512,9 @@ extension Workspace {
       host = PaneView(conversation(id), "Chat", s)
     case .web, .browser:
       let browser = Browser(s)
+      #if FOX_STORE
+        browser.allowsChatPreview = p.pinnedWorkspacePane == .preview
+      #endif
       host = PaneView(browser, "Browser", s)
     case .terminal(let chat, let id):
       let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 580, height: 360))
@@ -524,6 +559,9 @@ extension Workspace {
           if let number = Int(keyName) { self.selectTabNumber(number) }
         }
       }
+      view.commandMarks = terminalAppearance.terminalCommandMarks != false
+      view.highlightInput = terminalAppearance.terminalInputHighlighting != false
+      view.historyLines = terminalAppearance.terminalHistoryLines ?? 5_000
       if live {
         view.connect(server.terminal(.init(chatID: chat, terminalID: id), size: view.terminalSize))
       }

@@ -7,6 +7,106 @@ import Testing
 
 @MainActor
 struct NativeThemeTests {
+  @Test(arguments: [Mode.light, .dark])
+  func sharedChromeUsesRaisedSelectionAndSoftHairlines(_ mode: Mode) {
+    var preferences = Preferences()
+    preferences.mode = mode
+    let style = Style(preferences, offscreen: true)
+    #expect(style.activeTab != style.pressed)
+    #expect(style.sidebarSelected != style.activeTab)
+    #expect(style.windowLine != style.codeLine)
+    #expect(style.composerLine.contrast(with: style.composerSurface) > 1.1)
+    #expect(style.sidebarAdditionalSelection != style.sidebarSelected)
+    #expect(style.tabEdge.contrast(with: style.activeTab) < 1.5)
+    #expect(style.windowLine.contrast(with: style.canvas) < style.line.contrast(with: style.canvas))
+    let conversation = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
+    #expect(conversation.composer.layer?.cornerRadius == Measures.composerRadius)
+    #expect(conversation.composer.layer?.borderColor == style.composerLine.cgColor)
+    let highlights = conversation.composer.layer?.sublayers?.compactMap { $0 as? CAShapeLayer } ?? []
+    let gradients = conversation.composer.layer?.sublayers?.compactMap { $0 as? CAGradientLayer } ?? []
+    if mode == .light {
+      #expect(style.composerLine == style.line)
+      #expect(highlights.isEmpty && gradients.isEmpty)
+    } else {
+      #expect(style.composerLine != style.windowLine)
+      #expect(highlights.first?.strokeColor == style.composerHighlight?.cgColor)
+      #expect(gradients.first?.colors?.count == 2)
+      #expect(style.composerBottom != style.composerSurface)
+    }
+    #expect(conversation.composer.layer?.borderWidth == Measures.hairline(in: nil))
+    #expect(Measures.hairline(scale: 2) == 0.5)
+    #expect(Measures.hairline(scale: 1) == 1)
+    #expect(style.chromeFill(selected: true, hovering: true) == style.activeTab)
+    #expect(style.chromeFill(selected: false, hovering: true) == style.hover)
+    #expect(style.chromeFill(selected: false, hovering: false) == .clear)
+    #expect(style.chromeFill(selected: true, hovering: true, pressing: true) == style.pressed)
+  }
+
+  @Test func workspaceWordmarkOpensHomeWithoutDuplicatingTheDraft() throws {
+    let app = Application(server: FixtureServer(), live: false)
+    defer { app.main.close() }
+    let workspace = app.workspace
+    workspace.update(.init(
+      projects: [.init(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+      chats: [.init(id: "distance", projectID: "trail", title: "Fix the distance function",
+        status: .idle, updatedAt: .distantPast)]))
+    workspace.open("distance")
+    let home = workspace.sidebarName
+    #expect(home.title == "Fox")
+    #expect(home.accessibilityRole() == .link)
+    #expect(home.becomeFirstResponder())
+    home.performClick(nil)
+    let draft = try #require(workspace.focused)
+    #expect(draft.isHero)
+    #expect(draft.draft.newChat?.projectID == "trail")
+    home.performClick(nil)
+    #expect(workspace.focused === draft)
+  }
+
+  @Test func collapsedProjectCountOnlyIncludesHiddenChats() {
+    var preferences = Preferences()
+    preferences.boringSidebarEnabled = true
+    let sidebar = SourceList(Style(preferences))
+    let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+    sidebar.opened = [trail.id]
+    let chats = [
+      Chat(id: "distance", projectID: trail.id, title: "Fix the distance function",
+        status: .idle, updatedAt: .distantPast),
+      Chat(id: "tests", projectID: trail.id, title: "Check both argument orders",
+        status: .idle, updatedAt: .distantPast),
+    ]
+    sidebar.update(.init(projects: [trail], chats: chats), "distance")
+    #expect(sidebar.entries.first { $0.project?.id == trail.id }?.countLabel == nil)
+    sidebar.toggleProject(trail.id)
+    #expect(sidebar.entries.first { $0.project?.id == trail.id }?.countLabel == "1")
+    #expect(sidebar.entries.contains { $0.chat?.id == "distance" })
+    #expect(!sidebar.entries.contains { $0.chat?.id == "tests" })
+  }
+
+  @Test func sidebarListSwitchChangesTheCurrentWindowWithoutSavingPreferences() throws {
+    let application = Application(server: FixtureServer(), live: false)
+    defer { application.main.close() }
+    let workspace = application.workspace
+    var preferences = Preferences()
+    preferences.boringSidebarEnabled = true
+    workspace.apply(preferences)
+    workspace.update(.init(
+      projects: [.init(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+      chats: [.init(id: "distance", projectID: "trail", title: "Fix the distance function",
+        status: .idle, updatedAt: .distantPast)]))
+    workspace.layoutSubtreeIfNeeded()
+    let button = try #require(workspace.rail.subviews.compactMap { $0 as? ActionButton }
+      .first { $0.accessibilityLabel() == "Show project folders" })
+    #expect(workspace.sidebar.entries.contains { $0.name == "Idle" })
+    button.performClick(nil)
+    #expect(workspace.sidebar.entries.contains { $0.name == "trail-map" })
+    #expect(button.accessibilityLabel() == "List agents by state")
+    #expect(workspace.p.boringSidebarEnabled == true)
+    #expect(workspace.p.sidebarAgentsByState == nil)
+    button.performClick(nil)
+    #expect(workspace.sidebar.entries.contains { $0.name == "Idle" })
+  }
+
   @Test func paperUpdatesTheWindowAndSettingsInDarkMode() throws {
     _ = NSApplication.shared
     let application = Application(server: FixtureServer(), live: false)
@@ -153,6 +253,7 @@ struct NativeThemeTests {
     }
     let actionColumns = try #require(columns.first)
     #expect(Set(columns).count == 1)
+    workspace.sidebarListSwitch.performClick(nil)
     let sidebar = workspace.sidebar
     for row in [
       try #require(sidebar.entries.firstIndex { $0.project != nil }),
@@ -166,7 +267,7 @@ struct NativeThemeTests {
       if let rowAction {
         let icon = try #require(rowAction.subviews.compactMap { $0 as? NSImageView }.first { $0.image != nil })
         #expect(icon.convert(.zero, to: workspace.rail).x == actionColumns[0])
-        #expect(label.convert(.zero, to: workspace.rail).x == actionColumns[1])
+        #expect(label.convert(.zero, to: workspace.rail).x - actionColumns[1] == 8)
       } else {
         #expect(cell.subviews.compactMap { $0 as? NSImageView }.isEmpty)
         #expect(label.convert(.zero, to: workspace.rail).x > actionColumns[1])
@@ -195,8 +296,12 @@ struct NativeThemeTests {
     paper.performClick(nil)
     #expect(workspace.p.look == .paper)
     #expect(try card(Look.paper.label).state == .on)
-    #expect(try card("Light").state == .on)
-    #expect(try !card("Dark").isEnabled)
+    #expect(try card("System").state == .on)
+    #expect(try card("Dark").isEnabled)
+    try card("Dark").performClick(nil)
+    #expect(workspace.p.mode == .dark)
+    #expect(!workspace.s.dark)
+    #expect(try card("Dark").state == .on)
   }
 
 }
@@ -226,19 +331,19 @@ extension NativeThemeTests {
       check("choose agent", chooserInk, composerColor)
       check("composer hint", hintInk, composerColor)
       check("active tab", s.text, s.activeTab)
-      check("inactive tab", s.muted, s.sidebar)
-      check("tab edge", s.tabEdge, s.sidebar, 3)
-      check("header icon", s.text, s.sidebar, 3)
+      check("inactive tab", s.muted, s.titlebarSurface)
+      check("focus indicator", s.accent, s.sidebar, 3)
+      check("header icon", s.muted, s.titlebarSurface, 3)
       for background in [s.hover, s.pressed] {
         check("interactive tab", s.muted, background)
         check("interactive icon", s.text, background, 3)
       }
       for grain in [0, 0xffffff] {
         let renderedSidebar = s.sidebar.mixed(
-          toward: NSColor(rgb: grain), amount: 4.0 / 255)
+          toward: NSColor(rgb: grain), amount: s.sidebarGrainOpacity)
         check("sidebar title", s.sidebarText, renderedSidebar)
         check("sidebar muted text", s.sidebarMuted, renderedSidebar)
-        check("sidebar icon", s.text, renderedSidebar, 3)
+        check("sidebar icon", s.sidebarMuted, renderedSidebar, 3)
         check("sidebar logo", s.logoInk, renderedSidebar, 3)
       }
       check("sidebar hover title", s.sidebarText, s.hover)
@@ -268,8 +373,11 @@ extension NativeThemeTests {
       check("active tab close icon", s.muted, s.activeTab, 3)
       check("selected sidebar title", s.sidebarText, s.sidebarSelected)
       check("selected sidebar muted text", s.sidebarMuted, s.sidebarSelected)
+      check("additional sidebar selection title", s.sidebarText, s.sidebarAdditionalSelection)
+      check("additional sidebar selection metadata", s.sidebarMuted, s.sidebarAdditionalSelection)
       check("message text", s.text, s.message)
       check("button text on accent", s.onAccent, s.accent)
+      check("button text on accent hover", s.onAccent, s.sendHover)
       check("inline code", s.inlineCode, s.inlineCodeSurface)
       check("linked inline code", s.inlineLink, s.inlineCodeSurface)
       check("selected sidebar hover title", s.sidebarText, s.pressed)
@@ -278,6 +386,7 @@ extension NativeThemeTests {
       check("transcript link", s.accent, s.canvas)
       check("approval command", s.approvalCodeInk, s.approvalCodeSurface)
       check("code label", s.codeMuted, s.codeBackground)
+      check("code header", s.codeMuted, s.codeHeader)
       check("code button hover", s.codeMuted, s.hover, 3)
       check("code button pressed", s.codeMuted, s.pressed, 3)
       for background in [s.codeBackground, s.canvas, s.panel] {
@@ -372,14 +481,15 @@ extension NativeThemeTests {
     #expect(command == style.code["function"])
   }
 
-  @Test func tableAlignmentAndInlineCode() throws {
+  @Test(arguments: [CGFloat(1), CGFloat(2)])
+  func tableAlignmentAndInlineCode(_ scale: CGFloat) throws {
     let style = Style(Preferences(), offscreen: true)
     let value = style.rich(
       .init(
         id: "table", role: .assistant,
         text:
           "Result follows.\n\n| Call | Result | Name | Note |\n| --- | --- | --- | ---: |\n| `distance()` | 5 | Map | Passed |",
-        createdAt: .distantPast))
+        createdAt: .distantPast), tableRule: 1 / scale)
     for (word, alignment) in [
       ("Result", NSTextAlignment.right), ("5", .right), ("Map", .left), ("Note", .right),
     ] {
@@ -392,7 +502,7 @@ extension NativeThemeTests {
       #expect(block.width(for: .border, edge: .minX) == 0)
       #expect(block.width(for: .border, edge: .maxX) == 0)
       #expect(block.width(for: .border, edge: .minY) == 0)
-      #expect(block.width(for: .border, edge: .maxY) == 1)
+      #expect(block.width(for: .border, edge: .maxY) == 1 / scale)
     }
     let firstCell = (value.string as NSString).range(of: "Call")
     let paragraph = try #require(
@@ -422,6 +532,7 @@ extension NativeThemeTests {
         createdAt: .distantPast))
     func ink(_ word: String, options: NSString.CompareOptions = []) throws -> NSColor {
       let range = (value.string as NSString).range(of: word, options: options)
+      try #require(range.location != NSNotFound)
       return try #require(
         value.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor)
     }
@@ -430,10 +541,21 @@ extension NativeThemeTests {
       try ink("'clean'")
         == style.code["string"]?.readable(on: [style.inlineCodeSurface]))
     #expect(try ink("42") == style.code["number"]?.readable(on: [style.inlineCodeSurface]))
-    for path in ["Sources/file.swift", "/sample/My Docs/file.swift"] {
-      #expect(try ink(path) == style.blue.readable(on: [style.inlineCodeSurface]))
+    #expect(try ink("file.swift") == style.blue)
+    let rendered = TranscriptText()
+    _ = rendered.bind(value, width: 420)
+    let chip = (value.string as NSString).range(of: "Math.abs(a - b)").location
+    let storage = try #require(rendered.textStorage)
+    #expect(storage.attribute(.backgroundColor, at: chip, effectiveRange: nil) == nil)
+    #expect(storage.attribute(.transcriptChip, at: chip, effectiveRange: nil) as? NSColor == style.inlineCodeSurface)
+    #expect(storage.string == value.string)
+
+    var paths = [String]()
+    value.enumerateAttribute(.link, in: NSRange(location: 0, length: value.length)) { link, _, _ in
+      if let url = link as? URL, let file = TranscriptFileLink(url: url) { paths.append(file.path) }
     }
-    #expect(style.inlineCode != style.text)
+    #expect(paths == ["Sources/file.swift", "/sample/My Docs/file.swift"])
+    #expect(value.attribute(.attachment, at: (value.string as NSString).range(of: "\u{FFFC}").location, effectiveRange: nil) is NSTextAttachment)
     for value in ["Math.abs(a - b)", "origin/main", "z-ai/glm-5.3", "patches/subdir/"] {
       #expect(try ink(value) == style.inlineCode)
     }
@@ -468,8 +590,8 @@ extension NativeThemeTests {
         proposal: nil, groupCount: nil, showGroup: false, toggleGroup: {}, failure: nil,
         toggle: {}, respond: { _ in })
       let bubble = row.subviews[0].frame
-      #expect(bubble.maxX == 584)
-      let cap: CGFloat = (width - 32) * 0.75
+      #expect(bubble.minX == Measures.chatInset(for: width))
+      let cap = width - 2 * Measures.chatInset(for: width)
       #expect(short ? bubble.width < 140 : bubble.width == cap)
     }
   }
@@ -564,6 +686,15 @@ extension NativeThemeTests {
     conversation.refresh()
     #expect(conversation.send.isEnabled)
     #expect(conversation.send.layer?.backgroundColor == conversation.s.accent.cgColor)
-    #expect(conversation.send.layer?.cornerRadius == 15)
+    #expect(conversation.send.layer?.cornerRadius == Measures.sendSize / 2)
+    conversation.send.interaction?(true, false)
+    let hover = conversation.send.layer?.backgroundColor
+    #expect(hover != conversation.s.accent.cgColor)
+    conversation.send.highlight(true)
+    #expect(conversation.send.layer?.backgroundColor != hover)
+    #expect(conversation.send.layer?.borderWidth == 0)
+    conversation.send.highlight(false)
+    #expect(conversation.send.layer?.borderWidth == Measures.hairline(in: nil))
+    #expect(conversation.send.layer?.backgroundColor == conversation.s.accent.cgColor)
   }
 }

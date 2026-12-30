@@ -97,3 +97,15 @@ import Testing
   let altered = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "YWJj", with: "ZGVm").utf8)
   #expect(try JSONDecoder().decode(ConnectHostRequest.self, from: altered).code == nil)
 }
+
+@Test func appearanceHTMLToolOutputUsesThePublishedAttachment() throws {
+  let data = Data("""
+    {"id":"distance","type":"dynamic_tool","status":"completed","toolName":"mcp__t3__html_render",
+     "output":{"htmlRender":{"attachmentId":"trail-map","title":"Trail map","height":420}}}
+    """.utf8)
+  let item = try JSONDecoder().decode(WireItem.self, from: data)
+  let render = try #require(item.row?.htmlRender)
+  #expect(render.attachmentId == "trail-map")
+  #expect(render.title == "Trail map")
+  #expect(render.height == 420)
+}

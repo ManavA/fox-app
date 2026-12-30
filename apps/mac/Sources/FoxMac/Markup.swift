@@ -2,7 +2,7 @@ import AppKit
 import FoxKit
 
 extension Style {
-  func rich(_ message: ChatMessage, asMarkdown: Bool = false) -> NSAttributedString {
+  func rich(_ message: ChatMessage, asMarkdown: Bool = false, tableRule: CGFloat = Measures.hairline(in: nil)) -> NSAttributedString {
     if message.role == .diff { return highlight(message.text, language: "diff") }
     if message.isCommand == true || message.requestKind == "command" {
       return highlight(message.text, language: "shell")
@@ -21,6 +21,27 @@ extension Style {
     var gap = false
     while index < lines.count {
       let line = lines[index]
+      if markdown, mathRendering {
+        let opening = line.trimmingCharacters(in: .whitespaces)
+        if opening == "$$" || opening == #"\["# {
+          let closing = opening == "$$" ? "$$" : #"\]"#
+          if let end = lines.dropFirst(index + 1).firstIndex(where: {
+            $0.trimmingCharacters(in: .whitespaces) == closing
+          }) {
+            let expression = lines[(index + 1)..<end].joined(separator: " ")
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.paragraphSpacingBefore = 6
+            paragraph.paragraphSpacing = 6
+            paragraph.alignment = .center
+            let attrs: [NSAttributedString.Key: Any] = [.font: font(), .foregroundColor: text, .paragraphStyle: paragraph]
+            body.append(AppearanceMath.render(expression, font: font(), attributes: attrs))
+            body.append(NSAttributedString(string: "\n", attributes: attrs))
+            index = end + 1
+            gap = true
+            continue
+          }
+        }
+      }
       if markdown, index + 1 < lines.count,
         let header = Self.tableCells(line), let separators = Self.tableCells(lines[index + 1]),
         header.count == separators.count, separators.allSatisfy(Self.isTableSeparator)
@@ -33,7 +54,7 @@ extension Style {
           rows.append(cells)
           index += 1
         }
-        appendTable(rows, separators: separators, to: body)
+        appendTable(rows, separators: separators, rule: tableRule, to: body)
         gap = true
         continue
       }
@@ -43,7 +64,7 @@ extension Style {
         continue
       }
       let paragraph = NSMutableParagraphStyle()
-      paragraph.lineSpacing = markdown ? 5 : 3
+      paragraph.lineSpacing = markdown ? 6 : 3
       paragraph.paragraphSpacingBefore = gap && body.length > 0 ? 9 : 0
       gap = false
       var content = line
@@ -75,7 +96,12 @@ extension Style {
         paragraph.paragraphSpacing = 4
         content = bullet + "\t" + input.substring(from: NSMaxRange(list.range))
       }
+      let firstCharacter = body.length
       appendLine(content, font: face, paragraph: paragraph, markdown: true, to: body)
+      if content.hasPrefix("•\t") {
+        body.addAttribute(.font, value: face.withSize(face.pointSize + Measures.bulletTypeIncrease),
+          range: NSRange(location: firstCharacter, length: 1))
+      }
     }
     if body.length > 0 { body.deleteCharacters(in: NSRange(location: body.length - 1, length: 1)) }
     if message.streaming {
@@ -86,12 +112,11 @@ extension Style {
   }
 
   func searchText(_ item: ChatMessage) -> [String] {
-    if item.role == .assistant, !item.text.hasPrefix("<think>"),
-      item.text.contains("```") || item.text.contains("![")
+    if item.role == .assistant, !item.text.hasPrefix("<think>"), !item.text.isEmpty
     {
       return Block.split(item.text).compactMap { part in
         switch part {
-        case .prose(let text):
+        case .prose(let text), .table(let text):
           var segment = item
           segment.text = text
           return rich(segment).string
@@ -119,7 +144,7 @@ extension Style {
     for part in Block.split(content.text) {
       if value.length > 0 { value.append(NSAttributedString(string: "\n\n")) }
       switch part {
-      case .prose(let text):
+      case .prose(let text), .table(let text):
         content.text = text
         value.append(rich(content, asMarkdown: true))
       case .code(let language, let source):
@@ -152,7 +177,7 @@ extension Style {
   private static let numericCell = try! NSRegularExpression(
     pattern: #"^[+−-]?(?:\p{Sc}\s*)?\d+(?:(?:[,.]\d+)+)?(?:[eE][+-]?\d+)?(?:\s*%)?$"#)
 
-  private static func tableCells(_ line: String) -> [String]? {
+  nonisolated static func tableCells(_ line: String) -> [String]? {
     let line = line.trimmingCharacters(in: .whitespaces)
     guard line.contains("|") else { return nil }
     var cells = [String]()
@@ -185,14 +210,14 @@ extension Style {
     return cells.isEmpty ? nil : cells
   }
 
-  private static func isTableSeparator(_ value: String) -> Bool {
+  nonisolated static func isTableSeparator(_ value: String) -> Bool {
     value.contains("-")
       && value.drop(while: { $0 == ":" }).reversed()
         .drop(while: { $0 == ":" }).allSatisfy { $0 == "-" }
   }
 
   private func appendTable(
-    _ rows: [[String]], separators: [String], to body: NSMutableAttributedString
+    _ rows: [[String]], separators: [String], rule: CGFloat, to body: NSMutableAttributedString
   ) {
     let table = NSTextTable()
     table.numberOfColumns = separators.count
@@ -216,14 +241,14 @@ extension Style {
       for (column, cell) in cells.enumerated() {
         let block = NSTextTableBlock(
           table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
-        block.setWidth(8, type: .absoluteValueType, for: .padding)
+        block.setWidth(Measures.tablePadding, type: .absoluteValueType, for: .padding)
         if column == 0 { block.setWidth(0, type: .absoluteValueType, for: .padding, edge: .minX) }
         block.setWidth(
-          row == 0 && followsText ? 17 : 5, type: .absoluteValueType, for: .padding,
+          row == 0 && followsText ? 17 : Measures.tablePadding, type: .absoluteValueType, for: .padding,
           edge: .minY)
-        block.setWidth(5, type: .absoluteValueType, for: .padding, edge: .maxY)
-        block.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
-        block.setBorderColor(line.withAlphaComponent(0.45), for: .maxY)
+        block.setWidth(Measures.tablePadding, type: .absoluteValueType, for: .padding, edge: .maxY)
+        block.setWidth(rule, type: .absoluteValueType, for: .border, edge: .maxY)
+        block.setBorderColor(windowLine, for: .maxY)
         let paragraph = NSMutableParagraphStyle()
         paragraph.textBlocks = [block]
         paragraph.alignment = alignments[column]
@@ -245,6 +270,7 @@ extension Style {
     #"(?::[0-9]+(?::[0-9]+)?|#L[0-9]+(?:-L[0-9]+)?)$"#)
 
   private static func isInlinePath(_ value: String) -> Bool {
+    guard !value.contains("://"), value.lowercased() != "node.js" else { return false }
     let normalized = value.replacingOccurrences(of: "\\", with: "/")
     let path = normalized.replacing(Self.inlineFilePosition, with: "")
     guard !path.contains(where: { "`<>?#*".contains($0) }),
@@ -268,20 +294,64 @@ extension Style {
       && !path.contains(where: { "&',!%".contains($0) })
   }
 
+  private func appendFile(
+    _ file: TranscriptFileLink, font: NSFont, attributes: [NSAttributedString.Key: Any],
+    to body: NSMutableAttributedString
+  ) {
+    let size = Measures.codeBadgeSize
+    let fill = canvas.mixed(toward: blue, amount: 0.18)
+    let ink = blue.readable(on: [fill])
+    let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { bounds in
+      fill.setFill()
+      NSBezierPath(roundedRect: bounds, xRadius: Measures.fileBadgeRadius, yRadius: Measures.fileBadgeRadius).fill()
+      let face = NSFont.systemFont(ofSize: Measures.codeBadgeType, weight: .medium)
+      let attributes: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink]
+      let mark = file.badge as NSString
+      let markSize = mark.size(withAttributes: attributes)
+      mark.draw(at: NSPoint(x: (size - markSize.width) / 2, y: (size - markSize.height) / 2),
+        withAttributes: attributes)
+      return true
+    }
+    let attachment = NSTextAttachment()
+    attachment.image = image
+    attachment.bounds = NSRect(x: 0, y: (font.xHeight - size) / 2, width: size, height: size)
+    let tile = NSMutableAttributedString(attachment: attachment)
+    tile.addAttributes(attributes, range: NSRange(location: 0, length: tile.length))
+    body.append(tile)
+    body.append(NSAttributedString(string: "\u{202F}" + file.label, attributes: attributes))
+  }
+
   private func appendLine(
     _ line: String, font face: NSFont, paragraph: NSParagraphStyle, markdown: Bool,
-    to body: NSMutableAttributedString
+    to body: NSMutableAttributedString, allowMath: Bool = true
   ) {
     let base: [NSAttributedString.Key: Any] = [
       .font: face, .foregroundColor: text, .paragraphStyle: paragraph,
     ]
+    if markdown, allowMath, mathRendering, line.contains("$") || line.contains("\\[") || line.contains("\\(") {
+      let segments = AppearanceMath.segments(line)
+      if segments.contains(where: \.equation) {
+        for segment in segments {
+          if segment.equation {
+            body.append(AppearanceMath.render(segment.text, font: face, attributes: base))
+          } else {
+            let prose = NSMutableAttributedString()
+            appendLine(segment.text, font: face, paragraph: paragraph, markdown: true, to: prose, allowMath: false)
+            if prose.length > 0 { prose.deleteCharacters(in: NSRange(location: prose.length - 1, length: 1)) }
+            body.append(prose)
+          }
+        }
+        body.append(NSAttributedString(string: "\n", attributes: base))
+        return
+      }
+    }
     if markdown, line.contains(where: { "*_[]`~".contains($0) }),
       let parsed = try? AttributedString(
         markdown: line, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
     {
       for run in parsed.runs {
         var attrs = base
-        var value = String(parsed[run.range].characters)
+        let value = String(parsed[run.range].characters)
         let intent = run.inlinePresentationIntent
         if intent?.contains(.stronglyEmphasized) == true {
           attrs[.font] = font(face.pointSize - size, .semibold)
@@ -295,28 +365,56 @@ extension Style {
           attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
           attrs[.toolTip] = link.absoluteString
           if webAddress(link.absoluteString) != nil { attrs[.link] = link }
+          else if Self.isInlinePath(link.absoluteString), let file = TranscriptFileLink(link.absoluteString) {
+            attrs[.link] = file.url
+            attrs[.foregroundColor] = blue
+            attrs[.underlineStyle] = nil
+            appendFile(file, font: face, attributes: attrs, to: body)
+            continue
+          } else if ChatLink(link.relativeString) != nil {
+            attrs[.link] = link.relativeString
+          }
         }
         if isCode {
-          attrs[.font] = font(-1, mono: true)
+          attrs[.font] = font(face.pointSize * Measures.inlineCodeScale - size, mono: true)
           attrs[.foregroundColor] = run.link == nil ? inlineCode : inlineLink
           attrs[.backgroundColor] = inlineCodeSurface
+          attrs[.transcriptChip] = inlineCodeSurface
           let code = value.trimmingCharacters(in: .whitespacesAndNewlines)
-          value = "\u{2009}" + value + "\u{2009}"
-          if code.utf16.count <= 160, code.firstMatch(of: Self.inlineShell) != nil {
-            let tokens = highlight(value, language: "shell", inlineShell: true)
-            tokens.enumerateAttribute(
-              .foregroundColor, in: NSRange(location: 0, length: tokens.length)
-            ) { color, range, _ in
-              attrs[.foregroundColor] = (color as? NSColor ?? inlineCode).readable(on: [
-                inlineCodeSurface
-              ])
-              let token = (value as NSString).substring(with: range)
-              body.append(NSAttributedString(string: token, attributes: attrs))
-            }
+          if code.utf16.count <= 160, Self.isInlinePath(code), let file = TranscriptFileLink(code) {
+            attrs[.link] = file.url
+            attrs[.toolTip] = code
+            attrs[.font] = font(face.pointSize - size, .medium)
+            attrs[.foregroundColor] = blue
+            attrs[.backgroundColor] = nil
+            attrs[.transcriptChip] = nil
+            appendFile(file, font: face, attributes: attrs, to: body)
             continue
-          }
-          if code.utf16.count <= 160, Self.isInlinePath(code) {
-            attrs[.foregroundColor] = blue.readable(on: [inlineCodeSurface])
+          } else {
+            let chipFont = attrs[.font] as? NSFont ?? face
+            let space = "\u{200A}"
+            let advance = (space as NSString).size(withAttributes: [.font: chipFont]).width
+            let padding = chipFont.pointSize * Measures.inlineCodeHorizontalPadding
+            var edge = attrs
+            edge[.kern] = padding - advance
+            body.append(NSAttributedString(string: space, attributes: edge))
+            if code.utf16.count <= 160, code.firstMatch(of: Self.inlineShell) != nil {
+              let tokens = highlight(value, language: "shell", inlineShell: true)
+              tokens.enumerateAttribute(
+                .foregroundColor, in: NSRange(location: 0, length: tokens.length)
+              ) { color, range, _ in
+                attrs[.foregroundColor] = (color as? NSColor ?? inlineCode).readable(on: [inlineCodeSurface])
+                let token = (value as NSString).substring(with: range)
+                body.append(NSAttributedString(string: token, attributes: attrs))
+              }
+            } else {
+              body.append(NSAttributedString(string: value, attributes: attrs))
+            }
+            body.append(NSAttributedString(string: space, attributes: edge))
+            var separator = base
+            separator[.font] = chipFont
+            body.append(NSAttributedString(string: "\u{2060}", attributes: separator))
+            continue
           }
         }
         body.append(NSAttributedString(string: value, attributes: attrs))
@@ -349,7 +447,8 @@ final class ActivityRow: ActionButton {
   func bind(
     width: CGFloat, style: Style, title: String, value: String? = nil,
     trailing: (String?, String?, String?, String?) = (nil, nil, nil, nil),
-    running: Bool = false, open: Bool, toggle: @escaping () -> Void
+    running: Bool = false, command: Bool = false, failed: Bool = false,
+    open: Bool, toggle: @escaping () -> Void
   ) -> CGFloat {
     isBordered = false
     self.title = ""
@@ -360,16 +459,19 @@ final class ActivityRow: ActionButton {
     let font = style.font(-2)
     let mono = style.font(-2, mono: true)
     subject.font = mono.withSize(mono.pointSize * font.xHeight / mono.xHeight)
-    subject.lineBreakMode = .byTruncatingMiddle
+    subject.lineBreakMode = .byTruncatingTail
     subject.stringValue = String((value ?? "").prefix { !$0.isNewline })
     subject.textColor = style.text
+    if command {
+      subject.attributedStringValue = style.highlight(subject.stringValue, language: "shell", inlineShell: true)
+    }
     verb.font = font
     verb.lineBreakMode = .byTruncatingTail
     verb.stringValue = String(title.prefix { !$0.isNewline })
-    verb.textColor = style.muted
+    verb.textColor = failed ? style.red : style.muted
     let values = [
-      (trailing.0, style.red), (trailing.1, style.muted),
-      (trailing.2, style.muted), (trailing.3, style.muted),
+      (trailing.0, trailing.0 == "exit 0" ? style.muted : style.red), (trailing.1, style.muted),
+      (trailing.2, style.codeAdded), (trailing.3, style.codeRemoved),
     ]
     for (label, (text, color)) in zip(metadata, values) {
       label.font = font
@@ -378,9 +480,18 @@ final class ActivityRow: ActionButton {
       label.lineBreakMode = .byClipping
       label.isHidden = text == nil
     }
-    chevron.image = NSImage(
-      systemSymbolName: open ? "chevron.down" : "chevron.right", accessibilityDescription: nil
-    )?.withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+    chevron.image = style.symbol(open ? "chevron.down" : "chevron.right", size: Measures.foldSymbol)
+    chevron.isHidden = command
+    if command {
+      let shaded = NSMutableAttributedString(attributedString: subject.attributedStringValue)
+      let range = NSRange(location: 0, length: shaded.length)
+      subject.attributedStringValue.enumerateAttribute(.foregroundColor, in: range) { color, token, _ in
+        if let color = color as? NSColor {
+          shaded.addAttribute(.foregroundColor, value: color.mixed(toward: style.muted, amount: 0.25), range: token)
+        }
+      }
+      subject.attributedStringValue = shaded
+    }
     chevron.contentTintColor = style.muted
     let fullTitle =
       ([verb.stringValue, value, running ? "In progress" : nil]
@@ -414,7 +525,7 @@ final class ActivityRow: ActionButton {
       place(label, x: right, width: natural)
       right -= 8
     }
-    let left = Self.iconColumn
+    let left = command ? 0 : Self.iconColumn
     let verbTextWidth = ceil(verb.intrinsicContentSize.width)
     let subjectX = min(right, left + verbTextWidth + 6)
     place(verb, x: left, width: subjectX - left)
@@ -426,10 +537,15 @@ final class ActivityRow: ActionButton {
 
 private final class MessageCopyButton: ActionButton {
   var showOnHover = false { didSet { updateVisibility() } }
+  var showOnRowFocus = false { didSet { updateVisibility() } }
+  var focusChanged: ((Bool) -> Void)?
   private var focused = false
   private var voiceOverObservation: NSKeyValueObservation?
 
   override var acceptsFirstResponder: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    alphaValue == 0 ? nil : super.hitTest(point)
+  }
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
@@ -443,6 +559,7 @@ private final class MessageCopyButton: ActionButton {
   override func becomeFirstResponder() -> Bool {
     guard super.becomeFirstResponder() else { return false }
     focused = true
+    focusChanged?(true)
     updateVisibility()
     return true
   }
@@ -450,25 +567,60 @@ private final class MessageCopyButton: ActionButton {
   override func resignFirstResponder() -> Bool {
     guard super.resignFirstResponder() else { return false }
     focused = false
+    focusChanged?(false)
     updateVisibility()
     return true
   }
 
   private func updateVisibility() {
-    alphaValue = showOnHover || focused || NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0
+    alphaValue = showOnHover || focused || showOnRowFocus || NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0
   }
 }
 
 final class MessageRow: Surface {
   var thread: String?
   var openWeb: (() -> Void)?
+  var extraActions: [(String, String, () -> Void)] = []
+  var runHeader: TranscriptRun?
+  var workSummary: String?
+  var toggleRun: ((String) -> Void)?
+  var outputState: TranscriptOutputState?
+  var resizeOutput: (() -> Void)?
+  var savePlan: ((String, String) -> Void)?
+  var openFileLink: ((TranscriptFileLink) -> Void)?
+  var runCode: ((String) -> Void)?
+  var fileLinkActions: ((TranscriptFileLink) -> NSMenu?)?
+  var clipboardWriter: @MainActor (NSPasteboardItem) -> Bool = MessageRow.writeClipboard
+
+  static func writeClipboard(_ item: NSPasteboardItem) -> Bool {
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    return pasteboard.writeObjects([item])
+  }
+
+  var codeWrapState: TranscriptCodeWrap?
+  var terminalTranscript = false
+  var questionCard: (([Question], CGFloat) -> TranscriptQuestionCard)?
+  var activityActions: [(String, String, () -> Void)] = []
+  var proof: TranscriptProof?
+  var proofOpened = false
+  var toggleProof: (() -> Void)?
+  var detailsOpened = false
+  var toggleDetails: (() -> Void)?
+  var openDiff: ((String) -> Void)?
+  private var clock: Task<Void, Never>?
   weak var remote: (any ProjectReader)?
   private let box = Surface()
-  private lazy var body = NSTextField(wrappingLabelWithString: "")
+  var openLink: ((ChatLink, Bool) -> Void)?
+  private lazy var body: ChatLinkLabel = {
+    let field = ChatLinkLabel(wrappingLabelWithString: "")
+    field.openLink = { [weak self] in self?.openLink?($0, $1) }
+    return field
+  }()
   private let disclosureButton = ActivityRow()
   private let groupButton = ActivityRow()
   private var tinted = false
-  private var copyButton: MessageCopyButton?
+  private var messageActions = [MessageCopyButton]()
   private var timestamp: NSTextField?
   private var hovering = false
   private var clipboard: (() -> Void)?
@@ -492,7 +644,12 @@ final class MessageRow: Surface {
     guard let (view, range) = matchLocation else { return }
     if let text = view as? NSTextView {
       text.scrollRangeToVisible(range)
-      text.enclosingScrollView?.scrollToVisible(text.enclosingScrollView?.bounds ?? .zero)
+      if let scroll = text.enclosingScrollView, scroll !== transcript {
+        scroll.scrollToVisible(scroll.bounds)
+      } else if let manager = text.layoutManager, let container = text.textContainer {
+        let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        text.scrollToVisible(manager.boundingRect(forGlyphRange: glyphs, in: container).insetBy(dx: 0, dy: -8))
+      }
     } else if let label = view as? NSTextField, let cell = label.cell {
       let prefix = label.attributedStringValue.attributedSubstring(
         from: NSRange(location: 0, length: NSMaxRange(range)))
@@ -514,12 +671,12 @@ final class MessageRow: Surface {
 
   override func mouseEntered(with event: NSEvent) {
     hovering = true
-    copyButton?.showOnHover = true
+    for button in messageActions { button.showOnHover = true }
   }
 
   override func mouseExited(with event: NSEvent) {
     hovering = false
-    copyButton?.showOnHover = false
+    for button in messageActions { button.showOnHover = false }
   }
 
 
@@ -530,26 +687,35 @@ final class MessageRow: Surface {
     toggle: @escaping () -> Void, respond: @escaping (String) -> Void, topGap: CGFloat = 0
   ) -> CGFloat {
     searchOffset = 0
+    clock?.cancel()
+    clock = nil
     matchLocation = nil
     clipboard = nil
     body.menu = nil
     box.menu = nil
-    copyButton?.removeFromSuperview()
-    copyButton = nil
+    messageActions.forEach { $0.removeFromSuperview() }
+    messageActions.removeAll(keepingCapacity: true)
     timestamp?.removeFromSuperview()
     timestamp = nil
     for child in box.subviews
     where child !== disclosureButton && child !== groupButton && child !== body {
       child.removeFromSuperview()
     }
-    let column = max(0, min(s.column, width - 32))
+    let column = max(0, min(s.column, width - 2 * Measures.chatInset(for: width)))
     var w = column
     let left = floor((width - column) / 2)
 
     let disclosure =
       item.role == .diff || item.role == .tool
       || (item.role == .assistant && item.text.hasPrefix("<think>"))
-    let question = item.role == .question && !item.responses.isEmpty
+    let staleApproval: Bool
+    if case .approval(_, _, _, nil) = item.detail,
+      let capability = item.responseCapability, capability != "live" {
+      staleApproval = true
+    } else {
+      staleApproval = false
+    }
+    let question = item.role == .question && (!item.responses.isEmpty || staleApproval || answer != nil)
     let thinking: Bool
     if case .thinking = item.detail { thinking = true }
     else { thinking = item.role == .assistant && item.text.hasPrefix("<think>") }
@@ -557,25 +723,98 @@ final class MessageRow: Surface {
     let approval = !heading.isEmpty
     let topGap = approval ? max(10, topGap) : topGap
     let user = item.role == .user
-    let inset: CGFloat = user ? 10 : question ? 14 : 0
+    let inset: CGFloat = user ? 12 : question ? 14 : 0
     var bubbleMessage = item
-    if user { bubbleMessage.text = item.displayText }
-    let userContent = user ? s.rich(bubbleMessage) : nil
+    if user { bubbleMessage.text = item.state == .queued ? "Queued\n" + item.promptText : item.promptText }
+    let userContent = user ? (terminalTranscript
+      ? s.highlight(bubbleMessage.text, language: "text") : s.rich(bubbleMessage)) : nil
+    var foldPrompt = false
+    let leadingPrompt = s.column > Measures.narrowColumn || s.terminal || terminalTranscript
     if let userContent {
-      let cap = floor(column * 0.75)
+      let cap = leadingPrompt ? column : floor(column * 0.8)
       let natural = ceil(userContent.size().width) + 2 * inset + 6
       let attachment = item.attachments.isEmpty ? 0 : min(220, cap)
-      w = min(cap, max(natural, attachment))
+      foldPrompt = item.automation || natural > cap || bubbleMessage.text.contains("\n")
+      w = foldPrompt ? cap : min(cap, max(natural, attachment))
     }
-    let x = user ? left + column - w : left
+    let x = user && !leadingPrompt ? left + column - w : left
     var y: CGFloat = inset
+    if let runHeader {
+      let header = ActivityRow()
+      let time = runHeader.finished ? s.timestampFormat.display(runHeader.ended) : nil
+      let height = header.bind(width: w, style: s, title: runHeader.title,
+        trailing: (nil, time, nil, nil), open: runHeader.expanded) { [weak self] in
+          self?.toggleRun?(runHeader.id)
+        }
+      header.setAccessibilityLabel(runHeader.title)
+      header.isEnabled = runHeader.finished
+      if !runHeader.finished {
+        clock = Task { @MainActor [weak header] in
+          while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard let header, header.window?.isVisible == true else { return }
+            header.verb.stringValue = runHeader.title
+            header.setAccessibilityLabel(runHeader.title)
+            header.verb.frame.size.width = ceil(header.verb.intrinsicContentSize.width) + 6
+          }
+        }
+      }
+      box.put(header, 0, y, w, height)
+      y += height + 8
+      let rule = Surface()
+      rule.paint(s.windowLine)
+      box.put(rule, 0, y, w, Measures.hairline(in: window))
+      y += 7
+      if !runHeader.expanded {
+        body.isHidden = true
+        disclosureButton.isHidden = true
+        groupButton.isHidden = true
+        box.paint(.clear)
+        tinted = false
+        put(box, x, topGap, w, y)
+        return topGap + y
+      }
+    }
+    if item.isAnswer, !thinking {
+      let heading = s.label("Answer", -2, s.text)
+      let rule = Surface()
+      rule.paint(s.windowLine)
+      box.put(rule, 0, y, w, Measures.hairline(in: window))
+      box.put(heading, 0, y + 8, w, 17)
+      y += 28
+    }
+    if user, let delivery = item.deliveryLabel {
+      let ink = item.deliveryState == .failed || item.deliveryState == .cancelled ? s.red : s.muted
+      let status = s.label(delivery, -2, ink)
+      box.put(status, inset, y, max(1, w - inset * 2), 16)
+      y += 20
+    }
+    if user, item.automation {
+      let author = s.label("Automation", -2, s.muted, .semibold)
+      box.put(author, inset, y, max(1, w - inset * 2), 16)
+      y += 18
+    }
+    if foldPrompt {
+      let summary = bubbleMessage.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+      let prompt = s.button(open ? "Show less" : "Show full message",
+        open ? "chevron.down" : "chevron.right", toggle)
+      prompt.title = open ? "Show less" : summary
+      prompt.font = s.font(-1)
+      prompt.alignment = .left
+      prompt.imagePosition = .imageTrailing
+      prompt.lineBreakMode = .byTruncatingTail
+      prompt.setAccessibilityLabel(open ? "Show less" : "Show full message")
+      box.put(prompt, inset, y, max(1, w - inset * 2), 20)
+      y += open ? 24 : 20
+    }
     groupButton.isHidden = groupCount == nil
     if let groupCount {
       let height = groupButton.bind(
-        width: w, style: s, title: "\(groupCount) steps", open: showGroup, toggle: toggleGroup)
+        width: w, style: s, title: workSummary ?? "\(groupCount) steps", open: showGroup, toggle: toggleGroup)
+      groupButton.setAccessibilityLabel(workSummary ?? "\(groupCount) steps")
       box.put(groupButton, 0, y, w, height)
       y += height
-      if !showGroup {
+      if !showGroup && workSummary == nil {
         disclosureButton.isHidden = true
         body.isHidden = true
         if tinted {
@@ -587,31 +826,105 @@ final class MessageRow: Surface {
       }
     }
     disclosureButton.isHidden = !disclosure
-    let activityInset = insideGroup ? ActivityRow.iconColumn : 0
+    let activityInset: CGFloat = insideGroup ? Measures.codeBottomPadding : 0
     if disclosure {
       let (verb, subject) = item.activityTitle
       let relative = subject.map { name in
         guard let root, name.hasPrefix(root + "/") else { return name }
         return String(name.dropFirst(root.count + 1))
       }
+      var metadata = item.activityMetadata
+      if item.isCommand == true, let subject {
+        let more = subject.split(whereSeparator: \.isNewline).count - 1
+        if more > 0 { metadata.additions = "+\(more)" }
+      }
       let height = disclosureButton.bind(
         width: w - activityInset, style: s, title: verb, value: relative,
-        trailing: item.activityMetadata, running: item.activityInProgress,
+        trailing: metadata, running: item.activityInProgress, command: item.isCommand == true,
+        failed: item.workFailed,
         open: open, toggle: toggle)
       box.put(disclosureButton, activityInset, y, w - activityInset, height)
       y += height
+      if item.activityVerb == "Subagent" {
+        let icon = ProviderLogo.view(ProviderLogo.image(
+          item.activityDriver ?? agentLogo, name: relative ?? agent, ink: s.logoInk, dark: s.dark))
+        box.put(icon, activityInset + 1, y - height + 6, 14, 14)
+        let state = item.activityInProgress ? "Running" : item.workFailed ? "Failed" : "Completed"
+        let status = NSImageView(image: NSImage(systemSymbolName: item.activityInProgress
+          ? "circle.dotted" : item.workFailed ? "exclamationmark.circle" : "checkmark",
+          accessibilityDescription: state) ?? NSImage())
+        status.contentTintColor = item.activityInProgress ? s.muted : item.workFailed ? s.red : s.green
+        box.put(status, w - 12, y - height + 8, 10, 10)
+        if case .tool(_, let outcome?, _) = item.detail, !outcome.isEmpty, !open {
+          let result = s.label(outcome, -2, s.muted)
+          box.put(result, activityInset + ActivityRow.iconColumn, y, w - activityInset - 20, 19)
+          y += 19
+        }
+      }
+      if item.isCommand == true, case .tool(let command?, let output?, _) = item.detail,
+        let counts = TranscriptTestCounts.parse(command: command, output: output) {
+        let result = s.label("\(counts.passed) passed · \(counts.failed) failed", -2,
+          counts.failed > 0 ? s.red : s.green)
+        box.put(result, activityInset + ActivityRow.iconColumn, y, w - activityInset - 20, 18)
+        y += 18
+      }
       if open { y += 4 }
     }
-    if !disclosure, item.role == .assistant, item.text.contains("```") || item.text.contains("![") {
+    let inlineQuestion: Bool
+    if case .questions(let list) = item.detail, !list.isEmpty, !item.responses.isEmpty,
+      answer == nil, let questionCard {
+      inlineQuestion = true
+      body.isHidden = true
+      let card = questionCard(list, w)
+      box.put(card, 0, y - inset, w, card.frame.height)
+      y += card.frame.height - inset
+    } else {
+      inlineQuestion = false
+    }
+    if inlineQuestion {
+      body.isHidden = true
+    } else if item.proposedPlan == true {
+      body.isHidden = true
+      let card = planCard(item, width: w, style: s, open: open, toggle: toggle)
+      box.put(card, 0, y, w, card.frame.height)
+      y += card.frame.height
+    } else if !terminalTranscript, !disclosure, item.role == .assistant,
+      !item.text.isEmpty, !item.text.hasPrefix("<think>") {
       body.isHidden = true
       let blocks = renderBlocks(item, s, w - 2 * inset)
       box.put(blocks, inset, y, w - 2 * inset, blocks.frame.height)
       y += blocks.frame.height
-    } else if !disclosure || open {
+    } else if open, case .diff(let path, let patch?) = item.detail {
+      body.isHidden = true
+      let preview = TranscriptText()
+      let value = s.transcriptPatch(patch)
+      let available = max(1, w - activityInset - 10)
+      let height = preview.bind(decorate(value, in: preview, style: s), width: available)
+      box.put(preview, activityInset + 5, y, available, height)
+      y += height + 6
+      let show = s.button("Open diff") { [openDiff] in openDiff?(path) }
+      show.paint(s.canvas, 8, s.line)
+      box.put(show, activityInset + 5, y, 74, 23)
+      y += 28
+    } else if open, item.isCommand == true, let outputState, let resizeOutput,
+      case .tool(let input, let output?, _) = item.detail, !output.isEmpty {
+      body.isHidden = true
+      let panel = outputCard(command: input, output: output, exit: item.activityMetadata.exit,
+        style: s, width: w - activityInset - 1, state: outputState, resize: resizeOutput,
+        status: item.needsBody ? failure ?? "Loading…" : nil)
+      box.put(panel, activityInset, y, panel.frame.width, panel.frame.height)
+      y += panel.frame.height + 4
+    } else if !disclosure && (!foldPrompt || open) || open {
       body.isHidden = false
       body.isSelectable = true
       var content = item
-      content.text = item.displayText
+      content.text = user ? bubbleMessage.text : item.displayText
+      if staleApproval {
+        content.text = "Provider process is gone. Interrupt or restart the run to respond."
+      }
+      if item.role == .assistant, content.text.isEmpty, item.attachments.isEmpty {
+        content.text = "(empty response)"
+      }
       if disclosure && content.text.hasPrefix("<think>") {
         content.text = String(content.text.dropFirst(7)).replacingOccurrences(
           of: "</think>", with: "")
@@ -622,18 +935,21 @@ final class MessageRow: Surface {
             of: "\n" + marker + root + "/", with: "\n" + marker)
         }
       }
-      if item.needsBody { content.text += "\n" + (failure ?? "Loading…") }
       if case .tool(_, let output, _) = item.detail, let output,
         !output.isEmpty
       {
         content.text = output
         content.isCommand = false
       }
+      if item.needsBody {
+        let loading = item.role == .diff ? "Loading changes…" : "Loading…"
+        content.text += "\n" + (failure ?? loading)
+      }
       let value = NSMutableAttributedString()
       var command: String?
       if approval, case .approval(let prompt, let input, _, nil) = item.detail {
-        let logo = ProviderLogo.view(ProviderLogo.image(
-          agentLogo, name: agent, ink: s.logoInk, dark: s.dark))
+        let logo = NSImageView(image: NSImage(systemSymbolName: "shield", accessibilityDescription: nil) ?? NSImage())
+        logo.contentTintColor = s.amber
         let title = s.label(heading, 1, s.text, .semibold)
         let headingHeight = max(20, ceil(title.fittingSize.height))
         box.put(logo, inset, y + (headingHeight - 16) / 2, 16, 16)
@@ -642,8 +958,10 @@ final class MessageRow: Surface {
         command = input
         content.requestKind = nil
         content.isCommand = false
-        content.text = [prompt == input ? nil : prompt, item.reason, item.directory]
-          .compactMap { $0 }.joined(separator: "\n")
+        if !staleApproval {
+          content.text = [prompt == input ? nil : prompt, item.reason, item.directory]
+            .compactMap { $0 }.joined(separator: "\n")
+        }
         if let root, content.text.hasPrefix(root + "/") { content.text.removeFirst(root.count + 1) }
       }
       if thinking {
@@ -652,8 +970,11 @@ final class MessageRow: Surface {
           attributes: [.font: NSFont.systemFont(ofSize: s.font(-1).pointSize), .foregroundColor: s.muted]))
       } else if let userContent, content.text == bubbleMessage.text {
         value.append(userContent)
+      } else if staleApproval {
+        value.append(NSAttributedString(string: content.text,
+          attributes: [.font: s.font(-1), .foregroundColor: s.amber]))
       } else if !content.text.isEmpty {
-        value.append(s.rich(content))
+        value.append(terminalTranscript ? s.highlight(content.text, language: "text") : s.rich(content))
       }
       if let proposal, case .diff(_, let patch) = proposal.detail {
         var edit = proposal
@@ -683,8 +1004,7 @@ final class MessageRow: Surface {
         let surface = Surface()
         surface.paint(s.approvalCodeSurface, 6)
         let code = NSTextField(wrappingLabelWithString: command)
-        code.font = s.font(-1, mono: true)
-        code.textColor = s.approvalCodeInk
+        code.attributedStringValue = s.highlight(command, language: "shell", inlineShell: true)
         code.isSelectable = true
         let width = max(1, w - 2 * inset - 16)
         let height = ceil(code.cell!.cellSize(
@@ -696,21 +1016,111 @@ final class MessageRow: Surface {
     } else {
       body.isHidden = true
     }
-    for file in item.attachments {
+    if let render = item.htmlRender {
+      body.isHidden = true
+      let width = s.htmlAttachmentWidth(available: width, chat: w - 2 * inset)
+      let file = FoxKit.Attachment(type: .file, id: render.attachmentId, name: render.title,
+        mimeType: "text/html", sizeBytes: 0)
+      let preview = AppearanceHTMLView(file, source: remote, style: s)
+      box.put(preview, (w - width) / 2, y, width, CGFloat(render.height))
+      y += CGFloat(render.height) + 10
+    }
+    for file in item.attachments where file.id != item.htmlRender?.attachmentId {
+      if item.role == .assistant && file.mimeType.lowercased().hasPrefix("text/html") {
+        let previewWidth = s.htmlAttachmentWidth(available: width, chat: w - 2 * inset)
+        let preview = AppearanceHTMLView(file, source: remote, style: s)
+        box.put(preview, (w - previewWidth) / 2, y, previewWidth, 304)
+        y += 314
+        continue
+      }
+      let sending = item.sending == true
       let button = PreviewButton(file.name, style: s)
-      let h: CGFloat = file.type == .image ? 120 : 34
-      box.put(button, inset, y, w - 2 * inset, h)
-      y += h
-      if let remote {
+      button.setAccessibilityLabel(sending ? "Sending attachment" : "Preview " + file.name)
+      button.isEnabled = !sending
+      let h: CGFloat = file.type == .image && !sending ? 120 : 34
+      let download = s.button("Download " + file.name, "arrow.down.to.line") { [weak self, weak button] in
+        guard let data = button?.data else { return }
+        self?.saveAttachment(file, data: data)
+      }
+      download.isEnabled = false
+      if !sending && file.type != .image {
+        let document = NSImageView(image: NSImage(systemSymbolName: "doc.text", accessibilityDescription: nil) ?? NSImage())
+        document.contentTintColor = s.muted
+        box.put(document, inset, y + (h - 14) / 2, 14, 14)
+      }
+      let iconInset: CGFloat = sending || file.type == .image ? 0 : 19
+      box.put(button, inset + iconInset, y, w - 2 * inset - iconInset - (sending ? 0 : 28), h)
+      if !sending { box.put(download, w - inset - 24, y + (h - 24) / 2, 24, 24) }
+      y += h + 4
+      if !sending, let remote {
         button.task = Task { [weak button] in
           do {
             let data = try await remote.asset(["_tag": "attachment", "attachmentId": file.id])
             button?.show(data)
+            download.isEnabled = true
           } catch { button?.title = file.name + " (preview unavailable)" }
         }
       }
     }
-    if question && !item.responses.isEmpty {
+    if let retry = item.retryAt, item.failureClass == "usage_limit" {
+      let label = s.label("Retry after " + retry.formatted(date: .abbreviated, time: .shortened),
+        -2, s.amber)
+      box.put(label, activityInset + ActivityRow.iconColumn, y, w - activityInset - 20, 20)
+      y += 22
+    }
+    if !activityActions.isEmpty {
+      var controlX = activityInset + ActivityRow.iconColumn
+      for (title, icon, action) in activityActions {
+        let button = s.button(title, icon, action)
+        button.imagePosition = .imageLeading
+        button.paint(s.panel, 8, s.line)
+        let available = max(1, w - activityInset - ActivityRow.iconColumn - 6)
+        let size = min(available, ceil(button.intrinsicContentSize.width) + 16)
+        if controlX + size > w && controlX > activityInset + ActivityRow.iconColumn {
+          controlX = activityInset + ActivityRow.iconColumn
+          y += 30
+        }
+        box.put(button, controlX, y + 2, size, 26)
+        controlX += size + 6
+      }
+      y += 32
+    }
+    if question, !inlineQuestion, let answer, !answer.isEmpty {
+      let status = s.label(answer, -2, s.muted)
+      box.put(status, inset, y + 5, w - 2 * inset, 17)
+      y += 24
+    } else if question && !inlineQuestion && !item.responses.isEmpty,
+      case .approval(_, _, let choices, _) = item.detail {
+      let preferred = choices.first(where: { $0.decision == .accept })
+      let decline = choices.first(where: { $0.decision == .decline })
+      let more = choices.filter { $0.decision != preferred?.decision && $0.decision != decline?.decision }
+      var trailing = w - inset
+      if !more.isEmpty {
+        let menu = NSMenu()
+        for choice in more { menu.chatAction(choice.label) { respond(choice.label) } }
+        let button = s.button("More approval options", "ellipsis") {}
+        button.run = { [weak button] in
+          guard let button else { return }
+          menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
+        }
+        button.paint(s.canvas, 8, s.line)
+        trailing -= 28
+        box.put(button, trailing, y + 6, 28, 28)
+        trailing -= 6
+      }
+      for choice in [preferred, decline].compactMap({ $0 }) {
+        let approve = choice.decision == .accept
+        let button = s.button(approve ? "Approve" : "Decline") { respond(choice.label) }
+        button.toolTip = approve ? "Approve once" : choice.label
+        button.paint(approve ? s.accent : s.canvas, 8, s.line)
+        button.contentTintColor = approve ? s.onAccent : s.text
+        let size = min(80, max(45, (w - 2 * inset - 42) / 2))
+        trailing -= size
+        box.put(button, max(inset, trailing), y + 6, size, 28)
+        trailing -= 6
+      }
+      y += 40
+    } else if question && !inlineQuestion && !item.responses.isEmpty {
       var left = inset
       y += 9
       for (index, choice) in item.responses.enumerated() {
@@ -735,48 +1145,115 @@ final class MessageRow: Surface {
       }
       y += 30
     }
+    if item.isAnswer, !thinking, !item.streaming {
+      if let proof, let toggleProof {
+        y += Measures.proofTopGap
+        let card = proof.view(style: s, width: w, expanded: proofOpened, toggle: toggleProof)
+        box.put(card, 0, y, w, card.frame.height)
+        y += card.frame.height + Measures.proofBottomGap
+      }
+      if let tokens = item.contextTokens {
+        let count = s.label(tokens.formatted() + " tokens", -2, s.muted)
+        box.put(count, 0, y, w, 17)
+        y += 20
+      }
+      if let toggleDetails {
+        let details = s.button("Chat details", nil, toggleDetails)
+        details.image = s.symbol(detailsOpened ? "chevron.down" : "chevron.right",
+          size: Measures.foldSymbol)
+        details.imagePosition = .imageLeading
+        details.alignment = .left
+        details.contentTintColor = s.muted
+        details.setAccessibilityRole(.disclosureTriangle)
+        details.setAccessibilityExpanded(detailsOpened)
+        details.setChromeFocus(s.accent)
+        box.put(details, Measures.proofInset, y, Measures.chatDetailsWidth, Measures.chatDetailsHeight)
+        y += Measures.chatDetailsHeight + Measures.detailsBottomGap
+        if detailsOpened {
+          let date = s.timestampFormat.display(item.createdAt)
+          let metadata = s.label(agent + " · " + date, -2, s.muted)
+          box.put(metadata, 15, y, w - 15, 18)
+          y += 21
+        }
+      }
+    }
     y += inset
-    if question || user || (open && disclosure && !thinking) {
+    if insideGroup {
+      let rule = Surface()
+      rule.paint(item.workFailed ? s.red : s.line)
+      box.put(rule, 3, runHeader == nil ? 0 : 41, 1, max(0, y - (runHeader == nil ? 0 : 41)))
+    }
+    if question || user || insideGroup || (open && disclosure && !thinking) {
       tinted = true
       box.paint(
-        user ? s.message : s.panel, 10,
-        question ? s.accent.withAlphaComponent(0.46) : nil)
+        user ? s.message : insideGroup ? s.canvas.mixed(toward: s.text, amount: s.dark ? 0.055 : 0.045)
+          : inlineQuestion ? .clear : s.panel,
+        user ? (foldPrompt && !open && item.attachments.isEmpty ? 18 : 14) : insideGroup ? 0 : 12,
+        question && !inlineQuestion ? s.line : nil)
     } else if tinted {
       box.paint(.clear)
       tinted = false
     }
     let bottom: CGFloat = disclosure ? (open ? 8 : 0) : 8
     put(box, x, topGap, w, y)
-    if (user || item.role == .assistant), !thinking, !item.text.isEmpty || !item.attachments.isEmpty {
+    if (user || item.role == .assistant), item.proposedPlan != true, !thinking,
+      !item.text.isEmpty || !item.attachments.isEmpty {
       clipboard = {
         let board = NSPasteboard.general
         board.clearContents()
-        board.writeObjects([s.messageClipboard(item)])
+        var content = item
+        if user { content.text = item.promptText }
+        board.writeObjects([s.messageClipboard(content)])
       }
-      let title = user ? "Copy prompt" : "Copy answer"
-      let copy = MessageCopyButton(title: title, target: nil, action: nil)
-      copy.setAccessibilityLabel(title)
-      copy.toolTip = title
-      copy.target = copy
-      copy.action = #selector(ActionButton.invoke)
-      copy.isBordered = false
-      copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
-      copy.imagePosition = .imageOnly
-      copy.contentTintColor = s.muted
-      copy.showOnHover = hovering
-      copy.run = { [weak self] in self?.copyMessage() }
-      copyButton = copy
+      var actions: [(String, String, () -> Void)] = [
+        (user ? "Copy prompt" : "Copy answer", "doc.on.doc", { [weak self] in self?.copyMessage() })
+      ]
+      if user, let link = item.promptLink {
+        actions.append(("Copy prompt link", "link", {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(link, forType: .string)
+        }))
+      }
+      actions += extraActions
       body.menu = menu
       box.menu = menu
-      copy.menu = menu
-      put(copy, user ? max(0, x - 25) : min(width - 25, x + w), max(0, topGap + y - 22), 25, 23)
-      let date = s.label(s.timestampFormat.clock(item.createdAt), -3, s.muted)
-      date.toolTip = s.timestampFormat.display(item.createdAt)
-      date.setAccessibilityLabel(date.toolTip)
-      date.alignment = user ? .right : .left
-      timestamp = date
-      put(date, x, topGap + y + 3, w, 15)
-      y += 17
+      for (index, (title, icon, action)) in actions.enumerated() {
+        let button = MessageCopyButton(title: title, target: nil, action: nil)
+        button.setAccessibilityLabel(title)
+        button.toolTip = title
+        button.target = button
+        button.action = #selector(ActionButton.invoke)
+        button.isBordered = false
+        button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+        button.imagePosition = .imageOnly
+        button.contentTintColor = s.muted
+        button.showOnHover = hovering
+        button.focusChanged = { [weak self] focused in
+          self?.messageActions.forEach { $0.showOnRowFocus = focused }
+        }
+        button.run = action
+        button.menu = menu
+        messageActions.append(button)
+        let offset = CGFloat(index) * 25
+        let actionX: CGFloat
+        if user, leadingPrompt, x + w + CGFloat(actions.count * 25) <= width {
+          actionX = x + w + offset
+        } else if user, !leadingPrompt {
+          actionX = max(0, x - 25 - offset)
+        } else {
+          actionX = min(width - 25, x + w) - offset
+        }
+        put(button, actionX, max(0, topGap + y - 22), 25, 23)
+      }
+      if user, !foldPrompt || open {
+        let date = s.label(s.timestampFormat.clock(item.createdAt), -3, s.muted)
+        date.toolTip = s.timestampFormat.display(item.createdAt)
+        date.setAccessibilityLabel(date.toolTip)
+        date.alignment = .right
+        timestamp = date
+        put(date, x, topGap + y + 3, w, 15)
+        y += 17
+      }
     }
     return topGap + y + bottom
   }

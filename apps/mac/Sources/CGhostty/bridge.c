@@ -125,7 +125,7 @@ FoxFrame ft_frame(FoxVT *v) {
       rgb(v->colors.background),
       v->colors.cursor_has_value ? rgb(v->colors.cursor) : 0xb0cffd,
       c.viewport_x - c.wide_tail, c.viewport_y,
-      c.visible && c.viewport_has_value ? (int)c.visual_style : -1};
+      c.visible && c.viewport_has_value ? (int)c.visual_style : -1, c.blinking};
 }
 bool ft_row(FoxVT *v, int32_t *y) {
   uint16_t index;
@@ -160,6 +160,9 @@ bool ft_cell(FoxVT *v, FoxCell *c) {
   ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
   ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &c->linked);
   c->wrapped = v->wrapped;
+  GhosttyCellSemanticContent semantic = GHOSTTY_CELL_SEMANTIC_OUTPUT;
+  ghostty_cell_get(raw, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &semantic);
+  c->input = semantic == GHOSTTY_CELL_SEMANTIC_INPUT;
   c->width = wide == GHOSTTY_CELL_WIDE_WIDE     ? 2
              : wide == GHOSTTY_CELL_WIDE_NARROW ? 1
                                                 : 0;

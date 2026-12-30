@@ -446,16 +446,22 @@ private actor DraftServerProbe: FoxServer {
   let fixture: FixtureServer
   private(set) var commands = [FoxCommand]()
   private var dropLaunchReply = false
+  private var rejectLaunch = false
 
   init(_ fixture: FixtureServer) { self.fixture = fixture }
 
   func dropNextLaunchReply() { dropLaunchReply = true }
+  func rejectNextWorktreeLaunch() { rejectLaunch = true }
 
   nonisolated func connection() -> AsyncStream<ConnectionState> { fixture.connection() }
   nonisolated func shell() -> AsyncThrowingStream<ShellState, Error> { fixture.shell() }
   nonisolated func chat(_ id: String) -> AsyncThrowingStream<ChatUpdate, Error> { fixture.chat(id) }
   func send(_ command: FoxCommand) async throws {
     commands.append(command)
+    if case .firstMessage = command, rejectLaunch {
+      rejectLaunch = false
+      throw FoxClientError.rejected("The worktree could not be created.")
+    }
     try await fixture.send(command)
     if case .firstMessage = command, dropLaunchReply {
       dropLaunchReply = false
@@ -588,16 +594,22 @@ private actor DraftServerProbe: FoxServer {
   #expect(!sidebar.entries.contains { $0.chat?.id == "b" })
 }
 
-@Test @MainActor func messageCopyDoesNotIncreaseRowHeight() throws {
+@Test(arguments: [ChatMessage.Role.assistant, .user]) @MainActor
+func messageCopyDoesNotIncreaseRowHeight(_ role: ChatMessage.Role) throws {
   _ = NSApplication.shared
   let style = Style(Preferences())
   let row = MessageRow()
-  let message = ChatMessage(id: "answer", role: .assistant, text: "A short answer", createdAt: .now)
+  let message = ChatMessage(id: "answer", role: role, text: "A short message", createdAt: .now)
   let height = row.bind(message, width: 920, style: style, open: false, answer: nil,
     agent: "Agent", root: nil, proposal: nil, groupCount: nil, showGroup: false,
     toggleGroup: {}, failure: nil, toggle: {}, respond: { _ in })
-  let timestamp = try #require(row.subviews.compactMap { $0 as? NSTextField }.first)
-  #expect(height == timestamp.frame.minY + 22)
+  if role == .user {
+    let timestamp = try #require(row.subviews.compactMap { $0 as? NSTextField }.first)
+    #expect(height == timestamp.frame.minY + 22)
+  } else {
+    let box = try #require(row.subviews.first)
+    #expect(height == box.frame.maxY + 8)
+  }
 
   let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: height),
     styleMask: .titled, backing: .buffered, defer: false)
@@ -605,7 +617,7 @@ private actor DraftServerProbe: FoxServer {
   window.contentView = row
   defer { window.close() }
   let copy = try #require(row.subviews.compactMap { $0 as? ActionButton }
-    .first { $0.accessibilityLabel() == "Copy answer" })
+    .first { $0.accessibilityLabel() == (role == .user ? "Copy prompt" : "Copy answer") })
   let idleAlpha: CGFloat = NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0
   #expect(copy.alphaValue == idleAlpha)
   #expect(copy.contentTintColor == style.muted)
@@ -779,3 +791,96 @@ private actor DraftServerProbe: FoxServer {
     }
   }
 #endif
+
+@Test @MainActor func groupedPlanLaunchAndComposerCompactionDispatch() async throws {
+  let fixture = FixtureServer(sample: true)
+  let server = DraftServerProbe(fixture)
+  let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+  var feed = fixture.shell().makeAsyncIterator()
+  let state = try #require(try await feed.next())
+  workspace.providers = await fixture.providers()
+  workspace.update(state)
+  let project = try #require(state.projects.first)
+  let group = NamedChatGroup(id: "review", name: "Review")
+  workspace.newChat(project.id, group: group)
+  let draft = try #require(workspace.focused)
+  draft.selectComposerMode("plan")
+  let choices = try #require(draft.draft.newChat)
+  try await draft.sendFirstMessage(choices, text: "Plan the checks", attachments: [])
+  let commands = await server.commands
+  let launch = try #require(commands.compactMap { command -> FirstMessage? in
+    if case .firstMessage(let plan) = command { return plan }
+    return nil
+  }.last)
+  #expect(launch.group == group)
+  #expect(launch.interactionMode == "plan")
+  #expect(draft.draft.newChat == nil)
+  let existing = try #require(state.chats.first)
+  workspace.open(existing.id)
+  let conversation = try #require(workspace.focused)
+  var events = fixture.chat(existing.id).makeAsyncIterator()
+  _ = try await events.next()
+  conversation.replaceComposerPrompt("Send after compacting")
+  conversation.compactAndSend()
+  #expect(conversation.composerAvailability == .waiting)
+  guard case .upsert(let compact) = try await events.next() else { Issue.record("Expected compaction"); return }
+  #expect(compact.text == "/compact")
+  _ = try await events.next()
+  guard case .upsert(let message) = try await events.next() else { Issue.record("Expected queued prompt"); return }
+  #expect(message.text == "Send after compacting")
+  #expect(message.state == .queued)
+  let freshView = Conversation(existing.id, Draft(Preferences()), Preferences(), server, live: false)
+  freshView.draft.freshContext = true
+  freshView.replaceComposerPrompt("Begin again")
+  freshView.submit()
+  _ = try await events.next()
+  let finalCommands = await server.commands
+  #expect(finalCommands.contains { command in
+    if case .deliver(_, let text, _, _, let fresh) = command { return text == "Begin again" && fresh == true }
+    return false
+  })
+}
+
+@Test @MainActor func rejectedWorktreeLaunchKeepsDraftAndRetriesFromThePage() async throws {
+  let fixture = FixtureServer(sample: true)
+  let server = DraftServerProbe(fixture)
+  await server.rejectNextWorktreeLaunch()
+  let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+  var feed = fixture.shell().makeAsyncIterator()
+  let state = try #require(try await feed.next())
+  workspace.providers = await fixture.providers()
+  workspace.update(state)
+  workspace.newChat(state.projects.first?.id)
+  let chat = try #require(workspace.focused)
+  chat.draft.newChat?.worktree = true
+  chat.draft.newChat?.branch = "main"
+  chat.replaceComposerPrompt("Use an isolated checkout")
+  await withCheckedContinuation { (result: CheckedContinuation<Void, Never>) in
+    chat.edited = { [weak chat] in
+      guard let chat, !chat.draft.sending, case .failed = chat.draftFeedback else { return }
+      chat.edited = nil
+      result.resume()
+    }
+    chat.submit()
+  }
+  #expect(chat.draftFeedbackDetail.stringValue.contains("Couldn’t prepare the worktree."))
+  #expect(chat.draft.text == "Use an isolated checkout")
+  #expect(chat.draft.pendingFirstMessage == nil)
+  let tab = workspace.tabs.active
+  await withCheckedContinuation { (result: CheckedContinuation<Void, Never>) in
+    chat.edited = { [weak chat] in
+      guard let chat, chat.draft.newChat == nil, !chat.draft.sending else { return }
+      chat.edited = nil
+      result.resume()
+    }
+    chat.draftRetry.performClick(nil)
+  }
+  #expect(workspace.tabs.active == tab)
+  let launches = await server.commands.compactMap { command -> FirstMessage? in
+    if case .firstMessage(let input) = command { return input }
+    return nil
+  }
+  #expect(launches.count == 2)
+  #expect(launches[0].commandId != launches[1].commandId)
+  #expect(launches.allSatisfy { $0.workspaceStrategy.type == "worktree" && $0.workspaceStrategy.baseRef == "main" })
+}

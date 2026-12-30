@@ -46,7 +46,7 @@ struct NativeSettingsTests {
     @Test func themePreviewUsesSavedTerminalColors() throws {
       let settings = makeSettings()
       settings.select(.appearance)
-      #expect(contains(settings, type: SettingsPreview.self))
+      #expect(contains(settings, type: AppearanceSample.self))
       settings.change {
         $0.mode = .light
         $0.terminalColors = .dark

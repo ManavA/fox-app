@@ -476,7 +476,7 @@ import Testing
   #expect(app.workspace.commands.contains { $0.title == "New Chat…" })
 }
 
-@Test @MainActor func fencedCode() async throws {
+@Test(arguments: [false, true]) @MainActor func fencedCode(_ defaultWrap: Bool) async throws {
   NSApplication.shared.setActivationPolicy(.prohibited)
   let server = FixtureServer()
   var stream = server.chat("chat-0").makeAsyncIterator()
@@ -486,21 +486,31 @@ import Testing
   var row = try #require(items.first { $0.role == .assistant })
   row.text = "Example\n```swift\nlet a = 3\n```\n$x_i$"
   let app = Application(server: server, live: false)
+  var preferences = app.workspace.p
+  preferences.wordWrap = defaultWrap
+  app.workspace.apply(preferences)
   var shell = server.shell().makeAsyncIterator()
   app.workspace.update(try #require(try await shell.next()))
   app.workspace.layoutSubtreeIfNeeded()
   let view = try #require(app.workspace.primary)
+  var copied: NSPasteboardItem?
+  view.transcript.clipboardWriter = { copied = $0; return true }
   view.transcript.accept(.snapshot([row]))
   func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
   let short = descendants(view)
+  let label = defaultWrap ? "Disable line wrap" : "Wrap lines"
   let wrap = try #require(short.compactMap { $0 as? ActionButton }.first {
-    $0.accessibilityLabel() == "Wrap lines"
+    $0.accessibilityLabel() == label
   })
-  #expect(wrap.image != nil && wrap.toolTip == "Wrap lines")
+  #expect(wrap.image != nil && wrap.toolTip == label)
   let copy = try #require(short.compactMap { $0 as? ActionButton }.first {
     $0.accessibilityLabel() == "Copy code"
   })
   #expect(copy.image != nil && copy.toolTip == "Copy code")
+  copy.performClick(nil)
+  #expect(copied?.string(forType: .string) == "let a = 3")
+  #expect(copy.accessibilityLabel() == "Copied")
+  #expect(wrap.state == (defaultWrap ? .on : .off))
   let shortScroll = try #require(short.compactMap { $0 as? OverlayScroll }.first {
     ($0.documentView as? NSTextView)?.string == "let a = 3"
   })
@@ -513,13 +523,13 @@ import Testing
   let longScroll = try #require(long.compactMap { $0 as? OverlayScroll }.first {
     ($0.documentView as? NSTextView)?.string == longLine
   })
-  #expect(longScroll.hasHorizontalScroller)
+  #expect(longScroll.hasHorizontalScroller == !defaultWrap)
   let longWrap = try #require(long.compactMap { $0 as? ActionButton }.first {
-    $0.accessibilityLabel() == "Wrap lines"
+    $0.accessibilityLabel() == label
   })
   longWrap.run?()
-  #expect(!longScroll.hasHorizontalScroller && longScroll.hasVerticalScroller)
-  #expect(longWrap.accessibilityLabel() == "Unwrap lines")
+  #expect(longScroll.hasHorizontalScroller == defaultWrap)
+  #expect(longWrap.accessibilityLabel() == (defaultWrap ? "Wrap lines" : "Disable line wrap"))
 }
 
 @Test @MainActor func quickEntryCommand() {
@@ -581,7 +591,7 @@ import Testing
       let index = try #require(sidebar.entries.firstIndex { $0.name == name })
       let header = sidebar.entries[index]
       #expect(header.count == ids.count)
-      #expect(header.countLabel == (ids.isEmpty ? nil : String(ids.count)))
+      #expect(header.countLabel == (header.project != nil || ids.isEmpty ? nil : String(ids.count)))
       if name == "Settled" { #expect(header.accessibilityName == "Settled, 1 chat") }
       let rows = sidebar.entries.dropFirst(index + 1).prefix { $0.chat != nil }
       #expect(rows.filter { $0.depth == 0 }.compactMap { $0.chat?.id } == ids)
@@ -665,7 +675,7 @@ import Testing
     #expect(view.verb.frame.width > view.verb.intrinsicContentSize.width)
     #expect(view.verb.stringValue == "Ran")
     #expect(view.subject.stringValue == command)
-    #expect(view.subject.lineBreakMode == .byTruncatingMiddle)
+    #expect(view.subject.lineBreakMode == .byTruncatingTail)
     #expect(view.subject.frame.width < view.subject.intrinsicContentSize.width)
     let baseline = view.verb.frame.minY + view.verb.firstBaselineOffsetFromTop
     #expect(abs((view.subject.font?.xHeight ?? 0) - (view.verb.font?.xHeight ?? 0)) < 0.25)
@@ -689,7 +699,11 @@ import Testing
     let edit = item.activityMetadata
     #expect(edit.duration == nil && edit.additions == "+1" && edit.deletions == "−1")
     item.detail = .tool(input: "git diff --check", output: nil, exitCode: 0)
-    #expect(item.activityMetadata.exit == nil)
+    item.duration = 2.9
+    #expect(item.activityMetadata.duration == "2s")
+    item.duration = 65
+    #expect(item.activityMetadata.duration == "1m 5s")
+    #expect(item.activityMetadata.exit == "exit 0")
     item.isCommand = true
     item.state = .failed
     #expect(item.activityTitle.verb == "Command failed")
@@ -771,7 +785,12 @@ func workspaceMouse(
     let expected = max(110, min(220, floor(available / CGFloat(count))))
     #expect(w.tabWidth == expected)
     #expect(w.strip.subviews.count == count)
-    #expect(w.strip.subviews.allSatisfy { $0.frame.width == expected - 2 })
+    if count == 1 {
+      let cell = try #require(w.tabCells.values.first)
+      #expect(cell.frame.width == cell.preferredWidth)
+    } else {
+      #expect(w.strip.subviews.allSatisfy { $0.frame.width == expected - 2 })
+    }
     let active = try #require(w.tabs.active.flatMap { w.tabCells[$0] })
     #expect(w.bar.contentView.bounds.contains(active.frame))
     #expect(w.newTab.frame.minX == w.bar.frame.maxX)
@@ -946,7 +965,7 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     let event = try workspaceMouse(.leftMouseDown, .init(x: 45, y: 45), in: host)
     _ = w.route(event)
     #expect(w.selected == pane)
-    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(pane))
+    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(chat))
     #expect(w.sidebar.active == pane.chatID)
     #expect(w.sidebar.visibleChats == Set([chat.chatID!, second.chatID!]))
   }

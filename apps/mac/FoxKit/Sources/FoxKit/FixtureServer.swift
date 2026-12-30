@@ -259,6 +259,12 @@ public actor FixtureServer: FoxServer {
         history[id]?.append(reply)
         emit(id, reply)
       }
+    case .changeQueued(let id, let run, let action):
+      guard let i = history[id]?.firstIndex(where: { $0.runID == run && $0.state == .queued }),
+        var row = history[id]?[i] else { throw FoxClientError.rejected("Queue") }
+      row.state = action == .start ? .running : .cancelled
+      history[id]?[i] = row
+      emit(id, row)
     case .editQueued(let id, let run, _), .steerQueued(let id, let run, _):
       guard let i = history[id]?.firstIndex(where: { $0.runID == run && $0.state == .queued }),
         var row = history[id]?[i]
@@ -317,6 +323,8 @@ public actor FixtureServer: FoxServer {
           case .choices(let list): list
           }
         }.sorted().joined(separator: ", "))
+    case .dismissQuestion(let id, let request):
+      try resolve(id, request)
     case .answer(let id, let request, let answers):
       try resolve(id, request)
       append(id, answers.values.sorted().joined(separator: ", "))

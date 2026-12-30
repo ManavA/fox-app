@@ -29,6 +29,7 @@ public struct ServerInfo: Sendable, Equatable {
   public var protocolVersion = 2
   public var permissions: Set<String> = []
   public var sessionID: String?
+  package var pagedSettledChats = false
 }
 
 public enum ConnectionState: Sendable, Equatable {
@@ -50,6 +51,8 @@ public struct Project: Codable, Sendable, Identifiable, Equatable {
   package var updatedAt: Date?
   package var pinnedAt: Date?
   package var repositoryKey: String?
+  package var scripts: [ComposerProjectScript]?
+  package var icon: NamedChatGroup.Icon?
 }
 
 public struct Chat: Codable, Sendable, Identifiable, Equatable {
@@ -76,7 +79,28 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var archivedAt: Date?
   package var createdAt: Date?
   package var monitoring: Bool?
+  package var branch: String?
+  package var sidebarPullRequests: [SidebarPullRequest]?
+  package var sidebarIssues: [SidebarIssue]?
+  package var requestAt: Date?
+  package var visitedAt: Date?
+  package var readyToMerge: Bool?
+  package var pinnedAt: Date?
+  package var pendingRequestKind: String?
+  package var pinOrderKey, activeOrderKey: String?
+  package var settledAt, unsettledAt: Date?
   public var needsYou: Bool { status == .needsYou }
+}
+
+package struct SidebarPullRequest: Codable, Sendable, Equatable {
+  package let number: Int
+  package let url: String
+  package let source: String?
+  var snapshot: Snapshot? = nil
+}
+
+package struct SidebarIssue: Codable, Sendable, Equatable {
+  package let displayKey, title, url: String
 }
 
 public struct ChatGroup: Codable, Sendable, Identifiable, Equatable {
@@ -89,6 +113,7 @@ public struct ShellState: Codable, Sendable, Equatable {
   public var projects: [Project]
   public var chats: [Chat]
   public var groups: [ChatGroup]
+  package var olderSettled: OlderSettledShelf?
   public init(projects: [Project] = [], chats: [Chat] = [], groups: [ChatGroup] = []) {
     self.projects = projects
     self.chats = chats
@@ -117,14 +142,38 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   public var state: RowState = .completed
   public var detail: RowDetail?
   public var attachments: [Attachment] = []
+  package var htmlRender: HtmlRenderReference?
   package var proposedPlan: Bool?
   package var activityVerb: String?
   package var activitySubject: String?
+  package var scheduledTaskID: String?
+  package var inputIntent: String?
+  package var deliveryState: RowState?
+  package var sending: Bool?
+  package var responseCapability: String?
+  package var failureClass: String?
+  package var retryAt: Date?
+  package var verificationURL: String?
+  package var localBaseRef: String?
+  package var retryPreparation: Bool?
+  package var targetChatID: String?
+  package var activityDriver: String?
+  package var contextTokens: Int?
+  package var assistantPhase: String?
+  package var projectedItemID: String?
+  package var runState: String?
+  package var runStartedAt: Date?
+  package var runCompletedAt: Date?
 }
 
 extension ChatMessage {
+  package func composerActivitySummary(_ verb: String, subject: String?) -> Self {
+    Self(id: id, role: .tool, text: "", createdAt: createdAt, runID: runID, state: state,
+      detail: .tool(input: nil, output: nil, exitCode: nil), activityVerb: verb, activitySubject: subject)
+  }
+
   package static func outgoing(id: String, text: String, attachments: [Attachment]) -> Self {
-    Self(id: id, role: .user, text: text, createdAt: .now, attachments: attachments)
+    Self(id: id, role: .user, text: text, createdAt: .now, attachments: attachments, sending: true)
   }
 }
 
@@ -137,12 +186,13 @@ public enum ChatUpdate: Sendable, Equatable {
 public struct FirstMessage: Codable, Sendable {
   public struct Workspace: Codable, Sendable {
     let type: String
-    let branch, baseRef: String?
+    let branch, baseRef, worktreePath: String?
 
-    package init(worktree: Bool, branch: String?) {
-      type = worktree ? "worktree" : "root"
-      self.branch = worktree ? nil : branch
-      baseRef = worktree ? branch : nil
+    package init(worktree: Bool, branch: String?, worktreePath: String? = nil) {
+      type = worktreePath != nil ? "existing_worktree" : worktree ? "worktree" : "root"
+      self.worktreePath = worktreePath
+      self.branch = type == "worktree" ? nil : branch
+      baseRef = type == "worktree" ? branch : nil
     }
   }
 
@@ -154,6 +204,7 @@ public struct FirstMessage: Codable, Sendable {
   let creationSource: String
   let interactionMode: String
   let generateTitle: Bool
+  let group: NamedChatGroup?
 
   package struct Message: Codable, Sendable {
     package let messageId, text: String
@@ -162,7 +213,8 @@ public struct FirstMessage: Codable, Sendable {
 
   package init(
     commandID: String, chat: String, project: String, model: FoxModel, permission: String,
-    workspace: Workspace, messageID: String, text: String, attachments: [Attachment]
+    workspace: Workspace, messageID: String, text: String, attachments: [Attachment],
+    group: NamedChatGroup? = nil, interaction: String = "default"
   ) {
     commandId = commandID
     threadId = chat
@@ -172,21 +224,29 @@ public struct FirstMessage: Codable, Sendable {
     modelSelection = model
     runtimeMode = permission
     workspaceStrategy = workspace
+    self.group = group
     initialMessage = .init(messageId: messageID, text: text, attachments: attachments)
     creationSource = "web"
-    interactionMode = "default"
+    interactionMode = interaction
     generateTitle = true
   }
 }
 
+public enum QueuedRunAction: String, Sendable {
+  case start
+  case remove = "cancel"
+}
+
 public enum FoxCommand: Sendable {
   case firstMessage(FirstMessage)
+  case changeQueued(ChatID, runID: String, action: QueuedRunAction)
   case newChat(projectID: ProjectID, id: ChatID, title: String)
   case message(ChatID, text: String)
   case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate, freshContext: Bool? = nil)
   case resume(ChatID, runID: String)
   case editQueued(ChatID, runID: String, text: String)
   case steerQueued(ChatID, runID: String, targetRunID: String)
+  case dismissQuestion(ChatID, requestID: String)
   case approve(ChatID, requestID: String, decision: ApprovalDecision, feedback: String? = nil)
   case selectModel(ChatID, FoxModel)
   case newProject(id: ProjectID, title: String, path: String, commandID: String? = nil)

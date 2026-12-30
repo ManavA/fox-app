@@ -13,6 +13,56 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   @MainActor NSServicesMenuRequestor
 {
   public var optionAsMeta = false
+  public var optionAsAlt = "off"
+  public var confirmPaste = true
+  public var commandMarks = true
+  public var highlightInput = true
+  public var historyLines = 5_000
+  public var grayscaleFonts = true {
+    didSet {
+      if oldValue != grayscaleFonts { renderer = nil; invalidate() }
+    }
+  }
+  private var blinkTick: Task<Void, Never>?
+  private var copyCommandRow = 0
+
+  private func showBlink(_ active: Bool) {
+    if !active {
+      blinkTick?.cancel()
+      blinkTick = nil
+      viewport.hideCursor = false
+    } else if blinkTick == nil {
+      blinkTick = Task { [weak self] in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .milliseconds(530))
+          guard !Task.isCancelled, let self else { return }
+          guard visible, window?.isKeyWindow == true, window?.firstResponder === self else {
+            showBlink(false)
+            return
+          }
+          viewport.hideCursor.toggle()
+          invalidate()
+        }
+      }
+    }
+  }
+  public var cursorStyle = "block" { didSet { if cursorStyle != oldValue { configureCursor() } } }
+  public var cursorBlink = true { didSet { if cursorBlink != oldValue { configureCursor() } } }
+  private var altKeys: Set<UInt16> = []
+
+  private func sendsOptionAsAlt(_ event: NSEvent) -> Bool {
+    guard event.modifierFlags.contains(.option) else { return false }
+    return optionAsMeta || optionAsAlt == "both"
+      || optionAsAlt == "left" && (altKeys.contains(58) || event.modifierFlags.rawValue & 0x20 != 0)
+      || optionAsAlt == "right" && (altKeys.contains(61) || event.modifierFlags.rawValue & 0x40 != 0)
+  }
+
+  private func configureCursor() {
+    let cursor = cursorStyle
+    let blink = cursorBlink
+    engine.access { $0.defaultCursor(style: cursor, blink: blink) }
+    invalidate()
+  }
   public var searchText = "" {
     didSet {
       if searchText != oldValue {
@@ -37,7 +87,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   private var cellScale: SIMD2<Float> { [Float(cell.width / 9), Float(cell.height / 19)] }
 
   public func setTypography(family: String, size: Int) {
-    let points = min(32, max(9, size))
+    let points = min(32, max(8, size))
     let requested = NSFont(name: family, size: CGFloat(points))
     let face = requested?.isFixedPitch == true ? requested!.fontName : "Menlo"
     guard face != fontFamily || points != fontSize else { return }
@@ -155,6 +205,14 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     let pipe = AsyncStream<Request>.makeStream()
     requests = pipe.continuation
     engine = Engine(terminalSize) { data in pipe.continuation.yield(.reply(data)) }
+    let marks = commandMarks
+    let history = historyLines
+    engine.access {
+      $0.markCommands = marks
+      $0.historyLines = history
+      $0.configureHistory()
+    }
+    configureCursor()
     engine.access { $0.apply(theme) }
     invalidate()
     let grid = session as? any GridSession
@@ -286,6 +344,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     releaseSurface()
   }
   private func releaseSurface() {
+    showBlink(false)
     idle?.cancel()
     idle = nil
     metal?.removeFromSuperlayer()
@@ -321,7 +380,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   @objc public func useMySize(_ sender: Any?) { requests?.yield(.takeOver(terminalSize)) }
 
   package func offscreenBitmap() -> CGImage? {
-    let renderer = fontFamily == "Menlo" ? Renderer.fallback : try? Renderer(device: nil, family: fontFamily)
+    let renderer = fontFamily == "Menlo" ? Renderer.fallback : try? Renderer(device: nil, family: fontFamily, grayscale: grayscaleFonts)
     return renderer?.bitmap(engine.access { DisplayFrame($0) }, viewport)
   }
   public override func updateLayer() {
@@ -343,11 +402,16 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     guard source === engine, visible, let layer,
       screen.revision != drawnRevision || forceDisplay
     else { return }
+    viewport.markCommands = commandMarks
+    viewport.highlightInput = highlightInput
+    showBlink(screen.frame.blinking && screen.frame.shape >= 0 && window?.isKeyWindow == true
+      && window?.firstResponder === self && !copyMode)
     if renderer == nil {
       do {
-        renderer = try fontFamily == "Menlo" ? Renderer.shared.get() : Renderer(family: fontFamily)
+        renderer = try fontFamily == "Menlo" && grayscaleFonts
+          ? Renderer.shared.get() : Renderer(family: fontFamily, grayscale: grayscaleFonts)
       } catch {
-        renderer = try? Renderer(device: nil, family: fontFamily)
+        renderer = try? Renderer(device: nil, family: fontFamily, grayscale: grayscaleFonts)
         onError?(error)
       }
     }
@@ -422,7 +486,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   private func encode(_ e: NSEvent, _ text: String = "", release: Bool = false) {
     let base = e.characters(byApplyingModifiers: [])?.unicodeScalars.first?.value ?? 0
     let mods = modifiers(e)
-    let consumed = text.isEmpty ? 0 : mods & (optionAsMeta ? 1 : 5)
+    let consumed = text.isEmpty ? 0 : mods & (sendsOptionAsAlt(e) ? 1 : 5)
     let action: Int32 = release ? 0 : (e.isARepeat ? 2 : 1)
     let bytes = engine.access {
       $0.key(
@@ -493,10 +557,10 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     }
     let f = event.modifierFlags
     if !hasMarkedText()
-      && (f.contains(.control) || (optionAsMeta && f.contains(.option)) || f.contains(.command))
+      && (f.contains(.control) || (sendsOptionAsAlt(event)) || f.contains(.command))
     {
       let text =
-        optionAsMeta && f.contains(.option) && !f.contains(.control)
+        sendsOptionAsAlt(event) && !f.contains(.control)
         ? event.characters(byApplyingModifiers: f.intersection(.shift)) ?? "" : ""
       encode(
         event,
@@ -513,7 +577,11 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     switch event.keyCode {
     case 56, 60: flag = .shift
     case 59, 62: flag = .control
-    case 58, 61: flag = .option
+    case 58, 61:
+      if !event.modifierFlags.contains(.option) { altKeys.removeAll() }
+      else if altKeys.contains(event.keyCode) { altKeys.remove(event.keyCode) }
+      else { altKeys.insert(event.keyCode) }
+      flag = .option
     case 54, 55: flag = .command
     case 57: flag = .capsLock
     default: return
@@ -624,8 +692,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
   private func pasteText(_ text: String) {
     guard !text.isEmpty else { return }
-    if text.withCString({ ghostty_paste_is_safe($0, text.utf8.count) })
-      && !text.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
+    if !confirmPaste || engine.access({ ft_bracketed($0.vt) })
+      || (text.withCString({ ghostty_paste_is_safe($0, text.utf8.count) })
+        && !text.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }))
     {
       send(engine.access { $0.paste(text) })
       return
@@ -773,9 +842,41 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     item("Copy Mode", #selector(enterCopyMode(_:)))
     item("Clear Screen", #selector(clearScreen(_:)))
     item("Clear History", #selector(clearHistory(_:)))
+    if commandMarks {
+      let row = cell(at: event) / gridSize.cols
+      let canCopy = engine.access { $0.commands.last(where: { $0.row <= row })?.output.isEmpty == false }
+      copyCommandRow = row
+      menu.addItem(.separator())
+      item("Previous command", #selector(previousCommand))
+      item("Next command", #selector(nextCommand))
+      if canCopy { item("Copy command output", #selector(copyCommandOutput)) }
+    }
     if remoteGrid && gridSize != terminalSize { item("Use My Size", #selector(useMySize(_:))) }
     return menu
   }
+  @objc public func previousCommand() { jumpCommand(-1) }
+  @objc public func nextCommand() { jumpCommand(1) }
+
+  private func jumpCommand(_ direction: Int) {
+    guard commandMarks else { return }
+    viewport.offset = 0
+    engine.access { $0.jumpPrompt(direction) }
+    invalidate()
+  }
+
+  @objc private func copyCommandOutput() {
+    let row = copyCommandRow
+    let output = engine.access { screen in
+      guard let range = screen.commands.last(where: { $0.row <= row })?.output,
+        let end = range.last else { return nil as String? }
+      return screen.selected(range.lowerBound...end)
+    }
+    if let output, !output.isEmpty {
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(output, forType: .string)
+    }
+  }
+
   public func draggingSession(
     _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
   ) -> NSDragOperation { .copy }

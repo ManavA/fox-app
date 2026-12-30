@@ -15,8 +15,10 @@ extension Editor {
         let styled = match.range(at: group)
         guard styled.location != NSNotFound else { continue }
         let weight: NSFont.Weight = group == 2 || group == 6 ? .semibold : .regular
-        let base = style.font(group == 2 ? 2 : 0, weight, mono: group == 4)
-        let font = group == 8 ? NSFontManager.shared.convert(base, toHaveTrait: .italicFontMask) : base
+        let base = group == 4 ? style.font(0, weight, mono: true)
+          : NSFontManager.shared.convert(style.promptFont(), toSize: style.promptSize + (group == 2 ? 2 : 0))
+        let font = group == 8 ? NSFontManager.shared.convert(base, toHaveTrait: .italicFontMask)
+          : weight == .semibold ? NSFontManager.shared.convert(base, toHaveTrait: .boldFontMask) : base
         layoutManager.addTemporaryAttributes(
           [.font: font, .foregroundColor: group == 4 ? style.inlineCode : style.text],
           forCharacterRange: styled)

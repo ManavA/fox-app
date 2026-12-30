@@ -1,0 +1,539 @@
+import AppKit
+import Testing
+
+@testable import FoxKit
+@testable import FoxMac
+
+@Test @MainActor func emptyComposerWorkspaceActions() async throws {
+  let server = FixtureServer(sample: true)
+  let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+  var stream = server.shell().makeAsyncIterator()
+  workspace.update(try #require(try await stream.next()))
+  for id in workspace.tabs.ids { workspace.close(id) }
+  workspace.commands = [.init("Chat", "New Chat…", "n", [.command]) {}]
+  workspace.frame.size = NSSize(width: 1440, height: 900)
+  workspace.layout()
+  #expect(workspace.startHint.stringValue == "⌘N")
+  #expect(workspace.reopenHint.title.hasPrefix("Reopen tab"))
+  #expect(workspace.reopenHint.frame.minY == workspace.start.frame.minY)
+  workspace.reopenHint.performClick(nil)
+  #expect(workspace.tabs.active != nil)
+}
+
+@Test @MainActor func composerProjectSearchKeepsOpeningOrder() {
+  var pinned = Set(["tools"])
+  let projects = [
+    DraftProjectRow(id: "a", title: "Trail Map", path: "/work/trail", computer: "Mac", pinned: false),
+    DraftProjectRow(id: "tools", title: "Tools", path: "/work/tools", computer: "Linux", pinned: true),
+    DraftProjectRow(id: "b", title: "Another", path: "/work/other", computer: "Mac", pinned: false),
+  ]
+  var selected: String?
+  let picker = DraftProjectPicker(Style(Preferences()), rows: projects, selected: "a",
+    select: { selected = $0.id }, pin: { pinned.formSymmetricDifference([$0.id]); return pinned.contains($0.id) },
+    add: {}, scratch: nil)
+  picker.search("")
+  #expect(picker.visibleRows.map(\.id) == ["a", "tools", "b"])
+  #expect(picker.showComputers)
+  #expect(projects[0].tooltip == "Trail Map\n/work/trail")
+  picker.togglePin(projects[2])
+  #expect(pinned.contains("b"))
+  #expect(picker.visibleRows.map(\.id) == ["a", "tools", "b"])
+  picker.search("OTHER")
+  #expect(picker.visibleRows.map(\.id) == ["b"])
+  picker.chooseFirst()
+  #expect(selected == "b")
+  picker.search("missing")
+  #expect(picker.emptyLabel.stringValue == "No matching projects.")
+  #expect(!picker.emptyLabel.isHidden)
+}
+
+@Test @MainActor func draftFeedbackStaysOnPageAndRetries() {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat("project", group: .init(id: "review", name: "Review"))
+  guard let draft = workspace.focused else { Issue.record("Draft did not open"); return }
+  #expect(draft.draftGroupLabel.stringValue == "In group Review")
+  draft.showDraftFailure(.opening)
+  #expect(draft.draftFeedbackHeading.stringValue == "Opening draft…")
+  var retried = false
+  draft.editor.string = "Keep this prompt"
+  draft.editor.didChangeText()
+  draft.showDraftFailure(.failed("Worktree denied")) { retried = true }
+  #expect(draft.draftFeedbackHeading.stringValue == "Couldn’t start a new chat")
+  #expect(draft.draftFeedbackDetail.stringValue.contains("The project is still available."))
+  #expect(draft.draftFeedbackDetail.stringValue.contains("Worktree denied"))
+  draft.draftRetry.performClick(nil)
+  #expect(retried)
+  #expect(draft.draft.text == "Keep this prompt")
+}
+
+@Test func checkoutBranchBadgesAndLaunchStrategies() throws {
+  let current = try JSONDecoder().decode(Branch.self,
+    from: Data(#"{"name":"main","current":true,"worktreePath":"/project"}"#.utf8))
+  let previous = try JSONDecoder().decode(Branch.self,
+    from: Data(#"{"name":"feature","current":false,"worktreePath":"/worktree"}"#.utf8))
+  let new = try JSONDecoder().decode(Branch.self,
+    from: Data(#"{"name":"other","current":false}"#.utf8))
+  #expect(current.draftBadge == "Current")
+  #expect(previous.draftBadge == "Worktree")
+  #expect(new.draftBadge == "Create worktree")
+  var choices = NewChatChoices(projectID: "p", permission: "full-access")
+  choices.pick(previous)
+  #expect(choices.worktreePath == "/worktree")
+  #expect(choices.branch == "feature")
+  #expect(choices.launchWorkspace().type == "existing_worktree")
+  choices.pick(new)
+  #expect(choices.worktreePath == nil)
+  #expect(choices.launchWorkspace().type == "worktree")
+  #expect(choices.launchWorkspace().baseRef == "other")
+  choices.pick(current)
+  #expect(choices.launchWorkspace().type == "root")
+  #expect(choices.launchWorkspace().branch == nil)
+}
+
+@Test @MainActor func checkoutLoadingAndFailureStayInDraft() async throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat("project")
+  let chat = try #require(workspace.focused)
+  chat.draftBranches = .loading
+  #expect(chat.draftBranchMenu().items.contains { $0.title == "Loading…" && !$0.isEnabled })
+  chat.draftBranches = .failed("The host refused to list branches.")
+  #expect(chat.draftBranchMenu().items.contains { $0.title == "Try again" })
+  chat.draft.newChat?.worktree = true
+  chat.refresh()
+  #expect(chat.checkoutExplanation.stringValue.contains("creates a worktree"))
+}
+
+@Test @MainActor func awayChatRowsAndTriageCopy() throws {
+  let now = Date()
+  let result = Chat(id: "done", projectID: "project", title: "A finished run",
+    status: .done, updatedAt: now, unread: true, resultAt: now)
+  #expect(AwayChat(result)?.status == .done)
+  #expect(AwayChat(result, ready: true, proof: "Tests passed")?.status == .ready)
+  #expect(AwayChat(result, ready: true, proof: "Tests passed")?.proof == "Tests passed")
+  #expect(AwayChat(result, visited: now) == nil)
+  var failed = result
+  failed.failed = true
+  #expect(AwayChat(failed)?.status == .failed)
+  failed.requestID = "request"
+  #expect(AwayChat(failed)?.status == .answer)
+  let rows = AwayChatRows(Style(Preferences()))
+  var opened: String?
+  rows.show([try #require(AwayChat(result))]) { opened = $0 }
+  rows.frame.size = NSSize(width: 700, height: 80)
+  rows.layout()
+  let action = try #require(rows.subviews.compactMap { $0 as? SidebarAction }.first)
+  action.performClick(nil)
+  #expect(opened == "done")
+  #expect(rows.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "While you were away" })
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat("project")
+  let draft = try #require(workspace.focused)
+  draft.draft.newChat?.triage = TriageDraft(machine: "Studio", version: "2.0")
+  draft.refresh()
+  draft.frame.size = NSSize(width: 1100, height: 800)
+  draft.layout()
+  #expect(draft.heroHeading.stringValue == "What went wrong?")
+  #expect(draft.triageMachine.stringValue == "Studio  v2.0")
+  draft.online = false
+  #expect(draft.triageMachine.stringValue == "Studio  Last known host version 2.0")
+  var copied: String?
+  draft.copyTriageCommand { copied = $0; return true }
+  #expect(copied == "fox-app triage")
+  #expect(draft.triageCommand.title == "Copied")
+}
+
+@Test @MainActor func promptLinkParsingAndConfirmation() async throws {
+  let direct = try #require(URL(string: "fox-app://new?prompt=Try%20this%E2%80%8B&provider=missing"))
+  let link = try DraftLink(direct)
+  #expect(link.prompt == "Try this")
+  #expect(link.removedHiddenCharacters)
+  let pr = try DraftLink(try #require(URL(string: "https://example.org/new?pr=org/repo%234")))
+  #expect(pr.repository?.key == "github.com/org/repo")
+  #expect(pr.pullRequest?.absoluteString == "https://github.com/org/repo/pull/4")
+  #expect(throws: DraftLink.Problem.self) {
+    try DraftLink(try #require(URL(string: "fox-app://new?repo=invalid&prompt=hello")))
+  }
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.openedDraftLinks.insert(direct)
+  workspace.openDraftLink(direct)
+  #expect(workspace.focused?.draftFeedbackHeading.stringValue == "This link is open")
+  #expect(workspace.focused?.draftRetry.title == "Open it again")
+  workspace.openDraftLink(try #require(URL(string: "fox-app://new?prompt=")))
+  #expect(workspace.focused?.draftFeedbackHeading.stringValue == "Could not open the link")
+}
+
+@Test @MainActor func composerAttachmentReferencesAndPerFileRetry() async throws {
+  let draft = Draft(Preferences())
+  let chat = Conversation("draft", draft, Preferences(), FixtureServer(), live: false)
+  chat.appendComposerFolder("/project/docs and examples")
+  #expect(draft.text.contains("docs%20and%20examples"))
+  chat.appendComposerSecret("API_KEY", file: "/host/secrets/files/00112233445566778899aabbccddeeff")
+  #expect(draft.text.contains("API_KEY (saved in"))
+  #expect(!Conversation.validComposerSecretName("key name"))
+  draft.files = [Attachment(name: "one.txt", text: "test"), Attachment(name: "two.png", bytes: Data([1, 2]))]
+  do {
+    _ = try await chat.uploadComposerFile(1) { _ in throw FoxClientError.rejected("Upload failed") }
+    Issue.record("The artificial upload should fail")
+  } catch {}
+  #expect(draft.failedUploads == [1])
+  let reference = FoxKit.Attachment(type: .image, id: "saved", name: "two.png", mimeType: "image/png", sizeBytes: 2)
+  let restored = try await chat.uploadComposerFile(1) { _ in reference }
+  let cached = try await chat.uploadComposerFile(1) { _ in throw FoxClientError.invalidFrame }
+  #expect(restored == reference)
+  #expect(cached == reference)
+  #expect(draft.failedUploads.isEmpty)
+}
+
+@Test @MainActor func composerQuestionNavigationAndApprovalDecisions() throws {
+  let style = Style(Preferences())
+  let card = ComposerRequestCard(style)
+  let first = Question(id: "units", text: "Which units?", choices: [
+    .init(label: "Miles", value: "miles", description: "Use miles."),
+  ], allowsText: false, multiple: false, required: true)
+  let second = Question(id: "label", text: "Which label?", choices: [], allowsText: true, multiple: false, required: true)
+  let question = ChatMessage(id: "q", role: .question, text: first.text, createdAt: .now,
+    requestID: "request", state: .waiting, detail: .questions([first, second]))
+  var submitted: [String: QuestionAnswer]?
+  var dismissed = false
+  card.onAnswer = { _, answer in submitted = answer }
+  card.onDismiss = { _ in dismissed = true }
+  card.show(question)
+  #expect(!card.next.isEnabled)
+  card.toggleChoice("miles")
+  #expect(card.next.isEnabled)
+  card.advance()
+  #expect(card.questionIndex == 1)
+  card.stepBack()
+  #expect(card.questionIndex == 0)
+  #expect(card.next.isEnabled)
+  card.advance()
+  card.answerField.stringValue = "Distance"
+  card.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+  card.advance()
+  #expect(submitted == ["units": .text("miles"), "label": .text("Distance")])
+  let tall = card.height
+  card.toggleDisclosure()
+  #expect(card.height < tall)
+  card.dismissQuestion()
+  #expect(dismissed)
+  let approval = ChatMessage(id: "a", role: .question, text: "Run tests", createdAt: .now,
+    requestID: "approval", state: .waiting, detail: .approval(prompt: "Run tests", command: "npm test",
+      choices: [.init(decision: .accept, label: "Approve", warning: nil, scope: nil),
+        .init(decision: .decline, label: "Decline", warning: nil, scope: nil),
+        .init(decision: .cancel, label: "Cancel", warning: nil, scope: nil)], decision: nil))
+  card.show(approval)
+  var decisions = [ApprovalDecision]()
+  card.onApproval = { _, decision in decisions.append(decision) }
+  for choice in [ApprovalDecision.accept, .decline, .cancel] { card.approveRequest(choice) }
+  #expect(decisions == [.accept, .decline, .cancel])
+}
+
+@Test @MainActor func composerStashQueuePlanAndAvailability() async throws {
+  let server = FixtureServer(sample: true)
+  var shell = server.shell().makeAsyncIterator()
+  let state = try #require(try await shell.next())
+  let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+  workspace.update(state)
+  workspace.newChat(state.projects.first?.id)
+  let chat = try #require(workspace.focused)
+  chat.replaceComposerPrompt("First prompt")
+  chat.draft.freshContext = true
+  chat.stashPrompt()
+  let saved = try #require(workspace.composerStash.first)
+  #expect(chat.stashMenu().items.last?.title == "Close stash")
+  #expect(chat.stashMenu().items.first?.submenu?.items.map(\.title) == ["Restore stashed prompt", "Delete stashed prompt"])
+  #expect(chat.draft.text.isEmpty)
+  #expect(!chat.draft.freshContext)
+  chat.replaceComposerPrompt("Second prompt")
+  chat.restoreStash(saved.id)
+  #expect(chat.draft.text == "First prompt")
+  #expect(chat.draft.freshContext)
+  let displaced = try #require(workspace.composerStash.first)
+  #expect(displaced.text == "Second prompt")
+  chat.deleteStash(displaced.id)
+  #expect(workspace.composerStash.isEmpty)
+  #expect(chat.composerToolsMenu().items.contains { $0.title == "Show stash" })
+  #expect(chat.permission.toolTip?.contains("Allow the agent to act without asking") == true)
+  chat.selectComposerMode("plan")
+  #expect(chat.draft.newChat?.interactionMode == "plan")
+  chat.selectComposerMode("default")
+  #expect(chat.draft.newChat?.interactionMode == "default")
+  chat.draft.newChat?.worktree = true
+  chat.draft.sending = true
+  #expect(chat.composerAvailability == .preparingWorktree)
+  chat.draft.sending = false
+  chat.draft.sendHeld = true
+  #expect(chat.composerAvailability == .waiting)
+  chat.online = false
+  #expect(chat.composerAvailability == .disconnected)
+  chat.draft.sendHeld = false
+  chat.online = true
+  let queued = ChatMessage(id: "queued", role: .user, text: "Queued prompt", createdAt: .now,
+    runID: "run", state: .queued)
+  chat.acceptChatUpdate(.upsert(queued))
+  #expect(chat.queueControlMenu().items.first?.submenu?.items.map(\.title)
+    == ["Edit queued message", "Run now", "Remove queued message"])
+  chat.beginQueueEdit(queued)
+  #expect(chat.draft.text == "Queued prompt")
+  chat.replaceComposerPrompt("Edited queued prompt")
+  chat.cancelQueueEdit()
+  #expect(chat.draft.text == "First prompt")
+  #expect(chat.draft.queueEdit == nil)
+}
+
+@Test @MainActor func composerTabSidebarAndPanelControls() async throws {
+  let server = FixtureServer(sample: true)
+  var events = server.shell().makeAsyncIterator()
+  var state = try #require(try await events.next())
+  let chat = try #require(state.chats.first)
+  let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+  workspace.frame.size = NSSize(width: 1440, height: 900)
+  workspace.update(state)
+  workspace.toggleTerminalDrawer()
+  let drawer = try #require(workspace.drawerPanes[chat.id])
+  #expect(workspace.leaves.contains(drawer))
+  workspace.toggleTerminalDrawer()
+  #expect(!workspace.leaves.contains(drawer))
+  workspace.toggleTerminalDrawer()
+  #expect(workspace.leaves.contains(drawer))
+  workspace.focus(.chat(chat.id))
+  let panel = try #require(workspace.inspector("Files"))
+  workspace.layout()
+  let before = panel.frame.width
+  panel.maximize.performClick(nil)
+  workspace.layout()
+  #expect(panel.frame.width > before)
+  #expect(workspace.canvas.isHidden)
+  panel.maximize.performClick(nil)
+  workspace.layout()
+  #expect(panel.frame.width == before)
+  #expect(!workspace.canvas.isHidden)
+  panel.dismiss()
+  state.chats = []
+  workspace.update(state)
+  let launch = workspace.tabLaunchMenu()
+  let launchChat = try #require(launch.item(withTitle: "Chat") as? ChatMenuItem)
+  launchChat.invokeChatAction()
+  workspace.layout()
+  let active = try #require(workspace.tabs.active.flatMap { workspace.tabCells[$0] })
+  #expect(active.frame.height == 28)
+  #expect(active.frame.width == active.preferredWidth)
+  #expect(active.frame.width < 115)
+  #expect(active.mark.isHidden)
+}
+
+@Test @MainActor func routeDraftToIsolatedComputerAndResolveScripts() async throws {
+  let home = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let peer = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "same-project", name: "Trail", path: "/home/trail", repositoryKey: "github.com/demo/trail")
+  let other = Project(id: "same-project", name: "Trail", path: "/other/trail", repositoryKey: "github.com/demo/trail")
+  home.shell.projects = [project]
+  peer.shell.projects = [other]
+  home.shell.chats = [.init(id: "same-chat", projectID: project.id, title: "Busy", status: .working, updatedAt: .now)]
+  home.newChat(project.id)
+  let source = try #require(home.focused)
+  source.replaceComposerPrompt("Use the computer that is free.")
+  #expect(Conversation.balancedWorkspace([home, peer]) === peer)
+  source.moveComposer(to: peer, matching: project)
+  let moved = try #require(peer.focused)
+  #expect(moved.draft.text == source.draft.text)
+  #expect(moved.draftProject?.path == other.path)
+  #expect(source.draftProject?.path == project.path)
+  #expect(moved.server as? FixtureServer !== source.server as? FixtureServer)
+  let config = try JSONDecoder().decode(ComposerProjectTools.self, from: Data("""
+    {"availableEditors":["vscode","zed"],"settings":{"defaultProjectScripts":[],"projectSettingsOverrides":{
+      "same-project":{"defaultProjectScripts":[{"id":"test","name":"Test","command":"npm test","icon":"test","runOnWorktreeCreate":false}]}
+    }}}
+    """.utf8))
+  #expect(config.availableEditors == ["vscode", "zed"])
+  let scripts = config.scripts(other)
+  #expect(scripts.map(\.name) == ["Test"])
+  #expect(String(decoding: scripts[0].terminalInput, as: UTF8.self) == " npm test\r")
+}
+
+@Test @MainActor func composerHidesTranscriptDuplicatesAndFormatsContext() throws {
+  let chat = Conversation("chat", Draft(Preferences()), Preferences(), FixtureServer(), live: false)
+  let question = Question(id: "q", text: "Units?", choices: [], allowsText: true, multiple: false, required: true)
+  let request = ChatMessage(id: "request", role: .question, text: "Units?", createdAt: .now,
+    requestID: "runtime-request", state: .waiting, detail: .questions([question]))
+  chat.acceptChatUpdate(.snapshot([request]))
+  #expect(chat.composerRequest.message?.id == "request")
+  #expect(!chat.transcript.items.contains { $0.role == .question })
+  #expect(chat.transcript.items.first?.activityVerb == "Input requested")
+  let usage = try JSONDecoder().decode(ComposerContextUsage.self, from: Data(#"{"usedTokens":3800,"maxTokens":12000}"#.utf8))
+  #expect(usage.percent == 32)
+}
+
+@Test @MainActor func awayWindowAndRecordedProof() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let now = Date()
+  workspace.awayLastActive = now.addingTimeInterval(-500)
+  workspace.becameActiveForComposer(at: now)
+  #expect(workspace.awayWindow == nil)
+  let previous = now.addingTimeInterval(-2_000)
+  workspace.awayLastActive = previous
+  workspace.becameActiveForComposer(at: now)
+  #expect(workspace.awayWindow == DateInterval(start: previous, end: now))
+  let proof = try JSONDecoder().decode(ComposerRunProof.self, from: Data("""
+    {"checkpoints":[{"runId":"run","scopeId":"root","status":"ready","completedAt":"2026-12-30T12:00:05Z"}],
+     "checkpointScopes":[{"id":"root","cwd":"/project"}],
+     "turnItems":[{"type":"file_change","runId":"run","completedAt":"2026-12-30T12:00:01Z"},
+       {"type":"command_execution","runId":"run","input":"npm test","cwd":"/project",
+        "completedAt":"2026-12-30T12:00:03Z","exitCode":0}]}
+    """.utf8))
+  #expect(proof.label(for: "run") == "Tests passed")
+  #expect(proof.label(for: "other") == nil)
+}
+
+@Test @MainActor func composerAttachmentImageWarningAndAudioControl() throws {
+  let draft = Draft(Preferences())
+  draft.newChat = NewChatChoices(projectID: "project", permission: "full-access")
+  let chat = Conversation("draft", draft, Preferences(), FixtureServer(), live: false)
+  let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1,
+    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+    bytesPerRow: 4, bitsPerPixel: 32))
+  bitmap.setColor(.red, atX: 0, y: 0)
+  let png = try #require(bitmap.representation(using: .png, properties: [:]))
+  chat.append([Attachment(name: "one.png", bytes: png)])
+  chat.frame.size = NSSize(width: 1080, height: 740)
+  chat.layout()
+  #expect(chat.isHero)
+  #expect(draft.files.first?.mime == "image/png")
+  #expect(!chat.attachmentPersistence.isHidden)
+  let wav = Data([
+    82, 73, 70, 70, 44, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0,
+    1, 0, 1, 0, 64, 31, 0, 0, 128, 62, 0, 0, 2, 0, 16, 0,
+    100, 97, 116, 97, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  ])
+  let audio = PreviewButton("message.wav", style: Style(Preferences()))
+  audio.show(wav)
+  #expect(audio.isAudio)
+  #expect(audio.accessibilityLabel() == "Play message.wav")
+}
+
+#if !FOX_STORE
+  @Test @MainActor func composerVoiceSavingAndDownloadCancellation() async throws {
+    #expect(ComposerDictation.status(saving: true, feedback: nil) == "Saving…")
+    #expect(ComposerDictation.completionNotice(heardSpeech: false) == "No speech heard")
+    #expect(ComposerDictation.completionNotice(heardSpeech: true) == nil)
+    let chat = Conversation("draft", Draft(Preferences()), Preferences(), FixtureServer(), live: false)
+    chat.pendingVoiceDownload = "sample-model"
+    chat.refresh()
+    #expect(!chat.cancelVoiceDownload.isHidden)
+    var cancelled: String?
+    try await chat.cancelVoiceDownloadWith { cancelled = $0 }
+    #expect(cancelled == "sample-model")
+    #expect(chat.cancelVoiceDownload.isHidden)
+  }
+#endif
+
+@Test @MainActor func composerQueueRunNowRemoveAndStopReachServer() async throws {
+  let server = FixtureServer(sample: true)
+  var shells = server.shell().makeAsyncIterator()
+  let shell = try #require(try await shells.next())
+  let existing = try #require(shell.chats.first)
+  let chat = Conversation(existing.id, Draft(Preferences()), Preferences(), server, live: false)
+  var events = server.chat(existing.id).makeAsyncIterator()
+  _ = try await events.next()
+  try await server.send(.deliver(existing.id, text: "First queued", mode: .queue))
+  guard case .upsert(let first) = try await events.next(), let firstRun = first.runID else {
+    Issue.record("Expected a queued run"); return
+  }
+  chat.acceptChatUpdate(.upsert(first))
+  chat.beginQueueEdit(first)
+  chat.replaceComposerPrompt("Edited queued")
+  chat.submit()
+  guard case .upsert(let edited) = try await events.next() else { Issue.record("Expected edit"); return }
+  #expect(edited.text == "Edited queued")
+  chat.changeQueuedRun(firstRun, action: .start)
+  guard case .upsert(let started) = try await events.next() else { Issue.record("Expected run"); return }
+  #expect(started.state == .running)
+  try await server.send(.deliver(existing.id, text: "Second queued", mode: .queue))
+  guard case .upsert(let second) = try await events.next(), let secondRun = second.runID else {
+    Issue.record("Expected a second queued run"); return
+  }
+  chat.changeQueuedRun(secondRun, action: .remove)
+  guard case .upsert(let removed) = try await events.next() else { Issue.record("Expected removal"); return }
+  #expect(removed.state == .cancelled)
+  chat.working = true
+  chat.stopRun()
+  #expect(chat.composerAvailability == .stopping)
+  #expect(chat.stop.toolTip == "Stopping…")
+  for _ in 0..<6 {
+    let next = try await shells.next()
+    if next?.chats.first(where: { $0.id == existing.id })?.status == .idle { return }
+  }
+  Issue.record("Stop did not reach the server")
+}
+
+@Test @MainActor func composerWaitsForAttachmentBeforeSending() async throws {
+  let server = FixtureServer(sample: true)
+  var shells = server.shell().makeAsyncIterator()
+  let state = try #require(try await shells.next())
+  let existing = try #require(state.chats.first)
+  let chat = Conversation(existing.id, Draft(Preferences()), Preferences(), server, live: false)
+  chat.replaceComposerPrompt("Send this with the file")
+  var stream = server.chat(existing.id).makeAsyncIterator()
+  _ = try await stream.next()
+  chat.draft.loadingFiles = 1
+  chat.refresh()
+  chat.submit()
+  #expect(chat.composerAvailability == .waiting)
+  #expect(!chat.draft.sending)
+  chat.finishComposerIntake(success: false)
+  #expect(chat.composerAvailability == nil)
+  #expect(chat.draft.text == "Send this with the file")
+  chat.draft.loadingFiles = 1
+  chat.refresh()
+  chat.submit()
+  chat.append([Attachment(name: "test.txt", text: "Fixture text")])
+  chat.finishComposerIntake(success: true)
+  guard case .upsert(let row) = try await stream.next() else { Issue.record("Expected the held message"); return }
+  #expect(row.text == "Send this with the file")
+  #expect(row.attachments.map(\.name) == ["test.txt"])
+}
+
+@Test @MainActor func linkedDraftShowsRepositoryCloneCheckoutAndFallback() async throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat()
+  let draft = try #require(workspace.focused)
+  let linked = try #require(URL(string: "fox-app://new?repo=org/trail&prompt=Follow%20up&provider=unknown"))
+  let payload = try DraftLink(linked)
+  let repo = try #require(payload.repository)
+  let local = Project(id: "trail", name: "Trail", path: "/fixture/trail", repositoryKey: repo.key)
+  var failClone = true
+  draft.draftLinkPort = DraftLinkPort(scratch: { "scratch" }, clone: { url in
+    #expect(url == repo.url)
+    if failClone { throw FoxClientError.rejected("Clone declined") }
+    return local
+  }, checkout: { _, cwd in
+    #expect(cwd == local.path)
+    return ("topic", "/fixture/worktree")
+  })
+  let opening = draft.applyDraftLink(payload, url: linked)
+  #expect(draft.draftFeedbackHeading.stringValue == "Opening the link...")
+  await opening?.value
+  #expect(draft.draftFeedbackHeading.stringValue == "You don’t have org/trail")
+  #expect(draft.draftRetry.title == "Clone org/trail")
+  #expect(draft.draftLinkAlternative.title == "Use without project")
+  let clone = draft.cloneDraftLink(payload, url: linked, repository: repo)
+  #expect(draft.draftFeedbackHeading.stringValue == "Cloning org/trail...")
+  await clone?.value
+  #expect(draft.draftFeedbackHeading.stringValue == "Clone failed")
+  failClone = false
+  await draft.cloneDraftLink(payload, url: linked, repository: repo)?.value
+  #expect(draft.draft.text == "Follow up")
+  #expect(draft.draftFeedbackDetail.stringValue.contains("your default model is used"))
+  let pointer = try #require(URL(string: "fox-app://new?pr=org/trail%234&prompt=Review"))
+  let pull = try DraftLink(pointer)
+  await draft.applyDraftLink(pull, url: pointer)?.value
+  #expect(draft.draftFeedbackHeading.stringValue == "Check out org/trail#4?")
+  #expect(draft.draftRetry.title == "Check out")
+  let checkout = draft.checkoutDraftLink(pull, url: pointer, pr: try #require(pull.pullRequest), project: local)
+  #expect(draft.draftFeedbackHeading.stringValue == "Checking out...")
+  await checkout?.value
+  #expect(draft.draft.newChat?.worktreePath == "/fixture/worktree")
+  #expect(draft.draft.text.hasSuffix("Review"))
+  await draft.applyDraftLink(payload, url: linked, scratch: true)?.value
+  #expect(draft.isScratchChat)
+}
