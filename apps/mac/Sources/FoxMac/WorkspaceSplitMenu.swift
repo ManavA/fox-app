@@ -1,11 +1,13 @@
 import AppKit
 import FoxKit
+import FoxTerm
 
 struct TerminalLaunchFailure: Codable {
   let message, directory: String
   let worktree: String?
   let model: FoxModel?
   var stopped: Bool? = nil
+  var startIn: String? = nil
 }
 
 enum WorkspaceSplitSurface: String, CaseIterable, Codable {
@@ -240,18 +242,18 @@ extension Workspace {
   }
 
   func offerTerminalRecovery(_ pane: Pane, message: String) {
-    guard let ref = pane.terminalRef, ref.agent != nil,
+    guard connected, let ref = pane.terminalRef,
       let tab = tabs.containing(pane), tabs.terminalLaunchFailures[pane] == nil
     else { return }
     let draft = drafts[ref.chatID] ?? owner?.root.workspace.drafts[ref.chatID]
     let checkout = draft?.newChat
-    guard let directory = terminals.first(where: { $0.ref == ref })?.cwd
-      ?? checkout?.worktreePath ?? shell.projects.first(where: {
+    let info = terminals.first { $0.ref == ref }
+    guard let directory = info?.cwd ?? checkout?.worktreePath ?? shell.projects.first(where: {
         $0.id == (checkout?.projectID ?? shell.chats.first { $0.id == ref.chatID }?.projectID)
       })?.path
     else { return }
     tabs.terminalLaunchFailures[pane] = .init(message: message, directory: directory,
-      worktree: checkout?.worktreePath, model: draft?.selection, stopped: true)
+      worktree: info?.worktreePath ?? checkout?.worktreePath, model: draft?.selection, stopped: ref.agent != nil)
     panes.removeValue(forKey: pane)?.removeFromSuperview()
     parked[pane] = nil
     if tabs.active == tab {
@@ -263,14 +265,15 @@ extension Workspace {
     }
   }
 
-  func retryTerminalLaunch(_ pane: Pane) {
+  @discardableResult
+  func retryTerminalLaunch(_ pane: Pane) -> Task<Void, Never>? {
     guard allowsWorkspaceOperation("terminal:operate"), let failure = tabs.terminalLaunchFailures[pane],
       let ref = pane.terminalRef, let tab = tabs.active
-    else { return }
-    Task {
+    else { return nil }
+    return Task {
       do {
         try await server.send(.openTerminal(ref, cwd: failure.directory, size: .init(cols: 90, rows: 28),
-          model: failure.model, worktree: failure.worktree, retry: true))
+          model: failure.model, worktree: failure.worktree, startIn: failure.startIn, retry: true))
         tabs.terminalLaunchFailures[pane] = nil
         panes.removeValue(forKey: pane)?.removeFromSuperview()
         parked[pane] = nil
@@ -298,43 +301,74 @@ extension Workspace {
   func splitWorkspaceTerminal(source: Pane? = nil, split: Bool = true, down: Bool? = nil) -> Task<Void, Never>? {
     let target = source ?? selected.flatMap { $0.terminalRef == nil ? nil : $0 }
       ?? leaves.first { $0.terminalRef != nil }
-    guard allowsWorkspaceOperation("terminal:operate"), !split || leaves.count < 4,
-      let target, case .terminal(let chat, let terminal) = target, let tab = tabs.active
+    guard allowsWorkspaceOperation("terminal:operate"), let target,
+      case .terminal(let chat, let terminal) = target, let tab = tabs.active,
+      let group = tabs.layout?.terminalGroup(containing: target), !split || group.leaves.count < 4
     else { return nil }
     let draft = drafts[chat]?.newChat
-    let cwd = terminals.first { $0.threadId == chat && $0.terminalId == terminal }?.cwd
-      ?? draft?.worktreePath ?? workspaceLaunchProject?.path
-    let ref = TerminalRef(chatID: chat, terminalID: UUID().uuidString)
+    let sourceInfo = terminals.first { $0.ref == target.terminalRef }
+    let worktree = sourceInfo?.worktreePath ?? draft?.worktreePath
+    let projectPath = shell.projects.first { project in
+      project.id == (draft?.projectID ?? shell.chats.first { $0.id == chat }?.projectID)
+    }?.path
+    let grid = (panes[target]?.content as? TerminalView)?.terminalSize
+    let stack = down ?? (primary != nil && (grid?.cols ?? 160) < 160 && (grid?.rows ?? 0) >= 12)
     return Task {
+      let directory: String?
+      if let known = sourceInfo?.cwd ?? worktree { directory = known }
+      else if let remote = server as? RemoteServer { directory = await remote.directory(chat) }
+      else { directory = projectPath }
+      guard let directory else { report("Checkout unavailable."); return }
+      guard let group = tabs.layouts[tab]?.terminalGroup(containing: target),
+        !split || group.leaves.count < 4, allowsWorkspaceOperation("terminal:operate")
+      else { return }
+      let ref = nextShell(in: chat)
+      let pane = Pane.terminal(chat, ref.terminalID)
+      openingTerminals.insert(ref)
+      defer { openingTerminals.remove(ref) }
+      var failure: TerminalLaunchFailure?
       do {
-        let directory = if let cwd { cwd }
-          else if let remote = server as? RemoteServer { await remote.directory(chat) }
-          else { nil as String? }
-        guard let directory else { report("Checkout unavailable."); return }
         try await server.send(.openTerminal(ref, cwd: directory, size: .init(cols: 90, rows: 28),
-          worktree: draft?.worktreePath, startIn: terminal))
-        let pane = Pane.terminal(chat, ref.terminalID)
-        guard let layout = tabs.layouts[tab], layout.leaves.contains(target) else { return }
-        if split, layout.leaves.count >= 4 { return }
-        let down = down ?? (primary != nil && (panes[target]?.bounds.width ?? 0) < 620)
-        let updated: Layout
-        if split {
-          updated = layout.adding(pane, beside: target, down: down)
-        } else if let group = layout.terminalGroup(containing: target) {
-          tabs.inactiveTerminalGroups.append(group)
-          updated = layout.replacingGroup(group, with: .pane(pane))
-        } else { return }
-        tabs.replace(tab, with: updated)
-        tabs.remember(pane, in: tab)
-        if tabs.active == tab {
-          displayTab()
-          focus(pane)
-        } else {
-          rebuildStrip()
-          changed?()
-        }
-      } catch { report(error.localizedDescription) }
+          worktree: worktree, startIn: terminal))
+      } catch {
+        failure = .init(message: error.localizedDescription, directory: directory,
+          worktree: worktree, model: nil, startIn: terminal)
+      }
+      guard let current = tabs.layouts[tab], let group = current.terminalGroup(containing: target),
+        !split || group.leaves.count < 4
+      else {
+        if failure == nil { dispatch(.closeTerminal(ref)) }
+        return
+      }
+      tabs.terminalLaunchFailures[pane] = failure
+      let updated: Layout
+      if split {
+        updated = current.replacingGroup(group, with: group.adding(pane, beside: target, down: stack))
+      } else {
+        tabs.inactiveTerminalGroups.append(group)
+        updated = current.replacingGroup(group, with: .pane(pane))
+      }
+      tabs.replace(tab, with: updated)
+      tabs.remember(pane, in: tab)
+      if tabs.active == tab {
+        displayTab()
+        focus(pane)
+      } else {
+        rebuildStrip()
+        changed?()
+      }
     }
+  }
+
+  func nextShell(in chat: String) -> TerminalRef {
+    let ids = Array(openingTerminals) + terminals.map(\.ref)
+      + tabs.layouts.values.flatMap(\.leaves).compactMap(\.terminalRef)
+      + tabs.inactiveTerminalGroups.flatMap(\.leaves).compactMap(\.terminalRef)
+      + tabs.hiddenTerminalLayouts.values.flatMap(\.leaves).compactMap(\.terminalRef)
+    let numbers = Set(ids.filter { $0.chatID == chat }.compactMap(\.shellNumber))
+    let next = (1...(numbers.count + 1)).first { !numbers.contains($0) } ?? 1
+    // A suffix prevents reusing a PTY whose open or close has not reached the session feed.
+    return TerminalRef(chatID: chat, terminalID: "term-\(next)-\(UUID().uuidString.lowercased())")
   }
 
   var workspaceCommandOutput: ChatMessage? {
@@ -413,7 +447,7 @@ extension Workspace {
     }
     if case .terminal = leaves.first, allowsWorkspaceOperation("terminal:operate") {
       if !menu.items.isEmpty { menu.addItem(.separator()) }
-      menu.chatAction("Split Terminal", enabled: leaves.count < 4) { [weak self] in
+      menu.chatAction("Split Terminal", enabled: (selected.flatMap { tabs.layout?.terminalGroup(containing: $0) }?.leaves.count ?? 0) < 4) { [weak self] in
         self?.splitWorkspaceTerminal()
       }
       menu.chatAction("New Terminal") { [weak self] in

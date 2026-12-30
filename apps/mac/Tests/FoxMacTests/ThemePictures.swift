@@ -36,10 +36,12 @@ import WebKit
 @Suite(.serialized)
 @MainActor
 struct ThemePictures {
-  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_WORKSPACE_PICTURES"] != nil))
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_WORKSPACE_PICTURES"] != nil
+    || ProcessInfo.processInfo.environment["FOX_TERMINAL_PAGE_PICTURES"] != nil))
   func captureWorkspaceParity() async throws {
     let environment = ProcessInfo.processInfo.environment
-    let folder = URL(filePath: try #require(environment["FOX_WORKSPACE_PICTURES"]))
+    let terminalOnly = environment["FOX_TERMINAL_PAGE_PICTURES"]
+    let folder = URL(filePath: try #require(terminalOnly ?? environment["FOX_WORKSPACE_PICTURES"]))
     let bitmap = environment["FOX_THEME_BITMAP"] == "1"
     if !bitmap {
       try await waitForIdle()
@@ -91,17 +93,21 @@ struct ThemePictures {
         w.chromeChangesCount = 2
         w.layoutSubtreeIfNeeded()
         w.primary?.transcript.flush()
-        w.primary?.transcript.scrollToEnd()
+        if terminalOnly != nil { w.primary?.transcript.scrollToMessage("answer") }
+        else { w.primary?.transcript.scrollToEnd() }
         w.sidebar.table.layoutSubtreeIfNeeded()
         for row in 0..<w.sidebar.table.numberOfRows {
           _ = w.sidebar.table.view(atColumn: 0, row: row, makeIfNecessary: true)
         }
+        let visibleTerminal = terminalOnly != nil
+          ? w.selected.flatMap { w.panes[$0]?.content as? TerminalView } : nil
         try await capture(window, state, style: w.s, frameNumber: serial, in: target, bitmap: bitmap,
-          menu: nil, anchor: nil, terminal: nil, workspaceScale: 2)
+          menu: nil, anchor: nil, terminal: visibleTerminal, workspaceScale: 2)
       }
       var p = w.p
       p.mode = mode
       p.look = .fox
+      if terminalOnly != nil { p.terminalFontSize = 13 }
       w.apply(p)
       w.tabs = Tabs()
       let selected = w.tabs.open(chat.id)
@@ -118,7 +124,57 @@ struct ThemePictures {
       let edit = ChatMessage(id: "patch", role: .diff, text: "", createdAt: date,
         runID: "route-check", detail: .diff(path: "distance.ts", patch: "+return Math.abs(difference);"))
       let conversation = try #require(w.primary)
+      if terminalOnly != nil { transcript.removeFirst() }
       conversation.acceptChatUpdate(.snapshot([message, edit] + transcript))
+      if terminalOnly != nil {
+        let one = terminals[0]
+        let two = terminals[1]
+        let three = terminals[2]
+        let listed = try JSONDecoder().decode([TerminalInfo].self, from: Data("""
+          [
+            {"threadId":"distance","terminalId":"terminal-1","cwd":"/sample/trail-map","label":"Terminal 6","status":"running"},
+            {"threadId":"distance","terminalId":"terminal-2","cwd":"/sample/trail-map","label":"Terminal 7","status":"running"},
+            {"threadId":"distance","terminalId":"terminal-3","cwd":"/sample/trail-map","label":"Terminal 8","status":"running"}
+          ]
+          """.utf8))
+        func arrange(_ group: FoxMac.Layout, focus: Pane) {
+          w.tabs.replace(selected, with: .split(UUID(), false, 704.0 / 1184.0, .pane(chatPane), group))
+          w.tabs.remember(focus, in: selected)
+          w.displayTab()
+          w.focus(focus, takingResponder: false)
+          w.layoutSubtreeIfNeeded()
+        }
+        func feed(_ pane: Pane, index: Int, command: Bool = false) async throws {
+          let host = try #require(w.panes[pane])
+          let terminal = try #require(host.content as? TerminalView)
+          let onTitle = terminal.onTitle
+          await withCheckedContinuation { continuation in
+            terminal.onTitle = { _ in continuation.resume() }
+            terminal.connect(WorkspacePictureTerminal(index, command: command, rows: terminal.terminalSize.rows))
+          }
+          terminal.onTitle = onTitle
+          host.needsLayout = true
+        }
+        w.terminals = mode == .light ? Array(listed.prefix(2)).enumerated().map {
+          $0.element.withLabel("Terminal \($0.offset + 3)")
+        } : []
+        arrange(.pane(mode == .light ? two : one), focus: mode == .light ? two : one)
+        try await feed(mode == .light ? two : one, index: 4, command: true)
+        try await shot("terminal-beside-chat")
+
+        p.look = try #require(Look(rawValue: "classic"))
+        w.apply(p)
+        w.terminals = mode == .dark ? zip(listed, [6, 9, 10]).map {
+          $0.withLabel("Terminal \($1)")
+        } : listed
+        let stack = Layout.split(UUID(), true, 0.5, .pane(one),
+          .split(UUID(), true, 0.5, .pane(two), .pane(three)))
+        arrange(stack, focus: three)
+        try #require(w.primary).acceptChatUpdate(.snapshot([message, edit] + transcript))
+        for (index, pane) in [one, two, three].enumerated() { try await feed(pane, index: index + 6) }
+        try await shot("workspace-four-panes")
+        continue
+      }
       w.newChat(trail.id)
       let terminalTab = w.tabs.insert(.pane(standalone))
       w.selectTab(selected)
@@ -1557,9 +1613,12 @@ extension ThemePictures {
 
 private actor WorkspacePictureTerminal: TerminalSession {
   private let stream = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
-  init(_ index: Int) {
+  init(_ index: Int, command: Bool = false, rows: Int = 0) {
+    let history = command && rows > 0 ? String(repeating: "\r\n", count: rows + 8) + "\u{1b}[H" : ""
+    let firstLine = command
+      ? "fixture:trail-map % \u{1b}[34mgit \u{1b}[35mstatus \u{1b}[33m--short\u{1b}[0m\r\n" : ""
     stream.continuation.yield(.snapshot(Data(
-      "\u{1b}[31m M\u{1b}[0m distance.ts\r\n\u{1b}[31m??\u{1b}[0m preview.html\r\ntrail-map % ".utf8)))
+      (history + firstLine + "\u{1b}[31m M\u{1b}[0m distance.ts\r\n\u{1b}[31m??\u{1b}[0m preview.html\r\nfixture:trail-map % ").utf8)))
     stream.continuation.yield(.title("Terminal \(index)"))
   }
   nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { stream.stream }

@@ -909,7 +909,7 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
   #expect(app.main.frame == frame)
 }
 
-@Test @MainActor func paneHeadersShareGeometryAndFollowClicks() async throws {
+@Test @MainActor func paneHeadersReflectTheirSurfaceAndFollowClicks() async throws {
   let (app, state) = try await tabFixture()
   let w = app.workspace
   let chat = Pane.chat(state.chats[0].id)
@@ -922,18 +922,24 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     w.layoutSubtreeIfNeeded()
     let a = try #require(w.panes[pair.0])
     let b = try #require(w.panes[pair.1])
-    #expect(a.header.frame.height == 30 && b.header.frame.height == 30)
+    for host in [a, b] {
+      if host.content is TerminalView {
+        #expect(host.header.isHidden)
+        #expect(host.content.frame.minY == 6)
+      } else {
+        #expect(host.header.frame.height == 30)
+      }
+    }
     w.focus(pair.0)
     w.layoutSubtreeIfNeeded()
     let edge = try #require(a.subviews.first { $0 is DragDecoration })
-    #expect(edge.isHidden == a.chatHeaderHidden)
+    #expect(edge.isHidden == a.header.isHidden)
     #expect(edge.frame.height == 2 && edge.frame.width == a.bounds.width)
     let terminalBackground = (a.content as? TerminalView)?.theme.background
     let focusColor = w.s.paneFocusInk(terminalBackground: terminalBackground)
     #expect(edge.layer?.backgroundColor == focusColor.cgColor)
     for host in [a, b] where host.content is TerminalView {
       #expect(host.docked)
-      #expect(host.content.frame.minY - host.header.frame.maxY == 6)
     }
 
   }

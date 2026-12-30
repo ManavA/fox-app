@@ -676,6 +676,13 @@ import FoxKit
       if let key = w.selected { w.panes[key]?.search(false) }
     }
     add("Terminal", "Terminal Copy Mode") { _, w in w.terminal?.enterCopyMode(nil) }
+    #if !FOX_STORE
+      add("Terminal", "Terminal Layouts…") { _, w in w.showTerminalLayouts() }
+    #endif
+    add("Terminal", "Rename Terminal…") { _, w in
+      if let pane = w.selected { w.panes[pane]?.renameTerminal() }
+    }
+
     add("View", "Command Palette…", "p", [.command, .shift]) { _, w in w.showPalette() }
     add("View", "Search…") { a, w in
       a.main.makeKeyAndOrderFront(nil)

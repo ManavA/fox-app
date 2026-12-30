@@ -374,7 +374,8 @@ extension Workspace {
       if let host = panes[pane] ?? parked[pane], host.terminalStopped { return host.program }
       return terminals.first { $0.threadId == chat && $0.terminalId == id }?.label
         ?? (panes[pane] ?? parked[pane])?.program
-        ?? TerminalRef(chatID: chat, terminalID: id).agent?.rawValue.capitalized ?? "Shell"
+        ?? TerminalRef(chatID: chat, terminalID: id).agent?.rawValue.capitalized
+        ?? TerminalRef(chatID: chat, terminalID: id).shellNumber.map { "Terminal \($0)" } ?? "Shell"
     case .dock(let surface, _): return surface.rawValue
     case .web, .browser: return (panes[pane] ?? parked[pane])?.browserTitle ?? "Browser"
     }
@@ -644,14 +645,14 @@ extension Workspace {
   func requestPaneClose(_ pane: Pane) {
     guard let id = tabs.active, leaves.contains(pane) else { return }
     guard let ref = pane.terminalRef else { closePane(pane); return }
-    if tabs.terminalLaunchFailures.removeValue(forKey: pane) != nil { closePane(pane); return }
+    if tabs.terminalLaunchFailures.removeValue(forKey: pane) != nil { removeTerminalPane(pane); return }
     guard allowsWorkspaceOperation("terminal:operate") else { return }
     confirmTerminalClose(busyTerminals([ref])) { [weak self] in
       guard let self, tabs.active == id, leaves.contains(pane),
         allowsWorkspaceOperation("terminal:operate")
       else { return }
       drawerPanes = drawerPanes.filter { $0.value != pane }
-      closePane(pane)
+      removeTerminalPane(pane)
       dispatch(.closeTerminal(ref))
     }
   }

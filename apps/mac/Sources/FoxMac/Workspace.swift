@@ -128,6 +128,7 @@ final class Workspace: Surface {
   }
   let notice = NSTextField(labelWithString: "")
   lazy var sidebarName = s.label(clientName, -1, s.sidebarText, .medium)
+  var openingTerminals = Set<TerminalRef>()
   var terminals = [TerminalInfo]() {
     didSet {
       guard terminals != oldValue else { return }

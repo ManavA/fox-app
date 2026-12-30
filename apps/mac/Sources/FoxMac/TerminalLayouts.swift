@@ -22,19 +22,9 @@
   }
 
   extension Workspace {
-    func showTerminalActions(_ host: PaneView, key: Pane, anchor: NSView) {
-      guard let tab = tabs.active, let layout = tabs.layout,
-        let terminal = host.content as? TerminalView
-      else { return }
+    func showTerminalLayouts() {
+      guard let tab = tabs.active, let layout = tabs.layout, selected?.terminalRef != nil else { return }
       let menu = NSMenu()
-      menu.chatAction("Rename", enabled: allowsWorkspaceOperation("terminal:operate")) { [weak host] in
-        host?.renameTerminal()
-      }
-      menu.chatAction("Find in terminal") { [weak host] in host?.search(true) }
-      menu.chatAction("Copy mode") { [weak terminal] in terminal?.enterCopyMode(nil) }
-      menu.chatAction("Move terminal to new window") { [weak self] in
-        self?.owner?.detach(tab, key)
-      }
       menu.chatAction("Save split layout…", enabled: layout.leaves.count > 1) { [weak self] in
         self?.prompt("Save split layout", "Use this layout on tabs with the same number of panes.")
         {
@@ -56,7 +46,7 @@
         menu.addItem(withTitle: "Forget saved layout", action: nil, keyEquivalent: "").submenu =
           remove
       }
-      menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height), in: anchor)
+      menu.popUp(positioning: nil, at: NSPoint(x: canvas.bounds.maxX - 190, y: 4), in: canvas)
     }
 
     func saveTerminalLayout(_ name: String, layout: Layout?) {

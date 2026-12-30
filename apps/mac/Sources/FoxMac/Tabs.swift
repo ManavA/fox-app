@@ -42,6 +42,7 @@ indirect enum Layout: Codable, Equatable {
     guard panes.count > 1,
       panes.contains(where: {
         guard let frame = frame(of: $0, in: rect) else { return false }
+        if $0.terminalRef != nil { return frame.width < 150 || frame.height < 96 }
         return frame.width < 300 || frame.height < 190
       }),
       let first = panes.first
@@ -123,6 +124,7 @@ struct Tabs: Codable {
   var hiddenStandaloneTerminals = Set<String>()
   var outputItems = [Pane: String]()
   var terminalListPinned = false
+  private var terminalGroupFocus = [Pane: Pane]()
   var inactiveTerminalGroups = [Layout]()
   var rememberedTerminalModels = [String: FoxModel]()
   var pinnedWorkspaceSurface: WorkspaceSplitSurface?
@@ -152,7 +154,7 @@ struct Tabs: Codable {
   private enum CodingKeys: String, CodingKey {
     case ids, active, layouts, focus, sideWidth, sidebar, recentlyClosed, projectOrder
     case draftTitles, markedUnread, unreadTabSubjects, mutedTerminals, lastLaunch, hiddenTerminalLayouts, hiddenTerminalFocus, hiddenStandaloneTerminals, outputItems
-    case terminalListPinned, dockWidths, changesDiffOptions, comparisonRefs, terminalLaunchFailures
+    case terminalListPinned, terminalGroupFocus, dockWidths, changesDiffOptions, comparisonRefs, terminalLaunchFailures
     case confirmTerminalClose, confirmTerminalPaste, inactiveTerminalGroups
     case rememberedTerminalModels, pinnedWorkspaceSurface, tabTerminalOwners
   }
@@ -167,6 +169,7 @@ struct Tabs: Codable {
     outputItems = try values.decodeIfPresent([Pane: String].self, forKey: .outputItems) ?? [:]
     hiddenTerminalFocus = try values.decodeIfPresent([String: Pane].self, forKey: .hiddenTerminalFocus) ?? [:]
     terminalListPinned = try values.decodeIfPresent(Bool.self, forKey: .terminalListPinned) ?? false
+    terminalGroupFocus = try values.decodeIfPresent([Pane: Pane].self, forKey: .terminalGroupFocus) ?? [:]
     inactiveTerminalGroups = try values.decodeIfPresent([Layout].self, forKey: .inactiveTerminalGroups) ?? []
     rememberedTerminalModels = try values.decodeIfPresent([String: FoxModel].self, forKey: .rememberedTerminalModels) ?? [:]
     pinnedWorkspaceSurface = try values.decodeIfPresent(WorkspaceSplitSurface.self, forKey: .pinnedWorkspaceSurface)
@@ -225,6 +228,14 @@ struct Tabs: Codable {
   mutating func remember(_ pane: Pane, in id: String) {
     guard layouts[id]?.leaves.contains(pane) == true else { return }
     focus[id] = pane
+    if let first = layouts[id]?.terminalGroup(containing: pane)?.leaves.first {
+      terminalGroupFocus[first] = pane
+    }
+  }
+
+  func focusedTerminal(in group: [Pane]) -> Pane? {
+    guard let first = group.first else { return nil }
+    return terminalGroupFocus[first].flatMap { group.contains($0) ? $0 : nil } ?? first
   }
 
   @discardableResult
@@ -286,6 +297,7 @@ struct Tabs: Codable {
   }
 
   mutating func forgetTerminalGroupMember(_ pane: Pane) {
+    terminalGroupFocus = terminalGroupFocus.filter { $0.key != pane && $0.value != pane }
     inactiveTerminalGroups = inactiveTerminalGroups.compactMap { $0.removing(pane) }
     for id in ids where tabTerminalOwners[id] == pane {
       tabTerminalOwners[id] = layouts[id].flatMap(Self.standaloneTerminal(in:))
@@ -298,6 +310,7 @@ struct Tabs: Codable {
       recentlyClosed.append(.init(id: id, layout: tree, focused: focused(in: id), index: i))
       if recentlyClosed.count > 30 { recentlyClosed.removeFirst() }
     }
+    for pane in layouts[id]?.leaves ?? [] { terminalGroupFocus[pane] = nil }
     ids.remove(at: i)
     layouts[id] = nil
     focus[id] = nil

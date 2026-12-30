@@ -170,9 +170,11 @@ public enum NativeAgent: String, Sendable, CaseIterable {
 public struct TerminalInfo: Decodable, Sendable, Equatable {
   public let threadId, terminalId, cwd, label, status: String
   package let hasRunningSubprocess: Bool?
+  package var interruptedCommand: String?
+  package let worktreePath: String?
   init(
     threadId: String, terminalId: String, cwd: String, label: String, status: String,
-    hasRunningSubprocess: Bool? = nil
+    hasRunningSubprocess: Bool? = nil, interruptedCommand: String? = nil, worktreePath: String? = nil
   ) {
     self.threadId = threadId
     self.terminalId = terminalId
@@ -180,16 +182,23 @@ public struct TerminalInfo: Decodable, Sendable, Equatable {
     self.label = label
     self.status = status
     self.hasRunningSubprocess = hasRunningSubprocess
+    self.interruptedCommand = interruptedCommand
+    self.worktreePath = worktreePath
   }
   public var ref: TerminalRef { .init(chatID: threadId, terminalID: terminalId) }
   public var agent: NativeAgent? { ref.agent }
 
   package func withLabel(_ label: String) -> Self {
     .init(threadId: threadId, terminalId: terminalId, cwd: cwd, label: label, status: status,
-      hasRunningSubprocess: hasRunningSubprocess)
+      hasRunningSubprocess: hasRunningSubprocess, interruptedCommand: interruptedCommand, worktreePath: worktreePath)
   }
 }
 extension TerminalRef {
+  package var shellNumber: Int? {
+    let match = terminalID.wholeMatch(of: /(?i)term(?:inal)?-([0-9]+)(?:-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?/)
+    return match.flatMap { Int($0.1) }
+  }
+
   public init(chatID: String, agent: NativeAgent) {
     self.init(
       chatID: chatID, terminalID: "native-\(agent.rawValue)-\(UUID().uuidString.lowercased())")
@@ -245,5 +254,17 @@ enum JSONValue: Codable, Sendable {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     return (try? encoder.encode(self)).flatMap { String(data: $0, encoding: .utf8) }
+  }
+}
+
+package struct TerminalMachineLoad: Decodable, Sendable, Equatable {
+  package let cpuUtilization: Double?
+  package let availableMemoryBytes: Int64
+  package let diskFreeBytes: Int64?
+}
+
+extension RemoteServer {
+  package func terminalMachineLoad() async throws -> TerminalMachineLoad {
+    try await read("server.getHostResources", [String: String]())
   }
 }

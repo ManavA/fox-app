@@ -112,6 +112,13 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
   private var manualPan = false
   private var viewport = Viewport()
+  package var cursorIsActive = true {
+    didSet {
+      guard cursorIsActive != oldValue else { return }
+      viewport.cursorIsActive = cursorIsActive
+      invalidate()
+    }
+  }
   private var anchor: Int?
   private var selectionRange = NSRange(location: 0, length: 0)
   private var keyEvent: NSEvent?
@@ -174,6 +181,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     onGridConflict?(false)
     copyMode = false
     viewport = Viewport()
+    viewport.cursorIsActive = cursorIsActive
     viewport.search = searchText
     drawnRevision = nil
     manualPan = false
@@ -348,6 +356,26 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
   @objc public func useMySize(_ sender: Any?) { requests?.yield(.takeOver(terminalSize)) }
 
+  package var scrollback: (position: Double, proportion: Double)? {
+    let scroll = engine.access { $0.scroll(0) }
+    guard scroll.total > scroll.len, scroll.len > 0 else { return nil }
+    return (Double(scroll.offset) / Double(scroll.total - scroll.len),
+      Double(scroll.len) / Double(scroll.total))
+  }
+
+  package var onScrollbackChanged: (() -> Void)?
+
+  package func scrollHistory(to position: Double) {
+    engine.access { screen in
+      let scroll = screen.scroll(0)
+      guard scroll.total > scroll.len else { return }
+      let target = Int((min(1, max(0, position)) * Double(scroll.total - scroll.len)).rounded())
+      screen.scroll(target - Int(scroll.offset))
+    }
+    viewport.offset = 0
+    invalidate()
+  }
+
   package func offscreenBitmap() -> CGImage? {
     let renderer = fontFamily == "Menlo" ? Renderer.fallback : try? Renderer(device: nil, family: fontFamily)
     return renderer?.bitmap(engine.access { DisplayFrame($0) }, viewport)
@@ -392,6 +420,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     }
     drawnRevision = screen.revision
     forceDisplay = false
+    onScrollbackChanged?()
     NSAccessibility.post(element: self, notification: .valueChanged)
     CATransaction.begin()
     CATransaction.setDisableActions(true)

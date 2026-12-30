@@ -282,6 +282,7 @@ public enum FoxCommand: Sendable {
   case markRead(ChatID, Bool)
   case openTerminal(TerminalRef, cwd: String, size: TerminalSize, model: FoxModel? = nil, worktree: String? = nil, startIn: String? = nil, retry: Bool = false)
   case closeTerminal(TerminalRef)
+  case interruptedTerminalCommand(TerminalRef, action: InterruptedTerminalAction)
   case renameTerminal(TerminalRef, name: String?)
   case stop(ChatID)
   case respond(ChatID, requestID: String, answers: [String: QuestionAnswer])
@@ -306,6 +307,10 @@ public struct TerminalSize: Sendable, Equatable {
     self.cols = cols
     self.rows = rows
   }
+}
+
+public enum InterruptedTerminalAction: String, Sendable {
+  case run, dismiss
 }
 
 public enum TerminalEvent: Sendable, Equatable {

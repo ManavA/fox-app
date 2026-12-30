@@ -481,6 +481,10 @@ extension Link {
           nativeModelSelection: selection, worktreePath: worktree, startIn: startIn))
     case .closeTerminal(let ref):
       try await call(Wire.close, TerminalCloseInput(ref))
+    case .interruptedTerminalCommand(let ref, let action):
+      try await call("terminal.interruptedCommand", [
+        "threadId": ref.chatID, "terminalId": ref.terminalID, "action": action.rawValue,
+      ])
     case .renameTerminal(let ref, let name):
       try await call("terminal.rename", [
         "threadId": Optional(ref.chatID), "terminalId": Optional(ref.terminalID), "name": name,

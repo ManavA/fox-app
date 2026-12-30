@@ -247,3 +247,28 @@ private final class ClearingTerminal: TerminalHistorySession {
   #expect(String(decoding: written, as: UTF8.self).contains("'/work/trail-map/field notes.txt' "))
   #expect(uploading)
 }
+
+@Test(.timeLimit(.minutes(1))) @MainActor func scrollbackTracksTheThumbAndReturnsToLatest() async throws {
+  actor ScrollbackFixture: TerminalSession {
+    let stream = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
+    nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { stream.stream }
+    func write(_ bytes: Data) async throws {}
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let session = ScrollbackFixture()
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+  view.connect(session)
+  defer { view.disconnect() }
+  await withCheckedContinuation { done in
+    view.onTitle = { _ in done.resume() }
+    session.stream.continuation.yield(.snapshot(Data(String(repeating: "trail-map\r\n", count: 36).utf8)))
+    session.stream.continuation.yield(.title("Terminal 1"))
+  }
+  let latest = try #require(view.scrollback)
+  #expect(latest.position == 1)
+  #expect(latest.proportion < 1)
+  view.scrollHistory(to: 0)
+  #expect(view.scrollback?.position == 0)
+  view.scrollHistory(to: 1)
+  #expect(view.scrollback?.position == 1)
+}

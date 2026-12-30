@@ -218,14 +218,17 @@ public actor FixtureServer: FoxServer {
     case .closeTerminal(let ref):
       tabs.removeAll { $0.ref == ref }
       for c in tabObservers.values { c.yield(tabs) }
+    case .interruptedTerminalCommand(let ref, _):
+      guard let index = tabs.firstIndex(where: { $0.ref == ref }) else {
+        throw FoxClientError.rejected("Terminal is unavailable.")
+      }
+      tabs[index].interruptedCommand = nil
+      for c in tabObservers.values { c.yield(tabs) }
     case .renameTerminal(let ref, let name):
       guard let index = tabs.firstIndex(where: { $0.ref == ref }) else {
         throw FoxClientError.rejected("Terminal is unavailable.")
       }
-      let old = tabs[index]
-      tabs[index] = .init(threadId: old.threadId, terminalId: old.terminalId, cwd: old.cwd,
-        label: name ?? (ref.agent?.rawValue ?? "Shell"), status: old.status,
-        hasRunningSubprocess: old.hasRunningSubprocess)
+      tabs[index] = tabs[index].withLabel(name ?? (ref.agent?.rawValue ?? "Shell"))
       for c in tabObservers.values { c.yield(tabs) }
     case .newProject(let id, let title, let path, _):
       state.projects.append(.init(id: id, name: title, path: path))
