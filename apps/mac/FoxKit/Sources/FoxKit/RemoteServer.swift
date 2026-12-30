@@ -198,7 +198,7 @@ enum TerminalSink: Sendable {
   }
 }
 
-private struct RemoteTerminal: GridSession, TerminalHistorySession {
+private struct RemoteTerminal: GridSession, TerminalHistorySession, TerminalMessageSession {
   let server: RemoteServer
   let ref: TerminalRef
   let size: TerminalSize
@@ -243,6 +243,13 @@ private struct RemoteTerminal: GridSession, TerminalHistorySession {
         WireWrite(threadId: ref.chatID, terminalId: ref.terminalID, data: chunk, reply: reply))
     }
   }
+  func messageTarget() async -> TerminalMessageTarget? { await server.link.messageTarget(ref) }
+
+  func writeMessage(_ bytes: Data, submit: Bool, target: TerminalMessageTarget) async throws {
+    let input = try GuardedTerminalMessage(ref: ref, bytes: bytes, submit: submit, target: target)
+    try await server.link.call(Wire.write, input)
+  }
+
   func clearHistory() async throws {
     try await server.link.call("terminal.clear", ["threadId": ref.chatID, "terminalId": ref.terminalID])
   }

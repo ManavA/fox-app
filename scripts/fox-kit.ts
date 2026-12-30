@@ -346,7 +346,7 @@ struct WireProviderTurn: Codable, Sendable {
       record(
         "History",
         shapes.History,
-        "history label sequence sessionGeneration incremental exitCode status cols rows",
+        "history label sequence sessionGeneration incremental exitCode status cols rows pid supportsSubmit",
       ),
       record("Terminal", shapes.Terminal, "type snapshot sequence data exitCode cols rows", {
         snapshot: "WireHistory",

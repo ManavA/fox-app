@@ -272,3 +272,62 @@ private final class ClearingTerminal: TerminalHistorySession {
   view.scrollHistory(to: 1)
   #expect(view.scrollback?.position == 1)
 }
+
+private actor MessageTerminalFixture: TerminalMessageSession {
+  private let target = TerminalMessageTarget(pid: 26, generation: "sample", foreground: true, foregroundPid: 52)
+  private let pipe = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
+  private(set) var writes = [(Data, Bool)]()
+  func messageTarget() -> TerminalMessageTarget? { target }
+  nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { pipe.stream }
+  func write(_ bytes: Data) async throws {
+    Issue.record("A guarded write must not use the raw input path.")
+  }
+  func resize(_ size: TerminalSize) async throws {}
+  func writeMessage(_ bytes: Data, submit: Bool, target: TerminalMessageTarget) async throws {
+    guard target == self.target else { throw FoxClientError.rejected("Process changed.") }
+    writes.append((bytes, submit))
+  }
+}
+
+@Test @MainActor func terminalEditorSubmitsOneGuardedWrite() async throws {
+  let session = MessageTerminalFixture()
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 480, height: 320))
+  view.connect(session)
+  let target = try #require(await session.messageTarget())
+  let result = await withCheckedContinuation { completion in
+    view.sendMessage("trail-map", submit: true, target: target) { completion.resume(returning: $0) }
+  }
+  #expect(result)
+  let stale = TerminalMessageTarget(pid: 26, generation: "old", foreground: true, foregroundPid: 52)
+  let rejected = await withCheckedContinuation { completion in
+    view.sendMessage("field-notes", submit: true, target: stale) { completion.resume(returning: $0) }
+  }
+  #expect(!rejected)
+  let writes = await session.writes
+  #expect(writes.count == 1)
+  #expect(writes.first?.0 == Data("trail-map".utf8))
+  #expect(writes.first?.1 == true)
+  #expect(TerminalView.riskyMessage("trail-map\nfield-notes"))
+  #expect(!TerminalView.riskyMessage("trail-map\tfield-notes"))
+}
+
+
+@Test @MainActor func closingTerminalMessageKeepsTheDraftForItsPane() async throws {
+  let session = MessageTerminalFixture()
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 480, height: 320))
+  let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = view
+  defer { window.close() }
+  view.connect(session)
+  await view.editMessage(nil)?.value
+  let first = try #require(view.subviews.compactMap { $0 as? TerminalMessageEditor }.first)
+  first.editor.insertText("trail-map", replacementRange: NSRange(location: 0, length: 0))
+  first.close?()
+  #expect(first.superview == nil)
+  await view.editMessage(nil)?.value
+  let second = try #require(view.subviews.compactMap { $0 as? TerminalMessageEditor }.first)
+  #expect(first !== second)
+  #expect(second.text == "trail-map")
+  #expect(await session.writes.isEmpty)
+}

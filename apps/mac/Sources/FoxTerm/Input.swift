@@ -2,6 +2,8 @@ import CGhostty
 import Foundation
 
 extension Screen {
+  var acceptsPasteAsBlock: Bool { ft_bracketed(vt) }
+
   func paste(_ text: String) -> Data {
     var input = Array(text.utf8CString)
     let n = input.count - 1

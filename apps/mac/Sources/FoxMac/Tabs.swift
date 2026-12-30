@@ -121,6 +121,8 @@ struct Tabs: Codable {
   var lastLaunch: String?
   var hiddenTerminalLayouts = [String: Layout]()
   var hiddenTerminalFocus = [String: Pane]()
+  var emptyTerminalDocks = Set<String>()
+  var emptyTerminalDirectories = [String: String]()
   var hiddenStandaloneTerminals = Set<String>()
   var outputItems = [Pane: String]()
   var terminalListPinned = false
@@ -154,6 +156,7 @@ struct Tabs: Codable {
   private enum CodingKeys: String, CodingKey {
     case ids, active, layouts, focus, sideWidth, sidebar, recentlyClosed, projectOrder
     case draftTitles, markedUnread, unreadTabSubjects, mutedTerminals, lastLaunch, hiddenTerminalLayouts, hiddenTerminalFocus, hiddenStandaloneTerminals, outputItems
+    case emptyTerminalDocks, emptyTerminalDirectories
     case terminalListPinned, terminalGroupFocus, dockWidths, changesDiffOptions, comparisonRefs, terminalLaunchFailures
     case confirmTerminalClose, confirmTerminalPaste, inactiveTerminalGroups
     case rememberedTerminalModels, pinnedWorkspaceSurface, tabTerminalOwners
@@ -166,6 +169,8 @@ struct Tabs: Codable {
     let trees = try values.decodeIfPresent([String: Layout].self, forKey: .layouts) ?? [:]
     hiddenTerminalLayouts = try values.decodeIfPresent([String: Layout].self, forKey: .hiddenTerminalLayouts) ?? [:]
     hiddenStandaloneTerminals = try values.decodeIfPresent(Set<String>.self, forKey: .hiddenStandaloneTerminals) ?? []
+    emptyTerminalDocks = try values.decodeIfPresent(Set<String>.self, forKey: .emptyTerminalDocks) ?? []
+    emptyTerminalDirectories = try values.decodeIfPresent([String: String].self, forKey: .emptyTerminalDirectories) ?? [:]
     outputItems = try values.decodeIfPresent([Pane: String].self, forKey: .outputItems) ?? [:]
     hiddenTerminalFocus = try values.decodeIfPresent([String: Pane].self, forKey: .hiddenTerminalFocus) ?? [:]
     terminalListPinned = try values.decodeIfPresent(Bool.self, forKey: .terminalListPinned) ?? false
@@ -291,6 +296,18 @@ struct Tabs: Codable {
     return nil
   }
 
+  mutating func removeClosedTerminal(_ pane: Pane) {
+    recentlyClosed = recentlyClosed.compactMap { closed in
+      guard let layout = closed.layout.removing(pane) else { return nil }
+      let focus = closed.focused == pane ? layout.leaves.first : closed.focused
+      return Closed(id: closed.id, layout: layout, focused: focus, index: closed.index)
+    }
+  }
+
+  mutating func forgetClosedTab(_ id: String) {
+    recentlyClosed.removeAll { $0.id == id }
+  }
+
   mutating func includeClosed(_ tabs: Tabs) {
     recentlyClosed.append(contentsOf: tabs.recentlyClosed)
     recentlyClosed = Array(recentlyClosed.suffix(30))
@@ -312,6 +329,8 @@ struct Tabs: Codable {
     }
     for pane in layouts[id]?.leaves ?? [] { terminalGroupFocus[pane] = nil }
     ids.remove(at: i)
+    emptyTerminalDocks.remove(id)
+    emptyTerminalDirectories[id] = nil
     layouts[id] = nil
     focus[id] = nil
     tabTerminalOwners[id] = nil

@@ -643,38 +643,14 @@ extension Workspace {
   }
 
   func requestPaneClose(_ pane: Pane) {
-    guard let id = tabs.active, leaves.contains(pane) else { return }
-    guard let ref = pane.terminalRef else { closePane(pane); return }
+    guard leaves.contains(pane) else { return }
+    guard pane.terminalRef != nil else { closePane(pane); return }
     if tabs.terminalLaunchFailures.removeValue(forKey: pane) != nil { removeTerminalPane(pane); return }
-    guard allowsWorkspaceOperation("terminal:operate") else { return }
-    confirmTerminalClose(busyTerminals([ref])) { [weak self] in
-      guard let self, tabs.active == id, leaves.contains(pane),
-        allowsWorkspaceOperation("terminal:operate")
-      else { return }
-      drawerPanes = drawerPanes.filter { $0.value != pane }
-      removeTerminalPane(pane)
-      dispatch(.closeTerminal(ref))
-    }
+    closeTerminalGroup([pane])
   }
 
   func closeTerminalFromList(_ pane: Pane) {
-    if let tab = tabs.containing(pane) {
-      if tabs.active != tab { selectTab(tab) }
-      requestPaneClose(pane)
-      return
-    }
-    guard let ref = pane.terminalRef, allowsWorkspaceOperation("terminal:operate") else { return }
-    confirmTerminalClose(busyTerminals([ref])) { [weak self] in
-      guard let self, allowsWorkspaceOperation("terminal:operate"), tabs.containing(pane) == nil else { return }
-      drawerPanes = drawerPanes.filter { $0.value != pane }
-      tabs.forgetTerminalGroupMember(pane)
-      for (id, layout) in tabs.hiddenTerminalLayouts where layout.leaves.contains(pane) {
-        tabs.hiddenTerminalLayouts[id] = layout.removing(pane)
-        if tabs.hiddenTerminalFocus[id] == pane { tabs.hiddenTerminalFocus[id] = nil }
-      }
-      dispatch(.closeTerminal(ref))
-      changed?()
-    }
+    closeTerminalGroup([pane])
   }
 
   private func closeOtherTabs(keeping id: String) {
@@ -702,13 +678,22 @@ extension Workspace {
           return busyTerminals(candidate.refs).allSatisfy { approved.contains($0.ref) }
         }
         if let active = tabs.active, closing.contains(where: { $0.id == active }) { selectTab(id) }
+        let live = canEndSessions ? running.intersection(closing.flatMap(\.refs))
+          .subtracting(closingTerminals) : []
+        let snapshots = closing.compactMap { candidate -> (id: String, layout: Layout, index: Int, focus: Pane?)? in
+          guard !candidate.refs.isDisjoint(with: live), let layout = candidate.layout,
+            let index = tabs.ids.firstIndex(of: candidate.id) else { return nil }
+          return (candidate.id, layout, index, tabs.focused(in: candidate.id))
+        }
         closeTabs(closing.map(\.id))
-        guard canEndSessions else { return }
-        for ref in running.intersection(closing.flatMap(\.refs))
-        where terminals.contains(where: { $0.ref == ref })
-        {
-          drawerPanes = drawerPanes.filter { $0.value.terminalRef != ref }
-          dispatch(.closeTerminal(ref))
+        for snapshot in snapshots { tabs.forgetClosedTab(snapshot.id) }
+        offerTerminalClose(live) { [weak self] in
+          guard let self else { return false }
+          for snapshot in snapshots where !tabs.ids.contains(snapshot.id) {
+            tabs.insert(snapshot.layout, at: snapshot.index, id: snapshot.id, focused: snapshot.focus)
+          }
+          displayTab()
+          return true
         }
       }
     }
@@ -732,11 +717,11 @@ extension Workspace {
     }
   }
 
-  private func busyTerminals(_ refs: Set<TerminalRef>) -> [TerminalInfo] {
+  func busyTerminals(_ refs: Set<TerminalRef>) -> [TerminalInfo] {
     terminals.filter { refs.contains($0.ref) && $0.hasRunningSubprocess == true }
   }
 
-  private func confirmTerminalClose(_ busy: [TerminalInfo], approved: @escaping () -> Void) {
+  func confirmTerminalClose(_ busy: [TerminalInfo], approved: @escaping () -> Void) {
     guard tabs.confirmTerminalClose, !busy.isEmpty else { approved(); return }
     let prompt = TerminalClosePrompt(busy)
     if let terminalCloseConfirmation {

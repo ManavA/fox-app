@@ -345,6 +345,8 @@ struct WireHistory: Codable, Sendable {
   let status: String
   let cols: Int?
   let rows: Int?
+  let pid: Int?
+  let supportsSubmit: Bool?
 }
 
 struct WireTerminal: Codable, Sendable {

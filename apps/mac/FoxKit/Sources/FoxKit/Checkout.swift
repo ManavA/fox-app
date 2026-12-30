@@ -18,6 +18,10 @@ package struct Checkout: Decodable, Sendable {
   package let sourceControlProvider: Provider?
   package let isRepo, hasPrimaryRemote, isDefaultRef: Bool
   package let refName: String?
+  package var hasWorkingTreeChanges: Bool? = nil
+  package var aheadCount: Int? = nil
+  package var behindCount: Int? = nil
+  package var aheadOfDefaultCount: Int? = nil
   package let workingTree: Tree
   package let pr: PR?
 }
@@ -154,5 +158,62 @@ extension RemoteServer {
       Create(
         threadId: id, projectId: project, modelSelection: model, runtimeMode: mode,
         branch: .init(text: branch), worktreePath: .init(text: path)))
+  }
+}
+
+
+package protocol TerminalProjectGit: AnyObject, Sendable {
+  func directory(_ id: String) async -> String?
+  func checkout(_ cwd: String) async throws -> Checkout
+  func pullChanges(_ directory: String) async throws
+  func pushChanges(_ directory: String, branch: String) async throws
+  func git(_ cwd: String, branch: String, message: String?, paths: [String]?) async throws -> String?
+  func initializeGit(_ cwd: String) async throws
+}
+
+extension RemoteServer: TerminalProjectGit {
+  package func initializeGit(_ cwd: String) async throws {
+    try await link.call("vcs.init", ["cwd": cwd])
+  }
+}
+
+package struct TerminalPublishProvider: Decodable, Sendable {
+  package let kind, label, status: String
+  package let auth: Auth
+  package struct Auth: Decodable, Sendable {
+    package let status: String
+    let account: String?
+    private enum CodingKeys: CodingKey { case status, account }
+    private struct Option: Decodable { let value: String? }
+    package init(from decoder: any Decoder) throws {
+      let values = try decoder.container(keyedBy: CodingKeys.self)
+      status = try values.decode(String.self, forKey: .status)
+      account = try values.decodeIfPresent(Option.self, forKey: .account)?.value
+    }
+  }
+  package var account: String? { auth.account }
+}
+
+extension RemoteServer {
+  package func terminalPublishProviders() async throws -> [TerminalPublishProvider] {
+    struct Result: Decodable, Sendable { let sourceControlProviders: [TerminalPublishProvider] }
+    let result: Result = try await read("server.discoverSourceControl", [String: String]())
+    return result.sourceControlProviders
+  }
+
+  package func publishTerminalRepository(cwd: String, provider: String, repository: String,
+    visibility: String, remote: String, cloneProtocol: String) async throws -> String
+  {
+    struct Host: Decodable, Sendable { let host: String? }
+    struct Published: Decodable, Sendable {
+      struct Repository: Decodable, Sendable { let url: String }
+      let repository: Repository
+    }
+    let host: Host = try await read("sourceControl.publishHost", ["cwd": cwd, "provider": provider])
+    var input = ["cwd": cwd, "provider": provider, "repository": repository,
+      "visibility": visibility, "remoteName": remote, "protocol": cloneProtocol]
+    input["expectedHost"] = host.host
+    let result: Published = try await read("sourceControl.publishRepository", input)
+    return result.repository.url
   }
 }

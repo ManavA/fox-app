@@ -125,7 +125,7 @@ struct ThemePictures {
         runID: "route-check", detail: .diff(path: "distance.ts", patch: "+return Math.abs(difference);"))
       let conversation = try #require(w.primary)
       if terminalOnly != nil { transcript.removeFirst() }
-      conversation.acceptChatUpdate(.snapshot([message, edit] + transcript))
+      conversation.acceptChatUpdate(.snapshot((terminalOnly == nil ? [message, edit] : [edit]) + transcript))
       if terminalOnly != nil {
         let one = terminals[0]
         let two = terminals[1]
@@ -170,7 +170,7 @@ struct ThemePictures {
         let stack = Layout.split(UUID(), true, 0.5, .pane(one),
           .split(UUID(), true, 0.5, .pane(two), .pane(three)))
         arrange(stack, focus: three)
-        try #require(w.primary).acceptChatUpdate(.snapshot([message, edit] + transcript))
+        try #require(w.primary).acceptChatUpdate(.snapshot([edit] + transcript))
         for (index, pane) in [one, two, three].enumerated() { try await feed(pane, index: index + 6) }
         try await shot("workspace-four-panes")
         continue

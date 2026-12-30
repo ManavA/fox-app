@@ -1669,7 +1669,8 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   let close = try #require(menu.item(withTitle: "Close others"))
   #expect(NSApp.sendAction(try #require(close.action), to: close.target, from: close))
   #expect(w.tabs.active == keep && w.tabs.layouts[splitTab] == nil)
-  if w.tabs.layouts[splitTab] == nil {
+  if w.tabs.layouts[splitTab] == nil, w.terminalCloseOffer != nil {
+    w.finishTerminalClose()
     let remaining = try #require(try await sessions.next())
     #expect(Set(remaining.map(\.terminalId)) == ["first", "second"])
   }
@@ -1732,6 +1733,8 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   let confirm = try #require(response)
   confirm(true)
   response = nil
+  #expect(w.terminalCloseOffer?.count == 1)
+  w.finishTerminalClose()
   #expect(try await sessions.next()?.isEmpty == true)
   #expect(!w.leaves.contains(pane))
 }

@@ -1,4 +1,5 @@
 import AppKit
+import FoxTerm
 import FoxKit
 
 extension Layout {
@@ -127,7 +128,9 @@ extension Workspace {
         performCommand("Larger Text")
         return nil
       }
-      if event.keyCode == 53, tabCells.values.contains(where: \.isEditingName) {
+      if event.keyCode == 53, tabCells.values.contains(where: \.isEditingName)
+        || panes.values.contains(where: { ($0.content as? TerminalView)?.isEditingMessage == true })
+      {
         return event
       }
       if event.keyCode == 53, flags.isEmpty, handleEscape() { return nil }
@@ -373,6 +376,12 @@ extension Workspace {
     revealActiveTab()
     guard drag.moving else {
       if let pane = drag.pane { focus(pane) } else { selectTab(drag.tab) }
+      return
+    }
+    if let pane = drag.pane, pane.terminalRef != nil,
+      let dock = terminalDocks.values.first(where: { $0.acceptsPaneDrop(at: point) })
+    {
+      dock.finishDrag(pane, at: point)
       return
     }
     guard let source = tabs.layouts[drag.tab] else { return }

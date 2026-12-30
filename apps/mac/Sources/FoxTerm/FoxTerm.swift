@@ -28,6 +28,18 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   package var shouldConfirmPaste: () -> Bool = { true }
   package var resolveDroppedURL: ((URL) async throws -> String)?
   package var onDropStatus: ((String?, Bool, String?) -> Void)?
+  package var loadMessageDraft: (() -> TerminalMessageDraft?)?
+  package var saveMessageDraft: ((TerminalMessageDraft?) -> Void)?
+  private var messageDraft: TerminalMessageDraft?
+  private var messageEditor: TerminalMessageEditor?
+  private var refreshMessageEditor: (() -> Void)?
+  package var placeMessageEditor: ((NSView?) -> Void)?
+  package var messageSendOnReturn = true
+  package var messageColors: (background: NSColor, foreground: NSColor, line: NSColor, muted: NSColor)? {
+    didSet { if let messageColors { messageEditor?.apply(messageColors) } }
+  }
+  private var messageSession: (any TerminalMessageSession)?
+  private var messageCompletion: ((Bool) -> Void)?
   private var fileDropTask: Task<Void, Never>?
   public var onTitle: ((String) -> Void)?
   public var onExit: ((Int) -> Void)?
@@ -131,6 +143,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   private var writer: Task<Void, Never>?
   private enum Request: Sendable {
     case write(Data)
+    case message(Data, Bool, TerminalMessageTarget)
     case reply(Data)
     case takeOver(TerminalSize)
     case resize(TerminalSize)
@@ -174,6 +187,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     reader = nil
     writer = nil
     requests = nil
+    messageSession = nil
+    finishMessage(false)
+    refreshMessageEditor?()
   }
   public func connect(_ session: any TerminalSession) {
     disconnect()
@@ -192,12 +208,23 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     engine.access { $0.apply(theme) }
     invalidate()
     let grid = session as? any GridSession
+    let messages = session as? any TerminalMessageSession
+    messageSession = messages
     writer = Task { [weak self] in
       for await request in pipe.stream {
         guard !Task.isCancelled else { return }
         do {
           switch request {
           case .write(let bytes): try await session.write(bytes)
+          case .message(let bytes, let submit, let target):
+            var accepted = false
+            if let messages, self?.canWrite() == true {
+              do {
+                try await messages.writeMessage(bytes, submit: submit, target: target)
+                accepted = true
+              } catch {}
+            }
+            if !Task.isCancelled { self?.finishMessage(accepted) }
           case .reply(let data):
             if let grid { try await grid.reply(data) } else { try await session.write(data) }
           case .takeOver(let size): try await grid?.takeOver(size)
@@ -259,10 +286,12 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     switch event {
     case .title(let text): onTitle?(text)
     case .exit(let code):
+      refreshMessageEditor?()
       onExit?(code)
       return false
     case .snapshot:
       clearSelection()
+      refreshMessageEditor?()
       requests?.yield(.resize(terminalSize))
       invalidate()
     case .output: invalidate(force: false)
@@ -730,34 +759,156 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     }
   }
 
-  @objc private func writeMessage(_ sender: Any?) { editMessage("") }
+  @objc private func writeMessage(_ sender: Any?) { editMessage(nil) }
 
-  private func editMessage(_ text: String) {
-    guard let window, window.attachedSheet == nil, canWrite() else { return }
-    let alert = NSAlert()
-    alert.messageText = "Write message"
-    let scroll = NSTextView.scrollableTextView()
-    guard let editor = scroll.documentView as? NSTextView else { return }
-    editor.string = text
-    editor.isRichText = false
-    editor.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
-    editor.setAccessibilityLabel("Terminal message")
-    scroll.frame = NSRect(x: 0, y: 0, width: 400, height: 130)
-    alert.accessoryView = scroll
-    alert.window.initialFirstResponder = editor
-    alert.addButton(withTitle: "Send")
-    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-    alert.addButton(withTitle: "Insert")
-    alert.beginSheetModal(for: window) { [weak self, weak engine] response in
-      guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn,
-        let self, self.engine === engine, canWrite(), !editor.string.isEmpty
-      else { return }
-      let data = self.engine.access { $0.paste(editor.string) }
-      send(data)
-      if response == .alertFirstButtonReturn { send(Data([13])) }
-      window.makeFirstResponder(self)
+  private func finishMessage(_ accepted: Bool) {
+    let completion = messageCompletion
+    messageCompletion = nil
+    completion?(accepted)
+  }
+
+  private func storeMessage(_ text: String, target: TerminalMessageTarget?) {
+    messageDraft = text.isEmpty ? nil : .init(text: text, target: target)
+    saveMessageDraft?(messageDraft)
+  }
+
+  package func sendMessage(_ text: String, submit: Bool, target: TerminalMessageTarget,
+    completion: @escaping (Bool) -> Void)
+  {
+    guard canWrite(), messageCompletion == nil, messageSession != nil, let requests else {
+      completion(false)
+      return
+    }
+    let data = engine.access { $0.paste(text) }
+    guard !data.isEmpty else { completion(false); return }
+    messageCompletion = completion
+    if case .enqueued = requests.yield(.message(data, submit, target)) { return }
+    finishMessage(false)
+  }
+
+  @discardableResult
+  package func editMessage(_ initial: String?) -> Task<Void, Never>? {
+    if let editor = messageEditor { window?.makeFirstResponder(editor.editor); return nil }
+    guard canWrite(), let messageSession else { return nil }
+    let source = engine
+    return Task { [weak self] in
+      guard let self else { return }
+      let current = await messageSession.messageTarget()
+      guard engine === source, window != nil, canWrite(), messageEditor == nil else { return }
+      let draft = initial.map { TerminalMessageDraft(text: $0, target: current) }
+        ?? loadMessageDraft?() ?? messageDraft
+      var target = draft?.target ?? current
+      let editor = TerminalMessageEditor(text: draft?.text ?? "")
+      messageEditor = editor
+      editor.editor.sendOnReturn = { [weak self] in self?.messageSendOnReturn ?? true }
+      if let messageColors { editor.apply(messageColors) }
+      editor.close = { [weak self] in self?.closeMessageEditor() }
+      editor.changed = { [weak self, weak editor] text in
+        guard let self, let editor else { return }
+        storeMessage(text, target: target)
+        editor.status("")
+        refreshMessageEditor?()
+      }
+      editor.receiveFiles = { [weak self, weak editor] urls in
+        guard let self, let editor else { return false }
+        let range = editor.editor.selectedRange()
+        let selected = (editor.text as NSString).substring(with: range)
+        return insertDroppedFiles(urls) { [weak editor] paths in
+          guard let editor, editor.superview != nil else { return false }
+          let current = editor.text as NSString
+          let from = min(range.location, current.length)
+          let available = NSRange(location: from, length: min(range.length, current.length - from))
+          let replacement = current.substring(with: available) == selected
+            ? available : NSRange(location: from, length: 0)
+          editor.editor.insertText(paths, replacementRange: replacement)
+          return true
+        }
+      }
+      refreshMessageEditor = { [weak self, weak editor] in
+        guard let self, let editor else { return }
+        Task { [weak self, weak editor] in
+          guard let self, let editor, editor === messageEditor else { return }
+          let active = await self.messageSession?.messageTarget()
+          if target == nil, let active {
+            target = active
+            storeMessage(editor.text, target: active)
+          }
+          editor.setReady(engine === source && canWrite() && active != nil && target == active && fileDropTask == nil)
+        }
+      }
+      editor.submit = { [weak self, weak editor] text, submit in
+        guard let self, let editor, let target, engine === source, canWrite(), fileDropTask == nil else { return }
+        let encoded = engine.access { $0.paste(text) }
+        guard String(decoding: encoded, as: UTF8.self).utf16.count <= TerminalMessageTarget.maximumWriteLength else {
+          editor.status("The terminal message is too long.")
+          return
+        }
+        let send = { [weak self, weak editor] in
+          guard let self, let editor, editor === messageEditor, engine === source, canWrite() else { return }
+          editor.setPending(true)
+          sendMessage(text, submit: submit, target: target) { [weak self, weak editor] success in
+            guard let self, let editor else { return }
+            editor.setPending(false)
+            if success {
+              if submit { storeMessage("", target: nil) }
+              closeMessageEditor()
+            } else {
+              editor.status("Could not write the terminal message.")
+              refreshMessageEditor?()
+            }
+          }
+        }
+        if Self.riskyMessage(text) && !engine.access({ $0.acceptsPasteAsBlock }) {
+          guard let window, window.attachedSheet == nil else { return }
+          let alert = NSAlert()
+          alert.messageText = "Paste this text into the terminal?"
+          alert.informativeText = "It has line breaks or control characters, and the program may run each line as you paste."
+          let preview = NSTextField(wrappingLabelWithString: Self.pastePreview(text))
+          preview.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+          preview.frame = NSRect(x: 0, y: 0, width: 380, height: 116)
+          alert.accessoryView = preview
+          alert.addButton(withTitle: "Paste")
+          alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+          alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { send() }
+          }
+        } else { send() }
+      }
+      storeMessage(editor.text, target: target)
+      editor.setReady(current != nil && target == current)
+      if let placeMessageEditor { placeMessageEditor(editor) }
+      else {
+        editor.frame = NSRect(x: 0, y: max(0, bounds.height - 140), width: bounds.width, height: 140)
+        editor.autoresizingMask = [.width, .minYMargin]
+        addSubview(editor)
+      }
+      window?.makeFirstResponder(editor.editor)
     }
   }
+
+  private func closeMessageEditor() {
+    messageEditor?.removeFromSuperview()
+    messageEditor = nil
+    refreshMessageEditor = nil
+    placeMessageEditor?(nil)
+    window?.makeFirstResponder(self)
+  }
+
+  package var isEditingMessage: Bool {
+    messageEditor?.editor === window?.firstResponder && messageEditor != nil
+  }
+
+  package func refreshMessageAvailability() {
+    if !canWrite() { messageEditor?.setReady(false) }
+    refreshMessageEditor?()
+  }
+
+  package static func riskyMessage(_ text: String) -> Bool {
+    text.unicodeScalars.contains {
+      $0.value != 9 && $0.properties.generalCategory == .control
+    }
+  }
+
   public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
     guard canWrite(), fileDropTask == nil else { return [] }
     onDropStatus?("Drop to insert the path", false, nil)
@@ -777,13 +928,13 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
 
   @discardableResult
-  package func insertDroppedFiles(_ urls: [URL]) -> Bool {
+  package func insertDroppedFiles(_ urls: [URL], insert: ((String) -> Bool)? = nil) -> Bool {
     guard canWrite(), fileDropTask == nil else { return false }
     let resolve = resolveDroppedURL
     let origin = engine
     fileDropTask = Task { [weak self] in
       var paths = [String]()
-      defer { self?.fileDropTask = nil }
+      defer { self?.fileDropTask = nil; self?.refreshMessageEditor?() }
       do {
         for url in urls {
           try Task.checkCancellation()
@@ -803,7 +954,12 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
           onDropStatus?("Could not insert the paths.", false, text)
           return
         }
-        pasteText(text)
+        if let insert {
+          guard insert(text) else {
+            onDropStatus?("Could not insert the paths.", false, text)
+            return
+          }
+        } else { pasteText(text) }
         onDropStatus?(nil, false, nil)
       } catch {
         guard !Task.isCancelled else { return }

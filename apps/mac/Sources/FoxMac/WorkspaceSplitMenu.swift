@@ -299,64 +299,79 @@ extension Workspace {
 
   @discardableResult
   func splitWorkspaceTerminal(source: Pane? = nil, split: Bool = true, down: Bool? = nil) -> Task<Void, Never>? {
-    let target = source ?? selected.flatMap { $0.terminalRef == nil ? nil : $0 }
-      ?? leaves.first { $0.terminalRef != nil }
-    guard allowsWorkspaceOperation("terminal:operate"), let target,
-      case .terminal(let chat, let terminal) = target, let tab = tabs.active,
-      let group = tabs.layout?.terminalGroup(containing: target), !split || group.leaves.count < 4
+    let empty = emptyStandaloneTerminal
+    let target = empty == nil ? (source ?? selected.flatMap { $0.terminalRef == nil ? nil : $0 }
+      ?? leaves.first { $0.terminalRef != nil }) : nil
+    let chatID = target?.chatID ?? empty?.chatID ?? contextChat?.id ?? primary?.id
+    guard allowsWorkspaceOperation("terminal:operate"), let tab = tabs.active, let current = tabs.layout,
+      !openingTerminals.contains(where: { $0.chatID == chatID }),
+      let chat = chatID,
+      let anchor = target ?? empty ?? current.leaves.first(where: { $0 == .chat(chat) })
     else { return nil }
+    let group = target.flatMap { current.terminalGroup(containing: $0) }
+    if target != nil && group == nil { return nil }
     let draft = drafts[chat]?.newChat
-    let sourceInfo = terminals.first { $0.ref == target.terminalRef }
+    let terminal = target?.terminalRef?.terminalID
+    let sourceInfo = terminals.first { $0.ref == target?.terminalRef }
     let worktree = sourceInfo?.worktreePath ?? draft?.worktreePath
+    let emptyDirectory = tabs.emptyTerminalDirectories[tab]
     let projectPath = shell.projects.first { project in
       project.id == (draft?.projectID ?? shell.chats.first { $0.id == chat }?.projectID)
     }?.path
-    let grid = (panes[target]?.content as? TerminalView)?.terminalSize
+    let grid = (panes[anchor]?.content as? TerminalView)?.terminalSize
     let stack = down ?? (primary != nil && (grid?.cols ?? 160) < 160 && (grid?.rows ?? 0) >= 12)
-    return Task {
-      let directory: String?
-      if let known = sourceInfo?.cwd ?? worktree { directory = known }
-      else if let remote = server as? RemoteServer { directory = await remote.directory(chat) }
-      else { directory = projectPath }
-      guard let directory else { report("Checkout unavailable."); return }
-      guard let group = tabs.layouts[tab]?.terminalGroup(containing: target),
-        !split || group.leaves.count < 4, allowsWorkspaceOperation("terminal:operate")
-      else { return }
-      let ref = nextShell(in: chat)
-      let pane = Pane.terminal(chat, ref.terminalID)
-      openingTerminals.insert(ref)
-      defer { openingTerminals.remove(ref) }
-      var failure: TerminalLaunchFailure?
-      do {
-        try await server.send(.openTerminal(ref, cwd: directory, size: .init(cols: 90, rows: 28),
-          worktree: worktree, startIn: terminal))
-      } catch {
-        failure = .init(message: error.localizedDescription, directory: directory,
-          worktree: worktree, model: nil, startIn: terminal)
-      }
-      guard let current = tabs.layouts[tab], let group = current.terminalGroup(containing: target),
-        !split || group.leaves.count < 4
-      else {
-        if failure == nil { dispatch(.closeTerminal(ref)) }
-        return
-      }
-      tabs.terminalLaunchFailures[pane] = failure
-      let updated: Layout
-      if split {
-        updated = current.replacingGroup(group, with: group.adding(pane, beside: target, down: stack))
+    let ref = nextShell(in: chat)
+    let pane = Pane.terminal(chat, ref.terminalID)
+    openingTerminals.insert(ref)
+    let updated: Layout
+    if let group {
+      if split && group.leaves.count < 4 {
+        updated = current.replacingGroup(group, with: group.adding(pane, beside: anchor, down: stack))
       } else {
         tabs.inactiveTerminalGroups.append(group)
         updated = current.replacingGroup(group, with: .pane(pane))
       }
-      tabs.replace(tab, with: updated)
-      tabs.remember(pane, in: tab)
-      if tabs.active == tab {
-        displayTab()
-        focus(pane)
-      } else {
-        rebuildStrip()
-        changed?()
+    } else if empty != nil {
+      tabs.emptyTerminalDocks.remove(tab)
+      tabs.emptyTerminalDirectories[tab] = nil
+      updated = .pane(pane)
+    } else {
+      tabs.emptyTerminalDocks.remove(tab)
+      let width = panes[anchor]?.bounds.width ?? canvas.bounds.width
+      let dockWidth = tabs.dockWidths[WorkspaceSplitSurface.terminal.rawValue] ?? 480
+      let divider = UUID()
+      updated = current.replacing(anchor, with: .split(divider, false,
+        max(0.4, 1 - dockWidth / max(1, width)), .pane(anchor), .pane(pane)))
+    }
+    tabs.replace(tab, with: updated)
+    tabs.remember(pane, in: tab)
+    displayTab()
+    focus(pane)
+    return Task {
+      let directory: String?
+      if let known = sourceInfo?.cwd ?? worktree ?? emptyDirectory { directory = known }
+      else if draft != nil { directory = projectPath ?? workspaceLaunchProject?.path }
+      else if let remote = server as? RemoteServer { directory = await remote.directory(chat) ?? projectPath }
+      else { directory = projectPath }
+      var failure: TerminalLaunchFailure?
+      do {
+        guard allowsWorkspaceOperation("terminal:operate"), let directory else {
+          throw FoxClientError.rejected("Checkout unavailable.")
+        }
+        try await server.send(.openTerminal(ref, cwd: directory, size: .init(cols: 90, rows: 28),
+          worktree: worktree, startIn: terminal))
+      } catch {
+        failure = .init(message: error.localizedDescription, directory: directory ?? projectPath ?? "",
+          worktree: worktree, model: nil, startIn: terminal)
       }
+      openingTerminals.remove(ref)
+      guard tabs.presentedTerminal(pane) else {
+        if failure == nil { dispatch(.closeTerminal(ref)) }
+        return
+      }
+      tabs.terminalLaunchFailures[pane] = failure
+      discardTerminalView(pane)
+      displayTab()
     }
   }
 
@@ -447,7 +462,7 @@ extension Workspace {
     }
     if case .terminal = leaves.first, allowsWorkspaceOperation("terminal:operate") {
       if !menu.items.isEmpty { menu.addItem(.separator()) }
-      menu.chatAction("Split Terminal", enabled: (selected.flatMap { tabs.layout?.terminalGroup(containing: $0) }?.leaves.count ?? 0) < 4) { [weak self] in
+      menu.chatAction("Split Terminal") { [weak self] in
         self?.splitWorkspaceTerminal()
       }
       menu.chatAction("New Terminal") { [weak self] in
@@ -499,7 +514,7 @@ extension Workspace {
     switch surface {
     case .terminal:
       return tabs.active.map { !tabs.hiddenStandaloneTerminals.contains($0) } == true
-        && leaves.contains { $0.terminalRef != nil }
+        && (leaves.contains { $0.terminalRef != nil } || tabs.active.map(tabs.emptyTerminalDocks.contains) == true)
     case .preview: return leaves.contains(where: \.isBrowser)
     default: return leaves.contains { pane in
       if case .dock(let value, _) = pane { return value == surface }
@@ -524,6 +539,7 @@ extension Workspace {
       switch surface {
       case .terminal:
         guard let id = tabs.active, let layout = tabs.layout else { return }
+        if tabs.emptyTerminalDocks.remove(id) != nil { displayTab(); return }
         let terminals = layout.leaves.filter { if case .terminal = $0 { true } else { false } }
         if let remaining = terminals.reduce(Optional(layout), { tree, pane in tree?.removing(pane) }) {
           tabs.hiddenTerminalLayouts[id] = layout
@@ -562,7 +578,7 @@ extension Workspace {
       } else if let chat = contextChat, let pane = drawerPanes[chat.id] {
         showPanel(pane)
       } else {
-        addTerminal()
+        splitWorkspaceTerminal(split: false)
       }
     default: openWorkspaceSurface(surface)
     }
@@ -651,6 +667,7 @@ extension Workspace {
 struct WorkspaceMenuRowActions {
   let menu: NSMenu
   let close: NSMenuItem
+  var drop: ((NSPoint) -> Void)? = nil
 }
 
 final class WorkspaceMenuView: Surface {
@@ -695,6 +712,8 @@ final class WorkspaceMenuView: Surface {
       row.contentTintColor = style.text
       row.isEnabled = item.isEnabled
       let rowActions = item.representedObject as? WorkspaceMenuRowActions
+      row.drop = rowActions?.drop
+      row.toolTip = item.toolTip
       row.menu = rowActions?.menu ?? item.representedObject as? NSMenu
       row.title = ""
       row.setAccessibilityLabel(item.title)
@@ -786,7 +805,7 @@ final class WorkspaceMenuView: Surface {
 }
 
 
-private final class WorkspaceMenuButton: ActionButton {
+private final class WorkspaceMenuButton: TerminalDockButton {
   override func hitTest(_ point: NSPoint) -> NSView? {
     super.hitTest(point) == nil ? nil : self
   }

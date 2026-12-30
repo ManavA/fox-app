@@ -168,10 +168,25 @@ public enum NativeAgent: String, Sendable, CaseIterable {
   case claude, codex, opencode, deepseek, antigravity
 }
 public struct TerminalInfo: Decodable, Sendable, Equatable {
-  public let threadId, terminalId, cwd, label, status: String
+  public let threadId, terminalId, cwd, status: String
+  public private(set) var label: String
   package let hasRunningSubprocess: Bool?
   package var interruptedCommand: String?
   package let worktreePath: String?
+  package struct ProgramStatus: Decodable, Sendable, Equatable {
+    package let state: String
+    package let progress: Int?
+    package let message: String?
+  }
+  package struct Notice: Decodable, Sendable, Equatable {
+    package let kind: String
+    package let title: String?
+  }
+  package private(set) var pid: Int?
+  package private(set) var foregroundPid: Int?
+  package private(set) var programName: String?
+  package private(set) var programStatus: ProgramStatus?
+  package private(set) var notice: Notice?
   init(
     threadId: String, terminalId: String, cwd: String, label: String, status: String,
     hasRunningSubprocess: Bool? = nil, interruptedCommand: String? = nil, worktreePath: String? = nil
@@ -189,8 +204,9 @@ public struct TerminalInfo: Decodable, Sendable, Equatable {
   public var agent: NativeAgent? { ref.agent }
 
   package func withLabel(_ label: String) -> Self {
-    .init(threadId: threadId, terminalId: terminalId, cwd: cwd, label: label, status: status,
-      hasRunningSubprocess: hasRunningSubprocess, interruptedCommand: interruptedCommand, worktreePath: worktreePath)
+    var copy = self
+    copy.label = label
+    return copy
   }
 }
 extension TerminalRef {

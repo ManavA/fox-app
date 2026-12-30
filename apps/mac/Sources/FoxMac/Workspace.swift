@@ -1,5 +1,6 @@
 import AppKit
 import FoxKit
+import FoxTerm
 
 final class Workspace: Surface {
   weak var owner: Application?
@@ -129,6 +130,11 @@ final class Workspace: Surface {
   let notice = NSTextField(labelWithString: "")
   lazy var sidebarName = s.label(clientName, -1, s.sidebarText, .medium)
   var openingTerminals = Set<TerminalRef>()
+  var terminalMessageDrafts = [TerminalRef: TerminalMessageDraft]()
+  var closingTerminals = Set<TerminalRef>()
+  var terminalCloseOffers = [TerminalCloseOffer]()
+  var terminalCloseOffer: TerminalCloseOffer? { terminalCloseOffers.last }
+  lazy var terminalCloseBanner = Surface()
   var terminals = [TerminalInfo]() {
     didSet {
       guard terminals != oldValue else { return }
@@ -137,11 +143,22 @@ final class Workspace: Surface {
           let info = terminals.first(where: { $0.threadId == chat && $0.terminalId == id })
         else { continue }
         host.name(info.label, folder: (info.cwd as NSString).lastPathComponent)
+        (host.content as? TerminalView)?.refreshMessageAvailability()
       }
       rebuildStrip()
     }
   }
-  var permissions = Set<String>()
+  var permissions = Set<String>() {
+    didSet {
+      if permissions.contains("terminal:operate") != oldValue.contains("terminal:operate") {
+        refreshTerminalMessageAvailability()
+      }
+    }
+  }
+
+  private func refreshTerminalMessageAvailability() {
+    for host in panes.values { (host.content as? TerminalView)?.refreshMessageAvailability() }
+  }
   var providers = [Provider]()
   var archived = [String]()
   var pendingChats = Set<String>()
@@ -185,7 +202,9 @@ final class Workspace: Surface {
   lazy var compactTabs: ActionButton = s.button("Workspace tabs", "chevron.down") { [weak self] in
     self?.showCompactTabMenu()
   }
-  var connected = true
+  var connected = true {
+    didSet { if connected != oldValue { refreshTerminalMessageAvailability() } }
+  }
   var warning = ""
   func report(_ value: String) {
     warning = value
@@ -573,6 +592,7 @@ final class Workspace: Surface {
           || previous.terminalFont != value.terminalFont || previous.terminalFontSize != value.terminalFontSize
           || previous.terminalPrefix != value.terminalPrefix
           || previous.terminalPrefixSpace != value.terminalPrefixSpace || previous.optionMeta != value.optionMeta
+          || previous.sendReturn != value.sendReturn
         {
           host.configure(s, value)
         }
