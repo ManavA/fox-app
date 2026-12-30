@@ -8,9 +8,18 @@ public actor FixtureServer: FoxServer {
   private var chats: [UUID: (ChatID, AsyncThrowingStream<ChatUpdate, Error>.Continuation)] = [:]
 
   private nonisolated let sample: Bool
+  private let reportsResult: Bool
+
+  init(project: SampleProject) {
+    sample = true
+    reportsResult = false
+    state = project.shell
+    history = project.history
+  }
 
   public init(sample: Bool = false) {
     self.sample = sample
+    reportsResult = sample
     if sample {
       let project = SampleProject()
       state = project.shell
@@ -249,12 +258,14 @@ public actor FixtureServer: FoxServer {
     case .approve(let id, let request, let decision, _):
       try resolve(id, request, decision)
       if sample {
-        let result =
-          decision == .accept
-          ? "All four camera tests passed in the sample run." : "Skipped the sample test run."
-        let row = ChatMessage(id: "result", role: .assistant, text: result, createdAt: Date())
-        history[id]?.append(row)
-        emit(id, row)
+        if reportsResult {
+          let result =
+            decision == .accept
+            ? "All four camera tests passed in the sample run." : "Skipped the sample test run."
+          let row = ChatMessage(id: "result", role: .assistant, text: result, createdAt: Date())
+          history[id]?.append(row)
+          emit(id, row)
+        }
         if let i = state.chats.firstIndex(where: { $0.id == id }) {
           state.chats[i].status = .done
           state.chats[i].pendingSummary = nil
@@ -319,9 +330,9 @@ private final class FixtureTerminal: TerminalSession {
   let pair = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
   init(sample: Bool) {
     if sample {
-      pair.continuation.yield(.title("Sample replay"))
       pair.continuation.yield(
         .snapshot(Data(SampleProject.replay.replacingOccurrences(of: "\n", with: "\r\n").utf8)))
+      pair.continuation.yield(.title("Sample replay"))
       return
     }
     let prompt = "\u{1b}[36mtrail-atlas\u{1b}[0m $ "
@@ -333,4 +344,44 @@ private final class FixtureTerminal: TerminalSession {
   func write(_ bytes: Data) async throws { pair.continuation.yield(.output(bytes)) }
   func resize(_ size: TerminalSize) async throws {}
   deinit { pair.continuation.finish() }
+}
+
+extension FixtureServer {
+  // The interactive phone sample advances independently of the static benchmark fixture.
+  func sampleReply(_ id: ChatID, text: String) async {
+    guard let index = state.chats.firstIndex(where: { $0.id == id }) else { return }
+    let run = UUID().uuidString
+    state.chats[index].activeRunID = run
+    state.chats[index].status = .working
+    for stream in shells.values { stream.yield(state) }
+    var reply = ChatMessage(
+      id: run, role: .assistant, text: "", createdAt: Date(), streaming: true,
+      runID: run, state: .running)
+    history[id, default: []].append(reply)
+    for word in text.split(separator: " ") {
+      try? await Task.sleep(for: .milliseconds(110))
+      guard let i = state.chats.firstIndex(where: { $0.id == id }),
+        let j = history[id]?.lastIndex(where: { $0.id == run })
+      else { return }
+      if state.chats[i].activeRunID != run || state.chats[i].status != .working {
+        reply.state = .interrupted
+        break
+      }
+      reply.text += (reply.text.isEmpty ? "" : " ") + word
+      history[id]?[j] = reply
+      emit(id, reply)
+    }
+    guard let i = state.chats.firstIndex(where: { $0.id == id }),
+      let j = history[id]?.lastIndex(where: { $0.id == run })
+    else { return }
+    reply.streaming = false
+    if reply.state == .running { reply.state = .completed }
+    history[id]?[j] = reply
+    emit(id, reply)
+    if state.chats[i].activeRunID == run {
+      state.chats[i].activeRunID = nil
+      state.chats[i].status = reply.state == .completed ? .done : .idle
+      for stream in shells.values { stream.yield(state) }
+    }
+  }
 }
