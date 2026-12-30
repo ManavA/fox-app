@@ -251,7 +251,7 @@ export const generate = Effect.gen(function* () {
       record(
         "Item",
         shapes.Item,
-        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted reason",
+        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown reason",
         {
           questions: "[WireQuestion]",
           status: "String",

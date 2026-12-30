@@ -250,6 +250,8 @@ struct WireItem: Codable, Sendable {
   let additions: Int?
   let deletions: Int?
   let outputOmitted: Bool?
+  let textOmitted: Bool?
+  let markdown: String?
   let reason: String?
 }
 
