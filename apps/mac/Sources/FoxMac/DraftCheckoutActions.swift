@@ -2,7 +2,7 @@ import AppKit
 import FoxKit
 
 extension Conversation {
-  func addCheckoutActions(to menu: NSMenu) {
+  func addCheckoutActions(to menu: NSMenu, fileScripts: [ComposerProjectScript] = []) {
     guard let workspace, let path = draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder else { return }
     if let remote = server as? RemoteServer {
       let editors = NSMenu()
@@ -32,13 +32,13 @@ extension Conversation {
         menu.addItem(withTitle: "Open In", action: nil, keyEquivalent: "").submenu = editors
       }
       if let project = draftProject, let tools = projectTools {
-        addProjectScripts(to: menu, tools: tools, project: project, remote: remote, path: path)
+        addProjectScripts(to: menu, tools: tools, fileScripts: fileScripts, project: project, remote: remote, path: path)
       }
     }
-    addRunOn(to: menu, workspace: workspace)
   }
 
-  private func addRunOn(to menu: NSMenu, workspace: Workspace) {
+  func addRunOn(to menu: NSMenu, workspace: Workspace?) {
+    guard let workspace else { return }
     let host = workspace.serverInfo
     let machines = workspace.draftMachines
     guard machines.count > 1 else { return }
@@ -126,7 +126,7 @@ extension Conversation {
 
   private func runDraftOn(_ machine: ComposerMachine, addProject: Bool) {
     guard let workspace, let owner = workspace.owner, let remote = server as? RemoteServer,
-      !draft.sending, draft.pendingFirstMessage == nil else { return }
+      !draft.sending, !draft.pendingLaunch else { return }
     let home = owner.composerHome ?? owner.root
     let project = draftProject
     showDraftFailure(.notice("Connecting to " + machine.label + "…"))
@@ -194,18 +194,62 @@ extension Conversation {
   }
 
   func moveComposer(to target: Workspace, matching project: Project?, exact: Bool = false) {
-    guard !draft.sending, draft.pendingFirstMessage == nil else { return }
+    guard !draft.sending, !draft.pendingLaunch, !switchingDraftBranch else { return }
     guard !draft.text.contains("read it inside commands and never print it)") else {
       showDraftFailure(.notice("Remove host-specific secret references before moving the draft."))
       return
     }
     let destination = exact ? project : Self.projectOn(target, matching: project)
-    target.newChat(destination?.id)
-    guard let chat = target.focused else { return }
-    if destination == nil { chat.draft.newChat?.projectID = nil }
-    chat.draft.files = draft.files
-    chat.draft.newChat?.interactionMode = draft.newChat?.interactionMode
-    chat.replaceComposerPrompt(draft.text)
+    guard let source = workspace, var choices = draft.newChat else { return }
+    if source === target {
+      if let destination { setDraftFolder(destination.path) }
+      return
+    }
+    let hasContent = !draft.text.isEmpty || !draft.files.isEmpty || draft.loadingFiles > 0
+    if !hasContent {
+      target.newChat(destination?.id)
+      if destination == nil { target.focused?.draft.newChat?.projectID = nil }
+      target.window?.makeKeyAndOrderFront(nil)
+      return
+    }
+    choices.projectID = destination?.id
+    choices.folder = nil
+    choices.scratch = nil
+    choices.branch = nil
+    choices.worktreePath = nil
+    choices.repositories = nil
+    if !target.providers.isEmpty {
+      func isAvailable(_ model: FoxModel) -> Bool {
+        target.providers.contains { $0.acceptsMessages && $0.instanceId == model.instanceId
+          && $0.models.contains { $0.slug == model.model } }
+      }
+      let matchingModels = (choices.selectedModels ?? []).filter(isAvailable)
+      choices.selectedModels = matchingModels.count > 1 && target.serverInfo?.requiredWorktreeBootstrap == true
+        ? matchingModels : nil
+      let primary = matchingModels.first ?? draft.selection.flatMap { isAvailable($0) ? $0 : nil }
+      draft.selection = primary ?? target.defaultModel
+    }
+    draft.newChat = choices
+    draft.registeredFolder = false
+    draft.uploadedFiles.removeAll()
+    draft.failedUploads.removeAll()
+    let pane = Pane.chat(id)
+    if let tab = source.tabs.containing(pane) {
+      if let remaining = source.tabs.layouts[tab]?.removing(pane) {
+        source.tabs.replace(tab, with: remaining)
+      } else {
+        source.tabs.close(tab)
+      }
+    }
+    source.drafts[id] = nil
+    source.owner?.root.workspace.drafts[id] = nil
+    source.displayTab()
+    source.focus(source.selected, takingResponder: false)
+    source.changed?()
+    target.drafts[id] = draft
+    target.owner?.root.workspace.drafts[id] = draft
+    target.open(id)
+    target.changed?()
     target.window?.makeKeyAndOrderFront(nil)
   }
 
@@ -218,10 +262,13 @@ extension Conversation {
     }
   }
 
-  private func addProjectScripts(to menu: NSMenu, tools: ComposerProjectTools, project: Project, remote: RemoteServer, path: String) {
+  private func addProjectScripts(to menu: NSMenu, tools: ComposerProjectTools, fileScripts: [ComposerProjectScript],
+    project: Project, remote: RemoteServer, path: String
+  ) {
     let scripts = NSMenu()
     let canEdit = workspace?.permissions.isSuperset(of: ["settings:write", "orchestration:operate"]) == true
-    for script in tools.scripts(project) {
+    let configured = tools.scripts(project)
+    for script in configured {
       let row = NSMenu()
       row.chatAction("Run", enabled: workspace?.permissions.contains("terminal:operate") == true) { [weak self] in
         self?.runDraftScript(script, remote: remote, path: path)
@@ -233,6 +280,22 @@ extension Conversation {
         self?.deleteDraftScript(script, project: project, remote: remote)
       }
       scripts.addItem(withTitle: script.name, action: nil, keyEquivalent: "").submenu = row
+    }
+    let importable = fileScripts.filter { script in
+      !configured.contains { $0.command == script.command || $0.name.lowercased() == script.name.lowercased() }
+    }
+    if !importable.isEmpty {
+      if !configured.isEmpty { scripts.addItem(.separator()) }
+      let label = scripts.addItem(withTitle: "From t3.json", action: nil, keyEquivalent: "")
+      label.isEnabled = false
+      for script in importable {
+        scripts.chatAction(script.name, enabled: canEdit) { [weak self] in
+          self?.saveDraftScripts(project, remote: remote) { current in
+            current.contains { $0.command == script.command || $0.name.lowercased() == script.name.lowercased() }
+              ? current : current + [script]
+          }
+        }
+      }
     }
     scripts.chatAction("Add script…", enabled: canEdit) { [weak self] in
       self?.editDraftScript(nil, project: project, remote: remote)

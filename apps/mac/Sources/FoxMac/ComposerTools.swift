@@ -253,8 +253,29 @@ extension Conversation {
   }
 
   func activateComposerFolder() {
-    if draft.newChat != nil { workspace?.chooseDraftFolder(self) }
-    else { workspace?.inspectFiles() }
+    guard draft.newChat != nil else { workspace?.inspectFiles(); return }
+    guard online, let remote = server as? RemoteServer,
+      let path = draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder else {
+      showDraftFolderMenu()
+      return
+    }
+    Task { [weak self] in
+      async let scripts = try? remote.draftCheckoutFileScripts(path)
+      async let tools = try? remote.composerProjectTools()
+      let (fileScripts, projectTools) = await (scripts, tools)
+      guard let self, window != nil, online, draft.newChat != nil,
+        path == (draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder) else { return }
+      self.projectTools = projectTools ?? self.projectTools
+      showDraftFolderMenu(fileScripts: fileScripts ?? [])
+    }
+  }
+
+  private func showDraftFolderMenu(fileScripts: [ComposerProjectScript] = []) {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    addCheckoutActions(to: menu, fileScripts: fileScripts)
+    if menu.items.isEmpty { menu.chatAction("No checkout actions", enabled: false) {} }
+    menu.popUp(positioning: nil, at: .zero, in: draftFolder)
   }
 
   func loadContextUsage() {

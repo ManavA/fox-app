@@ -30,6 +30,7 @@ public struct ServerInfo: Sendable, Equatable {
   public var permissions: Set<String> = []
   public var sessionID: String?
   package var pagedSettledChats = false
+  package var requiredWorktreeBootstrap = false
 }
 
 public enum ConnectionState: Sendable, Equatable {
@@ -163,13 +164,13 @@ public enum ChatUpdate: Sendable, Equatable {
   case remove(String)
 }
 
-public struct FirstMessage: Codable, Sendable {
-  public struct Workspace: Codable, Sendable {
+public struct FirstMessage: Codable, Sendable, Equatable {
+  public struct Workspace: Codable, Sendable, Equatable {
     let type: String
     let branch, baseRef, worktreePath: String?
     let startFromOrigin: Bool?
     package let repositories: [Repository]?
-    package struct Repository: Codable, Sendable { let path: String }
+    package struct Repository: Codable, Sendable, Equatable { let path: String }
 
     package init(worktree: Bool, branch: String?, worktreePath: String? = nil, startFromOrigin: Bool? = nil,
       repositories: [String]? = nil
@@ -193,7 +194,7 @@ public struct FirstMessage: Codable, Sendable {
   let generateTitle: Bool
   let group: NamedChatGroup?
 
-  package struct Message: Codable, Sendable {
+  package struct Message: Codable, Sendable, Equatable {
     package let messageId, text: String
     package let attachments: [Attachment]
   }
@@ -236,7 +237,7 @@ public enum FoxCommand: Sendable {
   case dismissQuestion(ChatID, requestID: String)
   case approve(ChatID, requestID: String, decision: ApprovalDecision, feedback: String? = nil)
   case selectModel(ChatID, FoxModel)
-  case newProject(id: ProjectID, title: String, path: String, commandID: String? = nil)
+  case newProject(id: ProjectID, title: String, path: String, commandID: String? = nil, createRoot: Bool? = nil)
   case delete(ChatID)
   case undo(ChatID, scopeID: String, checkpointID: String)
   case markRead(ChatID, Bool)

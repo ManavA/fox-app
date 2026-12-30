@@ -5,13 +5,16 @@ import FoxKit
 struct DraftProjectDialogActions {
   let root: () async throws -> String?
   let create: (String) async throws -> (Project, String?)
-  let clone: (String, String) async throws -> Project
+  let clone: (String, String, DraftProjectDialog) async throws -> Project
   let pick: (Project, String?) -> Void
   let folder: () -> Void
   var importWork: (() -> Void)?
   var loadForges: (() async throws -> ([DraftForge], Bool))?
   var lookup: ((String, String) async throws -> DraftForgeRepository)?
   var publish: ((String, String, String) async throws -> Void)?
+  var browse: ((String, @escaping (String) -> Void) -> Void)?
+  var cancelClone: ((String) async throws -> Void)?
+  var canClone = true
 }
 
 final class DraftProjectDialog: Surface, NSTextFieldDelegate {
@@ -39,7 +42,19 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
 
   let field = NSTextField()
   private let style: Style
-  private let actions: DraftProjectDialogActions
+  struct Machine {
+    let label: String
+    let actions: DraftProjectDialogActions
+  }
+
+  private var actions: DraftProjectDialogActions
+  private let machines: [Machine]
+  private(set) var selectedMachine = 0
+  private var machineButton: ActionButton!
+  private var browseButton: ActionButton!
+  private var cloneProjectID: String?
+  private var cloneProgress: String?
+  private var cancellingClone = false
   private let card: Surface
   private let cardShadow = DraftProjectDialogShadow()
   private let rows = Surface()
@@ -65,9 +80,10 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   var dismiss: (() -> Void)?
   var statusText: String { status.stringValue }
 
-  init(style: Style, actions: DraftProjectDialogActions, root: String? = nil) {
+  init(style: Style, actions: DraftProjectDialogActions, root: String? = nil, machines: [Machine] = []) {
     self.style = style
     self.actions = actions
+    self.machines = machines
     self.root = root
     status = style.label("", -1, style.muted)
     card = draftMenuSurface(style, width: 574, height: 194)
@@ -100,7 +116,41 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     submit.setChromeFocus(style.accent)
     back = style.button("Back", "arrow.left") { [weak self] in self?.goBack() }
     back.setChromeFocus(style.accent)
+    machineButton = style.button("Environments", "desktopcomputer") { [weak self] in self?.showMachines() }
+    browseButton = style.button("Select where to clone", "folder") { [weak self] in self?.browseDestination() }
     open(.newProject)
+    loadEnvironment()
+  }
+
+  private func showMachines() {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    for (index, machine) in machines.enumerated() {
+      menu.chatAction(machine.label) { [weak self] in self?.selectMachine(index) }
+      menu.items.last?.state = index == selectedMachine ? .on : .off
+    }
+    menu.popUp(positioning: nil, at: .zero, in: machineButton)
+  }
+
+  @discardableResult
+  func selectMachine(_ index: Int) -> Task<Void, Never>? {
+    guard !busy, machines.indices.contains(index), selectedMachine != index else { return nil }
+    loadRoot?.cancel()
+    loadForges?.cancel()
+    selectedMachine = index
+    actions = machines[index].actions
+    root = nil
+    forges = []
+    ghqCloneLayout = false
+    publishForge = nil
+    selectedForge = nil
+    open(.newProject, input: step == .newProject ? input : name)
+    loadEnvironment()
+    return loadRoot
+  }
+
+  private func loadEnvironment() {
+    machineButton.toolTip = machines.indices.contains(selectedMachine) ? machines[selectedMachine].label : nil
     if let load = actions.loadForges {
       loadForges = Task { [weak self] in
         guard let (forges, ghq) = try? await load(), !Task.isCancelled, let self else { return }
@@ -110,9 +160,10 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       }
     }
     if root == nil {
+      let load = actions.root
       loadRoot = Task { [weak self] in
         do {
-          let root = try await actions.root()
+          let root = try await load()
           guard let self, !Task.isCancelled else { return }
           self.root = root
           if root == nil && step == .newProject { open(.existing) }
@@ -143,7 +194,14 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     put(card, (bounds.width - width) / 2, floor(bounds.height * 0.25), width, height)
     cardShadow.cardRect = card.frame
     card.put(back, 8, 10, 32, 28)
-    card.put(field, 41, 14, width - 170, 24)
+    machineButton.isHidden = machines.count < 2
+    if case .destination = step { browseButton.isHidden = actions.browse == nil || busy }
+    else { browseButton.isHidden = true }
+    let extraButtons = [machineButton, browseButton].compactMap { $0 }.filter { !$0.isHidden }
+    card.put(field, 41, 14, width - 170 - CGFloat(extraButtons.count * 30), 24)
+    for (index, button) in extraButtons.enumerated() {
+      card.put(button, width - CGFloat(155 + index * 30), 10, 30, 28)
+    }
     let submitWidth: CGFloat = step == .newProject ? 96 : 110
     card.put(submit, width - submitWidth - 12, 12, submitWidth, 25)
     card.put(rows, 8, 49, width - 16, height - 90)
@@ -247,7 +305,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
             importWork()
           }
         }
-        addRow("Git URL", detail: "Clone from a remote URL", icon: "link") { [weak self] in
+        addRow("Git URL", detail: "Clone from a remote URL", icon: "link", enabled: actions.canClone) { [weak self] in
           self?.selectedForge = nil
           self?.open(.repository)
         }
@@ -271,7 +329,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       switch step {
       case .newProject: "Creating project…"
       case .forge: "Looking up repository…"
-      default: "Cloning repository…"
+      default: cloneProgress ?? "Cloning repository…"
       }
     } else if let error {
       error
@@ -309,12 +367,15 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   private var input: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   private func updateSubmit() {
-    submit.title = step.submit + "  Enter"
-    submit.setAccessibilityLabel(step.submit)
+    let canCancel = busy && cloneProjectID != nil && actions.cancelClone != nil
+    submit.title = canCancel ? "Cancel" : step.submit + "  Enter"
+    submit.setAccessibilityLabel(canCancel ? "Cancel" : step.submit)
     submit.isHidden = step == .existing
-    submit.isEnabled = !busy && !input.isEmpty && (step != .newProject || root != nil)
+    submit.isEnabled = canCancel ? !cancellingClone
+      : !busy && !input.isEmpty && (step != .newProject || root != nil)
     submit.paint(.clear, 7, submit.isEnabled ? style.muted : style.windowLine)
     back.isEnabled = !busy
+    machineButton.isEnabled = !busy
     field.isEditable = !busy
   }
 
@@ -332,7 +393,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     switch command {
     case #selector(NSResponder.cancelOperation(_:)): goBack()
     case #selector(NSResponder.insertNewline(_:)):
-      if let selected, choices.indices.contains(selected) { choices[selected].invoke() } else { runPrimary() }
+      if let selected, choices.indices.contains(selected), choices[selected].isEnabled { choices[selected].invoke() } else { runPrimary() }
     case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
       guard !choices.isEmpty else { return false }
       let forward = command == #selector(NSResponder.moveDown(_:))
@@ -355,6 +416,27 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       if let selectedForge { open(.forge(selectedForge), input: forgeInput) }
       else { open(.repository) }
     }
+  }
+
+  static func normalizedCloneURL(_ input: String) -> String {
+    let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+      .replacingOccurrences(of: #"^git\s+clone\s+(?=(?:https?://|ssh://|git@)[^\s"'&;|]+$)"#,
+        with: "", options: .regularExpression)
+    let shorthand = value.replacingOccurrences(of: #"^gh\s+repo\s+clone\s+(?=\S+$)"#,
+      with: "", options: .regularExpression)
+    if shorthand.range(of: #"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]+$"#,
+      options: .regularExpression) != nil {
+      return "https://github.com/" + shorthand + (shorthand.hasSuffix(".git") ? "" : ".git")
+    }
+    guard var url = URLComponents(string: value), ["https", "http"].contains(url.scheme),
+      let host = url.host?.lowercased(),
+      host.hasSuffix(".ghe.com") || host.split(separator: ".").contains("github"),
+      let path = url.percentEncodedPath.range(of: #"^/(?!(?:orgs|organizations|enterprises|settings|marketplace|sponsors|apps|topics|collections|users|pulls|issues)/)[^/]+/[^/]+(?=/?$|/(?:tree|blob|blame|raw|pulls?|issues|commits?|compare|releases|tags|branches|actions|discussions|wiki|labels|milestones?|projects|packages|deployments|settings|security|pulse|graphs|network|activity|forks|stargazers|watchers|edit|search|find|community|codespaces)(?:/|$))"#,
+        options: .regularExpression) else { return value }
+    url.percentEncodedPath = String(url.percentEncodedPath[path])
+    url.query = nil
+    url.fragment = nil
+    return url.string ?? value
   }
 
   static func repositoryName(_ source: String) -> String? {
@@ -406,26 +488,63 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     return (root as NSString).appendingPathComponent(([host] + components).joined(separator: "/"))
   }
 
+  private func browseDestination() {
+    guard case .destination(let url) = step, let browse = actions.browse, !busy else { return }
+    let initial = (input as NSString).deletingLastPathComponent
+    browse(initial.isEmpty ? "~/" : initial + "/") { [weak self] folder in
+      guard let self, step == .destination(url) else { return }
+      let name = Self.repositoryName(url) ?? (input as NSString).lastPathComponent
+      field.stringValue = (folder as NSString).appendingPathComponent(name)
+      updateSubmit()
+      window?.makeFirstResponder(field)
+    }
+  }
+
+  func updateClone(_ id: String, progress: String? = nil) {
+    cloneProjectID = id
+    cloneProgress = progress
+    rebuildRows()
+  }
+
   @discardableResult
   func runPrimary() -> Task<Void, Never>? {
+    if busy, let id = cloneProjectID, let cancel = actions.cancelClone, !cancellingClone {
+      cancellingClone = true
+      updateSubmit()
+      return Task { [self] in
+        do { try await cancel(id) }
+        catch {
+          guard cloneProjectID == id else { return }
+          cloneProgress = error.localizedDescription
+          cancellingClone = false
+          rebuildRows()
+        }
+      }
+    }
     guard !busy, !input.isEmpty else { return nil }
     let value = input
     switch step {
     case .existing:
-      if Self.repositoryName(value) != nil {
+      if Self.repositoryName(Self.normalizedCloneURL(value)) != nil {
         open(.repository, input: value)
         return runPrimary()
       }
-      choices.first?.invoke()
+      choices.first(where: \.isEnabled)?.invoke()
       return nil
     case .repository:
-      guard Self.repositoryName(value) != nil else {
+      let url = Self.normalizedCloneURL(value)
+      guard actions.canClone else {
+        error = "This connection cannot clone repositories."
+        rebuildRows()
+        return nil
+      }
+      guard Self.repositoryName(url) != nil else {
         error = "Enter a valid Git clone URL."
         rebuildRows()
         return nil
       }
       repository = value
-      open(.destination(value), input: cloneDestination(value))
+      open(.destination(url), input: cloneDestination(url))
       return nil
     case .forge(let forge):
       guard let lookup = actions.lookup else { return nil }
@@ -454,7 +573,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
         do {
           let result: (Project, String?)
           if case .destination(let url) = step {
-            result = (try await actions.clone(url, value), nil)
+            result = (try await actions.clone(url, value, self), nil)
           } else {
             result = try await actions.create(value)
           }
@@ -472,6 +591,9 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
           self.error = error.localizedDescription
         }
         busy = false
+        cloneProjectID = nil
+        cloneProgress = nil
+        cancellingClone = false
         rebuildRows()
         window?.makeFirstResponder(field)
       }
@@ -501,14 +623,31 @@ private final class DraftProjectDialogShadow: Surface {
 
 extension Conversation {
   func openDraftProjectDialog() {
-    guard let workspace, workspace.connected, let remote = server as? RemoteServer else {
-      showDraftFailure(.notice("The computer is disconnected."))
+    guard let workspace else { return }
+    let home = workspace.owner?.composerHome ?? workspace.owner?.root
+    let peers = ([home].compactMap { $0 } + (home?.composerPeers.values.map { $0 } ?? []))
+      .map(\.workspace).filter { $0 !== workspace }
+      .sorted { ($0.serverInfo?.name ?? "") < ($1.serverInfo?.name ?? "") }
+    let machines = ([workspace] + peers).compactMap { target -> DraftProjectDialog.Machine? in
+      guard target.connected, target.permissions.contains("orchestration:operate"),
+        let remote = target.server as? RemoteServer else { return nil }
+      return .init(label: target.serverInfo?.name ?? "This machine", actions: draftProjectActions(target, remote: remote))
+    }
+    guard let first = machines.first else {
+      showDraftFailure(.notice(workspace.connected ? "This connection cannot add projects." : "The computer is disconnected."))
       return
     }
-    guard workspace.permissions.contains("orchestration:operate") else {
-      showDraftFailure(.notice("You don’t have permission to add projects on this computer."))
-      return
+    let dialog = DraftProjectDialog(style: s, actions: first.actions, machines: machines)
+    workspace.addSubview(dialog)
+    dialog.frame = workspace.bounds
+    dialog.dismiss = { [weak self, weak dialog] in
+      dialog?.removeFromSuperview()
+      if let self { window?.makeFirstResponder(editor) }
     }
+    window?.makeFirstResponder(dialog.field)
+  }
+
+  private func draftProjectActions(_ workspace: Workspace, remote: RemoteServer) -> DraftProjectDialogActions {
     let findProject: (String) async throws -> Project = { [weak workspace] id in
       if let project = workspace?.shell.projects.first(where: { $0.id == id }) { return project }
       var stream = remote.shell().makeAsyncIterator()
@@ -533,33 +672,37 @@ extension Conversation {
     let publish: ((String, String, String) async throws -> Void)? = canWriteSourceControl ? {
       try await remote.draftPublishRepository($0, cwd: $1, repository: $2)
     } : nil
-    let actions = DraftProjectDialogActions(root: { try await remote.draftProjectsRoot() },
+    let browse: ((String, @escaping (String) -> Void) -> Void)? = self.workspace.map { source in
+      { [weak source] initial, picked in
+        source?.browseServerFolders(remote, initial: initial, register: picked, choiceTitle: "Select")
+      }
+    }
+    return DraftProjectDialogActions(root: { try await remote.draftProjectsRoot() },
       create: { name in
         let result = try await remote.createPaletteProject(named: name)
         return (try await findProject(result.id), result.commitError)
-      }, clone: { [weak self] url, destination in
+      }, clone: { [weak self] url, destination, dialog in
         guard let self else { throw CancellationError() }
-        let id = try await remote.clonePaletteProject(remoteURL: url, to: destination)
-        try await waitForLinkedClone(id, remote: remote)
-        return try await findProject(id)
+        let project = try await remote.clonePaletteProject(remoteURL: url, to: destination)
+        dialog.updateClone(project)
+        try await waitForLinkedClone(project, remote: remote) { dialog.updateClone(project, progress: $0) }
+        return try await findProject(project)
       }, pick: { [weak self, weak workspace] project, commitError in
         guard let self, let workspace, draft.newChat != nil else { return }
         if !workspace.shell.projects.contains(where: { $0.id == project.id }) {
-          workspace.shell.projects.append(project)
+          var state = workspace.shell
+          state.projects.append(project)
+          workspace.update(state)
         }
-        setDraftFolder(project.path)
-        if let commitError { showDraftFailure(.notice(commitError)) }
+        if self.workspace === workspace { setDraftFolder(project.path) }
+        else { moveComposer(to: workspace, matching: project, exact: true) }
+        if let commitError { workspace.focused?.showDraftFailure(.notice(commitError)) }
       }, folder: { [weak self, weak workspace] in
         guard let self else { return }
         workspace?.chooseDraftFolder(self)
-      }, importWork: importWork, loadForges: loadForges, lookup: lookup, publish: publish)
-    let dialog = DraftProjectDialog(style: s, actions: actions)
-    workspace.addSubview(dialog)
-    dialog.frame = workspace.bounds
-    dialog.dismiss = { [weak self, weak dialog] in
-      dialog?.removeFromSuperview()
-      if let self { window?.makeFirstResponder(editor) }
-    }
-    window?.makeFirstResponder(dialog.field)
+      }, importWork: importWork, loadForges: loadForges, lookup: lookup, publish: publish, browse: browse,
+      cancelClone: { try await remote.cancelDraftClone($0) },
+      canClone: canWriteSourceControl)
   }
+
 }

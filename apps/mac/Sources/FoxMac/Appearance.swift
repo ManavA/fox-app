@@ -153,6 +153,7 @@ struct Preferences: Codable {
   var model = ""
   var lastDraftPermission: String?
   var favoriteModels: [String]?
+  var rememberedModelOptions: [String: [ModelSetting]]?
   var draftWorktreeRepositories: [String: [String]]?
   var draftWorktreeBases: [String: String]?
 
@@ -226,6 +227,7 @@ extension NSColor {
   let composerHighlight, composerBottom: NSColor?
   let sidebarGrainOpacity: CGFloat
   let code: [String: NSColor]
+  let messageAction, messageActionForeground, messageActionHover: NSColor
   var sendHover: NSColor { accent.mixed(toward: canvas, amount: 0.12).readable(on: [onAccent]) }
   var keyword: NSColor { code["keyword"] ?? text }
   var approvalCodeSurface: NSColor { panel.mixed(toward: text, amount: 0.06) }
@@ -308,6 +310,10 @@ extension NSColor {
       ? composerSurface.mixed(toward: canvas, amount: look == .oled ? 0.18 : 0.08) : nil
     accent = NSColor(rgb: colors.accent).readable(on: backgrounds)
     onAccent = NSColor(rgb: colors.onAccent).readable(on: [accent])
+    messageAction = NSColor(rgb: colors.accent)
+    messageActionForeground = NSColor(rgb: colors.onAccent)
+    messageActionHover = messageAction.mixed(toward: canvas, amount: 0.12)
+      .readable(on: [messageActionForeground])
     red = NSColor(rgb: colors.red).readable(on: backgrounds)
     amber = NSColor(rgb: colors.amber).readable(on: backgrounds)
     green = NSColor(rgb: colors.successForeground).readable(on: backgrounds)

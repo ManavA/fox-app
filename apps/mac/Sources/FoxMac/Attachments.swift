@@ -231,7 +231,7 @@ extension Conversation {
   }
 
   func appendComposerFolder(_ path: String) {
-    guard !draft.sending, draft.pendingFirstMessage == nil else { return }
+    guard !draft.sending, !draft.pendingLaunch else { return }
     let text = [draft.text, Self.fileReference(path) + " "].filter { !$0.isEmpty }.joined(separator: " ")
     editor.setPrompt(text, style: s)
     textDidChange(Notification(name: NSText.didChangeNotification))

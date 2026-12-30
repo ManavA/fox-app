@@ -217,7 +217,7 @@ public actor FixtureServer: FoxServer {
     case .closeTerminal(let ref):
       tabs.removeAll { $0.ref == ref }
       for c in tabObservers.values { c.yield(tabs) }
-    case .newProject(let id, let title, let path, _):
+    case .newProject(let id, let title, let path, _, _):
       state.projects.append(.init(id: id, name: title, path: path))
     case .selectModel(let id, let model):
       if let i = state.chats.firstIndex(where: { $0.id == id }) { state.chats[i].model = model }

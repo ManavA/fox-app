@@ -41,6 +41,7 @@ enum Wire {
 struct WireShellCapabilities: Codable, Sendable {
   let shellOlderSettled: Bool?
   let shellThreadFamilies: Bool?
+  let requiredWorktreeBootstrap: Bool?
 }
 
 struct WireDescriptor: Codable, Sendable {

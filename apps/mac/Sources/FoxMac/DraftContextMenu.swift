@@ -50,7 +50,7 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
   }
 
   private static func visibleRefs(_ state: DraftBranches, current: String?) -> [Branch] {
-    guard case .ready(let result) = state else { return [] }
+    let result = state.loaded
     let local = Set(result.filter { $0.isRemote != true }.map(\.name))
     return result.filter {
       !$0.current && $0.name != current
@@ -73,7 +73,7 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
     switch state {
     case .loading: count = 1
     case .failed: count = 2
-    case .ready: count = max(1, refs.count + (current == nil ? 0 : 1))
+    case .ready, .loadingMore: count = max(1, refs.count + (current == nil ? 0 : 1))
     }
     let listHeight = CGFloat(18 + min(7, count) * 28)
     let footerHeight: CGFloat = startFromRemote == nil ? 0 : 35
@@ -215,7 +215,7 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
       status("Couldn’t load branches")
       rows.subviews.last?.toolTip = error
       add("Try again", run: retry)
-    case .ready:
+    case .ready, .loadingMore:
       let request = checkout == nil ? nil : Self.pullRequestReference(term)
       if let request, let checkout { add("Checkout pull request") { checkout(request) } }
       if let current, matches(current) {
@@ -232,7 +232,8 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
           add("Create new ref \"\(name)\"") { create(name) }
         }
       }
-      if actions.isEmpty { status("No refs found.") }
+      if case .loadingMore = state { status("Loading more refs…") }
+      else if actions.isEmpty { status("No refs found.") }
     }
     rows.frame.size = NSSize(width: 304, height: y)
     if sizing && startFromRemote == nil {
@@ -295,7 +296,7 @@ extension Conversation {
 
   func makeDraftBranchPicker() -> DraftBranchPicker {
     let startFromRemote: (Bool, (Bool) -> Void)?
-    if let choices = draft.newChat, choices.worktree && choices.worktreePath == nil {
+    if let choices = draft.newChat, choices.selectedModels != nil || (choices.worktree && choices.worktreePath == nil) {
       startFromRemote = (choices.startFromOrigin == true, { [weak self] in self?.setDraftStartFromRemote($0) })
     } else {
       startFromRemote = nil
@@ -317,30 +318,36 @@ extension Conversation {
   }
 
   func setDraftStartFromRemote(_ enabled: Bool) {
-    guard draft.newChat?.worktree == true, draft.newChat?.worktreePath == nil else { return }
+    guard let choices = draft.newChat,
+      choices.selectedModels != nil || (choices.worktree && choices.worktreePath == nil) else { return }
     draft.newChat?.startFromOrigin = enabled
     refresh()
   }
 
-  func chooseDraftRef(_ ref: Branch?) {
-    guard !switchingDraftBranch, let choices = draft.newChat else { return }
-    if choices.worktree && choices.worktreePath == nil {
+  @discardableResult
+  func chooseDraftRef(_ ref: Branch?, switchRef: ((String, String) async throws -> Void)? = nil) -> Task<Void, Never>? {
+    guard !switchingDraftBranch, let choices = draft.newChat else { return nil }
+    if choices.selectedModels != nil || (choices.worktree && choices.worktreePath == nil) {
       draft.newChat?.branch = ref?.name
       refresh()
-      return
+      return nil
     }
     if (ref == nil || ref?.current == true) && choices.worktreePath != nil {
       selectCurrentDraftCheckout()
-      return
+      return nil
     }
-    guard let ref, !ref.current, ref.worktreePath == nil, let remote = server as? RemoteServer,
+    let change = switchRef ?? (server as? RemoteServer).map { remote in
+      { name, path in try await remote.switchChangeBranch(name, in: path) }
+    }
+    guard let ref, !ref.current, ref.worktreePath == nil, let change,
       let path = draftProject?.path ?? choices.folder else {
       selectDraftBranch(ref)
-      return
+      return nil
     }
-    runDraftRefChange {
-      try await remote.switchChangeBranch(ref.name, in: path)
-      return (ref.name, nil)
+    let worktree = ref.isDefault == true ? nil : choices.worktreePath
+    return runDraftRefChange {
+      try await change(ref.name, worktree ?? path)
+      return (ref.name, worktree)
     }
   }
 
@@ -397,11 +404,12 @@ extension Conversation {
     }
   }
 
-  private func runDraftRefChange(_ change: @escaping () async throws -> (branch: String, worktree: String?)) {
-    guard !switchingDraftBranch, let project = draft.newChat?.projectID else { return }
+  @discardableResult
+  private func runDraftRefChange(_ change: @escaping () async throws -> (branch: String, worktree: String?)) -> Task<Void, Never>? {
+    guard !switchingDraftBranch, let project = draft.newChat?.projectID else { return nil }
     switchingDraftBranch = true
     showDraftFailure(.link("Checking out...", "", nil))
-    Task { [self] in
+    return Task { [self] in
       defer {
         switchingDraftBranch = false
         refresh()
@@ -550,11 +558,14 @@ extension Conversation {
   }
 
   var availableDraftPermissions: [Int] {
-    guard draft.newChat != nil, let supported = provider?.supportedRuntimeModes, !supported.isEmpty else {
-      return Array(NewChatChoices.permissions.indices)
-    }
-    let available = NewChatChoices.permissions.indices.filter { supported.contains(NewChatChoices.permissions[$0]) }
-    return available.isEmpty ? Array(NewChatChoices.permissions.indices) : available
+    let all = Array(NewChatChoices.permissions.indices)
+    guard let choices = draft.newChat else { return all }
+    let groups = choices.selectedModels?.map { model in
+      catalog.first { $0.instanceId == model.instanceId }?.supportedRuntimeModes ?? []
+    } ?? [provider?.supportedRuntimeModes ?? []]
+    guard !groups.contains(where: \.isEmpty) else { return all }
+    let available = all.filter { index in groups.contains { $0.contains(NewChatChoices.permissions[index]) } }
+    return available.isEmpty ? all : available
   }
 
   func draftManagedPermissionDenial(_ index: Int) -> String? {
@@ -581,8 +592,9 @@ extension Conversation {
       draftPermissionTarget = nil
       return
     }
+    let instances = Set(draft.newChat?.selectedModels?.map(\.instanceId) ?? [draft.selection?.instanceId].compactMap { $0 })
     let target = DraftPermissionTarget(session: workspace?.serverInfo?.sessionID,
-      instance: draft.selection?.instanceId, path: draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder)
+      instance: instances.count == 1 ? instances.first : nil, path: draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder)
     guard draftPermissionTarget != target else { return }
     draftPermissionTask?.cancel()
     draftPermissionTarget = target
@@ -683,8 +695,8 @@ final class DraftFloatingMenu: Surface {
     let y: CGFloat
     switch placement {
     case .project:
-      x = frame.midX - 111
-      y = frame.maxY + 4
+      x = frame.midX - 145
+      y = frame.maxY + 2
     case .workspace:
       x = frame.minX
       y = frame.maxY + 6
@@ -704,9 +716,9 @@ final class DraftFloatingMenu: Surface {
     guard !frame.isEmpty else { return }
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
-    shadow.shadowOffset = NSSize(width: 0, height: 12)
-    shadow.shadowBlurRadius = 25
-    shadow.shadowColor = .black.withAlphaComponent(style.dark ? 0.48 : 0.22)
+    shadow.shadowOffset = NSSize(width: 0, height: 15)
+    shadow.shadowBlurRadius = 28
+    shadow.shadowColor = .black.withAlphaComponent(style.dark ? 0.55 : 0.31)
     shadow.set()
     style.panel.setFill()
     NSBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), xRadius: 11, yRadius: 11).fill()

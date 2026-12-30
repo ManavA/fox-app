@@ -148,7 +148,7 @@ export const generate = Effect.gen(function* () {
       record(
         "ShellCapabilities",
         document(env.ExecutionEnvironmentCapabilities),
-        "shellOlderSettled shellThreadFamilies",
+        "shellOlderSettled shellThreadFamilies requiredWorktreeBootstrap",
       ),
       record(
         "Descriptor",

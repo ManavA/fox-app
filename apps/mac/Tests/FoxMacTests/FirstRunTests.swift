@@ -442,7 +442,7 @@ import SwiftUI
 }
 
 
-private actor DraftServerProbe: FoxServer {
+actor DraftServerProbe: FoxServer {
   let fixture: FixtureServer
   private(set) var commands = [FoxCommand]()
   private var dropLaunchReply = false

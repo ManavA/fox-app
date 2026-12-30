@@ -53,7 +53,32 @@ extension Provider.Model {
   }
 }
 
+extension FoxModel {
+  var pickerKey: String { instanceId + "\u{1f}" + model }
+}
+
 extension Conversation {
+  private var modelPreferences: Workspace? { workspace?.owner?.root.workspace ?? workspace }
+
+  var allowsMultipleDraftModels: Bool {
+    draft.newChat != nil && workspace?.serverInfo?.requiredWorktreeBootstrap == true
+  }
+
+  func rememberedModel(_ model: FoxModel) -> FoxModel {
+    guard model.options == nil, let options = modelPreferences?.p.rememberedModelOptions?[model.pickerKey] else {
+      return model
+    }
+    return FoxModel(instanceId: model.instanceId, model: model.model, options: options)
+  }
+
+  func selectDraftModels(_ models: [FoxModel]) {
+    guard allowsMultipleDraftModels, online, !draft.sending, !draft.pendingLaunch, let first = models.first else { return }
+    rememberModelOptions(models)
+    draft.newChat?.selectedModels = models.count > 1 ? models : nil
+    configureModels(catalog, first)
+    refresh()
+  }
+
   func configureModels(_ providers: [Provider], _ selected: FoxModel?) {
     let usable = providers.filter(\.acceptsMessages)
     let selected = selected ?? draft.selection
@@ -95,8 +120,10 @@ extension Conversation {
   func modelPicker() -> ComposerModelPicker {
     ComposerModelPicker(catalog: catalog, style: s, choose: { [weak self] model in
       guard let self else { return }
-      if draft.selection != model {
+      if draft.selection != model || draft.newChat?.selectedModels != nil {
+        if !draft.sending, !draft.pendingLaunch { draft.newChat?.selectedModels = nil }
         changeModel(model)
+        refresh()
         if draft.newChat == nil { modelPopover?.close() }
       }
     }, setUp: { [weak self] in
@@ -114,12 +141,17 @@ extension Conversation {
         if let index = NewChatChoices.permissionNames.firstIndex(of: name) {
           self?.selectDraftPermission(index)
         }
-      }, favorites: Set((workspace?.owner?.root.workspace ?? workspace)?.p.favoriteModels ?? []),
+      }, remember: { [weak self] model in self?.rememberedModel(model) ?? model },
+      toggleMultiple: allowsMultipleDraftModels ? { [weak self] in self?.selectDraftModels($0) } : nil,
+      multiple: draft.newChat?.selectedModels,
+      favorites: Set((workspace?.owner?.root.workspace ?? workspace)?.p.favoriteModels ?? []),
       permission: permission.title, selection: draft.selection)
   }
 
   func changeModel(_ value: FoxModel) {
-    guard online, !changingModel, !draft.sending, draft.pendingFirstMessage == nil else { return }
+    guard online, !changingModel, !draft.sending, !draft.pendingLaunch else { return }
+    let value = rememberedModel(value)
+    rememberModelOptions([value])
     if draft.newChat != nil {
       configureModels(catalog, value)
       return
@@ -141,5 +173,16 @@ extension Conversation {
         report?(error.localizedDescription)
       }
     }
+  }
+
+  private func rememberModelOptions(_ models: [FoxModel]) {
+    guard let defaults = modelPreferences else { return }
+    var saved = defaults.p.rememberedModelOptions ?? [:]
+    for model in models {
+      if let options = model.options { saved[model.pickerKey] = options }
+    }
+    guard saved != (defaults.p.rememberedModelOptions ?? [:]) else { return }
+    defaults.p.rememberedModelOptions = saved
+    defaults.changed?()
   }
 }

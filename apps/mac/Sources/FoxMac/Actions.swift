@@ -68,7 +68,9 @@ extension Workspace {
       }
     }
   }
-  private func browseServerFolders(_ remote: any ServerFolderReader, initial: String = "~/") {
+  func browseServerFolders(_ remote: any ServerFolderReader, initial: String = "~/",
+    register: ((String) -> Void)? = nil, choiceTitle: String = "Add"
+  ) {
     overlay = false
     palette?.removeFromSuperview()
     let view = Palette(s, [], "Browse Server Folders")
@@ -96,8 +98,13 @@ extension Workspace {
           var actions = [Command]()
           if let folder {
             let name = folder.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? folder
-            actions.append(Command("Project", "Add “" + name + "”") { [weak self] in
+            actions.append(Command("Project", choiceTitle + " “" + name + "”") { [weak self] in
               guard let self else { return }
+              if let register {
+                hidePalette()
+                register(folder)
+                return
+              }
               let id = UUID().uuidString
               dispatch(.newProject(id: id, title: name, path: folder)) { [weak self] in self?.newChat(id) }
             })
@@ -107,13 +114,13 @@ extension Workspace {
             if let last = parts.last, parts.count > 1 || separator == "/" {
               let up = String(parent.dropLast(last.count))
               actions.append(Command("Folder", "Enclosing Folder") { [weak self] in
-                self?.browseServerFolders(remote, initial: up)
+                self?.browseServerFolders(remote, initial: up, register: register, choiceTitle: choiceTitle)
               })
             }
           }
           actions += result.entries.map { folder in
             Command("Folder", folder.name + separator) { [weak self] in
-              self?.browseServerFolders(remote, initial: folder.fullPath + separator)
+              self?.browseServerFolders(remote, initial: folder.fullPath + separator, register: register, choiceTitle: choiceTitle)
             }
           }
           view?.showResults(actions, empty: "No folders match this path.")

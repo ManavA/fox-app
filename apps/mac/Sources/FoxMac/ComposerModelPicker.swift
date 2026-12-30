@@ -10,6 +10,9 @@ import SwiftUI
   let saveFavorites: (Set<String>) -> Void
   let permissionNames: [String]
   let changePermission: (String) -> Void
+  let remember: (FoxModel) -> FoxModel
+  let toggleMultiple: (([FoxModel]) -> Void)?
+  @State var multiple: [FoxModel]?
   @State var favorites: Set<String>
   @State var permission: String
   @State var selection: FoxModel?
@@ -110,6 +113,7 @@ import SwiftUI
             ForEach(catalog, id: \.instanceId) { agent in
               Button {
                 providerID = agent.instanceId
+                if let active = multiple?.first(where: { $0.instanceId == agent.instanceId }) { selection = active }
                 showingFavorites = false
                 query = ""
               } label: {
@@ -157,8 +161,8 @@ import SwiftUI
             }
             ForEach(Array(models.enumerated()), id: \.offset) { index, entry in
               let (agent, model) = entry
-              let selected = selection?.instanceId == agent.instanceId && selection?.model == model.slug
               let identifier = key(agent, model)
+              let selected = multiple?.contains { $0.pickerKey == identifier } ?? (selection?.pickerKey == identifier)
               HStack(spacing: 5) {
                 modelChoice(agent, model, selected: selected, index: index)
                 Button {
@@ -226,9 +230,25 @@ import SwiftUI
   private func modelChoice(_ agent: Provider, _ model: Provider.Model, selected: Bool, index: Int) -> some View {
     let button = Button {
       providerID = agent.instanceId
-      let next = (selected ? selection : nil) ?? FoxModel(instanceId: agent.instanceId, model: model.slug)
-      selection = next
-      choose(next)
+      let next = remember(FoxModel(instanceId: agent.instanceId, model: model.slug))
+      if let toggleMultiple, NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+        var selected = multiple ?? [selection].compactMap { $0 }
+        if let index = selected.firstIndex(where: { $0.pickerKey == next.pickerKey }) {
+          if selected.count > 1 { selected.remove(at: index) }
+        } else {
+          selected.append(next)
+        }
+        multiple = selected.count > 1 ? selected : nil
+        let focused = selected.first { $0.pickerKey == next.pickerKey } ?? selected.first
+        selection = focused
+        providerID = focused?.instanceId
+        toggleMultiple(selected)
+      } else {
+        let current = selection?.pickerKey == next.pickerKey ? selection ?? next : next
+        multiple = nil
+        selection = current
+        choose(current)
+      }
     } label: {
       HStack(spacing: 6) {
         Image(nsImage: agent.icon(style, model: model.slug))
@@ -243,6 +263,7 @@ import SwiftUI
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(selected ? .isSelected : [])
+    .help(toggleMultiple == nil ? model.name : "Shift-click to select multiple models")
     return button.keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character(String(index + 1))),
       modifiers: .command) : nil)
   }
@@ -284,7 +305,13 @@ import SwiftUI
     let next = FoxModel(instanceId: selection.instanceId, model: selection.model,
       options: settings + [ModelSetting(option.id, value)])
     self.selection = next
-    choose(next)
+    if let toggleMultiple, let multiple {
+      let updated = multiple.map { $0.pickerKey == next.pickerKey ? next : $0 }
+      self.multiple = updated
+      toggleMultiple(updated)
+    } else {
+      choose(next)
+    }
   }
 
   private func choice(_ title: String, value: ModelValue, option: Provider.Option, selection: FoxModel)

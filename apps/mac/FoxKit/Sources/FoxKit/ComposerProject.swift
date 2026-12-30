@@ -170,6 +170,34 @@ package struct ComposerProjectScript: Codable, Sendable, Equatable {
   }
 }
 
+package func decodeDraftCheckoutScripts(_ text: String) throws -> [ComposerProjectScript] {
+  struct File: Decodable {
+    struct Entry: Decodable {
+      let name, command: String
+      let icon: String?
+      let runOnWorktreeCreate, runOnSettle, stopOnSettle, async: Bool?
+      let previewUrl: String?
+      let autoOpenPreview: Bool?
+    }
+    let scripts: [Entry]?
+  }
+  let file = try JSONDecoder().decode(File.self, from: Data(text.utf8))
+  return (file.scripts ?? []).compactMap { entry in
+    let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let command = entry.command.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty, !command.isEmpty else { return nil }
+    var script = ComposerProjectScript(id: UUID().uuidString, name: name, command: command)
+    script.icon = entry.icon ?? "play"
+    script.runOnWorktreeCreate = entry.runOnWorktreeCreate ?? false
+    script.runOnSettle = entry.runOnSettle
+    script.stopOnSettle = entry.stopOnSettle
+    script.async = entry.async
+    script.previewUrl = entry.previewUrl
+    script.autoOpenPreview = entry.autoOpenPreview
+    return script
+  }
+}
+
 package struct ComposerProjectTools: Decodable, Sendable {
   package struct Override: Codable, Sendable {
     package var defaultProjectScripts: [ComposerProjectScript]?
@@ -197,6 +225,13 @@ package struct ComposerProjectTools: Decodable, Sendable {
 }
 
 extension RemoteServer {
+  package func draftCheckoutFileScripts(_ cwd: String) async throws -> [ComposerProjectScript] {
+    struct File: Decodable, Sendable { let contents: String; let truncated: Bool }
+    let file: File = try await read("projects.readFile", ["cwd": cwd, "relativePath": "t3.json"])
+    guard !file.truncated else { return [] }
+    return try decodeDraftCheckoutScripts(file.contents)
+  }
+
   package func composerProjectTools() async throws -> ComposerProjectTools {
     try await read(Wire.config, [String: String]())
   }
@@ -307,11 +342,31 @@ extension RemoteServer {
     return result.label(for: run)
   }
 
-  package func linkedCloneState(_ project: String) async throws -> (String, String?)? {
-    struct Clone: Decodable, Sendable { let projectId, phase: String; let error: String? }
+  package func draftCloneProgress(_ project: String) async throws -> DraftCloneProgress? {
     let data = try await link.snapshot("subscribeProjectClones")
-    let clones = try JSONDecoder().decode(Chunk<[Clone]>.self, from: data).values.flatMap { $0 }
-    return clones.first(where: { $0.projectId == project }).map { ($0.phase, $0.error) }
+    let clones = try JSONDecoder().decode(Chunk<[DraftCloneProgress]>.self, from: data).values.flatMap { $0 }
+    return clones.first(where: { $0.projectId == project })
+  }
+
+  package func cancelDraftClone(_ project: String) async throws {
+    try await link.call("projectClone.cancel", ["projectId": project])
+  }
+}
+
+package struct DraftCloneProgress: Decodable, Sendable {
+  let projectId: String
+  package let phase: String
+  let stage: String?
+  let percent: Int?
+  let detail: String?
+  let stalled: Bool?
+  package let error: String?
+
+  package var label: String {
+    let names = ["connecting": "Connecting", "counting": "Counting objects", "receiving": "Receiving objects",
+      "resolving": "Resolving deltas", "checkout": "Checking out files"]
+    return [names[stage ?? ""] ?? "Cloning repository…", percent.map { "\($0)%" }, stalled == true ? "Stalled" : detail]
+      .compactMap { $0 }.joined(separator: " · ")
   }
 }
 
