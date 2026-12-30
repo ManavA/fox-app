@@ -14,7 +14,7 @@ pid=$!
 result=0
 wait "$pid" || result=$?
 /usr/bin/log show --start "$start" --style compact --predicate \
-  "eventMessage CONTAINS 'FoxApp($pid)' AND eventMessage CONTAINS[c] 'deny'" > "$tmp/sandbox.log"
+  "eventMessage CONTAINS 'FoxApp($pid)' AND eventMessage CONTAINS[c] 'deny' AND process != 'log'" > "$tmp/sandbox.log"
 cat "$tmp/sandbox.log"
 if grep -i "FoxApp($pid).*deny" "$tmp/sandbox.log"; then exit 1; fi
 if [[ $result == 0 && -n ${2:-} ]]; then
