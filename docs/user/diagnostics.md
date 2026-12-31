@@ -13,6 +13,13 @@ Configure under **Settings → Maintenance** (per environment):
 - **Provider update checks**: Enables checking for newer provider CLIs and updated model catalogs.
 - **Artifacts and logs / Delete now**: Manage disk cleanup ([Storage cleanup](./project-settings.md#storage-cleanup)) and database compaction ([Reclaim database space](./background-service.md#reclaim-database-space)).
 
+## When Fox feels slow
+
+- **The first answer in a new chat**: Fox starts the agent while it takes the snapshot that lets you undo the turn. A big project, or many changed files, makes the snapshot take longer.
+- **A long chat**: Fox opens it at the end and loads earlier turns when you scroll up, so its length does not matter much.
+- **Many chats**: Chats you visited keep no program running in the window. An agent whose chat you left ends after a while without use, and starts again with your next message. **Battery saver** makes Fox check less in the background.
+- **Something else**: Run `fox-app trace summary --since 30m` right after it happened. It lists what the server did, with the usual and the longest time of each step ([more](#inspect-local-trace-files-fox-app-trace)).
+
 ## Diagnostics view
 
 Open **Settings → Maintenance → Diagnostics** (select an environment) to inspect:
