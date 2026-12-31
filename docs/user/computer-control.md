@@ -11,7 +11,7 @@ Agents can see and use the apps on the computer that runs the Fox desktop app. I
 
 You can **Skip** any step; Fox says what will not work without it and lists it again at the end. When computer control is off or a permission is missing, the agent's answer has a button that opens the same steps. On a phone, in a browser or on another computer, Fox tells you to do this on the computer itself.
 
-The page says what agents can do, and its button is your yes. When you turn it on from a phone, a browser or another computer, the desktop app on the computer asks you there first. Changing the settings file does not turn it on. To turn it off, use the switch in **Settings → Computer control**. The steps also offer notifications and, on macOS when you have chosen dictation, the microphone.
+The page says what agents can do, and its button is your yes. When you turn it on from a phone, a browser or another computer, the desktop app on that computer asks you there first. Changing the settings file does not turn it on. To turn it off, use the switch in **Settings → Computer control**. The steps also offer notifications and, on macOS when you have chosen dictation, the microphone.
 
 Agents then act without asking for each app or step. Other chats do not get these tools.
 

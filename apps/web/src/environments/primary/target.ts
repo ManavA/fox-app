@@ -73,7 +73,7 @@ export class PrimaryEnvironmentDisabledError extends Schema.TaggedError<PrimaryE
   }
 
   get i18nMessage(): MarkedText {
-    return [msg("The local environment is disabled.")];
+    return [msg("The local computer is disabled.")];
   }
 }
 

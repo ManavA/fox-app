@@ -4823,7 +4823,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             isEnvironmentRequestInvalidError(error) &&
             error.reason === "thread_transcript_too_large"
               ? gt`This chat exceeds the attachment size limit. Try a shorter chat.`
-              : gt`Check that its environment is connected and up to date, then try again.`,
+              : gt`Check that its computer is connected and up to date, then try again.`,
         });
       }
       toastManager.close(loadingToast);

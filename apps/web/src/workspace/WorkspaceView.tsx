@@ -1462,7 +1462,7 @@ export function WorkspaceView({
       ) : null}
       {tabLaunch.hasWorktree ? (
         <MenuSub>
-          <MenuSubTrigger>{gt`New worktree`}</MenuSubTrigger>
+          <MenuSubTrigger>{gt`New folder copy`}</MenuSubTrigger>
           <MenuSubPopup>
             {tabLaunch.choices
               .filter(({ kind }) => kind !== "chat")

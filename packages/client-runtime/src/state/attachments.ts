@@ -66,7 +66,7 @@ export function isAssetAttachmentNotFoundFailure(error: unknown): boolean {
 const notConnected = () =>
   new ConnectionTransientError({
     reason: "transport",
-    ...translatableDetail(msg("The environment is not connected.")),
+    ...translatableDetail(msg("The computer is not connected.")),
   });
 
 const requestError = (cause: Cause.Cause<unknown>): unknown =>

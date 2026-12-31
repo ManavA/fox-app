@@ -68,7 +68,7 @@ export function RaceCard({
     "cannot-start": gt`Could not run tests`,
     "timed-out": gt`Tests timed out`,
     "needs-permission": gt`Tests need permission`,
-    "checkout-changed": gt`Tests changed the checkout`,
+    "checkout-changed": gt`Tests changed the folder`,
   };
   return (
     <section

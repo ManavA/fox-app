@@ -162,8 +162,8 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
         ? gt`${plural(
             { count: taskFolder.repositories.length },
             {
-              one: part`${{ count: taskFolder.repositories.length }} repository worktree`,
-              other: part`${{ count: taskFolder.repositories.length }} repository worktrees`,
+              one: part`${{ count: taskFolder.repositories.length }} repository folder copy`,
+              other: part`${{ count: taskFolder.repositories.length }} repository folder copies`,
             },
           )}`
         : trackedRepositoryCount > 0
@@ -510,11 +510,11 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
               />
               <ListRow
                 icon="point.topleft.down.curvedto.point.bottomright.up"
-                label={gt`Branches & worktrees`}
+                label={gt`Branches & folder copies`}
                 description={
                   canChangeThreadBranch
-                    ? gt`Switch branch, create branch, or move to a worktree`
-                    : gt`View branches and worktrees`
+                    ? gt`Switch branch, create branch, or move to a folder copy`
+                    : gt`View branches and folder copies`
                 }
                 disabled={busy || !isRepo}
                 onPress={() =>
@@ -565,7 +565,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
       ) : null}
 
       {currentWorktreePath ? (
-        <ListSection title={gt`Worktree`}>
+        <ListSection title={gt`Folder copy`}>
           <Text selectable textRole="footnote" className="p-4 text-foreground-muted">
             {currentWorktreePath}
           </Text>

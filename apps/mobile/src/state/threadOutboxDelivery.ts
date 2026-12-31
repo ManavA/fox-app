@@ -1251,10 +1251,10 @@ export function createThreadOutboxDelivery(): {
             msg`${select(
               { term },
               {
-                mr: "The MR worktree has local changes and could not update to the MR head. Resolve them before trying again.",
-                cr: "The change request worktree has local changes and could not update to the change request head. Resolve them before trying again.",
+                mr: "The MR folder copy has local changes and could not update to the MR head. Resolve them before trying again.",
+                cr: "The change request folder copy has local changes and could not update to the change request head. Resolve them before trying again.",
                 other:
-                  "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
+                  "The PR folder copy has local changes and could not update to the PR head. Resolve them before trying again.",
               },
             )}`,
           ),

@@ -21,14 +21,14 @@ The composer renders Markdown live as you type and reveals raw markers when your
 Attach up to **100 files** per message:
 
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
-- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). On web and desktop, you can attach files up to 2 GiB each on this computer or over a direct LAN or Tailscale connection. Video attachments pass a file path. Only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
+- **Other files (including videos)**: Up to 50 MiB each (subject to computer limits). On web and desktop, you can attach files up to 2 GiB each on this computer or over a direct LAN or Tailscale connection. Video attachments pass a file path. Only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
 
-Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
+Files upload to the computer as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
 - **Mobile**: Pick files, share into Fox via the system share sheet, or drag images in Android split screen.
 
-In the desktop app, when the chat's environment runs on this computer, drag a
+In the desktop app, when the chat runs on this computer, drag a
 folder onto the composer or choose **Folder…** from the attach button to add its
 path. Nothing is uploaded, so there is no size limit; the agent reads the folder
 in place.
@@ -57,7 +57,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 ## Custom models and defaults
 
-- **New chat model**: New chats use the project's default model, or the environment's if the project has none or its provider is turned off. Set either in **Settings → Agent defaults** on web or desktop. With no default set, web and desktop reuse the current chat's model or your last pick, and mobile reuses the last model you picked for a new chat. If there is nothing to reuse, Fox chooses a model automatically.
+- **New chat model**: New chats use the project's default model, or the computer's if the project has none or its provider is turned off. Set either in **Settings → Agent defaults** on web or desktop. With no default set, web and desktop reuse the current chat's model or your last pick, and mobile reuses the last model you picked for a new chat. If there is nothing to reuse, Fox chooses a model automatically.
 - **Remembered options**: Fox remembers the options you last used with a model. Leaving reasoning level or service tier unset uses the provider's default.
 - **Custom models**: Add unlisted models under **Models** on a provider's page in **Settings → Providers** (not supported for Antigravity, which uses its account catalog).
 - **Rename a built-in model across all clients**: Add an entry in the server's `userdata/settings.json`:
@@ -82,11 +82,11 @@ Quoted text and comments count toward the message length limit and are preserved
 
 ## Recall a sent prompt
 
-On web and desktop, press `ArrowUp` in an empty composer to recall earlier prompts in the chat. Older prompts load as you reach them. Press `ArrowDown` to move forward. Recall restores prompt text along with chat and machine mentions. Editing a recalled prompt turns it into a normal draft.
+On web and desktop, press `ArrowUp` in an empty composer to recall earlier prompts in the chat. Older prompts load as you reach them. Press `ArrowDown` to move forward. Recall restores prompt text along with chat and computer mentions. Editing a recalled prompt turns it into a normal draft.
 
 ## Suggested next prompt
 
-After a turn completes, the empty composer shows a predicted next message (tab complete) for providers that support it. It is on by default. Turn it off in **Settings → Agent defaults → Suggest next prompt** (web and desktop). Each environment keeps its own setting.
+After a turn completes, the empty composer shows a predicted next message (tab complete) for providers that support it. It is on by default. Turn it off in **Settings → Agent defaults → Suggest next prompt** (web and desktop). Each computer keeps its own setting.
 
 - Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
 - Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
@@ -97,7 +97,7 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 On web and desktop, select **Edit from here** under a sent message to rewind the conversation to before that message and return it to the composer:
 
 - **Revert and keep changes**: Rewinds the conversation only.
-- **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Only available for worktree chats when no other chat or active session shares that directory.
+- **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Only available for chat in a folder copys when no other chat or active session shares that directory.
 
 If an agent left a program running that can change these files, such as a dev server, Fox shows you every such program with its command, its chat and when it started. Fox stops them only after you agree, and never stops a program it did not show you. You may be using one of them yourself, such as a terminal that the agent opened, so read the list first. Fox leaves out programs that everything on your computer shares, such as `ssh-agent`. Switching branches, pulling, checking out a pull request in the project folder, and keeping or undoing a race work the same way. Fox also waits while another chat works in the same folder.
 
@@ -110,7 +110,7 @@ Rewinding removes later messages from the active chat and provider history (requ
 On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash the current draft and its attachments (wait for uploads to finish first). Press the same shortcut in an empty composer to restore the stash (or open the stash menu if you have multiple).
 
 - Holds up to 100 prompts in browser storage; stashes are never auto-deleted.
-- Stashes with uploaded files must be restored in their original environment. Uploads expire after 24 hours; use **Attach again** or remove expired files before sending.
+- Stashes with uploaded files must be restored in their original computer. Uploads expire after 24 hours; use **Attach again** or remove expired files before sending.
 
 ## Read replies aloud
 
@@ -122,7 +122,7 @@ reading. Code blocks are skipped by default.
 The paragraph and the word being read are highlighted, and the chat scrolls along until
 you scroll away. ElevenLabs reports when each word is spoken. For Grok TTS, OpenRouter and local
 models, the highlighted word is an estimate unless you download **Word timing** (about 200 MB) in
-**Settings → Voice → Read aloud**. With it, your environment lines the reply's words up with the
+**Settings → Voice → Read aloud**. With it, your computer lines the reply's words up with the
 audio, and reading picked up at a word starts right on it rather than at its sentence. Words not
 written in the Latin alphabet are still estimated.
 
@@ -132,13 +132,13 @@ reply to continue reading from it. You can also select text in a reply and choos
 here**.
 
 System voices run on your device. Grok TTS, OpenRouter, and ElevenLabs send the reply text
-through your selected environment and use API billing. They share the API keys saved for dictation. Choose a model and
+through your selected computer and use API billing. They share the API keys saved for dictation. Choose a model and
 voice, then use the preview to try it. For OpenRouter, you can choose **Sign in with OpenRouter**
-instead of pasting a key: OpenRouter creates a key for your environment after you approve it. If
-your environment isn't reachable over HTTPS or on this computer, OpenRouter shows a code to paste
+instead of pasting a key: OpenRouter creates a key for your computer after you approve it. If
+your computer isn't reachable over HTTPS or on this computer, OpenRouter shows a code to paste
 back into Fox instead.
 
-**Local model** reads replies on your selected environment, so the text never leaves it.
+**Local model** reads replies on your selected computer, so the text never leaves it.
 Download a model once from the same settings page. After a Fox update, the first playback
 may need an internet connection to update the speech engine. It reuses your downloaded models.
 The list starts filtered to your language, so clear the filter to see every model.
@@ -157,7 +157,7 @@ On mobile, **Background playback** allows speech to continue while the app is in
 
 ## Voice input
 
-Dictate into the composer with the microphone button or `mod+shift+d` (web and desktop). Audio stays on-device or goes only to an environment/provider you explicitly choose in **Settings → Voice**. See [Voice input](./voice-input.md) for setup, mobile dictation, and microphone priority.
+Dictate into the composer with the microphone button or `mod+shift+d` (web and desktop). Audio stays on-device or goes only to a computer/provider you explicitly choose in **Settings → Voice**. See [Voice input](./voice-input.md) for setup, mobile dictation, and microphone priority.
 
 ## Queued messages
 
@@ -173,7 +173,7 @@ If a restart interrupts `/compact` and [**Continue chats after restarts**](./upd
 
 ## Commands and skills
 
-Type `/` for commands or `$` for skills from the selected environment and provider.
+Type `/` for commands or `$` for skills from the selected computer and provider.
 
 Type `:skill-name` to use the same skill picker as a text expander on web, desktop, or mobile. Choosing a local skill inserts its instructions into your draft, without the YAML metadata. Edit or remove the text before sending; the skill file stays available for reuse. Unreadable or truncated files leave your draft unchanged. Remote-only skills still use `$` invocation.
 
@@ -199,8 +199,8 @@ With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `
 Attached context—files, terminal excerpts, diff/file review comments, preview annotations, pull requests, and chats—appears as inline chips at your cursor. Click a chip to inspect or open its source; copy/paste and [Prompt stash](#prompt-stash) preserve chips across drafts.
 
 - **Pull requests (`#`)**: On web and desktop, type `#` to browse recent PRs in the current repository (linked PRs appear first), type digits to match by number, or type a word to search by text.
-- **Chats (`@`)**: Type `@` and part of a chat title to reference a chat on the same server (or on a linked machine when Linked environments is enabled). You can also drag chats from the sidebar onto the composer, or paste a copied chat link. The prompt carries only a reference—the agent reads the chat on demand. Dropping a chat from an unlinked environment attaches a snapshot transcript file instead.
-- **Projects (`@`)**: Type `@` and part of a project name to insert its folder path. Projects on the chat's machine appear with their full paths, even outside the current workspace. This references the project folder without changing the chat's workspace; the agent's file access permissions still apply.
+- **Chats (`@`)**: Type `@` and part of a chat title to reference a chat on the same server (or on a linked computer when Linked computers is enabled). You can also drag chats from the sidebar onto the composer, or paste a copied chat link. The prompt carries only a reference—the agent reads the chat on demand. Dropping a chat from an unlinked computer attaches a snapshot transcript file instead.
+- **Projects (`@`)**: Type `@` and part of a project name to insert its folder path. Projects on the chat's computer appear with their full paths, even outside the current workspace. This references the project folder without changing the chat's workspace; the agent's file access permissions still apply.
 - **Models (`@`)**: Type `@` and part of a model or provider name (e.g. `@opus` or `@opus:opencode`) to reference a model in your prompt (such as for delegation) without changing the chat's model.
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
 
@@ -215,10 +215,10 @@ When a preview asks for a file password, enter it and select **Unlock**. Fox use
 Select an image or video attachment or link to preview it.
 
 - **Web and desktop**: Right-click media to save it or copy its path/URL.
-- **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote environment is downloaded first. On Linux with Wayland, return to Fox if you switched away during the download; the copy finishes then.
+- **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote computer is downloaded first. On Linux with Wayland, return to Fox if you switched away during the download; the copy finishes then.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 
-File links point to the file on the environment's machine, so moving or deleting the original breaks the preview—save a copy if you need to keep it.
+File links point to the file on that computer, so moving or deleting the original breaks the preview—save a copy if you need to keep it.
 
 ## Files outside the workspace
 

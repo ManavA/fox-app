@@ -8,7 +8,7 @@ const deviceState = (overrides: Partial<DeviceServiceState> = {}): DeviceService
     {
       id: "local",
       kind: "local",
-      label: "This machine",
+      label: "This computer",
       hubInstalled: false,
       agentDeviceInstalled: false,
       platforms: [

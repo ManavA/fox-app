@@ -142,9 +142,7 @@ const layerCapabilities = Layer.succeedContext(
         if (session === null) {
           return yield* new ConnectionBlockedError({
             reason: "authentication",
-            detail: mNow(
-              msg`Sign in to ${{ product: "Fox Connect" }} to connect this environment.`,
-            ),
+            detail: mNow(msg`Sign in to ${{ product: "Fox Connect" }} to connect this computer.`),
           });
         }
         const token = yield* session.readClerkToken().pipe(

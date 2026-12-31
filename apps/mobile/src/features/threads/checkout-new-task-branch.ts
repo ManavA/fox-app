@@ -69,7 +69,7 @@ export async function checkoutNewTaskBranch<E>(input: {
             new Error(
               m(
                 msg(
-                  "The server did not report whether this project is at the repository root, so this worktree cannot be reused safely. Update the server or choose another branch.",
+                  "The server did not report whether this project is at the repository root, so this folder copy cannot be reused safely. Update the server or choose another branch.",
                 ),
               ),
             ),
@@ -82,7 +82,7 @@ export async function checkoutNewTaskBranch<E>(input: {
             new Error(
               m(
                 msg(
-                  "This project is a repository subdirectory. Choose another branch or add the repository root as a project to reuse this worktree.",
+                  "This project is a repository subdirectory. Choose another branch or add the repository root as a project to reuse this folder copy.",
                 ),
               ),
             ),

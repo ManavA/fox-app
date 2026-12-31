@@ -21,7 +21,7 @@ function SettingsLearningRoute() {
         <p className="text-sm text-muted-foreground">
           {scope.kind === "environment"
             ? gt`Reconnect ${{ label: scope.label }} to see what Fox learned there.`
-            : gt`Connect an environment to see what Fox learned there.`}
+            : gt`Connect a computer to see what Fox learned there.`}
         </p>
       )}
     </SettingsPageContainer>

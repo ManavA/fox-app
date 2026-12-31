@@ -175,7 +175,7 @@ export function useScopedModelDisabledReason(
           settings,
         ),
       )
-      ? gt`This model is unavailable on ${{ environment: first.label }}. Select that environment to choose its model separately.`
+      ? gt`This model is unavailable on ${{ environment: first.label }}. Select that computer to choose its model separately.`
       : null;
   };
 }

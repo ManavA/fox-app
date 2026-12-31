@@ -33,7 +33,7 @@ export class PullRequestDiffCredentialRejectedError extends Schema.TaggedError<P
   get i18nMessage(): MarkedText {
     if (this.cause.credentialFailureReason === "session_expired") {
       return [
-        msg("This environment session has expired. Refresh the page or pair this device again."),
+        msg("This computer session has expired. Refresh the page or pair this device again."),
       ];
     }
     if (this.cause.credentialFailureReason === "session_revoked") {
@@ -41,7 +41,7 @@ export class PullRequestDiffCredentialRejectedError extends Schema.TaggedError<P
     }
     return [
       msg(
-        "This environment session is no longer valid (invalid_credential). Refresh the page or quit and reopen Fox.",
+        "This computer session is no longer valid (invalid_credential). Refresh the page or quit and reopen Fox.",
       ),
     ];
   }

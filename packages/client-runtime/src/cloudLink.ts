@@ -128,9 +128,9 @@ export const readCloudLinkState = Effect.fn("cloudLink.readCloudLinkState")(func
       request: ({ client, headers }) => client.linkState({ headers }),
     },
     {
-      message: msg("Could not read environment cloud link state."),
+      message: msg("Could not read computer cloud link state."),
       withDetail: ({ detail }: { detail: string }) =>
-        msg`Could not read environment cloud link state: ${{ detail }}`,
+        msg`Could not read computer cloud link state: ${{ detail }}`,
     },
   );
 });
@@ -179,7 +179,7 @@ function ensureLinkedEnvironmentMatches(
 ): Effect.Effect<void, CloudEnvironmentLinkError> {
   if (input.link.environmentId !== input.expectedEnvironmentId) {
     return new CloudEnvironmentLinkError({
-      message: m(msg("Relay returned credentials for a different environment.")),
+      message: m(msg("Relay returned credentials for a different computer.")),
     });
   }
   if (input.link.endpoint.providerKind !== input.expectedProviderKind) {
@@ -201,16 +201,16 @@ const preparedEndpoint = (target: CloudLinkTarget, m: M) =>
   ).pipe(
     Effect.mapError(
       environmentApiError({
-        message: msg("Could not reach the environment."),
+        message: msg("Could not reach the computer."),
         withDetail: ({ detail }: { detail: string }) =>
-          msg`Could not reach the environment: ${{ detail }}`,
+          msg`Could not reach the computer: ${{ detail }}`,
       }),
     ),
     Effect.flatMap(
       Option.match({
         onNone: () =>
           Effect.fail(
-            new CloudEnvironmentLinkError({ message: m(msg("The environment is not connected.")) }),
+            new CloudEnvironmentLinkError({ message: m(msg("The computer is not connected.")) }),
           ),
         onSome: ({ httpBaseUrl, target }) =>
           Effect.succeed({
@@ -258,9 +258,9 @@ const updateCloudPreferences = Effect.fn("linkEnvironment.updateCloudPreferences
         request: ({ client, headers }) => client.preferences({ headers, payload }),
       },
       {
-        message: msg("Could not update environment cloud preferences."),
+        message: msg("Could not update computer cloud preferences."),
         withDetail: ({ detail }: { detail: string }) =>
-          msg`Could not update environment cloud preferences: ${{ detail }}`,
+          msg`Could not update computer cloud preferences: ${{ detail }}`,
       },
     );
   },
@@ -285,9 +285,9 @@ export const unlinkEnvironmentFromCloud = Effect.fn("linkEnvironment.unlinkEnvir
         request: ({ client, headers }) => client.unlink({ headers }),
       },
       {
-        message: msg("Could not unlink the environment from cloud."),
+        message: msg("Could not unlink the computer from cloud."),
         withDetail: ({ detail }: { detail: string }) =>
-          msg`Could not unlink the environment from cloud: ${{ detail }}`,
+          msg`Could not unlink the computer from cloud: ${{ detail }}`,
       },
       input.throughTunnel === true ? TUNNEL_UNLINK_TIMEOUT_MS : CLOUD_LINK_REQUEST_TIMEOUT_MS,
     );
@@ -314,7 +314,7 @@ export const unlinkEnvironmentFromCloud = Effect.fn("linkEnvironment.unlinkEnvir
             decodedRelayClientError(
               m(
                 msg(
-                  "Disconnected locally, but Fox Connect did not confirm it removed this environment",
+                  "Disconnected locally, but Fox Connect did not confirm it removed this computer",
                 ),
               ),
               m,
@@ -388,9 +388,9 @@ const linkEnvironmentToCloud = Effect.fn("linkEnvironment.linkEnvironmentToCloud
         }),
     },
     {
-      message: msg("Could not obtain environment link proof."),
+      message: msg("Could not obtain computer link proof."),
       withDetail: ({ detail }: { detail: string }) =>
-        msg`Could not obtain environment link proof: ${{ detail }}`,
+        msg`Could not obtain computer link proof: ${{ detail }}`,
     },
   );
   const link = yield* relayClient
@@ -439,9 +439,9 @@ const linkEnvironmentToCloud = Effect.fn("linkEnvironment.linkEnvironmentToCloud
         }),
     },
     {
-      message: msg("Could not configure environment relay access."),
+      message: msg("Could not configure computer relay access."),
       withDetail: ({ detail }: { detail: string }) =>
-        msg`Could not configure environment relay access: ${{ detail }}`,
+        msg`Could not configure computer relay access: ${{ detail }}`,
     },
   );
 });

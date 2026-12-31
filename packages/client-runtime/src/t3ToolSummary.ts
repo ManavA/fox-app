@@ -714,8 +714,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Handed off to ${{ count }} worktree`,
-                other: part`Handed off to ${{ count }} worktrees`,
+                one: part`Handed off to ${{ count }} folder copy`,
+                other: part`Handed off to ${{ count }} folder copies`,
               },
             )}`,
           )
@@ -723,8 +723,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to hand off to ${{ count }} worktree`,
-                other: part`Tried to hand off to ${{ count }} worktrees`,
+                one: part`Tried to hand off to ${{ count }} folder copy`,
+                other: part`Tried to hand off to ${{ count }} folder copies`,
               },
             )}`,
           );
@@ -852,8 +852,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Asked to link ${{ count }} environment`,
-                other: part`Asked to link ${{ count }} environments`,
+                one: part`Asked to link ${{ count }} computer`,
+                other: part`Asked to link ${{ count }} computers`,
               },
             )}`,
           )
@@ -861,8 +861,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to ask to link ${{ count }} environment`,
-                other: part`Tried to ask to link ${{ count }} environments`,
+                one: part`Tried to ask to link ${{ count }} computer`,
+                other: part`Tried to ask to link ${{ count }} computers`,
               },
             )}`,
           );
@@ -875,8 +875,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Forgot ${{ count }} linked environment`,
-                other: part`Forgot ${{ count }} linked environments`,
+                one: part`Forgot ${{ count }} linked computer`,
+                other: part`Forgot ${{ count }} linked computers`,
               },
             )}`,
           )
@@ -884,8 +884,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to forget ${{ count }} linked environment`,
-                other: part`Tried to forget ${{ count }} linked environments`,
+                one: part`Tried to forget ${{ count }} linked computer`,
+                other: part`Tried to forget ${{ count }} linked computers`,
               },
             )}`,
           );
@@ -1617,8 +1617,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Checked worktree status ${{ count }} time`,
-                other: part`Checked worktree status ${{ count }} times`,
+                one: part`Checked folder copy status ${{ count }} time`,
+                other: part`Checked folder copy status ${{ count }} times`,
               },
             )}`,
           )
@@ -1626,8 +1626,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to check worktree status ${{ count }} time`,
-                other: part`Tried to check worktree status ${{ count }} times`,
+                one: part`Tried to check folder copy status ${{ count }} time`,
+                other: part`Tried to check folder copy status ${{ count }} times`,
               },
             )}`,
           );
@@ -1663,8 +1663,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Checked environment preferences ${{ count }} time`,
-                other: part`Checked environment preferences ${{ count }} times`,
+                one: part`Checked computer preferences ${{ count }} time`,
+                other: part`Checked computer preferences ${{ count }} times`,
               },
             )}`,
           )
@@ -1672,8 +1672,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to check environment preferences ${{ count }} time`,
-                other: part`Tried to check environment preferences ${{ count }} times`,
+                one: part`Tried to check computer preferences ${{ count }} time`,
+                other: part`Tried to check computer preferences ${{ count }} times`,
               },
             )}`,
           );
@@ -1686,8 +1686,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Updated environment preferences ${{ count }} time`,
-                other: part`Updated environment preferences ${{ count }} times`,
+                one: part`Updated computer preferences ${{ count }} time`,
+                other: part`Updated computer preferences ${{ count }} times`,
               },
             )}`,
           )
@@ -1695,8 +1695,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to update environment preferences ${{ count }} time`,
-                other: part`Tried to update environment preferences ${{ count }} times`,
+                one: part`Tried to update computer preferences ${{ count }} time`,
+                other: part`Tried to update computer preferences ${{ count }} times`,
               },
             )}`,
           );
@@ -1893,8 +1893,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Listed linked environments ${{ count }} time`,
-                other: part`Listed linked environments ${{ count }} times`,
+                one: part`Listed linked computers ${{ count }} time`,
+                other: part`Listed linked computers ${{ count }} times`,
               },
             )}`,
           )
@@ -1902,8 +1902,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to list linked environments ${{ count }} time`,
-                other: part`Tried to list linked environments ${{ count }} times`,
+                one: part`Tried to list linked computers ${{ count }} time`,
+                other: part`Tried to list linked computers ${{ count }} times`,
               },
             )}`,
           );

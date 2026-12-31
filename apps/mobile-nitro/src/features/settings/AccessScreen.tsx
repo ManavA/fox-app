@@ -58,8 +58,8 @@ export function AccessScreen() {
           {environments.length === 1 && offline !== null
             ? m(offline)
             : availableTargets.length === 0
-              ? m(msg("No connected environments."))
-              : m(msg("Use the filter above to select a connected environment."))}
+              ? m(msg("No connected computers."))
+              : m(msg("Use the filter above to select a connected computer."))}
         </Note>
       ) : (
         <>
@@ -91,8 +91,8 @@ export function AccessPermissionsScreen() {
       {online.length === 0 ? (
         <Note>
           {availableTargets.length === 0
-            ? m(msg("No connected environments."))
-            : m(msg("Use the filter above to select a connected environment."))}
+            ? m(msg("No connected computers."))
+            : m(msg("Use the filter above to select a connected computer."))}
         </Note>
       ) : (
         <PermissionTable environments={online} />
@@ -242,7 +242,7 @@ function UnreadAccess(props: { readonly environments: ReadonlyArray<AccessEnviro
   const explain = async ({ environmentId, failure }: AccessEnvironment) => {
     const pressed = await showAlert(
       title,
-      errorDisplayMessage(failure?.error, m) ?? m(msg("The environment request failed.")),
+      errorDisplayMessage(failure?.error, m) ?? m(msg("The computer request failed.")),
       [
         { title: m(msg("Close")), style: "cancel" },
         { title: m(msg("Try again")), style: "default" },

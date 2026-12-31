@@ -106,7 +106,7 @@ export function useThreadHandoffBannerItem(
       variant: "info",
       icon: <MonitorUpIcon />,
       title: gt`This chat was moved here over a limited link`,
-      description: gt`Its agent can change only what ${{ origin }} started here and cannot use this machine's links, until you make it a normal chat.`,
+      description: gt`Its agent can change only what ${{ origin }} started here and cannot use this computer's links, until you make it a normal chat.`,
       ...(canAdopt
         ? {
             actions: (

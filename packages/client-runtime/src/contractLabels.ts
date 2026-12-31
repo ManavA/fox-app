@@ -210,11 +210,11 @@ function managedCapabilityDeniedMessage(
       return resolve(msg`${{ organization }}'s policy does not allow importing browser cookies.`);
     case "previewTunnel":
       return resolve(
-        msg`${{ organization }}'s policy does not allow opening this machine's local servers on other devices.`,
+        msg`${{ organization }}'s policy does not allow opening this computer's local servers on other devices.`,
       );
     case "worktreeLayoutCommands":
       return resolve(
-        msg`${{ organization }}'s policy does not allow project worktree layout commands.`,
+        msg`${{ organization }}'s policy does not allow project folder copy layout commands.`,
       );
   }
 }
@@ -249,7 +249,7 @@ export function idleCompactionModeLabel(
 }
 
 const BROWSER_IMPORT_FAILURE_MESSAGES: Record<BrowserImportFailureReason, string> = {
-  notInstalled: msg("Not installed on this machine."),
+  notInstalled: msg("Not installed on this computer."),
   needsKeychainApproval: msg("Needs Keychain access to read its cookies."),
   keychainItemMissing: msg(
     "No encryption key in your Keychain. Sign in to that browser once, then retry.",

@@ -565,7 +565,7 @@ export function settleProviderInstanceSave(
   return providerInstanceFieldsDropped(sent.instance, instance)
     ? {
         saved: false,
-        error: resolve(msg("This environment does not support this setting. Update Fox on it.")),
+        error: resolve(msg("This computer does not support this setting. Update Fox on it.")),
       }
     : { saved: true, instance };
 }
@@ -699,12 +699,12 @@ export function describeProviderInstance(
     enablementNote:
       enablement.projectDenial === "no-checkout"
         ? resolve(
-            msg`The selected project has no checkout on ${{ environment: config.environment.label }}.`,
+            msg`The selected project has no folder on ${{ environment: config.environment.label }}.`,
           )
         : enablement.projectDenial === "unsupported"
-          ? resolve(msg("This environment does not support this setting. Update Fox on it."))
+          ? resolve(msg("This computer does not support this setting. Update Fox on it."))
           : enablement.mixed
-            ? resolve(msg("On in some of this project's checkouts, off in others."))
+            ? resolve(msg("On in some of this project's folders, off in others."))
             : enablement.overridden
               ? resolve(msg("Overridden for this project"))
               : undefined,

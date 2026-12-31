@@ -9,7 +9,7 @@ Customize Fox's theme, light/dark appearance, math rendering, motion, and custom
 - In the built-in picker and the command palette, hover over a theme or highlight it with the arrow keys to preview it. Press **Escape** to restore your chosen theme. Click or press **Enter** to keep the previewed theme.
   - Open theme picker from anywhere: `Cmd+Option+A` (macOS) or `Ctrl+Alt+A` (Windows/Linux), or **Change theme** in the command palette.
   - Cycle System / Light / Dark: `Cmd+Option+Shift+A` (macOS) or `Ctrl+Alt+Shift+A` (Windows/Linux), or **Change appearance** in the command palette.
-- **Mobile**: Open **Settings → Appearance**. Mobile uses its own themes and text/code/terminal preferences and does not follow environment themes.
+- **Mobile**: Open **Settings → Appearance**. Mobile uses its own themes and text/code/terminal preferences and does not follow computer themes.
   - On Android 12+, **Material You** pulls colors from your wallpaper (configurable separately for light and dark), and **Material You Layout** controls Material You shapes and spacing independently of the theme.
 
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
@@ -32,7 +32,7 @@ In every theme that comes with Fox, terminal text, all 16 terminal colors and se
 
 ## Composer context
 
-Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the chat starts.
+Git-backed projects show branch and folder copy controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the chat starts.
 
 ## Math
 
@@ -72,11 +72,11 @@ Open **Custom CSS** in the theme editor for styling beyond palette colors. Custo
 
 ### Ask an agent
 
-An agent running on the same machine as the server in **Full access** mode can restyle Fox for you (for example, "give Fox a solarized theme"). It publishes an [environment theme](#environment-themes) and switches connected web and desktop clients to it. Ask the agent to switch back to a built-in theme to undo. It can also arrange chat rows in the sidebar and the mobile chat list (for example, "put the branch on the top line and hide the project name"). Each device applies the layout once; your own later edits in **Settings → Appearance** (mobile: **Settings → Chat rows**) win.
+An agent running on the same computer as the server in **Full access** mode can restyle Fox for you (for example, "give Fox a solarized theme"). It publishes a [computer theme](#computer-themes) and switches connected web and desktop clients to it. Ask the agent to switch back to a built-in theme to undo. It can also arrange chat rows in the sidebar and the mobile chat list (for example, "put the branch on the top line and hide the project name"). Each device applies the layout once; your own later edits in **Settings → Appearance** (mobile: **Settings → Chat rows**) win.
 
-## Environment themes
+## Computer themes
 
-Environment themes come from the server serving your web app or the desktop app's local environment (or local [background service](./background-service.md) when the built-in local environment is off). Hosted `app.t3.codes` and remote connections do not apply them.
+Computer themes come from the server serving your web app or the desktop app's local computer (or local [background service](./background-service.md) when the built-in local computer is off). Hosted `app.t3.codes` and remote connections do not apply them.
 
 Select a published theme in **Settings → Appearance** to track server updates, or **Duplicate** it for an independent editable copy.
 

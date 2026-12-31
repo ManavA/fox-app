@@ -106,7 +106,7 @@ function ThreadHandoffDialog({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            <T>Continue on another machine</T>
+            <T>Continue on another computer</T>
           </DialogTitle>
           <DialogDescription>
             <T>
@@ -119,7 +119,7 @@ function ThreadHandoffDialog({
           {targets.data === null && targets.error === null ? (
             <p className="flex items-center gap-2 text-muted-foreground text-sm">
               <Spinner size="sm" />
-              <T>Asking linked machines…</T>
+              <T>Asking linked computers…</T>
             </p>
           ) : targets.data === null ? (
             <p role="alert" className="text-destructive text-sm">
@@ -127,7 +127,7 @@ function ThreadHandoffDialog({
             </p>
           ) : options.length === 0 ? (
             <p className="text-muted-foreground text-sm">
-              {gt`This machine has no linked machines.`}{" "}
+              {gt`This computer has no linked computers.`}{" "}
               <Link
                 to="/settings/connections"
                 className="underline"
@@ -141,7 +141,7 @@ function ThreadHandoffDialog({
             </p>
           ) : (
             <RadioGroup
-              aria-label={gt`Machine to continue on`}
+              aria-label={gt`Computer to continue on`}
               value={chosen?.environmentId ?? ""}
               onValueChange={(value) => setPicked(value as EnvironmentId)}
             >

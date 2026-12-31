@@ -55,15 +55,13 @@ export function useSetEnvironmentPinned() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: pinned
-              ? m(msg("Could not pin environment"))
-              : m(msg("Could not unpin environment")),
+            title: pinned ? m(msg("Could not pin computer")) : m(msg("Could not unpin computer")),
             description:
               error instanceof Error
                 ? (errorDisplayMessage(error, m) ?? error.message)
                 : pinned
-                  ? m(msg("Failed to pin the environment."))
-                  : m(msg("Failed to unpin the environment.")),
+                  ? m(msg("Failed to pin the computer."))
+                  : m(msg("Failed to unpin the computer.")),
           }),
         );
       }

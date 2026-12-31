@@ -234,7 +234,7 @@ function makeEnvironmentTranscriber(
           code: "unavailable",
           ...translatableMessage(
             msg(
-              "Install a transcription model for this environment in Settings → Voice, then try again.",
+              "Install a transcription model for this computer in Settings → Voice, then try again.",
             ),
           ),
         });

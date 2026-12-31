@@ -575,7 +575,7 @@ describe("thread action permissions", () => {
     expect(state.confirm).toHaveBeenCalledTimes(2);
     expect(state.confirm).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("Delete the worktree too?"),
+      expect.stringContaining("Delete the folder copy too?"),
       { variant: "destructive" },
     );
     expect(state.requests.map((request) => request.action)).toEqual([

@@ -62,7 +62,7 @@ export function SettingsToolsRouteScreen() {
       >
         {online.length === 0 ? (
           <Text className="px-2 text-base text-foreground-muted">
-            {gt`Use the filter above to select a connected environment.`}
+            {gt`Use the filter above to select a connected computer.`}
           </Text>
         ) : (
           <>

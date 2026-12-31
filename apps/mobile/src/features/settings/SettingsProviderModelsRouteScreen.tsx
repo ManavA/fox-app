@@ -81,7 +81,7 @@ export function SettingsProviderModelsRouteScreen({
     environment === undefined || access === null
       ? {
           title: gt`Device unavailable`,
-          description: gt`This environment is no longer saved on this device.`,
+          description: gt`This computer is no longer saved on this device.`,
           error: null,
         }
       : access.kind === "editable" || access.kind === "read-only"

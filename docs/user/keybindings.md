@@ -16,10 +16,10 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 | Send and go to next chat    | `mod+Enter`     | In an idle chat; stays for a draft begun during a turn, queued messages, or background work. Add `Shift` if sending needs `mod+Enter`. |
 | Send first queued message   | `Ctrl+Enter`    | Empty or unfocused composer on Windows/Linux, or once stopped; `mod+Shift+Enter` also works while typing. Steers, or starts a turn.    |
 | Pick model                  | `mod+shift+m`   | `mod+shift+up/down` switches providers inside the picker.                                                                              |
-| Pick host / environment     | `mod+shift+h`   | Bind **Composer: Cycle Host** to step without a menu.                                                                                  |
+| Pick host / computer        | `mod+shift+h`   | Bind **Composer: Cycle Host** to step without a menu.                                                                                  |
 | Pick effort                 | `mod+shift+e`   | Use `ctrl+shift+,` to decrease effort or `ctrl+shift+.` to increase it without opening the picker. Use Control on Mac too.             |
 | Pick permissions            | `mod+shift+a`   |                                                                                                                                        |
-| Pick workspace mode         | `mod+shift+x`   | `mod+shift+l` reuses the previous worktree directly.                                                                                   |
+| Pick workspace mode         | `mod+shift+x`   | `mod+shift+l` reuses the previous folder copy directly.                                                                                |
 | Pick Git branch             | `mod+shift+g`   |                                                                                                                                        |
 
 Configure whether `Enter` sends or requires `mod+Enter` in **Settings → Chat → Send shortcut** (`Shift+Enter` always inserts a newline).
@@ -71,7 +71,7 @@ Assign direct shortcuts for **Focus pane left**, **Focus pane right**, **Focus p
 
 ## Edit the configuration file
 
-Keybindings are stored on the environment's machine at `~/.fox/userdata/keybindings.json` as a JSON array:
+Keybindings are stored on that computer at `~/.fox/userdata/keybindings.json` as a JSON array:
 
 ```json
 [
@@ -113,7 +113,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `thread.previousTurn` / `thread.nextTurn` (unbound by default): Jumps to the previous or next prompt in the open chat, like the minimap arrows.
 - `thread.toggleRead` (unbound by default): Marks the focused chat's latest result read or unread.
 - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
-- `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
+- `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, mark done, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
 - `mod+;` (`agent.nextNeedsYou`) opens the next agent that needs you: an approval, a question, or an error. `mod+shift+;` (`agent.peekNextNeedsYou`) shows it over the present page instead.
 - On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs.

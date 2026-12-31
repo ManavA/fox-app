@@ -112,10 +112,10 @@ export function AccessSettingsSection() {
   const summary = permissionsSummary(environments);
   const descriptions: Record<AccessSettingId, string> = {
     approval: gt`Devices that sign in to your Fox Connect account wait until someone already connected approves them.`,
-    tunnel: gt`Makes environments available to your other devices through Fox Connect.`,
-    preview: gt`Lets other devices open an environment's local servers. Off: browser tabs stream from it instead.`,
+    tunnel: gt`Makes computers available to your other devices through Fox Connect.`,
+    preview: gt`Lets other devices open a computer's local servers. Off: browser tabs stream from it instead.`,
     activity: gt`Sends activity to mobile notifications and Live Activities. Works without Fox Connect.`,
-    webhooks: gt`Keeps webhook requests for up to 24 hours while an environment is offline, then delivers them.`,
+    webhooks: gt`Keeps webhook requests for up to 24 hours while a computer is offline, then delivers them.`,
   };
   return (
     <>
@@ -123,7 +123,7 @@ export function AccessSettingsSection() {
         <SettingsSection
           id={ACCESS_SETTINGS_SECTION_ID}
           title={gt`Settings`}
-          description={gt`A change applies to every environment that is connected and allows it.`}
+          description={gt`A change applies to every computer that is connected and allows it.`}
         >
           {ACCESS_SETTINGS.map(({ id }) => {
             const { title } = setting(SEARCH_IDS[id]);
@@ -177,8 +177,7 @@ export function AccessSettingsSection() {
                 description={label}
                 status={
                   <span className="block text-destructive">
-                    {errorDisplayMessage(linkFailure.error, m) ??
-                      gt`The environment request failed.`}
+                    {errorDisplayMessage(linkFailure.error, m) ?? gt`The computer request failed.`}
                   </span>
                 }
                 control={
@@ -209,7 +208,7 @@ export function AccessSettingsSection() {
         <DialogPopup className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>{gt`Your permissions`}</DialogTitle>
-            <DialogDescription>{gt`What this client may do on each environment.`}</DialogDescription>
+            <DialogDescription>{gt`What this client may do on each computer.`}</DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <Permissions environments={environments} />

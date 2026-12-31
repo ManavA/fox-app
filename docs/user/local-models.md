@@ -1,6 +1,6 @@
 # Local models
 
-Open **Settings → Local models** on the computer running Fox. The first line shows its chip, memory, and free space. On Linux with NVIDIA graphics, it also shows the selected card and its available graphics memory. **Small choices** helps Fox notice worker questions, match saved lessons to a task, and order caller checks. **Titles and commit messages** provides a model for short writing jobs. Expand **Needs a larger computer** to see models that exceed this machine’s limits.
+Open **Settings → Local models** on the computer running Fox. The first line shows its chip, memory, and free space. On Linux with NVIDIA graphics, it also shows the selected card and its available graphics memory. **Small choices** helps Fox notice worker questions, match saved lessons to a task, and order caller checks. **Titles and commit messages** provides a model for short writing jobs. Expand **Needs a larger computer** to see models that exceed this computer’s limits.
 
 Choose **Download** to get the model. On Apple silicon the signed Fox app includes the runner. On Linux the model row includes the runner in the download size when Fox needs to install it. **Pause** keeps the downloaded portion so you can resume it. Fox checks the files before using them. Use **Remove** in the row menu to free its space, including a partial download. A paired phone can view status. The host’s desktop app or startup link is required to manage downloads.
 

@@ -337,7 +337,7 @@ export function getGitActionDisabledReason(
 
   if (item.id === "commit") {
     if (!hasChanges) {
-      return resolve(msg("Worktree is clean. Make changes before committing."));
+      return resolve(msg("Folder copy is clean. Make changes before committing."));
     }
     return resolve(msg("Commit is currently unavailable."));
   }

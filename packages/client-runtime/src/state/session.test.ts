@@ -27,7 +27,7 @@ import { createEnvironmentSessionAtoms, sessionDeniesScope } from "./session.ts"
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
-  label: "Test environment",
+  label: "Test computer",
   httpBaseUrl: "https://environment.example.test",
   wsBaseUrl: "wss://environment.example.test",
 });

@@ -108,7 +108,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: messages(msg("Could not reconnect environment")),
+          title: messages(msg("Could not reconnect computer")),
           description: thrownErrorMessage(error, messages) ?? messages(msg("Failed to reconnect.")),
         }),
       );
@@ -185,7 +185,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
           size="xs"
           variant="ghost"
           disabled={disconnectingEnvironment}
-          title={gt`Hide this server's chats. Switch it on again in Environments.`}
+          title={gt`Hide this server's chats. Switch it on again in Computers.`}
           onClick={() =>
             void handleDisconnectActiveEnvironmentStable(
               activeEnvironmentUnavailableState.environmentId,

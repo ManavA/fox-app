@@ -347,7 +347,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     new ConnectionBlockedError({
       reason: "authentication",
       ...translatableDetail(
-        msg("Your cloud sign-in changed. Sign in again to authorize the environment."),
+        msg("Your cloud sign-in changed. Sign in again to authorize the computer."),
       ),
     });
 
@@ -458,7 +458,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
             () =>
               new ConnectionBlockedError({
                 reason: "configuration",
-                ...translatableDetail(msg("Could not create the environment authorization proof.")),
+                ...translatableDetail(msg("Could not create the computer authorization proof.")),
               }),
           ),
         );
@@ -505,7 +505,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         () =>
           new ConnectionBlockedError({
             reason: "configuration",
-            ...translatableDetail(msg("Could not load the environment authorization key.")),
+            ...translatableDetail(msg("Could not load the computer authorization key.")),
           }),
       ),
       Effect.withSpan("environment.authorization.dpopKey.resolve"),
@@ -597,7 +597,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
               Effect.fail(
                 new ConnectionTransientError({
                   reason: "timeout",
-                  ...translatableDetail(msg("Timed out renewing the environment credential.")),
+                  ...translatableDetail(msg("Timed out renewing the computer credential.")),
                 }),
               ),
           }),
@@ -655,9 +655,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
             url: environmentEndpointUrl(connection.httpBaseUrl, "/oauth/token"),
           })
           .pipe(
-            Effect.mapError(
-              proofError(msg("Could not create the environment authorization proof.")),
-            ),
+            Effect.mapError(proofError(msg("Could not create the computer authorization proof."))),
           );
         const access = yield* exchangeRemoteDpopAccessToken({
           httpBaseUrl: connection.httpBaseUrl,

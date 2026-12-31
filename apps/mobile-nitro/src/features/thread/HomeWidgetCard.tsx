@@ -41,7 +41,7 @@ export function HomeWidgetCard(props: {
         {widget === undefined ? (
           <Text fontSize={14} color={theme.secondary}>
             {result._tag === "Failure"
-              ? m(msg("This widget couldn't load. Check that its environment is connected."))
+              ? m(msg("This widget couldn't load. Check that its computer is connected."))
               : widgets === undefined || widgets === null
                 ? m(msg("Loading widget…"))
                 : m(msg("This widget was deleted."))}

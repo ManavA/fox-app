@@ -1308,7 +1308,7 @@ export function PullRequestScreen() {
                 "delete-branch",
                 pullRequestActionLabel("delete-branch", term, m),
                 m(
-                  msg`Delete ${{ branch: pr.headBranch }} from ${{ repository: pr.headRepositoryNameWithOwner ?? pr.repository }}? Local branches and worktrees are not changed.`,
+                  msg`Delete ${{ branch: pr.headBranch }} from ${{ repository: pr.headRepositoryNameWithOwner ?? pr.repository }}? Local branches and folder copies are not changed.`,
                 ),
               ),
           },

@@ -361,7 +361,7 @@ function ManagedCodexSetup({
     setError(
       handoffQuery.data?.phase === "auth"
         ? (handoffQuery.data.state.message ?? gt`ChatGPT sign-in could not finish. Try again.`)
-        : gt`ChatGPT sign-in on the primary environment was interrupted. Try again.`,
+        : gt`ChatGPT sign-in on the primary computer was interrupted. Try again.`,
     );
     setHandoff(null);
   }

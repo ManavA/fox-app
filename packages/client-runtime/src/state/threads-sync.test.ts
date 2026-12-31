@@ -75,7 +75,7 @@ import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
-  label: "Test environment",
+  label: "Test computer",
   httpBaseUrl: "https://environment.example.test",
   wsBaseUrl: "wss://environment.example.test",
 });
@@ -973,7 +973,7 @@ describe("EnvironmentThreads", () => {
         for (const text of [shown, result._tag === "error" ? result.message : ""]) {
           expect(text).not.toContain("/api/orchestration/threads/");
           expect(text).not.toContain(cursor);
-          expect(text).not.toMatch(/^Remote environment endpoint/);
+          expect(text).not.toMatch(/^Remote computer endpoint/);
         }
       }),
     );

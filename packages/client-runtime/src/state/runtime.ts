@@ -916,10 +916,10 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
                   environmentId: target.environmentId,
                   ...translatableMessage(
                     connectionState.phase === "offline"
-                      ? msg`Environment ${{ environmentId: environmentName }} is offline.`
+                      ? msg`Computer ${{ environmentId: environmentName }} is offline.`
                       : connectionState.phase === "blocked"
-                        ? msg`Environment ${{ environmentId: environmentName }} is blocked.`
-                        : msg`Environment ${{ environmentId: environmentName }} is not connected.`,
+                        ? msg`Computer ${{ environmentId: environmentName }} is blocked.`
+                        : msg`Computer ${{ environmentId: environmentName }} is not connected.`,
                   ),
                 });
               });

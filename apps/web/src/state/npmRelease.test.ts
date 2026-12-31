@@ -83,7 +83,7 @@ it.effect(
       const release = npmReleaseAtom("nightly");
       NodeAssert.ok(
         Atom.isWritable<EnvironmentId | null, EnvironmentId | null>(primaryEnvironmentIdAtom),
-        "Expected the mocked primary environment atom to be writable.",
+        "Expected the mocked primary computer atom to be writable.",
       );
       registry.set(primaryEnvironmentIdAtom, first);
       const unmount = registry.mount(release);

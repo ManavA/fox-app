@@ -21,7 +21,7 @@ const OTHER_ENVIRONMENT_ID = EnvironmentId.make("environment-2");
 function target(environmentId: EnvironmentId, endpoint: string = environmentId) {
   return new PrimaryConnectionTarget({
     environmentId,
-    label: `Environment ${environmentId}`,
+    label: `Computer ${environmentId}`,
     httpBaseUrl: `https://${endpoint}.example.test`,
     wsBaseUrl: `wss://${endpoint}.example.test`,
   });
@@ -47,7 +47,7 @@ function prepared(
 ): PreparedConnection {
   return {
     environmentId,
-    label: `Environment ${environmentId}`,
+    label: `Computer ${environmentId}`,
     httpBaseUrl: `https://${endpoint}.example.test`,
     socketUrl: `wss://${endpoint}.example.test/ws?token=redacted`,
     httpAuthorization: { _tag: "Bearer", token },
@@ -97,7 +97,7 @@ describe("remote environment projections", () => {
 
     expect(harness.registry.get(secondConsumer)).toBe(initial);
     expect(initial).toMatchObject({
-      environmentLabel: "Environment environment-1",
+      environmentLabel: "Computer environment-1",
       pairingUrl: "https://environment-1.example.test",
       displayUrl: "https://environment-1.example.test",
       httpBaseUrl: "https://environment-1.example.test",

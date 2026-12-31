@@ -131,10 +131,10 @@ it.each(["stale-branch"])(
   "uses the loaded checkout branch when thread metadata is %s",
   (branch) => {
     using screen = setup(branch);
-    screen.edit("Worktree branch name", "feature/new-worktree");
+    screen.edit("Folder copy branch name", "feature/new-worktree");
     state.refName = "release/stable";
     screen.render();
-    screen.press("Create worktree");
+    screen.press("Create folder copy");
     expect(state.worktrees).toEqual([
       { baseBranch: "release/stable", newBranch: "feature/new-worktree" },
     ]);
@@ -143,13 +143,13 @@ it.each(["stale-branch"])(
 
 it.each(["custom-base"])("preserves an edited base %j when status arrives", (base) => {
   using screen = setup();
-  screen.edit("Worktree base branch", base);
-  screen.edit("Worktree branch name", "feature/new-worktree");
+  screen.edit("Folder copy base branch", base);
+  screen.edit("Folder copy branch name", "feature/new-worktree");
   state.refName = "release/stable";
   screen.render();
-  expect(state.inputs.get("Worktree base branch")!.value).toBe(base);
-  expect(state.actions.get("Create worktree")!.disabled).toBe(base === "");
-  screen.press("Create worktree");
+  expect(state.inputs.get("Folder copy base branch")!.value).toBe(base);
+  expect(state.actions.get("Create folder copy")!.disabled).toBe(base === "");
+  screen.press("Create folder copy");
   expect(state.worktrees).toEqual(
     base === "" ? [] : [{ baseBranch: base, newBranch: "feature/new-worktree" }],
   );

@@ -1353,7 +1353,7 @@ export function PullRequestsPage() {
     </div>
   );
   const listError = listQuery.error
-    ? `${environmentLabels.get(listQuery.error.environmentId) || gt`Environment`}: ${listQuery.error.message}`
+    ? `${environmentLabels.get(listQuery.error.environmentId) || gt`Computer`}: ${listQuery.error.message}`
     : null;
   const settingsEnvironmentId = pullRequestAuthenticationSettingsProvider(listQuery.error?.failure)
     ? listQuery.error?.environmentId

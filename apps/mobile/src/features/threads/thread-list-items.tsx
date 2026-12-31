@@ -405,7 +405,7 @@ export function ThreadRowStatus(props: {
 type UnresolvedMenuAction = Omit<MenuAction, "title"> & { readonly title: string | Msg };
 
 const CARD_MENU_ACTIONS: UnresolvedMenuAction[] = [
-  { id: "settle", title: msg({ context: "verb, thread action" })`Settle`, image: "checkmark" },
+  { id: "settle", title: msg({ context: "verb, thread action" })`Mark done`, image: "checkmark" },
   {
     id: "delete",
     title: msg({ context: "verb, thread action" })`Delete`,
@@ -417,7 +417,7 @@ const CARD_MENU_ACTIONS: UnresolvedMenuAction[] = [
 const SLIM_MENU_ACTIONS: UnresolvedMenuAction[] = [
   {
     id: "unsettle",
-    title: msg({ context: "verb, thread action" })`Un-settle`,
+    title: msg({ context: "verb, thread action" })`Not done`,
     image: "arrow.uturn.backward",
   },
   {
@@ -519,7 +519,7 @@ const SHELF_COPY = {
     expand: msg("Expands the snoozed chats."),
   },
   settled: {
-    label: msg({ context: "thread list section" })`Settled`,
+    label: msg({ context: "thread list section" })`Done`,
     count: ({ count }: { count: number }) =>
       msg`${plural(
         { count },
@@ -858,7 +858,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
       : []),
     {
       id: GROUP_MENU_ACTION_IDS.settle,
-      title: settled ? gt`Reopen group` : gt`Settle group`,
+      title: settled ? gt`Reopen group` : gt`Mark group as done`,
       image: settled ? "arrow.uturn.backward" : "checkmark",
       attributes: { disabled: !props.canSettle },
     },
@@ -1442,7 +1442,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
                 accessibilityHint={
                   isDraft
                     ? gt`Opens the draft in the new task composer.`
-                    : gt`Sends when the environment reconnects. Opens the task for editing.`
+                    : gt`Sends when the computer reconnects. Opens the task for editing.`
                 }
                 accessibilityLabel={pendingTask.title}
                 accessibilityRole="button"
@@ -1895,7 +1895,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         ? [
             {
               id: "auto-settle",
-              title: gt`Auto-settle behavior`,
+              title: gt`When a chat is done by itself`,
               image: "timer",
               subactions: [
                 {
@@ -2029,7 +2029,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         ? [
             {
               id: "continue-elsewhere",
-              title: gt`Continue on another machine`,
+              title: gt`Continue on another computer`,
               image: "arrow.up.right",
               // The server refuses a move while a turn runs.
               attributes: { disabled: !threadCanArchive(thread.runtime) },
@@ -2279,15 +2279,15 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     }
     return swipeActions.primary === "unsettle"
       ? {
-          accessibilityLabel: gt`Un-settle ${{ title: thread.title }}`,
+          accessibilityLabel: gt`Not done ${{ title: thread.title }}`,
           icon: "arrow.uturn.backward" as const,
-          label: gt({ context: "verb, thread action" })`Un-settle`,
+          label: gt({ context: "verb, thread action" })`Not done`,
           onPress: handleUnsettle,
         }
       : {
-          accessibilityLabel: gt`Settle ${{ title: thread.title }}`,
+          accessibilityLabel: gt`Mark done ${{ title: thread.title }}`,
           icon: "checkmark" as const,
-          label: gt({ context: "verb, thread action" })`Settle`,
+          label: gt({ context: "verb, thread action" })`Mark done`,
           onPress: handleSettle,
         };
   }, [

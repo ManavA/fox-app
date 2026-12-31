@@ -92,7 +92,7 @@ it("lists and restores Done when it is the only alert changed", async () => {
   const confirmation = dialog.read();
   expect(confirmation).toMatchObject({
     status: "confirming",
-    message: expect.stringContaining("Done"),
+    message: expect.stringContaining("New result"),
   });
   dialog.respond(confirmation, true);
   await vi.waitFor(() => expect(getClientSettings().doneAlert).toBe("quiet"));

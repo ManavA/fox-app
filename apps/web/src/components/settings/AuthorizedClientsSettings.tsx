@@ -423,7 +423,7 @@ export const PairingLinkListRow = memo(function PairingLinkListRow({
                 aria-label={gt`Endpoint the pairing QR code and URL use`}
               >
                 <p className="text-2xs text-muted-foreground/70">
-                  <T>Reach this machine via</T>
+                  <T>Reach this computer via</T>
                 </p>
                 {endpointCopyOptions.map((option) => {
                   const isSelected = option.id === selectedQrOption?.id;
@@ -499,7 +499,7 @@ export const PairingLinkListRow = memo(function PairingLinkListRow({
               <p className="text-center text-2xs text-muted-foreground/70">
                 <T>
                   No QR for this endpoint. Another device scanning a loopback link would dial
-                  itself; copy the URL for use on this machine instead.
+                  itself; copy the URL for use on this computer instead.
                 </T>
               </p>
             </div>

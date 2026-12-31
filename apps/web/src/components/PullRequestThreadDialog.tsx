@@ -245,7 +245,7 @@ export function PullRequestThreadDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center">
             <SourceControlIcon className="me-2 size-4" />
-            {gt`Checkout ${select(
+            {gt`Folder ${select(
               { term },
               {
                 mr: "merge request",
@@ -262,7 +262,7 @@ export function PullRequestThreadDialog({
                 cr: "change request",
                 other: "pull request",
               },
-            )}, then create the draft chat in the main repo or in a dedicated worktree.`}
+            )}, then create the draft chat in the main repo or in a dedicated folder copy.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -403,8 +403,8 @@ export function PullRequestThreadDialog({
             }
           >
             {preparingMode === "worktree"
-              ? gt`Preparing worktree...`
-              : gt({ context: "checkout in a new git worktree" })`Worktree`}
+              ? gt`Preparing folder copy...`
+              : gt({ context: "checkout in a new git worktree" })`Folder copy`}
           </Button>
         </DialogFooter>
       </DialogPopup>

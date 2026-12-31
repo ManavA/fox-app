@@ -94,7 +94,7 @@ const SECTION_LABELS = {
   pinned: msg({ context: "thread list section" })`Pinned`,
   active: msg({ context: "thread list section" })`Active`,
   snoozed: msg({ context: "thread list section" })`Snoozed`,
-  settled: msg({ context: "thread list section" })`Settled`,
+  settled: msg({ context: "thread list section" })`Done`,
 } as const;
 
 function ArrangementRow(props: {

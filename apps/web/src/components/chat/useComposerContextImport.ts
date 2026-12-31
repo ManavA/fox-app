@@ -223,7 +223,7 @@ export function useComposerContextImport(input: {
     if (!file) {
       const sourceConnection = readPreparedConnection(sourceEnvironmentId);
       if (!sourceConnection) {
-        fail(m(msg("The environment it came from is not connected.")));
+        fail(m(msg("The computer it came from is not connected.")));
         return;
       }
       const result = await createAssetUrl({
@@ -238,7 +238,7 @@ export function useComposerContextImport(input: {
         const cause = result._tag === "Failure" ? Cause.squash(result.cause) : null;
         fail(
           isUnreachable(cause)
-            ? m(msg("The environment it came from is not reachable right now."))
+            ? m(msg("The computer it came from is not reachable right now."))
             : m(msg("The original attachment is no longer available.")),
         );
         return;

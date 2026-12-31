@@ -2207,7 +2207,7 @@ export default function Sidebar({
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: gt`Failed to settle chat`,
+              title: gt`Could not mark the chat as done`,
               description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
             }),
           );
@@ -2255,7 +2255,7 @@ export default function Sidebar({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Failed to un-settle chat`,
+            title: gt`Could not mark the chat as not done`,
             description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
           }),
         );
@@ -3115,7 +3115,7 @@ export default function Sidebar({
           if (plan.unpin && !(await run(unpinThread(threadRef), gt`Failed to unpin chat`))) return;
           if (
             plan.unsettle &&
-            !(await run(unsettleThread(threadRef), gt`Failed to un-settle chat`))
+            !(await run(unsettleThread(threadRef), gt`Could not mark the chat as not done`))
           )
             return;
           if (plan.unsnooze && !(await run(unsnoozeThread(threadRef), gt`Failed to wake chat`)))
@@ -3365,7 +3365,7 @@ export default function Sidebar({
                 : []),
               {
                 id: "settle",
-                label: gt`Settle (${{ count: settlingThreads.length }})`,
+                label: gt`Mark done (${{ count: settlingThreads.length }})`,
                 disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
               },
               ...(markUnreadThreads.length > 0
@@ -4249,14 +4249,14 @@ export default function Sidebar({
               ) : hasEnvironmentFilter ? (
                 <>
                   <span>
-                    <T>No chats in the selected environments</T>
+                    <T>No chats in the selected computers</T>
                   </span>
                   <button
                     type="button"
                     onClick={() => changeEnvironmentFilter(new Set())}
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                   >
-                    <T>Show all environments</T>
+                    <T>Show all computers</T>
                   </button>
                 </>
               ) : (
@@ -4765,7 +4765,7 @@ export default function Sidebar({
                               className={cn(
                                 workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
                               )}
-                              label={gt({ context: "sidebar section" })`Settled`}
+                              label={gt({ context: "sidebar section" })`Done`}
                               count={settledCount}
                               dragging={from !== null}
                               isDropTarget={dragTargetSection === "settled"}
@@ -4781,7 +4781,7 @@ export default function Sidebar({
                             <SidebarSectionPlaceholder
                               key="settled-placeholder"
                               marker="settled-placeholder"
-                              label={gt({ context: "sidebar section" })`Settled`}
+                              label={gt({ context: "sidebar section" })`Done`}
                               showHint={
                                 from !== null &&
                                 (renderedSettledThreads.length === 0 ||

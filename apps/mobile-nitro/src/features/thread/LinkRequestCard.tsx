@@ -173,8 +173,8 @@ function PendingLinkRequest(props: {
       <RequestTitle
         title={
           item.url === undefined
-            ? m(msg("Link a machine to this environment"))
-            : m(msg`Link ${{ target: linkDestination(item.url) }} to this environment`)
+            ? m(msg("Link another computer to this one"))
+            : m(msg`Link ${{ target: linkDestination(item.url) }} to this computer`)
         }
         detail={item.reason}
       />
@@ -182,7 +182,7 @@ function PendingLinkRequest(props: {
       {canAnswer ? (
         <>
           <Button
-            label={picksMachine(item) ? m(msg("Choose machine…")) : m(msg("Review link…"))}
+            label={picksMachine(item) ? m(msg("Choose computer…")) : m(msg("Review link…"))}
             tone="primary"
             fullWidth
             disabled={declining}
@@ -243,7 +243,7 @@ function openLinkRequestSheet(target: SheetTarget) {
   }
   const title =
     picksMachine(target.item) || target.item.url === undefined
-      ? mNow(msg("Link a machine"))
+      ? mNow(msg("Link a computer"))
       : mNow(msg`Link ${{ targetName: linkDestination(target.item.url) }}`);
   uikit().presentSheet(
     sheet,
@@ -418,7 +418,7 @@ function LinkRequestSheet(props: {
         <Text fontSize={14} lineHeight={20} color={theme.muted}>
           {m(
             msg(
-              "Agents here can then launch, message and wait on chats there. It appears under Clients in that machine's Sharing & access, where it can be revoked.",
+              "Agents here can then launch, message and wait on chats there. It appears under Clients in that computer's Sharing & access, where it can be revoked.",
             ),
           )}
         </Text>
@@ -443,7 +443,7 @@ function LinkRequestSheet(props: {
           <Text fontSize={12} lineHeight={17} color={theme.warningForeground}>
             {m(
               msg(
-                "This app cannot confirm it is one of your machines. The pairing code you paste is sent there.",
+                "This app cannot confirm it is one of your computers. The pairing code you paste is sent there.",
               ),
             )}
           </Text>
@@ -453,7 +453,7 @@ function LinkRequestSheet(props: {
         </View>
       ) : null}
       {pickMachine ? (
-        <GroupedSection title={m(msg("Machine"))}>
+        <GroupedSection title={m(msg("Computer"))}>
           {[
             ...machines.map((machine) => (
               <MachineRow
@@ -472,7 +472,7 @@ function LinkRequestSheet(props: {
               icon="globe"
               title={m(msg("Another address…"))}
               subtitle={m(
-                msg("Link a machine this app does not know, by its https or Tailscale address."),
+                msg("Link a computer this app does not know, by its https or Tailscale address."),
               )}
               selected={selected === ANOTHER_ADDRESS}
               disabled={busy}
@@ -495,7 +495,7 @@ function LinkRequestSheet(props: {
           {target.kind === "machine" ? (
             <RequestNote>
               {m(
-                msg`This app has no address for ${{ label: target.label }} that another machine can reach. Enter its https or Tailscale address.`,
+                msg`This app has no address for ${{ label: target.label }} that another computer can reach. Enter its https or Tailscale address.`,
               )}
             </RequestNote>
           ) : null}
@@ -504,7 +504,7 @@ function LinkRequestSheet(props: {
       {useExisting ? (
         <Text fontSize={14} lineHeight={20} color={theme.muted}>
           {m(
-            msg`This environment is already linked to ${{ targetName }}. The agent can use that link as it is; change its access in Settings → Environments.`,
+            msg`This computer is already linked to ${{ targetName }}. The agent can use that link as it is; change its access in Settings → Computers.`,
           )}
         </Text>
       ) : target.kind === "none" ? null : (
@@ -537,7 +537,7 @@ function LinkRequestSheet(props: {
                 {targetName === null
                   ? m(
                       msg(
-                        "Create a link on a machine: Settings → Sharing & access → Clients → Create link, then paste its code here.",
+                        "Create a link on a computer: Settings → Sharing & access → Clients → Create link, then paste its code here.",
                       ),
                     )
                   : m(
@@ -561,7 +561,7 @@ function LinkRequestSheet(props: {
           <RequestNote>
             {m(
               msg(
-                "An agent here never gets more there than its own mode here either. Chats it starts there cannot change that environment's own chats, projects or settings.",
+                "An agent here never gets more there than its own mode here either. Chats it starts there cannot change that computer's own chats, projects or settings.",
               ),
             )}
           </RequestNote>

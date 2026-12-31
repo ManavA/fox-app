@@ -84,7 +84,7 @@ export interface SkippedMachine {
 
 // Desktop servers without the desktop control fd (older apps, WSL backends: wsl.exe cannot pass
 // fds) cannot be updated from here, and their desktop app is not necessarily the stale part.
-const UPDATE_ON_THAT_MACHINE = msg("update Fox on that machine");
+const UPDATE_ON_THAT_MACHINE = msg("update Fox on that computer");
 
 /** The registry can know a release this app's own check has not found yet. Only a newer release on
  * the app's track raises the version servers move to. */
@@ -467,7 +467,7 @@ function trackSwitchMove(
   if (config.environment.capabilities.desktopAppChannelSwitch !== true) {
     return {
       skip: resolve(
-        sameTrack ? UPDATE_ON_THAT_MACHINE : msg("change the update track on that machine"),
+        sameTrack ? UPDATE_ON_THAT_MACHINE : msg("change the update track on that computer"),
       ),
     };
   }
@@ -1064,8 +1064,8 @@ function updateTargetsSentence(
         )} on ${plural(
           { machines },
           {
-            one: part`${{ machines }} machine`,
-            other: part`${{ machines }} machines`,
+            one: part`${{ machines }} computer`,
+            other: part`${{ machines }} computers`,
           },
         )}`,
       );

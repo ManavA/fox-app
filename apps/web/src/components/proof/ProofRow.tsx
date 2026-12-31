@@ -61,7 +61,7 @@ export function ProofRow({
       <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2 [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon aria-hidden className="size-3 shrink-0 group-open/proof:rotate-90" />
         <strong className="shrink-0">
-          <T>Proof</T>
+          <T>Checks and files</T>
         </strong>
         <span className={`truncate ${tone}`}>{labels.result(proof)}</span>
         <span className="ms-auto shrink-0 text-muted-foreground">
@@ -109,7 +109,7 @@ export function ProofRow({
           ) : null}
           {(callers?.untouched ?? 0) > 0 ? (
             <div>
-              <p>{gt`${plural({ count: callers?.untouched ?? 0 }, { one: part`${{ count: callers?.untouched ?? 0 }} caller still uses changed code in this checkout.`, other: part`${{ count: callers?.untouched ?? 0 }} callers still use changed code in this checkout.` })}`}</p>
+              <p>{gt`${plural({ count: callers?.untouched ?? 0 }, { one: part`${{ count: callers?.untouched ?? 0 }} caller still uses changed code in this folder.`, other: part`${{ count: callers?.untouched ?? 0 }} callers still use changed code in this folder.` })}`}</p>
               <ul>
                 {callers?.rows.map((row) => (
                   <li key={`${row.path}:${row.line}`} dir="auto" className="wrap-anywhere">

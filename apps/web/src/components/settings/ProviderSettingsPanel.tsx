@@ -301,7 +301,7 @@ export function ProviderSettingsPanel({
           description={
             isReady
               ? gt`Reconnect this device to set up its provider, or select another device.`
-              : gt`Reading connected execution environments.`
+              : gt`Reading connected execution computers.`
           }
         />
       )}
@@ -509,7 +509,7 @@ export function EnvironmentProviderSettings({
           description:
             error instanceof Error
               ? (errorDisplayMessage(error, resolveNow) ?? error.message)
-              : gt`The environment did not answer.`,
+              : gt`The computer did not answer.`,
         });
       }
     })();
@@ -1118,7 +1118,7 @@ function ProviderInstanceEntry({
         effectiveEnabled: projectOverrideEffectiveEnabled,
         disabled: projectOverrideDisabled,
         denial: projectOverrideDenied
-          ? gt`This environment does not support this setting. Update Fox on it.`
+          ? gt`This computer does not support this setting. Update Fox on it.`
           : undefined,
         onChange: (next: boolean) => actions.writeProjectOverride(instanceId, next),
         onReset: () => actions.writeProjectOverride(instanceId, undefined),

@@ -37,9 +37,9 @@ describe("scoreThreadSearch", () => {
       rankTitles("auth", [
         thread("Fix oauth redirect", { activityAt: NOW }),
         thread("Authentication cleanup"),
-        thread("Share auth across worktrees"),
+        thread("Share auth across folder copies"),
       ]),
-    ).toEqual(["Share auth across worktrees", "Authentication cleanup", "Fix oauth redirect"]);
+    ).toEqual(["Share auth across folder copies", "Authentication cleanup", "Fix oauth redirect"]);
     // A vowel sign continues the word, so "किताबें" is a prefix match for "किताब".
     expect(
       rankTitles("किताब", [thread("मेरी किताबें", { activityAt: NOW }), thread("मेरी किताब")]),
@@ -50,9 +50,9 @@ describe("scoreThreadSearch", () => {
           activityAt: NOW,
           opens: { openedAt: NOW, score: 12, picks: [] },
         }),
-        thread("Auth across worktrees to share", { activityAt: NOW - 90 * DAY }),
+        thread("Auth across folder copies to share", { activityAt: NOW - 90 * DAY }),
       ]),
-    ).toEqual(["Auth across worktrees to share", "Share authentication cleanup"]);
+    ).toEqual(["Auth across folder copies to share", "Share authentication cleanup"]);
     expect(
       rankTitles("ui", [
         thread("Parse ui tokens", { activityAt: NOW - 200 * DAY }),
@@ -156,9 +156,9 @@ describe("scoreThreadSearch", () => {
         thread("Fix oauth redirect", {
           opens: { openedAt: NOW - DAY, score: 1, picks: [{ query: "auth", at: NOW - DAY }] },
         }),
-        thread("Share auth across worktrees"),
+        thread("Share auth across folder copies"),
       ]),
-    ).toEqual(["Share auth across worktrees", "Fix oauth redirect"]);
+    ).toEqual(["Share auth across folder copies", "Fix oauth redirect"]);
     // Two letters are too little to go on.
     expect(rankTitles("re", threads)).toEqual(["Relay pairing", "Release checklist"]);
     // Once the query leaves the pick behind, the better match wins again.

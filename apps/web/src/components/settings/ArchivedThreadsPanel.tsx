@@ -410,8 +410,8 @@ export function ArchivedThreadsPanel() {
               />
               <PageEmptyTile
                 icon={<CheckCheckIcon />}
-                title={gt`Settled chats`}
-                description={gt`Cleared from Settled.`}
+                title={gt`Done chats`}
+                description={gt`Cleared from Done.`}
               />
             </PageEmptyTiles>
           </PageEmptyState>
@@ -432,7 +432,7 @@ export function ArchivedThreadsPanel() {
                 {isLoadingArchive ? gt`Loading archived chats` : gt`Could not load archived chats`}
               </span>
             }
-            description={isLoadingArchive ? gt`Checking connected environments.` : archiveError}
+            description={isLoadingArchive ? gt`Checking connected computers.` : archiveError}
           />
         </SettingsSection>
       ) : (
@@ -489,7 +489,7 @@ export function ArchivedThreadsPanel() {
               <PageEmptyState
                 icon={<SearchIcon />}
                 title={gt`No matching archived chats`}
-                description={gt`Try another title, project, or environment.`}
+                description={gt`Try another title, project, or computer.`}
                 className="py-12"
               />
             </div>

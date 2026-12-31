@@ -52,7 +52,7 @@ export class PreferredEditorUnavailableError extends Schema.TaggedError<Preferre
 
   get i18nMessage(): MarkedText {
     return [
-      msg`No available editor can open ${{ targetPath: this.targetPath }} in environment ${{ environmentId: this.environmentId }}.`,
+      msg`No available editor can open ${{ targetPath: this.targetPath }} in computer ${{ environmentId: this.environmentId }}.`,
     ];
   }
 }
@@ -125,7 +125,7 @@ export function useOpenInPreferredEditor(
         Cause.fail(
           new EnvironmentAuthorizationError({
             requiredScope: AuthOrchestrationOperateScope,
-            message: m(msg("This connection cannot open an editor on this environment.")),
+            message: m(msg("This connection cannot open an editor on this computer.")),
           }),
         ),
       );

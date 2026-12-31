@@ -43,7 +43,7 @@ function branchBadge(
     return m(msg({ context: "branch badge, the checked-out branch" })`current`);
   }
   if (branch.worktreePath && branch.worktreePath !== project?.workspaceRoot) {
-    return m(msg({ context: "branch badge, checked out in another worktree" })`worktree`);
+    return m(msg({ context: "branch badge, checked out in another worktree" })`folder copy`);
   }
   if (branch.isRemote) {
     return m(msg({ context: "branch badge, a remote-tracking branch" })`remote`);
@@ -322,7 +322,7 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
                 switching === branch.name
                   ? m(msg("Switching…"))
                   : elsewhere
-                    ? m(msg("Checked out in another worktree"))
+                    ? m(msg("Checked out in another folder copy"))
                     : branchBadge(branch, project, m)?.toUpperCase()
               }
               selected={branch.name === selected}

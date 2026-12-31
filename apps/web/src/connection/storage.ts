@@ -179,7 +179,7 @@ const PERSISTENCE_FAILURE = {
   "remove-vcs-refs": ({ cause }: { cause: string }) => msg`Could not remove vcs refs: ${{ cause }}`,
   "clear-vcs-refs": ({ cause }: { cause: string }) => msg`Could not clear vcs refs: ${{ cause }}`,
   "clear-environment": ({ cause }: { cause: string }) =>
-    msg`Could not clear environment: ${{ cause }}`,
+    msg`Could not clear computer: ${{ cause }}`,
 };
 
 function persistenceError(operation: keyof typeof PERSISTENCE_FAILURE, cause: unknown) {
@@ -785,7 +785,7 @@ export function makeBrowserPullRequestRoutingPermissions(
       if (connectionKey === null)
         return yield* new ConnectionBlockedError({
           reason: "configuration",
-          ...translatableDetail(msg("This environment does not have a saved connection endpoint.")),
+          ...translatableDetail(msg("This computer does not have a saved connection endpoint.")),
         });
       return yield* write(
         entry.target.environmentId,

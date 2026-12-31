@@ -4,10 +4,10 @@ Control how aggressively Fox runs background checks, keep your computer awake wh
 
 ## Background activity and power
 
-Configure under **Settings → Maintenance** (per environment):
+Configure under **Settings → Maintenance** (per computer):
 
 - **Background activity**: Choose **Balanced**, **Performance**, or **Battery saver**—or expand **Advanced** to customize pausing on host lock / low-power / battery, **Git fetch interval**, and provider health check intervals.
-- **Keep awake while agents work**: Prevents the host OS from sleeping while an agent turn or background agent is running, or while a pull request watch waits on running checks to resume its chat. On Linux, the system may not let a background service do this. Fox never asks for a password: it logs a warning, and the machine can still sleep. To allow it, add a polkit rule for `org.freedesktop.login1.inhibit-block-sleep`.
+- **Keep awake while agents work**: Prevents the host OS from sleeping while an agent turn or background agent is running, or while a pull request watch waits on running checks to resume its chat. On Linux, the system may not let a background service do this. Fox never asks for a password: it logs a warning, and the computer can still sleep. To allow it, add a polkit rule for `org.freedesktop.login1.inhibit-block-sleep`.
 - **Continue chats after restarts**: Automatically resumes supported active chats after an update, crash, or reboot ([details](./updating.md#continue-chats-after-restarts)).
 - **Keep terminals running when Fox restarts**: Lets normal shells go on through an update or crash ([details](./terminal.md#keep-terminals-running)).
 - **Provider update checks**: Enables checking for newer provider CLIs and updated model catalogs.
@@ -15,7 +15,7 @@ Configure under **Settings → Maintenance** (per environment):
 
 ## Diagnostics view
 
-Open **Settings → Maintenance → Diagnostics** (select an environment) to inspect:
+Open **Settings → Maintenance → Diagnostics** (select a computer) to inspect:
 
 - Live server logs and recent failures
 - Trace spans and CPU/memory resource history

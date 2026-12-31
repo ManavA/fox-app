@@ -128,7 +128,7 @@ private struct AgentActivityWidgetView: View {
         return text?.failed ?? "Failed"
       }
       if !rows.isEmpty {
-        return text?.done ?? "Done"
+        return text?.done ?? "New result"
       }
       return ""
     }()

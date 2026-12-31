@@ -236,8 +236,8 @@ function ConfiguredConnectOnboardingDialog() {
       type: "success",
       title: gt`Fox Connect enabled`,
       description: exposeEnvironment
-        ? gt`This environment is available to your other devices through Fox Connect.`
-        : gt`This environment publishes agent activity to your mobile clients.`,
+        ? gt`This computer is available to your other devices through Fox Connect.`
+        : gt`This computer publishes agent activity to your mobile clients.`,
     });
     setStep("devices");
   };
@@ -263,7 +263,7 @@ function ConfiguredConnectOnboardingDialog() {
           title={gt`Set up Fox Connect`}
           description={
             <T>
-              Mesh your devices together. Publish this environment and connect the rest, all in one
+              Mesh your devices together. Publish this computer and connect the rest, all in one
               place.
             </T>
           }
@@ -378,15 +378,15 @@ function PublishStep({
     <div className="space-y-3">
       <div className="rounded-lg border">
         <OnboardingToggleRow
-          title={gt`Publish this environment`}
-          description={gt`Make this environment available to your other devices through Fox Connect.`}
+          title={gt`Publish this computer`}
+          description={gt`Make this computer available to your other devices through Fox Connect.`}
           checked={exposeEnvironment}
           disabled={disabled}
           onCheckedChange={onExposeEnvironmentChange}
         />
         <OnboardingToggleRow
           title={gt`Publish agent activity`}
-          description={gt`Send activity from this environment to your mobile clients for push notifications and Live Activities.`}
+          description={gt`Send activity from this computer to your mobile clients for push notifications and Live Activities.`}
           checked={publishAgentActivity}
           disabled={disabled}
           onCheckedChange={onPublishAgentActivityChange}
@@ -478,7 +478,7 @@ function DevicesStep() {
           discoveryReady ? (
             <p className="px-4 py-6 text-center text-sm text-muted-foreground">
               <T>
-                No other environments are published to your account yet. Publish one from another
+                No other computers are published to your account yet. Publish one from another
                 device and it will show up here.
               </T>
             </p>

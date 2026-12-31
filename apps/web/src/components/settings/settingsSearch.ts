@@ -131,8 +131,8 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/local-models": msg("Local models"),
   "/settings/decision-engine": msg("Decision engine"),
   "/settings/source-control": msg("Source control & issues"),
-  "/settings/worktrees": msg("Worktrees"),
-  "/settings/connections": msg("Environments"),
+  "/settings/worktrees": msg("Folder copies"),
+  "/settings/connections": msg("Computers"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
@@ -298,7 +298,7 @@ const SETTINGS_ROWS = [
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
-    title: msg("Keep worktrees with local changes"),
+    title: msg("Keep folder copies with local changes"),
     to: "/settings/worktrees",
     scope: "project-defaults",
     searchTerms: [
@@ -316,7 +316,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "storage-worktrees",
-    title: msg("Worktree cleanup"),
+    title: msg("Folder copy cleanup"),
     to: "/settings/worktrees",
     scope: "project-defaults",
     searchTerms: [
@@ -333,7 +333,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "storage-worktrees-location",
-    title: msg("Worktree location"),
+    title: msg("Folder copy location"),
     to: "/settings/worktrees",
     scope: "environment-defaults",
     searchTerms: [
@@ -477,7 +477,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "environment-identification",
-    title: msg("Environment identification"),
+    title: msg("Computer identification"),
     to: "/settings/appearance",
     searchTerms: [msg("dev nightly latest channel artwork pill label hide none")],
   },
@@ -763,7 +763,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "worktree-fast-checkout",
-    title: msg("Fast worktree checkout"),
+    title: msg("Fast folder copies"),
     to: "/settings/labs",
     scope: "environment",
     fastWorktreeCheckoutOnly: true,
@@ -942,7 +942,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "auto-settle-inactive-threads",
-    title: msg("Auto-settle inactive chats"),
+    title: msg("Quiet chats are done"),
     to: "/settings/threads",
     searchTerms: [msg("sidebar inactivity days no activity automatically")],
     requiresThreadAutoSettlement: true,
@@ -1013,7 +1013,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "auto-settle-merged-threads",
-    title: msg("Auto-settle merged chats"),
+    title: msg("Merged chats are done"),
     to: "/settings/threads",
     searchTerms: [msg("pull request merge closed automatically sidebar")],
     requiresThreadAutoSettlement: true,
@@ -1030,7 +1030,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "days-before-auto-settle",
-    title: msg("Days of inactivity before auto-settle"),
+    title: msg("Quiet days before a chat is done"),
     to: "/settings/threads",
     targetId: "auto-settle-inactive-threads",
     searchTerms: [msg("chat timeout activity sidebar")],
@@ -1359,7 +1359,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "remote-swarm-workers",
-    title: msg("Accept workers from paired machines"),
+    title: msg("Accept workers from paired computers"),
     to: "/settings/threads",
     scope: "environment-defaults",
     environmentOnly: true,
@@ -1949,20 +1949,20 @@ const SETTINGS_ROWS = [
   },
   {
     id: "all-clients",
-    title: msg("Clients on every environment"),
+    title: msg("Clients on every computer"),
     to: "/settings/access",
     searchTerms: [msg("devices browsers sessions access revoke last connected everywhere")],
   },
   {
     id: "environment-icon",
-    title: msg("Environment icon"),
+    title: msg("Computer icon"),
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [msg("machine glyph sidebar mac mini studio laptop desktop server cloud vm")],
   },
   {
     id: "local-environment",
-    title: msg("Local environment"),
+    title: msg("Local computer"),
     to: "/settings/connections",
     searchTerms: [msg("turn off on disable enable local server agents remote only restart")],
     desktopOnly: true,
@@ -2065,7 +2065,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "connections-environment",
-    title: msg("This machine"),
+    title: msg("This computer"),
     to: "/settings/access",
     searchTerms: [
       msg(
@@ -2088,14 +2088,14 @@ const SETTINGS_ROWS = [
   {
     id: "linked-environments",
     peerLinksOnly: true,
-    title: msg("Linked environments"),
+    title: msg("Linked computers"),
     to: "/settings/connections",
     targetId: "linked-environments",
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
   },
   {
     id: "remote-environments",
-    title: msg("Environments"),
+    title: msg("Computers"),
     to: "/settings/connections",
     searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
   },
@@ -2204,7 +2204,7 @@ const SETTINGS_SUBSECTIONS = {
     rows: ["at-a-limit"],
   },
   "auto-settle": {
-    title: msg("Auto-settle"),
+    title: msg("Done by itself"),
     rows: [
       "auto-settle-merged-threads",
       "auto-settle-inactive-threads",

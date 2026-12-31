@@ -206,7 +206,7 @@ describe("tools matrix", () => {
     );
     expect(outcome.saved.map(({ label }) => label)).toEqual(["a"]);
     expect(environmentWriteFailure(outcome, mSource)).toEqual({
-      title: "Not saved on 1 environment",
+      title: "Not saved on 1 computer",
       message: "b: disk full\nSaved on: a",
     });
   });

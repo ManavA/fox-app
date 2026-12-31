@@ -141,13 +141,13 @@ export type ManagedRelayRequestActivity = typeof ManagedRelayRequestActivity.Typ
 
 const REQUEST_TIMED_OUT_TEXT: Record<ManagedRelayRequestActivity, string> = {
   "Relay DPoP access token exchange": msg("Relay DPoP access token exchange timed out."),
-  "Relay environment listing": msg("Relay environment listing timed out."),
+  "Relay environment listing": msg("Relay computer listing timed out."),
   "Relay client device listing": msg("Relay client device listing timed out."),
-  "Relay environment link challenge": msg("Relay environment link challenge timed out."),
-  "Relay environment linking": msg("Relay environment linking timed out."),
-  "Relay environment unlinking": msg("Relay environment unlinking timed out."),
-  "Relay environment status request": msg("Relay environment status request timed out."),
-  "Relay environment connection": msg("Relay environment connection timed out."),
+  "Relay environment link challenge": msg("Relay computer link challenge timed out."),
+  "Relay environment linking": msg("Relay computer linking timed out."),
+  "Relay environment unlinking": msg("Relay computer unlinking timed out."),
+  "Relay environment status request": msg("Relay computer status request timed out."),
+  "Relay environment connection": msg("Relay computer connection timed out."),
   "Relay mobile device registration": msg("Relay mobile device registration timed out."),
   "Relay mobile device unregistration": msg("Relay mobile device unregistration timed out."),
   "Relay Live Activity registration": msg("Relay Live Activity registration timed out."),
@@ -155,9 +155,9 @@ const REQUEST_TIMED_OUT_TEXT: Record<ManagedRelayRequestActivity, string> = {
   "Relay T3 Chat link lookup": msg("Relay T3 Chat link lookup timed out."),
   "Relay T3 Chat link request": msg("Relay T3 Chat link request timed out."),
   "Relay T3 Chat unlinking": msg("Relay T3 Chat unlinking timed out."),
-  "Relay host request listing": msg("Loading machine requests timed out."),
-  "Relay host request approval": msg("Adding the machine timed out."),
-  "Relay host request rejection": msg("Rejecting the machine timed out."),
+  "Relay host request listing": msg("Loading computer requests timed out."),
+  "Relay host request approval": msg("Adding the computer timed out."),
+  "Relay host request rejection": msg("Rejecting the computer timed out."),
 };
 
 export class ManagedRelayRequestTimeoutError extends Schema.TaggedError<ManagedRelayRequestTimeoutError>()(
@@ -201,32 +201,32 @@ const REQUEST_FAILED_TEXT: Record<
     failedWithDetail: msg("Could not exchange relay DPoP access token:"),
   },
   "list relay-managed environments": {
-    failed: msg("Could not list relay-managed environments."),
-    failedWithDetail: msg("Could not list relay-managed environments:"),
+    failed: msg("Could not list relay-managed computers."),
+    failedWithDetail: msg("Could not list relay-managed computers:"),
   },
   "list relay client devices": {
     failed: msg("Could not list relay client devices."),
     failedWithDetail: msg("Could not list relay client devices:"),
   },
   "create relay environment link challenge": {
-    failed: msg("Could not create relay environment link challenge."),
-    failedWithDetail: msg("Could not create relay environment link challenge:"),
+    failed: msg("Could not create relay computer link challenge."),
+    failedWithDetail: msg("Could not create relay computer link challenge:"),
   },
   "link relay environment": {
-    failed: msg("Could not link relay environment."),
-    failedWithDetail: msg("Could not link relay environment:"),
+    failed: msg("Could not link relay computer."),
+    failedWithDetail: msg("Could not link relay computer:"),
   },
   "unlink relay environment": {
-    failed: msg("Could not unlink relay environment."),
-    failedWithDetail: msg("Could not unlink relay environment:"),
+    failed: msg("Could not unlink relay computer."),
+    failedWithDetail: msg("Could not unlink relay computer:"),
   },
   "get relay environment status": {
-    failed: msg("Could not get relay environment status."),
-    failedWithDetail: msg("Could not get relay environment status:"),
+    failed: msg("Could not get relay computer status."),
+    failedWithDetail: msg("Could not get relay computer status:"),
   },
   "connect relay environment": {
-    failed: msg("Could not connect relay environment."),
-    failedWithDetail: msg("Could not connect relay environment:"),
+    failed: msg("Could not connect relay computer."),
+    failedWithDetail: msg("Could not connect relay computer:"),
   },
   "register relay mobile device": {
     failed: msg("Could not register relay mobile device."),
@@ -257,16 +257,16 @@ const REQUEST_FAILED_TEXT: Record<
     failedWithDetail: msg("Could not unlink T3 Chat account:"),
   },
   "list relay host requests": {
-    failed: msg("Could not load machine requests."),
-    failedWithDetail: msg("Could not load machine requests:"),
+    failed: msg("Could not load computer requests."),
+    failedWithDetail: msg("Could not load computer requests:"),
   },
   "approve relay host request": {
-    failed: msg("Could not add the machine."),
-    failedWithDetail: msg("Could not add the machine:"),
+    failed: msg("Could not add the computer."),
+    failedWithDetail: msg("Could not add the computer:"),
   },
   "reject relay host request": {
-    failed: msg("Could not reject the machine."),
-    failedWithDetail: msg("Could not reject the machine:"),
+    failed: msg("Could not reject the computer."),
+    failedWithDetail: msg("Could not reject the computer:"),
   },
 };
 

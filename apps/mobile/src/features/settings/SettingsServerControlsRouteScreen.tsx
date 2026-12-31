@@ -65,7 +65,7 @@ type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
 const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
   threads: msg({ context: "settings page title" })`Chats`,
   "source-control": msg("Source control & issues"),
-  worktrees: msg("Worktrees"),
+  worktrees: msg("Folder copies"),
   maintenance: msg("Maintenance"),
 };
 
@@ -124,17 +124,17 @@ const WORKSPACE_CHOICES: ReadonlyArray<{
   {
     mode: null,
     label: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or the current checkout."),
+    description: msg("Use the repository's t3.json, or the current folder."),
   },
   {
     mode: "local",
-    label: msg("Current checkout"),
+    label: msg("Project folder"),
     description: msg("Start new chats in the existing workspace."),
   },
   {
     mode: "worktree",
-    label: msg("New worktree"),
-    description: msg("Give each new chat a separate checkout."),
+    label: msg("New folder copy"),
+    description: msg("Give each new chat a separate folder."),
   },
 ];
 
@@ -326,8 +326,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             {scopeConfigPending
               ? gt`Loading…`
               : projectSelected
-                ? gt`Select a project with a checkout on a connected environment.`
-                : gt`Use the filter above to select a connected environment.`}
+                ? gt`Select a project with a folder on a connected computer.`
+                : gt`Use the filter above to select a connected computer.`}
           </Text>
         ) : (
           <>
@@ -600,7 +600,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
 
             {props.page === "worktrees" ? (
               <>
-                <SettingsSection title={gt`New worktrees`}>
+                <SettingsSection title={gt`New folder copies`}>
                   <SettingsSwitchRow
                     icon="arrow.triangle.branch"
                     label={gt`Start from remote`}
@@ -614,7 +614,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 </SettingsSection>
                 <SettingsSection
-                  title={gt`Worktree submodules`}
+                  title={gt`Folder copy submodules`}
                   footer={managed("worktreeSubmodules")}
                   trailing={
                     pendingWrites === 0 && isMixed("worktreeSubmodules") ? (
@@ -665,7 +665,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 ) : null}
                 {!projectSelected ? (
-                  <SettingsSection title={gt`Manage environments`}>
+                  <SettingsSection title={gt`Manage computers`}>
                     {selectedTargets.map((target) => (
                       <SettingsRow
                         key={target.environmentId}
@@ -829,8 +829,8 @@ function MixedValuesLabel(props: { readonly projectSelected: boolean }) {
     <Text
       accessibilityLabel={
         props.projectSelected
-          ? gt`Selected project checkouts use different values`
-          : gt`Selected environments use different values`
+          ? gt`Selected project folders use different values`
+          : gt`Selected computers use different values`
       }
       className="px-2 text-sm text-foreground-muted android:px-4"
     >

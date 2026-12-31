@@ -616,7 +616,7 @@ export function NewTaskDraftScreen(props: {
   const selectedEnvironmentLabel =
     flow.environments.find(
       (environment) => environment.environmentId === flow.selectedEnvironmentId,
-    )?.environmentLabel ?? gt`Environment`;
+    )?.environmentLabel ?? gt`Computer`;
   const availableCurrentBranchName =
     flow.availableBranches.find((branch) => branch.current)?.name ??
     flow.availableBranches.find((branch) => branch.isDefault)?.name ??
@@ -755,8 +755,8 @@ export function NewTaskDraftScreen(props: {
       Dialog.alert(
         gt`Attached chat unavailable`,
         owner === undefined
-          ? gt`"${{ title: strandedThread.title }}" is on another machine. Switch back to its machine or remove it from the draft.`
-          : gt`"${{ title: strandedThread.title }}" is on another machine. Switch back to ${{ owner }} or remove it from the draft.`,
+          ? gt`"${{ title: strandedThread.title }}" is on another computer. Switch back to its computer or remove it from the draft.`
+          : gt`"${{ title: strandedThread.title }}" is on another computer. Switch back to ${{ owner }} or remove it from the draft.`,
       );
       return null;
     }
@@ -816,7 +816,7 @@ export function NewTaskDraftScreen(props: {
           ? gt`Starting the chat…`
           : flow.workspaceMode === "worktree" &&
               (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
-            ? gt`Choose a base branch before creating a worktree.`
+            ? gt`Choose a base branch before creating a folder copy.`
             : null
       : gt`Wait for shared content to finish importing.`;
   const chooseProject = () => {
@@ -981,9 +981,9 @@ export function NewTaskDraftScreen(props: {
         <ComposerInlineControl
           accessibilityLabel={
             showsOffline
-              ? gt`Choose environment, ${{ label: selectedEnvironmentLabel }}, Offline`
+              ? gt`Choose computer, ${{ label: selectedEnvironmentLabel }}, Offline`
               : environmentConnected
-                ? gt`Choose environment, ${{ label: selectedEnvironmentLabel }}, Connected`
+                ? gt`Choose computer, ${{ label: selectedEnvironmentLabel }}, Connected`
                 : undefined
           }
           chevronDirection="right"
@@ -1014,7 +1014,7 @@ export function NewTaskDraftScreen(props: {
       <ComposerInlineControl
         accessibilityHint={
           flow.workspaceMode === "local"
-            ? gt`Switches to a new worktree`
+            ? gt`Switches to a new folder copy`
             : gt`Switches to the current checkout`
         }
         accessibilityLabel={workspaceLabel}
@@ -1035,8 +1035,8 @@ export function NewTaskDraftScreen(props: {
       {offersRepositoryChoice ? (
         <View className="min-w-0 shrink">
           <ComposerInlineControl
-            accessibilityHint={gt`Chooses the repositories the new worktree holds`}
-            accessibilityLabel={gt`Repositories in the new worktree: ${{ selection: flow.worktreeRepositorySelection.label }}`}
+            accessibilityHint={gt`Chooses the repositories the new folder copy holds`}
+            accessibilityLabel={gt`Repositories in the new folder copy: ${{ selection: flow.worktreeRepositorySelection.label }}`}
             chevronDirection="right"
             disabled={isComposerInteractionLocked}
             icon="folder.badge.plus"
@@ -1126,7 +1126,7 @@ export function NewTaskDraftScreen(props: {
                 </T>
               ) : (
                 <T>
-                  Your draft is saved on this device. Connect to an environment to choose its first
+                  Your draft is saved on this device. Connect to a computer to choose its first
                   model.
                 </T>
               )}

@@ -491,7 +491,7 @@ export function McpAppFrame(props: {
       <p className="rounded-lg border border-border px-3 py-2 text-muted-foreground text-xs">
         <T>
           The <Var>{app.server}</Var> app needs a newer <Var>{APP_BASE_NAME}</Var> server on this
-          environment. Update the server to use it.
+          computer. Update the server to use it.
         </T>
       </p>
     );

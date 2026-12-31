@@ -20,8 +20,8 @@ import { Button } from "./ui/button";
 import { DialogWindow } from "./DialogWindow";
 
 export const WORKTREE_LAYOUT_COMMAND_LABELS: Record<WorktreeLayoutCommandKind, string> = {
-  create: msg("Runs when a worktree chat starts, and when its folder is restored"),
-  remove: msg("Runs when a chat's worktree is removed"),
+  create: msg("Runs when a chat in a folder copy starts, and when its folder is restored"),
+  remove: msg("Runs when a chat's folder copy is removed"),
 };
 
 /** Asks before a project's own worktree commands run for the first time, or after they change. */
@@ -48,14 +48,13 @@ export function WorktreeLayoutApprovalDialogHost() {
         <AlertDialogPopup className="max-w-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              <T>Let this project run its worktree commands?</T>
+              <T>Let this project run its folder copy commands?</T>
             </AlertDialogTitle>
             <AlertDialogDescription>
               <T>
-                <Var>{request?.projectTitle ?? ""}</Var> sets up worktree chats with its own
-                commands from <code>t3.json</code>. They run on this environment's machine with your
-                permissions, outside any agent sandbox. You are asked again whenever their text
-                changes.
+                <Var>{request?.projectTitle ?? ""}</Var> sets up chat in a folder copys with its own
+                commands from <code>t3.json</code>. They run on this computer with your permissions,
+                outside any agent sandbox. You are asked again whenever their text changes.
               </T>
             </AlertDialogDescription>
             <div className="flex flex-col gap-3 pt-2 text-left">

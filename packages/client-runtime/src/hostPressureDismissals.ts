@@ -11,16 +11,16 @@ export function hostPressureSummary(strained: ReadonlyArray<ShownHostPressure>) 
   const count = strained.length;
   const kind = strained[0]!.kinds[0]!;
   if (strained.some((entry) => entry.kinds[0] !== kind))
-    return msg`${{ count }} machines need attention`;
+    return msg`${{ count }} computers need attention`;
   switch (kind) {
     case "memory":
-      return msg`${{ count }} machines are low on memory`;
+      return msg`${{ count }} computers are low on memory`;
     case "disk":
-      return msg`${{ count }} machines are almost out of disk space`;
+      return msg`${{ count }} computers are almost out of disk space`;
     case "io":
-      return msg`${{ count }} machines have disk I/O waits`;
+      return msg`${{ count }} computers have disk I/O waits`;
     case "cpu":
-      return msg`${{ count }} machines are overloaded`;
+      return msg`${{ count }} computers are overloaded`;
   }
 }
 
@@ -35,7 +35,7 @@ export function hostPressureTitle(kind: HostPressureKind, name: string | null) {
     case "io":
       return name === null ? msg("Disk I/O waits") : msg`Disk I/O waits on ${{ name }}`;
     case "cpu":
-      return name === null ? msg("Machine overloaded") : msg`${{ name }} is overloaded`;
+      return name === null ? msg("Computer overloaded") : msg`${{ name }} is overloaded`;
   }
 }
 
@@ -53,8 +53,8 @@ export function hostPressureExplanation(
       );
     case "disk":
       return pressure === null || pressure.diskFreeBytes === null
-        ? msg("Agents fail once the disk is full. Remove worktrees you no longer need.")
-        : msg`${{ free: formatBytes(pressure.diskFreeBytes) }} left where Fox keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`;
+        ? msg("Agents fail once the disk is full. Remove folder copies you no longer need.")
+        : msg`${{ free: formatBytes(pressure.diskFreeBytes) }} left where Fox keeps its data and folder copies. Agents fail once it is full. Remove folder copies you no longer need.`;
     case "cpu":
       return msg("Some tasks are waiting for a free CPU.");
     case "io":

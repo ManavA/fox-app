@@ -76,12 +76,12 @@ export function EnvironmentsScreen() {
               ? [
                   {
                     id: "refresh",
-                    title: m(msg("Refresh cloud environments")),
+                    title: m(msg("Refresh cloud computers")),
                     systemImage: "arrow.clockwise",
                   },
                 ]
               : []),
-            { id: "add", title: m(msg("Add environment")), systemImage: "plus" },
+            { id: "add", title: m(msg("Add computer")), systemImage: "plus" },
           ],
           onSelect: (id) => {
             if (id === "add") navigation.push("AddEnvironment", undefined);
@@ -133,7 +133,7 @@ export function EnvironmentsScreen() {
               />
             </View>
             <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
-              {m(msg("No environments connected yet."))}
+              {m(msg("No computers connected yet."))}
             </Text>
             <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
               {m(msg("Tap + to add one."))}
@@ -149,7 +149,7 @@ export function EnvironmentsScreen() {
                 layout={{ paddingLeft: 4 }}
               >
                 {m(
-                  msg({ context: "section heading for unpinned environments" })`Other environments`,
+                  msg({ context: "section heading for unpinned environments" })`Other computers`,
                 ).toUpperCase()}
               </Text>
               {renderCard("local-card", local)}

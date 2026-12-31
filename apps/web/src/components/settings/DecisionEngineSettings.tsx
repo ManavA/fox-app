@@ -46,7 +46,7 @@ export function DecisionEngineSettingsPage({ page }: { page: "models" | "engine"
         <p className="text-sm text-muted-foreground">
           {scope.kind === "environment"
             ? gt`Reconnect ${{ label: scope.label }} to manage these settings.`
-            : gt`Connect an environment to manage these settings.`}
+            : gt`Connect a computer to manage these settings.`}
         </p>
       )}
     </SettingsPageContainer>
@@ -428,7 +428,7 @@ function ModelRunnerSettings({
         <label
           className="block text-sm"
           htmlFor="decision-runner-path"
-        >{gt`Path to llama-server on this environment`}</label>
+        >{gt`Path to llama-server on this computer`}</label>
         <div className="flex items-center gap-2">
           <Input
             id="decision-runner-path"

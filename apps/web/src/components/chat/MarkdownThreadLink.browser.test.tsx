@@ -240,7 +240,7 @@ it("resolves an unloaded thread with its icon and the correct destination", asyn
   await expect.element(screen.getByText("Chat no longer available", { exact: true })).toBeVisible();
 });
 
-it.for([{ name: "a machine only this environment links to", linkedId: "linked-vm" }])(
+it.for([{ name: "a computer only this computer links to", linkedId: "linked-vm" }])(
   "opens a thread on $name as a read through the link",
   async ({ linkedId }) => {
     const { registry } = setup();
@@ -415,5 +415,5 @@ it("becomes unreachable when its target environment is removed", async () => {
     });
   });
   await expect.element(screen.getByRole("link", { name: "Chat, Chat" })).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Chat on another machine", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Chat on another computer", { exact: true })).toBeVisible();
 });

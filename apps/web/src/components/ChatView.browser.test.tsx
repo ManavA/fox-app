@@ -429,7 +429,7 @@ it("a first New worktree send reaches launch while Git status is pending", async
   expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
   const projectCheck = page.getByText("Check project and base branch", { exact: true }).first();
   await expect.element(projectCheck).toBeVisible();
-  const setup = page.getByRole("region", { name: "Worktree setup" });
+  const setup = page.getByRole("region", { name: "Folder copy setup" });
   await expect.element(setup.getByText("Check out files")).toBeVisible();
   await expect.element(setup.getByText("Start agent")).toBeVisible();
   await expect.element(setup.getByText(/^\d\.\ds$/).first()).toBeVisible();
@@ -2396,7 +2396,7 @@ it("explains why a chat on a removed machine cannot open", async () => {
   using _environment = installFakeEnvironment([threadWithHistory("local-chat", 1)]);
   await using _app = await openTabsApp("/removed-machine/old-chat");
   await expect.element(page.getByText("Chat unavailable", { exact: true })).toBeVisible();
-  await expect.element(page.getByRole("link", { name: "Open Environments" })).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "Open Computers" })).toBeVisible();
 });
 
 it("opens Check & search beside chat from the workspace header", async () => {

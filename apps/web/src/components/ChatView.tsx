@@ -2063,7 +2063,7 @@ export default function ChatView(props: ChatViewProps) {
   const downloadFileAttachment = async (attachment: ChatFileAttachment) => {
     const connection = readPreparedConnection(environmentId);
     if (!connection) {
-      toastManager.add({ type: "error", title: gt`The environment is not connected.` });
+      toastManager.add({ type: "error", title: gt`The computer is not connected.` });
       return;
     }
 
@@ -3807,7 +3807,7 @@ export default function ChatView(props: ChatViewProps) {
         : serverConfig === null
           ? gt`Side chats are not ready yet. Try again in a moment.`
           : serverConfig.environment.capabilities.sideChats !== true
-            ? gt`Update this environment's Fox server to use side chats.`
+            ? gt`Update this computer's Fox server to use side chats.`
             : poppedOut
               ? gt`Return to the main window to start a side chat.`
               : sideChatsOffered && !isServerThread
@@ -3817,7 +3817,7 @@ export default function ChatView(props: ChatViewProps) {
                       activeThread?.worktreePath ?? null,
                       serverProjection?.runs ?? [],
                     )
-                  ? gt`Available once the chat's worktree is set up.`
+                  ? gt`Available once the chat's folder copy is set up.`
                   : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
   // The citation goes to the side chat's own draft, unsent; this thread's draft stays as it is.
@@ -5249,7 +5249,7 @@ export default function ChatView(props: ChatViewProps) {
                                         ? gt`This conversation continues in the terminal`
                                         : null) ??
                                       (isEnvironmentChanging
-                                        ? gt`Preparing machine`
+                                        ? gt`Preparing computer`
                                         : isRevertingCheckpoint
                                           ? gt`Rewinding conversation`
                                           : feedbackUploading
@@ -5259,7 +5259,7 @@ export default function ChatView(props: ChatViewProps) {
                                               : threadDetailLoading
                                                 ? gt`Messages loading`
                                                 : worktreeSetupBlocksSend
-                                                  ? gt`Preparing worktree`
+                                                  ? gt`Preparing folder copy`
                                                   : projectCloneSendBlockReason))
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}

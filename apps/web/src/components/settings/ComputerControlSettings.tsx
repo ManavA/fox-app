@@ -261,7 +261,7 @@ export function ComputerControlStatusSections({
             description={
               onSetUp
                 ? gt`The setting is on, but nobody has allowed it on this computer yet. Agents in chats with Full access can then see the screen and use your apps without asking for each step.`
-                : gt`The setting is on, but nobody has allowed it in the desktop app on this environment's computer. Agents cannot use the computer until then.`
+                : gt`The setting is on, but nobody has allowed it in the desktop app there. Agents cannot use that computer until then.`
             }
             control={
               <Button
@@ -369,7 +369,7 @@ function PermissionList({
           unavailable
             ? waits
               ? gt`Waiting for running work`
-              : gt`Not available on this environment`
+              : gt`Not available on this computer`
             : !isComplete
               ? gt`Something is missing`
               : platform === "darwin"

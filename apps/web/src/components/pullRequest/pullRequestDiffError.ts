@@ -23,7 +23,7 @@ export function describePullRequestDiffError(
   return {
     title: resolve(msg("Couldn't load the changes")),
     description: resolve(
-      msg`The environment couldn't load this ${select(
+      msg`The computer couldn't load this ${select(
         { term },
         {
           mr: "merge request",

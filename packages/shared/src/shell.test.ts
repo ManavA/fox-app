@@ -236,7 +236,7 @@ describe("readEnvironmentFromWindowsShell", () => {
   const powerShellPath = "__T3CODE_ENV_PATH_START__\nC:\\PowerShell\n__T3CODE_ENV_PATH_END__\n";
 
   effectIt.effect(
-    "expands only expandable registry entries against the inherited Windows environment",
+    "expands only expandable registry entries against the inherited Windows computer",
     () =>
       Effect.gen(function* () {
         const execFile = vi.fn(() => Effect.succeedSome(powerShellPath));
@@ -935,7 +935,7 @@ describe("desktop shell environment updates", () => {
         },
       });
       expect(message.type).toBe("shellEnvironment");
-      if (message.type !== "shellEnvironment") throw new Error("Expected shell environment update");
+      if (message.type !== "shellEnvironment") throw new Error("Expected shell computer update");
       const env: NodeJS.ProcessEnv = {
         Path: "C:\\stale",
         FNM_DIR: "stale",

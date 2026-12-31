@@ -2,7 +2,7 @@
 
 A prompt link opens Fox with a prefilled draft—useful for sharing prompts or adding one-click fixes in pull request comments.
 
-Links **never** auto-send or change your permission mode, branch, or worktree. They only open a draft for you to review and send.
+Links **never** auto-send or change your permission mode, branch, or folder copy. They only open a draft for you to review and send.
 
 ## Create a link
 
@@ -28,10 +28,10 @@ https://app.t3.codes/new?pr=owner/name/123&prompt=Fix%20the%20failing%20check
 
 Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the current browser, or the download page (**Remember my choice** skips this next time). If links always open the app, clear **Remember my choice** on that page to be asked again. Reloading the page or going back to it doesn't open the app a second time; use the button on the page.
 
-- **No `repo`**: Opens a no-project draft on your last-used machine.
+- **No `repo`**: Opens a no-project draft on your last-used computer.
 - **`repo`**: Opens in your most recent project for that repo (or offers **Clone** / **Use without project**).
 - **`provider` / `model`**: Applied if configured; otherwise falls back to your default with a notice.
-- **`pr`**: Opens the chat linked to that PR, or prepares a new worktree draft on the PR branch after you confirm checkout.
+- **`pr`**: Opens the chat linked to that PR, or prepares a new folder copy draft on the PR branch after you confirm folder.
 - **Chat prompt link** (`https://app.t3.codes/<environment>/<thread>?prompt=…`): Prefills that chat's composer (asks before overwriting an existing draft).
 
 `repo` and `pr` URLs work on any source control host Fox supports, such as GitLab or Bitbucket Cloud. Links to other hosts are refused, and a repository off GitHub is always shown with its host.
@@ -40,4 +40,4 @@ Fox strips invisible characters (such as zero-width and hidden tag characters) a
 
 ## Share a chat
 
-**Copy chat** copies a link (`https://app.t3.codes/threads/<environment>/<thread>`) that opens in Fox on desktop, web, or mobile and pastes into any composer as a chat chip. Only someone connected to the machine running that chat can view it.
+**Copy chat** copies a link (`https://app.t3.codes/threads/<environment>/<thread>`) that opens in Fox on desktop, web, or mobile and pastes into any composer as a chat chip. Only someone connected to the computer running that chat can view it.

@@ -81,7 +81,7 @@ export function useCommandPalettePortForwardItem(input: {
     toastManager.add({
       type: "success",
       title: gt`Forwarded port ${{ port: remotePort }}`,
-      description: gt`Apps on this machine reach it at localhost:${{ port: forward.localPort }}.`,
+      description: gt`Apps on this computer reach it at localhost:${{ port: forward.localPort }}.`,
     });
   };
 

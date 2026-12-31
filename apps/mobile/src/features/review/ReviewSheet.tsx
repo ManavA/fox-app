@@ -865,7 +865,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
               <EnvironmentConnectionNotice
                 environmentLabel={
                   environment.presentation?.entry.target.label ??
-                  gt({ context: "fallback name for a server" })`Environment`
+                  gt({ context: "fallback name for a server" })`Computer`
                 }
                 connection={
                   environment.presentation?.connection ?? {
@@ -964,7 +964,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
                 error ? null : (
                   <ContentStatus
                     title={gt`No review diffs`}
-                    detail={gt`This chat has no ready turn diffs and the worktree diff is empty.`}
+                    detail={gt`This chat has no ready turn diffs and the folder copy diff is empty.`}
                   />
                 )
               ) : error && selectedSection.diff === null ? null : isFallbackLoadingStatus ? (

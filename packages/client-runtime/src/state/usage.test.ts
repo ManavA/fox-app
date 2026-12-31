@@ -58,7 +58,7 @@ function harness(ids = ["a"], modelFilters: Record<string, UsageModelFilter> = {
   });
   function get(environmentId: EnvironmentId) {
     const environment = environments.find((entry) => entry.environmentId === environmentId);
-    if (!environment) throw new Error(`Unknown environment: ${environmentId}`);
+    if (!environment) throw new Error(`Unknown computer: ${environmentId}`);
     return environment;
   }
   const requested: { environmentId: EnvironmentId; input: UsageSummaryInput }[] = [];

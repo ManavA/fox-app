@@ -295,8 +295,8 @@ function McpServerForm({
             ))}
             <p className="text-xs text-muted-foreground">
               <T>
-                Write <code>{"${NAME}"}</code> to read a value from the environment's variables
-                instead of saving it here.
+                Write <code>{"${NAME}"}</code> to read a value from the computer's variables instead
+                of saving it here.
               </T>
             </p>
           </div>

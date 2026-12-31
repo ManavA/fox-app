@@ -537,7 +537,7 @@ function DelegatedFromRow(props: {
             hint={
               label
                 ? gt`Open parent agent on ${{ label }}`
-                : gt`Open parent agent on a linked environment`
+                : gt`Open parent agent on a linked computer`
             }
           />
         </TooltipPopup>
@@ -1234,8 +1234,10 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           headingId="thread-details-lineage-heading"
           title={
             runningCount > 0
-              ? gt`Lineage · ${{ runningCount }} running`
-              : gt({ context: "thread details section: parent and child agents" })`Lineage`
+              ? gt`Agents in this chat · ${{ runningCount }} running`
+              : gt({
+                  context: "thread details section: parent and child agents",
+                })`Agents in this chat`
           }
           // A lone "Previous agents" row names itself; the heading returns for status or actions.
           showHeading={

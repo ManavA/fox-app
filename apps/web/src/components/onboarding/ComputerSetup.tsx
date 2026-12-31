@@ -737,7 +737,7 @@ function NotificationStep({ status, isDone, actions, onNotified, onSkip }: StepP
     <>
       <StepText title={gt`Notifications`}>
         <p>
-          <T>Fox tells you when an agent is done or needs you.</T>
+          <T>Fox tells you when an agent has a new result or needs you.</T>
         </p>
         {refused ? (
           <p role="alert">
@@ -773,7 +773,7 @@ function NotificationStep({ status, isDone, actions, onNotified, onSkip }: StepP
             ) : null}
           </>
         }
-        without={gt`If you skip this, you have to look in Fox to see whether an agent is done.`}
+        without={gt`If you skip this, you have to look in Fox to see new results.`}
         onSkip={onSkip}
       />
     </>

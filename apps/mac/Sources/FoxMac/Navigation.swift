@@ -7,7 +7,7 @@ extension ChatStatus {
     switch self {
     case .needsYou: "Needs you"
     case .working: "Working"
-    case .done: "Done"
+    case .done: "New results"
     case .idle: "Idle"
     }
   }

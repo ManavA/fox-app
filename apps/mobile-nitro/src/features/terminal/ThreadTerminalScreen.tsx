@@ -296,7 +296,7 @@ function ThreadTerminal(props: {
   const terminalTheme = getMobileTerminalTheme(activeThemeId, appearance);
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const isEnvironmentReady = presentation?.connection.phase === "connected";
-  const environmentLabel = presentation?.entry.target.label ?? m(msg("Environment"));
+  const environmentLabel = presentation?.entry.target.label ?? m(msg("Computer"));
   const { project, threadShellWorktreePath, threadDetailWorktreePath } = useTerminalThread({
     environmentId,
     threadId,

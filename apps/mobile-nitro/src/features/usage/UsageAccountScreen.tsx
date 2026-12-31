@@ -201,7 +201,7 @@ export function UsageAccountScreen() {
     >
       {!account || !window ? (
         <Text fontSize={16} color={theme.secondary} numberOfLines={0}>
-          {m(msg("This account is no longer reporting limits on the selected environments."))}
+          {m(msg("This account is no longer reporting limits on the selected computers."))}
         </Text>
       ) : (
         <>

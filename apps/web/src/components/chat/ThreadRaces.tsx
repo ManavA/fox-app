@@ -117,7 +117,7 @@ export function RaceResultCard({
         }
         const names = agents.map((worker) => worker.title).join(", ");
         const confirmed = await requestConfirmDialog(
-          gt`Delete the changes and worktrees for ${{ names }}?`,
+          gt`Delete the changes and folder copies for ${{ names }}?`,
           { variant: "destructive", initialFocus: "cancel", confirmLabel: gt`Delete changes` },
           view,
         );

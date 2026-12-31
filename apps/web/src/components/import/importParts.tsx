@@ -177,8 +177,8 @@ export function ImportOutcomeText({
       {importedCount + newerCount > 0 ? (
         <p className="text-muted-foreground">
           <T>
-            Find them in the sidebar under Settled, with their original titles and dates. Open one
-            and send a message to continue it with any agent.
+            Find them in the sidebar under Done, with their original titles and dates. Open one and
+            send a message to continue it with any agent.
           </T>
         </p>
       ) : null}

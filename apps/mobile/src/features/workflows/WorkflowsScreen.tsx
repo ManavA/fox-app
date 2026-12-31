@@ -239,8 +239,8 @@ export function WorkflowsScreen() {
     return (
       <EmptyState
         variant="plain"
-        title={gt`No environment connected`}
-        detail={gt`Connect an environment to see its workflow runs.`}
+        title={gt`No computer connected`}
+        detail={gt`Connect a computer to see its workflow runs.`}
       />
     );
   }

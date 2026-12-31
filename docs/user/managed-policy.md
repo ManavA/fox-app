@@ -1,13 +1,13 @@
 # Managed policy
 
-A managed policy lets an administrator set defaults, lock settings, and restrict capabilities (such as maximum permission mode, allowed providers, or remote access) for every user on a machine. The Fox server enforces the policy for all connected clients (desktop, web, and mobile).
+A managed policy lets an administrator set defaults, lock settings, and restrict capabilities (such as maximum permission mode, allowed providers, or remote access) for every user on a computer. The Fox server enforces the policy for all connected clients (desktop, web, and mobile).
 
 ## Roll out a policy
 
 1. Author a JSON policy (see [Write a policy](#write-a-policy)). Do **not** include secrets—all local users can read the policy.
 2. Validate it: `fox-app policy check policy.json`.
 3. Deploy via MDM/GPO or a file to [one supported location](#where-the-policy-goes).
-4. Restart Fox on the machine (policies load at startup only).
+4. Restart Fox on the computer (policies load at startup only).
 5. Verify with `fox-app policy show`.
 
 ## Write a policy
@@ -33,7 +33,7 @@ A managed policy lets an administrator set defaults, lock settings, and restrict
 
 ## Where the policy goes
 
-Use **one** source per machine (having both a native policy and a policy file prevents Fox from starting):
+Use **one** source per computer (having both a native policy and a policy file prevents Fox from starting):
 
 | OS          | Native policy                                                                     | Policy file (admin-writable only)                 |
 | ----------- | --------------------------------------------------------------------------------- | ------------------------------------------------- |
@@ -64,7 +64,7 @@ Deploy a pointer once, then change the policy by replacing one file on a web ser
 }
 ```
 
-Fox downloads the policy every time it starts. If it cannot download or use it, it applies the last copy that worked. With no such copy, it **refuses to start**, so make sure each machine can reach the URL the first time.
+Fox downloads the policy every time it starts. If it cannot download or use it, it applies the last copy that worked. With no such copy, it **refuses to start**, so make sure each computer can reach the URL the first time.
 
 To start without restrictions in that case instead, add `"required": false` to `remote`. Do not use this when the policy is a security control: the saved copy is in the user's home folder, so a user who deletes it and blocks the URL gets around the policy.
 
@@ -87,7 +87,7 @@ Run `fox-app policy settings` to list every manageable path from `settings.json`
 
 Key constraints:
 
-- Lock `worktreeCleanup` together with `storageCleanup` worktree rules.
+- Lock `worktreeCleanup` together with `storageCleanup` folder copy rules.
 - `observability` (OTLP endpoints) cannot be managed by policy.
 - Manage `idleCompaction` (not legacy `compactIdleThreads`).
 - Lock `providerInstances.<id>` as a whole, or pin per-driver fields under [`limits.providers.instances`](#providers).
@@ -130,7 +130,7 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 
 ### Clients and T3 Connect
 
-`clients` allows any subset of `desktop`, `local-browser`, and `remote` (keep `desktop` on desktop machines).
+`clients` allows any subset of `desktop`, `local-browser`, and `remote` (keep `desktop` on desktop computers).
 
 - Omitting `remote` restricts the server to loopback, revokes paired devices, disables LAN/Tailscale Serve/T3 Connect, and refuses startup if a Tailscale Serve route still forwards to Fox (or if a legacy service has LAN enabled—run `fox-app up --no-lan`).
 - Set `"connect": false` to disable T3 Connect while allowing LAN/Tailscale remote access.
@@ -141,7 +141,7 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 - `browserCookieImport: false`: Disables importing cookies from other browsers.
 - `previewTunnel: false`: Disables remote `localhost` tunneling and port forwarding (streams tabs instead).
 - `worktreeLayoutCommands: false`: Disables `t3.json` `worktreeLayout` `create`/`remove` commands.
-- `linkedEnvironments: false`: Disables [linked environments](remote-access.md), including existing links: Fox stops reading, waiting on, or interrupting chats through them and stops checking whether linked machines are reachable. Users can still unlink and revoke access. Policies that lock the older `linkedEnvironmentsEnabled` setting to `false` keep working and mean the same.
+- `linkedEnvironments: false`: Disables [linked computers](remote-access.md), including existing links: Fox stops reading, waiting on, or interrupting chats through them and stops checking whether linked computers are reachable. Users can still unlink and revoke access. Policies that lock the older `linkedEnvironmentsEnabled` setting to `false` keep working and mean the same.
 - `mcpGateway: false`: Leaves [MCP](tools.md) sign-in to the agents, and starts Fox's command servers with every Claude session. Policies that lock the older `mcpGatewayEnabled` setting to `false` keep working and mean the same.
 - `telemetry: false`: Disables product usage data and relay tracing for the server, desktop app, and server-opened browsers (does not control `app.t3.codes` or mobile).
 
@@ -159,5 +159,5 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 ## What a policy does not cover
 
 - **Provider CLIs**: Restrict underlying CLIs with their own managed settings (e.g., Claude Code managed settings).
-- **WSL**: Managed Windows desktop disables its WSL environment; a server started manually inside WSL reads `/etc/t3code/policy.json` in that distro.
+- **WSL**: Managed Windows desktop disables its WSL computer; a server started manually inside WSL reads `/etc/t3code/policy.json` in that distro.
 - **Local admins / port forwarding**: Administrators can modify policies or Fox binaries, and users can still port-forward loopback sockets with external tools. Use OS/MDM controls for binary integrity and network isolation.

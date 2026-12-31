@@ -104,7 +104,7 @@ it("closes a nested tooltip when exiting both nested and enclosing triggers dire
         >
           <span>Thread title</span>
           <SharedTooltipTrigger label="Settle thread" render={<button type="button" />}>
-            Settle
+            Mark done
           </SharedTooltipTrigger>
         </SharedTooltipTrigger>
         <button type="button">Outside</button>
@@ -112,7 +112,7 @@ it("closes a nested tooltip when exiting both nested and enclosing triggers dire
     </SharedTooltipProvider>,
   );
 
-  await userEvent.hover(screen.getByRole("button", { name: "Settle" }));
+  await userEvent.hover(screen.getByRole("button", { name: "Mark done" }));
   await expect.element(page.getByText("Settle thread")).toBeVisible();
 
   await userEvent.hover(screen.getByRole("button", { name: "Outside" }));
@@ -209,7 +209,7 @@ it("shows a disabled-reason tooltip on a disabled trigger that opts in", async (
   await using screen = await render(
     <SharedTooltipProvider>
       <SharedTooltipTrigger
-        label="Unavailable on another environment"
+        label="Unavailable on another computer"
         disabled={false}
         render={<div role="option" aria-disabled="true" {...({ disabled: true } as object)} />}
       >
@@ -219,7 +219,7 @@ it("shows a disabled-reason tooltip on a disabled trigger that opts in", async (
   );
 
   await userEvent.hover(screen.getByRole("option", { name: "Disabled item" }));
-  await expect.element(page.getByText("Unavailable on another environment")).toBeVisible();
+  await expect.element(page.getByText("Unavailable on another computer")).toBeVisible();
 });
 
 function OpensSaveUnderPointer() {

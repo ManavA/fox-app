@@ -635,7 +635,7 @@ export function useComposerSend(input: ComposerSendInput) {
         ...stackedThreadToast({
           type: "warning",
           title: m(msg("Not connected: message not sent")),
-          description: m(msg("Reconnecting to the environment. Try again once it is connected.")),
+          description: m(msg("Reconnecting to the computer. Try again once it is connected.")),
         }),
         id: `chat-send-environment-unavailable:${toastSlot}`,
       });
@@ -700,14 +700,14 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: m(msg("Attached chat is on another machine")),
+          title: m(msg("Attached chat is on another computer")),
           description:
             owner === null
               ? m(
-                  msg`This machine's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to its machine to send.`,
+                  msg`This computer's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to its computer to send.`,
                 )
               : m(
-                  msg`This machine's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to ${{ owner }} to send.`,
+                  msg`This computer's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to ${{ owner }} to send.`,
                 ),
         }),
       );
@@ -897,7 +897,7 @@ export function useComposerSend(input: ComposerSendInput) {
           type: "warning",
           title: m(msg("Choose models and a base branch")),
           description: m(
-            msg("Multiple models need a new chat in a Git project. Each gets its own worktree."),
+            msg("Multiple models need a new chat in a Git project. Each gets its own folder copy."),
           ),
         }),
       );
@@ -1179,7 +1179,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (missingWorktreeBaseBranch) {
       setThreadError(
         threadIdForSend,
-        m(msg("Select a base branch before sending in New worktree mode.")),
+        m(msg("Select a base branch before sending in New folder copy mode.")),
       );
       return;
     }

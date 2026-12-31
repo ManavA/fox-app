@@ -583,13 +583,13 @@ export function mcpServerNoteCopy(
     case "signed-in-local":
       return {
         label: msg({ context: "MCP server runs locally as a command" })`Local`,
-        detail: msg("Runs on this machine. Fox still holds its sign-in."),
+        detail: msg("Runs on this computer. Fox still holds its sign-in."),
       };
     case "signed-in-insecure":
       return {
         label: msg({ context: "MCP server uses unencrypted HTTP" })`Plain HTTP`,
         detail: msg(
-          "Plain HTTP to another machine; Fox won't send it a sign-in. Fox still holds its sign-in.",
+          "Plain HTTP to another computer; Fox won't send it a sign-in. Fox still holds its sign-in.",
         ),
       };
     case "unreachable":
@@ -622,12 +622,12 @@ export function mcpServerNoteCopy(
     case "local":
       return {
         label: msg({ context: "MCP server runs locally as a command" })`Local`,
-        detail: msg("Runs on this machine."),
+        detail: msg("Runs on this computer."),
       };
     case "insecure":
       return {
         label: msg({ context: "MCP server uses unencrypted HTTP" })`Plain HTTP`,
-        detail: msg("Plain HTTP to another machine; Fox won't send it a sign-in."),
+        detail: msg("Plain HTTP to another computer; Fox won't send it a sign-in."),
       };
     case "turned-off":
       return {

@@ -25,14 +25,14 @@ export function EnvironmentContextChip(props: {
         <ContextChip
           kind="environment"
           tabIndex={0}
-          aria-label={gt`Machine, ${{ label }}`}
+          aria-label={gt`Computer, ${{ label }}`}
           data-markdown-copy={props.copyMarkdown}
         >
           <EnvironmentMachineIcon kind={machineKind} />
           <ContextChipLabel>{label}</ContextChipLabel>
         </ContextChip>
       }
-      label={knownLabel !== null ? gt`Fox environment` : gt`Machine not in this app`}
+      label={knownLabel !== null ? gt`Fox computer` : gt`Computer not in this app`}
     />
   );
 }

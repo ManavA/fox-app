@@ -1486,10 +1486,10 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Environment unavailable`,
+          title: gt`Computer unavailable`,
           description: environment
             ? gt`${{ environment: environment.label }} is not connected.`
-            : gt`The selected environment is not connected.`,
+            : gt`The selected computer is not connected.`,
         }),
       );
       return;
@@ -1553,7 +1553,7 @@ function OpenCommandPaletteDialog(props: {
   const addProjectEnvironmentGroups = [
     {
       value: "environments",
-      label: gt`Environments`,
+      label: gt`Computers`,
       items: addProjectEnvironmentItems,
     },
   ];
@@ -1598,8 +1598,8 @@ function OpenCommandPaletteDialog(props: {
                 kind: "action",
                 value: "action:add-project:connect-environment",
                 searchTerms: ["connect", "environment", "connection", "settings"],
-                title: gt`Connect an environment`,
-                description: gt`No connected environment can add a project`,
+                title: gt`Connect a computer`,
+                description: gt`No connected computer can add a project`,
                 icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
                 keepOpen: true,
                 run: async () => {
@@ -1666,7 +1666,7 @@ function OpenCommandPaletteDialog(props: {
       groups: [
         { value: "new-tab:project", label: gt`New tab`, items },
         ...(tabLaunch.hasWorktree
-          ? [{ value: "new-tab:worktree", label: gt`New worktree`, items: worktreeItems }]
+          ? [{ value: "new-tab:worktree", label: gt`New folder copy`, items: worktreeItems }]
           : []),
       ],
     });
@@ -2137,7 +2137,7 @@ function OpenCommandPaletteDialog(props: {
         kind: "action",
         value: "action:checkout-menu",
         searchTerms: ["checkout", "open in editor", "finder", "scripts", "project actions"],
-        title: gt`Checkout`,
+        title: gt`Folder`,
         icon: <FolderIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           runAfterCommandPalette(() => {
@@ -2855,10 +2855,10 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Environment unavailable`,
+          title: gt`Computer unavailable`,
           description: environment
             ? gt`${{ environment: environment.label }} is not connected.`
-            : gt`The selected environment is not connected.`,
+            : gt`The selected computer is not connected.`,
         }),
       );
       return;
@@ -3161,10 +3161,10 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Environment unavailable`,
+          title: gt`Computer unavailable`,
           description: browseEnvironment
             ? gt`${{ environment: browseEnvironment.label }} is not connected.`
-            : gt`The selected environment is not connected.`,
+            : gt`The selected computer is not connected.`,
         }),
       );
       return;
@@ -3480,7 +3480,7 @@ function OpenCommandPaletteDialog(props: {
       ? null
       : {
           value: "new-project-machines",
-          label: gt`Environments`,
+          label: gt`Computers`,
           items: newProjectEnvironmentOptions.map((option) => ({
             ...buildEnvironmentItem(
               option,
@@ -4028,7 +4028,7 @@ function OpenCommandPaletteDialog(props: {
       );
       if (!selection) {
         if (workspaceFolder !== null) {
-          setWorkspaceFolderError(gt`Choose a folder on the chat's machine.`);
+          setWorkspaceFolderError(gt`Choose a folder on the chat's computer.`);
           return;
         }
         toastManager.add(
@@ -4042,7 +4042,7 @@ function OpenCommandPaletteDialog(props: {
       }
       if (workspaceFolder !== null) {
         if (selection.environmentId !== workspaceFolder.thread.environmentId) {
-          setWorkspaceFolderError(gt`Choose a folder on the chat's machine.`);
+          setWorkspaceFolderError(gt`Choose a folder on the chat's computer.`);
         } else {
           await submitBrowseFolder(selection.linuxPath, closeProjectView);
         }
@@ -4054,7 +4054,7 @@ function OpenCommandPaletteDialog(props: {
             stackedThreadToast({
               type: "error",
               title: gt`Clone failed`,
-              description: gt`Choose a folder in the environment the repository is cloned into.`,
+              description: gt`Choose a folder on the computer the repository is cloned into.`,
             }),
           );
           return;

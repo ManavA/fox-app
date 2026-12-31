@@ -63,7 +63,7 @@ export function macPermissionCardSetup(input: {
     notifications: {
       source: "app",
       name: m(msg("Notifications")),
-      purpose: m(msg("Fox tells you when an agent needs you or is done.")),
+      purpose: m(msg("Fox tells you when an agent needs you or has a new result.")),
       symbol: "bell.badge",
       page: `x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=${input.appId}`,
     },

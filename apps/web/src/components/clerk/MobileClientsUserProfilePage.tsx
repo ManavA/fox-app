@@ -131,7 +131,7 @@ export function MobileClientsUserProfilePage() {
   return (
     <ClerkUserProfilePage
       title={gt`Mobile clients`}
-      description={gt`Mobile devices that get notifications from your environments.`}
+      description={gt`Mobile devices that get notifications from your computers.`}
       action={
         <ClerkUserProfileRefreshButton
           isPending={devicesState.isPending}

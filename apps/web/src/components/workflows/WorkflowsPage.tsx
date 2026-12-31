@@ -323,7 +323,7 @@ export function WorkflowsPage() {
                 <SelectTrigger
                   size="sm"
                   className="w-auto max-w-72"
-                  aria-label={gt({ context: "a T3 Code server to pick" })`Environment`}
+                  aria-label={gt({ context: "a T3 Code server to pick" })`Computer`}
                 >
                   <SelectValue>{serverLabel}</SelectValue>
                 </SelectTrigger>
@@ -425,7 +425,7 @@ export function WorkflowsPage() {
           ) : away !== null ? (
             <WorkflowsEmpty
               title={gt`${{ name: away }} is not connected`}
-              description={gt`Its workflows show again when it reconnects. Pick another environment to see its runs.`}
+              description={gt`Its workflows show again when it reconnects. Pick another computer to see its runs.`}
             />
           ) : turnedOff ? (
             <WorkflowsEmpty
@@ -457,8 +457,8 @@ export function WorkflowsPage() {
             />
           ) : environmentId === null ? (
             <WorkflowsEmpty
-              title={gt`No environment connected`}
-              description={gt`Connect an environment to see its workflow runs.`}
+              title={gt`No computer connected`}
+              description={gt`Connect a computer to see its workflow runs.`}
             />
           ) : (
             <WorkflowInbox

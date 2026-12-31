@@ -522,7 +522,7 @@ function SidebarUpdateControl() {
       rows={everything.rows}
       notes={[
         ...(manualVersion
-          ? [gt`Update Fox to ${{ version: manualVersion }} manually on this machine.`]
+          ? [gt`Update Fox to ${{ version: manualVersion }} manually on this computer.`]
           : []),
         ...(everything.uncheckedProvidersNote === null ? [] : [everything.uncheckedProvidersNote]),
       ]}

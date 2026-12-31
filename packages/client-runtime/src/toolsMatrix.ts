@@ -572,8 +572,8 @@ export function toolRowNote(
               ? msg`Unreachable on ${{ environment: failed[0]!.label }}`
               : msg`Failed to start on ${{ environment: failed[0]!.label }}`
             : unreachable
-              ? msg`Unreachable on ${{ count: failed.length }} environments`
-              : msg`Failed to start on ${{ count: failed.length }} environments`,
+              ? msg`Unreachable on ${{ count: failed.length }} computers`
+              : msg`Failed to start on ${{ count: failed.length }} computers`,
     };
   }
   const signIn = matrixSignInNote(row, online);
@@ -667,11 +667,11 @@ const managedLock = (environment: ToolsEnvironment, path: string): ToolLock | nu
 const permissionLock = (environment: ToolsEnvironment): ToolLock | null =>
   environment.canManage && environment.canWriteSettings
     ? null
-    : msg("This connection lacks permission to change settings on the selected environment.");
+    : msg("This connection lacks permission to change settings on the selected computer.");
 
 const scopeLock = (projectSelected: boolean): ToolLock | null =>
   projectSelected
-    ? msg("These servers apply to the whole environment. Select All projects to change them.")
+    ? msg("These servers apply to the whole computer. Select All projects to change them.")
     : null;
 
 /** Why T3's config for this cell can't be changed, or null when it can. */
@@ -1316,8 +1316,8 @@ export const toolAgentWhere = ({ environments }: ToolAgent): string | Msg =>
     : msg`${plural(
         { count: environments.length },
         {
-          one: part`${{ count: environments.length }} environment`,
-          other: part`${{ count: environments.length }} environments`,
+          one: part`${{ count: environments.length }} computer`,
+          other: part`${{ count: environments.length }} computers`,
         },
       )}`;
 
@@ -1331,7 +1331,7 @@ export const toolAgentsCopy = (row: ToolRow, projectSelected: boolean): Readonly
   )
     ? [
         msg(
-          "Turning it off for an environment stops Claude, Codex and GitHub Copilot from loading it there. Other agents still do.",
+          "Turning it off for a computer stops Claude, Codex and GitHub Copilot from loading it there. Other agents still do.",
         ),
       ]
     : []),

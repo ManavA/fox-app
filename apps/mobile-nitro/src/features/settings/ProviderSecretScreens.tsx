@@ -60,7 +60,7 @@ function useFormSave(environmentId: EnvironmentId, instanceId: ProviderInstanceI
       dismissKeyboard();
       const editor = readProviderEditor(environmentId, instanceId);
       if (editor === undefined) {
-        setProblem(m(msg("The environment is not connected. Reconnect it and try again.")));
+        setProblem(m(msg("The computer is not connected. Reconnect it and try again.")));
         return;
       }
       const settled = settle(editor.description);
@@ -259,7 +259,7 @@ function SecretCheckSection(props: {
       problem={result?.resolved === false ? result.text : undefined}
       footer={
         !canCheck
-          ? m(msg("You cannot check secrets on this environment"))
+          ? m(msg("You cannot check secrets on this computer"))
           : result?.resolved
             ? result.text
             : m(msg("Check that the secret resolves"))

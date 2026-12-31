@@ -183,7 +183,7 @@ export class ThreadPinningUnsupportedError extends Schema.TaggedError<ThreadPinn
 
   get i18nMessage(): MarkedText {
     return [
-      msg("This environment's server does not support pinning yet. Update the server to use Pin."),
+      msg("This computer's server does not support pinning yet. Update the server to use Pin."),
     ];
   }
 }
@@ -202,7 +202,7 @@ export class ThreadPinReorderUnsupportedError extends Schema.TaggedError<ThreadP
   get i18nMessage(): MarkedText {
     return [
       msg(
-        "This environment's server does not support reordering pinned chats yet. Update the server to reorder pins.",
+        "This computer's server does not support reordering pinned chats yet. Update the server to reorder pins.",
       ),
     ];
   }
@@ -220,7 +220,7 @@ export class ThreadActiveReorderUnsupportedError extends Schema.TaggedError<Thre
   }
 
   get i18nMessage(): MarkedText {
-    return [msg("Update this environment's server to reorder active chats.")];
+    return [msg("Update this computer's server to reorder active chats.")];
   }
 }
 
@@ -741,10 +741,10 @@ export function useThreadActions() {
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
           [
-            m(msg("This chat is the only one linked to this worktree:")),
+            m(msg("This chat is the only one linked to this folder copy:")),
             displayWorktreePath ?? orphanedWorktreePath,
             "",
-            m(msg("Delete the worktree too?")),
+            m(msg("Delete the folder copy too?")),
           ].join("\n"),
           { variant: "destructive" },
         ),
@@ -865,7 +865,7 @@ export function useThreadActions() {
       : AsyncResult.failure(
           Cause.fail(
             new EnvironmentAuthorizationError({
-              message: m(msg("This connection can no longer remove worktrees.")),
+              message: m(msg("This connection can no longer remove folder copies.")),
               requiredScope: AuthSourceControlWriteScope,
             }),
           ),
@@ -900,8 +900,8 @@ export function useThreadActions() {
         stackedThreadToast({
           type: "error",
           title: removalFailed
-            ? m(msg("Failed to delete worktree"))
-            : m(msg("Worktree deleted, but Git status refresh failed")),
+            ? m(msg("Failed to delete folder copy"))
+            : m(msg("Folder copy deleted, but Git status refresh failed")),
           description: removalFailed
             ? m(
                 msg`Could not remove ${{ path: displayWorktreePath ?? orphanedWorktreePath }}. ${{ message }}`,
@@ -1052,7 +1052,7 @@ export function useThreadActions() {
       action: "Settled",
       claim: action,
       undo: () => runUndoPlan(target, undoPlan),
-      failureTitle: msg("Failed to undo settle"),
+      failureTitle: msg("Could not undo"),
     });
     return result;
   };

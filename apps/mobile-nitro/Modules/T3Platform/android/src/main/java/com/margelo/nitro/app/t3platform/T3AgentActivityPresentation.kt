@@ -25,7 +25,7 @@ internal enum class ActivityPhase(
   APPROVAL("Approval", "Approval needed", "Approve", "Approve", "#D97706", "#FCD34D"),
   INPUT("Input", "Question for you", "Answer", "Answer", "#4F46E5", "#A5B4FC"),
   STALE("Waiting", "Waiting for an update", "Waiting", "Open", "#64748B", "#94A3B8"),
-  COMPLETED("Done", "Finished", "Done", "Open", "#059669", "#6EE7B7"),
+  COMPLETED("New result", "Finished", "New result", "Open", "#059669", "#6EE7B7"),
   FAILED("Failed", "Failed", "Failed", "Open", "#DC2626", "#FCA5A5");
 
   val needsUser get() = this == APPROVAL || this == INPUT
@@ -93,7 +93,7 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
   }
 
   val chip = when {
-    !active -> if (phase == ActivityPhase.FAILED) "Failed" else "Done"
+    !active -> if (phase == ActivityPhase.FAILED) "Failed" else "New result"
     phase == null -> data["activity_chip"]?.takeIf { it.isNotBlank() }?.take(7) ?: "Active"
     phase == ActivityPhase.RUNNING && activeCount > 1 ->
       "${if (activeCount > 9) "9+" else activeCount} live"

@@ -105,7 +105,7 @@ function BoringSidebarRow() {
     <SettingsRow
       {...searchableSetting("boring-sidebar")}
       devicePreference
-      description={gt`Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Settled stay below the folders.`}
+      description={gt`Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Done stay below the folders.`}
       control={
         <Switch
           checked={settings.boringSidebarEnabled}
@@ -364,7 +364,7 @@ function GuestLinksRow() {
       description={
         <T>
           Share a chat with a guest who watches it live in a browser and sends messages you approve.
-          Needs Fox Connect: sign in and link this machine in{" "}
+          Needs Fox Connect: sign in and link this computer in{" "}
           <Link to="/settings/access" className="underline underline-offset-2">
             Sharing & access
           </Link>
@@ -507,13 +507,13 @@ function FastWorktreeCheckoutRow() {
       serverScoped
       {...searchableSetting("worktree-fast-checkout")}
       settingKeys={["fastWorktreeCheckout"]}
-      description={gt`On Windows and Linux, prepares a new chat’s worktree while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new worktrees from a cached checkout, which is deleted when you turn this off.`}
+      description={gt`On Windows and Linux, prepares a new chat’s folder copy while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new folder copies from a cached folder, which is deleted when you turn this off.`}
       control={
         <ScopedSwitch
           settingKeys={["fastWorktreeCheckout"]}
           checked={settings.fastWorktreeCheckout}
           onCheckedChange={(checked) => updateSettings({ fastWorktreeCheckout: Boolean(checked) })}
-          aria-label={gt`Fast worktree checkout`}
+          aria-label={gt`Fast folder copies`}
         />
       }
     />

@@ -347,10 +347,10 @@ export function ConnectionEnvironmentRow(props: {
     }
     const error = squashAtomCommandFailure(result);
     void showAlert(
-      mNow(msg("Could not update environment")),
+      mNow(msg("Could not update computer")),
       error instanceof Error
         ? (errorDisplayMessage(error, mNow) ?? error.message)
-        : mNow(msg("The environment could not be updated.")),
+        : mNow(msg("The computer could not be updated.")),
     );
   };
 
@@ -804,20 +804,20 @@ export function CloudEnvironmentRows(props: {
       ) : discovery.refreshing ? (
         <Card padding={24}>
           <Text fontSize={14} color={theme.secondary} layout={{ alignSelf: "center" }}>
-            {m(msg("Loading linked cloud environments."))}
+            {m(msg("Loading linked cloud computers."))}
           </Text>
         </Card>
       ) : discoveryError !== null ? null : (
         <Card padding={20}>
           <Text fontSize={14} color={theme.secondary}>
-            {m(msg("No additional linked cloud environments."))}
+            {m(msg("No additional linked cloud computers."))}
           </Text>
         </Card>
       )}
       {discoveryError !== null && !discovery.refreshing ? (
         <Card padding={20}>
           <Text fontSize={16} fontWeight="bold" color={theme.foreground}>
-            {m(msg`Could not load ${{ product: "Fox Connect" }} environments`)}
+            {m(msg`Could not load ${{ product: "Fox Connect" }} computers`)}
           </Text>
           <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
             {errorDisplayMessage(discoveryError, m) ?? discoveryError.message}

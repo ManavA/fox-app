@@ -191,7 +191,7 @@ export function ThreadRowsScreen() {
   const preferences = useAtomValue(preferencesAtom);
   const swipes = preferences.threadSwipes;
   const swipeLabels = {
-    settle: m(msg({ context: "verb, thread action" })`Settle`),
+    settle: m(msg({ context: "verb, thread action" })`Mark done`),
     pin: m(msg({ context: "verb, thread action" })`Pin`),
     "copy-thread": m(msg("Copy chat")),
     "mark-unread": m(msg("Mark unread")),
@@ -409,7 +409,7 @@ export function ThreadRowsScreen() {
                   numberOfLines={1}
                   iosRenderer="core-text"
                 >
-                  {value ? m(msg("Multiple environments")) : m(msg("One environment"))}
+                  {value ? m(msg("Multiple computers")) : m(msg("One computer"))}
                 </Text>
               </Pressable>
             );

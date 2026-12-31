@@ -220,10 +220,10 @@ export function NotificationsScreen() {
 
       if (someUnsupported) {
         void showAlert(
-          mNow(msg("Some environments need an update")),
+          mNow(msg("Some computers need an update")),
           mNow(
             msg(
-              "The device preference was saved. Update older environment servers to apply the setting there.",
+              "The device preference was saved. Update older computer servers to apply the setting there.",
             ),
           ),
         );
@@ -234,10 +234,10 @@ export function NotificationsScreen() {
               ? mNow(msg("Ongoing activity enabled"))
               : mNow(msg("Live Activities enabled")),
             environmentCount > 0
-              ? mNow(msg("Agent activity updates are enabled for eligible environments."))
+              ? mNow(msg("Agent activity updates are enabled for eligible computers."))
               : mNow(
                   msg(
-                    "Agent activity updates are enabled. Add an environment to start receiving updates.",
+                    "Agent activity updates are enabled. Add a computer to start receiving updates.",
                   ),
                 ),
           );
@@ -253,7 +253,7 @@ export function NotificationsScreen() {
     } catch (error) {
       if (isLiveActivityEnvironmentUpdateError(error)) {
         void showAlert(
-          mNow(msg("Some environments were updated")),
+          mNow(msg("Some computers were updated")),
           mNow(
             msg`The device setting was not saved. The new setting was applied to: ${{ environments: error.updatedEnvironments.join(", ") }}.`,
           ),
@@ -308,7 +308,7 @@ export function NotificationsScreen() {
         <ToggleRow
           title={m(msg("Device Notifications"))}
           description={m(
-            msg("Approvals, questions and finished work, from every environment on your account"),
+            msg("Approvals, questions and finished work, from every computer on your account"),
           )}
           value={permission === "checking" ? null : permission === "granted" && notificationsReady}
           disabled={!accountLoaded || requesting}

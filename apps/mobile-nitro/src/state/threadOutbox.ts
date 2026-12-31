@@ -485,7 +485,7 @@ async function pullRequestWorkspace(chat: QueuedNewChat, signal: AbortSignal) {
       chat,
       mNow(
         msg(
-          "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
+          "The PR folder copy has local changes and could not update to the PR head. Resolve them before trying again.",
         ),
       ),
     );

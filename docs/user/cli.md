@@ -27,21 +27,21 @@ See [Install Fox](./install.md#command-line) for installation. The desktop app b
 
 ## Chats, projects, and workflows
 
-| Command            | Description                                                                                                                                                                                                                                               |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fox-app thread`   | Script chats on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`; supports `--wait`, `--json`, `--worktree`, `--local`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
-| `fox-app project`  | Manage projects on the host (e.g. `fox-app project add <path> --track <folder>`).                                                                                                                                                                         |
-| `fox-app swarm`    | Start and follow groups of agents (`start`, `list`, `wait`, `send`, `read`, `stop`). See [Agent groups](./subagents.md#agent-groups).                                                                                                                     |
-| `fox-app workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                    |
+| Command            | Description                                                                                                                                                                                                                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fox-app thread`   | Script chats on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`; supports `--wait`, `--json`, `--worktree`, `--local`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-fox-app-thread). |
+| `fox-app project`  | Manage projects on the host (e.g. `fox-app project add <path> --track <folder>`).                                                                                                                                                                              |
+| `fox-app swarm`    | Start and follow groups of agents (`start`, `list`, `wait`, `send`, `read`, `stop`). See [Agent groups](./subagents.md#agent-groups).                                                                                                                          |
+| `fox-app workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                         |
 
-## Environments, auth, themes, and policy
+## Computers, auth, themes, and policy
 
-| Command               | Description                                                                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `fox-app environment` | Name this environment on every device (`fox-app environment name "Big Box"`, `--reset`), or link peer environments (`link <addr> --pairing-code <code> --access <mode>`, `--from <file>`). |
-| `fox-app auth`        | Manage pairing codes, sessions, and T3 Connect device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`).                                     |
-| `fox-app theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                        |
-| `fox-app policy`      | Validate, inspect, sign, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`, `sign`).                                    |
+| Command               | Description                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fox-app environment` | Name this computer on every device (`fox-app environment name "Big Box"`, `--reset`), or link peer computers (`link <addr> --pairing-code <code> --access <mode>`, `--from <file>`). |
+| `fox-app auth`        | Manage pairing codes, sessions, and T3 Connect device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`).                               |
+| `fox-app theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#computer-themes).                                                                     |
+| `fox-app policy`      | Validate, inspect, sign, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`, `sign`).                              |
 
 ## Diagnostics and maintenance
 

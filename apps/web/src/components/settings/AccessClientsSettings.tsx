@@ -179,7 +179,7 @@ export function AccessClientsSettings(props: {
       <SettingsSection
         id={ALL_CLIENTS_SECTION_ID}
         title={gt`Clients`}
-        description={gt`Every device and browser that can connect, and when each environment last saw it.`}
+        description={gt`Every device and browser that can connect, and when each computer last saw it.`}
         headerAction={
           <div className="flex flex-wrap items-center justify-end gap-2">
             {single === null ? null : (
@@ -237,7 +237,7 @@ export function AccessClientsSettings(props: {
             description={gt`Couldn't check who has access`}
             status={
               <span className="block text-destructive">
-                {errorDisplayMessage(failure?.error, m) ?? gt`The environment request failed.`}
+                {errorDisplayMessage(failure?.error, m) ?? gt`The computer request failed.`}
               </span>
             }
             control={
@@ -606,7 +606,7 @@ function ClientDetails(props: {
           <DialogDescription>
             {props.clientKey.startsWith("link:")
               ? gt`This pairing link has been used, revoked, or has expired.`
-              : gt`This client isn't listed by any connected environment.`}
+              : gt`This client isn't listed by any connected computer.`}
           </DialogDescription>
         </DialogHeader>
         {dialog}
@@ -654,7 +654,7 @@ function ClientDetails(props: {
         <DialogDescription>
           {row.kind === "sessions" && row.places.length > 1
             ? gt`Separate sessions with the same name`
-            : gt`What each environment says about this client`}
+            : gt`What each computer says about this client`}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
@@ -696,7 +696,7 @@ function ClientDetails(props: {
             variant="destructive-outline"
             onClick={() => revokeOn(revocation, revocation.targets)}
           >
-            {gt`Revoke on ${{ count: revocation.targets.length }} environments`}
+            {gt`Revoke on ${{ count: revocation.targets.length }} computers`}
           </Button>
         </DialogFooter>
       ) : null}

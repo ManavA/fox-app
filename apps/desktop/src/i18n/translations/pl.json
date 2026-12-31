@@ -59,7 +59,7 @@
   ],
   "6a64649936565fad": ["Usługa w tle Fox korzysta z tego katalogu domowego T3 (PID ", ["pid"], ", port ", ["port"], ", wersja ", ["version"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."],
   "c597c4e9191d57bb": ["Usługa w tle Fox korzysta z tego katalogu domowego T3 (PID ", ["pid"], ", port ", ["port"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."],
-  "f6531366d36576d2": [
+  "cd55cb4ce226d310": [
     "Inny serwer Fox (na przykład `fox-app serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego T3 (PID ",
     ["pid"],
     ", port ",
@@ -68,15 +68,15 @@
     ["version"],
     "). Jeśli aplikacja Fox na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "4f1724241c81939f": [
+  "d595fd069aaf760d": [
     "Inny serwer Fox (na przykład `fox-app serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego T3 (PID ",
     ["pid"],
     ", port ",
     ["port"],
     "). Jeśli aplikacja Fox na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "98f22d2462790e6b": "Wyłączyć środowisko lokalne?",
-  "bee84022401eda79": "Usługa w tle już działa, więc Fox nie może uruchomić własnego serwera. Usługa będzie nadal działać i możesz się z nią połączyć w sekcji Ustawienia → Środowiska.",
+  "f087a8c668603e77": "Wyłączyć środowisko lokalne?",
+  "c773dcef109defe7": "Usługa w tle już działa, więc Fox nie może uruchomić własnego serwera. Usługa będzie nadal działać i możesz się z nią połączyć w sekcji Ustawienia → Środowiska.",
   "ef38662af2745542": "Wyłącz i otwórz",
   "94d4edac4845ac31": ["Fox kontroluje ", ["app"]],
   "92364f37f5b4bbbd": "Wstrzymano, gdy używasz wskaźnika",
@@ -105,7 +105,7 @@
   "47fc369e9a4a7dd4": "Pełny dostęp do dysku",
   "ef12f05d3e016fff": "Agenci mogą czytać foldery chronione przez macOS bez pytania za każdym razem.",
   "09c824c2dfe2fb8c": "Powiadomienia",
-  "6b4fe234cf542f84": "Fox powiadomi Cię, gdy agent Cię potrzebuje lub skończy.",
+  "16a43297751027cd": "Fox powiadomi Cię, gdy agent Cię potrzebuje lub skończy.",
   "9b71ef8d48c55e91": "Mikrofon",
   "95575a5203c93865": "Tylko do dyktowania. Możesz to pominąć.",
   "aeb01164f1817aea": "Przyznaj",
@@ -240,12 +240,13 @@
   "e70c04e71faf3b55": "Powiększanie",
   "212f81a832f97856": "Umieść wszystkie na wierzchu",
   "b6cdad5a66a21f36": "Pomoc",
+  "2a4da5eaa81170a7": "Pomoc Foxa",
   "cfbdf75fdb0c8102": "Własny interfejs",
   "9a04aba67a35c741": "Fox wczyta ten interfejs przy uruchomieniu. W każdej chwili możesz wrócić do wbudowanego interfejsu w menu Widok.",
   "8186594f19285dea": "Adres URL serwera deweloperskiego lub folder kompilacji",
   "d0e24bc088b596e9": "Przeglądaj…",
   "823f1de841139edb": "Używaj tylko zaufanego kodu.",
-  "bcc8af7701664bbc": "Ten interfejs i jego przyszłe wersje mogą uzyskiwać dostęp do połączonych środowisk i uruchamiać polecenia z Twoimi uprawnieniami.",
+  "ac6d521f3bcf2857": "Ten interfejs i jego przyszłe wersje mogą uzyskiwać dostęp do połączonych środowisk i uruchamiać polecenia z Twoimi uprawnieniami.",
   "913be9aaf7c9ef7c": "Używasz na własne ryzyko. Odpowiedzialność T3 Tools jest ograniczona.",
   "5b9857a9cd0e7a6f": "Warunki korzystania z usługi",
   "da5fddb339325f89": "Przewodnik po własnych interfejsach",

@@ -214,7 +214,7 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
     ));
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
-      <NavigationBar title={{ text: m(msg("Environment")) }} />
+      <NavigationBar title={{ text: m(msg("Computer")) }} />
       <ScrollPage paddingTop={16} paddingBottom={24} paddingHorizontal={16}>
         {pinnedTargets.length > 0 ? (
           <View layout={{ gap: 20 }}>
@@ -228,7 +228,7 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
               <GroupedSection
                 key="other"
                 title={m(
-                  msg({ context: "section heading for unpinned environments" })`Other environments`,
+                  msg({ context: "section heading for unpinned environments" })`Other computers`,
                 )}
               >
                 {renderRows(otherTargets)}

@@ -83,7 +83,7 @@ export function ProviderSetupSection(
     return (
       <SettingsRow
         title={gt`Update required`}
-        description={gt`Update this environment to manage ${{ name }}.`}
+        description={gt`Update this computer to manage ${{ name }}.`}
       />
     );
   }

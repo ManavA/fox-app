@@ -426,9 +426,7 @@ it("keeps a stashed thread mention from an unlinked environment in the stash", a
   });
 
   await vi.waitFor(() => {
-    expect(document.body.textContent).toContain(
-      "Stashed chat mentions belong to another environment",
-    );
+    expect(document.body.textContent).toContain("Stashed chat mentions belong to another computer");
   });
   expect(usePromptStashStore.getState().entries.map((stashed) => stashed.prompt)).toEqual([
     "Compare with the other thread",

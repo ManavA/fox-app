@@ -72,7 +72,7 @@ export function KeyboardScreen() {
         <GroupedRow title={m(msg("Open terminal"))} detail="⇧⌘T" />
         <GroupedRow title={m(msg("Review changes"))} detail="⇧⌘R" />
         <GroupedRow title={m(msg("Copy PR link or chat"))} detail="⇧⌘C" />
-        <GroupedRow title={m(msg("Next machine"))} detail="⇧⌘H" />
+        <GroupedRow title={m(msg("Next computer"))} detail="⇧⌘H" />
       </GroupedSection>
     </SettingsPage>
   );

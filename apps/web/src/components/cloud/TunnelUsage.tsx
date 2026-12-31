@@ -137,7 +137,7 @@ export function TunnelLimitAlert({
           ? gt`Switch to Tailscale or get more tunnels by linking your T3 Chat sub (sorry!)`
           : upgrade
             ? gt`Switch to Tailscale or get more tunnels by upgrading your T3 Chat sub (sorry!)`
-            : gt`Switch to Tailscale or deregister an environment you no longer use (sorry!)`}
+            : gt`Switch to Tailscale or deregister a computer you no longer use (sorry!)`}
       </AlertDescription>
       {action ? <AlertAction>{action}</AlertAction> : null}
     </Alert>

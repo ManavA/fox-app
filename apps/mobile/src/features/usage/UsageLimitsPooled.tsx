@@ -596,8 +596,8 @@ export function UsageLimitsSection({
       quotaSources.length === 0 ? (
         <Text className="py-12 text-center text-base text-foreground-muted">
           {selected.size === 0
-            ? gt`Select an environment to see limits.`
-            : gt`No provider on the selected environments reports subscription limits.`}
+            ? gt`Select a computer to see limits.`
+            : gt`No provider on the selected computers reports subscription limits.`}
         </Text>
       ) : null}
       {quotaSources.map((source) => (
@@ -780,7 +780,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
       >
         {!account || !window ? (
           <Text className="text-base text-foreground-muted">
-            <T>This account is no longer reporting limits on the selected environments.</T>
+            <T>This account is no longer reporting limits on the selected computers.</T>
           </Text>
         ) : (
           <>

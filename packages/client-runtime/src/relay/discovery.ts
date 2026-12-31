@@ -81,7 +81,7 @@ function validateStatus(
     return Effect.fail(
       new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(msg("Relay returned status for a different environment.")),
+        ...translatableDetail(msg("Relay returned status for a different computer.")),
       }),
     );
   }
@@ -93,7 +93,7 @@ function validateStatus(
     return Effect.fail(
       new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(msg("Relay returned status for a different environment endpoint.")),
+        ...translatableDetail(msg("Relay returned status for a different computer endpoint.")),
       }),
     );
   }
@@ -104,7 +104,7 @@ function validateStatus(
     return Effect.fail(
       new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(msg("Relay returned a descriptor for a different environment.")),
+        ...translatableDetail(msg("Relay returned a descriptor for a different computer.")),
       }),
     );
   }

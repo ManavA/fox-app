@@ -151,7 +151,7 @@ describe("the list of runs", () => {
       "Paused: build: exit 1",
     );
     expect(told({ status: "completed", endedAt: at(1), result: { merged: "ba6ac73" } })).toBe(
-      "Done: merged: ba6ac73",
+      "Finished: merged: ba6ac73",
     );
     expect(told({ status: "cancelled", endedAt: at(1), detail: "superseded" })).toBe(
       "Cancelled: superseded",

@@ -68,7 +68,7 @@ import { SourceControlSections } from "./SourceControlScreens.tsx";
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
   threads: msg({ context: "settings page title" })`Chats`,
   "source-control": msg("Source control & issues"),
-  worktrees: msg("Worktrees"),
+  worktrees: msg("Folder copies"),
   maintenance: msg("Maintenance"),
 };
 
@@ -102,17 +102,17 @@ const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
   {
     value: null,
     title: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or the current checkout."),
+    description: msg("Use the repository's t3.json, or the current folder."),
   },
   {
     value: "local",
-    title: msg("Current checkout"),
+    title: msg("Project folder"),
     description: msg("Start new chats in the existing workspace."),
   },
   {
     value: "worktree",
-    title: msg("New worktree"),
-    description: msg("Give each new chat a separate checkout."),
+    title: msg("New folder copy"),
+    description: msg("Give each new chat a separate folder."),
   },
 ];
 
@@ -350,8 +350,8 @@ function BranchNamingSettings(props: {
     <GroupedSection
       title={
         props.mode === null
-          ? `${m(msg("Worktree branch naming"))} · ${m(msg("Mixed"))}`
-          : m(msg("Worktree branch naming"))
+          ? `${m(msg("Folder copy branch naming"))} · ${m(msg("Mixed"))}`
+          : m(msg("Folder copy branch naming"))
       }
       {...(props.footer === undefined ? {} : { footer: props.footer })}
     >
@@ -561,8 +561,8 @@ export function ServerSettingsScreen() {
             {scopeConfigPending
               ? m(msg("Loading…"))
               : projectSelected
-                ? m(msg("Select a project with a checkout on a connected environment."))
-                : m(msg("Connect an environment to change its settings."))}
+                ? m(msg("Select a project with a folder on a connected computer."))
+                : m(msg("Connect a computer to change its settings."))}
           </Note>
         </SettingsPage>
       </View>
@@ -771,15 +771,15 @@ export function ServerSettingsScreen() {
               </GroupedSection>
             ) : null}
             {autoSettleRef !== null ? (
-              <GroupedSection title={m(msg("Auto-settle"))}>
+              <GroupedSection title={m(msg("Done by itself"))}>
                 <ToggleRow
-                  title={m(msg("Auto-settle merged chats"))}
+                  title={m(msg("Merged chats are done"))}
                   value={autoSettleRef.settings.sidebarAutoSettleOnMerge}
                   disabled={disabledFor("sidebarAutoSettleOnMerge")}
                   onChange={(value) => write({ sidebarAutoSettleOnMerge: value })}
                 />
                 <ToggleRow
-                  title={m(msg("Auto-settle inactive chats"))}
+                  title={m(msg("Quiet chats are done"))}
                   value={afterDays !== null}
                   disabled={disabledFor("sidebarAutoSettleAfterDays")}
                   onChange={(value) =>
@@ -812,7 +812,7 @@ export function ServerSettingsScreen() {
               </GroupedSection>
             ) : null}
             {!pending && autoSettleSync !== null && autoSettleSync.mismatches.length > 0 ? (
-              <GroupedSection title={m(msg("Across environments"))}>
+              <GroupedSection title={m(msg("Across computers"))}>
                 <View layout={{ gap: 10, padding: 18 }}>
                   <Text fontSize={16} color={theme.foreground}>
                     {m(msg("Auto-settle defaults differ"))}
@@ -925,7 +925,7 @@ export function ServerSettingsScreen() {
 
         {page === "worktrees" ? (
           <>
-            <GroupedSection title={m(msg("New worktrees"))}>
+            <GroupedSection title={m(msg("New folder copies"))}>
               {toggle(
                 "newWorktreesStartFromOrigin",
                 m(msg("Start from remote")),
@@ -936,7 +936,12 @@ export function ServerSettingsScreen() {
                 ),
               )}
             </GroupedSection>
-            {choices("worktreeSubmodules", m(msg("Worktree submodules")), SUBMODULE_CHOICES, true)}
+            {choices(
+              "worktreeSubmodules",
+              m(msg("Folder copy submodules")),
+              SUBMODULE_CHOICES,
+              true,
+            )}
             <BranchNamingSettings
               key={targetsKey}
               mode={uniform("branchNamingMode")}
@@ -1002,7 +1007,7 @@ function MaintenanceSections(props: {
         />
       )}
       {props.projectSelected ? null : (
-        <GroupedSection title={m(msg("Manage environments"))}>
+        <GroupedSection title={m(msg("Manage computers"))}>
           {props.targets.map((target) => (
             <GroupedRow
               key={target.environmentId}

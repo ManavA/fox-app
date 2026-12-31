@@ -239,7 +239,7 @@ export function linkAnswerRefusalText(
   switch (reason) {
     case "off":
       return m(
-        msg`${{ computer }} does not let this computer answer. Turn it on there in Settings, Environments.`,
+        msg`${{ computer }} does not let this computer answer. Turn it on there in Settings, Computers.`,
       );
     case "not_ours":
       return m(msg`This computer did not start this work. Answer on ${{ computer }}.`);

@@ -272,7 +272,7 @@ function ZipArchiveSession(props: {
           setState({
             status: "failed",
             title: mNow(msg("Couldn't download this ZIP")),
-            detail: mNow(msg("Check the connection to this environment and try again.")),
+            detail: mNow(msg("Check the connection to this computer and try again.")),
             retry: true,
           });
         }

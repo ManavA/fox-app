@@ -498,7 +498,7 @@ export async function startNewChat(input: {
   const modelSelection =
     settings.modelSelection ?? defaultNewThreadModel(config, project, lastModel);
   if (modelSelection === null) {
-    return { failure: mNow(msg("No model is available on this environment.")) };
+    return { failure: mNow(msg("No model is available on this computer.")) };
   }
   const runtimeMode =
     settings.runtimeMode !== undefined &&

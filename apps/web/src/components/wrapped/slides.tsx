@@ -1982,7 +1982,7 @@ export function MachinesSlide({ report, vp }: SlideProps) {
                 >
                   {machine.id === "others" ? (
                     <T>
-                      <Var>{format.count(machine.count, locale)}</Var> more machines
+                      <Var>{format.count(machine.count, locale)}</Var> more computers
                     </T>
                   ) : (
                     machine.label

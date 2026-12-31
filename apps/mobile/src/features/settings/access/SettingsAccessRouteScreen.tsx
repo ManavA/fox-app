@@ -91,8 +91,8 @@ export function SettingsAccessRouteScreen({
           {environments.length === 1 && offline !== null
             ? messages(offline)
             : availableTargets.length === 0
-              ? gt`No connected environments.`
-              : gt`Use the filter above to select a connected environment.`}
+              ? gt`No connected computers.`
+              : gt`Use the filter above to select a connected computer.`}
         </Text>
       ) : (
         <>
@@ -124,8 +124,8 @@ export function SettingsAccessPermissionsRouteScreen() {
       {online.length === 0 ? (
         <Text className="px-2 text-base text-foreground-muted">
           {availableTargets.length === 0
-            ? gt`No connected environments.`
-            : gt`Use the filter above to select a connected environment.`}
+            ? gt`No connected computers.`
+            : gt`Use the filter above to select a connected computer.`}
         </Text>
       ) : (
         <PermissionTable environments={online} />
@@ -215,7 +215,7 @@ function NewPairingLink(props: { readonly environments: ReadonlyArray<AccessEnvi
   }
   return (
     <Menu
-      title={gt`Environment`}
+      title={gt`Computer`}
       actions={props.environments.map((environment) => ({
         id: environment.environmentId,
         title: environment.label,
@@ -291,7 +291,7 @@ function UnreadAccess(props: { readonly environments: ReadonlyArray<AccessEnviro
           onPress={() =>
             Dialog.alert(
               gt`Couldn't check who has access`,
-              errorDisplayMessage(failure?.error, messages) ?? gt`The environment request failed.`,
+              errorDisplayMessage(failure?.error, messages) ?? gt`The computer request failed.`,
               [
                 { text: gt`Close`, style: "cancel" },
                 { text: gt`Try again`, onPress: () => refreshAccess(environmentId) },

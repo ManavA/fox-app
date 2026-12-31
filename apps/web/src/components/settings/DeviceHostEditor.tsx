@@ -98,7 +98,7 @@ function DeviceHostEditorForm({
     targets.length === 1 ||
     (expandedChecks?.key === connectionKey ? expandedChecks.open : failed > 0);
   const checkSummary = checking
-    ? gt`Checking environments…`
+    ? gt`Checking computers…`
     : results
       ? failed
         ? gt`${plural(
@@ -126,10 +126,10 @@ function DeviceHostEditorForm({
             : gt`${plural(
                 { count: targets.length },
                 {
-                  other: part`Connect from ${{ count: targets.length }} selected environments.`,
+                  other: part`Connect from ${{ count: targets.length }} selected computers.`,
                 },
               )}`}{" "}
-          <T>Hosts on the same machine are skipped.</T>
+          <T>Hosts on the same computer are skipped.</T>
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
@@ -213,7 +213,7 @@ function DeviceHostEditorForm({
             </label>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            <T>Optional. Resolved separately on each environment.</T>
+            <T>Optional. Resolved separately on each computer.</T>
           </p>
         </details>
         <Collapsible

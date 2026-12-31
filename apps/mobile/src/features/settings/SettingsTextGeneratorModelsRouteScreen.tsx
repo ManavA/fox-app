@@ -123,7 +123,7 @@ export function SettingsTextGeneratorModelsRouteScreen({
             ) : cells.length === 0 ? (
               <EmptyState
                 title={gt`No models`}
-                detail={gt`Connect an environment that has this text generator turned on.`}
+                detail={gt`Connect a computer that has this text generator turned on.`}
                 variant="plain"
               />
             ) : problem !== null ? null : (

@@ -422,11 +422,11 @@ export function buildSidebarThreadMenuItems(
           state.isSettled
             ? {
                 id: "unsettle" as const,
-                label: resolve(msg({ context: "verb, un-settle the thread" })`Un-settle`),
+                label: resolve(msg({ context: "verb, un-settle the thread" })`Not done`),
               }
             : {
                 id: "settle" as const,
-                label: resolve(msg({ context: "verb, settle the thread" })`Settle`),
+                label: resolve(msg({ context: "verb, settle the thread" })`Mark done`),
               },
         ]
       : []),
@@ -470,7 +470,7 @@ export function buildSidebarThreadMenuItems(
       ? [
           {
             id: "continue-elsewhere" as const,
-            label: resolve(msg("Continue on another machine…")),
+            label: resolve(msg("Continue on another computer…")),
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
           },
@@ -602,10 +602,14 @@ export function buildThreadActionMenuItems(
           state.isSettled
             ? {
                 id: "unsettle" as const,
-                label: resolve(msg("Un-settle chat")),
+                label: resolve(msg("Mark chat as not done")),
                 icon: "circle-check",
               }
-            : { id: "settle" as const, label: resolve(msg("Settle chat")), icon: "circle-check" },
+            : {
+                id: "settle" as const,
+                label: resolve(msg("Mark chat as done")),
+                icon: "circle-check",
+              },
         ]
       : []),
     ...(state.supports.snooze
@@ -672,7 +676,7 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "continue-elsewhere" as const,
-            label: resolve(msg("Continue on another machine…")),
+            label: resolve(msg("Continue on another computer…")),
             icon: "monitor-up",
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
@@ -702,7 +706,7 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "auto-settle" as const,
-            label: resolve(msg("Auto-settle behavior")),
+            label: resolve(msg("When a chat is done by itself")),
             icon: "timer",
             children: [
               {

@@ -363,7 +363,7 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
                 title: compactBranchLabel(props.currentBranch),
                 icon: "point.topleft.down.curvedto.point.bottomright.up",
                 disabled: true,
-                subtitle: gt`Repository worktrees`,
+                subtitle: gt`Repository folder copies`,
                 onPress: () => {},
               },
             ]
@@ -410,7 +410,7 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
             ? gt`Available after the first message`
             : repositoriesOnly
               ? gt`Turn diffs`
-              : gt`Turn diffs and worktree changes`,
+              : gt`Turn diffs and folder copy changes`,
         onPress: model.openReview,
       },
       ...(props.onMergeBack

@@ -107,8 +107,8 @@ function HostRequestRows() {
     const cause = squashAtomCommandFailure(result);
     await showAlert(
       decision === "approve"
-        ? mNow(msg("Could not add machine"))
-        : mNow(msg("Could not reject machine")),
+        ? mNow(msg("Could not add computer"))
+        : mNow(msg("Could not reject computer")),
       cause instanceof Error
         ? (errorDisplayMessage(cause) ?? cause.message)
         : mNow(msg("Try again in a moment.")),
@@ -146,7 +146,7 @@ function HostRequestRows() {
         color={theme.clerkForegroundMuted}
         layout={{ paddingLeft: 24, paddingRight: 24, paddingTop: 32, paddingBottom: 16 }}
       >
-        {m(msg("Machines waiting to join")).toUpperCase()}
+        {m(msg("Computers waiting to join")).toUpperCase()}
       </Text>
       <View layout={{ height: 1 }} style={{ background: theme.clerkBorder }} />
       {requests.error !== null ? (
@@ -192,8 +192,8 @@ function HostRequestRows() {
                   {muted(
                     "hint",
                     request.status === "pending"
-                      ? m(msg("Add it only if the machine shows this code."))
-                      : m(msg("Waiting for the machine to connect")),
+                      ? m(msg("Add it only if the computer shows this code."))
+                      : m(msg("Waiting for the computer to connect")),
                   )}
                 </>
               ) : (
@@ -212,7 +212,7 @@ function HostRequestRows() {
                     {request.status === "pending" && code
                       ? action(
                           "approve",
-                          m(msg("Add machine")),
+                          m(msg("Add computer")),
                           () => void run(request, "approve"),
                           true,
                         )
@@ -319,7 +319,7 @@ Trace ID: ${{ traceId }}`)
     rows.push(
       <ClerkRow
         key="error"
-        title={m(msg`Could not load ${{ product: "Fox Connect" }} environments`)}
+        title={m(msg`Could not load ${{ product: "Fox Connect" }} computers`)}
         subtitle={environmentsState.error}
       />,
     );
@@ -338,7 +338,7 @@ Trace ID: ${{ traceId }}`)
     rows.push(
       <ClerkCell key="loading">
         <Text fontSize={16} color={theme.clerkForegroundMuted}>
-          {m(msg("Loading environments"))}
+          {m(msg("Loading computers"))}
         </Text>
       </ClerkCell>,
     );

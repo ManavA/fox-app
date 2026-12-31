@@ -190,7 +190,7 @@ export function useSettingsEnvironmentMenu({
   } = useSettingsScopeFilter();
 
   const symbolOf = useEnvironmentSymbol();
-  const envGroup = m(msg({ context: "filter menu heading" })`Environment`);
+  const envGroup = m(msg({ context: "filter menu heading" })`Computer`);
   const projectGroup = m(msg({ context: "filter menu heading" })`Project`);
   const items: NavigationFilter[] = [];
 
@@ -201,7 +201,7 @@ export function useSettingsEnvironmentMenu({
   ) {
     items.push({
       id: "env:all",
-      title: m(msg("All environments")),
+      title: m(msg("All computers")),
       group: envGroup,
       on: selectedIds === null,
     });
@@ -248,8 +248,8 @@ export function useSettingsEnvironmentMenu({
               msg`${plural(
                 { count: selectedTargets.length },
                 {
-                  one: part`${{ count: selectedTargets.length }} environment`,
-                  other: part`${{ count: selectedTargets.length }} environments`,
+                  one: part`${{ count: selectedTargets.length }} computer`,
+                  other: part`${{ count: selectedTargets.length }} computers`,
                 },
               )}`,
             ),

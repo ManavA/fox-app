@@ -562,13 +562,13 @@ function AboutVersionSection() {
                   {gt`${plural(
                     { count: unswitchedMachines },
                     {
-                      one: part`${{ count: unswitchedMachines }} machine still runs ${{
+                      one: part`${{ count: unswitchedMachines }} computer still runs ${{
                         track: channelSwitchLabel(
                           selectedUpdateChannel === "nightly" ? "latest" : "nightly",
                           messages,
                         ),
                       }}.`,
-                      other: part`${{ count: unswitchedMachines }} machines still run ${{
+                      other: part`${{ count: unswitchedMachines }} computers still run ${{
                         track: channelSwitchLabel(
                           selectedUpdateChannel === "nightly" ? "latest" : "nightly",
                           messages,
@@ -587,7 +587,7 @@ function AboutVersionSection() {
                   </Button>
                 </>
               ) : (
-                gt`Switches this app and every connected machine whose database the target release supports.`
+                gt`Switches this app and every connected computer whose database the target release supports.`
               )
             }
             managed={updatesDenial}
@@ -711,7 +711,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.environmentIdentificationMode !==
     DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode
-      ? [gt`Environment identification`]
+      ? [gt`Computer identification`]
       : []),
     ...(settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? [gt`Language`] : []),
     ...(settings.usageLimitsShowUsed ? [gt`Show usage consumed`] : []),
@@ -735,14 +735,14 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Working section`]
       : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
-      ? [gt`Auto-settle inactive chats`]
+      ? [gt`Quiet chats are done`]
       : []),
     ...(settings.sidebarAutoSettleKeepPullRequests !==
     DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests
       ? [gt`Keep chats with a PR`]
       : []),
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
-      ? [gt`Auto-settle merged chats`]
+      ? [gt`Merged chats are done`]
       : []),
     ...(resolveAtUsageLimit(settings) !== "ask" ? [gt`At a limit`] : []),
     ...(!sameSnoozePresets(settings.snoozePresets, DEFAULT_UNIFIED_SETTINGS.snoozePresets)
@@ -818,7 +818,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.newWorktreesStartFromOrigin !==
     DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin
-      ? [gt`New worktrees start from remote`]
+      ? [gt`New folder copies start from remote`]
       : []),
     ...(settings.addProjectBaseDirectory !== DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory
       ? [gt`Add project base directory`]
@@ -1062,7 +1062,7 @@ function AutoSettleDaysInput({
           setField(cancelAutoSettleDaysField(field));
         }
       }}
-      aria-label={gt`Days of inactivity before auto-settle`}
+      aria-label={gt`Quiet days before a chat is done`}
     />
   );
 }
@@ -1091,7 +1091,7 @@ export function GeneralSettingsPanel() {
             {...setting("host-request-notifications")}
             description={
               <T>
-                Show a notification when a machine asks to join. Dismissing or rejecting a request
+                Show a notification when a computer asks to join. Dismissing or rejecting a request
                 silences new notifications for 24 hours.
               </T>
             }
@@ -1112,7 +1112,7 @@ export function GeneralSettingsPanel() {
         <SidebarNavigationSettings />
         <SettingsRow
           {...setting("project-grouping")}
-          description={<T>Combine matching repositories across environments.</T>}
+          description={<T>Combine matching repositories across computers.</T>}
           resetAction={
             settings.sidebarProjectGroupingMode !==
             DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode ? (
@@ -1673,8 +1673,8 @@ export function ChatSettingsPanel() {
           {...setting("side-thread-open-target")}
           description={
             settings.sideThreadOpenTarget === "panel"
-              ? gt`Where a click opens a subagent, a side chat, or a chat on a linked environment. ${{ modifier: modifierLabel }}-click or middle-click opens it in the main view instead.`
-              : gt`Where a click opens a subagent, a side chat, or a chat on a linked environment. ${{ modifier: modifierLabel }}-click or middle-click opens it in the side panel instead.`
+              ? gt`Where a click opens a subagent, a side chat, or a chat on a linked computer. ${{ modifier: modifierLabel }}-click or middle-click opens it in the main view instead.`
+              : gt`Where a click opens a subagent, a side chat, or a chat on a linked computer. ${{ modifier: modifierLabel }}-click or middle-click opens it in the side panel instead.`
           }
           resetAction={
             settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget ? (
@@ -2543,12 +2543,12 @@ export function ThreadsSettingsPanel() {
             serverScoped
             settingKeys={["sidebarAutoSettleOnMerge"]}
             {...setting("auto-settle-merged-threads")}
-            description={gt`Settle a chat when its pull request merges. Closed pull requests still settle automatically.`}
+            description={gt`A chat is done when its pull request merges. A closed pull request always marks it as done.`}
             resetAction={
               settings.sidebarAutoSettleOnMerge !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge ? (
                 <SettingResetButton
-                  ariaLabel={gt`Reset auto-settle on merge to default`}
+                  ariaLabel={gt`Reset merged chats to default`}
                   onClick={() =>
                     updateSettings({
                       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -2564,7 +2564,7 @@ export function ThreadsSettingsPanel() {
                 onCheckedChange={(checked) =>
                   updateSettings({ sidebarAutoSettleOnMerge: Boolean(checked) })
                 }
-                aria-label={gt`Auto-settle merged chats`}
+                aria-label={gt`Merged chats are done`}
               />
             }
           />
@@ -2573,12 +2573,12 @@ export function ThreadsSettingsPanel() {
             serverScoped
             settingKeys={["sidebarAutoSettleAfterDays"]}
             {...setting("auto-settle-inactive-threads")}
-            description={gt`Sidebar chats with no activity for this long settle automatically.`}
+            description={gt`Chats with no activity for this long are marked as done.`}
             resetAction={
               settings.sidebarAutoSettleAfterDays !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays ? (
                 <SettingResetButton
-                  ariaLabel={gt`Reset auto-settle to default`}
+                  ariaLabel={gt`Reset quiet chats to default`}
                   onClick={() =>
                     updateSettings({
                       sidebarAutoSettleAfterDays:
@@ -2597,7 +2597,7 @@ export function ThreadsSettingsPanel() {
                     sidebarAutoSettleAfterDays: checked ? AUTO_SETTLE_DEFAULT_DAYS : null,
                   })
                 }
-                aria-label={gt`Auto-settle inactive chats`}
+                aria-label={gt`Quiet chats are done`}
               />
             }
           />
@@ -2606,7 +2606,7 @@ export function ThreadsSettingsPanel() {
               serverScoped
               settingKeys={["sidebarAutoSettleAfterDays"]}
               title={setting("days-before-auto-settle").title}
-              description={gt`Any new activity un-settles a chat automatically.`}
+              description={gt`Any new activity brings a chat back.`}
               control={
                 <AutoSettleDaysInput
                   value={settings.sidebarAutoSettleAfterDays}
@@ -2622,7 +2622,7 @@ export function ThreadsSettingsPanel() {
               serverScoped
               settingKeys={["sidebarAutoSettleKeepPullRequests"]}
               title={gt`Keep chats with a PR`}
-              description={gt`Inactivity does not settle chats with a pull request. Merge and close still do.`}
+              description={gt`Quiet chats with a pull request stay. Merging or closing it marks them as done.`}
               control={
                 <ScopedSwitch
                   settingKeys={["sidebarAutoSettleKeepPullRequests"]}
@@ -2663,7 +2663,7 @@ export function ThreadsSettingsPanel() {
                 {configPending ? (
                   <T>Loading…</T>
                 ) : (
-                  <T>Connect an environment to choose its text generation model.</T>
+                  <T>Connect a computer to choose its text generation model.</T>
                 )}
               </span>
             ) : !hasTextGenerationProvider ? (
@@ -2849,7 +2849,7 @@ function AgentFeedbackRow() {
       settingKeys={["agentFeedback"]}
       description={
         mixed
-          ? gt`The selected machines use different agent feedback modes.`
+          ? gt`The selected computers use different agent feedback modes.`
           : gt`${{ modeDetails: m(AGENT_FEEDBACK_MODE_DESCRIPTIONS[settings.agentFeedback.mode]) }} Reports are saved on the host. They can be sent to a configured collector if telemetry allows.`
       }
       control={
@@ -2928,10 +2928,10 @@ export function MaintenanceSettingsPanel() {
           {...setting("continue-threads-after-server-update")}
           serverScoped
           settingKeys={["continueThreadsAfterServerUpdate"]}
-          description={gt`Automatically resume interrupted chats after an update, crash, or machine restart on the selected environments.`}
+          description={gt`Automatically resume interrupted chats after an update, crash, or computer restart on the selected computers.`}
           status={
             !configPending && !hasServerTargets
-              ? gt`All selected connected environments must support restart continuation.`
+              ? gt`All selected connected computers must support restart continuation.`
               : undefined
           }
           resetAction={
@@ -3005,8 +3005,8 @@ export function MaintenanceSettingsPanel() {
           {...setting("diagnostics")}
           description={
             isEnvironmentScope
-              ? gt`Inspect processes, resource use, and logs on this environment.`
-              : gt`Inspect processes, resource use, and logs on one environment at a time.`
+              ? gt`Inspect processes, resource use, and logs on this computer.`
+              : gt`Inspect processes, resource use, and logs on one computer at a time.`
           }
           control={
             <Button
@@ -3040,7 +3040,7 @@ export function AboutSettingsPanel() {
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}
-            description={gt`This environment is managed by ${{ organization: primaryPolicy.organization }}. Some settings and features follow its policy.`}
+            description={gt`This computer is managed by ${{ organization: primaryPolicy.organization }}. Some settings and features follow its policy.`}
             control={
               primaryPolicy.supportUrl ? (
                 <Button

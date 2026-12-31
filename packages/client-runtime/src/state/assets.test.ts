@@ -76,7 +76,7 @@ describe("project favicon URLs", () => {
       Story.Client.registerBearer(other),
       Story.Client.awaitConnected(remote),
       Story.Client.awaitConnected(other),
-      Story.do("deduplicate favicon mints per environment, folder, and path", (state) =>
+      Story.do("deduplicate favicon mints per computer, folder, and path", (state) =>
         Effect.gen(function* () {
           const atomRuntime = yield* makeAtomRuntime(state);
           const favicon = createProjectFaviconUrlAtomFamily({ runtime: atomRuntime });

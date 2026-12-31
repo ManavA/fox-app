@@ -544,7 +544,7 @@ export const ChatHeader = memo(function ChatHeader({
                 <>
                   <T>
                     Started by an agent on <Var>{activeThreadLinkOrigin}</Var> through a linked
-                    environment.
+                    computer.
                   </T>
                 </>
               }

@@ -165,12 +165,12 @@ export function linkedThreadFailure(
   switch (reason) {
     case "disabled":
       return {
-        title: resolve(msg`Linked environments is off on ${{ via }}`),
+        title: resolve(msg`Linked computers is off on ${{ via }}`),
         // Older versions turn links off in Labs; newer ones only by policy, which names itself.
         detail:
           serverMessage ||
           resolve(
-            msg`Turn it on in ${{ via }}'s Settings → Labs to read chats on the machines it links to.`,
+            msg`Turn it on in ${{ via }}'s Settings → Labs to read chats on the computers it links to.`,
           ),
         retryable,
       };

@@ -600,7 +600,7 @@ describe("composerDraftStore context persistence", () => {
   const annotation: PreviewAnnotationPayload = {
     id: "retry-note",
     pageUrl: "http://localhost:3000/checkout",
-    pageTitle: "Checkout",
+    pageTitle: "Folder",
     comment: "Keep the cart after a failed payment",
     elements: [],
     regions: [{ id: "error-region", rect: { x: 10, y: 20, width: 100, height: 50 } }],
@@ -1406,7 +1406,7 @@ function modelReconciliationHarness(
         {
           target: new PrimaryConnectionTarget({
             environmentId,
-            label: "Environment",
+            label: "Computer",
             httpBaseUrl: "https://example.test",
             wsBaseUrl: "wss://example.test",
           }),

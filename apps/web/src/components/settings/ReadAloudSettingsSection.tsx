@@ -142,7 +142,7 @@ function LocalSpeechModel({
           ? gt`Only one model can be downloaded or changed at a time. Wait for the current one to finish, then try again.`
           : action === "download"
             ? (speechModelDownloadErrorDetail(cause) ??
-              gt`Could not download the model. Check the environment’s connection and disk space.`)
+              gt`Could not download the model. Check the computer’s connection and disk space.`)
             : gt`Could not change the model. Try again.`,
       );
     }
@@ -317,7 +317,7 @@ function WordTimingRow({
           ? gt`Only one model can be downloaded or changed at a time. Wait for the current one to finish, then try again.`
           : action === "download"
             ? (speechModelDownloadErrorDetail(cause) ??
-              gt`Could not download the model. Check the environment’s connection and disk space.`)
+              gt`Could not download the model. Check the computer’s connection and disk space.`)
             : gt`Could not change the model. Try again.`,
       );
     }
@@ -430,7 +430,7 @@ function LocalSpeechModelLink({
       <div className="w-full min-w-0 flex-1">
         <Input
           size="compact"
-          aria-label={gt`Path to a model file or folder already on this environment`}
+          aria-label={gt`Path to a model file or folder already on this computer`}
           placeholder={gt`Already downloaded elsewhere? Paste the model file or folder path`}
           dir="ltr"
           value={path}
@@ -510,7 +510,7 @@ function LocalSpeechModelBrowser({
   return (
     <SettingsRow
       title={gt`Models`}
-      description={gt`Downloaded once to the selected environment, which reads replies without the text leaving it.`}
+      description={gt`Downloaded once to the selected computer, which reads replies without the text leaving it.`}
       className="@container/voice-models"
     >
       <ModelCatalogToolbar
@@ -600,7 +600,7 @@ export function ReadAloudSettingsSection() {
   const error =
     catalogState.key === catalogKey && catalogState.version === catalogVersion
       ? catalogState.failed
-        ? gt`Could not load speech models. Check the selected environment and provider configuration.`
+        ? gt`Could not load speech models. Check the selected computer and provider configuration.`
         : catalog.error || ""
       : "";
   const model = settings.model || catalog.defaultModel;
@@ -696,12 +696,12 @@ export function ReadAloudSettingsSection() {
               <span className="text-destructive">
                 {selectedEnvironment
                   ? gt`${{ environment: selectedEnvironment.label }} has no ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[cloudProvider] }} API key. Add one with the key button.`
-                  : gt`This environment has no ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[cloudProvider] }} API key. Add one with the key button.`}
+                  : gt`This computer has no ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[cloudProvider] }} API key. Add one with the key button.`}
               </span>
             ) : remote && error ? (
               <span className="text-destructive">{error}</span>
             ) : (
-              gt`Read completed replies with the play button beside Copy. Hosted providers receive the response text through the selected environment; a local model runs on it.`
+              gt`Read completed replies with the play button beside Copy. Hosted providers receive the response text through the selected computer; a local model runs on it.`
             )
           }
           control={
@@ -754,7 +754,7 @@ export function ReadAloudSettingsSection() {
                         )}
                         <span className="truncate">
                           {settings.provider === "local" ? (
-                            (selectedEnvironment?.label ?? gt`Chosen environment (unavailable)`)
+                            (selectedEnvironment?.label ?? gt`Chosen computer (unavailable)`)
                           ) : remote ? (
                             // The environment is muted, as in the transcription picker.
                             <T>
@@ -796,7 +796,7 @@ export function ReadAloudSettingsSection() {
                     {environments.length > 0 && (
                       <SelectGroup>
                         <SelectGroupLabel>
-                          <T>On an environment</T>
+                          <T>On a computer</T>
                         </SelectGroupLabel>
                         {environments.map((environment) => (
                           <SelectItem
@@ -837,7 +837,7 @@ export function ReadAloudSettingsSection() {
                       </SelectGroup>
                     ))}
                     {remote && !selectedEnvironment && (
-                      <SelectItem value={source}>{gt`Chosen environment (unavailable)`}</SelectItem>
+                      <SelectItem value={source}>{gt`Chosen computer (unavailable)`}</SelectItem>
                     )}
                   </SelectPopup>
                 </Select>

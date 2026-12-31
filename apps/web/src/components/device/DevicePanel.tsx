@@ -374,7 +374,7 @@ export function DevicePanel(props: {
                     >
                       {state.hostStatus === "failed"
                         ? (state.hostStatusDetail ?? gt`The device hub failed to start.`)
-                        : gt`No simulators or emulators were found on this environment.`}
+                        : gt`No simulators or emulators were found on this computer.`}
                     </p>
                   </>
                 ) : null}

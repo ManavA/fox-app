@@ -178,7 +178,7 @@ export function CloudEnvironmentConnectRows({
         type: "success",
         title: savedWithoutRelay.has(environment.environmentId)
           ? gt`Fox Connect route added`
-          : gt`Environment added`,
+          : gt`Computer added`,
         description: savedWithoutRelay.has(environment.environmentId)
           ? gt`${{ environment: environment.label }} falls back to Fox Connect when its other routes are unreachable.`
           : gt`Connecting to ${{ environment: environment.label }} through Fox Connect.`,
@@ -189,13 +189,12 @@ export function CloudEnvironmentConnectRows({
       return false;
     }
     const cause = squashAtomCommandFailure(result);
-    const message =
-      thrownErrorMessage(cause, m) ?? gt`Could not connect the Fox Connect environment.`;
+    const message = thrownErrorMessage(cause, m) ?? gt`Could not connect the Fox Connect computer.`;
     const traceId = findErrorTraceId(cause);
     console.error("[t3-connect] Could not connect environment", { message, traceId, cause });
     toastManager.add({
       type: "error",
-      title: gt`Could not connect environment`,
+      title: gt`Could not connect computer`,
       description: message,
       data: traceId
         ? {
@@ -281,7 +280,7 @@ export function CloudEnvironmentConnectRows({
       return (
         <div className={ITEM_ROW_CLASSNAME}>
           <p className="text-sm font-medium text-destructive">
-            <T>Could not load Fox Connect environments</T>
+            <T>Could not load Fox Connect computers</T>
           </p>
           <p className="mt-1 text-xs text-muted-foreground">{discoveryProblem}</p>
           <Button

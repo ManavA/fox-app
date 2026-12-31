@@ -148,7 +148,7 @@ export function resolveSubagentMetadata(
             label: input.childThread?.branch
               ? resolve(msg({ context: "field label" })`Branch`)
               : input.childThread?.worktreePath
-                ? resolve(msg({ context: "field label" })`Worktree`)
+                ? resolve(msg({ context: "field label" })`Folder copy`)
                 : resolve(msg({ context: "field label" })`Workspace`),
             value: input.childThread?.branch ?? fileDisplayName(childWorkspace),
           },

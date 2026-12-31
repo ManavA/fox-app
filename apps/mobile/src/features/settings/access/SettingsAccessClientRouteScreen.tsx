@@ -62,13 +62,13 @@ export function SettingsAccessClientRouteScreen({
   return (
     <AccessPage
       title={row?.kind === "link" ? gt`Pairing link` : (name ?? gt`Client`)}
-      subtitle={row != null && row.machine !== null ? gt`Linked machine` : null}
+      subtitle={row != null && row.machine !== null ? gt`Linked computer` : null}
     >
       {row === undefined ? (
         <Text className="px-2 text-base text-foreground-muted">
           {route.params.clientKey.startsWith("link:")
             ? gt`This pairing link has been used, revoked, or has expired.`
-            : gt`This client isn't listed by any connected environment.`}
+            : gt`This client isn't listed by any connected computer.`}
         </Text>
       ) : (
         <>
@@ -209,7 +209,7 @@ function Client({
             label={
               busy === "all"
                 ? gt`Revoking…`
-                : gt`Revoke on ${{ count: revocation.targets.length }} environments`
+                : gt`Revoke on ${{ count: revocation.targets.length }} computers`
             }
             loading={busy === "all"}
             disabled={busy !== null}
