@@ -9,7 +9,7 @@ import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronRightIcon, WorkflowIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, WorkflowIcon } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, type ReactNode, use, useRef, useState } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
@@ -225,7 +225,7 @@ function ColumnRow(props: {
           <CheckIcon aria-hidden="true" className="size-3.5" />
         </>
       ) : props.isDefault ? (
-        <span className="text-muted-foreground/70 text-xs">
+        <span className="text-muted-foreground text-xs">
           {gt({ context: "marks the default option" })`Default`}
         </span>
       ) : null}
@@ -288,7 +288,7 @@ function EffortLevels(props: { traits: TraitsSelectionInput; horizontal?: boolea
           return value ? (
             <div key={descriptor.id}>
               <div className={COLUMN_LABEL}>{descriptor.label}</div>
-              <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">{value}</div>
+              <div className="px-2 pb-1.5 text-muted-foreground text-xs">{value}</div>
             </div>
           ) : null;
         })}
@@ -300,54 +300,15 @@ function EffortLevels(props: { traits: TraitsSelectionInput; horizontal?: boolea
   const locked =
     effort?.descriptor.id === traits.primarySelectDescriptor?.id && traits.ultrathinkInBodyText;
   if (props.horizontal) {
-    const selectable = others.filter(
-      (control) =>
-        control.kind === "boolean" ||
-        selectableProviderOptionChoices(control.descriptor).length >= 2,
-    );
-    const { ultracodeToggle } = splitSpeed(traits.selectDescriptors, traits.booleanDescriptors);
-    return (
-      <>
-        {effort ? (
-          <div className="@container/thinking flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted-foreground">
-              {effort.descriptor.label}
-            </span>
-            <EffortRows control={effort} traits={traits} locked={locked} horizontal />
-            <p className="text-xs text-muted-foreground">
-              <T>More thinking can take longer and use more of your limit.</T>
-            </p>
-          </div>
-        ) : null}
-        {selectable.length > 0 || ultracodeToggle ? (
-          <details className="text-xs text-muted-foreground">
-            <summary className="w-fit cursor-pointer rounded-sm py-1 hover:text-foreground">
-              <T>More options</T>
-            </summary>
-            <div className="max-h-28 overflow-y-auto overscroll-contain">
-              {selectable.map((control) =>
-                control.kind === "boolean" ? (
-                  <OptionSwitchRow
-                    key={control.descriptor.id}
-                    descriptor={control.descriptor}
-                    traits={traits}
-                    tabStop
-                  />
-                ) : (
-                  <OptionMenuRow
-                    key={control.descriptor.id}
-                    descriptor={control.descriptor}
-                    traits={traits}
-                    tabStop
-                  />
-                ),
-              )}
-              {ultracodeToggle ? <UltracodeControl traits={props.traits} /> : null}
-            </div>
-          </details>
-        ) : null}
-      </>
-    );
+    return effort ? (
+      <div className="@container/thinking flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-xs font-medium text-foreground">{effort.descriptor.label}</span>
+          <EffortRows control={effort} traits={traits} locked={locked} horizontal />
+        </div>
+        <EffortCost control={effort} traits={traits} />
+      </div>
+    ) : null;
   }
   return (
     <>
@@ -397,7 +358,7 @@ function EffortRows(props: {
         <div
           role="radiogroup"
           aria-label={descriptor.label}
-          className="flex rounded-lg bg-input/40 p-0.5"
+          className="flex rounded-lg bg-foreground/5 p-0.5"
           onKeyDown={stepSegment}
         >
           {([false, true] as const).map((value) => (
@@ -445,7 +406,7 @@ function EffortRows(props: {
         <div
           role="radiogroup"
           aria-label={descriptor.label}
-          className="hidden rounded-lg bg-input/40 p-0.5 @min-[320px]/thinking:flex"
+          className="hidden min-w-fit flex-1 rounded-lg bg-foreground/5 p-0.5 @min-[320px]/thinking:flex"
           onKeyDown={stepSegment}
         >
           {choices.map((choice, index) => (
@@ -462,7 +423,7 @@ function EffortRows(props: {
             />
           ))}
         </div>
-        <div className="flex min-w-0 items-center gap-2 @min-[320px]/thinking:hidden">
+        <div className="flex min-w-32 flex-1 items-center gap-2 @min-[320px]/thinking:hidden">
           <input
             type="range"
             min={0}
@@ -489,7 +450,7 @@ function EffortRows(props: {
   return (
     <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
       {locked ? (
-        <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
+        <div className="px-2 pb-1.5 text-muted-foreground text-xs">
           {messages(ULTRATHINK_IN_BODY_NOTE)}
         </div>
       ) : null}
@@ -629,7 +590,7 @@ function OptionMenuRow(props: {
                   ) : null}
                 </span>
                 {choice.isDefault ? (
-                  <span className="text-muted-foreground/70 text-xs">
+                  <span className="text-muted-foreground text-xs">
                     {gt({ context: "marks the default option" })`Default`}
                   </span>
                 ) : null}
@@ -727,7 +688,7 @@ export function ComposerEffortColumn(props: {
 }
 
 const FOOTER_SEGMENT =
-  "flex h-6 cursor-pointer items-center justify-center gap-1 px-2 text-muted-foreground text-xs outline-none first:rounded-l-md last:rounded-r-md hover:text-foreground data-checked:bg-input/72 data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset forced-colors:data-checked:outline-2 forced-colors:data-checked:outline-solid forced-colors:data-checked:-outline-offset-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2 forced-colors:data-checked:focus-visible:outline-4 forced-colors:data-checked:focus-visible:outline-double forced-colors:data-checked:focus-visible:-outline-offset-4";
+  "flex h-6 cursor-pointer items-center justify-center gap-1 px-2 text-muted-foreground text-xs outline-none first:rounded-l-md last:rounded-r-md hover:text-foreground data-checked:bg-primary/15 data-checked:font-medium data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset forced-colors:data-checked:outline-2 forced-colors:data-checked:outline-solid forced-colors:data-checked:-outline-offset-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2 forced-colors:data-checked:focus-visible:outline-4 forced-colors:data-checked:focus-visible:outline-double forced-colors:data-checked:focus-visible:-outline-offset-4";
 
 function stepSegment(event: KeyboardEvent<HTMLElement>) {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -769,8 +730,7 @@ function SpeedSegment(props: {
     "data-checked": props.checked || undefined,
     className: cn(
       FOOTER_SEGMENT,
-      props.effort &&
-        "min-w-0 flex-1 truncate data-checked:bg-primary/15 data-checked:text-primary disabled:opacity-50",
+      props.effort && "flex-auto px-1.5 whitespace-nowrap disabled:opacity-50",
     ),
     disabled: props.disabled,
     "data-effort-row": props.effort || undefined,
@@ -808,11 +768,14 @@ function SpeedControl(props: { traits: TraitsSelectionInput }) {
     currentTier?.description ?? "",
   );
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="text-xs font-medium text-foreground">
+        {speedSelect?.label ?? fastToggle?.label}
+      </span>
       <div
         role="radiogroup"
         aria-label={speedSelect?.label ?? fastToggle?.label}
-        className="flex flex-wrap rounded-lg bg-input/40 p-0.5"
+        className="flex flex-wrap rounded-lg bg-foreground/5 p-0.5"
         onKeyDown={stepSegment}
       >
         {speedSelect
@@ -850,13 +813,77 @@ function SpeedControl(props: { traits: TraitsSelectionInput }) {
   );
 }
 
+/** What the chosen level costs, from its place between the first and the last one. */
+function EffortCost(props: {
+  control: ColumnControl;
+  traits: ReturnType<typeof useTraitsSelection>;
+}) {
+  const { control, traits } = props;
+  if (control.kind === "boolean") return null;
+  const choices = selectableProviderOptionChoices(control.descriptor);
+  const value = traits.selectValue(control.descriptor);
+  const index = choices.findIndex((option) => option.id === value);
+  if (index < 0 || choices.length < 2) return null;
+  const middle = (choices.length - 1) / 2;
+  return (
+    <p className="text-xs text-muted-foreground">
+      {index + 1 < middle ? (
+        <T>Answers sooner and uses less of your limit.</T>
+      ) : index <= middle - 0.5 ? (
+        <T>Balances response time and usage.</T>
+      ) : (
+        <T>Takes more time and uses more of your limit.</T>
+      )}
+    </p>
+  );
+}
+
+function MoreOptions(props: { traits: TraitsSelectionInput }) {
+  const traits = useTraitsSelection(props.traits);
+  const { others } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  const selectable = others.filter(
+    (control) =>
+      control.kind === "boolean" || selectableProviderOptionChoices(control.descriptor).length >= 2,
+  );
+  const { ultracodeToggle } = splitSpeed(traits.selectDescriptors, traits.booleanDescriptors);
+  if (traits.modelIsUnavailable || (selectable.length === 0 && !ultracodeToggle)) return null;
+  return (
+    <details className="group/more text-xs open:w-full">
+      <summary className="flex h-7 w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+        <T>More options</T>
+        <ChevronDownIcon aria-hidden className="size-3 group-open/more:rotate-180" />
+      </summary>
+      <div className="max-h-28 overflow-y-auto overscroll-contain">
+        {selectable.map((control) =>
+          control.kind === "boolean" ? (
+            <OptionSwitchRow
+              key={control.descriptor.id}
+              descriptor={control.descriptor}
+              traits={traits}
+              tabStop
+            />
+          ) : (
+            <OptionMenuRow
+              key={control.descriptor.id}
+              descriptor={control.descriptor}
+              traits={traits}
+              tabStop
+            />
+          ),
+        )}
+        {ultracodeToggle ? <UltracodeControl traits={props.traits} /> : null}
+      </div>
+    </details>
+  );
+}
+
 function UltracodeControl(props: { traits: TraitsSelectionInput }) {
   const traits = useTraitsSelection(props.traits);
   const { ultracodeToggle } = splitSpeed(traits.selectDescriptors, traits.booleanDescriptors);
   if (traits.modelIsUnavailable || !ultracodeToggle) return null;
   const on = ultracodeToggle.currentValue === true;
   return (
-    <div className="flex rounded-lg bg-input/40 p-0.5">
+    <div className="flex rounded-lg bg-foreground/5 p-0.5">
       <button
         type="button"
         aria-pressed={on}
@@ -879,8 +906,9 @@ export function ComposerPickerFooter(props: {
   onRace?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
 }) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-2 pb-2">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 pb-2">
       {props.traits ? <SpeedControl traits={props.traits} /> : null}
+      {props.traits ? <MoreOptions traits={props.traits} /> : null}
       <div className="ms-auto flex flex-wrap gap-2">
         {props.onRace ? (
           <Button size="xs" variant="ghost" data-picker-start-race onClick={props.onRace}>

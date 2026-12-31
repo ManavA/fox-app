@@ -208,6 +208,7 @@ it("uses one tab stop per pinned radio group and selects adjacent options with a
   await using screen = await render(<PinnedControls />, { router: false });
   const thinking = screen.getByRole("radiogroup", { name: "Thinking" });
   const speed = screen.getByRole("radiogroup", { name: "Response speed" });
+  await expect.element(screen.getByText(/response time|your limit/)).toBeVisible();
   await userEvent.tab();
   await expect.element(thinking.getByRole("radio", { name: "Medium" })).toHaveFocus();
   await userEvent.keyboard("{ArrowRight}{ArrowRight}");
@@ -216,15 +217,15 @@ it("uses one tab stop per pinned radio group and selects adjacent options with a
   await expect.element(low).toHaveAttribute("aria-checked", "true");
 
   await userEvent.tab();
-  await expect.element(screen.getByText("More options")).toHaveFocus();
-  await userEvent.tab();
   await expect.element(speed.getByRole("radio", { name: "Standard" })).toHaveFocus();
   await userEvent.keyboard("{ArrowRight}");
   const fast = speed.getByRole("radio", { name: "Fast" });
   await expect.element(fast).toHaveFocus();
   await expect.element(fast).toHaveAttribute("aria-checked", "true");
-  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  await userEvent.tab();
   await expect.element(screen.getByText("More options")).toHaveFocus();
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  await expect.element(fast).toHaveFocus();
 });
 
 it("makes the Ultracode switch reachable when it is the only model option", async () => {

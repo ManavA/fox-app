@@ -963,7 +963,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   if (props.docked && promoted.length > 0 && firstCurrentModel && !firstCurrentModel.subProvider) {
     sectionByModel.set(
       modelPickerModelKey(firstCurrentModel.instanceId, firstCurrentModel.slug),
-      entryByInstanceId.get(firstCurrentModel.instanceId)?.displayName ?? gt`Models`,
+      gt`Current models`,
     );
   }
   const filteredModelByKey = ((): ReadonlyMap<string, ModelPickerItem> =>
@@ -1345,6 +1345,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     slug={model.slug}
                     name={model.name}
                     compact={props.docked === true}
+                    hideProvider={props.docked === true && !isSearching}
                     section={sectionByModel.get(modelKey)}
                     contextSize={
                       model.contextWindowTokens === undefined

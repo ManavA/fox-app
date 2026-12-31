@@ -9,7 +9,7 @@ import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { act, render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { PortalContainerContext } from "../ui/portal-container";
-import { ProviderModelPicker } from "./ProviderModelPicker";
+import { ProviderModelPicker, RECENT_MODELS_STORAGE_KEY } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
 
@@ -194,4 +194,22 @@ it("keeps the composer picker open for tuning and accepts the highlighted model 
   await expect
     .element(page.getByRole("button", { name: "Fallback model: Target model" }))
     .toHaveFocus();
+});
+
+it("still lists the models used last after a reload", async () => {
+  localStorage.removeItem(RECENT_MODELS_STORAGE_KEY);
+  await using cleanup = {
+    [Symbol.asyncDispose]: async () => localStorage.removeItem(RECENT_MODELS_STORAGE_KEY),
+  };
+  void cleanup;
+  const recent = page.getByText("Recent", { exact: true });
+  {
+    await using _screen = await render(<Picker composer />);
+    await page.getByRole("button", { name: "Fallback model: Original model" }).click();
+    await expect.element(recent).not.toBeInTheDocument();
+    await page.getByRole("option", { name: /Target model/ }).click();
+  }
+  await using _reloaded = await render(<Picker composer />);
+  await page.getByRole("button", { name: "Fallback model: Original model" }).click();
+  await expect.element(recent).toBeVisible();
 });

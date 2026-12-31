@@ -18,6 +18,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
   slug: string;
   name: string;
   compact?: boolean;
+  /** The strip above the list already names the provider of every row. */
+  hideProvider?: boolean;
   section?: string | undefined;
   contextSize?: string | undefined;
   multiselect?: boolean;
@@ -75,22 +77,31 @@ export const ModelListRow = memo(function ModelListRow(props: {
       )}
     >
       {/* The logo names the provider; only a sub-provider needs a second line. */}
-      <ProviderInstanceIcon
-        driverKind={props.driverKind}
-        displayName={props.providerDisplayName}
-        accentColor={props.providerAccentColor}
-        vendor={props.vendor}
-        acpRegistryAgentId={props.acpRegistryAgentId}
-        acpRegistryIconUrl={props.acpRegistryIconUrl}
-        showBadge={props.showInstanceBadge}
-        badgeText={props.providerBadgeText}
-        className="h-4"
-        size="compact"
-        iconClassName="size-4"
-        indicatorBackground="var(--popover)"
-      />
-      <div className="min-w-0 flex-1 text-left">
-        <div className="flex min-w-0 items-center gap-2">
+      {props.hideProvider ? null : (
+        <ProviderInstanceIcon
+          driverKind={props.driverKind}
+          displayName={props.providerDisplayName}
+          accentColor={props.providerAccentColor}
+          vendor={props.vendor}
+          acpRegistryAgentId={props.acpRegistryAgentId}
+          acpRegistryIconUrl={props.acpRegistryIconUrl}
+          showBadge={props.showInstanceBadge}
+          badgeText={props.providerBadgeText}
+          className="h-4"
+          size="compact"
+          iconClassName="size-4"
+          indicatorBackground="var(--popover)"
+        />
+      )}
+      <div
+        className={cn(
+          "min-w-0 flex-1 text-left",
+          props.compact && "flex items-baseline gap-2 overflow-hidden",
+        )}
+      >
+        <div
+          className={cn("flex min-w-0 items-center gap-2", props.compact && "max-w-3/4 shrink-0")}
+        >
           <div
             className={cn(
               "min-w-0 text-sm font-normal leading-snug",
@@ -121,8 +132,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
             >
               {props.isSelected ? <CheckIcon className="size-3" /> : null}
             </span>
-          ) : props.isSelected ? (
-            <CheckIcon className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+          ) : props.isSelected && !props.compact ? (
+            <CheckIcon className="size-3.5 shrink-0 text-update-foreground" aria-hidden="true" />
           ) : null}
           {props.showNewBadge ? (
             <span
@@ -139,7 +150,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
           ) : null}
         </div>
         {props.showSubProvider && props.subProvider && (!props.compact || !props.notice) ? (
-          <div dir="auto" className="truncate text-xs leading-snug text-muted-foreground/70">
+          <div dir="auto" className="truncate text-xs leading-snug text-muted-foreground">
             {props.subProvider}
           </div>
         ) : null}
@@ -147,7 +158,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
           <div
             className={cn(
               "text-xs font-normal leading-snug text-muted-foreground",
-              props.compact ? "truncate" : "mt-1 wrap-break-word",
+              props.compact ? "min-w-0 flex-1 truncate" : "mt-1 wrap-break-word",
             )}
             dir={textDirection(props.notice)}
           >
@@ -163,6 +174,13 @@ export const ModelListRow = memo(function ModelListRow(props: {
             aria-label={gt`${{ size: props.contextSize }} context`}
           >
             {props.contextSize}
+          </span>
+        ) : null}
+        {props.compact && !props.multiselect ? (
+          <span className="flex w-3.5 shrink-0 justify-center">
+            {props.isSelected ? (
+              <CheckIcon className="size-3.5 text-update-foreground" aria-hidden="true" />
+            ) : null}
           </span>
         ) : null}
         <SharedTooltipTrigger
@@ -183,7 +201,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
               <StarIcon
                 className={cn(
                   "size-3.5 sm:size-3",
-                  props.isFavorite && "fill-current text-warning",
+                  props.isFavorite && "fill-current text-update-foreground",
                   (!props.isFavorite || props.favoriteStarOnHover) &&
                     "opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 in-focus-visible:opacity-100 pointer-coarse:opacity-100",
                 )}
@@ -211,7 +229,9 @@ export const ModelListRow = memo(function ModelListRow(props: {
   );
   return props.section ? (
     <div>
-      <div className="px-2 py-1 text-xs font-medium text-muted-foreground">{props.section}</div>
+      <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">
+        {props.section}
+      </div>
       {describedRow}
     </div>
   ) : (
