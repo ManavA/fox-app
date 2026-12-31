@@ -274,20 +274,21 @@ function CommentForm({
         if (ready) void add();
       }}
     >
-      <Textarea
-        autoFocus
-        rows={2}
-        value={comment}
-        aria-label={gt`Comment for the agent`}
-        placeholder={area.element?.text.slice(0, 60) || gt`Comment for the agent`}
-        onChange={(event) => setComment(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && ready) {
-            event.preventDefault();
-            void add();
-          }
-        }}
-      />
+      <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+        {gt`Comment for the agent`}
+        <Textarea
+          autoFocus
+          rows={2}
+          value={comment}
+          onChange={(event) => setComment(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && ready) {
+              event.preventDefault();
+              void add();
+            }
+          }}
+        />
+      </label>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={() => onDone(null)}>
           {gt`Cancel`}
@@ -369,6 +370,8 @@ export default function PageChangesViewer({
     <>
       <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-3">
         <ToggleGroup
+          variant="ghost"
+          size="compact"
           aria-label={gt({ context: "web pages" })`Pages`}
           className="max-w-full overflow-x-auto"
           value={[view.id]}
@@ -392,6 +395,8 @@ export default function PageChangesViewer({
         <div className="ms-auto flex flex-wrap items-center gap-2">
           {both ? (
             <ToggleGroup
+              variant="ghost"
+              size="compact"
               aria-label={gt({ context: "how two pictures are shown" })`Layout`}
               value={[mode]}
               onValueChange={([next]) => {
