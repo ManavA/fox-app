@@ -67,7 +67,12 @@ export function NewProjectForm({
     }
     setProblem(null);
     setCreating(true);
-    await createNewProject(
+    const { request } = useNewProjectRequest.getState();
+    // Another chat can ask for a name meanwhile; its form stays.
+    const finish = () => {
+      if (useNewProjectRequest.getState().request === request) finishNewProject();
+    };
+    const made = await createNewProject(
       {
         environmentId: computer.environmentId,
         name: trimmed,
@@ -76,11 +81,12 @@ export function NewProjectForm({
         ...(parentPath === null ? {} : { parentPath }),
       },
       async (ref, project) => {
-        finishNewProject();
+        finish();
         await onCreated(ref, project);
       },
       (error) => setProblem(m(newProjectProblem(error))),
     );
+    if (made) finish();
     setCreating(false);
   };
 
