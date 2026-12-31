@@ -4,6 +4,22 @@ import FoxKit
 struct GitCleanUp: Decodable, Sendable {
   let commit, upstream, kept: String?
   let folder: Bool
+  var localFiles: LocalFiles?
+
+  /// Ignored files that only the folder copy has. The revision names exactly this list.
+  struct LocalFiles: Decodable, Sendable {
+    let files: [String]
+    let count: Int
+    let revision: String
+
+    @MainActor var words: String {
+      var names = files.joined(separator: ", ")
+      if count > files.count {
+        names += " " + NativeStrings.text("and {n} more").replacing("{n}", with: (count - files.count).formatted())
+      }
+      return NativeStrings.text("Git ignores these and has no copy: {files}").replacing("{files}", with: names)
+    }
+  }
 
   /// Why something stayed. `nil` when everything is gone.
   @MainActor var words: String? {
@@ -11,12 +27,13 @@ struct GitCleanUp: Decodable, Sendable {
     case nil: nil
     case "uncommitted": NativeStrings.text("Kept the folder copy. It has changes that are not committed.")
     case "unmerged": NativeStrings.text("Kept the branch. It has commits that were not merged.")
+    case "local": NativeStrings.text("Kept the folder copy. It has files that exist only there.")
     case "shared": NativeStrings.text("Kept the folder copy. Something else uses it.")
     default: NativeStrings.text("Settled the chat. The branch stays because it is open in a folder.")
     }
   }
   /// Work that nobody has yet keeps its chat too.
-  var keepsChat: Bool { ["uncommitted", "unmerged", "shared"].contains(kept) }
+  var keepsChat: Bool { ["uncommitted", "unmerged", "shared", "local"].contains(kept) }
 }
 
 extension PullRequestView {
@@ -31,7 +48,8 @@ extension PullRequestView {
     }
   }
 
-  func cleanUp() {
+  /// `deleting` is the list of local files that the person saw and agreed to lose.
+  func cleanUp(deleting: GitCleanUp.LocalFiles? = nil) {
     guard !busy, let detail = state.detail, let head = detail.headSha, let workspace = page.workspace,
       let settle = workspace.sidebarShelfRequest else { return }
     let chats = chatsToSettle(detail), folder = chats.lazy.compactMap(\.worktreePath).first
@@ -44,10 +62,11 @@ extension PullRequestView {
     busy = true
     state.note = nil
     rebuild()
-    let input: [String: JSONValue] = ["cwd": .string(detail.workspaceRoot), "branch": .string(detail.headBranch),
+    var input: [String: JSONValue] = ["cwd": .string(detail.workspaceRoot), "branch": .string(detail.headBranch),
       "baseBranch": .string(detail.baseBranch), "mergedHead": .string(head), "folder": folder.map(JSONValue.string) ?? .null,
       "chats": .array(chats.map { .string(ComputerID.local($0.id)) })]
-    run { [weak workspace] view in
+    if let deleting { input["deleteLocalFiles"] = .string(deleting.revision) }
+    run { [weak workspace, input] view in
       var undo = [@MainActor () async throws -> Void]()
       do {
         let done: GitCleanUp = try await view.host.page("git.cleanUp", input)
@@ -62,14 +81,16 @@ extension PullRequestView {
             undo.append { try await workspace?.undoSidebarSettle(chat) }
           }
         }
-        view.state.cleaned = .init(text: done.words ?? NativeStrings.text("Cleaned up"), whole: done.kept == nil, undo: undo)
+        view.state.cleaned = .init(text: done.words ?? NativeStrings.text("Cleaned up"), whole: done.kept == nil, undo: undo,
+          localFiles: done.localFiles)
       } catch {
         view.state.note = pageMessage(error)
         if !undo.isEmpty { view.state.cleaned = .init(text: NativeStrings.text("Cleaned up in part."), whole: false, undo: undo) }
       }
       view.busy = false
       view.rebuild()
-      if let words = view.state.cleaned?.text {
+      if let cleaned = view.state.cleaned {
+        let words = [cleaned.text, cleaned.localFiles?.words].compactMap(\.self).joined(separator: " ")
         NSAccessibility.post(element: view, notification: .announcementRequested, userInfo: [.announcement: words])
       }
     }
@@ -98,6 +119,7 @@ struct PullRequestCleaned {
   let text: String
   let whole: Bool
   var undo: [@MainActor () async throws -> Void]
+  var localFiles: GitCleanUp.LocalFiles?
 }
 
 /// One check of a request: its name and state on the left, what can be done about it at the right edge.

@@ -12,6 +12,7 @@ actor SamplePages: PagesHost {
   var empty = false
   var guide = false
   var kept: String?
+  var localFiles = [".env", "data/", "tools/local.db"]
   let lines: Int
 
   init(pulls: Int = 60, issues: Int = 60, lines: Int = 12) {
@@ -41,7 +42,8 @@ actor SamplePages: PagesHost {
     case "issues.detail": Self.issue()
     case "server.getUsageSummary": Self.usage(asking: !allowed)
     case "git.preparePullRequestThread": ["branch": "map-legend", "worktreePath": "/sample/worktrees/map-legend"]
-    case "git.cleanUp": ["commit": kept == nil ? "aaaaaaaa1111" as Any : NSNull(), "upstream": NSNull(), "folder": kept == nil, "kept": kept as Any? ?? NSNull()]
+    case "git.cleanUp": ["commit": kept == nil ? "aaaaaaaa1111" as Any : NSNull(), "upstream": NSNull(), "folder": kept == nil, "kept": kept as Any? ?? NSNull(),
+      "localFiles": kept == "local" ? ["files": localFiles, "count": localFiles.count, "revision": localFiles.joined()] as Any : NSNull()]
     default: [String: Any]()
     }
     return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: answer))

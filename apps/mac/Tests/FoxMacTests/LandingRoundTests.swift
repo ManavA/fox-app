@@ -59,6 +59,27 @@ import Testing
     #expect(pageButton(view, "Undo") == nil)
   }
 
+  @Test func localFilesKeepTheCopyUntilThePersonSaysSo() async throws {
+    let stage = try await PageStage(); defer { stage.end() }
+    var asked = [String]()
+    stage.w.sidebarShelfRequest = { action, _, _ in asked.append(action) }
+    let (view, _) = try await merged(stage, kept: "local")
+    view.state.detail?.state = "merged"
+    view.cleanUp()
+    try await settle { view.state.cleaned != nil }
+    #expect(asked.isEmpty && pageButton(view, "Undo") == nil)
+    #expect(pageWords(view).contains("Git ignores these and has no copy: .env, data/, tools/local.db"))
+    #expect(pageWords(view).contains("Deletes these files for good. Undo does not bring them back."))
+    #expect(await stage.host.calls("git.cleanUp").first?["deleteLocalFiles"] == nil)
+    await stage.host.keep(nil)
+    try #require(pageButton(view, "Delete the folder copy too")).performClick(nil)
+    #expect(view.busy && pageButton(view, "Delete the folder copy too")?.isEnabled == false)
+    try await settle { !view.busy }
+    #expect(await stage.host.calls("git.cleanUp").last?["deleteLocalFiles"] == .string(".envdata/tools/local.db"))
+    #expect(asked == ["thread.settle"] && pageWords(view).contains("Cleaned up"))
+    #expect(pageButton(view, "Delete the folder copy too") == nil && pageButton(view, "Undo") != nil)
+  }
+
   @Test func fixStandsAtTheRightEdge() async throws {
     let stage = try await PageStage(); defer { stage.end() }
     let (view, _) = try await merged(stage)

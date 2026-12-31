@@ -315,13 +315,23 @@ final class PullRequestView: PageDetail {
     head.tools.items = actions(detail)
     if let note = state.note { head.extra.add(text(note, -2, s.red, selectable: true), gap: 6) }
     if let cleaned = state.cleaned {
-      var row: [NSView] = [s.label(cleaned.text, -2, cleaned.whole ? s.green : s.amber)]
-      if !cleaned.undo.isEmpty {
+      let color = cleaned.whole ? s.green : s.amber
+      if cleaned.undo.isEmpty {
+        head.extra.add(text(cleaned.text, -2, color), gap: 6)
+      } else {
         let undo = PageControl(s, NativeStrings.text("Undo"), look: .quiet) { [weak self] in self?.undoCleanUp() }
         undo.isEnabled = !busy
-        row.append(undo)
+        head.extra.add(PageFlow([s.label(cleaned.text, -2, color), undo]), gap: 6)
       }
-      head.extra.add(PageFlow(row), gap: 6)
+      if let files = cleaned.localFiles {
+        head.extra.add(text(files.words, -2, s.muted, selectable: true), gap: 4)
+        let delete = PageControl(s, NativeStrings.text("Delete the folder copy too"), look: .danger) { [weak self] in
+          self?.cleanUp(deleting: files)
+        }
+        delete.isEnabled = !busy
+        head.extra.add(PageFlow([delete]), gap: 4)
+        head.extra.add(text(NativeStrings.text("Deletes these files for good. Undo does not bring them back."), -2, s.muted), gap: 4)
+      }
     }
     if let problem = state.problem { head.extra.add(text(problem + " Showing the last answer.", -2, s.amber), gap: 6) }
     if let old = state.reviewHead {

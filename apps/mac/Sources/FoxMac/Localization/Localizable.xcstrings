@@ -3098,6 +3098,66 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Avsluta ändå"}},
       "zh": {"stringUnit": {"state": "translated", "value": "仍然退出"}}
     } },
+    "Kept the folder copy. It has files that exist only there.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Ordnerkopie bleibt. Sie enthält Dateien, die es nur dort gibt."}},
+      "es": {"stringUnit": {"state": "translated", "value": "La copia de la carpeta se queda. Tiene archivos que solo existen ahí."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "La copie du dossier reste. Elle contient des fichiers qui n’existent que là."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "フォルダのコピーは残しました。そこにしかないファイルがあります。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "폴더 사본을 남겨 두었습니다. 그곳에만 있는 파일이 있습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Kopia folderu zostaje. Ma pliki, które istnieją tylko tam."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "A cópia da pasta fica. Ela tem arquivos que só existem ali."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Копия папки осталась. В ней есть файлы, которых больше нигде нет."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Mappkopian är kvar. Den har filer som bara finns där."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "保留了文件夹副本。其中有只存在于那里的文件。"}}
+    } },
+    "Git ignores these and has no copy: {files}": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Git ignoriert diese und hat keine Kopie: {files}"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Git los ignora y no tiene copia: {files}"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Git les ignore et n’en a pas de copie : {files}"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Git は次を無視しており、コピーがありません: {files}"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "Git이 무시하며 사본이 없는 항목: {files}"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Git je pomija i nie ma ich kopii: {files}"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Git ignora estes e não tem cópia: {files}"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Git игнорирует их и не хранит копию: {files}"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Git ignorerar dessa och har ingen kopia: {files}"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "Git 忽略了以下内容且没有副本：{files}"}}
+    } },
+    "and {n} more": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "und {n} weitere"}},
+      "es": {"stringUnit": {"state": "translated", "value": "y {n} más"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "et {n} de plus"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ほか {n} 件"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "외 {n}개"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "i jeszcze {n}"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "e mais {n}"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "и ещё {n}"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "och {n} till"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "以及另外 {n} 个"}}
+    } },
+    "Delete the folder copy too": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Ordnerkopie auch löschen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Eliminar también la copia de la carpeta"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Supprimer aussi la copie du dossier"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "フォルダのコピーも削除"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "폴더 사본도 삭제"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Usuń też kopię folderu"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Apagar também a cópia da pasta"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Удалить и копию папки"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Ta bort mappkopian också"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "同时删除文件夹副本"}}
+    } },
+    "Deletes these files for good. Undo does not bring them back.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Löscht diese Dateien endgültig. „Rückgängig“ bringt sie nicht zurück."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Elimina estos archivos para siempre. Deshacer no los recupera."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Supprime ces fichiers définitivement. Annuler ne les rétablit pas."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "これらのファイルを完全に削除します。「元に戻す」でも復元できません。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 파일을 영구히 삭제합니다. 실행 취소로 되돌릴 수 없습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Usuwa te pliki na zawsze. Cofnięcie ich nie przywróci."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Apaga estes arquivos para sempre. Desfazer não os traz de volta."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Удаляет эти файлы навсегда. Отмена их не вернёт."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Tar bort filerna för gott. Ångra tar inte tillbaka dem."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "永久删除这些文件。撤销无法恢复它们。"}}
+    } },
     "Also include skills in the / command menu. Skills always appear when you type $.": { "localizations": {
       "zh": {"stringUnit": {"state": "translated", "value": "在 / 命令菜单中也显示技能。输入 $ 时始终会显示技能。"}},
       "ja": {"stringUnit": {"state": "translated", "value": "/ コマンドメニューにもスキルを表示します。$ を入力したときは常にスキルが表示されます。"}},

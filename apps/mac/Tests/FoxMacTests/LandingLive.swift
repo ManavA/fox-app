@@ -118,8 +118,8 @@ import Testing
       #expect(try read(copy, "legend.txt") == "theirs\n")
       #expect(try await server.editableFile("gone.txt", chat: "copy").exists == false)
 
-      func clean(_ head: String, _ chats: [String]) async throws -> GitCleanUp {
-        try await server.page("git.cleanUp", ["cwd": .string(project.path), "branch": .string("legend"), "baseBranch": .string("main"),
+      func clean(_ head: String, _ chats: [String], deleting: String? = nil) async throws -> GitCleanUp {
+        try await server.page("git.cleanUp", ["deleteLocalFiles": deleting.map(JSONValue.string) ?? .string(""), "cwd": .string(project.path), "branch": .string("legend"), "baseBranch": .string("main"),
           "mergedHead": .string(head), "folder": .string(copy.path), "chats": .array(chats.map(JSONValue.string))])
       }
       let start = try git(copy, "rev-parse", "HEAD")
@@ -128,12 +128,23 @@ import Testing
       let head = try git(copy, "rev-parse", "HEAD")
       #expect(try await clean(start, ["copy"]).kept == "unmerged")
       #expect(try await clean(head, []).kept == "shared")
-      let done = try await clean(head, ["copy"])
+      try write(project, ".git/info/exclude", "local-notes.txt\n")
+      try write(copy, "local-notes.txt", "only here\n")
+      let local = try await clean(head, ["copy"])
+      #expect(local.kept == "local" && local.localFiles?.files == ["local-notes.txt"])
+      #expect(try read(copy, "local-notes.txt") == "only here\n")
+      let done = try await clean(head, ["copy"], deleting: local.localFiles?.revision)
       #expect(done.commit == head && done.folder && done.kept == nil)
       #expect(!FileManager.default.fileExists(atPath: copy.path))
       #expect(try git(project, "branch", "--list", "legend").isEmpty)
       try await server.write("git.undoCleanUp", ["cwd": .string(project.path), "branch": .string("legend"), "commit": .string(head), "upstream": .null])
       #expect(try git(project, "rev-parse", "legend") == head)
+      #expect(!FileManager.default.fileExists(atPath: copy.path))
+      try await server.send(.deliver("copy", text: "Go on"))
+      try await until("the folder copy is back") { (try? read(copy, "legend.txt")) == "theirs\n" }
+      #expect(try git(copy, "branch", "--show-current") == "legend")
+      #expect(try git(copy, "rev-parse", "HEAD") == head)
+      #expect(try git(copy, "status", "--porcelain").isEmpty)
     }
   }
 

@@ -185,8 +185,14 @@ import Testing
     try save(stage.w, "clean-\(look)-1")
     view.body.contentView.scroll(to: NSPoint(x: 0, y: 330))
     try save(stage.w, "clean-\(look)-2")
+    await stage.host.keep("local")
     view.cleanUp()
     try await settle { view.state.cleaned != nil }
+    view.body.contentView.scroll(to: NSPoint(x: 0, y: -view.body.contentInsets.top))
+    try save(stage.w, "clean-\(look)-local")
+    await stage.host.keep(nil)
+    view.cleanUp(deleting: view.state.cleaned?.localFiles)
+    try await settle { !view.busy }
     view.body.contentView.scroll(to: NSPoint(x: 0, y: -view.body.contentInsets.top))
     try save(stage.w, "clean-\(look)-3")
     stage.w.openPage(.issues)
