@@ -8,9 +8,9 @@ Fox runs coding agents side by side on your Mac. They split big jobs as a swarm,
 - **Swarms.** A lead splits the job between 1 to 64 workers, each on its own branch and folder copy. Message one worker or the whole group, and see where branches overlap before you merge.
 - **Shared memory.** Every agent can look up callers in the code graph and the reasons behind earlier decisions.
 - **Self-improving.** With learning on, a failed check becomes a suggested rule for later chats. No agent gets it until you approve it. [How learning works](#recursive-learning-and-self-improvement)
-- **Decision engine**, in development. [Small choices, made on your Mac](#decision-engine).
+- **Decision engine**. [Small choices, made on your Mac](#decision-engine).
 
-[Install beta 5](#install-beta-5) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
+[Install beta 6](#install-beta-6) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
 
 ![A lead and two workers check a basket before an approved edit adds a pickup receipt](./docs/images/real-tour.gif)
 
@@ -22,7 +22,7 @@ _Follow a pickup receipt from the first prompt to a $10 preview. Sped up._
 
 - **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Skills](#skills-from-idea-to-release) · [Terminals](#terminals-and-panes) · [Native Mac app](#native-mac-app)
 - **Try it out** · [Computer control](#computer-control) · [Preview](#preview) · [Data](#data-work) · [Learning](#recursive-learning-and-self-improvement) · [Race](#race)
-- **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-5) · [Agents](#supported-agents) · [Decision engine](#decision-engine) · [Local models](#local-models)
+- **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-6) · [Agents](#supported-agents) · [Decision engine](#decision-engine) · [Local models](#local-models)
 - **Reference** · [Tokens](#how-fox-uses-tokens) · [Keys](#keys) · [Commands](#commands) · [Settings](#settings) · [Privacy](#privacy) · [Limits](#beta-limits)
 - **Project** · [Architecture](#how-fox-is-built) · [Development](#development) · [FAQ](#questions-and-answers) · [Credits](#credits) · [Licence](#licence)
 
@@ -172,7 +172,7 @@ _Split the terminal, drag Git above the tests and expand the log. Sped up._
 
 ### Native Mac app
 
-Fox-App is a native app for the Mac, written in Swift. It connects to Fox on another computer, where your agents run. It is in testing on TestFlight, and there is no public test link yet. Fox 2 beta 5 stays the full app and [the download](#install-beta-5).
+Fox-App is a native app for the Mac, written in Swift. It connects to Fox on another computer, where your agents run. It is in testing on TestFlight, and there is no public test link yet. Fox 2 beta 6 stays the full app and [the download](#install-beta-6).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-window-dark-1920.webp">
@@ -290,18 +290,29 @@ Use a [managed policy](./docs/user/managed-policy.md) to set defaults, lock sett
 
 ![Illustration of a desktop-only policy on three Macs](./docs/images/scene-policy-poster.webp)
 
-## Install beta 5
+## New in beta 6
 
-Fox 2 beta 5 is free. It requires an Apple silicon Mac with macOS 13 or later. Computer control needs macOS 14 or later.
+- **Goals.** Type `/goal` and what must be true. The agent goes on until your checks pass or a limit is met.
+- **Add to project.** One button brings the result of a chat into your project, and **Undo** takes it back.
+- **Go through the steps.** See the files as they were at any command or edit, and start again from there.
+- **Open on another device.** Scan a code to watch a chat or terminal, or to work in it, from your phone or another computer.
+- **Pages before and after.** When a chat changes how a web project looks, see each page before and after.
+- **Models on your computer.** Download a small model for the decision engine, or one that writes titles and commit messages.
 
-1. Download [Fox-2.0.0-beta.5-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.5/Fox-2.0.0-beta.5-arm64.dmg).
-2. If you’re updating from beta 2, let agents and terminals finish, then quit Fox. Open the DMG and drag Fox to **Applications**. Replace the old copy once by hand. Your chats, settings and memory stay.
-3. Open Fox. Setup finds installed agents. For Codex or Claude Code, choose **Set up** to install the CLI and sign in with your existing subscription. Neither requires an API key for this.
+[Everything new in beta 6](./docs/releases/2.0.0-beta.6.md)
+
+## Install beta 6
+
+Fox 2 beta 6 is free. It requires an Apple silicon Mac with macOS 13 or later. Computer control needs macOS 14 or later.
+
+1. Download [Fox-2.0.0-beta.6-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.6/Fox-2.0.0-beta.6-arm64.dmg).
+2. Open the DMG and drag Fox to **Applications**. If you have an older Fox, let agents and terminals finish and quit it first, then replace the old copy. Your chats, settings and memory stay. Beta 5 can also update itself under **Settings → About**.
+3. Open Fox. Setup finds installed agents. For Codex or Claude Code, choose **Set up** to install the CLI and sign in with your existing subscription. Neither requires an API key for this. Without an account, let Fox install OpenCode and start with its free models. Some of them may learn from what you send, so do not use them for private code.
 4. Click **Add project**, select a folder and start a chat. Try “Where does this app start, and how do I run its tests? Leave the files unchanged.”
 
-Open Fox from **Applications** for future automatic updates. Fox downloads them in the background and waits for active work when you choose to install.
+Open Fox from **Applications** for future automatic updates. Fox downloads them in the background and installs them while you are away, when you quit, or after at most a day. It never ends a running turn for an update.
 
-[Release notes](./docs/releases/2.0.0-beta.5.md) · [Installation guide](./docs/user/install.md)
+[Release notes](./docs/releases/2.0.0-beta.6.md) · [Installation guide](./docs/user/install.md)
 
 ## Supported agents
 
@@ -322,7 +333,7 @@ Choose providers on the machine running the agent in **Settings → Providers**.
 | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Codex](./docs/user/providers-codex.md)                               | Welcome **Set up** or `codex login`. Reasoning levels and image generation on supported models.                                                |
 | [Claude Code](./docs/user/providers-claude.md)                        | Welcome **Set up** or `claude auth login`. MCP sign-in and Claude in Chrome.                                                                   |
-| [OpenCode](./docs/user/providers-opencode.md)                         | Install the CLI and run `opencode auth login`. Local CLI or an external OpenCode server.                                                       |
+| [OpenCode](./docs/user/providers-opencode.md)                         | Welcome **Set up**, no account needed for the free models. Local CLI or an external OpenCode server.                                           |
 | [Antigravity](./docs/user/providers-antigravity.md)                   | Welcome **Set up**, then sign in with Google. Gemini models over ACP with a separate Fox sign-in.                                              |
 | [GitHub Copilot](./docs/user/providers-copilot.md)                    | Install the Copilot CLI and sign in through Fox. Account models and project agents from `.github/agents`.                                      |
 | [Grok Build](./docs/user/providers-grok.md)                           | **Sign in** on Welcome or in Settings. Image attachments and mid-turn text steering.                                                           |
@@ -336,8 +347,6 @@ Choose providers on the machine running the agent in **Settings → Providers**.
 
 ## Decision engine
 
-**In development. Not in beta 5.**
-
 A swarm makes many small choices. Does this worker need you, or did it only report? Which saved note belongs to this task? What should a reviewer check first? A full agent turn is too slow for that.
 
 The engine gets the situation and a short list of allowed answers. Fixed rules go first. If they leave the choice open, a local decision model can pick an answer and say how sure it is. If it is unsure, the question goes to the agent or to you. Fox turns a model on for a kind of choice only if it clearly beats the built-in rules on that computer. Fox is an agent multiplexer and swarm coordinator. It never routes your chats to models or providers, and the decision engine never decides to delete, send, buy or approve.
@@ -350,9 +359,7 @@ Connect Ollama or LM Studio as a [text generator](./docs/user/text-generation.md
 
 A local model can suggest edits to skills you’ve saved. If you enable testing, Codex compares results with and without the change on past work or faults Fox adds for the trial. Fox shows what changed and what the trial measured. You can use the edit and undo it later. Learning rules from failed checks requires no local model.
 
-**In development. Not in beta 5.**
-
-Fox is building a list of models it can download, with each model’s job, size and licence. **Try it** compares the model with the built-in rules on your computer. Fox turns it on for a kind of choice only if it clearly beats those rules on that computer.
+Open **Settings → Local models** to see the models Fox can download, with each model’s job, size and licence. **Try on this Mac** or **Try on this computer** compares the model with the built-in rules. Fox turns it on for a kind of choice only if it clearly beats those rules on that computer.
 
 We ran the recommended model on a Mac with an M4 Max and on Linux with an NVIDIA card, which needs driver 580 or newer. It gave the same number of correct answers on both: 184 of 198. Linux with AMD graphics is built in but not tested yet.
 

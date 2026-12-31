@@ -26,9 +26,9 @@ Tool access depends on the agent, the chat's permission mode, and Fox settings. 
 
 The Mac app needs Apple silicon and macOS 13 or later. Computer control needs macOS 14.
 
-1. Get [Fox-2.0.0-beta.5-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.5/Fox-2.0.0-beta.5-arm64.dmg). Ask before downloading it.
+1. Get [Fox-2.0.0-beta.6-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.6/Fox-2.0.0-beta.6-arm64.dmg). Ask before downloading it.
 2. The person drags Fox to **Applications** and opens it.
-3. The setup finds the installed agents. If Claude Code or Codex is missing, **Set up** installs it and opens its own sign-in. Both work with a subscription and need no API key.
+3. The setup finds the installed agents. If Claude Code or Codex is missing, **Set up** installs it and opens its own sign-in. Both work with a subscription and need no API key. Without an account, **Set up** can install OpenCode with its free models. Some of them may learn from what is sent, so keep private code out.
 4. Add a project: **Add project** in the app, or `fox-app project add <path>`.
 5. For computer control, open **Settings → Computer control**. A card opens the right page in System Settings, and the person drags the Fox icon into the list.
 
@@ -143,13 +143,13 @@ Offer one of these that fits the person's project:
 - **Why does an agent ask for each command, or never ask?** See [permission modes](./docs/user/permission-modes.md).
 - **Can I keep my other skill pack?** Yes. [Choose which one goes first](./docs/user/tools.md#fox-in-your-agents).
 - **Can I use local models?** Yes, for chat titles, commit messages and pull request text through Ollama or LM Studio, and for speech.
-- **How do I update?** From beta 2, let agents and terminals finish, quit Fox, and replace the app in **Applications** once using the beta 5 DMG. Fox keeps chats, settings, and memory. Open Fox from **Applications** for future automatic updates.
+- **How do I update?** Beta 5 updates itself under **Settings → About**. From an older beta, let agents and terminals finish, quit Fox, and replace the app in **Applications** using the beta 6 DMG. Fox keeps chats, settings, and memory. Beta 5 cannot open data that beta 6 has used: see [going back](./docs/releases/2.0.0-beta.6.md#going-back-to-beta-5).
 
 ## Check the installed version
 
-Use `fox-app --version`. For beta 5, see the [release notes](./docs/releases/2.0.0-beta.5.md) and the [README beta limits](./README.md#beta-limits). The beta DMG requires Apple silicon and macOS 13 or later. Computer control needs macOS 14 or later.
+Use `fox-app --version`. For beta 6, see the [release notes](./docs/releases/2.0.0-beta.6.md) and the [README beta limits](./README.md#beta-limits). The beta DMG requires Apple silicon and macOS 13 or later. Computer control needs macOS 14 or later.
 
-- **Restarts and updates.** Fox downloads updates in the background and waits for running agents and terminal commands when the person chooses to install. **Update now** can stop that work. **Settings → Maintenance → Continue chats after restarts** resumes supported chats. **Keep terminals running when Fox restarts** is off by default and applies to new shells. Other terminals reopen with scrollback, and agent tabs can resume if their program saved the conversation. Computer control stops when the person quits Fox.
+- **Restarts and updates.** Fox downloads updates in the background and installs them while the person is away, at quit, or after at most 24 hours with a ten-minute countdown. It never ends a running turn. After a day, open terminals and dev servers no longer hold it back. **Settings → Maintenance → Continue chats after restarts** resumes supported chats. **Keep terminals running when Fox restarts** is off by default and applies to new shells. Other terminals reopen with scrollback, and agent tabs can resume if their program saved the conversation. Computer control stops when the person quits Fox.
 - **Paired computers.** Pair only computers the person owns. A swarm can use both once the person allows workers and **My work may go there**. Fox compares the share of worker slots in use, then free memory. The computers need the same Git repository. With permission from the paired computer, the person can answer a worker from the computer that started it. Turn on FoxDB memory sync for the chosen projects on both computers. Off-network access through the encrypted relay at `relay.foxapp.us` is by invitation.
 - **Recursive learning.** A suggested rule waits for **Use it** in **Settings → Learning**. Fox shows later check results with and without the approved rule. **Undo** removes the rule and its FoxDB copy. `fox-app learning try` tests a rule with Codex without enabling it. A local model can suggest edits to saved skills. If skill testing is on, Fox shows what changed and what the trials measured on past work or faults it added. **Undo** restores the previous skill. Skill tests need enough suitable project tasks and tests that run offline.
 - **Setup and terminals.** Setup walks through connecting an agent and opening a project. Less common settings are under **Advanced**. Saved skills appear in the project’s skill list. Fox uses readable colours in light terminals and reports them to Codex. The Mac fix stops Fox’s shell check from closing a terminal during startup.
@@ -157,7 +157,7 @@ Use `fox-app --version`. For beta 5, see the [release notes](./docs/releases/2.0
 - **Races.** Type `/race` in the message box to give the same task to up to four agents. Use races for competing approaches and groups for distinct tasks.
 - **Terminal prefix keys.** Choose `Ctrl+B` or `Ctrl+Space` in **Settings → Keyboard shortcuts → Terminal prefix key**. This is off by default. Press the prefix and wait briefly to see shortcuts.
 - **T3 Code updates.** The terminal opens in front of the side panel. Queued message edits keep their context. Continuing a chat after worktree cleanup restores the branch or commit.
-- **Fox-App for Mac.** This native Swift app connects to Fox on another computer and runs no agents itself. Pair it with a link from **Settings → Sharing & access** on that computer. It shows chats and terminals of connected computers in one window, puts them side by side and answers requests. It is in testing on TestFlight. There is no public test link yet. Install Fox 2 beta 5 for the full app. A companion app for iPhone and iPad is also in testing. [More](./README.md#native-mac-app)
+- **Fox-App for Mac.** This native Swift app connects to Fox on another computer and runs no agents itself. Pair it with a link from **Settings → Sharing & access** on that computer. It shows chats and terminals of connected computers in one window, puts them side by side and answers requests. It is in testing on TestFlight. There is no public test link yet. Install Fox 2 beta 6 for the full app. A companion app for iPhone and iPad is also in testing. [More](./README.md#native-mac-app)
 - **Remote access.** The phone browser can pair over a LAN or private network. Keep the host awake. Phone pairing has yet to be tested on a physical phone. The browser shows one terminal at a time and does not accept pasted files in a terminal. [Pair a phone](./docs/user/remote-access.md#pair-over-a-lan-or-private-network)
 
 ## When something fails
