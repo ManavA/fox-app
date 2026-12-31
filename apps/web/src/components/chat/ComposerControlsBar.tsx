@@ -298,7 +298,13 @@ export function ComposerControlsBar(props: {
       )}
       terminalLook={terminalLook === true}
       triggerSuffix={terminalLook ? null : effort.suffix}
-      triggerDetail={terminalLook ? null : effort.detail}
+      triggerDetail={
+        terminalLook
+          ? null
+          : [effort.detail, effort.standardSpeed ? gt`Standard speed` : null]
+              .filter(Boolean)
+              .join(" · ")
+      }
       triggerShortcuts={terminalLook ? "" : "composer.effort"}
       effortColumn={
         raceActive ? (

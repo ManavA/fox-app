@@ -6,6 +6,7 @@ import {
   CircleHelpIcon,
   FlagIcon,
   GitCompareIcon,
+  ZapIcon,
 } from "lucide-react";
 
 import { runMainWindowCommand } from "../shortcuts/dispatcher";
@@ -59,6 +60,18 @@ export function useCommandPaletteEverydayItems(
       run: async () => {
         await navigate({ to: "/memory" });
       },
+    });
+  }
+  if (shownTarget) {
+    items.push({
+      kind: "action",
+      value: "action:model-speed",
+      searchTerms: ["speed", "fast", "ultrafast"],
+      title: gt`Speed`,
+      description: gt`How fast the model answers`,
+      icon: <ZapIcon className={ITEM_ICON_CLASS} />,
+      run: async () =>
+        afterClose(() => runMainWindowCommand("modelPicker.toggle", new KeyboardEvent("keydown"))),
     });
   }
   if (shownTarget?.kind === "server") {
