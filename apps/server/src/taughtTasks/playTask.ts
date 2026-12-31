@@ -27,6 +27,7 @@ import {
 
 /** What a step can do on any system. macOS and Linux use the computer control helper for it. */
 export interface Hands<E, R = never> {
+  /** Without a window, only the list of them. A window that has closed has no nodes. */
   readonly map: (app: string, window?: string) => Effect.Effect<WindowMap, E, R>;
   /** Fails when the step was not done. */
   readonly act: (
@@ -35,6 +36,15 @@ export interface Hands<E, R = never> {
   ) => Effect.Effect<void, E, R>;
   readonly files: (folder: string, ending: string) => Effect.Effect<ReadonlyArray<string>, E, R>;
 }
+
+/** An app without a window is no target, so a step that opens one names only the app. */
+export const actInput = (
+  { app, window }: { readonly app: string; readonly window?: string },
+  step: Readonly<Record<string, unknown>>,
+) => ({
+  ...(step.do === "open" ? {} : window === undefined ? { app } : { window }),
+  steps: [step],
+});
 
 /** Whom a run asks. Every method may take as long as a person needs. */
 export interface Asks<E, R = never> {
@@ -95,7 +105,8 @@ const sameValue = (shown: string, wanted: string) => {
   if (plain(shown) === plain(wanted)) return true;
   const bare = (text: string) => plain(text).replaceAll(/[^\p{L}\p{N}]/gu, "");
   if (bare(wanted) !== "" && bare(shown) === bare(wanted)) return true;
-  const number = (text: string) => (/^[\d.,\s]+$/u.test(text) ? Number(text.replaceAll(/[,\s]/gu, "")) : NaN);
+  const number = (text: string) =>
+    /^[\d.,\s]+$/u.test(text) ? Number(text.replaceAll(/[,\s]/gu, "")) : NaN;
   return number(shown) === number(wanted);
 };
 
@@ -271,7 +282,10 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
         const here = findControl(nodes, control, known);
         if (guessed) {
           if (here.kind !== "one") continue;
-          yield* asks.person(at, `The window "${step.window}" is called "${window.title}" now. Use it?`);
+          yield* asks.person(
+            at,
+            `The window "${step.window}" is called "${window.title}" now. Use it?`,
+          );
           accept(step, window.title);
           continue;
         }
@@ -319,6 +333,7 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
 
   /** Whether the app shows something else than before, soon enough. */
   const changed = Effect.fnUntraced(function* (step: TaskStep, before: string, window: string) {
+    if (step.quiet === true || quiet.has(step.id)) return true;
     const started = yield* Clock.currentTimeMillis;
     while (true) {
       const list = yield* hands.map(step.app.id);
@@ -331,7 +346,6 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
   });
 
   const confirm = Effect.fnUntraced(function* (step: TaskStep, at: Progress) {
-    if (step.quiet === true || quiet.has(step.id)) return;
     yield* asks.person(at, "Nothing changed on the screen after this step. Did it work?");
     quiet.add(step.id);
     learned.push({ step: step.id, quiet: true });
@@ -354,7 +368,10 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
       const [window] = windows;
       if (window !== undefined && !guessed) return window.id;
       if (window !== undefined && fits((yield* hands.map(step.app.id, window.id)).nodes ?? [])) {
-        yield* asks.person(at, `The window "${step.window}" is called "${window.title}" now. Use it?`);
+        yield* asks.person(
+          at,
+          `The window "${step.window}" is called "${window.title}" now. Use it?`,
+        );
         accept(step, window.title);
         continue;
       }
@@ -425,8 +442,7 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
       const text = step.text ?? "";
       if (node.secure === true)
         return yield* stop(step, "This is a password field now, so Fox writes nothing in it.");
-      if (step.ask === true)
-        yield* asks.person(at, "You asked to be asked before this step.");
+      if (step.ask === true) yield* asks.person(at, "You asked to be asked before this step.");
       if (!sameValue(textOf({ ...node, name: "" }), text) || text === "")
         yield* hands.act({ app, window }, { do: "set", on: node.id, text });
       const started = yield* Clock.currentTimeMillis;
@@ -477,14 +493,18 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
       const { nodes: now = [] } = yield* hands.map(app, window);
       const checked = now.find(({ id }) => id === node.id)?.checked;
       if (checked !== undefined && checked !== step.checked)
-        return yield* stop(step, `"${node.name ?? node.role}" did not turn ${step.checked ? "on" : "off"}.`);
+        return yield* stop(
+          step,
+          `"${node.name ?? node.role}" did not turn ${step.checked ? "on" : "off"}.`,
+        );
     }
     done++;
   });
 
   const roundsFor = Effect.fnUntraced(function* (loop: TaskLoop) {
     const { over } = loop;
-    if (over.kind === "list") return linesOf(values.get(over.field) ?? "").map((cells) => ({ cells }));
+    if (over.kind === "list")
+      return linesOf(values.get(over.field) ?? "").map((cells) => ({ cells }));
     if (over.kind === "files") {
       const folder = values.get(over.field) ?? "";
       const files = yield* hands.files(folder, over.ending);
@@ -522,13 +542,18 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
     if (item.do !== "each") return yield* play(item, { values: new Map() });
     const rounds = yield* roundsFor(item);
     if (rounds.length > MOST_ROUNDS)
-      return yield* stop(item, `This would repeat ${rounds.length} times. The most is ${MOST_ROUNDS}.`);
+      return yield* stop(
+        item,
+        `This would repeat ${rounds.length} times. The most is ${MOST_ROUNDS}.`,
+      );
     for (const [index, { cells, ...round }] of rounds.entries()) {
       for (const step of item.steps) {
         yield* play(step, {
           values: new Map(cells.map((cell, at) => [`row.${at + 1}`, cell])),
           at: { at: index + 1, of: rounds.length },
-          ...("id" in round && typeof round.id === "string" ? { row: { id: round.id, cells } } : {}),
+          ...("id" in round && typeof round.id === "string"
+            ? { row: { id: round.id, cells } }
+            : {}),
         });
       }
     }
@@ -540,23 +565,22 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
 
 /** Saves what a run learned, so that the same question is not asked again. */
 export const withLearned = (task: TaughtTask, learned: ReadonlyArray<Learned>): TaughtTask => {
+  const all = (old: ReadonlyArray<string> | undefined, added: ReadonlyArray<string>) => [
+    ...new Set([...(old ?? []), ...added]),
+  ];
   const change = (step: TaskStep): TaskStep => {
-    let next = step;
-    for (const { step: id, quiet, control, window } of learned) {
-      if (id !== step.id) continue;
-      if (window !== undefined)
-        next = { ...next, windows: [...new Set([...(next.windows ?? []), window])] };
-      if (quiet === true) next = { ...next, quiet };
-      if (control !== undefined && next.control !== undefined)
-        next = {
-          ...next,
-          control: {
-            ...next.control,
-            also: [...new Set([...(next.control.also ?? []), control.also])],
-          },
-        };
-    }
-    return next;
+    const own = learned.filter(({ step: id }) => id === step.id);
+    const windows = own.flatMap(({ window }) => (window === undefined ? [] : [window]));
+    const names = own.flatMap(({ control }) => (control === undefined ? [] : [control.also]));
+    const { control } = step;
+    return {
+      ...step,
+      ...(windows.length === 0 ? {} : { windows: all(step.windows, windows) }),
+      ...(own.some(({ quiet }) => quiet === true) ? { quiet: true } : {}),
+      ...(control === undefined || names.length === 0
+        ? {}
+        : { control: { ...control, also: all(control.also, names) } }),
+    };
   };
   return {
     ...task,

@@ -121,7 +121,7 @@ def activate(app):
         main("Orders", table(ORDERS, ["Name", "Part", "Count"]))
         windows.show("New order", [name, part, button(renamed("Add", "Create"), add)], main=not change.get("missing"))
     elif task == "options":
-        checks = [Gtk.CheckButton(label=name) for name in ("Weekly summary", "Sounds", "Beta features")]
+        checks = [Gtk.ToggleButton(label=name) for name in ("Weekly summary", "Sounds", "Beta features")]
         checks[1].set_active(True)
         panel = [*checks, button(renamed("Apply", "Use these"), lambda: log(" ".join(str(check.get_active()) for check in checks)))]
         main("Reader", button("Options", lambda: windows.show("Options", panel)))

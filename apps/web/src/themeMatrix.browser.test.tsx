@@ -6,6 +6,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type { TaughtTasksState } from "@t3tools/contracts/taughtTasks";
 import type { TerminalSessionSnapshot } from "@t3tools/contracts/terminal";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { createModelCapabilities } from "@t3tools/shared/model";
@@ -23,6 +24,13 @@ import "@fontsource-variable/inter";
 import "~/index.css";
 import { toastManager } from "~/components/ui/toast";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import {
+  draftState,
+  findState,
+  questionState,
+  quietState,
+  recordingState,
+} from "~/components/taughtTasks/taskSamples.testkit";
 import { previewThemePalette } from "~/themePalette";
 import { WORKSPACE_LAYOUT_STORAGE_KEY, workspaceLayoutStore } from "~/workspaceLayoutStore";
 import {
@@ -36,6 +44,7 @@ import {
   type FakeThread,
 } from "../test/fakeEnvironment";
 import { layoutIssues } from "../test/layoutIssues";
+import { answerTaughtTasks, setTaughtTasks } from "../test/fakeTaughtTasks";
 import { openApp } from "../test/openApp";
 import { contrastIssues, selectionIssues, takePicture } from "../test/themeAudit";
 
@@ -281,6 +290,7 @@ interface Scene {
   /** Left out where the screen is the same as another one. */
   readonly widths?: ReadonlyArray<number>;
   readonly open?: (width: number) => Promise<void>;
+  readonly tasks?: TaughtTasksState;
   /** What stands in front; the layout check leaves out what it covers. */
   readonly front?: string;
 }
@@ -296,6 +306,7 @@ const pane = async (name: string) => {
     { timeout: 5_000 },
   );
 };
+const TASK = { front: '[role="dialog"]', path: chatPath };
 const SCENES: Record<string, Scene> = {
   chat: {
     path: chatPath,
@@ -341,6 +352,23 @@ const SCENES: Record<string, Scene> = {
       await button("Add project").click();
       await expect.element(page.getByRole("dialog").first()).toBeVisible();
     },
+  },
+  "task-recording": { ...TASK, ready: "Do the task now", tasks: recordingState },
+  "task-steps": {
+    ...TASK,
+    ready: "New task",
+    tasks: draftState,
+    open: async () => {
+      await button(/^Write "\[File name\]"/u).click();
+      await expect.element(page.getByLabelText("Text", { exact: true })).toBeVisible();
+    },
+  },
+  "task-question": { ...TASK, ready: "Continue?", tasks: questionState },
+  "task-find": {
+    ...TASK,
+    ready: "Which one is it?",
+    tasks: findState,
+    open: async () => page.getByRole("radio", { name: /^Send now/u }).click(),
   },
   notification: {
     front: "[data-chat-composer-main-surface]",
@@ -402,9 +430,12 @@ it.each(Object.entries(SCENES))(
         Stream.never,
       ),
     );
+    using _tasks = answerTaughtTasks();
+    setTaughtTasks(scene.tasks ?? quietState);
     using _environment = installFakeEnvironment(THREADS, {
       providers: PROVIDERS,
       acceptCommands: true,
+      taughtTasks: scene.tasks !== undefined,
       settings: { favorites: [{ provider: "codex", model: "gpt-5.5" }] },
     });
     const failures = new Map<string, string[]>();

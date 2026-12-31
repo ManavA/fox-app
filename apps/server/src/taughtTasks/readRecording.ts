@@ -140,7 +140,10 @@ const linkCopies = (steps: ReadonlyArray<Draft>) => {
       .slice(0, at)
       .findLast(
         ({ do: action, text }) =>
-          action === "copy" && text !== undefined && text.trim() !== "" && step.text?.includes(text),
+          action === "copy" &&
+          text !== undefined &&
+          text.trim() !== "" &&
+          step.text?.includes(text),
       );
     if (from?.text === undefined) return;
     if (!names.has(from)) names.set(from, `copy${names.size + 1}`);
@@ -234,10 +237,14 @@ const withCopiesOf = (first: ReadonlyArray<Draft>, round: ReadonlyArray<Draft>) 
   );
   return round.map((step): Draft => {
     if (step.text === undefined) return step;
-    if (step.do === "copy") return { ...step, text: names.find(([own]) => own === step.text)?.[1] ?? step.text };
+    if (step.do === "copy")
+      return { ...step, text: names.find(([own]) => own === step.text)?.[1] ?? step.text };
     return {
       ...step,
-      text: names.reduce((text, [own, name]) => text.replaceAll(`{{${own}}}`, `{{${name}}}`), step.text),
+      text: names.reduce(
+        (text, [own, name]) => text.replaceAll(`{{${own}}}`, `{{${name}}}`),
+        step.text,
+      ),
     };
   });
 };
@@ -256,7 +263,9 @@ const toLoop = (
   const cells = lead === -1 ? [] : rowsOf(lead, "control");
   const width = Math.min(...cells.map((row) => row.length));
   const hasRows =
-    lead !== -1 && width > 0 && new Set(cells.map((row) => JSON.stringify(row))).size === rounds.length;
+    lead !== -1 &&
+    width > 0 &&
+    new Set(cells.map((row) => JSON.stringify(row))).size === rounds.length;
   const sources: Array<{ readonly mark: string; readonly values: ReadonlyArray<string> }> = hasRows
     ? Array.from({ length: width }, (_, at) => ({
         mark: `{{row.${at + 1}}}`,
@@ -270,7 +279,9 @@ const toLoop = (
       const around = madeFrom(texts, values);
       if (around !== undefined) return `${around.before}${mark}${around.after}`;
     }
-    const known = unknown.findIndex(({ values }) => values.every((value, at) => value === texts[at]));
+    const known = unknown.findIndex(({ values }) =>
+      values.every((value, at) => value === texts[at]),
+    );
     if (known === -1) unknown.push({ name, values: texts });
     return `{{new.${known === -1 ? unknown.length : known + 1}}}`;
   };
@@ -345,7 +356,11 @@ const toLoop = (
   }
   const id = `list${fields.length + 1}`;
   const [only] = unknown;
-  if (!hasRows && unknown.length === 1 && only?.values.every((value) => /^[/~].*\/[^/]+$/u.test(value))) {
+  if (
+    !hasRows &&
+    unknown.length === 1 &&
+    only?.values.every((value) => /^[/~].*\/[^/]+$/u.test(value))
+  ) {
     const folders = new Set(only.values.map(folderOf));
     if (folders.size === 1) {
       const endings = new Set(only.values.map((value) => /\.[^./]+$/u.exec(value)?.[0] ?? ""));
@@ -368,13 +383,14 @@ const toLoop = (
     id,
     name: "List",
     kind: "list",
-    value: cells.length === 0 && !hasRows
-      ? unknown[0]!.values.map((_, at) => unknown.map(({ values }) => values[at]).join("\t")).join("\n")
-      : rounds
-          .map((_, at) =>
-            [...keys, ...unknown].map(({ values }) => values[at] ?? "").join("\t"),
-          )
-          .join("\n"),
+    value:
+      cells.length === 0 && !hasRows
+        ? unknown[0]!.values
+            .map((_, at) => unknown.map(({ values }) => values[at]).join("\t"))
+            .join("\n")
+        : rounds
+            .map((_, at) => [...keys, ...unknown].map(({ values }) => values[at] ?? "").join("\t"))
+            .join("\n"),
     columns: [...keys.map(() => "Row"), ...unknown.map(({ name }) => name)],
   });
   return {
@@ -433,7 +449,9 @@ const onlyFirstCell = (step: TaskStep): TaskStep => {
           ...control,
           row: {
             ...control.row,
-            cells: control.row.cells.map((cell) => (/\{\{row\.([2-9]|\d\d)/u.test(cell) ? "" : cell)),
+            cells: control.row.cells.map((cell) =>
+              /\{\{row\.([2-9]|\d\d)/u.test(cell) ? "" : cell,
+            ),
           },
         };
   return {
@@ -443,7 +461,8 @@ const onlyFirstCell = (step: TaskStep): TaskStep => {
   };
 };
 
-const NAMELY = /name|title|subject|recipient|customer|client|person|email|e-mail|\bto\b|betreff|titel/iu;
+const NAMELY =
+  /name|title|subject|recipient|customer|client|person|email|e-mail|\bto\b|betreff|titel/iu;
 
 const fieldId = (name: string, fields: ReadonlyArray<TaskField>) => {
   const base =
@@ -457,11 +476,20 @@ const fieldId = (name: string, fields: ReadonlyArray<TaskField>) => {
   return id;
 };
 
+/** Finds a value, but not as the start of a longer number or date. */
+const asWhole = (value: string) => {
+  const literal = value.replaceAll(/[\\^$.*+?()[\]{}|/]/gu, "\\$&");
+  const before = /^\p{N}/u.test(value) ? "(?<!\\p{N}|\\p{N}[-./:])" : "";
+  const after = /\p{N}$/u.test(value) ? "(?!\\p{N}|[-./:]\\p{N})" : "";
+  return new RegExp(`${before}${literal}${after}`, "gu");
+};
+
 const swap = (items: ReadonlyArray<TaskItem>, value: string, id: string): Array<TaskItem> => {
   // Names of things in the app hold it only when it is long enough not to be there by chance.
   const everywhere = value.length >= 4;
+  const whole = asWhole(value);
   const change = (step: TaskStep): TaskStep => {
-    if (everywhere) return eachText(step, (text) => text.replaceAll(value, () => `{{${id}}}`));
+    if (everywhere) return eachText(step, (text) => text.replaceAll(whole, () => `{{${id}}}`));
     return step.text === value && step.do !== "copy" ? { ...step, text: `{{${id}}}` } : step;
   };
   return items.map((item) =>
@@ -542,9 +570,7 @@ export const readRecording = (recorded: ReadonlyArray<RecordedItem>, today: Day)
     items: withIds(proposeFields(items, fields, today)),
     fields,
     skipped: [
-      ...new Set(
-        safe.flatMap((item) => (item.do === "skipped" && item.text ? [item.text] : [])),
-      ),
+      ...new Set(safe.flatMap((item) => (item.do === "skipped" && item.text ? [item.text] : []))),
     ],
   };
 };

@@ -522,7 +522,7 @@ impl<S: Source> Recorder<S> {
         self.push(action, Some(&editing.seen), more);
     }
 
-    fn copied(&mut self, now: bool) {
+    pub(crate) fn copied(&mut self, now: bool) {
         let ready =
             |(_, since): &mut (Seen<S::Handle>, Instant)| now || since.elapsed() >= COPIES_WITHIN;
         let Some((seen, _)) = self.copying.take_if(ready) else {

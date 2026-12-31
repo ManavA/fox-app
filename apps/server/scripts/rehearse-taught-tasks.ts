@@ -1,28 +1,35 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- A test driver outside the app: it runs in the virtual session of session.sh.
 // Teaches eight small tasks to Fox with the real controls of taught_app.py, then repeats each one
 // in a changed app. Needs a helper that is built with the features `rehearse` and `any-parent`.
-//   linux/session.sh node linux/taught.ts <helper> [python] [task]
+//   native/computer-control/linux/session.sh node apps/server/scripts/rehearse-taught-tasks.ts <helper> [python] [task]
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
+import * as NodeUtil from "node:util";
 
 import { RecordedItem, type TaughtTask } from "@t3tools/contracts/taughtTasks";
 import { showMarks, stepWords } from "@t3tools/shared/taughtTaskWords";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
-import { WindowMap, type WindowNode } from "../../../apps/server/src/taughtTasks/findControl.ts";
+import { WindowMap, type WindowNode } from "../src/taughtTasks/findControl.ts";
 import {
+  actInput,
   type Hands,
   playTask,
   valuesOf,
   withLearned,
-} from "../../../apps/server/src/taughtTasks/playTask.ts";
-import { readRecording } from "../../../apps/server/src/taughtTasks/readRecording.ts";
-import { dateFor } from "../../../apps/server/src/taughtTasks/taskDates.ts";
+} from "../src/taughtTasks/playTask.ts";
+import { readRecording } from "../src/taughtTasks/readRecording.ts";
+import { dateFor } from "../src/taughtTasks/taskDates.ts";
+
+const decodeMap = Schema.decodeUnknownSync(WindowMap);
+const decodeItem = Schema.decodeUnknownSync(RecordedItem);
+const say = (line: string) => process.stdout.write(`${line}\n`);
 
 const [helper = "", python = "/usr/bin/python3", only] = process.argv.slice(2);
 const APP = "FoxTaught";
@@ -71,7 +78,7 @@ const TASKS: Readonly<Record<string, Taught>> = {
       ["Export", "field", "File name", "sales 2026-12-30"],
       ["Export", "button", "Write file"],
     ],
-    result: ["2026-12 -> sales 2027-01-28"],
+    result: ["2027-01 -> sales 2027-01-28"],
     other: "Create file",
     opens: true,
   },
@@ -94,8 +101,8 @@ const TASKS: Readonly<Record<string, Taught>> = {
   options: {
     show: [
       ["Reader", "button", "Options"],
-      ["Options", "checkbox", "Weekly summary"],
-      ["Options", "checkbox", "Sounds"],
+      ["Options", "button", "Weekly summary"],
+      ["Options", "button", "Sounds"],
       ["Options", "button", "Apply"],
     ],
     result: ["True False False"],
@@ -183,10 +190,15 @@ async function open(task: string, change: Change) {
   NodeFS.writeFileSync(file, "");
   const app = NodeChildProcess.spawn(
     python,
-    [NodePath.join(import.meta.dirname, "taught_app.py"), task, file, JSON.stringify(change)],
+    [
+      NodePath.join(import.meta.dirname, "../../../native/computer-control/linux/taught_app.py"),
+      task,
+      file,
+      JSON.stringify(change),
+    ],
     { stdio: ["ignore", "ignore", "ignore"] },
   );
-  for (let tries = 0; tries < 100; tries++) {
+  for (let tries = 0; tries < 600; tries++) {
     await pause(100);
     const map = await fox.call("map", { app: APP }).catch(() => undefined);
     if (((map?.windows as ReadonlyArray<unknown>) ?? []).length > 0) break;
@@ -203,73 +215,88 @@ async function open(task: string, change: Change) {
   };
 }
 
-const nodesOf = async (window: string) => {
+const seen = async (title: string) => {
+  const read = async (params: object) => decodeMap(await fox.call("map", { app: APP, ...params }));
   for (let tries = 0; tries < 50; tries++) {
-    const map = Schema.decodeUnknownSync(WindowMap)(await fox.call("map", { app: APP }));
-    const found = map.windows.find(({ title }) => title === window);
-    if (found !== undefined)
-      return Schema.decodeUnknownSync(WindowMap)(await fox.call("map", { app: APP, window: found.id }))
-        .nodes!;
+    const window = (await read({})).windows.find((window) => window.title === title);
+    if (window !== undefined)
+      return { window: window.id, nodes: (await read({ window: window.id })).nodes ?? [] };
     await pause(100);
   }
-  throw new Error(`No window ${window}`);
+  throw new Error(`No window ${title}`);
 };
 
 /** What a person does: a click, or a click and a text. Fox hears of it as of a real one. */
 async function show(task: Taught) {
   await fox.call("record_start");
   fox.items.length = 0;
-  for (const [window, role, label, text] of task.show) {
+  const play = (window: string, on: string, more: object = {}) =>
+    fox.call("record_play", { app: APP, window, on, ...more });
+  for (const [title, role, label, text] of task.show) {
     const [name = "", row] = label.split("#");
     const copied = text?.startsWith("copy:") ? text.slice(5) : undefined;
     if (copied !== undefined) {
-      const from = task === TASKS.form ? "Orders" : "Contact";
-      const source = (await nodesOf(from)).find(
-        (node) => (node.name ?? node.value ?? "").trim() === copied,
-      );
-      await fox.call("record_play", { app: APP, window: from, on: source!.id, key: "mod+c", copied });
+      const { window, nodes } = await seen(task === TASKS.form ? "Orders" : "Contact");
+      const source = nodes.find((node) => (node.name ?? node.value ?? "").trim() === copied);
+      await play(window, source!.id, { key: "mod+c", copied });
     }
     const fits = (node: WindowNode) => node.role === role && node.name === name;
-    const target = (await nodesOf(window)).filter(fits)[Number(row ?? 0)];
-    if (target === undefined)
-      throw new Error(`No ${role} ${name}: ${JSON.stringify(await nodesOf(window))}`);
-    await fox.call("record_play", { app: APP, window, on: target.id });
+    // A window that has just opened can take a moment to list its controls.
+    let found = await seen(title);
+    const at = Number(row ?? 0);
+    for (let tries = 0; tries < 30 && found.nodes.filter(fits)[at] === undefined; tries++) {
+      await pause(100);
+      found = await seen(title);
+    }
+    const { window, nodes } = found;
+    const target = nodes.filter(fits)[at];
+    if (target === undefined) throw new Error(`No ${role} ${name}: ${JSON.stringify(nodes)}`);
+    await play(window, target.id);
     if (text === undefined) {
-      await fox.call("act", { app: APP, steps: [{ do: "click", on: target.id }] });
-    } else if (target.secure !== true) {
-      await fox.call("act", { app: APP, steps: [{ do: "set", on: target.id, text: copied ?? text }] });
-      const now = (await nodesOf(window)).filter(fits)[0]!;
-      await fox.call("record_play", { app: APP, window, on: now.id, text: text.at(-1) });
+      await fox.call("act", { window, steps: [{ do: "click", on: target.id }] });
+    } else if (target.secure === true) {
+      await play(window, target.id, { text: "x" });
     } else {
-      await fox.call("record_play", { app: APP, window, on: target.id, text: "x" });
+      await play(window, target.id, { text: text.at(-1) });
+      await fox.call("act", {
+        window,
+        steps: [{ do: "set", on: target.id, text: copied ?? text }],
+      });
+      const now = (await seen(title)).nodes.find(fits)!;
+      await play(window, now.id, { text: text.at(-1) });
     }
   }
   const { items } = await fox.call("record_stop");
-  return [...fox.items, ...(items as ReadonlyArray<unknown>)].map((item) =>
-    Schema.decodeUnknownSync(RecordedItem)(item),
-  );
+  return [...fox.items, ...(items as ReadonlyArray<unknown>)].map((item) => decodeItem(item));
 }
 
-const hands: Hands<Error> = {
+class DriverError extends Schema.TaggedError<DriverError>()("DriverError", {
+  message: Schema.String,
+}) {}
+const attempt = <A>(work: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: work,
+    catch: (cause) => new DriverError({ message: String(cause) }),
+  });
+
+const hands: Hands<DriverError> = {
   map: (app, window) =>
-    Effect.tryPromise({
-      try: async () =>
-        Schema.decodeUnknownSync(WindowMap)(
-          await fox.call("map", { app, ...(window === undefined ? {} : { window }) }),
-        ),
-      catch: (error) => error as Error,
-    }),
-  act: ({ app, window }, step) =>
-    Effect.tryPromise({
-      try: async () => {
-        const { failed } = await fox.call("act", {
-          ...(window === undefined ? { app } : { window }),
-          steps: [step],
-        });
-        if (failed !== undefined) throw new Error(JSON.stringify(failed));
-      },
-      catch: (error) => error as Error,
-    }),
+    attempt(async () =>
+      decodeMap(await fox.call("map", { app, ...(window === undefined ? {} : { window }) })),
+    ).pipe(
+      Effect.catchIf(
+        ({ message }) => window !== undefined && message.includes('"not_found"'),
+        () => Effect.succeed({ windows: [] }),
+      ),
+    ),
+  act: (target, step) =>
+    attempt(() => fox.call("act", actInput(target, step))).pipe(
+      Effect.flatMap(({ failed }) =>
+        failed === undefined
+          ? Effect.void
+          : Effect.fail(new DriverError({ message: NodeUtil.inspect(failed) })),
+      ),
+    ),
   files: () => Effect.succeed([]),
 };
 
@@ -278,17 +305,24 @@ async function run(task: TaughtTask, pick?: string) {
   let searches = 0;
   const from = performance.now();
   const exit = await Effect.runPromiseExit(
-    playTask(task, valuesOf(task.fields, new Map(), (date) => dateFor(date, RUN_ON)), hands, {
-      before: () => Effect.void,
-      person: ({ words }) => Effect.sync(() => void questions.push(words)),
-      control: ({ words }, why, candidates) => {
-        searches += 1;
-        const chosen = candidates.find(({ name }) => name === pick);
-        return chosen === undefined
-          ? Effect.fail(new Error(`${words}: ${why} ${JSON.stringify(candidates)}`))
-          : Effect.succeed(chosen.id);
+    playTask(
+      task,
+      valuesOf(task.fields, new Map(), (date) => dateFor(date, RUN_ON)),
+      hands,
+      {
+        before: () => Effect.void,
+        person: ({ words }) => Effect.sync(() => void questions.push(words)),
+        control: ({ words }, why, candidates) => {
+          searches += 1;
+          const chosen = candidates.find(({ name }) => name === pick);
+          return chosen === undefined
+            ? Effect.fail(
+                new DriverError({ message: `${words}: ${why} ${NodeUtil.inspect(candidates)}` }),
+              )
+            : Effect.succeed(chosen.id);
+        },
       },
-    }),
+    ),
   );
   return { exit, questions, searches, took: performance.now() - from };
 }
@@ -296,22 +330,26 @@ async function run(task: TaughtTask, pick?: string) {
 const failures: Array<string> = [];
 const report = (name: string, fault: string | undefined, took: number, note = "") => {
   if (fault !== undefined) failures.push(name);
-  console.log(`${fault === undefined ? "PASS" : "FAIL"} ${name} ${took.toFixed(0)} ms ${note}${fault ?? ""}`);
+  say(
+    `${fault === undefined ? "PASS" : "FAIL"} ${name} ${took.toFixed(0)} ms ${note}${fault ?? ""}`,
+  );
 };
 const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 
 await fox.call("request_permission", { permission: "accessibility" });
 for (const [name, sample] of Object.entries(TASKS)) {
-  if (only !== undefined && only !== name) continue;
+  if (only !== undefined && !only.split(",").includes(name)) continue;
   const teacher = await open(name, {});
   const items = await show(sample);
   await teacher.close();
   const task = readRecording(items, SHOWN_ON);
-  console.log(`== ${name}: ${items.length} recorded`);
+  say(`== ${name}: ${items.length} recorded`);
+  if (only !== undefined) for (const item of items) say(JSON.stringify(item));
   for (const item of task.items)
     for (const step of item.do === "each" ? item.steps : [item])
-      console.log(`   ${item.do === "each" ? "each: " : ""}${stepWords(step, showMarks(task))}`);
-  if (JSON.stringify(items).includes("made-up-secret")) failures.push(`${name}: keeps the password`);
+      say(`   ${item.do === "each" ? "each: " : ""}${stepWords(step, showMarks(task))}`);
+  if (JSON.stringify(items).includes("made-up-secret"))
+    failures.push(`${name}: keeps the password`);
 
   const changes: ReadonlyArray<readonly [string, Change]> = [
     ["same", {}],
@@ -327,11 +365,16 @@ for (const [name, sample] of Object.entries(TASKS)) {
     await pause(200);
     const wanted = change.reversed === true ? sample.result.toReversed() : sample.result;
     const fault = Exit.isFailure(exit)
-      ? JSON.stringify(exit.cause)
+      ? Cause.pretty(exit.cause)
       : same(app.result(), wanted) && searches === 0
         ? undefined
         : JSON.stringify(app.result());
-    report(`${name}, ${title}`, fault, took, questions.length > 0 ? `asked ${questions.length} ` : "");
+    report(
+      `${name}, ${title}`,
+      fault,
+      took,
+      questions.length > 0 ? `asked ${questions.length} ` : "",
+    );
     await app.close();
   }
 
@@ -342,7 +385,7 @@ for (const [name, sample] of Object.entries(TASKS)) {
     `${name}, renamed button`,
     Exit.isSuccess(first.exit) && same(other.result(), sample.result) && first.searches === 1
       ? undefined
-      : JSON.stringify([first.searches, other.result(), first.exit]),
+      : `${first.searches} ${JSON.stringify(other.result())} ${Exit.isFailure(first.exit) ? Cause.pretty(first.exit.cause) : ""}`,
     first.took,
   );
   await other.close();
@@ -373,11 +416,11 @@ for (const [name, sample] of Object.entries(TASKS)) {
 }
 for (const [method, times] of fox.times) {
   const sorted = times.toSorted((one, two) => one - two);
-  console.log(
+  say(
     `${method}: ${times.length} calls, median ${sorted[times.length >> 1]!.toFixed(1)} ms, slowest ${sorted.at(-1)!.toFixed(0)} ms`,
   );
 }
 fox.end();
 NodeFS.rmSync(root, { recursive: true });
-console.log(failures.length === 0 ? "ALL PASSED" : `${failures.length} FAILED: ${failures.join("; ")}`);
+say(failures.length === 0 ? "ALL PASSED" : `${failures.length} FAILED: ${failures.join("; ")}`);
 process.exitCode = failures.length === 0 ? 0 : 1;

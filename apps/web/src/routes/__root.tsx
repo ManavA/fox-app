@@ -31,6 +31,7 @@ import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog"
 import { SaveAsSkillDialogHost } from "../components/skills/SaveAsSkillDialog";
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { AttentionPanelHost } from "../components/peek/AttentionPanel";
+import { TaughtTaskHost } from "../components/taughtTasks/TaughtTaskHost";
 import { QuickTerminalHost } from "../components/QuickTerminalHost";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
@@ -238,6 +239,7 @@ function RootRouteBranch() {
       <ThreadGroupDialogHost />
       <GuestShareDialogHost />
       <SaveAsSkillDialogHost />
+      <TaughtTaskHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />

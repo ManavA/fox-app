@@ -6,7 +6,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 
-import { type Asks, playTask, valuesOf, withLearned } from "./playTask.ts";
+import { actInput, type Asks, playTask, TaskStopped, valuesOf, withLearned } from "./playTask.ts";
 import { looksSecret, readRecording } from "./readRecording.ts";
 import { samples } from "./sampleTasks.testkit.ts";
 import { dateFor, findDate } from "./taskDates.ts";
@@ -43,13 +43,15 @@ const run = Effect.fn("run")(function* (
   pick?: string,
 ) {
   const [questions, looked, log]: [Array<string>, Array<string>, Array<string>] = [[], [], []];
-  const asks: Asks<string> = {
+  const asks: Asks<Error> = {
     before: () => Effect.void,
     person: ({ words }) => Effect.sync(() => void questions.push(words)),
     control: ({ words }, why, candidates) => {
       looked.push(`${words}: ${why}`);
       const chosen = candidates.find(({ name }) => name === pick);
-      return chosen === undefined ? Effect.fail("nothing fits") : Effect.succeed(chosen.id);
+      return chosen === undefined
+        ? Effect.fail(new TaskStopped({ step: "", message: "nothing fits" }))
+        : Effect.succeed(chosen.id);
     },
   };
   const values = valuesOf(task.fields, new Map(), (date) => dateFor(date, runOn));
@@ -97,6 +99,33 @@ it("finds the month, the folder and the address that change", () => {
     items: [{ do: "each", over: { kind: "files", ending: ".csv" } }],
   });
   expect(words(teach(sample("reminder")).task)[2]).toContain('Write "[copied text]" in "To"');
+});
+
+it("opens an app that has no window without naming it as the target", () => {
+  const open = { do: "open", app: "com.example.mail" };
+  expect(actInput({ app: "com.example.mail" }, open)).toEqual({ steps: [open] });
+  const click = { do: "click", on: "e1" };
+  expect(actInput({ app: "com.example.mail", window: "w1" }, click)).toEqual({
+    window: "w1",
+    steps: [click],
+  });
+});
+
+it("tells a month from the day in it", () => {
+  const { items } = teach(sample("export"));
+  const field = items.find((item) => item.do === "set")!;
+  const { fields, items: steps } = readRecording(
+    [
+      { ...field, control: { ...field.control!, name: "Period" }, text: "2026-12" },
+      { ...field, text: "sales 2026-12-30", at: field.at + 5_000 },
+    ],
+    shownOn,
+  );
+  expect(fields.map(({ value }) => value)).toEqual(["2026-12", "2026-12-30"]);
+  expect(steps.map((step) => (step.do === "each" ? "" : step.text))).toEqual([
+    "{{month}}",
+    "sales {{date}}",
+  ]);
 });
 
 it("keeps no password", () => {

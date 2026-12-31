@@ -39,6 +39,7 @@ import * as SavedSkills from "../savedSkills/SavedSkills.ts";
 import { listSavedSkills, readSavedSkill } from "../savedSkills/savedSkillFiles.ts";
 import { WindowMap } from "./findControl.ts";
 import {
+  actInput,
   type Asks,
   checkTask,
   type Hands,
@@ -263,21 +264,23 @@ const make = Effect.gen(function* () {
     map: (app, window) =>
       control.run(caller, "map", { app, ...(window === undefined ? {} : { window }) }).pipe(
         Effect.flatMap(decodeMap),
+        Effect.catchIf(
+          (error) => window !== undefined && "code" in error && error.code === "not_found",
+          () => Effect.succeed({ windows: [] }),
+        ),
         Effect.catchTags({
           SchemaError: () => Effect.fail(refuse("failed", "Fox could not read this window.")),
         }),
       ),
-    act: ({ app, window }, step) =>
-      control
-        .run(caller, "act", { ...(window === undefined ? { app } : { window }), steps: [step] })
-        .pipe(
-          Effect.flatMap((result) => {
-            const failed = decodeFailed(result);
-            return Option.isNone(failed)
-              ? Effect.void
-              : Effect.fail(refuse(failed.value.failed.code, failed.value.failed.message));
-          }),
-        ),
+    act: (target, step) =>
+      control.run(caller, "act", actInput(target, step)).pipe(
+        Effect.flatMap((result) => {
+          const failed = decodeFailed(result);
+          return Option.isNone(failed)
+            ? Effect.void
+            : Effect.fail(refuse(failed.value.failed.code, failed.value.failed.message));
+        }),
+      ),
     files: Effect.fnUntraced(
       function* (folder, ending) {
         const from = folder.startsWith("~/") ? path.join(home, folder.slice(2)) : folder;
@@ -328,6 +331,8 @@ const make = Effect.gen(function* () {
     const problem = checkTask(task, values);
     if (problem !== undefined) return yield* refuse("invalid", problem);
 
+    // The edited steps are the draft now, so nothing is lost and a trial can add to them.
+    if ("draft" in input.task) draft = input.task.draft;
     const id = `run${++runs}`;
     const name = saved?.name ?? "Trial";
     const caller = from ?? {

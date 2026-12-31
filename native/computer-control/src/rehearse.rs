@@ -141,6 +141,9 @@ pub fn play<B: Backend>(
     recorder.source.shown = Some(session.snapshot(&input.app, &input.window)?);
     let on = session.handle(&input.on)?;
     let to = input.to.as_deref().map(|to| session.handle(to));
+    // The value that a person has typed by now.
+    recorder.tick();
+    let copies = input.copied.is_some();
     recorder.source.copied = input.copied;
     recorder.source.focus = Some(on.clone());
     if input.key.is_some() || input.text.is_some() {
@@ -148,6 +151,9 @@ pub fn play<B: Backend>(
             keys: input.key.unwrap_or_default(),
             text: input.text,
         });
+        if copies {
+            recorder.copied(true);
+        }
     } else {
         recorder.on(Raw::Down {
             at: on.clone(),

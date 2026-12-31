@@ -981,7 +981,9 @@ const SETTINGS_ROWS = [
     title: msg("Saved skills"),
     to: "/settings/providers",
     scope: "environment-defaults",
-    searchTerms: [msg("save as skill chat repeat instructions edit remove my skills")],
+    searchTerms: [
+      msg("save as skill chat repeat instructions edit remove my skills teach a task record steps"),
+    ],
   },
   {
     id: "learning",
