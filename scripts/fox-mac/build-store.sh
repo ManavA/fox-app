@@ -28,6 +28,7 @@ for arch in arm64 x86_64; do
   FOX_VT_DIR="$vt" swift build "${flags[@]}"
   bin=$(FOX_VT_DIR="$vt" swift build "${flags[@]}" --show-bin-path)
   cp "$bin/FoxMac" "$out/Fox-$arch"
+  products="$bin"
 done
 lipo -create "$out/Fox-arm64" "$out/Fox-x86_64" -output "$out/Fox"
 archive="$out/FoxApp-$1-$2.xcarchive"
@@ -38,7 +39,7 @@ fi
 xcodebuild archive -project "$scripts/Store.xcodeproj" -scheme FoxApp -configuration Release \
   -destination 'generic/platform=macOS' -derivedDataPath "$scratch/DerivedData" \
   -archivePath "$scratch/Fox.xcarchive" PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" \
-  MARKETING_VERSION="$1" CURRENT_PROJECT_VERSION="$2" FOX_PRODUCT="$out/Fox" \
+  MARKETING_VERSION="$1" CURRENT_PROJECT_VERSION="$2" FOX_PRODUCT="$out/Fox" FOX_PRODUCTS="$products" \
   FOX_CONNECT_PUBLISHABLE_KEY="${T3CODE_CLERK_PUBLISHABLE_KEY:-}" \
   FOX_CONNECT_OAUTH_CLIENT_ID="${T3CODE_CLERK_CLI_OAUTH_CLIENT_ID:-}" \
   FOX_CONNECT_RELAY_URL="${T3CODE_RELAY_URL:-}" \

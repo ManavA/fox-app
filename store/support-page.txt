@@ -1,5 +1,5 @@
 Fox-App support for Mac (FoxApp)
-{{PUBLISHER}} · December 29, 2026
+Manav Agarwal · December 29, 2026
 Contact: enterprise@foxapp.us
 
 To explore without connecting, choose Try a sample project. Return with File → Connect to Server….

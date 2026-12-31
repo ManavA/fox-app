@@ -1,6 +1,6 @@
 # Fox-App for Mac submission checklist
 
-Use the **Fox-App** listing for macOS and iOS with bundle ID `com.foxapp.mac`. The installed Mac app remains **FoxApp**. Replace {{PUBLISHER}} on both pages and rebuild before distribution. Confirm privacy answers across both platforms.
+Use the **Fox-App** listing for macOS and iOS with bundle ID `com.foxapp.mac`. The installed Mac app remains **FoxApp**. Both pages name the publisher; the build stops when a placeholder is left on a page. Confirm privacy answers across both platforms.
 
 The Mac launcher uses direct Fox server sessions only. FoxKit’s separate RelayClient resolves environment routes and is never invoked by this launcher. It does not implement [Fox Link](../infra/fox-link/README.md). The invitation-only relay sees paired key hashes, connection addresses and traffic metadata, and can store pair history, daily counts and iPhone push tokens. It cannot read the encrypted workspace. The Mac app sends it nothing.
 
