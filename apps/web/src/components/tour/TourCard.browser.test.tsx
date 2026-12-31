@@ -1,8 +1,10 @@
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import "~/components/ChatView";
@@ -10,10 +12,12 @@ import { setChatDetail } from "~/chatDetailStore";
 import "~/index.css";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
+  answerRpc,
   CODEX_PROVIDER,
   type FakeDriver,
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  PROJECT_ID,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
@@ -109,7 +113,16 @@ it.each([390, 1280])("asks for an agent first where none can work, at %i", async
       "Connect an agent first",
     ),
   );
-  await page.getByRole("button", { name: "Connect an agent" }).click();
+  const composer = document.querySelector<HTMLElement>('[data-chat-composer-stack="true"]')!;
+  expect(composer.textContent).not.toContain("Computer disconnected");
+  await expect
+    .element(page.getByRole("button", { name: "Connect an agent first" }).last())
+    .toBeDisabled();
+  await userEvent.click(composer.querySelector('[contenteditable="true"]')!);
+  await userEvent.keyboard("Hello{Enter}");
+  const connect = page.getByRole("button", { name: "Connect an agent", exact: true });
+  await expect.element(connect).toHaveFocus();
+  await connect.click();
   await expect
     .element(page.getByText("Needs a ChatGPT account or an OpenAI API key."))
     .toBeVisible();
@@ -197,4 +210,29 @@ it("leaves the open side menu of a phone free", async () => {
       getComputedStyle(document.querySelector('[aria-label="Sample project tour"]')!).visibility,
     ).toBe("hidden"),
   );
+});
+
+it("opens the sample with one press, and offers no other start on the way", async () => {
+  await page.viewport(1280, 800);
+  const off = { ...CODEX_PROVIDER, enabled: false, status: "disabled" };
+  const models = [{ ...CODEX_PROVIDER.models[0]!, slug: "fix", name: "Example (fix a test)" }];
+  const example = { ...CODEX_PROVIDER, instanceId: EXAMPLE_AGENT_INSTANCE_ID, models };
+  await using _app = await open("/welcome", [off, example]);
+  let answer = () => {};
+  const made = new Promise<void>((resolve) => (answer = resolve));
+  using _create = answerRpc(WS_METHODS.sampleCreate, () =>
+    Effect.promise(() => made).pipe(
+      Effect.as({ projectId: PROJECT_ID, workspaceRoot: "/sample", hasGit: true }),
+    ),
+  );
+  const seen: string[] = [];
+  const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ""));
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Try a sample first, no account needed" }).click();
+  await expect.element(page.getByRole("button", { name: "Preparing the sample…" })).toBeVisible();
+  answer();
+  await expect.element(card.getByText("Ask an agent")).toBeVisible();
+  observer.disconnect();
+  expect(seen.filter((text) => text.includes("Start a project"))).toEqual([]);
 });

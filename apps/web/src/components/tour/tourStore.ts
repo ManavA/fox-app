@@ -1,5 +1,6 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
+import { create } from "zustand";
 
 import {
   readLocalStorageValue,
@@ -32,6 +33,9 @@ const Tour = Schema.NullOr(
   }),
 );
 export type Tour = NonNullable<typeof Tour.Type>;
+
+/** The sample is being made or opened, so no page may offer another start. */
+export const usePreparingSample = create(() => false);
 
 export const useTour = () => useLocalStorage(TOUR_KEY, null, Tour)[0];
 export const readTour = () => readLocalStorageValue(TOUR_KEY, null, Tour);

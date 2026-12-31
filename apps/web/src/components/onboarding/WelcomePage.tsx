@@ -79,7 +79,9 @@ export function WelcomePage({
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt`this computer`;
-  const { readyCount, firstClass, serverConfig } = useWelcomeAgents(environmentId);
+  const { readyCount, firstClass, found, available, serverConfig } =
+    useWelcomeAgents(environmentId);
+  const offersOpenCode = [...found, ...available].some(({ driver }) => driver === "opencode");
   const agentReady = readyCount > 0;
   const { count: sourceCount } = useImportSourcesLabel(environmentId);
   // `fox-app` on PATH belongs to the primary computer, so only it offers that.
@@ -251,17 +253,23 @@ export function WelcomePage({
   const [sampleParent, setSampleParent] = useState<string | null>(null);
   const [sampleProblem, setSampleProblem] = useState<string | null>(null);
   const [isMakingSample, setIsMakingSample] = useState(false);
-  const trySample = async () => {
+  const trySample = useStableCallback(async () => {
     setIsMakingSample(true);
     setSampleProblem(null);
     const sample = await make(
       environmentId,
       sampleParent === null ? {} : { parentPath: sampleParent },
     ).catch(() => gt`The sample project could not be opened. Try again.`);
+    if (typeof sample === "string") {
+      setSampleProblem(sample);
+      if (onlyStep === null) goTo("try");
+      else toastManager.add({ type: "error", title: gt`Sample project`, description: sample });
+    } else {
+      keepUnreadChoices();
+      await finish({ sample });
+    }
     setIsMakingSample(false);
-    if (typeof sample === "string") setSampleProblem(sample);
-    else leave({ sample });
-  };
+  });
   const [folder, setFolder] = useState<ChosenFolder | null>(null);
   const leave = useStableCallback((target?: Parameters<typeof onDone>[0]) => {
     keepUnreadChoices();
@@ -385,7 +393,9 @@ export function WelcomePage({
               other: part`${{ count: readyCount }} agents are ready. You can add more now or later.`,
             },
           )}`
-        : gt`An agent is a program that reads and changes your code when you ask. Connect one with your own account.`,
+        : offersOpenCode
+          ? gt`An agent is a program that reads and changes your code when you ask. Connect one with your own account, or start free with OpenCode.`
+          : gt`An agent is a program that reads and changes your code when you ask. Connect one with your own account.`,
       drawing: offersPermissions ? null : (
         <div className="max-md:hidden [@media(max-height:740px)]:hidden">
           <AgentsDrawing agents={firstClass} />
@@ -403,8 +413,10 @@ export function WelcomePage({
         ? {}
         : {
             second: {
-              label: gt`Try a sample first, no account needed`,
-              onClick: () => (onlyStep === null ? goTo("try") : void trySample()),
+              label: isMakingSample
+                ? gt`Preparing the sample…`
+                : gt`Try a sample first, no account needed`,
+              onClick: () => void trySample(),
             },
           }),
       skip: agentReady
@@ -422,7 +434,7 @@ export function WelcomePage({
         : gt`A small made-up web page with one error. No agent is ready, so you see a recorded example.`,
       drawing: null,
       main: {
-        label: isMakingSample ? gt`Starting…` : gt`Try the sample project`,
+        label: isMakingSample ? gt`Preparing the sample…` : gt`Try the sample project`,
         onClick: () => void trySample(),
       },
       second: { label: gt`Open my own project`, onClick: () => goTo("work") },

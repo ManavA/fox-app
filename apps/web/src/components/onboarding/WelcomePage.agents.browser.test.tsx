@@ -152,7 +152,7 @@ const CAN_SET_UP = { canInstall: true, canAuthenticate: true } as const;
 const NO_CHATGPT_CONNECTION = /Sign in with ChatGPT|Continue with ChatGPT|ChatGPT account|sharing/i;
 
 function agent(
-  id: "claudeAgent" | "codex" | "antigravity" | "cursor",
+  id: "claudeAgent" | "codex" | "antigravity" | "cursor" | "opencode",
   displayName: string,
   overrides: Partial<ServerProvider> = {},
 ): ServerProvider {
@@ -1083,4 +1083,15 @@ it("turns computer control on for later while the background service still runs"
     environmentId: primaryId,
     input: { patch: { enableComputerControl: true } },
   });
+});
+
+it("says how to go on when OpenCode is on but not installed", async () => {
+  setup([agent("codex", "Codex", notInstalled), agent("opencode", "OpenCode", notInstalled)]);
+  await using screen = await mountWelcome();
+  expect(pageText()).toContain("or start free with OpenCode.");
+  expect(pageText()).toContain("OpenCode is not installed yet. Get it, then press Check again.");
+  await expect
+    .element(screen.getByText("Get OpenCode"))
+    .toHaveAttribute("href", "https://opencode.ai");
+  await expect.element(screen.getByRole("button", { name: "Check again" })).toBeVisible();
 });

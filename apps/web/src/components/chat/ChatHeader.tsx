@@ -588,7 +588,7 @@ export const ChatHeader = memo(function ChatHeader({
         </span>
       ) : null}
       {isServerThread ? (
-        <span {...(inTitleRow ? { "data-calm-reveal": "" } : { className: "contents" })}>
+        <span className="contents">
           <ChatDetailMenu
             threadRef={activeThreadRef}
             shortcut={shortcutLabelForCommand(keybindings, "chat.cycleDetail")}

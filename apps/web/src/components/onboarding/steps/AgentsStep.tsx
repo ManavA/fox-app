@@ -17,7 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, PlusIcon, TerminalIcon } from "lucide-react";
+import { ChevronDownIcon, ExternalLinkIcon, PlusIcon, TerminalIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../../hooks/useSettings";
@@ -79,6 +79,7 @@ function terminalCommandFor(provider: ServerProvider, serverConfig: WelcomeServe
 
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const OPENCODE_DRIVER_KIND = ProviderDriverKind.make("opencode");
+const OPENCODE_INSTALL_PAGE = "https://opencode.ai";
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
 /** The agents: one guided agent open at a time. */
@@ -245,6 +246,7 @@ export function AgentsStep({
       ) || unguided.some((provider) => provider.instanceId === instanceId),
     onCancel: closeTerminalFor,
   });
+  const openCode = [...unguided, ...free].find(({ driver }) => driver === OPENCODE_DRIVER_KIND);
   const canSetUp = canManageProviders && serverConfig !== null;
   const toSetUp = guided.filter((provider) => stepOf(provider) !== "done");
   const needsWork = (instanceId: ProviderInstanceId) =>
@@ -278,12 +280,46 @@ export function AgentsStep({
     </Button>
   );
 
+  // Fox does not install OpenCode, so it looks again when the person comes back from the page.
+  const getOpenCode = (
+    <Button
+      size="xs"
+      variant="outline"
+      render={<a href={OPENCODE_INSTALL_PAGE} target="_blank" rel="noreferrer noopener" />}
+      onClick={() =>
+        window.addEventListener(
+          "focus",
+          () => void refreshProviders({ environmentId, input: {} }),
+          { once: true },
+        )
+      }
+    >
+      <ExternalLinkIcon className="size-3.5" />
+      {gt`Get OpenCode`}
+    </Button>
+  );
+
   // One action per agent, the same in the list and in the grid.
   const actionFor = (provider: ServerProvider) => {
     const state = stateOf(provider);
     const name = agentName(provider);
-    if (state === "disabled") {
+    const isOpenCode = provider.driver === OPENCODE_DRIVER_KIND;
+    if (isOpenCode && state === "install") {
       return (
+        <span className="flex gap-1 max-sm:flex-col">
+          {getOpenCode}
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => void refreshProviders({ environmentId, input: {} })}
+          >
+            {gt`Check again`}
+          </Button>
+        </span>
+      );
+    }
+    if (state === "disabled") {
+      const turnOnButton = (
         <Button
           size="xs"
           variant="outline"
@@ -293,6 +329,15 @@ export function AgentsStep({
         >
           <T>Turn on</T>
         </Button>
+      );
+      // The computer does not look for an agent that is off, so both ways stay open.
+      return isOpenCode ? (
+        <span className="flex gap-1 max-sm:flex-col">
+          {getOpenCode}
+          {turnOnButton}
+        </span>
+      ) : (
+        turnOnButton
       );
     }
     // Settings updates a broken CLI the way it was installed, including a custom binary path.
@@ -370,6 +415,16 @@ export function AgentsStep({
             action={actionFor(provider)}
           />
         ))}
+        {openCode ? (
+          <p className="pl-8 text-xs text-muted-foreground">
+            {stateOf(openCode) === "disabled"
+              ? `${gt`First get OpenCode and install it, then turn it on.`} `
+              : stateOf(openCode) === "install"
+                ? `${gt`OpenCode is not installed yet. Get it, then press Check again.`} `
+                : null}
+            {gt`Some free models may learn from what you send. Do not use them for private code.`}
+          </p>
+        ) : null}
         {checking && firstClass.length === 0 && found.length === 0 ? (
           <p className="text-sm leading-10 text-muted-foreground">
             <T>
