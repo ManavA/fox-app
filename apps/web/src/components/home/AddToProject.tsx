@@ -6,6 +6,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 
+import { requestConfirmDialog } from "../../confirmDialog";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { Button } from "../ui/button";
@@ -122,6 +123,19 @@ export function AddToProjectView({
   const offersAdd =
     status.state === "ready" || status.state === "working" || status.state === "clash";
   const target = status.target?.title;
+  const removeCopy = async () => {
+    const ignored = status.ignored ?? [];
+    if (ignored.length > 0) {
+      const question = [
+        gt`Remove the copy? Git ignores these files, so they are only there and go away with it:`,
+        ...ignored.slice(0, SHOWN_CLASHES),
+      ];
+      if (ignored.length > SHOWN_CLASHES)
+        question.push(gt`${{ count: ignored.length - SHOWN_CLASHES }} more`);
+      if (!(await requestConfirmDialog(question.join("\n"), { variant: "destructive" }))) return;
+    }
+    onRemoveCopy();
+  };
   return (
     <div
       data-add-to-project={status.state}
@@ -152,7 +166,7 @@ export function AddToProjectView({
           </Button>
         ) : null}
         {status.state === "added" && status.copyExists && canAdd ? (
-          <Button size="xs" variant="secondary" disabled={busy} onClick={onRemoveCopy}>
+          <Button size="xs" variant="secondary" disabled={busy} onClick={removeCopy}>
             <T>Remove the copy</T>
           </Button>
         ) : null}

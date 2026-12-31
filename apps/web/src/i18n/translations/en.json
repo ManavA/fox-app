@@ -14458,6 +14458,7 @@
   "0ccfacd8d98fa4f3": "A merge is not finished",
   "c3fea07ac9d54e23": "Builds on changes that are not committed",
   "fbc8a97311a1a00f": "Git has no name and email",
+  "fef427ce058b91b6": "Remove the copy? Git ignores these files, so they are only there and go away with it:",
   "77160d499a814870": [["count"], " files"],
   "f3511a9e1a0a081b": ["Add to ", ["chat"]],
   "61f3e0c375006439": "How to add it",

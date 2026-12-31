@@ -310,10 +310,16 @@ const make = Effect.gen(function* () {
           state: "clash",
           clashes: marked.map((file) => ({ path: file, reason: "lines" })),
         };
-      if (start.base === result) return { ...base, state: added === null ? "empty" : "added" };
+      const settledBase = Effect.gen(function* () {
+        if (added === null) return { ...base, state: "empty" as const };
+        const ignored = (yield* git.ignoredIn(yield* git.rootOf(copy))).filter(
+          (file) => !/(^|\/)node_modules\/?$/.test(file),
+        );
+        return { ...base, state: "added" as const, ignored };
+      });
+      if (start.base === result) return yield* settledBase;
       const found = yield* git.preview({ cwd: target.folder, base: start.base, result });
-      if (found.clashes.length === 0 && found.files === 0)
-        return { ...base, state: added === null ? "empty" : "added" };
+      if (found.clashes.length === 0 && found.files === 0) return yield* settledBase;
       return {
         ...base,
         state: found.clashes.length > 0 ? "clash" : "ready",

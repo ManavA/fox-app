@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { AddToProjectView } from "./AddToProject";
 import { ChatChangesNotes } from "./ChatChangesNotes";
 import { useHomeKind } from "./resultHome";
@@ -81,6 +82,23 @@ it("offers no undo once the copy is gone", async () => {
   await using screen = await render(element);
   await expect.element(screen.getByText("Added", { exact: true })).toBeVisible();
   await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
+});
+
+it("asks before a copy goes away with files that Git ignores", async () => {
+  const { calls, element } = view({ ...ready, state: "added", added, ignored: [".secret"] });
+  await using screen = await render(
+    <>
+      {element}
+      <ConfirmDialogHost />
+    </>,
+  );
+  await screen.getByRole("button", { name: "Remove the copy" }).click();
+  await expect.element(page.getByText(/\.secret/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  expect(calls.onRemoveCopy).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Remove the copy" }).click();
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect.poll(() => calls.onRemoveCopy.mock.calls.length).toBe(1);
 });
 
 it("waits while the agent works and stays away without a copy", async () => {

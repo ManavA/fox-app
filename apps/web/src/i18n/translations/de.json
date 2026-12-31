@@ -15245,6 +15245,7 @@
   "0ccfacd8d98fa4f3": "Ein Merge ist nicht abgeschlossen",
   "c3fea07ac9d54e23": "Baut auf Änderungen auf, die nicht committet sind",
   "fbc8a97311a1a00f": "Git hat keinen Namen und keine E-Mail",
+  "fef427ce058b91b6": "Kopie entfernen? Git ignoriert diese Dateien. Es gibt sie nur dort, und sie verschwinden mit der Kopie:",
   "77160d499a814870": [["count"], " Dateien"],
   "f3511a9e1a0a081b": ["Zu ", ["chat"], " hinzufügen"],
   "61f3e0c375006439": "Art des Hinzufügens",

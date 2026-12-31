@@ -15035,6 +15035,7 @@
   "0ccfacd8d98fa4f3": "Hay una fusión sin terminar",
   "c3fea07ac9d54e23": "Se basa en cambios sin confirmar",
   "fbc8a97311a1a00f": "Git no tiene nombre ni correo",
+  "fef427ce058b91b6": "¿Quitar la copia? Git ignora estos archivos: solo están ahí y desaparecen con ella:",
   "77160d499a814870": [["count"], " archivos"],
   "f3511a9e1a0a081b": ["Añadir a ", ["chat"]],
   "61f3e0c375006439": "Cómo añadirlo",

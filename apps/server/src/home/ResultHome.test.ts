@@ -295,6 +295,14 @@ it.live("brings results of three chats home and takes one back", () =>
       expect(yield* Effect.flip(home.removeCopy(two.threadId))).toMatchObject({
         code: "has-work",
       });
+      yield* fs.writeFileString(`${one.copy}/.gitignore`, ".gitignore\nnode_modules\n.secret\n");
+      yield* fs.makeDirectory(`${one.copy}/node_modules`);
+      yield* fs.writeFileString(`${one.copy}/node_modules/a.js`, "a\n");
+      yield* fs.writeFileString(`${one.copy}/.secret`, "only here\n");
+      expect(yield* home.status(one.threadId)).toMatchObject({
+        state: "added",
+        ignored: [".gitignore", ".secret"],
+      });
       expect(yield* home.removeCopy(one.threadId)).toMatchObject({
         state: "added",
         copyExists: false,

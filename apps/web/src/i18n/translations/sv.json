@@ -14781,6 +14781,7 @@
   "0ccfacd8d98fa4f3": "En sammanslagning är inte klar",
   "c3fea07ac9d54e23": "Bygger på ändringar som inte är incheckade",
   "fbc8a97311a1a00f": "Git saknar namn och e-post",
+  "fef427ce058b91b6": "Ta bort kopian? Git ignorerar dessa filer, så de finns bara där och försvinner med den:",
   "77160d499a814870": [["count"], " filer"],
   "f3511a9e1a0a081b": ["Lägg till i ", ["chat"]],
   "61f3e0c375006439": "Hur det läggs till",

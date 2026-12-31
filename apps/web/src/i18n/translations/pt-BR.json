@@ -15036,6 +15036,7 @@
   "0ccfacd8d98fa4f3": "Há um merge não concluído",
   "c3fea07ac9d54e23": "Baseia-se em alterações sem commit",
   "fbc8a97311a1a00f": "O Git não tem nome nem e-mail",
+  "fef427ce058b91b6": "Remover a cópia? O Git ignora estes arquivos: eles só existem ali e somem com ela:",
   "77160d499a814870": [["count"], " arquivos"],
   "f3511a9e1a0a081b": ["Adicionar a ", ["chat"]],
   "61f3e0c375006439": "Como adicionar",

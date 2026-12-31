@@ -15108,6 +15108,7 @@
   "0ccfacd8d98fa4f3": "Une fusion n'est pas terminée",
   "c3fea07ac9d54e23": "S'appuie sur des modifications non validées",
   "fbc8a97311a1a00f": "Git n'a ni nom ni e-mail",
+  "fef427ce058b91b6": "Retirer la copie ? Git ignore ces fichiers : ils ne sont que là et disparaissent avec elle :",
   "77160d499a814870": [["count"], " fichiers"],
   "f3511a9e1a0a081b": ["Ajouter à ", ["chat"]],
   "61f3e0c375006439": "Comment l'ajouter",

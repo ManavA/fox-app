@@ -15961,6 +15961,7 @@
   "0ccfacd8d98fa4f3": "Scalanie nie jest zakończone",
   "c3fea07ac9d54e23": "Opiera się na niezatwierdzonych zmianach",
   "fbc8a97311a1a00f": "Git nie ma nazwy ani adresu e-mail",
+  "fef427ce058b91b6": "Usunąć kopię? Git ignoruje te pliki, więc są tylko tam i znikną razem z nią:",
   "77160d499a814870": ["Pliki: ", ["count"]],
   "f3511a9e1a0a081b": ["Dodaj do: ", ["chat"]],
   "61f3e0c375006439": "Sposób dodania",

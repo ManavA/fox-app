@@ -57,6 +57,8 @@ export const HomeStatus = Schema.Struct({
   clashes: Schema.Array(HomeClash),
   /** Repositories inside the copy with work that cannot be brought along. */
   leftOut: Schema.Array(Schema.String),
+  /** Files Git ignores that go away with the copy, without installed packages. */
+  ignored: Schema.optionalKey(Schema.Array(Schema.String)),
   commitBlock: Schema.NullOr(HomeCommitBlock),
   added: Schema.NullOr(HomeAdded),
   /** The chat whose copy it goes to; null is the project folder. */
