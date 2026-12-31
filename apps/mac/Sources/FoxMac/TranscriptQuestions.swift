@@ -48,11 +48,11 @@ final class TranscriptQuestionCard: Surface, NSTextFieldDelegate {
     self.state = state
     primary = style.button(last ? "Submit answer" : "Next question", last ? nil : "arrow.right") {}
     if !last { primary.imagePosition = .imageTrailing }
-    primary.paint(style.accent, 8)
+    primary.paint(style.accent, style.corner(8))
     primary.contentTintColor = style.onAccent
     answerHint = style.label("", -2, style.muted)
     super.init(frame: .zero)
-    paintChrome(style.panel, radius: Measures.cardRadius, edge: style.windowLine)
+    paintChrome(style.panel, radius: style.corner(Measures.cardRadius), edge: style.windowLine)
     let title = style.button(
       state.expanded ? "Hide question and options" : "Show question and options",
       state.expanded ? "chevron.down" : "chevron.right"

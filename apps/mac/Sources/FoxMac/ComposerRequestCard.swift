@@ -1,6 +1,25 @@
 import AppKit
 import FoxKit
 
+private final class AnswerButtonCell: NSButtonCell {
+  override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in controlView: NSView) -> NSRect {
+    NSGraphicsContext.withoutFontSmoothing {
+      let height = ceil(attributedTitle.size().height)
+      let area = controlView.bounds
+      attributedTitle.draw(with: NSRect(x: area.minX, y: floor(area.midY - height / 2), width: area.width, height: height),
+        options: [.usesLineFragmentOrigin])
+    }
+    return frame
+  }
+}
+
+private final class AnswerButton: ActionButton {
+  override class var cellClass: AnyClass? {
+    get { AnswerButtonCell.self }
+    set {}
+  }
+}
+
 final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   let style: Style
   private(set) var message: ChatMessage?
@@ -36,9 +55,13 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   func height(for width: CGFloat) -> CGFloat {
     guard message != nil else { return 0 }
     if !expanded { return 36 }
-    if let question { return 67 + CGFloat(min(7, question.choices.count) * 45) }
+    if let question { return questionTop(width) + CGFloat(min(7, question.choices.count) * 45) + 8 }
     if message?.proposedPlan == true { return 144 }
     return 38 + commandHeight(width) + detailHeight(width) + 48
+  }
+
+  private func questionTop(_ width: CGFloat) -> CGFloat {
+    46 + min(120, wrapped(body, width - 40))
   }
 
   private func commandHeight(_ width: CGFloat) -> CGFloat {
@@ -63,8 +86,8 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   init(_ style: Style) {
     self.style = style
     header = style.label("", -2, style.muted, .medium)
-    body = NSTextField(wrappingLabelWithString: "")
-    approvalCommand = NSTextField(wrappingLabelWithString: "")
+    body = TranscriptLabel(wrappingLabelWithString: "")
+    approvalCommand = TranscriptLabel(wrappingLabelWithString: "")
     approvalCommand.isSelectable = true
     folder = style.label("", -3, style.muted)
     folder.font = style.font(-3, mono: true)
@@ -73,7 +96,10 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     disclosure = style.button("Show or hide details", "chevron.down") {}
     dismiss = style.button("Dismiss question", "xmark") {}
     previous = style.button("Previous question", "chevron.left") {}
-    next = style.button("Submit answer") {}
+    next = AnswerButton(title: "Submit answer", target: nil, action: nil)
+    next.isBordered = false
+    next.target = next
+    next.action = #selector(ActionButton.invoke)
     approve = style.button("Approve") {}
     decline = style.button("Decline") {}
     cancelApproval = style.button("Cancel approval", "ellipsis.circle") {}
@@ -85,7 +111,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     approvalText.addSubview(approvalCommand)
     addSubview(approvalBack)
     addSubview(folder)
-    paintChrome(style.panel, radius: style.terminal ? 0 : Measures.composerRadius, edge: style.windowLine)
+    paintChrome(style.panel, radius: style.corner(Measures.composerRadius), edge: style.windowLine)
     disclosure.run = { [weak self] in self?.toggleDisclosure() }
     dismiss.run = { [weak self] in self?.dismissQuestion() }
     previous.run = { [weak self] in self?.stepBack() }
@@ -102,16 +128,16 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     answerField.isBordered = false
     answerField.drawsBackground = false
     answerField.focusRingType = .none
-    answerField.font = style.font()
+    answerField.font = style.promptFont()
     answerField.textColor = style.text
     answerField.setAccessibilityLabel("Your answer")
-    previous.paint(style.raised, 7, style.line)
+    previous.paint(style.raised, style.corner(7), style.line)
     for button in [approve, next] {
-      button.paint(style.accent, 13.5)
+      button.paint(style.accent, style.corner(13.5))
       button.contentTintColor = style.onAccent
     }
-    decline.paint(style.panel, 13.5, style.line)
-    implement.paint(style.panel, 7, style.line)
+    decline.paint(style.panel, style.corner(13.5), style.line)
+    implement.paint(style.panel, style.corner(7), style.line)
   }
 
   required init?(coder: NSCoder) { fatalError() }
@@ -223,11 +249,12 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     guard let message else { updateButtons(); return }
     if let question {
       header.stringValue = questions.count > 1 ? "Question \(questionIndex + 1) of \(questions.count)" : question.header ?? "Question"
-      body.font = style.font()
+      body.font = style.font(-1)
       body.stringValue = question.text
       answerField.placeholderAttributedString = NSAttributedString(
         string: question.choices.isEmpty ? "Type your answer" : "Type another answer, or choose an option",
-        attributes: [.font: style.font(), .foregroundColor: style.muted.readable(on: [style.composerSurface])])
+        attributes: [.font: style.hintFont(),
+          .foregroundColor: style.muted.readable(on: [style.composerSurface], minimum: 4.55)])
       answerField.stringValue = freeAnswers[question.id] ?? question.initialAnswer ?? ""
       if expanded {
         choices = question.choices.enumerated().map { index, choice in
@@ -239,7 +266,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
           let detail = style.label(choice.description ?? "", -3, style.muted)
           let shortcut = style.label(index < 9 ? "⌥\(index + 1)" : "", -3, style.muted)
           shortcut.alignment = .center
-          shortcut.paint(style.raised, 4)
+          shortcut.paint(style.raised, style.corner(4))
           return (button, detail, shortcut)
         }
         refreshChoiceMarks()
@@ -304,7 +331,14 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     let last = questionIndex + 1 >= questions.count
     next.title = last ? "Submit answer" : "Next"
     next.isEnabled = enabled && (question.map(mayAdvance) ?? false)
-    next.paint(next.isEnabled ? style.accent : style.accent.withAlphaComponent(0.45), 15)
+    let fill = next.isEnabled ? style.accent : style.composerSurface.mixed(toward: style.text, amount: 0.12)
+    next.paint(fill, style.corner(13.5))
+    let color = next.isEnabled ? style.onAccent : style.muted.readable(on: [fill], minimum: 4.55)
+    let centered = NSMutableParagraphStyle()
+    centered.alignment = .center
+    next.contentTintColor = color
+    next.attributedTitle = NSAttributedString(string: next.title,
+      attributes: [.font: style.font(-2), .foregroundColor: color, .paragraphStyle: centered])
     implement.isHidden = !expanded || message?.proposedPlan != true
     implement.isEnabled = enabled
     disclosure.image = NSImage(systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
@@ -320,7 +354,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     approvalBack.isHidden = !approval
     if approval {
       let height = commandHeight(w)
-      approvalBack.paint(style.approvalCodeSurface, Measures.controlRadius)
+      approvalBack.paint(style.approvalCodeSurface, style.corner(Measures.controlRadius))
       put(approvalBack, 12, 36, w - 24, height)
       approvalText.frame.size = NSSize(width: w - 24, height: max(height, wrapped(approvalCommand, w - 44) + 16))
       approvalText.put(approvalCommand, 8, 8, w - 40, approvalText.frame.height - 16)
@@ -328,16 +362,16 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       let top = 44 + height + (folder.isHidden ? 0 : 22)
       put(body, 20, top, w - 40, min(60, wrapped(body, w - 44)))
     } else {
-      put(body, 20, 39, w - 44, questionActive ? 27 : 93)
+      put(body, 20, 36, w - 40, questionActive ? questionTop(w) - 46 : 96)
     }
-    let optionHeight = max(0, min(CGFloat(choices.count * 45), bounds.height - 70))
+    let optionHeight = max(0, min(CGFloat(choices.count * 45), bounds.height - questionTop(w) - 8))
     optionScroll.isHidden = optionHeight == 0
-    put(optionScroll, 0, 66, w, optionHeight)
+    put(optionScroll, 0, questionTop(w), w, optionHeight)
     optionDocument.frame.size = NSSize(width: w, height: CGFloat(choices.count * 45))
     for (index, row) in choices.enumerated() {
       let y = CGFloat(index * 45)
-      optionDocument.put(row.0, 14, y, w - 76, 24)
-      optionDocument.put(row.1, 45, y + 24, w - 100, 16)
+      optionDocument.put(row.0, 12, y, w - 76, 24)
+      optionDocument.put(row.1, 12 + SidebarAction.labelX, y + 24, w - 72 - SidebarAction.labelX, 16)
       optionDocument.put(row.2, w - 54, y + 4, 32, 17)
     }
     var right = w - 16

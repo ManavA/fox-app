@@ -98,6 +98,7 @@ final class TranscriptLabel: NSTextField {
 
 @MainActor
 final class TranscriptText: NSTextView, NSTextViewDelegate {
+  var chipRadius = Measures.highlightRadius
   var openFile: ((TranscriptFileLink) -> Void)?
   var openLink: ((ChatLink, Bool) -> Void)?
   var fileActions: ((TranscriptFileLink) -> NSMenu?)?
@@ -157,6 +158,7 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
     guard let textStorage, let layoutManager, let textContainer else { return }
     let origin = textContainerOrigin
     let visible = rect.offsetBy(dx: -origin.x, dy: -origin.y)
+    let radius = chipRadius
     let glyphs = layoutManager.glyphRange(forBoundingRect: visible, in: textContainer)
     let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
     textStorage.enumerateAttribute(.transcriptChip, in: characters) { value, range, _ in
@@ -183,7 +185,7 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
           x: origin.x + box.minX, y: origin.y + baseline - font.ascender - vertical,
           width: box.width, height: font.ascender - font.descender + 2 * vertical)
         color.setFill()
-        NSBezierPath(roundedRect: chip, xRadius: Measures.highlightRadius, yRadius: Measures.highlightRadius).fill()
+        NSBezierPath(roundedRect: chip, xRadius: radius, yRadius: radius).fill()
       }
     }
   }

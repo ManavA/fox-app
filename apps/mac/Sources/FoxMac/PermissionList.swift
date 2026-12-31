@@ -45,7 +45,7 @@ final class PermissionList: Surface {
 
 final class PermissionRow: ActionButton {
   var hovered: (() -> Void)?
-  var marked = false { didSet { paint(marked ? style.hover : .clear, Measures.rowRadius) } }
+  var marked = false { didSet { paint(marked ? style.hover : .clear, style.corner(Measures.rowRadius)) } }
   private let style: Style
   private let icon = NSImageView()
   private let check = NSImageView()

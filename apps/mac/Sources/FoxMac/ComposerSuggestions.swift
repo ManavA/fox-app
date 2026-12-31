@@ -12,7 +12,7 @@ final class ComposerSuggestions: Surface {
   init(_ style: Style) {
     self.style = style
     super.init(frame: .zero)
-    paintChrome(style.panel, radius: Measures.controlRadius, edge: style.windowLine)
+    paintChrome(style.panel, radius: style.corner(Measures.controlRadius), edge: style.windowLine)
     rows.orientation = .vertical
     rows.alignment = .leading
     rows.spacing = 0
@@ -72,7 +72,7 @@ final class ComposerSuggestions: Surface {
 
   private func paintSelection() {
     for (i, button) in buttons.enumerated() {
-      button.paint(i == index ? style.hover : .clear, 6)
+      button.paint(i == index ? style.hover : .clear, style.corner(6))
     }
   }
 

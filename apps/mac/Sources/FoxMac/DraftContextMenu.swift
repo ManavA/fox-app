@@ -9,7 +9,7 @@ struct DraftPermissionTarget: Equatable {
 func draftMenuSurface(_ style: Style, width: CGFloat, height: CGFloat) -> Surface {
   let surface = Surface(frame: NSRect(x: 0, y: 0, width: width, height: height))
   surface.appearance = style.appearance
-  surface.paintChrome(style.panel, radius: 9, edge: style.windowLine.withAlphaComponent(0.65))
+  surface.paintChrome(style.panel, radius: style.corner(9), edge: style.windowLine.withAlphaComponent(0.65))
   return surface
 }
 
@@ -47,8 +47,8 @@ private final class DraftMenuSwitch: ActionButton {
   private func update() {
     let on = value == true
     let fill = on ? style.messageAction : style.panel.mixed(toward: style.text, amount: 0.20)
-    track.paint(fill, 7)
-    thumb.paint(on ? style.messageActionForeground : style.panel, 5)
+    track.paint(fill, style.corner(7))
+    thumb.paint(on ? style.messageActionForeground : style.panel, style.corner(5))
     setAccessibilityValue(value.map { $0 ? 1 : 0 } ?? -1)
     alphaValue = isEnabled ? 1 : 0.6
     needsLayout = true
@@ -229,7 +229,7 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
 
   private func highlight() {
     for (index, action) in actions.enumerated() {
-      action.paint(index == active ? style.panel.mixed(toward: style.text, amount: 0.08) : .clear, 4)
+      action.paint(index == active ? style.panel.mixed(toward: style.text, amount: 0.08) : .clear, style.corner(4))
       if index == active { action.scrollToVisible(action.bounds) }
     }
   }
@@ -254,7 +254,7 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
       }
       row.interaction = { [weak self, weak row] hover, pressed in
         guard let self, let row else { return }
-        row.paint(pressed ? style.pressed : hover || actions[active] === row ? style.hover : .clear, 4)
+        row.paint(pressed ? style.pressed : hover || actions[active] === row ? style.hover : .clear, style.corner(4))
       }
       if selected { active = actions.count }
       actions.append(row)
@@ -329,7 +329,7 @@ extension Conversation {
     if anchor === heroProject {
       needsLayout = true
     } else if anchor is ActionButton {
-      anchor.paint(s.panel.mixed(toward: s.text, amount: 0.08), 6)
+      anchor.paint(s.panel.mixed(toward: s.text, amount: 0.08), s.corner(6))
     }
     workspace.put(menu, 0, 0, workspace.bounds.width, workspace.bounds.height)
     menu.layoutSubtreeIfNeeded()
@@ -457,7 +457,7 @@ extension Conversation {
               return (result.branch, result.worktreePath)
             }
           }
-          choice.paint(s.hover, 6, s.windowLine)
+          choice.paint(s.hover, s.corner(6), s.windowLine)
           choice.isEnabled = !worktree || workspace?.permissions.contains("orchestration:operate") == true
           surface.put(choice, 233 + CGFloat(index * 87), 109, 83, 29)
         }
@@ -529,7 +529,7 @@ extension Conversation {
       let active = choice.state == .on
       row.setAccessibilityValue(active ? 1 : 0)
       row.interaction = { [weak row, s] hovered, pressed in
-        row?.paint(pressed ? s.pressed : hovered || active ? s.panel.mixed(toward: s.text, amount: 0.08) : .clear, 4)
+        row?.paint(pressed ? s.pressed : hovered || active ? s.panel.mixed(toward: s.text, amount: 0.08) : .clear, s.corner(4))
       }
       row.refreshInteraction()
       surface.put(row, 4, CGFloat(31 + 28 * index), width - 8, 28)
@@ -573,7 +573,7 @@ extension Conversation {
     rule.paint(s.line)
     surface.put(rule, 12, bottom, width - 24, 1)
     surface.put(s.label("Super agent mode", -1, s.muted), 14, bottom + 8, 238, 20)
-    let help = NSTextField(wrappingLabelWithString: "You can turn it on only in the Fox desktop app, on the computer it is for.")
+    let help = TranscriptLabel(wrappingLabelWithString: superAgent.hint ?? SuperAgentState.summary)
     help.font = s.font(-3)
     help.textColor = s.muted
     surface.put(help, 14, bottom + 29, width - 74, 36)
@@ -585,15 +585,18 @@ extension Conversation {
         toggleComposerSuperAgent()
       #endif
     }
-    toggle.value = false
-    toggle.isEnabled = false
+    toggle.value = superAgent.on
+    toggle.isEnabled = superAgent.usable && !superAgent.asking
     surface.put(toggle, width - 39, bottom + 26, 25, 20)
     #if !FOX_STORE
       if workspace?.owner?.root.localSetup != nil, online, let remote = server as? RemoteServer {
-        Task { [weak toggle] in
-          guard let status = try? await remote.macControlStatus(), let toggle else { return }
-          toggle.value = status.superAgentOn
-          toggle.isEnabled = status.superAgentAvailable
+        Task { [weak self, weak toggle, weak help] in
+          guard let mode = try? await remote.generalHostConfiguration().superAgent, let self else { return }
+          superAgent = SuperAgentState(on: mode.on, available: mode.availability == "ready",
+            managed: mode.availability == "managed", asking: superAgent.asking, untilQuit: mode.untilQuit == true)
+          toggle?.value = superAgent.on
+          toggle?.isEnabled = superAgent.usable && !superAgent.asking
+          help?.stringValue = superAgent.hint ?? SuperAgentState.summary
         }
       }
     #endif

@@ -414,6 +414,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       refresh()
     }
   }
+  var superAgent = SuperAgentState()
   init(_ id: String, _ draft: Draft, _ p: Preferences, _ server: any FoxServer, live: Bool) {
     self.id = id
     self.draft = draft
@@ -448,7 +449,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     transcript.answer = { [weak self] key, value in self?.answer(key, value) }
     let composerFill = s.composerBottom == nil || s.composerSurface.alphaComponent == 1
       ? s.composerSurface : s.composerSurface.withAlphaComponent(0)
-    composer.paint(composerFill, s.terminal ? 0 : Measures.composerRadius, s.composerLine)
+    composer.paint(composerFill, s.corner(Measures.composerRadius), s.composerLine)
     composer.setSurfaceGradient(from: s.composerSurface, to: s.composerBottom)
     composer.setInsetHighlight(s.composerHighlight)
     editor.useLiteralInput()
@@ -758,7 +759,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     freshSessionButton.isHidden = !draft.freshContext
     stop.isEnabled = online && working && !stoppingRun
     stop.contentTintColor = s.onAccent
-    stop.paint(s.red, 15)
+    stop.paint(s.red, s.corner(15))
     stop.toolTip = stoppingRun ? "Stopping…" : "Stop generation (Esc)"
     stop.setAccessibilityLabel(stop.toolTip)
     queueList.update()
@@ -799,7 +800,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       let fill = send.isEnabled ? (hovering && !pressing ? s.messageActionHover : s.messageAction)
         : s.composerSurface.mixed(toward: s.text, amount: 0.12)
       let highlight = send.isEnabled && !pressing ? NSColor.white.withAlphaComponent(0.18) : nil
-      send.paintHairline(fill, radius: Measures.sendSize / 2, edge: highlight)
+      send.paintHairline(fill, radius: s.corner(Measures.sendSize / 2), edge: highlight)
       send.contentTintColor = s.messageActionForeground
       send.image = send.isEnabled ? draftSendImage : nil
       draftSendArrow.image = draftSendImage
@@ -811,7 +812,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     let fill = !send.isEnabled ? disabledFill
       : pressing ? s.accent : hovering ? s.sendHover : s.accent
     let highlight = send.isEnabled && !pressing ? NSColor.white.withAlphaComponent(0.16) : nil
-    send.paint(fill, Measures.sendSize / 2, highlight)
+    send.paint(fill, s.corner(Measures.sendSize / 2), highlight)
     send.layer?.borderWidth = highlight == nil ? 0 : Measures.hairline(in: window)
     send.contentTintColor = send.isEnabled
       ? s.onAccent.readable(on: [fill], minimum: 3)
@@ -1142,7 +1143,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     let hasCard = !isHero && composerRequest.message != nil
     let cardHeight = hasCard ? min(composerRequest.height(for: w), max(38, base - 45)) : 0
     let question = hasCard && composerRequest.questionActive
-    let cardGap: CGFloat = hasCard && !question ? 12 : 0
+    let cardGap: CGFloat = hasCard ? 12 : 0
     let activityHeight: CGFloat = !isHero && !hasCard
       && (working && !transcript.hasWorkingHeader) ? 24 : 0
     let cardStart = base - cardHeight - cardGap - activityHeight
@@ -1156,8 +1157,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       put(workerApprovals, composerX, cardStart - requests - 5, w, requests)
     }
     if hasCard {
-      let inset: CGFloat = question ? 22 : 0
-      put(composerRequest, composerX + inset, cardStart, w - 2 * inset, cardHeight + (question ? 10 : 0))
+      put(composerRequest, composerX, cardStart, w, cardHeight)
     }
     composerRequest.isHidden = !hasCard
     if finding {
@@ -1193,7 +1193,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       let baseline = hintY + hint.firstBaselineOffsetFromTop
       composer.put(promptSign, Measures.composerTextInset, baseline - promptSign.firstBaselineOffsetFromTop,
         signSpace, ceil(promptSign.fittingSize.height))
-      promptSign.isHidden = composerRequest.questionActive
+      promptSign.isHidden = composerRequest.questionActive && !composerRequest.showsAnswerField
     }
     let editorY = textY + (isHero ? 0 : Measures.promptTopLead)
     composer.put(scroll, editorInset, editorY, w - editorInset - Measures.composerEditorInset, h - editorY - Measures.composerEditorBottom)
@@ -1261,9 +1261,9 @@ final class Conversation: Surface, NSTextViewDelegate {
       Measures.composerResumeWidth, actionHeight)
     if question {
       let answerWidth: CGFloat = composerRequest.next.title == "Next" ? 77 : 137
-      composer.put(composerRequest.answerField, 14, textY - 3, w - 28, 27)
-      composer.put(composerRequest.next, w - answerWidth - 8, y, answerWidth, 28)
-      composer.put(composerRequest.previous, w - answerWidth - 43, y, 30, 28)
+      composer.put(composerRequest.answerField, textInset, hintY, w - textInset - Measures.composerTextInset, s.size + 6)
+      composer.put(composerRequest.next, w - answerWidth - 8, y, answerWidth, 27)
+      composer.put(composerRequest.previous, w - answerWidth - 43, y, 30, 27)
     } else {
       composerRequest.answerField.isHidden = true
       composerRequest.next.isHidden = true

@@ -104,11 +104,14 @@ extension Conversation {
       Task {
         do {
           let status = try await remote.macControlStatus()
-          guard status.superAgentAvailable else {
+          guard status.superAgentAvailable || status.superAgentOn else {
             workspace?.owner?.openSettings(.permissions)
             return
           }
+          superAgent.asking = !status.superAgentOn
+          defer { superAgent.asking = false }
           try await remote.setMacSuperAgent(!status.superAgentOn)
+          superAgent.on = !status.superAgentOn
         } catch { report?(error.localizedDescription) }
       }
     }

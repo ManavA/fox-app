@@ -48,7 +48,7 @@ final class PictureTile: Surface {
     download = s.button("Download " + title, "arrow.down.to.line") {}
     open = s.button("Open " + title, "arrow.up.left.and.arrow.down.right") {}
     super.init(frame: .zero)
-    paint(s.panel, Measures.controlRadius)
+    paint(s.panel, s.corner(Measures.controlRadius))
     layer?.masksToBounds = true
     preview.setAccessibilityLabel("Preview " + title)
     preview.imagePosition = .imageOnly

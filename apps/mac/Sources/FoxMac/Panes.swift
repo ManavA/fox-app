@@ -162,7 +162,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     find.focusRingType = .none
     (find.cell as? NSSearchFieldCell)?.searchButtonCell = nil
     (find.cell as? NSSearchFieldCell)?.cancelButtonCell = nil
-    findBar.paintChrome(s.panel, radius: Measures.cardRadius, edge: s.line)
+    findBar.paintChrome(s.panel, radius: s.corner(Measures.cardRadius), edge: s.line)
     findStatus.font = s.font(-2)
     findStatus.alignment = .right
     findStatus.textColor = s.muted

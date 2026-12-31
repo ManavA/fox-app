@@ -439,12 +439,12 @@ extension Conversation {
         button.imagePosition = .imageOnly
         button.image = button.image.map { square($0, side: side) }
         button.setAccessibilityLabel(file.name)
-        button.paint(s.raised, Measures.controlRadius)
+        button.paint(s.raised, s.corner(Measures.controlRadius))
         button.layer?.masksToBounds = true
         doc.put(button, x, 6, side, side)
         remove.image = s.symbol("xmark", size: 9)
         remove.contentTintColor = s.text
-        remove.paint(s.raised, 9, s.line)
+        remove.paint(s.raised, s.corner(9), s.line)
         doc.put(remove, x + side - 12, 0, 18, 18)
       } else {
         button.font = s.font(-2)
@@ -454,7 +454,7 @@ extension Conversation {
         let height: CGFloat = inline ? 22 : 32
         let y: CGFloat = inline ? 0 : 14
         let chip = Surface()
-        chip.paint(s.raised, Measures.controlRadius, inline ? nil : s.windowLine)
+        chip.paint(s.raised, s.corner(Measures.controlRadius), inline ? nil : s.windowLine)
         doc.put(chip, x, y, width, height)
         chip.put(button, 8, 0, width - 36, height)
         remove.image = s.symbol("xmark", size: 10)

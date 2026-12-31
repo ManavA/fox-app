@@ -120,7 +120,7 @@ final class WorkerApprovals: Surface {
     for (index, item) in rows.enumerated() {
       guard let title = workers[item.worker], case .approval(_, _, let choices, nil) = item.row.detail else { continue }
       let card = Surface()
-      card.paint(style.panel, 7, style.line)
+      card.paint(style.panel, style.corner(7), style.line)
       document.put(card, 0, CGFloat(index) * 73, width, 68)
       let heading = style.button(approvalTitle(title)) { [weak self] in
         self?.openWorker?(item.worker)
@@ -137,7 +137,7 @@ final class WorkerApprovals: Surface {
         let span = ceil(button.intrinsicContentSize.width) + 12
         if x + span > width { break }
         button.isEnabled = enabled && !answering.contains(item.worker + "/" + item.row.id)
-        button.paint(style.raised, 5)
+        button.paint(style.raised, style.corner(5))
         card.put(button, x, 45, span, 19)
         x += span + 5
       }

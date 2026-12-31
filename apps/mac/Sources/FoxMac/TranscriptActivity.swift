@@ -130,13 +130,13 @@ final class TranscriptOutputGrip: NSView {
 
 extension MessageRow {
   func outputCard(
-    command: String?, output: String, exit: String?, style s: Style,
+    command: String?, output: String, style s: Style,
     width: CGFloat, state: TranscriptOutputState, resize: @escaping () -> Void,
     status: String? = nil
   ) -> Surface {
     let card = Surface()
     let surface = s.canvas.mixed(toward: s.text, amount: s.dark ? 0.055 : 0.045)
-    card.paintChrome(surface, radius: Measures.controlRadius, edge: s.windowLine)
+    card.paintChrome(surface, radius: s.corner(Measures.controlRadius), edge: s.windowLine)
     let copy = s.button("Copy") {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(output, forType: .string)
@@ -153,10 +153,6 @@ extension MessageRow {
     card.put(toggle, 8, 4, 128, 24)
     card.put(raw, width - 109, 4, 60, 24)
     card.put(copy, width - 48, 4, 42, 24)
-    if let exit {
-      let status = s.label(exit, -2, exit == "exit 0" ? s.muted : s.red)
-      card.put(status, 141, 8, 70, 16)
-    }
     var y: CGFloat = 32
     if state.showCommand, let command {
       let label = NSTextField(wrappingLabelWithString: "")
@@ -320,7 +316,7 @@ struct TranscriptProof {
   func view(style s: Style, width: CGFloat, expanded: Bool, toggle: @escaping () -> Void) -> Surface
   {
     let card = Surface()
-    card.paint(s.canvas, Measures.rowRadius, s.proofLine)
+    card.paintChrome(s.canvas, radius: s.corner(Measures.controlRadius), edge: s.windowLine)
     let header = ProofSummary(frame: .zero)
     header.isBordered = false
     header.target = header

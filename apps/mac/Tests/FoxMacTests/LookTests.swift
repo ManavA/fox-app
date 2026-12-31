@@ -5,10 +5,10 @@ import Testing
 @testable import FoxMac
 
 @Suite(.serialized) @MainActor struct LookTests {
-  private func make(_ width: CGFloat = 1280, _ height: CGFloat = 860, terminal: Bool = false)
+  private func make(_ width: CGFloat = 1280, _ height: CGFloat = 860, terminal: Bool = false, byProject: Bool = false)
     throws -> (window: NSWindow, workspace: Workspace, chat: Conversation) {
     var preferences = Preferences()
-    preferences.boringSidebarEnabled = false
+    preferences.boringSidebarEnabled = byProject
     preferences.mode = .dark
     if terminal { preferences.appLook = .terminal }
     let window = LookFixture.Window(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
@@ -359,5 +359,243 @@ import Testing
     let face = NSFont.systemFont(ofSize: Measures.codeBadgeType * size / Measures.codeBadgeSize, weight: .medium)
     #expect(image.size.height == 16)
     #expect(image.size.width >= (text as NSString).size(withAttributes: [.font: face]).width + 3)
+  }
+
+  private func place(_ view: NSView, in other: NSView) -> NSRect { view.convert(view.bounds, to: other) }
+
+  private func button(_ label: String, in view: NSView) throws -> NSButton {
+    try #require(lookViews(view).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == label })
+  }
+
+  private func question() -> ChatMessage {
+    ChatMessage(id: "question", role: .question, text: "Which checks should run?", createdAt: .now,
+      requestID: "question-request", state: .waiting, detail: .questions([
+        .init(id: "checks", text: "Which checks should run?", choices: [
+          .init(label: "Unit tests", value: "unit", description: "Validate the distance function."),
+          .init(label: "UI tests", value: "ui", description: "Open the route preview."),
+        ], allowsText: true, multiple: true),
+      ]))
+  }
+
+  @Test func scrollButtonStandsBesideTheText() throws {
+    let (window, _, chat) = try make()
+    defer { window.close() }
+    load(chat, LookFixture.full())
+    chat.transcript.scrollToStart()
+    let jump = try button("Scroll to end", in: chat.transcript)
+    let lane = Measures.chatColumn(in: chat.transcript.contentSize.width, maximum: chat.s.column)
+    #expect(!jump.isHidden)
+    #expect(place(jump, in: chat.transcript).minX == lane.maxX + 4)
+  }
+
+  @Test func scrollButtonHasItsOwnStripInANarrowPane() throws {
+    let (window, _, chat) = try make(520)
+    defer { window.close() }
+    load(chat, LookFixture.full())
+    chat.transcript.scrollToStart()
+    let jump = try button("Scroll to end", in: chat.transcript)
+    let strip = try #require(jump.superview)
+    #expect(!jump.isHiddenOrHasHiddenAncestor)
+    #expect(abs(place(jump, in: chat.transcript).midX - chat.transcript.bounds.midX) <= 1)
+    #expect(strip !== chat.transcript)
+    #expect(place(strip, in: chat).maxY == place(chat.transcript, in: chat).maxY)
+    #expect(place(strip, in: chat).minY < place(jump, in: chat).minY)
+    #expect(strip.layer?.backgroundColor?.alpha == 1)
+    chat.transcript.scrollToEnd()
+    #expect(jump.isHiddenOrHasHiddenAncestor)
+  }
+
+  @Test(arguments: [480.0, 1280]) func findLeavesRoomAtTheTop(_ width: Double) throws {
+    let (window, _, chat) = try make(width)
+    defer { window.close() }
+    load(chat, LookFixture.full())
+    chat.transcript.scrollToStart()
+    chat.showFind()
+    chat.transcript.scrollToStart()
+    let first = try #require(fields(chat.transcript).first { $0.stringValue.hasPrefix("Fix the distance") })
+    #expect(place(first, in: chat).minY >= chat.findBar.frame.maxY)
+    chat.hideFind()
+    chat.transcript.scrollToStart()
+    let again = try #require(fields(chat.transcript).first { $0.stringValue.hasPrefix("Fix the distance") })
+    #expect(place(again, in: chat).minY < 50)
+  }
+
+  @Test func questionAndApprovalHaveOnePlace() throws {
+    let (window, _, chat) = try make()
+    defer { window.close() }
+    load(chat, LookFixture.running())
+    let approval = chat.composerRequest.frame
+    let distance = chat.composer.frame.minY - approval.maxY
+    load(chat, LookFixture.full() + [question()])
+    let card = chat.composerRequest
+    #expect(card.questionActive)
+    #expect(card.frame.minX == approval.minX)
+    #expect(card.frame.width == approval.width)
+    #expect(chat.composer.frame.minY - card.frame.maxY == distance)
+    let title = try #require(fields(card).first { $0.stringValue == "Question" })
+    let text = try #require(fields(card).first { $0.stringValue == "Which checks should run?" })
+    #expect(place(title, in: card).minX == place(text, in: card).minX)
+    let hint = try #require(card.answerField.placeholderAttributedString)
+    #expect(hint.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == chat.s.hintFont())
+    #expect(card.answerField.frame.origin == chat.hint.frame.origin)
+    let fill = chat.s.composerSurface.mixed(toward: chat.s.text, amount: 0.12)
+    #expect(!card.next.isEnabled)
+    #expect(card.next.layer?.backgroundColor == fill.cgColor)
+    let ink = try #require(card.next.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+    #expect(ink == ink.readable(on: [fill], minimum: 4.5))
+    card.toggleChoice("unit")
+    #expect(card.next.isEnabled)
+    #expect(card.next.layer?.backgroundColor == chat.s.accent.cgColor)
+  }
+
+  @Test func codeBlockHasEqualSpaceBelow() throws {
+    let (window, _, chat) = try make()
+    defer { window.close() }
+    load(chat, LookFixture.full())
+    chat.transcript.scrollToEnd()
+    let copies = lookViews(chat.transcript).compactMap { $0 as? NSButton }.filter { $0.accessibilityLabel() == "Copy code" }
+    #expect(!copies.isEmpty)
+    for copy in copies {
+      let card = try #require(copy.superview)
+      let text = try #require(lookViews(card).compactMap { $0 as? NSTextView }.first)
+      let manager = try #require(text.layoutManager)
+      let used = manager.usedRect(for: try #require(text.textContainer))
+      let end = text.convert(NSPoint(x: 0, y: used.maxY + text.textContainerOrigin.y), to: card).y
+      #expect(abs(card.bounds.maxY - end - Measures.codePadding) <= 1)
+    }
+  }
+
+  @Test func terminalLookHasSquareCorners() throws {
+    let (window, _, chat) = try make(terminal: true)
+    defer { window.close() }
+    func round() -> [String] {
+      lookViews(chat).filter { !$0.isHiddenOrHasHiddenAncestor && ($0.layer?.cornerRadius ?? 0) > 1 }
+        .map { "\(type(of: $0)) \($0.accessibilityLabel() ?? "") \($0.frame)" }
+        + lookViews(chat).compactMap { $0 as? TranscriptText }.filter { $0.chipRadius > 0 }.map { _ in "inline code" }
+    }
+    load(chat, LookFixture.full())
+    chat.transcript.toggle("edit")
+    chat.transcript.scrollToMessage("edit")
+    #expect(round() == [])
+    chat.transcript.scrollToEnd()
+    #expect(round() == [])
+    chat.transcript.scrollToStart()
+    #expect(round() == [])
+    load(chat, LookFixture.running(), working: true)
+    #expect(round() == [])
+    load(chat, LookFixture.full() + [question()])
+    #expect(round() == [])
+  }
+
+  @Test func proofHasTheOutlineOfTheOtherBoxes() throws {
+    let (window, _, chat) = try make()
+    defer { window.close() }
+    load(chat, LookFixture.full())
+    chat.transcript.scrollToEnd()
+    let proof = try #require(lookViews(chat.transcript).compactMap { $0 as? NSButton }
+      .first { $0.accessibilityLabel()?.hasPrefix("Proof, ") == true }?.superview)
+    #expect(proof.layer?.borderWidth == Measures.hairline(in: window))
+    #expect(proof.layer?.borderColor == chat.s.windowLine.cgColor)
+  }
+
+  @Test func exitCodeIsNamedOnce() throws {
+    let (window, _, chat) = try make()
+    defer { window.close() }
+    load(chat, LookFixture.full())
+    chat.transcript.scrollToMessage("c3")
+    if !words(chat.transcript).contains("Show command") { chat.transcript.toggle("c3") }
+    #expect(words(chat.transcript).contains("Show command"))
+    #expect(words(chat.transcript).filter { $0.hasPrefix("exit 1") }.count == 1)
+  }
+
+  @Test(arguments: [false, true]) func sidebarNamesStartAtOneEdge(_ byProject: Bool) throws {
+    let (window, workspace, _) = try make(byProject: byProject)
+    defer { window.close() }
+    if byProject { workspace.sidebarListSwitch.performClick(nil) }
+    let names = Dictionary(uniqueKeysWithValues: LookFixture.chats().chats.map { ($0.title, $0) })
+    let table = workspace.sidebar.table
+    var edges = Set<CGFloat>()
+    var seen = 0
+    for row in 0..<table.numberOfRows {
+      guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true),
+        let name = fields(cell).first(where: { names[$0.stringValue] != nil }),
+        let chat = names[name.stringValue] else { continue }
+      seen += 1
+      let start = place(name, in: cell)
+      edges.insert(start.minX)
+      let marks = lookViews(cell).compactMap { $0 as? NSImageView }.filter { !$0.isHiddenOrHasHiddenAncestor }
+      let left = marks.filter { place($0, in: cell).maxX <= start.minX }
+      let right = marks.filter { place($0, in: cell).minX >= start.maxX }
+      let time = fields(cell).filter { place($0, in: cell).minX >= start.maxX && !$0.stringValue.isEmpty }
+      #expect(left.count == (byProject && chat.status == .idle ? 0 : 1), "\(chat.title)")
+      #expect(right.count == (byProject || chat.status == .idle ? 0 : 1), "\(chat.title)")
+      #expect(time.count == (byProject || chat.status == .idle ? 1 : 0), "\(chat.title)")
+      let event = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+      cell.mouseEntered(with: event)
+      #expect(place(name, in: cell).minX == start.minX)
+      #expect(!right.contains { !$0.isHidden })
+      cell.mouseExited(with: event)
+    }
+    #expect(seen == names.count)
+    #expect(edges.count == 1)
+  }
+
+  @Test func superAgentLineSaysWhatIsPossibleHere() throws {
+    let cannot = "You can turn it on only in the Fox desktop app, on the computer it is for."
+    #expect(SuperAgentState().hint == cannot)
+    #expect(SuperAgentState(available: true).hint == nil)
+    #expect(SuperAgentState(on: true).hint == nil)
+    #expect(SuperAgentState(managed: true).hint == "Your organization does not allow Full access.")
+    #expect(SuperAgentState(available: true, asking: true).hint == "Answer the question that Fox shows on this computer.")
+    let (window, _, chat) = try make()
+    defer { window.close() }
+    #expect(words(chat.makeDraftPermissions()).contains(cannot))
+    chat.superAgent = SuperAgentState(available: true)
+    let shown = words(chat.makeDraftPermissions())
+    #expect(shown.contains(SuperAgentState.summary))
+    #expect(!shown.contains(cannot))
+  }
+
+  @Test func currentMatchIsNeverUnderTheFindField() throws {
+    let (window, _, chat) = try make(480)
+    defer { window.close() }
+    load(chat, LookFixture.full())
+    chat.transcript.scrollToStart()
+    chat.showFind()
+    chat.findBar.field.stringValue = "distance"
+    chat.findBar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+    var checked = 0
+    for _ in 0..<12 {
+      for case let row as MessageRow in lookViews(chat.transcript) {
+        guard let match = row.searchMatchFrame(in: chat) else { continue }
+        checked += 1
+        #expect(match.minY >= chat.findBar.frame.maxY)
+        #expect(match.maxY <= chat.transcript.frame.maxY)
+      }
+      chat.transcript.stepMatch(1)
+    }
+    #expect(checked >= 10)
+  }
+
+  @Test func attentionLineNeverCoversTheFirstRow() throws {
+    let (window, workspace, _) = try make(byProject: true)
+    defer { window.close() }
+    workspace.sidebarListSwitch.performClick(nil)
+    workspace.layoutSubtreeIfNeeded()
+    #expect(workspace.needsAttention.isHidden)
+    workspace.sidebarListSwitch.performClick(nil)
+    workspace.sidebar.expandedShelves.insert("Needs you")
+    workspace.update(workspace.shell)
+    workspace.layoutSubtreeIfNeeded()
+    #expect(!workspace.needsAttention.isHidden)
+    let table = workspace.sidebar.table
+    let first = table.convert(table.rect(ofRow: 0), to: workspace)
+    #expect(first.minY >= workspace.needsAttention.convert(workspace.needsAttention.bounds, to: workspace).maxY)
+    workspace.sidebar.expandedShelves.remove("Needs you")
+    workspace.update(workspace.shell)
+    workspace.layoutSubtreeIfNeeded()
+    #expect(workspace.needsAttention.isHidden)
+    #expect(workspace.sidebar.contentView.bounds.minY == 0)
   }
 }

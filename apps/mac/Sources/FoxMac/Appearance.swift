@@ -594,6 +594,8 @@ extension NSColor {
     field.lineBreakMode = .byTruncatingTail
     return field
   }
+  func corner(_ radius: CGFloat) -> CGFloat { terminal ? 0 : radius }
+
   func button(_ title: String, _ symbol: String? = nil, _ action: @escaping () -> Void)
     -> ActionButton
   {
@@ -605,6 +607,7 @@ extension NSColor {
     b.action = #selector(ActionButton.invoke)
     b.font = font(-2)
     b.isBordered = false
+    b.squareCorners = terminal
     b.contentTintColor = text
     if let symbol {
       b.image = self.symbol(symbol, label: title)
@@ -616,6 +619,7 @@ extension NSColor {
 }
 class ActionButton: NSButton {
   var handlesFirstClick = false
+  var squareCorners = false
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
     handlesFirstClick || super.acceptsFirstMouse(for: event)
@@ -751,7 +755,7 @@ class ActionButton: NSButton {
 
   func setInteraction(hover: NSColor, pressed: NSColor) {
     interaction = { [weak self] hovering, pressing in
-      self?.paint(pressing ? pressed : hovering ? hover : .clear, Measures.rowRadius)
+      self?.paint(pressing ? pressed : hovering ? hover : .clear, self?.squareCorners == true ? 0 : Measures.rowRadius)
     }
   }
   override func updateTrackingAreas() {
