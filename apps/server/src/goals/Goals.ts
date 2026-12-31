@@ -1238,6 +1238,15 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.catchCause((cause) => Effect.logWarning("Goal events ended", { cause }))),
   );
 
+  // Fox ended while it ran the checks again.
+  yield* forkParked(
+    Effect.gen(function* () {
+      for (const { goal } of yield* store.rechecking) {
+        yield* changeGoal(goal.goalId, { rechecking: false });
+      }
+    }).pipe(Effect.catchCause((cause) => Effect.logWarning("Old checks stay open", { cause }))),
+  );
+
   yield* forkParked(
     Effect.gen(function* () {
       for (const { goal } of yield* store.open) {

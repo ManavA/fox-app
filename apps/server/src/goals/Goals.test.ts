@@ -826,6 +826,27 @@ it.live.each(["pause", "stop", "time"] as const)("%s also ends the workers of th
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.live("a crash during Check again does not block the next one", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeMachine({
+      work: ({ write }) => write("result.txt", "ok").pipe(Effect.as({})),
+    });
+    yield* Effect.gen(function* () {
+      const { goalId } = yield* begin(machine);
+      yield* over;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE fox_goals SET goal_json = json_set(goal_json, '$.goal.rechecking', json('true'))
+        WHERE goal_id = ${goalId}`;
+    }).pipe(Effect.provide(Layer.provideMerge(machine.server(), machine.databaseLayer)));
+    yield* Effect.gen(function* () {
+      const cleared = yield* until(({ goal }) => goal.rechecking !== true).pipe(
+        Effect.timeoutOption("10 seconds"),
+      );
+      expect(Option.getOrThrow(cleared).goal.status).toBe("reached");
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live("the time limit ends a running turn and counts only working time", () =>
   Effect.gen(function* () {
     const machine = yield* makeMachine({ work: () => Effect.succeed({ hang: true }) });
