@@ -49,7 +49,11 @@ it("offers updates, automatic updates and beta versions, and the usage data guid
     </RegistryProvider>,
   );
 
-  await expect.element(screen.getByRole("switch", { name: "Automatic updates" })).toBeChecked();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Install updates automatically" }))
+    .toHaveTextContent("When I am away");
+  await screen.getByRole("combobox", { name: "Install updates automatically" }).click();
+  await expect.element(screen.getByRole("option", { name: "When I quit" })).toBeVisible();
   await expect.element(screen.getByRole("switch", { name: "Beta versions" })).not.toBeChecked();
   await expect.element(screen.getByRole("button", { name: "Up to Date" })).toBeEnabled();
   await expect
@@ -90,7 +94,9 @@ it("names a new version on Linux and links its release, without an install", asy
   );
   await expect.element(screen.getByText(/Update 2.0.1 available/)).toBeVisible();
   await expect.element(screen.getByText(/does not install updates on Linux/)).toBeVisible();
-  await expect.element(screen.getByRole("switch", { name: "Look for new versions" })).toBeChecked();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Install updates automatically" }))
+    .not.toBeInTheDocument();
   await expect.element(screen.getByText(/in the background/)).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Install" })).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Open release page" }).click();

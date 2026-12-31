@@ -54,6 +54,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button, InlineButton } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import {
+  clientVersionUpdateHint,
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
@@ -214,6 +215,8 @@ export function SavedBackendListRow({
     serverUpdateState.status === "running" && serverUpdateState.stage === "resuming";
   const status = savedBackendStatus(environment, messages);
   const serverVersion = environment.serverConfig?.environment.serverVersion ?? null;
+  const clientUpdateHint =
+    enabled && isConnected ? clientVersionUpdateHint(serverVersion, undefined, messages) : null;
   // Discovery empties its map on every refresh, so hold the last descriptor
   // seen or the glyph would blink back to the generic one each time.
   const relayDiscovery = useRelayEnvironmentDiscovery();
@@ -259,6 +262,7 @@ export function SavedBackendListRow({
     // The headline below names the failure in full.
     diagnosis ? null : resumingServerUpdate ? gt`Restarting` : status.text,
     enabled && versionMismatch ? (isConnected ? serverVersion : lastKnownVersion) : null,
+    clientUpdateHint,
   ]
     .filter((value): value is string => value !== null)
     .join(" · ");
@@ -281,7 +285,9 @@ export function SavedBackendListRow({
   }${
     versionMismatch
       ? `\n${isConnected ? gt`Update available: ${{ serverVersion: versionMismatch.serverVersion }} → ${{ clientVersion: versionMismatch.clientVersion }}` : lastKnownVersion}`
-      : ""
+      : clientUpdateHint === null
+        ? ""
+        : `\n${clientUpdateHint}`
   }`;
 
   return (

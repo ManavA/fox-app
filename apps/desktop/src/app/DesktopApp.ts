@@ -1,3 +1,5 @@
+import { PreviewManager } from "../preview/Manager.ts";
+import * as Schedule from "effect/Schedule";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Deferred from "effect/Deferred";
@@ -446,6 +448,7 @@ const startup = Effect.gen(function* () {
   const previewPasskeys = yield* PreviewPasskeys.PreviewPasskeys;
   const notifications = yield* ElectronNotifications.ElectronNotifications;
 
+  yield* updates.noteStartup;
   yield* shellEnvironment.installIntoProcess;
   const hasCommandLinePasswordStore =
     preReadyElectronOptions.linuxPasswordStoreCommandLine !== null;
@@ -491,6 +494,7 @@ const startup = Effect.gen(function* () {
     (yield* DesktopBackgroundService.DesktopBackgroundService).confirmQuit(
       readServiceActivity.pipe(Effect.provideContext(yield* serviceActivityContext)),
     ),
+    updates.installOnQuit,
   );
   const languageReady = yield* Deferred.make<void>();
   const lifecycleContext =
@@ -516,6 +520,7 @@ const startup = Effect.gen(function* () {
   }
   yield* appIdentity.configure;
   // Sets canInstallUpdates, which the backend bootstrap payload reads.
+  yield* updates.setRecordingCheck((yield* PreviewManager).hasActiveRecording);
   yield* updates.configure;
   yield* DesktopRemoteUpdates.listen;
   const backendPool = yield* DesktopBackendPool.DesktopBackendPool;
@@ -541,6 +546,20 @@ const startup = Effect.gen(function* () {
   yield* bootstrap(backendStarted).pipe(
     Effect.catchCause((cause) => fatalStartupCause("bootstrap", cause)),
   );
+  const readiness = yield* backendPool.primary;
+  yield* Effect.gen(function* () {
+    if (backendStarted) {
+      yield* readiness.snapshot.pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced("1 second"),
+          until: (snapshot) => snapshot.ready,
+        }),
+        Effect.timeout("2 minutes"),
+      );
+    }
+    if (!(yield* Ref.get((yield* DesktopState.DesktopState).quitting)))
+      yield* updates.markStartupHealthy;
+  }).pipe(Effect.ignore, Effect.forkScoped);
 }).pipe(Effect.withSpan("desktop.startup"));
 
 const scopedProgram = Effect.scoped(

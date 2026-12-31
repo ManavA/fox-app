@@ -40,10 +40,6 @@ export const ManagedProviderLimits = Schema.Struct({
 });
 export type ManagedProviderLimits = typeof ManagedProviderLimits.Type;
 
-/**
- * How T3 Code updates itself. `auto` is the default: it checks, and installs only when a user
- * asks. `off` never checks, for machines that get T3 Code through MDM.
- */
 export const ManagedUpdatesMode = Schema.Literals(["auto", "off"]);
 export type ManagedUpdatesMode = typeof ManagedUpdatesMode.Type;
 
@@ -55,6 +51,13 @@ const HttpsUrl = TrimmedNonEmptyString.check(
 
 export const ManagedUpdatesPolicy = Schema.Struct({
   mode: ManagedUpdatesMode,
+  holdVersion: Schema.optionalKey(TrimmedNonEmptyString),
+  installWindow: Schema.optionalKey(
+    Schema.Struct({
+      startHour: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+      endHour: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+    }),
+  ),
   /** A generic electron-updater feed the desktop app updates from instead of GitHub. */
   feedUrl: Schema.optionalKey(HttpsUrl),
   /** `false` makes the nightly channel unavailable. */

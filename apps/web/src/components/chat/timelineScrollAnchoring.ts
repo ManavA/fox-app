@@ -1,5 +1,7 @@
 import type { RunFolds } from "@t3tools/client-runtime/work-log/run-folds";
 import type { MessageId, RunId, RunAttemptId } from "@t3tools/contracts/baseSchemas";
+import * as Schema from "effect/Schema";
+import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
 
 export interface TimelineRunObservation {
   readonly threadKey: string | null;
@@ -110,8 +112,56 @@ export interface RememberedTimelinePosition {
 }
 
 const rememberedTimelinePositions = new Map<string, RememberedTimelinePosition>();
+const timelinePositionLimit = 100;
+const positionStorageKey = "fox:desktop-chat-scroll:v1";
+const storedPositions = Schema.Array(
+  Schema.Tuple([
+    Schema.String,
+    Schema.Struct({
+      rowId: Schema.String,
+      offsetWithinRow: Schema.Finite,
+      scrollOffset: Schema.Finite,
+      atEnd: Schema.Boolean,
+    }),
+  ]),
+);
+let initialized = false;
+let writeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function flushTimelinePositions() {
+  clearTimeout(writeTimer);
+  writeTimer = undefined;
+  try {
+    setLocalStorageItem(
+      positionStorageKey,
+      Array.from(
+        rememberedTimelinePositions,
+        ([key, { rowId, offsetWithinRow, scrollOffset, atEnd }]) =>
+          [key, { rowId, offsetWithinRow, scrollOffset, atEnd }] as const,
+      ),
+      storedPositions,
+    );
+  } catch {
+    // The in-memory anchors still work if storage is unavailable.
+  }
+}
+
+function restoreTimelinePositions() {
+  if (initialized || typeof window === "undefined" || !window.desktopBridge) return;
+  initialized = true;
+  try {
+    const saved = getLocalStorageItem(positionStorageKey, storedPositions);
+    for (const [key, position] of saved?.slice(-timelinePositionLimit) ?? []) {
+      rememberedTimelinePositions.set(key, position);
+    }
+  } catch {
+    // A damaged cache can be rebuilt as threads scroll.
+  }
+  window.addEventListener("pagehide", flushTimelinePositions);
+}
 
 export function readTimelinePosition(threadKey: string) {
+  restoreTimelinePositions();
   return rememberedTimelinePositions.get(threadKey);
 }
 
@@ -120,13 +170,15 @@ export function rememberTimelinePosition(
   position: RememberedTimelinePosition,
   liveFollowEnabled: boolean,
 ) {
+  restoreTimelinePositions();
   rememberedTimelinePositions.delete(threadKey);
   rememberedTimelinePositions.set(threadKey, {
     ...position,
     atEnd: liveFollowEnabled || position.atEnd,
   });
-  if (rememberedTimelinePositions.size > 100) {
+  if (rememberedTimelinePositions.size > timelinePositionLimit) {
     const oldest = rememberedTimelinePositions.keys().next().value;
     if (oldest !== undefined) rememberedTimelinePositions.delete(oldest);
   }
+  if (initialized && writeTimer === undefined) writeTimer = setTimeout(flushTimelinePositions, 500);
 }
