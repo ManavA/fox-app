@@ -317,7 +317,10 @@
       "value": false,
       "locked": true
     },
-    "secondChatOwnCopy": { "value": true, "locked": true },
+    "secondChatOwnCopy": {
+      "value": true,
+      "locked": true
+    },
     "secretProviders": {
       "value": {},
       "locked": true
@@ -579,6 +582,8 @@
     },
     "updates": {
       "mode": "auto",
+      "holdVersion": "2.0.0",
+      "installWindow": { "startHour": 1, "endHour": 5 },
       "feedUrl": "https://updates.example/t3",
       "allowNightly": false
     }
