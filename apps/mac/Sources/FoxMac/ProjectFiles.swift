@@ -22,6 +22,16 @@ extension Workspace {
   func openInspectedFile() { inspector?.files?.openFile() }
 }
 
+/// Space shows the file of the row, or opens the folder. Return goes into the file.
+final class FileTree: NSOutlineView {
+  var look: (() -> Void)?
+
+  override func keyDown(with event: NSEvent) {
+    guard event.keyCode == 49 || event.keyCode == 36, let item = item(atRow: selectedRow) else { return super.keyDown(with: event) }
+    if !isExpandable(item) { look?() } else if isItemExpanded(item) { collapseItem(item) } else { expandItem(item) }
+  }
+}
+
 private final class FileNode: NSObject {
   let entry: ProjectFileEntry
   var children: [FileNode]?
@@ -47,7 +57,10 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   private var selectedLine: Int?
   private var displayedSource: (String, String)?
   private let search = LiteralSearchField()
-  let tree = NSOutlineView()
+  let tree = FileTree()
+  private(set) lazy var viewer = FileViewer(style)
+  private let back: ActionButton
+  private(set) var reading = false
   private let listing = OverlayScroll()
   private lazy var detail = OverlayScroll.forText(wrap: style.wordWrap)
   let image = NSImageView()
@@ -62,6 +75,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     self.contentsOnly = contentsOnly
     status = style.label("", -2, style.muted)
     open = style.button(local ? NativeStrings.text("Open in Editor") : "Open in VS Code on Server") {}
+    back = style.button(NativeStrings.text("Files"), "chevron.left") {}
     super.init(frame: .zero)
     search.placeholderString = NativeStrings.text("Search Files")
     search.setAccessibilityLabel(NativeStrings.text("Search Files"))
@@ -73,7 +87,10 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     tree.headerView = nil
     tree.delegate = self
     tree.dataSource = self
-    tree.rowHeight = 25
+    tree.rowHeight = 24
+    tree.target = self
+    tree.action = #selector(clickedRow)
+    tree.look = { [weak self] in self?.lookAtRow() }
     tree.setAccessibilityLabel("Project files")
     tree.setDraggingSourceOperationMask(.copy, forLocal: true)
     listing.documentView = tree
@@ -84,8 +101,11 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     image.imageScaling = .scaleProportionallyUpOrDown
     open.run = { [weak self] in self?.openFile() }
     open.isEnabled = false
-    subviews = [search, listing, detail, image, status, open]
+    back.imagePosition = .imageLeading
+    back.run = { [weak self] in self?.leaveFile() }
+    subviews = [search, back, listing, detail, image, viewer, status, open]
     image.isHidden = true
+    viewer.isHidden = true
     apply(style)
   }
 
@@ -95,6 +115,8 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   func apply(_ style: Style) {
     if self.style.wordWrap != style.wordWrap { detail.setWordWrap(style.wordWrap) }
     self.style = style
+    viewer.apply(style)
+    back.contentTintColor = style.text
     tree.backgroundColor = style.panel
     status.textColor = style.muted
     open.contentTintColor = style.text
@@ -190,16 +212,48 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     let folder = entry.kind == "directory"
     let modified = changed.contains(path)
     let indexed = staged.contains(path)
-    let cell = style.label(name + (indexed ? "   S" : modified ? "   M" : ""), -2)
-    cell.font = style.font(-2, folder ? .medium : .regular)
-    cell.textColor = entry.ignored == true ? style.muted : style.text
+    let touched = modified || indexed || folder && changed.contains { $0.hasPrefix(path + "/") }
+    let cell = FileCell(name, symbol: folder ? "folder" : Self.symbol(path), style: style,
+      color: entry.ignored == true ? style.muted : touched ? style.orange : style.text)
     cell.toolTip = path
+    cell.setAccessibilityElement(true)
+    cell.setAccessibilityRole(.staticText)
     cell.setAccessibilityLabel(name + (indexed ? ", staged" : modified ? ", modified" : ""))
     return cell
   }
 
-  func outlineViewSelectionDidChange(_ notification: Notification) {
+  static func symbol(_ path: String) -> String {
+    let ending = (path as NSString).pathExtension.lowercased()
+    return switch ending {
+    case "md", "markdown", "txt", "rtf": "doc.plaintext"
+    case "pdf", "doc", "docx", "pages": "doc.richtext"
+    case "xls", "xlsx", "numbers", "csv": "tablecells"
+    case "mp4", "m4v", "mov": "film"
+    case "mp3", "m4a", "aac", "wav", "flac", "aif", "aiff": "waveform"
+    case "png", "jpg", "jpeg", "gif", "svg", "webp", "heic", "avif", "tiff": "photo"
+    case "json", "yaml", "yml", "toml", "plist": "curlybraces"
+    case "sh", "zsh", "bash", "fish": "terminal"
+    default: ending.isEmpty ? "doc" : "chevron.left.forwardslash.chevron.right"
+    }
+  }
+
+  private func lookAtRow() {
     guard let node = tree.item(atRow: tree.selectedRow) as? FileNode, node.entry.kind == "file" else { return }
+    if selectedPath != node.entry.path { showFile(node.entry.path) } else { reading = true; needsLayout = true }
+  }
+
+  @objc private func clickedRow() { if tree.clickedRow >= 0 { lookAtRow() } }
+
+  private func leaveFile() {
+    reading = false
+    needsLayout = true
+    window?.makeFirstResponder(tree)
+  }
+
+  override func cancelOperation(_ sender: Any?) { if alone, reading { leaveFile() } }
+
+  func outlineViewSelectionDidChange(_ notification: Notification) {
+    guard !alone, let node = tree.item(atRow: tree.selectedRow) as? FileNode, node.entry.kind == "file" else { return }
     showFile(node.entry.path)
   }
 
@@ -225,9 +279,19 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     (detail.documentView as? NSTextView)?.string = ""
     image.image = nil
     image.isHidden = true
+    viewer.clear()
+    viewer.isHidden = true
     detail.isHidden = false
+    reading = true
+    needsLayout = true
     status.stringValue = path
     open.isEnabled = true
+    if FileViewer.shows(path) {
+      detail.isHidden = true
+      viewer.isHidden = false
+      viewer.open(path, cwd: cwd, chat: chat, local: local, from: remote)
+      return
+    }
     let ext = (path as NSString).pathExtension
     preview = Task { [weak self, remote, chat] in
       do {
@@ -307,19 +371,51 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     return result
   }
 
+  /// A narrow panel shows the list or the file, never both.
+  private var alone: Bool { !contentsOnly && bounds.width < 640 }
+
   override func layout() {
     super.layout()
     let w = bounds.width, h = bounds.height
-    search.isHidden = contentsOnly
-    listing.isHidden = contentsOnly
-    let split = contentsOnly ? 12 : min(190, floor(w * 0.37))
+    let file = alone && reading
+    listing.isHidden = contentsOnly || file
+    search.isHidden = contentsOnly || file
+    back.isHidden = !file
+    let split = contentsOnly ? 12 : alone ? (file ? 7 : w) : min(260, floor(w * 0.32))
     let top: CGFloat = contentsOnly ? 12 : 36
     put(search, 12, 3, w - 24, 26)
-    put(listing, 6, top, split - 6, h - top - 36)
-    put(detail, split, top, w - split - 7, h - top - 36)
-    put(image, split + 4, top + 3, w - split - 15, h - top - 42)
+    put(back, 8, 3, back.intrinsicContentSize.width + 8, 26)
+    put(listing, 6, top, (alone ? w - 6 : split) - 6, h - top - 36)
+    put(viewer, split + 4, top + 3, max(0, w - split - 15), h - top - 42)
+    open.isHidden = alone && !reading
+    put(detail, split, top, max(0, w - split - 7), h - top - 36)
+    put(image, split + 4, top + 3, max(0, w - split - 15), h - top - 42)
     let actionWidth = ceil(open.intrinsicContentSize.width) + 12
     put(status, 12, h - 31, w - actionWidth - 28, 24)
     put(open, w - actionWidth - 5, h - 31, actionWidth, 24)
+  }
+}
+
+private final class FileCell: NSTableCellView {
+  private let symbol = NSImageView(), name: NSTextField
+
+  init(_ text: String, symbol: String, style: Style, color: NSColor) {
+    name = style.label(text, -2, color)
+    super.init(frame: .zero)
+    self.symbol.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
+    self.symbol.contentTintColor = style.muted
+    self.symbol.imageScaling = .scaleProportionallyDown
+    name.lineBreakMode = .byTruncatingMiddle
+    subviews = [self.symbol, name]
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func layout() {
+    super.layout()
+    let tall = ceil(name.intrinsicContentSize.height)
+    symbol.frame = NSRect(x: 0, y: floor((bounds.height - 14) / 2), width: 16, height: 14)
+    name.frame = NSRect(x: 21, y: floor((bounds.height - tall) / 2), width: max(0, bounds.width - 23), height: tall)
   }
 }

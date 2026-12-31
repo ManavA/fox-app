@@ -30,7 +30,7 @@ import FoxKit
   private var columns = [Int32]()
   private var coloured = [Int: NSAttributedString]()
   private var heights = [Int: CGFloat]()
-  private var heightWidth: CGFloat = 0
+  private var heightCount = 0
   private let language: String
   let excerpt: [Line]
 
@@ -134,8 +134,8 @@ import FoxKit
     heights[row] == nil && (columns[row] < 0 || columns[row] > count)
   }
 
-  func height(_ row: Int, fitting count: Int, width: CGFloat) -> CGFloat {
-    if heightWidth != width { heightWidth = width; heights.removeAll(keepingCapacity: true) }
+  func height(_ row: Int, fitting count: Int) -> CGFloat {
+    if heightCount != count { heightCount = count; heights.removeAll(keepingCapacity: true) }
     let wide = Int(abs(columns[row]))
     if wide <= count { return heights.isEmpty ? 20 : heights[row] ?? 20 }
     if let known = heights[row] { return known }

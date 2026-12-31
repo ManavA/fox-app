@@ -606,6 +606,9 @@ extension Link {
     return try await auth.openPreviewTunnel(port: port)
   }
   #endif
+  func download(_ path: String, to file: URL, progress: @Sendable (FileFetchProgress) -> Void) async throws {
+    try await auth.download(path, to: file, progress: progress)
+  }
   func transfer(_ path: String, bytes: Data? = nil, mime: String? = nil) async throws -> Data {
     try await auth.transfer(path, bytes: bytes, mime: mime)
   }

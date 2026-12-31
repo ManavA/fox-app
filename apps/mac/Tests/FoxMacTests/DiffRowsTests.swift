@@ -34,10 +34,12 @@ import Testing
     let (_, view) = view()
     fill(view, ["map.ts": patch(20_000)])
     #expect(view.items.count == 20_001)
-    #expect(shown(view).count < 200)
+    while view.tileAhead() {}
+    #expect(shown(view).count > 60 && shown(view).count < 200)
     #expect(view.doc.frame.height > 400_000)
     view.scroll.contentView.scroll(to: NSPoint(x: 0, y: 200_000))
-    #expect(shown(view).count < 260)
+    while view.tileAhead() {}
+    #expect(shown(view).count > 60 && shown(view).count < 260)
     #expect(view.doc.subviews.count < 500)
     let bounds = view.scroll.contentView.bounds
     let rows = shown(view).filter { $0.frame.intersects(bounds) }.sorted { $0.frame.minY < $1.frame.minY }

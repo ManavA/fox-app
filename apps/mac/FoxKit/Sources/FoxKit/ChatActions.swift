@@ -292,6 +292,8 @@ package protocol ProjectFilesReader: ProjectReader {
   func projectEntries(cwd: String, directory: String?, query: String) async throws -> ProjectFileEntries
   func projectFile(_ path: String, chat: String) async throws -> (text: String, truncated: Bool)
   func openProjectFile(cwd: String, path: String, line: Int?) async throws
+  func fetchFile(_ path: String, cwd: String, chat: String, to file: URL,
+    progress: @escaping @Sendable (FileFetchProgress) -> Void) async throws
 }
 
 extension RemoteServer: ProjectFilesReader {

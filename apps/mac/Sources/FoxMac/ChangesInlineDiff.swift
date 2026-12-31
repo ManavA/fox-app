@@ -39,8 +39,13 @@ final class ChangesInlineDiff: Surface {
   private var live = [Slot: NSView]()
   private var spare = [DiffCell]()
   private var contentWidth: CGFloat = 0
-  private var fitting = 0
+  private var heightsBuffer = [CGFloat]()
   private var tiling = false
+  private var stale = true
+  private var resizing = false
+  private var arrangedWidth: CGFloat = 0
+  private var ahead: Task<Void, Never>?
+  private lazy var cellWidth = measuredCell()
   var excluded = Set<String>()
   var picking = false { didSet { if oldValue != picking { needsLayout = true } } }
   var picked: (() -> Void)?
@@ -78,6 +83,7 @@ final class ChangesInlineDiff: Surface {
   var split = false { didSet { if oldValue != split { needsLayout = true } } }
   var style: Style {
     didSet {
+      cellWidth = measuredCell()
       texts.values.forEach { $0.forgetColours() }
       headers.removeAll()
       forgetViews()
@@ -102,6 +108,15 @@ final class ChangesInlineDiff: Surface {
   }
 
   required init?(coder: NSCoder) { fatalError() }
+  isolated deinit { ahead?.cancel() }
+
+  override var needsLayout: Bool { didSet { if needsLayout, !resizing { stale = true } } }
+
+  override func setFrameSize(_ size: NSSize) {
+    resizing = true
+    super.setFrameSize(size)
+    resizing = false
+  }
 
   func setPatch(_ patch: String) {
     var paths = [File]()
@@ -244,17 +259,46 @@ final class ChangesInlineDiff: Surface {
     scroll.hasHorizontalScroller = !wraps
     tiling = false
     guard width > 0 else { return }
-    arrange(width)
+    if stale || items.isEmpty || !rawPatch.isEmpty { arrange(width) } else if arrangedWidth != width { rewrap(width) }
+    stale = false
+    arrangedWidth = width
     tiling = true
     doc.frame = NSRect(x: 0, y: 0, width: contentWidth, height: tops.last ?? 0)
     if let place { restore(place) }
     tiling = false
-    tile()
+    tile(prunes: true)
     if treeWidth > 0 { layOutTree(treeWidth) }
     if let revealPath, targets[revealPath] != nil {
       reveal(revealPath)
       self.revealPath = nil
     }
+  }
+
+  private func widen(_ width: CGFloat) {
+    let longest = wraps ? 0 : texts.values.map(\.longest).max() ?? 0
+    contentWidth = max(width, longest == 0 ? 0 : (55 + CGFloat(longest) * cellWidth) * (split ? 2 : 1))
+  }
+
+  /// A new width changes heights only.
+  private func rewrap(_ width: CGFloat) {
+    for case .other(let key) in live.keys { live.removeValue(forKey: .other(key))?.removeFromSuperview() }
+    widen(width)
+    let lane = split ? contentWidth / 2 : contentWidth
+    for (index, item) in items.enumerated() {
+      let height: CGFloat = switch item {
+      case .code(let text, let row): text.height(row, fitting: fits(lane, text))
+      case .note(let view): view.height(for: min(contentWidth - 28, 760)) + 12
+      case .raw(let patch, _): rawHeight(patch, contentWidth)
+      default: tops[index + 1] - tops[index]
+      }
+      heightsBuffer.append(height)
+    }
+    for (index, height) in heightsBuffer.enumerated() { tops[index + 1] = tops[index] + height }
+    heightsBuffer.removeAll(keepingCapacity: true)
+  }
+
+  private func fits(_ lane: CGFloat, _ text: DiffFileRows) -> Int {
+    wraps ? max(1, Int((lane - text.gutter - 16) / cellWidth)) : .max
   }
 
   private func arrange(_ width: CGFloat) {
@@ -264,7 +308,6 @@ final class ChangesInlineDiff: Surface {
     let comments = Dictionary(grouping: (draftAttachments?() ?? []).filter {
       $0.terminalContext?.sectionId == section && $0.terminalContext?.filePath != nil
     }) { $0.terminalContext?.filePath ?? "" }
-    let cell = ("0" as NSString).size(withAttributes: [.font: style.font(-2, mono: true)]).width
     items.removeAll(keepingCapacity: true)
     targets.removeAll(keepingCapacity: true)
     tops.removeAll(keepingCapacity: true)
@@ -275,8 +318,7 @@ final class ChangesInlineDiff: Surface {
     for file in shown where !collapsed.contains(file.path) {
       if let patch = patches[file.path] { rows(file.path, patch) }
     }
-    let longest = wraps ? 0 : texts.values.map(\.longest).max() ?? 0
-    contentWidth = max(width, longest == 0 ? 0 : (55 + CGFloat(longest) * cell) * (split ? 2 : 1))
+    widen(width)
     func add(_ item: Item, _ height: CGFloat) {
       items.append(item)
       tops.append(tops[tops.count - 1] + height)
@@ -296,8 +338,7 @@ final class ChangesInlineDiff: Surface {
         continue
       }
       let lane = split ? contentWidth / 2 : contentWidth
-      let textWidth = max(1, lane - text.gutter - 12)
-      fitting = wraps ? max(1, Int((textWidth - 4) / cell)) : .max
+      let fitting = fits(lane, text)
       let cards = Dictionary(grouping: comments[path] ?? []) {
         $0.terminalContext?.rangeLabel?.components(separatedBy: " to ").last ?? ""
       }
@@ -307,7 +348,7 @@ final class ChangesInlineDiff: Surface {
         case .gap(let start, let count, let open):
           add(.gap(text, start: start, count: count, open: open), 20)
         case .row(let row):
-          add(.code(text, row), text.height(row, fitting: fitting, width: textWidth))
+          add(.code(text, row), text.height(row, fitting: fitting))
           guard !cards.isEmpty || !marginal.isEmpty else { continue }
           for anchor in Self.anchors(text.rows[row]) {
             for card in cards[anchor] ?? [] {
@@ -354,8 +395,8 @@ final class ChangesInlineDiff: Surface {
     put(row, max(0, width / 2 - 112), max(0, (bounds.height - 28) / 2), 217, 28)
   }
 
-  /// Puts the rows on screen, and one screen above and below, into place.
-  private func tile() {
+  /// Puts the rows on screen into place. The rows one screen above and below follow in small steps.
+  private func tile(prunes: Bool = false) {
     guard !tiling, !items.isEmpty else {
       if items.isEmpty { forgetViews() }
       return
@@ -363,13 +404,17 @@ final class ChangesInlineDiff: Surface {
     tiling = true
     defer { tiling = false }
     let view = scroll.contentView.bounds
-    var first = row(at: view.minY - view.height), last = row(at: view.maxY + view.height)
-    if wraps, settleHeights(first, last) {
-      first = row(at: view.minY - view.height)
-      last = row(at: scroll.contentView.bounds.maxY + view.height)
+    var first = row(at: view.minY), last = row(at: view.maxY)
+    while wraps, settleHeights(first, last) {
+      let settled = scroll.contentView.bounds
+      let next = (row(at: settled.minY), row(at: settled.maxY))
+      if next == (first, last) { break }
+      (first, last) = next
     }
+    let now = scroll.contentView.bounds
+    let low = prunes ? first : row(at: now.minY - now.height), high = prunes ? last : row(at: now.maxY + now.height)
     var wanted = Set<Slot>()
-    for index in first...last {
+    for index in min(low, first)...max(high, last) {
       switch items[index] {
       case .header(let file): wanted.insert(.header(file.path))
       case .code(let text, let row):
@@ -389,6 +434,38 @@ final class ChangesInlineDiff: Surface {
       if case .header(let file) = items[index], patches[file.path] == nil, patchErrors[file.path] == nil,
         !collapsed.contains(file.path) { load?(file.path) }
     }
+    ahead?.cancel()
+    ahead = Task { [weak self] in
+      while !Task.isCancelled, self?.tileAhead() == true { await Task.yield() }
+    }
+  }
+
+  /// Adds a few rows near the screen. Returns `false` when one screen is ready on both sides.
+  @discardableResult func tileAhead(_ limit: Int = 8) -> Bool {
+    guard !tiling, !items.isEmpty else { return false }
+    tiling = true
+    defer { tiling = false }
+    let view = scroll.contentView.bounds
+    var left = limit
+    func add(_ index: Int) {
+      if case .code(let text, let row) = items[index] {
+        if live[.code(ObjectIdentifier(text), row, false)] != nil { return }
+        if wraps { _ = settleHeights(index, index) }
+        left -= split ? 2 : 1
+      } else if case .header(let file) = items[index] {
+        if live[.header(file.path)] != nil { return }
+        left -= 2
+      } else {
+        if live[.other(index)] != nil { return }
+        left -= 1
+      }
+      place(index)
+    }
+    var below = row(at: view.maxY) + 1
+    while left > 0, below < items.count, tops[below] < scroll.contentView.bounds.maxY + view.height { add(below); below += 1 }
+    var above = row(at: view.minY) - 1
+    while left > 0, above >= 0, tops[above + 1] > scroll.contentView.bounds.minY - view.height { add(above); above -= 1 }
+    return left <= 0
   }
 
   /// Long lines wrap where the text system says so. The place on screen stays the same.
@@ -399,8 +476,7 @@ final class ChangesInlineDiff: Surface {
     for index in first...last {
       guard case .code(let text, let row) = items[index] else { continue }
       let lane = split ? contentWidth / 2 : contentWidth
-      let count = max(1, Int((lane - text.gutter - 16) / cellWidth))
-      guard text.isEstimate(row, fitting: count) else { continue }
+      guard text.isEstimate(row, fitting: fits(lane, text)) else { continue }
       let height = split
         ? max(cell(text, row, old: true).measured(lane), cell(text, row, old: false).measured(lane))
         : cell(text, row, old: false).measured(lane)
@@ -410,13 +486,17 @@ final class ChangesInlineDiff: Surface {
       for later in (index + 1)..<tops.count { tops[later] += height - guess }
       changed = changed ?? index
     }
-    guard changed != nil else { return false }
+    guard let changed else { return false }
+    for index in (changed + 1)..<items.count {
+      guard tops[index] < scroll.contentView.bounds.maxY + 3 * scroll.contentView.bounds.height else { break }
+      if isLive(index) { place(index) }
+    }
     doc.frame.size.height = tops.last ?? 0
     if y > 0 { scrollTo(tops[top] + offset) }
     return true
   }
 
-  private var cellWidth: CGFloat { ("0" as NSString).size(withAttributes: [.font: style.font(-2, mono: true)]).width }
+  private func measuredCell() -> CGFloat { ("0" as NSString).size(withAttributes: [.font: style.font(-2, mono: true)]).width }
 
   private func cell(_ text: DiffFileRows, _ row: Int, old: Bool) -> DiffCell {
     let slot = Slot.code(ObjectIdentifier(text), row, old)
@@ -469,6 +549,14 @@ final class ChangesInlineDiff: Surface {
       case .gap: doc.put(view, 0, y, max(width, contentWidth), height)
       default: doc.put(view, 0, y, width, height)
       }
+    }
+  }
+
+  private func isLive(_ index: Int) -> Bool {
+    switch items[index] {
+    case .header(let file): live[.header(file.path)] != nil
+    case .code(let text, let row): live[.code(ObjectIdentifier(text), row, false)] != nil
+    default: live[.other(index)] != nil
     }
   }
 
