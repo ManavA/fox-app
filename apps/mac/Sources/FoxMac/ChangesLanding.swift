@@ -316,16 +316,27 @@ extension Inspector {
     guard let failure = error as? GitFailure else {
       return .init(short: error.localizedDescription, full: error.localizedDescription, help: nil)
     }
+    if failure.conflict {
+      let names = failure.message.components(separatedBy: "\n")
+      let lead = NativeStrings.text("Nothing was changed. Both sides edited:")
+      return conflictFailure(lead + " " + names.joined(separator: ", "), names)
+    }
     let lead = failure.hook.map { text("The %@ hook stopped this.", $0) } ?? failure.message
     let tail = failure.output.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     let full = ([lead] + (failure.hook == nil ? [] : [failure.message]) + failure.output).joined(separator: "\n")
-    let conflict = failure.conflict
-    let words = conflict ? "Let the agent resolve it" : "Ask the agent to fix it"
-    let request = NativeStrings.text(conflict
-      ? "Adding this folder copy to the project would conflict. Merge the branch of the project into this copy and resolve the conflicts:"
-      : "Git refused this step. Fix the cause:") + "\n\n```\n" + String(full.suffix(6_000)) + "\n```"
     return .init(short: ([lead] + tail.suffix(2)).joined(separator: "\n"), full: full,
-      help: .init(title: NativeStrings.text(words)) { [weak self] in self?.askAgent(request) })
+      help: agentHelp("Ask the agent to fix it", "Git refused this step. Fix the cause:", String(full.suffix(6_000))))
+  }
+
+  private func conflictFailure(_ words: String, _ names: [String]) -> ChangesBar.Failure {
+    .init(short: words, full: words, help: agentHelp("Let the agent resolve it",
+      "Adding this folder copy to the project would conflict. Merge the branch of the project into this copy and resolve the conflicts:",
+      names.joined(separator: "\n")))
+  }
+
+  private func agentHelp(_ title: String, _ opening: String, _ quote: String) -> ChangesBar.Choice {
+    let request = NativeStrings.text(opening) + "\n\n```\n" + quote + "\n```"
+    return .init(title: NativeStrings.text(title)) { [weak self] in self?.askAgent(request) }
   }
 
   /// Puts the request into the composer. The person reads it and sends it.

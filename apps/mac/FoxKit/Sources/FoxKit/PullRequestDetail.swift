@@ -332,6 +332,12 @@ package enum PullRequestHandoff {
     [opening, context(detail), "Work in the prepared checkout and keep the change focused.", quote].joined(separator: "\n")
   }
 
+  package static func fix(_ detail: PullRequestDetail, checks: [PullRequestCheck]) -> String {
+    if checks.count == 1 { return fix(detail, check: checks[0]) }
+    return single(detail, "Fix the failing checks quoted below. Reproduce them locally first. The names are all the host reported, and a run may fail for a reason the code cannot show.",
+      checks.prefix(20).map { "> " + PageText.field([$0.name, $0.description].compactMap { $0 }.joined(separator: ": ")) }.joined(separator: "\n"))
+  }
+
   package static func fix(_ detail: PullRequestDetail, check: PullRequestCheck) -> String {
     single(detail, "Fix the failing check quoted below. Reproduce it locally first. The name is all the host reported, and the run may fail for a reason the code cannot show.",
       "> " + PageText.field([check.name, check.description].compactMap { $0 }.joined(separator: ": ")))

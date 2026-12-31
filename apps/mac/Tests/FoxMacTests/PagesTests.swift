@@ -403,6 +403,27 @@ actor SamplePages: PagesHost {
     #expect(pageWords(view).contains("You cannot do this here.") && view.state.detail?.state == "open")
   }
 
+  @Test func theHeadStaysLowAndTheMainStepFollowsTheState() async throws {
+    let stage = try await PageStage(); defer { stage.end() }
+    let view = try await open(stage)
+    #expect(view.head.height(for: view.bounds.width) <= 96)
+    #expect(view.head.review.items.isEmpty)
+    let detail = try #require(view.state.detail)
+    #expect(view.head.tools.items.count == (view.main(detail) == .none ? 1 : 2))
+    #expect(view.moreMenu(detail).items.map(\.title).contains("Check out"))
+    let top = -view.body.contentInsets.top
+    #expect(view.body.contentView.bounds.minY == top)
+    view.body.contentView.scroll(to: NSPoint(x: 0, y: top + 300))
+    #expect(view.head.frame.minY == -view.head.lead(view.bounds.width))
+    view.choose("Code")
+    try await settle { view.diff != nil && view.state.viewed != nil }
+    #expect(view.head.frame.minY == 0 && pageButton(view, "Review") != nil)
+    view.toggleReview()
+    #expect(!view.reviewCard.isHidden && view.reviewCard.frame.width == 320 && view.reviewCard.frame.maxX <= view.bounds.width)
+    view.cancelOperation(nil)
+    #expect(view.reviewCard.isHidden)
+  }
+
   @Test func aReviewCarriesItsLineComments() async throws {
     let stage = try await PageStage(); defer { stage.end() }
     let view = try await open(stage)
