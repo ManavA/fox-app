@@ -52,7 +52,7 @@ import Testing
   transcript.accept(.snapshot(rows))
   #expect(transcript.items.count >= 5000)
   #expect((1..<40).contains(transcript.mounted))
-  app.main.setContentSize(NSSize(width: 700, height: 620))
+  app.main.setContentSize(NSSize(width: 1100, height: 620))
   workspace.showPanel(.chat(state.chats[1].id))
   workspace.layoutSubtreeIfNeeded()
   #expect(transcript.following)

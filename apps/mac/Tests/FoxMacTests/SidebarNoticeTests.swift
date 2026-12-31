@@ -170,3 +170,23 @@ private func work(_ id: String) throws -> InterruptedWork {
   #expect(w.sidebar.entries.compactMap(\.chat?.id) == ["early", "late"])
   #expect(w.sidebar.attentionChats.map(\.id) == ["early", "late"])
 }
+
+@Test @MainActor func archivingTheOpenChatMovesOnAndUndoReturns() async throws {
+  let w = stage([chat("chat-1"), chat("chat-2")])
+  w.open("chat-1")
+  w.performSidebarAction("Archive", chats: [w.shell.chats[0]], archiveConfirmed: true)
+  for _ in 0..<100 where w.sidebarUndo == nil { try await Task.sleep(for: .milliseconds(10)) }
+  #expect(w.current?.id == "chat-2")
+  await w.undoSidebarAction()
+  #expect(w.current?.id == "chat-1")
+}
+
+@Test @MainActor func theChatMenuStartsWithFiveActionsAndKeepsDeleteInMore() throws {
+  let w = stage([chat("a", .working)])
+  let row = try #require(w.sidebar.entries.firstIndex { $0.chat?.id == "a" })
+  let menu = w.sidebar.contextMenu(row)
+  #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.title) == ["Pin", "Snooze", "Mark done", "Rename…", "Archive", "More"])
+  #expect(menu.item(withTitle: "Snooze")?.isEnabled == true)
+  #expect(menu.item(withTitle: "Archive")?.isEnabled == false)
+  #expect(menu.item(withTitle: "More")?.submenu?.items.last?.title.hasPrefix("Delete") == true)
+}

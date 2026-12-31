@@ -1876,6 +1876,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
           consoleButton.title =
             width < 365
             ? String(console.entries.count) : "Console (\(console.entries.count))"
+          consoleButton.isHidden = console.entries.isEmpty && !consoleOpen
           put(consoleButton, width - consoleWidth - 39, 7, consoleWidth, 26)
         }
         if let sendButton {
@@ -1941,13 +1942,12 @@ extension SourceList: NSMenuDelegate {
       item.isEnabled = enabled
     }
 
-    func addSubmenu(_ title: String, _ commands: [String], enabled: Bool = true) {
+    func addSubmenu(_ title: String, _ commands: [String], to menu: NSMenu) {
       let submenu = NSMenu(title: title)
       submenu.autoenablesItems = false
       for command in commands { add(command, to: submenu) }
       let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
       item.submenu = submenu
-      item.isEnabled = enabled
       menu.addItem(item)
     }
 
@@ -1961,70 +1961,58 @@ extension SourceList: NSMenuDelegate {
           let submenu = NSMenu(title: "Snooze")
           let targets = selectedChats.contains { $0.id == chat.id } ? selectedChats : [chat]
           for preset in snoozeChoices() {
-            submenu.chatAction(preset.label, enabled: canWrite && !running) { [weak self] in
+            submenu.chatAction(preset.label, enabled: canWrite) { [weak self] in
               self?.snoozeSelection?(targets, preset.date)
             }
             submenu.items.last?.toolTip = preset.date.formatted(date: .abbreviated, time: .shortened)
           }
           if !submenu.items.isEmpty { submenu.addItem(.separator()) }
-          add("Custom…", to: submenu, enabled: canWrite && !running)
+          add("Custom…", to: submenu, enabled: canWrite)
           let item = NSMenuItem(title: "Snooze", action: nil, keyEquivalent: "")
           item.submenu = submenu
-          item.isEnabled = canWrite && !running
+          item.isEnabled = canWrite
           menu.addItem(item)
         }
       }
       if settle != nil || sidebarAction != nil {
         add(chat.settledOverride == "settled" ? "Not done" : "Mark done", to: menu, enabled: canWrite)
       }
-      if !running && (chat.resultID != nil || chat.status == .done) {
-        add("Mark unread", to: menu, enabled: canWrite)
-      }
-      menu.addItem(.separator())
       add("Rename…", to: menu, enabled: canWrite)
+      add("Archive", to: menu, enabled: canWrite && !running)
+      menu.addItem(.separator())
+      let more = NSMenu(title: "More")
+      more.autoenablesItems = false
+      let hasResult = !running && (chat.resultID != nil || chat.status == .done)
+      if hasResult { add("Mark unread", to: more, enabled: canWrite) }
       if hasRegenerateTitle {
         let regenerating = isRegeneratingTitle?(chat) == true
-        add(regenerating ? "Regenerating…" : "Regenerate title", to: menu,
-          enabled: canWrite && !regenerating)
+        add(regenerating ? "Regenerating…" : "Regenerate title", to: more, enabled: canWrite && !regenerating)
       }
-      if canSaveSkills && !running && (chat.resultID != nil || chat.status == .done) {
-        add("Save as skill…", to: menu, enabled: canWrite)
-      }
-      var organize: [(String, Bool)] = []
+      if canSaveSkills && hasResult { add("Save as skill…", to: more, enabled: canWrite) }
       if canGroupChats {
-        organize.append((chat.namedGroup == nil ? "Add to group…" : "Move to group…", true))
-        if chat.namedGroup != nil { organize.append(("Remove from group", true)) }
+        add(chat.namedGroup == nil ? "Add to group…" : "Move to group…", to: more, enabled: canWrite)
+        if chat.namedGroup != nil { add("Remove from group", to: more, enabled: canWrite) }
       }
       if canMoveChats && chat.parentID == nil {
-        organize.append(("Move to project…", !running))
+        add("Move to project…", to: more, enabled: canWrite && !running)
         if shell.projects.contains(where: { $0.id == chat.projectID && scratch($0) }) {
-          organize.append(("Turn into project", !running))
+          add("Turn into project", to: more, enabled: canWrite && !running)
         }
       }
-      if let first = organize.first, organize.count == 1 {
-        add(first.0, to: menu, enabled: canWrite && first.1)
-      } else if !organize.isEmpty {
-        let submenu = NSMenu(title: "Organize")
-        submenu.autoenablesItems = false
-        for (title, enabled) in organize { add(title, to: submenu, enabled: canWrite && enabled) }
-        let item = NSMenuItem(title: "Organize", action: nil, keyEquivalent: "")
-        item.submenu = submenu
-        item.isEnabled = canWrite
-        menu.addItem(item)
-      }
-      menu.addItem(.separator())
       if isPoppedOut?(chat) == true {
-        add("Return to main window", to: menu)
+        add("Return to main window", to: more)
       } else if popOut != nil {
-        add("Pop out into window", to: menu)
+        add("Pop out into window", to: more)
       }
-      if canHandOffChats { add("Continue on another computer…", to: menu, enabled: canWrite && !running) }
-      if guestShare != nil { add("Share with guest…", to: menu, enabled: canWrite) }
-      if hasCopyLink { add("Copy link", to: menu) }
-      addSubmenu("Copy other", copyChatLocation == nil ? ["Chat ID"] : ["Chat ID", "Branch", "Path"])
-      menu.addItem(.separator())
-      add("Archive", to: menu, enabled: canWrite && !running)
-      add(confirmDelete ? "Delete…" : "Delete", to: menu, enabled: canWrite)
+      if canHandOffChats { add("Continue on another computer…", to: more, enabled: canWrite && !running) }
+      if guestShare != nil { add("Share with guest…", to: more, enabled: canWrite) }
+      if hasCopyLink { add("Copy link", to: more) }
+      addSubmenu("Copy other", copyChatLocation == nil ? ["Chat ID"] : ["Chat ID", "Branch", "Path"], to: more)
+      more.addItem(.separator())
+      add(confirmDelete ? "Delete…" : "Delete", to: more, enabled: canWrite)
+      let item = NSMenuItem(title: "More", action: nil, keyEquivalent: "")
+      item.submenu = more
+      menu.addItem(item)
     } else if entry.project != nil {
       add("New chat", to: menu)
       add("Copy path", to: menu)

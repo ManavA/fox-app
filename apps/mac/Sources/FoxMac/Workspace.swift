@@ -712,21 +712,9 @@ final class Workspace: Surface {
         self?.searchSidebar()
       }
     }
-    menu.addItem(.separator())
-    menu.chatAction("Command palette") { [weak self] in self?.showPalette() }
-    menu.chatAction("Settings…") { [weak self] in self?.performCommand("Settings…") }
-    menu.addItem(.separator())
-    menu.chatAction("Back", enabled: back.isEnabled) { [weak self] in self?.navigateHistory(-1) }
-    menu.chatAction("Forward", enabled: forward.isEnabled) { [weak self] in self?.navigateHistory(1) }
-    menu.chatAction("Split with Terminal") { [weak self] in self?.addTerminal() }
-    if let chat = current {
-      menu.chatAction("Rename chat") { [weak self] in self?.rename(chat) }
-      menu.chatAction("Mark unread") { [weak self] in self?.markUnread(chat.id) }
-      menu.chatAction("Archive chat") { [weak self] in self?.performSidebarAction("Archive", chats: [chat]) }
-    }
     if !previous.isEmpty {
       menu.addItem(.separator())
-      menu.chatAction("Clear history") { [weak self] in
+      menu.chatAction("Clear search history") { [weak self] in
         guard let self else { return }
         p.sidebarRecentQueries = []
         sidebar.setRecentSearches([])

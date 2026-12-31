@@ -143,10 +143,11 @@ import Testing
   workspace.sidebar.hasRegenerateTitle = true
   let row = try #require(workspace.sidebar.entries.firstIndex { $0.chat?.id == finished.id })
   let menu = workspace.sidebar.contextMenu(row)
-  #expect(menu.item(withTitle: "Continue on another computer…") == nil)
-  #expect(menu.item(withTitle: "Save as skill…")?.isEnabled == true)
-  #expect(menu.item(withTitle: "Move to project…")?.isEnabled == true)
-  #expect(menu.item(withTitle: "Mark unread")?.isEnabled == true)
+  let more = try #require(menu.item(withTitle: "More")?.submenu)
+  #expect(more.item(withTitle: "Continue on another computer…") == nil)
+  #expect(more.item(withTitle: "Save as skill…")?.isEnabled == true)
+  #expect(more.item(withTitle: "Move to project…")?.isEnabled == true)
+  #expect(more.item(withTitle: "Mark unread")?.isEnabled == true)
   #expect(menu.item(withTitle: "Snooze")?.submenu?.items.filter { !$0.isSeparatorItem }.map(\.title)
     == ["In 90 minutes", "Custom…"])
   workspace.connected = false

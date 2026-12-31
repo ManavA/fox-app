@@ -190,13 +190,16 @@ extension Workspace {
         runSidebarRequest {
           var operations: [@MainActor () async throws -> Void] = []
           defer { self.presentSidebarUndo(.archived, operations: operations) }
+          let moveOn = self.wayOn(from: chats)
           for chat in chats {
             try await self.server.send(.archive(chat.id))
             self.archived.append(chat.id)
+            let left = moveOn(chat.id)
             operations.append { [weak self] in
               guard let self else { return }
               try await server.send(.unarchive(chat.id))
               archived.removeAll { $0 == chat.id }
+              if left { open(chat.id) }
             }
           }
         }
@@ -297,23 +300,33 @@ extension Workspace {
     Task { await saveSidebarShelf(action, chats: chats, until: until) }
   }
 
+  /// Opens the next chat of the list once the open one is put away. The answer says whether it moved.
+  private func wayOn(from chats: [Chat]) -> (String) -> Bool {
+    let leaving = Set(chats.map(\.id)), originTab = tabs.active
+    let visible = sidebar.entries.compactMap(\.chat)
+    guard let origin = current, leaving.contains(origin.id),
+      let index = visible.firstIndex(where: { $0.id == origin.id }) ?? visible.indices.last
+    else { return { _ in false } }
+    let next = (visible.dropFirst(index + 1) + visible.prefix(index)).map(\.id).filter { !leaving.contains($0) }
+    return { [weak self] id in
+      guard let self, id == origin.id, tabs.active == originTab, current?.id == id else { return false }
+      let target = next.first { id in
+        !self.sidebarParking.contains(id) && self.shell.chats.contains {
+          $0.id == id && !SourceList.Filter.snoozed.includes($0) && !SourceList.Filter.settled.includes($0)
+        }
+      }
+      if let target { open(target) } else { newChat(origin.projectID) }
+      return true
+    }
+  }
+
   func saveSidebarShelf(_ action: String, chats: [Chat], until: Date? = nil) async {
     guard chats.allSatisfy({ mayOperate($0.id) }), let request = sidebarShelfRequest else { return }
     let chats = chats.filter { sidebarParking.insert($0.id).inserted }
     let parked = Set(chats.map(\.id))
     defer { sidebarParking.subtract(parked) }
     let movingToShelf = action == "thread.snooze" || action == "thread.settle"
-    let origin = movingToShelf ? current.flatMap { parked.contains($0.id) ? $0 : nil } : nil
-    let originTab = tabs.active
-    let visible = sidebar.entries.compactMap(\.chat)
-    let next: [String]
-    if let origin, let index = visible.firstIndex(where: { $0.id == origin.id }) {
-      next = (Array(visible.dropFirst(index + 1)) + Array(visible.prefix(index)))
-        .filter { !sidebarParking.contains($0.id) && !SourceList.Filter.snoozed.includes($0)
-          && !SourceList.Filter.settled.includes($0) }.map(\.id)
-    } else {
-      next = []
-    }
+    let moveOn = wayOn(from: movingToShelf ? chats : [])
     var undo: [@MainActor () async throws -> Void] = []
     for chat in chats {
       do {
@@ -329,16 +342,7 @@ extension Workspace {
             }
           }
         }
-        if let origin, chat.id == origin.id, tabs.active == originTab, current?.id == origin.id {
-          if let target = next.first(where: { id in
-            shell.chats.contains { $0.id == id && !SourceList.Filter.snoozed.includes($0)
-              && !SourceList.Filter.settled.includes($0) }
-          }) {
-            open(target)
-          } else {
-            newChat(origin.projectID)
-          }
-        }
+        _ = moveOn(chat.id)
       } catch {
         report(error.localizedDescription)
       }
