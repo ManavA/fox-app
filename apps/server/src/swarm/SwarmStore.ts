@@ -25,6 +25,8 @@ export type EndedState = Extract<WorkerRowState, "done" | "failed" | "stopped">;
 const RaceState = Schema.Struct({
   messageId: Schema.optionalKey(MessageId),
   base: Schema.String,
+  /** `base` holds files that were not committed, so the copies start from it uncommitted. */
+  snapshot: Schema.optionalKey(Schema.Literal(true)),
   kept: Schema.NullOr(
     Schema.Struct({
       workerId: Schema.String,
@@ -32,6 +34,8 @@ const RaceState = Schema.Struct({
       lastMessageAt: Schema.NullOr(Schema.String),
       cleanup: Schema.Array(Schema.String),
       discard: Schema.Boolean,
+      /** The addition to take back. Results kept before Fox noted it cannot be undone. */
+      homeId: Schema.optionalKey(Schema.String),
     }),
   ),
   undone: Schema.Boolean,

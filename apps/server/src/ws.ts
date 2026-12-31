@@ -164,6 +164,8 @@ import type { McpInvocationScope } from "./mcp/McpInvocationContext.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
 import * as Goals from "./goals/Goals.ts";
 import * as RunStepsRpc from "./runSteps/wsRpc.ts";
+import * as HomeRpc from "./home/wsRpc.ts";
+import * as ResultHome from "./home/ResultHome.ts";
 import * as Swarms from "./swarm/Swarms.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
@@ -1485,8 +1487,11 @@ const layerGoalWsRpc = GoalWsRpcGroup.toLayer(
 );
 export const RunStepsWsRpcGroup = pickServerWsRpcGroup(RunStepsRpc.RUN_STEPS_WS_RPC_TAGS);
 
+export const HomeWsRpcGroup = pickServerWsRpcGroup(HomeRpc.HOME_WS_RPC_TAGS);
+
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...RunStepsRpc.RUN_STEPS_WS_RPC_TAGS,
+  ...HomeRpc.HOME_WS_RPC_TAGS,
   ...SERVER_CONFIG_WS_RPC_TAGS,
   ...SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS,
   ...AUTH_ACCESS_WS_RPC_TAGS,
@@ -1500,6 +1505,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
 ]);
 type ExtractedWsRpcTag =
   | (typeof RunStepsRpc.RUN_STEPS_WS_RPC_TAGS)[number]
+  | (typeof HomeRpc.HOME_WS_RPC_TAGS)[number]
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
   | (typeof SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS)[number]
   | (typeof AUTH_ACCESS_WS_RPC_TAGS)[number]
@@ -3868,6 +3874,7 @@ const layerWsRpc = (
     RunStepsWsRpcGroup.toLayer(
       RunStepsRpc.runStepsHandlers(environmentId, currentSession.sessionId),
     ),
+    HomeWsRpcGroup.toLayer(HomeRpc.homeHandlers),
     layerSwarmWsRpc(
       environmentId,
       currentSession.sessionId,
@@ -6019,6 +6026,8 @@ export const layer = Layer.unwrap(
     const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
     const swarms = yield* Swarms.Swarms;
     const goals = yield* Goals.Goals;
+    const resultHome = yield* ResultHome.ResultHome;
+    const reviewOrder = yield* ReviewOrder.ReviewOrder;
     const linkedWork = yield* LinkedWork;
     const collisionGuard = yield* CollisionGuard.CollisionGuardService;
     const runSteps = yield* Effect.context<RunStepsRpc.RunStepsServices>();
@@ -6076,6 +6085,8 @@ export const layer = Layer.unwrap(
                   Layer.succeed(SqlClient.SqlClient, sql),
                   Layer.succeed(Swarms.Swarms, swarms),
                   Layer.succeed(Goals.Goals, goals),
+                  Layer.succeed(ResultHome.ResultHome, resultHome),
+                  Layer.succeed(ReviewOrder.ReviewOrder, reviewOrder),
                   Layer.succeed(LinkedWork, linkedWork),
                   Layer.succeed(CollisionGuard.CollisionGuardService, collisionGuard),
                   Layer.succeedContext(runSteps),

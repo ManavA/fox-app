@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { makeHomeGit } from "../home/homeGit.ts";
 import { makeCollisionGit } from "./collisionGit.ts";
 import { findClashes } from "./collisionGuard.ts";
 
@@ -62,6 +63,11 @@ it.layer(testLayer)("collision guard with worktrees", (it) => {
           paths.join(right, "caller.ts"),
           "import { value } from './main';\nexport function run() { return value(1); }\n",
         );
+        const start = yield* (yield* makeHomeGit).treeOf(right);
+        assert.deepEqual(yield* git.changes(right, base, base, start), {
+          changes: [],
+          partial: false,
+        });
         const leftCode = yield* git.changes(left, base, base);
         const rightCode = yield* git.changes(right, base, base);
         assert.deepEqual(
@@ -123,6 +129,60 @@ it.layer(testLayer)("collision guard with worktrees", (it) => {
         assert.isNotEmpty((yield* git.changes(left, base, resolved)).changes);
       }),
     ),
+  );
+  it.effect("finds a clash again when a chat goes on after its result was added", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const git = yield* makeCollisionGit;
+      const tmp = yield* fs.makeTempDirectoryScoped();
+      const [main, one, two] = ["main", "one", "two"].map((name) => paths.join(tmp, name));
+      yield* fs.makeDirectory(main!);
+      const run = (cwd: string, ...args: string[]) =>
+        driver
+          .execute({ cwd, args, operation: "test.collisionGit" })
+          .pipe(Effect.map(({ stdout }) => stdout.trim()));
+      const price = (cwd: string, value: number, more = "") =>
+        fs.writeFileString(
+          paths.join(cwd, "price.js"),
+          `${more}export const PRICE = ${value};\nexport const TAX = 1;\n`,
+        );
+      yield* run(main!, "init", "-b", "main");
+      yield* run(main!, "config", "user.name", "Fixture");
+      yield* run(main!, "config", "user.email", "fixture@example.invalid");
+      yield* price(main!, 4);
+      yield* run(main!, "add", ".");
+      yield* run(main!, "commit", "-m", "Base");
+      const head = yield* run(main!, "rev-parse", "HEAD");
+      const start = yield* run(main!, "rev-parse", "HEAD^{tree}");
+      yield* run(main!, "worktree", "add", "--detach", one!);
+      yield* run(main!, "worktree", "add", "--detach", two!);
+      yield* price(two!, 5);
+      const clashes = Effect.fnUntraced(function* (base: string) {
+        const mine = yield* git.changes(one!, head, head, base);
+        const theirs = yield* git.changes(two!, head, head, start);
+        return [
+          findClashes(mine.changes, theirs.changes).length,
+          findClashes(theirs.changes, mine.changes).length,
+        ];
+      });
+      yield* price(one!, 3, "// Lower\n\n");
+      assert.deepEqual(yield* clashes(start), [1, 1]);
+
+      yield* run(one!, "add", ".");
+      const added = yield* run(one!, "write-tree");
+      assert.deepEqual(yield* clashes(added), [0, 0]);
+      yield* fs.writeFileString(
+        paths.join(one!, "price.js"),
+        "// Lower\n\nexport const PRICE = 3;\nexport const TAX = 2;\n",
+      );
+      assert.deepEqual(yield* clashes(added), [0, 0]);
+      yield* price(one!, 2, "// Lower\n\n");
+      assert.deepEqual(yield* clashes(added), [1, 1]);
+      yield* price(one!, 4, "// Lower\n\n");
+      assert.deepEqual(yield* clashes(added), [1, 1]);
+    }),
   );
   it.effect("continues through a path list larger than the Git output cap", () =>
     Effect.gen(function* () {

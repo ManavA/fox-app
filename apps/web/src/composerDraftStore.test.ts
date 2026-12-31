@@ -77,6 +77,7 @@ import {
   clearBackgroundDraftSubmissionByRef,
   markPromotedDraftThreadByRef,
   resolveDraftPromotionNavigationTarget,
+  promotingDraftThreadKeys,
   restoreFailedDraftThread,
   subscribeDraftThreadPromotion,
   subscribeMovedComposerDrafts,
@@ -1684,6 +1685,32 @@ describe("composerDraftStore draft promotion", () => {
     expect(useComposerDraftStore.getState().getDraftSession(draftId)?.threadId).toBe(
       "retry-thread",
     );
+  });
+
+  it("does not call a chat starting whose first send was refused", () => {
+    const h = draftPromotionHarness();
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    const sent = useComposerDraftStore.getState().getDraftSession(draftId)!;
+    const starting = () => promotingDraftThreadKeys(useComposerDraftStore.getState());
+    h.arrive(threadRef, { latestRun: null, latestUserMessageAt: null });
+    expect(starting()).toEqual([scopedThreadKey(threadRef)]);
+    restoreFailedDraftThread(draftId, sent, threadId);
+    h.flush();
+    expect(starting()).toEqual([]);
+  });
+
+  it("releases a draft from storage that an earlier version left starting", () => {
+    const h = draftPromotionHarness();
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    h.arrive(threadRef, { latestRun: null, latestUserMessageAt: null });
+    const state = useComposerDraftStore.getState();
+    expect(promotingDraftThreadKeys(state)).toEqual([scopedThreadKey(threadRef)]);
+    const { merge } = useComposerDraftStore.persist.getOptions();
+    const reopened = merge!(partializeComposerDraftStoreState(state), state);
+    expect(reopened.draftThreadsByThreadKey[draftId]?.promotedTo).toEqual(threadRef);
+    expect(promotingDraftThreadKeys(reopened)).toEqual([]);
   });
 });
 

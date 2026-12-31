@@ -574,6 +574,8 @@ const migrationEntries = [
   [208, "ReviewUndoneParts", () => import("./Migrations/208_ReviewUndoneParts.ts")],
   [209, "RunStepSnapshots", () => import("./Migrations/209_RunStepSnapshots.ts")],
   [210, "RunStepUse", () => import("./Migrations/210_RunStepUse.ts")],
+  [211, "HomeOperations", () => import("./Migrations/211_HomeOperations.ts")],
+  [212, "HomeCopies", () => import("./Migrations/212_HomeCopies.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

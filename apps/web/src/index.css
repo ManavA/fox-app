@@ -397,6 +397,12 @@ html[data-theme-id="fox-hacker"] body {
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  /* Moves away from the text color, so a pointed-at button reads better, never worse. */
+  --color-primary-hover: color-mix(
+    in oklab,
+    var(--primary) 90%,
+    oklch(from var(--primary-foreground) calc(1 - l) 0 0)
+  );
   --color-popover-foreground: var(--contrast-popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--contrast-card-foreground);

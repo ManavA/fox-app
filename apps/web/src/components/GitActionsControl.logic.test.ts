@@ -1,10 +1,11 @@
 import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
-import { assert, describe, it } from "vite-plus/test";
+import { assert, describe, it, expect } from "vite-plus/test";
 import {
   buildMenuItems,
   requiresDefaultBranchConfirmation,
   resolveChangesTotals,
+  resolveChatTotals,
   resolveLiveThreadBranchUpdate,
   resolveQuickAction,
   getMenuActionDisabledReason,
@@ -231,6 +232,16 @@ describe("resolveAutoFeatureBranchName", () => {
 });
 
 describe("resolveChangesTotals", () => {
+  it("counts only the files of the chat", () => {
+    expect(resolveChatTotals([])).toMatchObject({ insertions: 0, deletions: 0 });
+    expect(
+      resolveChatTotals([
+        { path: "a.ts", additions: 3, deletions: 1 },
+        { path: "b.md", additions: 2, deletions: 0 },
+      ]),
+    ).toMatchObject({ insertions: 5, deletions: 1, baseRef: null });
+  });
+
   it("omits the file breakdown when workingTree.files are omitted and no branch preview is cached", () => {
     assert.deepEqual(
       resolveChangesTotals(

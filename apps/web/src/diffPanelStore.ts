@@ -12,7 +12,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { withNewFilesFolded } from "./lib/diffCollapse";
-import { createTabMergedStorage } from "./lib/storage";
+import { createTabMergedStorage, type SavedFields } from "./lib/storage";
 import { useRightPanelStore } from "./rightPanelStore";
 
 export interface ToolCallDiffTarget {
@@ -23,6 +23,8 @@ export interface ToolCallDiffTarget {
 
 export type DiffPanelSelection =
   | ({ kind: "tool-call" } & ToolCallDiffTarget)
+  /** Only what this chat changed, whoever else works in the folder. */
+  | { kind: "chat" }
   | { kind: "branch"; baseRef: string | null }
   | { kind: "unstaged" }
   /** Follows the thread's newest turn, falling back to the branch while it has none. */
@@ -39,9 +41,10 @@ export type DiffPanelSelection =
     };
 
 /** The scope picked last in the panel's menu; threads without their own pick open on it. */
-export type DiffPanelDefaultScope = "branch" | "unstaged" | "latest-turn";
+export type DiffPanelDefaultScope = "chat" | "branch" | "unstaged" | "latest-turn";
 
 const DEFAULT_SELECTIONS: Record<DiffPanelDefaultScope, DiffPanelSelection> = {
+  chat: { kind: "chat" },
   branch: { kind: "branch", baseRef: null },
   unstaged: { kind: "unstaged" },
   "latest-turn": { kind: "latest-turn" },
@@ -57,7 +60,7 @@ interface DiffPanelStoreState {
   branchBaseRefByThreadKey: Record<string, string | null>;
   /** A tracked repository the Git scopes read instead of the thread's folder. */
   gitRepositoryPathByThreadKey: Record<string, string>;
-  selectGitScope: (ref: ScopedThreadRef, scope: "branch" | "unstaged") => void;
+  selectGitScope: (ref: ScopedThreadRef, scope: "chat" | "branch" | "unstaged") => void;
   selectDefaultScope: (ref: ScopedThreadRef) => void;
   setDefaultScope: (scope: DiffPanelDefaultScope) => void;
   selectBranchBaseRef: (ref: ScopedThreadRef, baseRef: string | null) => void;
@@ -137,7 +140,7 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
         set({ order });
       },
       byThreadKey: {},
-      defaultScope: "branch",
+      defaultScope: "chat",
       branchBaseRefByThreadKey: {},
       gitRepositoryPathByThreadKey: {},
       selectGitScope: (ref, scope) => setThread(ref, (state) => withScope(state, ref, scope)),
@@ -272,7 +275,14 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
     }),
     {
       name: "t3code:diff-panel-state:v1",
-      version: 2,
+      version: 3,
+      // "branch" was the default nobody had to pick; the chat's own changes take its place.
+      migrate: (persisted, version) => {
+        const saved = persisted as SavedFields;
+        return version < 3 && saved.defaultScope === "branch"
+          ? { ...saved, defaultScope: "chat" as const }
+          : saved;
+      },
       storage: diffPanelStorage,
       partialize: (state) => ({
         byThreadKey: state.byThreadKey,
@@ -337,7 +347,7 @@ export function selectThreadDiffPanelSelection(
   state: Pick<DiffPanelStoreState, "byThreadKey" | "defaultScope">,
   ref: ScopedThreadRef | null | undefined,
 ): DiffPanelSelection {
-  const fallback = DEFAULT_SELECTIONS[state.defaultScope] ?? DEFAULT_SELECTIONS.branch;
+  const fallback = DEFAULT_SELECTIONS[state.defaultScope] ?? DEFAULT_SELECTIONS.chat;
   if (!ref) return fallback;
   return state.byThreadKey[scopedThreadKey(ref)] ?? fallback;
 }

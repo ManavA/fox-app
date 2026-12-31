@@ -2916,6 +2916,12 @@ export function deriveMessagesTimelineRows(
     }
 
     if (timelineEntry.kind === "event") {
+      // The race's own card shows its agents.
+      if (
+        timelineEntry.projectedItem.item.type === "subagent" &&
+        timelineEntry.projectedItem.item.raceWorker
+      )
+        continue;
       const previous = nextRows.at(-1);
       if (
         timelineEntry.projectedItem.item.type === "subagent" &&

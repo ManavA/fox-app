@@ -282,6 +282,8 @@ export interface OrchestratorMcpServiceShape {
       readonly quiet?: true;
       readonly raceMessageId?: MessageId | undefined;
       readonly worktreeBase?: string;
+      /** `worktreeBase` is a snapshot of files, which the copy gets uncommitted. */
+      readonly worktreeSnapshot?: boolean;
       readonly swarmWorker?: true;
       readonly swarmDepth?: number;
       readonly swarmBase?: { readonly cwd: string; readonly commit: string };
@@ -3902,6 +3904,7 @@ const make = Effect.gen(function* () {
         workspaceStrategy = {
           type: "worktree",
           baseRef: input.worktreeBase === undefined && branchAtBase ? branch : base.commitSha,
+          ...(input.worktreeSnapshot === true ? { snapshot: base.commitSha } : {}),
           startFromOrigin: false,
           // Past its cap the launch's default selection takes no nested repository. A parent in a
           // worktree keeps the launch default: its saved selection may name untracked folders.

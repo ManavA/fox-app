@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
+import * as ResultHome from "../home/ResultHome.ts";
 import * as FoxWorkspace from "../project/FoxWorkspace.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ReviewService from "./ReviewService.ts";
@@ -82,6 +83,7 @@ const failed = () => new ReviewPartError({ reason: "failed" });
 export const make = Effect.gen(function* () {
   const review = yield* ReviewService.ReviewService;
   const turns = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+  const home = yield* ResultHome.ResultHome;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fox = yield* FoxWorkspace.FoxWorkspace;
   const fs = yield* FileSystem.FileSystem;
@@ -140,6 +142,15 @@ export const make = Effect.gen(function* () {
         .getTurnDiff({ ...input.turn, ignoreWhitespace: false })
         .pipe(Effect.mapError(failed));
       return { root, files: parsePatch(diff), truncated: false, base: null };
+    }
+    if (input.sourceKind === "chat") {
+      if (!input.threadId) return yield* new ReviewPartError({ reason: "not-found" });
+      const { patch, truncated } = yield* home
+        .chatChanges({ threadId: input.threadId, patch: true })
+        .pipe(Effect.mapError(failed));
+      const files = [...parsePatch(patch)];
+      if (truncated) files.pop();
+      return { root, files, truncated: truncated || files.length > MOST_FILES, base: "HEAD" };
     }
     const base = input.sourceKind === "branch-range" ? (source?.mergeBase ?? "HEAD") : "HEAD";
     const options = {

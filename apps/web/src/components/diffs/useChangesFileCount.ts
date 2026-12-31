@@ -21,6 +21,7 @@ import {
 import { useEnvironmentQuery } from "../../state/query";
 import { revisionedDiffPreview } from "../../state/review";
 import { vcsEnvironment } from "../../state/vcs";
+import { useChatChanges, useSupportsChatChanges } from "../home/useChatChanges";
 
 export function useChangesFileCount({
   thread,
@@ -91,6 +92,15 @@ export function useChangesFileCount({
         ? rememberedBaseRef
         : null;
   const summaries = useThreadCheckpointSummaries(thread);
+  const supportsChat = useSupportsChatChanges(thread);
+  const showsChat = selection.kind === "chat" && supportsChat;
+  const chatChanges = useChatChanges({
+    threadRef: thread,
+    enabled: showsChat && cwd !== undefined,
+    patch: false,
+    ignoreWhitespace,
+    revision: workspaceRevision,
+  });
   const showsCheckpoint =
     selection.kind === "turn" ||
     selection.kind === "tool-call" ||
@@ -105,7 +115,8 @@ export function useChangesFileCount({
       (repositoryPath === null ||
         repository !== undefined ||
         (!folder.isPending && !projectFolders.isPending)) &&
-      !showsCheckpoint
+      !showsCheckpoint &&
+      !showsChat
       ? revisionedDiffPreview(
           environmentId,
           {
@@ -120,6 +131,7 @@ export function useChangesFileCount({
         )
       : null,
   );
+  if (showsChat) return chatChanges.data?.files.length ?? 0;
   return (
     preview.data?.sources.find((source) => source.kind === (commitSha ? "commit" : scope))?.files
       ?.length ?? 0

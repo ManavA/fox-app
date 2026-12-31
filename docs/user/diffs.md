@@ -6,14 +6,35 @@ Inspect changes, browse or edit workspace files, and send line-specific feedback
 
 Open the Diff pane in the right panel (web and desktop) and choose a source from the source picker:
 
+- **This chat**: What this chat changed, also when a command changed the file. This is where the panel opens, and the number on the panel's button counts these files. If two chats changed the same file at the same time, both show it and the panel names the other chat.
+- **All changes in the folder**: Everything in the working tree that is not committed, whoever changed it.
 - **Turn changes**: Files edited, committed, or conflict-resolved by a specific turn (excludes unrelated files brought in by `git pull`/`merge`/`rebase`).
-- **Uncommitted**: Current working-tree changes.
-- **Changes**: Full branch comparison against your base branch.
+- **Branch**: Full branch comparison against your base branch.
 - **Commits**: Inspect up to the newest 100 local commits individually.
 
 In [multi-repo projects](./multi-repo-projects.md), use the repository picker beside the source picker to filter by repository.
 
 - **Find in diff**: Click into a diff and press `mod+f` to search across all loaded files (automatically unfolds matching files; `Enter` / `Shift+Enter` navigates matches).
+
+## Add a result to the project
+
+A chat with its own copy of the project shows **Add to project** above its changes. The same action is in the chat's menu and in the search field, and it works on a phone.
+
+- The arrow beside the button chooses **As changes** or **As one commit**. Fox keeps your last choice. Git hooks do not run for that commit; Fox names the ones it left out.
+- Your own uncommitted changes, what you staged and your stashes stay as they are.
+- Fox checks first whether the result fits. If it does not, nothing is written and the panel names the files. **Let the agent fit it** puts the project's present files into the copy, and the agent settles the rest there. Then the button is ready again.
+- **Undo** takes exactly this result out again. If someone changed the same lines since, Fox leaves the folder alone and names those files.
+- **Remove the copy** deletes the chat's copy once nothing in it is missing from the project.
+
+Keeping the winner of a race uses the same way in, and the same way back. A result from a helper goes to the chat that asked for it when that chat has its own copy, and to the project folder otherwise.
+
+Changes inside a submodule or another repository within the project stay in the copy, and Fox names them. The project must be a Git repository.
+
+## Two agents in one project
+
+When an agent already works in the project folder, a new chat starts in its own copy. The workspace choice below the message field shows it, for example **New worktree with your 3 changed files**, and one click changes it back to the project folder. The copy starts with the files as they are now, uncommitted ones included. Races start the same way, so you never have to commit first. To keep every new chat in the project folder, turn off **Settings → Agent defaults → Second chat in the same project gets its own copy**.
+
+When two chats change the same lines, a mark appears in their sidebar rows and one line in the chat. Select it to see which chats and what each one changed; **Changes** lists them too. The mark goes away once a chat's result is added or undone and the chat is idle.
 
 ## Review by importance
 

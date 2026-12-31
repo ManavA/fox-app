@@ -379,6 +379,22 @@ describe("ReviewOrder", () => {
         parts.map(({ group }) => group),
         ["first"],
       );
+      // Another chat's file lies in the folder too.
+      yield* write("src/other.ts", "export const other = 1;\n");
+      const chat = layerReviewOrder({ workspaceRoot: root, baseDir: root, chatDiff: turnDiff });
+      yield* Effect.gen(function* () {
+        const order = yield* ReviewOrder.ReviewOrder;
+        const input = {
+          cwd: root,
+          sourceKind: "chat" as const,
+          threadId: ThreadId.make("chat"),
+        };
+        const [part, ...others] = (yield* order.get(input)).parts;
+        assert.deepInclude(part, { path: "src/total.ts", canUndo: true });
+        assert.lengthOf(others, 0);
+        yield* order.undo({ order: input, partId: part!.id });
+        assert.strictEqual(git("diff", "main", "--", "src/total.ts"), "");
+      }).pipe(Effect.provide(chat));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

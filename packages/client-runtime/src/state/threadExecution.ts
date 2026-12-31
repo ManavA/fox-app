@@ -1224,6 +1224,15 @@ export function presentPendingBackgroundWork(
   };
 }
 
+/** The same words as the chat's own notice while its turn waits for work in the background. */
+export function awaitedWorkTitle(
+  tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+  resolve: M = mSource,
+): string | null {
+  const { userAction, background } = splitPendingBackgroundWork(tasks, resolve);
+  return userAction?.title ?? (background?.waiting ? background.title : null);
+}
+
 /**
  * Awaited work only the user can finish, such as unlocking a phone, apart from the thread's own
  * background work. The thread reads as Input because of `userAction`, so it is shown on its own.

@@ -208,6 +208,7 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as ResultHome from "./home/ResultHome.ts";
 import * as FoxCheck from "./project/FoxCheck.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
 import * as FoxWorkspace from "./project/FoxWorkspace.ts";
@@ -1116,7 +1117,6 @@ const layerFoxProjectQueries = Layer.mergeAll(
   FoxRead.layer,
   FoxCodeGraph.layer,
   FoxCheck.layer.pipe(Layer.provide(DecisionEngine.layer)),
-  ReviewOrder.layer,
 ).pipe(
   Layer.provideMerge(FoxWorkspace.layer),
   Layer.provide(ProcessRunner.layer),
@@ -1267,8 +1267,10 @@ const layerMakeRoutes = Layer.mergeAll(
         PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
         Goals.layer.pipe(Layer.provide(ProcessRunner.layer)),
       ),
-      RunStepsRpc.layerServices.pipe(
-        Layer.provideMerge(RunStepRecorder.layer),
+      Layer.merge(
+        RunStepsRpc.layerServices.pipe(Layer.provideMerge(RunStepRecorder.layer)),
+        ReviewOrder.layer.pipe(Layer.provide(FoxWorkspace.layer)),
+      ).pipe(
         Layer.provide(ProjectionStoreV2.layer),
         Layer.provide(RuntimeLayer.layerCheckpointServiceProvided),
         Layer.provide(ProcessRunner.layer),
@@ -1279,6 +1281,7 @@ const layerMakeRoutes = Layer.mergeAll(
             Layer.provide(ProcessRunner.layer),
             Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
             Layer.provide(ProjectionStoreV2.layer),
+            Layer.provideMerge(ResultHome.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
             Layer.provideMerge(
               CollisionGuard.layer.pipe(
                 Layer.provide(ProjectionStoreV2.layer),

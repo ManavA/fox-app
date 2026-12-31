@@ -49,6 +49,7 @@ import {
   type PreviousWorktreeSeed,
   resolveContextStripLabelsCompact,
   resolveCurrentWorkspaceLabel,
+  newWorktreeLabel,
   resolveEnvModeLabel,
   resolveLockedWorkspaceLabel,
   resolvePreviousWorktreeLabel,
@@ -151,6 +152,8 @@ interface BranchToolbarProps {
   draftId?: DraftId;
   onEnvModeChange: (mode: EnvMode) => void;
   envMode: EnvMode;
+  /** Uncommitted files that a new worktree starts with. */
+  copiedFiles?: number;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -227,6 +230,7 @@ interface RunContextSelectorProps {
   showEnvironmentIndicator: boolean;
   onEnvironmentChange: ((environmentId: EnvironmentId) => void) | undefined;
   effectiveEnvMode: EnvMode;
+  copiedFiles: number;
   activeWorktreePath: string | null;
   onEnvModeChange: (mode: EnvMode) => void;
   previousWorktreeLabel: string | null;
@@ -257,6 +261,7 @@ const RunContextSelector = memo(function RunContextSelector({
   showEnvironmentIndicator: showToolbarMachine,
   onEnvironmentChange,
   effectiveEnvMode: requestedEnvMode,
+  copiedFiles,
   activeWorktreePath,
   onEnvModeChange,
   previousWorktreeLabel,
@@ -293,7 +298,7 @@ const RunContextSelector = memo(function RunContextSelector({
     : envModeLocked
       ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
       : effectiveEnvMode === "worktree"
-        ? resolveEnvModeLabel("worktree", m)
+        ? newWorktreeLabel(copiedFiles, m)
         : mode === "toolbar" && activeWorktreePath === null
           ? gt`Checkout`
           : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
@@ -624,7 +629,7 @@ const RunContextSelector = memo(function RunContextSelector({
               <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
                 <span className="flex min-w-0 items-center gap-1.5">
                   <FolderGit2Icon className="size-3" />
-                  <span className="min-w-0 truncate">{resolveEnvModeLabel("worktree", m)}</span>
+                  <span className="min-w-0 truncate">{newWorktreeLabel(copiedFiles, m)}</span>
                 </span>
               </MenuRadioItem>
               {previousWorktreeLabel ? (
@@ -817,6 +822,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   draftId,
   onEnvModeChange,
   envMode,
+  copiedFiles = 0,
   activeThreadBranchOverride,
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
@@ -925,6 +931,7 @@ export const BranchToolbar = memo(function BranchToolbar({
     showEnvironmentIndicator,
     onEnvironmentChange,
     effectiveEnvMode,
+    copiedFiles,
     activeWorktreePath,
     onEnvModeChange,
     previousWorktreeLabel,
@@ -1048,6 +1055,7 @@ export const BranchToolbar = memo(function BranchToolbar({
               forceNewWorktree={forceNewWorktree}
               envLocked={envModeLocked}
               effectiveEnvMode={effectiveEnvMode}
+              copiedFiles={copiedFiles}
               activeWorktreePath={activeWorktreePath}
               onEnvModeChange={onEnvModeChange}
               previousWorktreeLabel={previousWorktreeLabel}

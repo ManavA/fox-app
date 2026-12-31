@@ -1,3 +1,5 @@
+import { structuredPatch } from "diff";
+
 export interface CodeSymbol {
   readonly path: string;
   readonly symbol: string;
@@ -8,6 +10,8 @@ export interface ChangedCode {
   readonly symbol?: string | undefined;
   /** Coordinates in the shared Git base. An insertion uses its preceding line. */
   readonly baseFile?: string;
+  /** The file those coordinates count in; two copies may have begun with different ones. */
+  readonly baseText?: string;
   readonly range?: { readonly start: number; readonly end: number };
   readonly baseLines?: { readonly start: number; readonly end: number };
   readonly before: string;
@@ -134,16 +138,49 @@ export function clashIdentity(clash: CodeClash, leftRoot: string, rightRoot: str
   );
 }
 
-function overlaps(left: ChangedCode, right: ChangedCode): boolean {
+type LineRange = NonNullable<ChangedCode["range"]>;
+type MoveLines = (left: ChangedCode, right: ChangedCode, range: LineRange) => LineRange | undefined;
+
+/** Finds lines of one copy's first file in the first file of another copy. */
+function makeMoveLines(): MoveLines {
+  const patches = new Map<string, ReturnType<typeof structuredPatch>["hunks"]>();
+  return (left, right, range) => {
+    if (left.baseFile === right.baseFile) return range;
+    if (left.baseText === undefined || right.baseText === undefined) return undefined;
+    const key = `${left.path}\0${left.baseFile}\0${right.baseFile}`;
+    let hunks = patches.get(key);
+    if (hunks === undefined) {
+      hunks =
+        structuredPatch("", "", left.baseText, right.baseText, undefined, undefined, {
+          context: 0,
+          timeout: 20,
+        })?.hunks ?? [];
+      patches.set(key, hunks);
+    }
+    const move = (line: number, end: boolean) => {
+      let shift = 0;
+      for (const { oldStart, oldLines, newStart, newLines } of hunks) {
+        const first = oldLines === 0 ? oldStart + 1 : oldStart;
+        if (line < first) break;
+        if (line >= first + oldLines) {
+          shift += newLines - oldLines;
+          continue;
+        }
+        if (oldLines === newLines) return newStart + line - first;
+        return end ? newStart + Math.max(0, newLines - 1) : newStart;
+      }
+      return line + shift;
+    };
+    return { start: move(range.start, false), end: move(range.end, true) };
+  };
+}
+
+function overlaps(left: ChangedCode, right: ChangedCode, moveLines: MoveLines): boolean {
   if (left.path !== right.path) return false;
   if (left.symbol !== undefined && right.symbol !== undefined) return left.symbol === right.symbol;
-  return (
-    left.baseFile === right.baseFile &&
-    left.range !== undefined &&
-    right.range !== undefined &&
-    left.range.start <= right.range.end &&
-    right.range.start <= left.range.end
-  );
+  if (left.range === undefined || right.range === undefined) return false;
+  const range = moveLines(left, right, left.range);
+  return range !== undefined && range.start <= right.range.end && right.range.start <= range.end;
 }
 
 function calls(caller: ChangedCode, callee: ChangedCode): boolean {
@@ -165,6 +202,7 @@ export function findClashes(
       return before === after ? [] : [{ entry, before, after }];
     });
   const clashes: CodeClash[] = [];
+  const moveLines = makeMoveLines();
   const rightChanges = changes(right).map((change, index) => ({ ...change, index }));
   const byPath = Map.groupBy(rightChanges, ({ entry }) => entry.path);
   const symbolKey = (path: string, symbol: string) => path + "\0" + symbol;
@@ -192,7 +230,7 @@ export function findClashes(
         candidates.add(caller);
     }
     for (const b of [...candidates].sort((left, right) => left.index - right.index)) {
-      if (overlaps(a.entry, b.entry)) {
+      if (overlaps(a.entry, b.entry, moveLines)) {
         if (a.before !== b.before || a.after !== b.after) {
           clashes.push({ kind: "both", left: a.entry, right: b.entry, target: a.entry });
         }

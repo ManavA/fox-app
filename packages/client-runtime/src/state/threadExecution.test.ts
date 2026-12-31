@@ -24,6 +24,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 import {
+  awaitedWorkTitle,
+  splitPendingBackgroundWork,
   canResumeThread,
   deriveLatestThreadRun,
   deriveResumableRunId,
@@ -522,6 +524,16 @@ describe("isBackgroundWorkStopPending", () => {
     expect(isBackgroundWorkStopPending(accepted, "env:thread", [{ taskId: "next" }], false)).toBe(
       false,
     );
+  });
+});
+
+describe("awaitedWorkTitle", () => {
+  it("is silent unless the turn waits, and then says what the notice says", () => {
+    const command = { taskId: "shell-1", kind: "command", description: "Tests" } as const;
+    expect(awaitedWorkTitle([])).toBeNull();
+    expect(awaitedWorkTitle([command])).toBeNull();
+    const waiting = [{ ...command, awaited: true }] as const;
+    expect(awaitedWorkTitle(waiting)).toBe(splitPendingBackgroundWork(waiting).background?.title);
   });
 });
 

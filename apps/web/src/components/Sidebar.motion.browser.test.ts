@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { render } from "../../test/render";
+import { applyMotionStyle } from "../motion";
 import { createSidebarListMotion } from "./Sidebar.motion";
 
 describe("sidebar list motion", () => {
@@ -35,6 +36,7 @@ describe("sidebar list motion", () => {
   });
 
   it("animates only rows whose move passes the viewport", async () => {
+    applyMotionStyle(document.documentElement, "snappy");
     await using screen = await render(null);
     const viewport = document.createElement("div");
     viewport.dataset.slot = "scroll-area-viewport";

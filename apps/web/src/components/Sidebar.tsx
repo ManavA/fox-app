@@ -27,7 +27,6 @@ import {
   useListHold,
 } from "../state/agentList";
 import { AgentSectionHeader, agentSectionRowId, AgentSubagentRow } from "./sidebar/AgentListRows";
-import { CollisionRows } from "./fox/CollisionRows";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
@@ -199,6 +198,7 @@ import {
   useEnvironmentsWithScope,
 } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readCanAddToProject, useHomeKind, useResultHome } from "./home/resultHome";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openSaveAsSkillDialog } from "./skills/saveAsSkillDialogState";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
@@ -1157,6 +1157,7 @@ export default function Sidebar({
   const composerRef = useComposerHandleContext();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
+  const resultHome = useResultHome();
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
@@ -3676,6 +3677,7 @@ export default function Sidebar({
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
+                canAddToProject: readCanAddToProject(thread),
                 canContinueElsewhere:
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
@@ -3733,6 +3735,9 @@ export default function Sidebar({
           case "popout":
             if (wasPoppedOut) closeThreadPopout(threadRef);
             else popOutThread(threadRef, messages);
+            return;
+          case "add-to-project":
+            void resultHome(threadRef).add(useHomeKind.getState().kind, { notice: true });
             return;
           case "settle":
             attemptSettle(threadRef);
@@ -4304,6 +4309,7 @@ export default function Sidebar({
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
+                      clashWorkers?: ReadonlySet<string>,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -4338,6 +4344,7 @@ export default function Sidebar({
                           }
                           thread={thread}
                           raceStatus={raceStatuses.get(threadKey)}
+                          clashWorkers={clashWorkers}
                           variant={rowVariant}
                           agentDetail={agent}
                           lastInGroup={
@@ -4572,7 +4579,12 @@ export default function Sidebar({
                           );
                           for (const thread of section.threads) {
                             items.push(
-                              renderThreadRow(thread, "active", agentSectionRowId(section.state)),
+                              renderThreadRow(
+                                thread,
+                                "active",
+                                agentSectionRowId(section.state),
+                                section.groupWorkers.get(threadShellKey(thread)),
+                              ),
                             );
                             for (const child of section.subagents.get(threadShellKey(thread)) ??
                               []) {
@@ -4584,21 +4596,6 @@ export default function Sidebar({
                                   isActive={routeThreadKey === threadShellKey(child)}
                                   onOpen={navigateToThread}
                                 />,
-                              );
-                            }
-                            const workers = section.groupWorkers.get(threadShellKey(thread));
-                            if (workers !== undefined) {
-                              items.push(
-                                <li
-                                  key={`clashes:${threadShellKey(thread)}`}
-                                  className="list-none ps-5 empty:hidden"
-                                >
-                                  <CollisionRows
-                                    environmentId={thread.environmentId}
-                                    threadId={thread.id}
-                                    workerThreadIds={workers}
-                                  />
-                                </li>,
                               );
                             }
                           }

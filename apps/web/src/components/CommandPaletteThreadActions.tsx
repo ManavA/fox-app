@@ -7,6 +7,7 @@ import {
   ClockIcon,
   CopyIcon,
   FolderIcon,
+  FolderInputIcon,
   FolderPlusIcon,
   GitBranchIcon,
   GraduationCapIcon,
@@ -45,6 +46,7 @@ const ICONS: Record<string, LucideIcon> = {
   clock: ClockIcon,
   copy: CopyIcon,
   folder: FolderIcon,
+  "folder-input": FolderInputIcon,
   "folder-plus": FolderPlusIcon,
   "git-branch": GitBranchIcon,
   "graduation-cap": GraduationCapIcon,
@@ -71,6 +73,7 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
 ]);
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
+  "add-to-project": ["bring", "merge", "apply", "result", "copy", "worktree"],
   "save-as-skill": ["skill", "repeat", "learn", "remember"],
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
 };

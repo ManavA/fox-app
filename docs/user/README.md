@@ -55,7 +55,7 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 - [Messages and context](./composer.md) — Composer formatting, attachments, queueing/steering, `@` chats/models, `#` PRs, `/goal`, stash, and rewind.
 - [Permission modes](./permission-modes.md) — Supervised, Auto-accept edits, Auto, Full access, push-hook prompts, and provider differences.
 - [Go through the steps](./steps.md) — See the files after each command or edit, start again from one, and find the one that broke it.
-- [Diffs and workspace files](./diffs.md) — Turn diffs, branch comparisons, commits view, file editor, and inline review comments.
+- [Diffs and workspace files](./diffs.md) — What a chat changed, adding a result to the project, turn diffs, branch comparisons, commits view, file editor, and inline review comments.
 - [Source control](./source-control.md) — GitHub, GitLab, Forgejo/Gitea, Bitbucket (Cloud and Data Center), Azure DevOps, GitCafe, Cursor Origin, Linear and Jira issues, PR review guides, stacks, and PR watching.
 - [Activity log](./activity-log.md) — Inspecting tool calls, hiding work logs / Zen mode, and screen reader announcements.
 - [Subagents and delegation](./subagents.md) — Parallel T3-delegated and provider-native subagents.

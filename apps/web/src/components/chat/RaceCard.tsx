@@ -2,6 +2,7 @@ import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
 import type { RaceAction, Swarm, SwarmWorker } from "@t3tools/contracts/swarm";
 import { T, useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "../ui/button";
 
 export function RaceCard({
@@ -9,15 +10,21 @@ export function RaceCard({
   canKeep,
   busy,
   error,
+  fit,
+  onStop,
   onAction,
   onSeeChanges,
+  onOpen,
 }: {
   readonly group: Swarm;
   readonly canKeep: boolean;
   readonly busy: boolean;
   readonly error?: string | undefined;
+  readonly fit?: ReactNode;
+  readonly onStop: () => void;
   readonly onAction: (action: RaceAction["action"]) => void;
   readonly onSeeChanges: (worker: SwarmWorker) => void;
+  readonly onOpen: (worker: SwarmWorker) => void;
 }) {
   const gt = useGT();
   const { race } = group;
@@ -76,8 +83,15 @@ export function RaceCard({
       aria-label={gt`Race results`}
       className="mb-4 overflow-hidden rounded-lg border bg-background text-sm"
     >
-      <div className="border-b px-3 py-2 font-medium">
-        <T>Race</T> · <AgentInlineMarkdown text={group.title} />
+      <div className="flex min-h-10 items-center gap-2 border-b px-3 py-1.5">
+        <span className="min-w-0 flex-1 truncate font-medium">
+          <T>Race</T> · <AgentInlineMarkdown text={group.title} />
+        </span>
+        {!finished && canKeep ? (
+          <Button size="xs" variant="secondary" disabled={busy} onClick={onStop}>
+            <T>Stop</T>
+          </Button>
+        ) : null}
       </div>
       <ul className="divide-y">
         {group.workers.map((worker) => {
@@ -122,7 +136,17 @@ export function RaceCard({
                 }
               >
                 <span className={active ? "max-w-[50%] truncate font-medium" : "font-medium"}>
-                  <AgentInlineMarkdown text={worker.title} />
+                  {worker.threadId === null ? (
+                    <AgentInlineMarkdown text={worker.title} />
+                  ) : (
+                    <button
+                      type="button"
+                      className="cursor-pointer hover:underline"
+                      onClick={() => onOpen(worker)}
+                    >
+                      <AgentInlineMarkdown text={worker.title} />
+                    </button>
+                  )}
                   {worker.effort ? ` · ${worker.effort.label}` : null}
                 </span>
                 <span className="shrink-0 text-muted-foreground">{states[worker.state]}</span>
@@ -179,9 +203,11 @@ export function RaceCard({
                             : gt`Could not run tests`}
                   </span>
                   <span>
-                    {evidence.files === 1
-                      ? gt`1 file, ${{ lines: evidence.lines }} lines changed`
-                      : gt`${{ files: evidence.files }} files, ${{ lines: evidence.lines }} lines changed`}
+                    {evidence.files === 1 ? gt`1 file` : gt`${{ files: evidence.files }} files`}
+                    {", "}
+                    {evidence.lines === 1
+                      ? gt`1 line changed`
+                      : gt`${{ lines: evidence.lines }} lines changed`}
                   </span>
                   {!evidence.callers ? null : (
                     <span>{gt`${{ callers: evidence.callers }} callers missed`}</span>
@@ -233,6 +259,7 @@ export function RaceCard({
           <AgentInlineMarkdown text={error} />
         </p>
       ) : null}
+      {fit}
       {race.canUndo || race.undone ? (
         <div className="border-t px-3 py-2">
           {race.undone ? (

@@ -18,6 +18,7 @@ import {
   temporaryFolder,
 } from "../../testkit/RunStepFixtures.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import * as ResultHome from "../home/ResultHome.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -52,6 +53,7 @@ const setUp = Effect.gen(function* () {
 
   const launched: Array<ThreadLaunchService.ThreadLaunchInput> = [];
   const races: Array<RaceStart> = [];
+  const continued: Array<Parameters<ResultHome.ResultHome["Service"]["continueFrom"]>[0]> = [];
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const newThreadId = ThreadId.make("thread:new");
   const layer = StepBranch.layer.pipe(
@@ -89,6 +91,10 @@ const setUp = Effect.gen(function* () {
               return { worktree: { path, refName: newRefName! } } as never;
             }),
         }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- What the copy began with is the output; ResultHome has its own tests.
+        Layer.mock(ResultHome.ResultHome)({
+          continueFrom: (input) => Effect.sync(() => void continued.push(input)),
+        }),
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The race that is asked for is the output under test.
         Layer.mock(Swarms.Swarms)({
           raceStart: (_scope, input) =>
@@ -109,13 +115,14 @@ const setUp = Effect.gen(function* () {
     branches,
     launched,
     races,
+    continued,
     newThreadId,
   };
 });
 
 it.live("starts a new chat with the files of the step, and leaves the old one alone", () =>
   Effect.gen(function* () {
-    const { cwd, tree, chat, good, branches, launched, newThreadId } = yield* setUp;
+    const { cwd, tree, chat, good, branches, launched, continued, newThreadId } = yield* setUp;
     const { refs: _refs, worktrees: _worktrees, ...before } = personsGitState(cwd);
     const input = { ...chat, itemId: good, newThreadId, instructions: "Try it differently" };
     assert.deepEqual(yield* branches.branch(scope, input), { threadId: newThreadId });
@@ -123,6 +130,9 @@ it.live("starts a new chat with the files of the step, and leaves the old one al
     assert.equal(NodeFS.readFileSync(NodePath.join(tree, "new.txt"), "utf8"), "untracked\n");
     assert.equal(gitIn(tree, "rev-parse", "HEAD"), gitIn(cwd, "rev-parse", "HEAD"));
     assert.equal(launched[0]!.workspaceStrategy.type, "existing_worktree");
+    assert.equal(continued[0]!.source, chat.threadId);
+    assert.equal(continued[0]!.copy, tree);
+    assert.equal(gitIn(cwd, "show", `${continued[0]!.files}:a.txt`), "good\n");
     assert.match(launched[0]!.initialMessage!.text, /^Try it differently\n[^]*1\. write good$/);
     const { refs: _r, worktrees: _w, ...after } = personsGitState(cwd);
     assert.deepEqual(after, before);

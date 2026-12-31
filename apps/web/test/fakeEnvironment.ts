@@ -726,6 +726,7 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly nativeTerminalAgents?: ReadonlyArray<NativeTerminalAgent>;
     readonly goals?: boolean;
+    readonly resultHome?: boolean;
     readonly dshInstalled?: boolean;
     readonly reviewOrder?: boolean;
     readonly taughtTasks?: boolean;
@@ -768,6 +769,7 @@ export function installFakeEnvironment(
         ...(options?.runSteps === undefined ? {} : { runSteps: options.runSteps }),
         ...(options?.plainWordSearch === true ? { plainWordSearch: true } : {}),
         ...(options?.chooseName === true ? { chooseName: true } : {}),
+        ...(options?.resultHome === true ? { resultHome: true } : {}),
         ...(options?.terminalHost === undefined ? {} : { terminalHost: options.terminalHost }),
         ...(options?.nativeTerminalAgents === undefined
           ? {}

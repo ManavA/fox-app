@@ -8,6 +8,7 @@ import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ResultHome from "../home/ResultHome.ts";
 import * as FoxWorkspace from "../project/FoxWorkspace.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -25,6 +26,7 @@ export const layerReviewOrder = (input: {
   readonly baseDir: string;
   readonly fox?: Pick<FoxWorkspace.FoxWorkspace["Service"], "inspect" | "answer">;
   readonly turnDiff?: string;
+  readonly chatDiff?: string;
 }) => {
   const config = ServerConfig.layerTest(input.workspaceRoot, input.baseDir);
   const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -59,6 +61,16 @@ export const layerReviewOrder = (input: {
           inspect: () => missing,
           answer: () => missing,
           ...input.fox,
+        }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- What a chat changed is the input; working it out has its own tests.
+        Layer.mock(ResultHome.ResultHome)({
+          chatChanges: () =>
+            Effect.succeed({
+              files: [],
+              patch: input.chatDiff ?? "",
+              truncated: false,
+              known: true,
+            }),
         }),
         Layer.succeed(CheckpointDiffQuery.CheckpointDiffQuery, {
           getTurnDiff: ({ threadId, fromTurnCount, toTurnCount }) =>

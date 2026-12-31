@@ -15,6 +15,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import * as ResultHome from "../home/ResultHome.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -47,6 +48,7 @@ export const make = Effect.gen(function* () {
   const checkpointStore = yield* CheckpointStore.CheckpointStore;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const swarms = yield* Swarms.Swarms;
+  const home = yield* ResultHome.ResultHome;
   const git = yield* VcsProcess.VcsProcess;
   const random = yield* SecureRandom.SecureRandom;
   const lock = yield* Semaphore.make(1);
@@ -114,6 +116,12 @@ export const make = Effect.gen(function* () {
           if (!restored)
             return yield* RunSteps.stepsError("no_snapshot", "The files of this step are gone.");
         }
+        yield* home.continueFrom({
+          source: input.threadId,
+          threadId: input.newThreadId,
+          copy: worktree.path,
+          files: place.ref,
+        });
         const text = handoverMessage({
           instructions: input.instructions,
           step: step.number,

@@ -259,6 +259,36 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         idleTtlMs: 0,
       }),
     },
+    home: {
+      status: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:home:status",
+        tag: WS_METHODS.homeStatus,
+      }),
+      folder: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:home:folder",
+        tag: WS_METHODS.homeFolder,
+      }),
+      chatChanges: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:home:chat-changes",
+        tag: WS_METHODS.homeChatChanges,
+      }),
+      add: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:home:add",
+        tag: WS_METHODS.homeAdd,
+      }),
+      undo: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:home:undo",
+        tag: WS_METHODS.homeUndo,
+      }),
+      fit: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:home:fit",
+        tag: WS_METHODS.homeFit,
+      }),
+      removeCopy: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:home:remove-copy",
+        tag: WS_METHODS.homeRemoveCopy,
+      }),
+    },
     swarm: {
       raceStart: createEnvironmentRpcCommand(runtime, {
         label: "environment-data:race:start",
@@ -267,6 +297,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       raceAction: createEnvironmentRpcCommand(runtime, {
         label: "environment-data:race:action",
         tag: WS_METHODS.raceAction,
+      }),
+      stop: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:swarm:stop",
+        tag: WS_METHODS.swarmStop,
       }),
       subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
         label: "environment-data:swarm",

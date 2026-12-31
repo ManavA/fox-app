@@ -111,10 +111,13 @@ type LiveChatActivityProps = {
 function useLiveChatActivity(props: LiveChatActivityProps, short: boolean) {
   const gt = useGT();
   const messages = useMessages();
-  const streamed = useAgentActivity(
+  const latest = useAgentActivity(
     props.status === null ? props.threadRef : null,
     props.startedAt === null ? 0 : Date.parse(props.startedAt),
   );
+  // Fox's own step before the turn stays the latest line until the agent reports one.
+  const streamed =
+    latest?.kind === "command" && latest.text === "Preparing workspace" ? null : latest;
   const selectActivity = (rows: Parameters<typeof selectLiveActivityFallback>[0]) =>
     selectLiveActivityFallback(rows, props.runId);
   const fallback = useQuietThreadVisibleTurnItemsValue(

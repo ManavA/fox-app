@@ -38,7 +38,6 @@ import { WORKTREE_SETUP_STAGE_ORDER } from "@t3tools/contracts/worktreeSetup";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -72,7 +71,6 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
-import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -82,6 +80,7 @@ import { LinkedWork, WorkOrigin } from "../auth/WorkOrigin.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import * as CopyStart from "../home/copyStart.ts";
 import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
@@ -103,6 +102,8 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly startFromOrigin?: boolean | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
+      readonly includeChanges?: boolean | undefined;
+      readonly snapshot?: string | undefined;
     };
 
 export interface ThreadLaunchInitialMessage {
@@ -398,10 +399,10 @@ const make = Effect.gen(function* () {
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const eventSink = yield* EventSink.EventSinkV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const taskFolders = yield* TaskFolders.TaskFolders;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const copyStart = yield* Effect.serviceOption(CopyStart.CopyStart);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
@@ -463,46 +464,6 @@ const make = Effect.gen(function* () {
     (message?.createdBy ?? thread.createdBy) === "agent"
       ? { askedByAgent: { threadId: message?.senderThreadId } }
       : {};
-
-  const recordBranchRenameFailure = Effect.fn("ThreadLaunchService.recordBranchRenameFailure")(
-    function* (threadId: ThreadId, runId: RunId, branch: string, cause: Cause.Cause<unknown>) {
-      const error = Cause.squash(cause);
-      const now = yield* DateTime.now;
-      yield* eventSink.write({
-        events: [
-          {
-            id: yield* ids.allocate.event({ threadId }),
-            type: "turn-item.updated",
-            threadId,
-            runId,
-            occurredAt: now,
-            payload: {
-              id: ids.derive.runSignalTurnItem({ runId, signal: "branch-rename" }),
-              threadId,
-              runId,
-              nodeId: null,
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              // EventSink allocates the real position, after the run's existing items.
-              ordinal: 0,
-              status: "completed",
-              title: "Branch not renamed",
-              startedAt: now,
-              completedAt: now,
-              updatedAt: now,
-              type: "system_notice",
-              message: `Could not rename the worktree branch, so it stays ${branch}. ${error instanceof Error ? error.message : String(error)}`,
-            },
-          },
-        ],
-      });
-    },
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Could not record the branch rename failure", { cause }),
-    ),
-  );
 
   const readReceipt = (input: ThreadLaunchInput, commandId: CommandId) =>
     receipts
@@ -894,8 +855,30 @@ const make = Effect.gen(function* () {
         const requestedBaseRef = input.workspaceStrategy.baseRef;
         let startRef = requestedBaseRef;
         let baseRefName = requestedBaseRef;
+        let snapshot = projectIsRepository ? input.workspaceStrategy.snapshot : undefined;
+        if (
+          projectIsRepository &&
+          Option.isSome(copyStart) &&
+          (snapshot !== undefined || input.workspaceStrategy.includeChanges === true)
+        ) {
+          snapshot ??= (yield* copyStart.value
+            .present(project.workspaceRoot, threadId)
+            .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)))).commit;
+          const head = yield* copyStart.value
+            .headOf(project.workspaceRoot, snapshot)
+            .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+          startRef = head ?? snapshot;
+          baseRefName =
+            (head === null
+              ? null
+              : yield* git
+                  .currentBranch(project.workspaceRoot)
+                  .pipe(Effect.orElseSucceed(() => null))) ?? startRef;
+        }
         const remote =
-          input.workspaceStrategy.startFromOrigin === true && projectIsRepository
+          snapshot === undefined &&
+          input.workspaceStrategy.startFromOrigin === true &&
+          projectIsRepository
             ? yield* git
                 .resolveWorktreeBaseRemote({
                   cwd: project.workspaceRoot,
@@ -1127,6 +1110,18 @@ const make = Effect.gen(function* () {
         branch = worktree.refName;
         createdWorktreePath = worktreePath;
         createdBranch = branch;
+        if (projectIsRepository && Option.isSome(copyStart)) {
+          yield* copyStart.value.begin({ threadId, copy: worktreePath, snapshot }).pipe(
+            Effect.catch((error) =>
+              snapshot === undefined
+                ? Effect.logWarning("Could not note what a copy started from", {
+                    threadId,
+                    detail: error.detail,
+                  })
+                : Effect.fail(mapError(input, "provision-worktree", threadId)(error)),
+            ),
+          );
+        }
         yield* setupTracker.update(threadId, (snapshot) => ({
           ...snapshot,
           worktreePath,
@@ -1276,13 +1271,7 @@ const make = Effect.gen(function* () {
               threadId,
               oldBranch,
               cause,
-            }).pipe(
-              Effect.andThen(
-                runId === null || Cause.hasInterruptsOnly(cause)
-                  ? Effect.void
-                  : recordBranchRenameFailure(threadId, runId, oldBranch, cause),
-              ),
-            ),
+            }),
           ),
           Effect.forkIn(preparationScope),
         );

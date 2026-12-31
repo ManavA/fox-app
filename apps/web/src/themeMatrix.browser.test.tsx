@@ -268,6 +268,25 @@ const question = waiting("question", "Choose the north ridge path", questionId, 
     },
   ],
 });
+const ownCopy: FakeThread = {
+  ...threadWithHistory("own-copy", 1),
+  title: "Redraw the creek crossing",
+  worktreePath: "/workspace/render-copy",
+};
+const homeStatus = (threadId: ThreadId) => ({
+  state: threadId === ownCopy.id ? ("clash" as const) : ("none" as const),
+  files: 3,
+  lines: 12,
+  clashes: [
+    { path: "src/route.ts", reason: "lines" as const },
+    { path: "maps/creek.svg", reason: "present" as const },
+  ],
+  leftOut: [],
+  commitBlock: null,
+  added: null,
+  target: null,
+  copyExists: true,
+});
 const others = [
   "Mark the ridge junction",
   "Review the summit distances and compare them with the survey",
@@ -337,7 +356,7 @@ const GOAL_TURNS: ReadonlyArray<GoalTurn> = (
   missing: ["trail-map build --print fails"],
   next,
 }));
-const THREADS = [chat, approval, question, goalChat, ...others].map(recent);
+const THREADS = [chat, approval, question, goalChat, ownCopy, ...others].map(recent);
 
 interface Scene {
   readonly path: string;
@@ -390,6 +409,15 @@ const SCENES: Record<string, Scene> = {
     open: async () => {
       document.querySelector<HTMLElement>('[data-chat-provider-model-picker="true"]')!.click();
       await expect.element(page.getByText("Lightweight tasks")).toBeVisible();
+    },
+  },
+  changes: {
+    front: '[data-workspace-pane][aria-label^="Changes"]',
+    path: `/${ENVIRONMENT_ID}/${ownCopy.id}`,
+    ready: "Redraw the creek crossing",
+    open: async () => {
+      await pane("Changes");
+      await expect.element(page.getByText("Let the agent fit it")).toBeVisible();
     },
   },
   terminal: {
@@ -617,12 +645,32 @@ it.each(Object.entries(SCENES))(
         ],
       },
     );
+    using _status = answerRpc(WS_METHODS.homeStatus, ({ threadId }: { threadId: ThreadId }) =>
+      Effect.succeed(homeStatus(threadId)),
+    );
+    using _changes = answerRpc(WS_METHODS.homeChatChanges, () =>
+      Effect.succeed({
+        files: [
+          {
+            path: "src/route.ts",
+            additions: 1,
+            deletions: 1,
+            sharedWith: [{ threadId: chat.id, title: chat.title }],
+          },
+        ],
+        patch:
+          "diff --git a/src/route.ts b/src/route.ts\n--- a/src/route.ts\n+++ b/src/route.ts\n@@ -1,2 +1,2 @@\n-const distance = 6.1;\n+const distance = 6.4;\n export { distance };\n",
+        truncated: false,
+        known: true,
+      }),
+    );
     using _environment = installFakeEnvironment(THREADS, {
       providers: PROVIDERS,
       acceptCommands: true,
       goals: true,
       taughtTasks: scene.tasks !== undefined,
       runSteps: true,
+      resultHome: true,
       settings: { favorites: [{ provider: "codex", model: "gpt-5.5" }] },
     });
     const failures = new Map<string, string[]>();

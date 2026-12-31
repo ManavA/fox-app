@@ -18,7 +18,7 @@ const ReviewOrderTurn = Schema.Struct({
 
 export const ReviewOrderInput = Schema.Struct({
   cwd: NonBlankString,
-  sourceKind: Schema.Literals(["working-tree", "branch-range", "commit", "turn"]),
+  sourceKind: Schema.Literals(["working-tree", "branch-range", "commit", "turn", "chat"]),
   baseRef: ReviewDiffPreviewInput.fields.baseRef,
   commitSha: ReviewDiffPreviewInput.fields.commitSha,
   turn: Schema.optionalKey(ReviewOrderTurn),
