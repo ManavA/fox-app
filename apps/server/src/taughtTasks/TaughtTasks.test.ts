@@ -42,6 +42,7 @@ import * as SavedSkills from "../savedSkills/SavedSkills.ts";
 import * as SkillLearning from "../savedSkills/SkillLearning.ts";
 import { samples } from "./sampleTasks.testkit.ts";
 import * as Ws from "../ws.ts";
+import { listMemoryWork } from "../background/memoryWork.ts";
 import * as TaughtTasks from "./TaughtTasks.ts";
 import { type Change, handsFor, person, type TestApp } from "./TestApp.testkit.ts";
 
@@ -516,5 +517,28 @@ it.effect("tries a task one step at a time and stops where the person stops", ()
     expect((yield* tasks.run({ task: { draft }, values: [], stepwise: true })).status).toBe(
       "running",
     );
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("a recording, its unsaved steps and a run count as work that a restart would lose", () =>
+  Effect.gen(function* () {
+    const world = yield* setup(sample("reminder").make({}));
+    const { tasks, until } = world;
+    const titles = Effect.map(listMemoryWork, (work) => work.map(({ title }) => title));
+    expect(yield* titles).toEqual([]);
+    yield* tasks.record("start");
+    expect(yield* titles).toEqual(["Recording of a task"]);
+    yield* tasks.record("discard");
+    expect(yield* titles).toEqual([]);
+
+    const draft = yield* teach(world, sample("reminder"));
+    expect(yield* titles).toEqual(["Unsaved task"]);
+    const run = yield* tasks.run({ task: { draft }, values: [], stepwise: true });
+    yield* until(({ run }) => run?.status === "next");
+    expect(yield* titles).toEqual(["Trial of a task", "Unsaved task"]);
+    yield* tasks.answer({ run: run.id, answer: "stop" });
+    expect(yield* titles).toEqual(["Unsaved task"]);
+    yield* TestClock.adjust("25 hours");
+    expect(yield* titles).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

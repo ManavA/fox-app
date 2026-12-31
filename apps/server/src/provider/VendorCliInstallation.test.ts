@@ -17,6 +17,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { listMemoryWork } from "../background/memoryWork.ts";
 import * as VendorCliInstallation from "./VendorCliInstallation.ts";
 
 const testLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -125,7 +126,12 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
       yield* spawner.exitCode(ChildProcess.make("mkfifo", [`${home}/ready`]));
       const started = yield* service.start({ driver: "antigravity", env });
       const pid = Number((yield* fs.readFileString(`${home}/ready`)).trim());
+      assert.deepEqual(
+        (yield* listMemoryWork).map(({ title }) => title),
+        ["Installation of Antigravity"],
+      );
       const cancelled = yield* service.cancel("antigravity", started.operationId!);
+      assert.deepEqual(yield* listMemoryWork, []);
       assert.strictEqual(cancelled.phase, "cancelled");
       assert.strictEqual((yield* finished("antigravity", started.operationId)).phase, "cancelled");
       assert.throws(() => process.kill(pid, 0));

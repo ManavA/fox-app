@@ -20,6 +20,7 @@ import {
 } from "@t3tools/contracts/taughtTasks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { stepWords, stepWordsWithoutText, taskWithoutTyped } from "@t3tools/shared/taughtTaskWords";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -36,6 +37,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { addMemoryWork, type HeldWork } from "../background/memoryWork.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as TaskRecorder from "../computerControl/TaskRecorder.ts";
 import * as ServerConfig from "../config.ts";
@@ -109,6 +111,7 @@ const decodeFailed = Schema.decodeUnknownOption(
 const ENDED: ReadonlySet<TaskRun["status"]> = new Set(["done", "failed", "stopped"]);
 
 interface Recording {
+  readonly since: number;
   readonly items: Array<RecordedItem>;
   paused: boolean;
   keep: boolean;
@@ -118,6 +121,8 @@ const isStopped = Schema.is(TaskStopped);
 const isSkillError = Schema.is(SavedSkillError);
 
 interface Running {
+  readonly since: number;
+  readonly savedName: string | undefined;
   readonly task: TaughtTask;
   readonly caller: ComputerControl.ComputerCaller;
   state: TaskRun;
@@ -152,6 +157,7 @@ const make = Effect.gen(function* () {
 
   let recording: Recording | undefined;
   let draft: TaughtTask | null = null;
+  let draftAt = 0;
   let running: Running | undefined;
   let runs = 0;
 
@@ -199,7 +205,10 @@ const make = Effect.gen(function* () {
 
   const ended = Effect.fnUntraced(function* (kept: Recording) {
     recording = undefined;
-    if (kept.keep) draft = readRecording(kept.items, yield* today, system);
+    if (kept.keep) {
+      draft = readRecording(kept.items, yield* today, system);
+      draftAt = yield* Clock.currentTimeMillis;
+    }
     yield* changed;
   });
 
@@ -207,7 +216,12 @@ const make = Effect.gen(function* () {
     if (recording !== undefined) return yield* refuse("busy", "Fox is recording already.");
     if (running !== undefined && !ENDED.has(running.state.status))
       return yield* refuse("busy", "A task is running. Stop it first.");
-    const kept: Recording = { items: [], paused: false, keep: true };
+    const kept: Recording = {
+      since: yield* Clock.currentTimeMillis,
+      items: [],
+      paused: false,
+      keep: true,
+    };
     yield* recorder.start({
       item: (raw) =>
         Effect.suspend(() => {
@@ -360,7 +374,10 @@ const make = Effect.gen(function* () {
     if (problem !== undefined) return yield* refuse("invalid", problem);
 
     // The edited steps are the draft now, so nothing is lost and a trial can add to them.
-    if ("draft" in input.task) draft = input.task.draft;
+    if ("draft" in input.task) {
+      draft = input.task.draft;
+      draftAt = yield* Clock.currentTimeMillis;
+    }
     const id = `run${++runs}`;
     const name = saved?.name ?? "Trial";
     const caller = from ?? {
@@ -370,6 +387,8 @@ const make = Effect.gen(function* () {
       latestUserAuthoredMessageAt: yield* DateTime.now,
     };
     const own: Running = {
+      since: yield* Clock.currentTimeMillis,
+      savedName: saved?.name,
       task,
       caller,
       state: { id, name, status: "running", done: 0 },
@@ -489,6 +508,14 @@ const make = Effect.gen(function* () {
     return own.state;
   });
 
+  yield* addMemoryWork(() => {
+    const work: Array<HeldWork> = [];
+    if (recording !== undefined) work.push({ holder: "task-recording", since: recording.since });
+    if (running !== undefined && !ENDED.has(running.state.status))
+      work.push({ holder: "task-run", subject: running.savedName, since: running.since });
+    if (draft !== null) work.push({ holder: "task-draft", since: draftAt });
+    return work;
+  });
   yield* Effect.addFinalizer(() =>
     recording === undefined ? Effect.void : Effect.ignore(recorder.stop),
   );

@@ -182,3 +182,19 @@ it("offers the sample once to a person who already uses Fox", async () => {
   await expect.element(offer).not.toBeInTheDocument();
   expect(localStorage.getItem("fox:sample-tour-offered:v1")).toBe("true");
 });
+
+it("leaves the open side menu of a phone free", async () => {
+  await page.viewport(390, 800);
+  await using _app = await open("/help");
+  openSampleTour({ step: "memory", chat: chat.id, chats: [chat.id] });
+  await expect.element(card.getByText("Save a note")).toBeVisible();
+  await page
+    .getByRole("button", { name: /sidebar/i })
+    .first()
+    .click();
+  await vi.waitFor(() =>
+    expect(
+      getComputedStyle(document.querySelector('[aria-label="Sample project tour"]')!).visibility,
+    ).toBe("hidden"),
+  );
+});

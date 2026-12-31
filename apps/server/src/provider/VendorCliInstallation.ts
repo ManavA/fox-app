@@ -27,6 +27,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { holdsUpdate } from "../background/memoryWork.ts";
 
 export class VendorCliInstallationError extends Schema.TaggedError<VendorCliInstallationError>()(
   "VendorCliInstallationError",
@@ -418,6 +419,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         // Uninterruptible outside `run`, so the bookkeeping always finishes.
         const fiber = yield* Effect.forkIn(
           Effect.interruptible(run).pipe(
+            holdsUpdate("agent-install", name),
             Effect.onError((cause) =>
               settle(
                 Cause.hasInterruptsOnly(cause)

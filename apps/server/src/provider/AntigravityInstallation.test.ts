@@ -25,6 +25,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { listMemoryWork } from "../background/memoryWork.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import { type AntigravityCliReleaseAsset } from "./antigravityCliRelease.ts";
@@ -935,11 +936,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
       const started = yield* installation.start;
       yield* Deferred.await(entered);
       expect((yield* installation.state).phase).toBe(phase);
+      expect(yield* listMemoryWork).toMatchObject([{ title: "Installation of Antigravity" }]);
       expect(
         (yield* installation.cancel(started.operationId ?? "missing-operation-id")).phase,
       ).toBe("cancelled");
       yield* Deferred.await(interrupted);
       yield* Deferred.await(stagingReleased);
+      expect(yield* listMemoryWork).toEqual([]);
       yield* expectPreviousRelease(installation);
       expect(validations).toHaveLength(phase === "verifying" ? 1 : 0);
       expect(yield* fs.readDirectory(path.join(installation.managedDirectory, "versions"))).toEqual(

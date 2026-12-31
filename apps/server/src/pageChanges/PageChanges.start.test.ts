@@ -31,6 +31,7 @@ const START = { name: "Web", command: "npm start", previewUrl: "http://localhost
 const setup = Effect.fnUntraced(function* (options: {
   readonly status: (cwd: string, count: number) => Effect.Effect<string>;
   readonly cleanUp?: Effect.Effect<void>;
+  readonly hasCopy?: (chat: ThreadId) => boolean;
 }) {
   const events = yield* Queue.unbounded<unknown>();
   const looks = new Map<string, number>();
@@ -52,7 +53,7 @@ const setup = Effect.fnUntraced(function* (options: {
           getThreadShell: (threadId: ThreadId) =>
             Effect.succeed({
               projectId: ProjectId.make("project"),
-              worktreePath: `/${threadId}`,
+              worktreePath: (options.hasCopy?.(threadId) ?? true) ? `/${threadId}` : null,
               latestRunId: RunId.make(`run:${threadId}`),
             }),
           streamReactorEvents: () => Stream.fromQueue(events),
@@ -102,7 +103,7 @@ const setup = Effect.fnUntraced(function* (options: {
     Layer.provide(NodeServices.layer),
   );
   const changes = Context.get(yield* Layer.build(layer), PageChanges.PageChanges);
-  const run = (chat: string, status: "running" | "completed") =>
+  const run = (chat: string, status: "preparing" | "starting" | "running" | "completed") =>
     Queue.offer(events, {
       type: "run.updated",
       threadId: ThreadId.make(chat),
@@ -157,5 +158,23 @@ it.live("starts while old checkouts are still being removed, and makes no new on
     yield* Deferred.succeed(release, undefined);
     yield* Fiber.join(comparing).pipe(Effect.timeout("5 seconds"));
     assert.include(calls, "pageChanges.checkout");
+  }).pipe(Effect.scoped),
+);
+
+it.live("does not take the project folder for the start of a chat whose copy is still made", () =>
+  Effect.gen(function* () {
+    let isCopied = false;
+    const read = yield* Queue.unbounded<string>();
+    const { run } = yield* setup({
+      hasCopy: (chat) => isCopied || chat === "other",
+      status: (cwd) => Effect.as(Queue.offer(read, cwd), ""),
+    });
+    yield* run("copied", "preparing");
+    // Another chat's start shows that the first event was handled.
+    yield* run("other", "running");
+    const first = yield* Queue.take(read);
+    isCopied = true;
+    yield* run("copied", "starting");
+    assert.deepEqual([first, yield* Queue.take(read)], ["/other", "/copied"]);
   }).pipe(Effect.scoped),
 );

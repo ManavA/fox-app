@@ -51,6 +51,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+import { type HeldWork, listMemoryWork, MemoryWork } from "../background/memoryWork.ts";
 import * as AgentSessionImporter from "./AgentSessionImporter.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
@@ -1143,6 +1144,7 @@ it.effect("releases the ACP import lock when a native session never answers", ()
 
     const importing = yield* importHistory.pipe(Effect.flip, Effect.forkChild);
     yield* Deferred.await(opened);
+    expect(yield* listMemoryWork).toMatchObject([{ holder: "chat-import" }]);
     // Any other ACP import or delete waits for the same lock.
     const next = yield* coordinator
       .withSessionMutation(Effect.succeed("next"))
@@ -1592,5 +1594,26 @@ it.effect("adds a newer, shorter branch as a second chat", () =>
         existingCount: 1,
       });
     }
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("every import of chats holds back an update until it is done", () =>
+  Effect.gen(function* () {
+    const held: Array<string> = [];
+    class Readers extends Set<() => ReadonlyArray<HeldWork>> {
+      override add(read: () => ReadonlyArray<HeldWork>) {
+        held.push(...read().map(({ holder }) => holder));
+        return super.add(read);
+      }
+    }
+    const readers = new Readers();
+    const importer = yield* makeImporter([candidate(CODEX_MODEL_SELECTION, "held")]);
+    yield* importer.run.pipe(
+      Effect.andThen(Stream.runDrain(importer.importPeriod)),
+      Effect.andThen(importer.importWebChats({ projectId, chats: [webChat()] })),
+      Effect.provideService(MemoryWork, readers),
+    );
+    expect(held).toEqual(["chat-import", "chat-import", "chat-import"]);
+    expect(readers.size).toBe(0);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );

@@ -72,6 +72,9 @@ const KEEP_FREE = [
 ].join(", ");
 const ASKS_FIRST = '[data-slot="dialog-popup"], [data-slot="command-dialog-popup"]';
 
+/** On a phone the side menu lies over the page. */
+const SIDE_MENU = '[data-mobile="true"][data-open]';
+
 const boxOf = (element: Element): Box => {
   const { left, top, width, height } = element.getBoundingClientRect();
   return { left, top, width, height };
@@ -101,6 +104,7 @@ interface Seen {
   /** Null shows a bar at the lower edge. */
   readonly place: Pick<Box, "left" | "top"> | null;
   readonly isCovered: boolean;
+  readonly isTargetCovered: boolean;
 }
 
 /** Follows the control that the step is about, and sees what opened on the page. */
@@ -147,8 +151,10 @@ function useSeen(
         isBar = looksWithoutPlace > 2;
         place = isBar ? null : (free ?? place);
       }
-      const isCovered = findTarget(ASKS_FIRST) !== null || (place === null && !isBar);
-      const next: Seen = { target, place, isCovered };
+      const isTargetCovered = findTarget(SIDE_MENU) !== null;
+      const isCovered =
+        findTarget(ASKS_FIRST) !== null || (!isBar && (place === null || isTargetCovered));
+      const next: Seen = { target, place, isCovered, isTargetCovered };
       setSeen((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
       document.documentElement.style.setProperty(
         "--tour-bar",
@@ -507,7 +513,7 @@ function TourCard({ tour }: { readonly tour: Tour }) {
 
   return (
     <>
-      {seen?.target && !isHidden ? (
+      {seen?.target && !isHidden && !seen.isTargetCovered ? (
         <div
           aria-hidden
           className="pointer-events-none fixed z-[60] rounded-lg bg-primary/15"

@@ -1,11 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import type { TerminalSummary } from "@t3tools/contracts/terminal";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { HOLDS_AT_MOST_MS, holdsUpdate } from "./memoryWork.ts";
 import * as RunningWork from "./RunningWork.ts";
 
 const at = "2026-12-30T10:00:00.000Z";
@@ -126,5 +129,36 @@ it.effect("after the day, an update waits for turns and what agents wait for, ol
       { kind: "chat", title: "Wait for the build", since: at },
       { kind: "agent", title: "Codex" },
     ]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("work that is only in memory holds back a restart and an update, for a day at most", () =>
+  Effect.gen(function* () {
+    terminals = [];
+    const named = { kind: "agent", title: "Installation of Codex", holder: "agent-install" };
+    const both = Effect.all([RunningWork.list, RunningWork.listTurns]);
+    const hung = yield* Effect.never.pipe(
+      holdsUpdate("agent-install", "Codex"),
+      // The same install as a part of another one is named once.
+      holdsUpdate("agent-install", "Codex"),
+      Effect.forkChild({ startImmediately: true }),
+    );
+    expect(yield* both).toEqual([
+      [{ ...named, subject: "Codex" }],
+      [{ ...named, subject: "Codex", since: "1970-01-01T00:00:00.000Z" }],
+    ]);
+    yield* TestClock.adjust(HOLDS_AT_MOST_MS - 1);
+    expect(yield* both).toMatchObject([[named], [named]]);
+    yield* TestClock.adjust(1);
+    expect(yield* both).toEqual([[], []]);
+
+    yield* Fiber.interrupt(hung);
+    const next = yield* Effect.never.pipe(
+      holdsUpdate("chat-import"),
+      Effect.forkChild({ startImmediately: true }),
+    );
+    expect(yield* RunningWork.list).toMatchObject([{ title: "Import of chats" }]);
+    yield* Fiber.interrupt(next);
+    expect(yield* both).toEqual([[], []]);
   }).pipe(Effect.provide(layer)),
 );

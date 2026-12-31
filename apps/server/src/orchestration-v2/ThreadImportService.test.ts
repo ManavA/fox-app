@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { listMemoryWork } from "../background/memoryWork.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import { OrchestratorDispatchError } from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -285,6 +286,10 @@ it.effect("an import whose request is cut finishes once, and a retry gets its ou
         const cut = yield* Effect.forkChild(imports.importThread(move));
         yield* Deferred.await(started);
         yield* Fiber.interrupt(cut);
+        assert.deepEqual(
+          (yield* listMemoryWork).map(({ holder }) => holder),
+          ["chat-import"],
+        );
         const waiting = yield* Effect.forkChild(Effect.result(imports.importThread(move)), {
           startImmediately: true,
         });
@@ -294,6 +299,7 @@ it.effect("an import whose request is cut finishes once, and a retry gets its ou
           yield* Effect.result(imports.importThread(move)),
         ];
         assert.equal(yield* Ref.get(checkouts), 1);
+        assert.deepEqual(yield* listMemoryWork, []);
         return outcomes;
       });
 

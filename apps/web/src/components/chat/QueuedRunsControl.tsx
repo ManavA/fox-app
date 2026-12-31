@@ -165,6 +165,8 @@ export function QueuedRunsControl({
       startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
       serverIndex,
+      waitsForUpdate:
+        workflow?.canSendNow === true && run.waitsForUpdate === true && run.queueHeld !== true,
       text,
       // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
       editable: context?.guest === undefined,
@@ -187,6 +189,7 @@ export function QueuedRunsControl({
       startsOwnTurn: false,
       stopBlocksPromotion: false,
       serverIndex: null,
+      waitsForUpdate: false,
       text: message.text,
       editable: true,
       attachments: [] as ReadonlyArray<ContractChatAttachment>,
@@ -389,6 +392,11 @@ export function QueuedRunsControl({
                     )}
                   </span>
                 ) : null}
+                {item.waitsForUpdate && !isEditing ? (
+                  <span className="px-1">
+                    <T>Runs after the update</T>
+                  </span>
+                ) : null}
                 {canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) && !isEditing ? (
                   <>
                     <SharedTooltipTrigger
@@ -422,7 +430,7 @@ export function QueuedRunsControl({
                         }}
                       >
                         <ArrowUpIcon />
-                        <T>Send now</T>
+                        {item.waitsForUpdate ? <T>Run now, update later</T> : <T>Send now</T>}
                         {item.serverIndex === 0 && steerShortcutKeyParts ? (
                           <span aria-hidden className="inline-flex pointer-coarse:hidden">
                             <KbdGroup>

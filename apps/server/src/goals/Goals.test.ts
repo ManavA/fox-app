@@ -6,6 +6,7 @@ import {
   MessageId,
   ProjectId,
   ProviderTurnId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -36,6 +37,8 @@ import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeA
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { FolderPrograms } from "../orchestration-v2/FolderPrograms.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as DesktopHandoff from "../desktopHandoff.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { layer as processRunnerLayer } from "../processRunner.ts";
@@ -101,6 +104,7 @@ const makeMachine = Effect.fnUntraced(function* (options: {
   readonly agents?: ReadonlyArray<typeof claude>;
   readonly files?: Readonly<Record<string, string>>;
   readonly workerLimit?: number;
+  readonly refusesInterrupt?: boolean;
 }) {
   const agents = options.agents ?? [claude, codex];
   const fs = yield* FileSystem.FileSystem;
@@ -240,6 +244,7 @@ const makeMachine = Effect.fnUntraced(function* (options: {
   });
   const isReview = (entry: McpToolkitSupport.ScriptedStartedTurn) => entry.turn.threadId !== chat;
   const power = { hot: false };
+  const update = DesktopHandoff.make();
   const seen: Array<Turn> = [];
   const reviews: Array<Turn> = [];
   yield* Effect.forkScoped(
@@ -279,6 +284,20 @@ const makeMachine = Effect.fnUntraced(function* (options: {
     });
   const server = () =>
     Goals.layer.pipe(
+      Layer.provide(
+        Layer.effect(
+          ThreadManagement.ThreadManagementService,
+          Effect.map(ThreadManagement.ThreadManagementService, (threads) => ({
+            ...threads,
+            dispatch: (input: Parameters<typeof threads.dispatch>[0]) =>
+              threads.dispatch(
+                options.refusesInterrupt === true && input.type === "run.interrupt"
+                  ? { ...input, runId: RunId.make("no-such-run") }
+                  : input,
+              ),
+          })),
+        ),
+      ),
       Layer.provide(processRunnerLayer),
       Layer.provide(
         BackgroundPolicy.layer.pipe(
@@ -357,10 +376,11 @@ const makeMachine = Effect.fnUntraced(function* (options: {
       ),
       // The orchestrator looks here for the agents that may go on after a limit.
       Layer.provide(ProviderRegistryMock.layer(agents.map(provider))),
+      Layer.provide(Layer.succeed(DesktopHandoff.DesktopHandoff, update)),
       Layer.provideMerge(NodeServices.layer),
       Layer.fresh,
     );
-  return { cwd, write, seen, reviews, power, server, databaseLayer };
+  return { cwd, write, seen, reviews, power, update, server, databaseLayer };
 });
 type Machine = Effect.Success<ReturnType<typeof makeMachine>>;
 
@@ -939,6 +959,153 @@ it.live("a racer that waits for its place still starts when a pause ends the cha
         race: ["working", "working"],
         workers: ["One stopped"],
       });
+    }).pipe(Effect.scoped, Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const queuedRuns = Effect.gen(function* () {
+  const { runs } = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(chat);
+  return runs.filter(({ status }) => status === "queued");
+});
+
+it.live("the clock stands still while the person's first message waits for an update", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeMachine({
+      work: ({ write }) => write("result.txt", "ok").pipe(Effect.as({})),
+    });
+    yield* Effect.gen(function* () {
+      yield* machine.update.hold;
+      yield* begin(machine);
+      const { goal } = yield* until(({ goal }) => goal.held);
+      expect(goal).toMatchObject({ status: "working", workingSince: null });
+      yield* machine.update.needs(chat);
+      expect((yield* over).goal).toMatchObject({ status: "reached", turns: 1 });
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a message that waits for an update stops the clock, and goes with a pause", () =>
+  Effect.gen(function* () {
+    const ready = yield* Deferred.make<void>();
+    const machine = yield* makeMachine({
+      work: ({ n, write }) =>
+        n === 1
+          ? Deferred.await(ready).pipe(Effect.as({}))
+          : write("result.txt", "ok").pipe(Effect.as({})),
+    });
+    yield* Effect.gen(function* () {
+      const { goalId } = yield* begin(machine);
+      const goals = yield* Goals.Goals;
+      yield* machine.update.hold;
+      yield* Deferred.succeed(ready, undefined);
+      const { goal } = yield* until(({ goal }) => goal.held);
+      expect(goal).toMatchObject({ status: "working", workingSince: null });
+      expect(yield* queuedRuns).toHaveLength(1);
+
+      yield* goals.act({ goalId, action: { type: "pause" } });
+      expect(yield* queuedRuns).toEqual([]);
+      yield* goals.act({ goalId, action: { type: "resume" } });
+      yield* until(({ goal }) => goal.held);
+      expect(yield* queuedRuns).toHaveLength(1);
+
+      yield* machine.update.needs(chat);
+      expect((yield* over).goal).toMatchObject({ status: "reached", turns: 2 });
+      expect(machine.seen).toHaveLength(2);
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["stop", "edit"] as const)("%s takes back a message that waits for an update", (way) =>
+  Effect.gen(function* () {
+    const ready = yield* Deferred.make<void>();
+    const machine = yield* makeMachine({ work: () => Deferred.await(ready).pipe(Effect.as({})) });
+    yield* Effect.gen(function* () {
+      const goal = yield* begin(machine);
+      const goals = yield* Goals.Goals;
+      yield* machine.update.hold;
+      yield* Deferred.succeed(ready, undefined);
+      yield* seen(() => machine.seen.length === 1);
+      const [waiting] = yield* queuedRuns.pipe(
+        Effect.repeat({ until: (runs) => runs.length === 1 }),
+      );
+      const { goalId, checks, limits, otherAgent } = goal;
+      yield* goals.act({
+        goalId,
+        action:
+          way === "stop"
+            ? { type: "stop" }
+            : { type: "edit", text: "Make it fast", checks, limits, otherAgent },
+      });
+      const { runs } = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(chat);
+      expect(runs.find(({ id }) => id === waiting!.id)?.status).toBe("cancelled");
+      if (way === "stop") return;
+      yield* queuedRuns.pipe(Effect.repeat({ until: (now) => now.length === 1 }));
+      yield* machine.update.needs(chat);
+      yield* seen(() => machine.seen.length > 1);
+      expect(machine.seen[1]!.text).toContain("Make it fast");
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a waiting message that the person removes pauses the goal", () =>
+  Effect.gen(function* () {
+    const ready = yield* Deferred.make<void>();
+    const machine = yield* makeMachine({ work: () => Deferred.await(ready).pipe(Effect.as({})) });
+    yield* Effect.gen(function* () {
+      yield* begin(machine);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* machine.update.hold;
+      yield* Deferred.succeed(ready, undefined);
+      yield* until(({ goal }) => goal.held);
+      const [waiting] = yield* queuedRuns;
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        commandId: CommandId.make("remove"),
+        threadId: chat,
+        runId: waiting!.id,
+      });
+      const { goal } = yield* until(({ goal }) => goal.status !== "working");
+      expect(goal).toMatchObject({ status: "paused", turns: 1, held: false });
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a turn that cannot be ended does not keep the goal's workers running", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const machine = yield* makeMachine({
+      work: ({ n }) =>
+        n === 1
+          ? Deferred.await(started).pipe(Effect.as({}))
+          : Effect.succeed({ hang: true as const }),
+      review: () => Effect.succeed({ hang: true }),
+      refusesInterrupt: true,
+      workerLimit: 8,
+    });
+    yield* Effect.gen(function* () {
+      const { goalId } = yield* begin(machine);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const swarms = yield* Swarms.Swarms;
+      yield* seen(() => machine.seen.length === 1);
+      const tasks = [shared("One"), shared("Two")];
+      yield* swarms.start(yield* agentScope, { leadThreadId: chat, tasks });
+      yield* Deferred.succeed(started, undefined);
+      yield* isIdle;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("second"),
+        threadId: chat,
+        messageId: MessageId.make("second"),
+        text: "Go on",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* seen(() => machine.seen.length === 2);
+      const pause = (yield* Goals.Goals).act({ goalId, action: { type: "pause" } });
+      expect((yield* Effect.exit(pause))._tag).toBe("Failure");
+      expect((yield* workerStates).workers).toEqual(["One stopped", "Two stopped"]);
     }).pipe(Effect.scoped, Effect.provide(machine.server()));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
