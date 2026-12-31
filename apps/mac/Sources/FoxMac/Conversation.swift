@@ -1380,7 +1380,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       if subviews.last !== findBar { addSubview(findBar, positioned: .above, relativeTo: nil) }
     }
     put(composer, composerX, base, w, h)
-    composer.isHidden = left
+    composer.isHidden = left || !draftStart.isHidden
     placeComposerLine()
     composer.put(queueList, 0, 0, w, queueHeight)
     composer.put(freshSessionButton, 10, 4 + queueHeight, 156, 23)

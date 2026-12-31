@@ -99,8 +99,8 @@ extension Conversation {
 
   func refreshDraftStart() {
     let choosing = choosesDraftProject
-    let chosen = composer.isHidden && !choosing
-    composer.isHidden = choosing
+    let chosen = composer.isHidden && !choosing && !isLeftCopy
+    composer.isHidden = choosing || isLeftCopy
     draftStart.isHidden = !choosing
     if choosing {
       for view in [heroHeading, heroProject, scratchLink, checkout, branch, permission, draftFolder,
