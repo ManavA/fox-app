@@ -154,7 +154,7 @@ import Testing
       let refusal = await #expect(throws: (any Error).self) {
         try await server.createPaletteProject(named: "Bakery", parent: shelf.path, exact: true)
       }
-      #expect(refusal?.localizedDescription == "There is already a folder named bakery here.")
+      #expect(refusal.map(pageMessage) == "There is already a folder named bakery here.")
       #expect(chat.draft.text == "Add a clamp function and run the tests." && chat.draft.selection == model)
       try #require(chat.send.isEnabled)
       chat.send.performClick(nil)
