@@ -48,6 +48,8 @@ const PROBLEMS = {
   failed: msg("The project could not be made."),
 } as const satisfies Record<ProjectCreateNewError["reason"], unknown>;
 
+export const missingFolderProblem = PROBLEMS["no-parent"];
+
 const isCreateError = Schema.is(ProjectCreateNewError);
 
 export const newProjectProblem = (error: unknown) =>

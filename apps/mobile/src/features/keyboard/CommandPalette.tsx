@@ -799,10 +799,8 @@ export function CommandPalette(props: {
     }
     item.run();
   };
-  const selectedIndex = Math.max(
-    0,
-    results.findIndex((item) => item.key === selection),
-  );
+  const foundIndex = results.findIndex((item) => item.key === selection);
+  const selectedIndex = foundIndex === -1 ? 0 : foundIndex;
   const selectedKey = results[selectedIndex]?.key;
   // The native list follows the highlighted row. Key presses move it, but so do
   // live thread updates and late message matches that reorder or drop the

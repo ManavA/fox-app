@@ -41,7 +41,10 @@ it("remembers the other apps and the head from before the update", () => {
   const cutOff = withUpgradeStarted(older, upgrade("2.0.0-beta.6", 185));
   const resumed = withUpgradeStarted(cutOff, upgrade("2.0.0-beta.6", 200));
   expect(resumed.unfinished?.from).toBe(185);
-  const newer = withGoodStart(resumed, start("2.0.0-beta.6", "/Applications/Fox.app", 215));
+  const ready = withGoodStart(resumed, start("2.0.0-beta.6", "/Applications/Fox.app", 215), false);
+  expect(ready.unfinished?.from).toBe(185);
+  expect(ready.last?.version).toBe("2.0.0-beta.6");
+  const newer = withGoodStart(ready, start("2.0.0-beta.6", "/Applications/Fox.app", 215));
   const again = withGoodStart(newer, start("2.0.0-beta.6", "/Applications/Fox.app", 215));
   expect(parseDatabaseUse(formatDatabaseUse(again))).toEqual({
     format: 1,

@@ -119,42 +119,38 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
     hosts.every((host) => host.work !== null) &&
     hosts.reduce((count, host) => count + (host.work?.length ?? 0), 0) === targets.length;
   const stopAllLabel = allWorkAvailable ? gt`Stop all` : gt`Stop available work`;
-  const stop = async (items: ReadonlyArray<StopTarget>, only?: string) => {
+  const askAndStop = async (items: ReadonlyArray<StopTarget>, only: string | undefined) => {
     const bulk = only === undefined;
-    setBusy(true);
-    try {
-      if (
-        !(await requestConfirmDialog(
-          bulk
-            ? gt`Stop the available work shown here? Unsaved progress may be lost.`
-            : gt`Stop "${{ title: only }}"? Unsaved progress may be lost.`,
-          { confirmLabel: bulk ? stopAllLabel : gt`Stop`, variant: "destructive" },
-        ))
-      )
-        return;
-      const results = await Promise.allSettled(
-        items.map(async ({ environmentId, entry }) => {
-          const input = { threadId: entry.threadId };
-          return "since" in entry
-            ? stopChat({
-                environmentId,
-                input:
-                  entry.kind === "subagent" ? { ...input, subagentId: entry.subagentId } : input,
-              })
-            : stopTerminal({ environmentId, input: { ...input, terminalId: entry.terminalId } });
-        }),
-      );
-      for (const environmentId of new Set(items.map((item) => item.environmentId))) {
-        appAtomRegistry.refresh(query({ environmentId, input: { includeSubagents: true } }));
-      }
-      if (
-        results.some((result) => result.status === "rejected" || result.value._tag !== "Success")
-      ) {
-        toastManager.add({ type: "error", title: gt`Some work could not be stopped.` });
-      }
-    } finally {
-      setBusy(false);
+    if (
+      !(await requestConfirmDialog(
+        bulk
+          ? gt`Stop the available work shown here? Unsaved progress may be lost.`
+          : gt`Stop "${{ title: only }}"? Unsaved progress may be lost.`,
+        { confirmLabel: bulk ? stopAllLabel : gt`Stop`, variant: "destructive" },
+      ))
+    )
+      return;
+    const results = await Promise.allSettled(
+      items.map(async ({ environmentId, entry }) => {
+        const input = { threadId: entry.threadId };
+        return "since" in entry
+          ? stopChat({
+              environmentId,
+              input: entry.kind === "subagent" ? { ...input, subagentId: entry.subagentId } : input,
+            })
+          : stopTerminal({ environmentId, input: { ...input, terminalId: entry.terminalId } });
+      }),
+    );
+    for (const environmentId of new Set(items.map((item) => item.environmentId))) {
+      appAtomRegistry.refresh(query({ environmentId, input: { includeSubagents: true } }));
     }
+    if (results.some((result) => result.status === "rejected" || result.value._tag !== "Success")) {
+      toastManager.add({ type: "error", title: gt`Some work could not be stopped.` });
+    }
+  };
+  const stop = (items: ReadonlyArray<StopTarget>, only?: string) => {
+    setBusy(true);
+    return askAndStop(items, only).finally(() => setBusy(false));
   };
   const openWork = async (environmentId: EnvironmentId, item: NamedWork) => {
     close();

@@ -32,6 +32,7 @@ import {
   ImportSpaceNote,
   isAbortError,
   isDiskFullError,
+  UnreadHomesNote,
   useImportErrorText,
 } from "./importParts";
 
@@ -338,6 +339,7 @@ export function ComputerImport({
                 <T>There was too much to look through, so some chats may be missing.</T>
               </p>
             ) : null}
+            <UnreadHomesNote homes={scan.data?.unreadHomes} />
           </>
         )}
       </DialogPanel>

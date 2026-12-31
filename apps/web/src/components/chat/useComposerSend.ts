@@ -3,6 +3,7 @@ import { unsentMessageReason } from "./unsentMessageReason";
 import type { RaceStart } from "@t3tools/contracts/swarm";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { goalMessageText } from "@t3tools/client-runtime/state/goals";
+import { returnToNewProjectName } from "../newProject/newProjectStore";
 import type { GoalSettings } from "../goal/GoalPanel";
 import { bootstrapWorkspaceStrategy } from "@t3tools/client-runtime/operations";
 import { orchestrationEnvironment } from "../../state/orchestration";
@@ -599,6 +600,11 @@ export function useComposerSend(input: ComposerSendInput) {
         }),
       );
     };
+    // The chat would still go to the project that the new one replaces.
+    if (returnToNewProjectName(draftId)) {
+      notifyDirectAnnotationAttached();
+      return;
+    }
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       !activeThread ||

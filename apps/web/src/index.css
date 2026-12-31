@@ -251,7 +251,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 /* The bar for a waiting request sits above the page, so the fixed title bar controls move down. */
-:root:has([data-phone-attention-bar]) {
+:root[data-page-marks~="attention-bar"] {
   --workspace-controls-top: 2.75rem;
 }
 

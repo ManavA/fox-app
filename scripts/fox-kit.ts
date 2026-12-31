@@ -179,7 +179,7 @@ export const generate = Effect.gen(function* () {
         document(o.OrchestrationV2AppThreadLineage),
         "parentThreadId relationshipToParent",
       ),
-      record("Pending", document(o.OrchestrationV2PendingRuntimeRequestSummary), "id summary"),
+      record("Pending", document(o.OrchestrationV2PendingRuntimeRequestSummary), "id kind summary"),
       record(
         "Thread",
         {

@@ -13351,6 +13351,7 @@
   "d785857d5ba28ca6": [["count", "plural", { "one": [["count"], " fichier modifié que le statut Git ne montre pas"], "many": [["count"], " fichiers modifiés que le statut Git ne montre pas"], "other": [["count"], " fichiers modifiés que le statut Git ne montre pas"] }]],
   "ceec80c0a0135ff3": ["Ignoré par Git : ", ["names"], " et ", ["count"], " de plus"],
   "f94bd94bab8cbbfe": ["Ignoré par Git : ", ["names"]],
+  "cf10aae80cf61787": ["Un dépôt à part entière : ", ["name"]],
   "453fbc1aefbe9f5c": "Travail dans des sous-modules",
   "970a9ff9d7864a7f": [
     [
@@ -13970,6 +13971,7 @@
   "f2d69af8bb8ab95f": "Arrêtée",
   "f2d73578c953931c": "Pull request : copier le numéro",
   "f2d85a70b5ba187d": "Garder dans un projet à part les chats qui étaient dans un projet ChatGPT ou Claude",
+  "fb6711609431e32f": ["Fox n'a pas regardé dans ", ["folders"], ", car macOS vous demande votre accord avant qu'une app puisse y lire. Des chats de cet endroit peuvent manquer."],
   "f2e0c3c599b75efd": "Reconnexion de l’aperçu…",
   "f2e105ed82b1ed6f": "Chargement des éléments ignorés…",
   "f2e60853b738f9df": "Lister les simulateurs et émulateurs",

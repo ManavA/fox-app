@@ -2,6 +2,7 @@
 import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
 import { GitCommandError, type VcsWorktreeLoss } from "@t3tools/contracts/git";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -23,6 +24,7 @@ interface FoundLoss {
   readonly lostCommits: number;
   readonly unpushedCommits: number;
   readonly submodules: string | null;
+  readonly repositories: ReadonlyArray<string>;
   readonly branch: string | null;
   /** Changes when anything that would be lost changes. */
   readonly marks: ReadonlyArray<string>;
@@ -38,6 +40,7 @@ const NOTHING: FoundLoss = {
   lostCommits: 0,
   unpushedCommits: 0,
   submodules: null,
+  repositories: [],
   branch: null,
   marks: [],
   needsForce: false,
@@ -56,13 +59,32 @@ export const makeWorktreeLoss = Effect.fnUntraced(function* (
   };
 
   const withoutSlash = (name: string) => name.replace(/\/$/, "");
-  const mark = (root: string, name: string) =>
+  const fileMark = (root: string, name: string) =>
     fs.lstat(path.join(root, name)).pipe(
       Effect.map(
         ({ size, mtime }) => `${name}\0${size}\0${Option.getOrNull(mtime)?.getTime() ?? ""}`,
       ),
       Effect.orElseSucceed(() => name),
     );
+
+  /** A folder's mark covers everything in it, except the objects that Git's refs name anyway. */
+  const mark = Effect.fnUntraced(function* (root: string, name: string) {
+    if (!name.endsWith("/")) return yield* fileMark(root, name);
+    const marks: string[] = [];
+    const pending = [name];
+    for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
+      const entries = yield* fs
+        .readDirectoryEntries(path.join(root, folder))
+        .pipe(Effect.orElseSucceed(() => []));
+      marks.push(folder);
+      for (const entry of entries) {
+        const inside = `${folder}${entry.name}`;
+        if (entry.type !== "Directory") marks.push(yield* fileMark(root, inside));
+        else if (!inside.endsWith("/.git/objects")) pending.push(`${inside}/`);
+      }
+    }
+    return `${name}\0${fileContentRevision(marks.toSorted().join("\n"))}`;
+  });
 
   /** `nestedCheckouts` are paths of copies inside this one that are looked at on their own. */
   const inspect = Effect.fn("worktreeLoss.inspect")(function* (
@@ -104,14 +126,20 @@ export const makeWorktreeLoss = Effect.fnUntraced(function* (
     ]);
     const records = status.stdout.split("\0").filter(Boolean);
     const uncommitted: string[] = [];
+    const repositories: string[] = [];
     const states: string[] = [];
     for (let i = 0; i < records.length; i++) {
       const record = records[i]!;
       const name = record.slice(3);
       if (/^[RC]|^.[RC]/.test(record)) i++;
       if (isNested(name)) continue;
+      // Git lists a new folder file by file, and a repository in it as one entry.
+      if (name.endsWith("/")) {
+        repositories.push(name);
+        continue;
+      }
       uncommitted.push(name);
-      states.push(record.slice(0, 2));
+      states.push(`${name}\0${record.slice(0, 2)}`);
     }
 
     const gitlinks: Gitlink[] = [];
@@ -150,7 +178,7 @@ export const makeWorktreeLoss = Effect.fnUntraced(function* (
       gitlinks,
       nestedCheckouts,
     );
-    const files = [...uncommitted, ...hidden.changed, ...ignored];
+    const files = [...uncommitted, ...repositories, ...hidden.changed, ...ignored];
     return {
       uncommitted,
       hidden: hidden.changed,
@@ -159,11 +187,13 @@ export const makeWorktreeLoss = Effect.fnUntraced(function* (
       lostCommits,
       unpushedCommits,
       submodules: submodules.reason,
+      repositories,
       branch,
       marks: [
         ...states,
         ...(yield* Effect.forEach(files, (name) => mark(root, name), { concurrency: 16 })),
-        ...(local.count > 0 ? [local.revision] : []),
+        // The rest of a long list is in no mark of its own.
+        ...(local.count > local.files.length ? [local.revision] : []),
         ...(lostCommits > 0 ? [commit.stdout.trim()] : []),
         ...(submodules.reason === null ? [] : [submodules.reason]),
       ],
@@ -202,6 +232,7 @@ export const makeWorktreeLoss = Effect.fnUntraced(function* (
     const sum = (count: (loss: FoundLoss) => number) =>
       found.reduce((total, loss) => total + count(loss), 0);
     const marks = found.flatMap((loss, index) => loss.marks.map((entry) => `${index}\0${entry}`));
+    const repositories = found.flatMap((loss) => loss.repositories);
     const loss: VcsWorktreeLoss = {
       uncommittedFiles: sum(({ uncommitted }) => uncommitted.length),
       hiddenEdits: sum(({ hidden }) => hidden.length),
@@ -209,6 +240,7 @@ export const makeWorktreeLoss = Effect.fnUntraced(function* (
       ignoredNames: found.flatMap(({ ignored }) => ignored).slice(0, NAMES_SHOWN),
       lostCommits: sum(({ lostCommits }) => lostCommits),
       submoduleWork: found.some(({ submodules }) => submodules !== null),
+      ...(repositories.length === 0 ? {} : { nestedRepositories: repositories }),
       branch: found.find(({ branch }) => branch !== null)?.branch ?? null,
       unpushedCommits: sum(({ unpushedCommits }) => unpushedCommits),
       seen:
@@ -218,7 +250,7 @@ export const makeWorktreeLoss = Effect.fnUntraced(function* (
               yield* digest.digest(Digest.sha256, new TextEncoder().encode(marks.join("\n"))),
             ),
     };
-    return { loss, needsForce: found.some(({ needsForce }) => needsForce) };
+    return { loss, marks, needsForce: found.some(({ needsForce }) => needsForce) };
   });
 
   return { inspect, looseFiles, summarize };

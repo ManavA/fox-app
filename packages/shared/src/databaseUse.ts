@@ -24,7 +24,7 @@ const DatabaseUse = Schema.Struct({
   format: Schema.Literal(1),
   last: Schema.optional(DatabaseUser),
   others: Schema.Array(DatabaseUser),
-  /** A version that began to change the database and has not started well since. */
+  /** A version that began to change the database and has not run well since. */
   unfinished: Schema.optional(
     Schema.Struct({
       version: Version,
@@ -48,7 +48,12 @@ export const parseDatabaseUse = (text: string | undefined): DatabaseUse =>
 
 export const formatDatabaseUse = (use: DatabaseUse) => `${encodeUse(use)}\n`;
 
-export function withGoodStart(use: DatabaseUse, user: Omit<DatabaseUser, "upgradedFrom">) {
+/** `settled` is false while a server that was only just ready could still stop on its own. */
+export function withGoodStart(
+  use: DatabaseUse,
+  user: Omit<DatabaseUser, "upgradedFrom">,
+  settled = true,
+) {
   const { last, unfinished } = use;
   const upgradedFrom =
     unfinished?.version === user.version
@@ -64,6 +69,7 @@ export function withGoodStart(use: DatabaseUse, user: Omit<DatabaseUser, "upgrad
     format: 1,
     last: { ...user, ...(upgradedFrom === undefined ? {} : { upgradedFrom }) },
     others,
+    ...(settled || unfinished === undefined ? {} : { unfinished }),
   } satisfies DatabaseUse;
 }
 

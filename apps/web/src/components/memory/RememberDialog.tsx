@@ -33,12 +33,13 @@ export function RememberDialog() {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const save = async () => {
+    const note = text.trim();
     setSaving(true);
     setProblem(null);
     const { environmentId, projectId } = request.project;
     const result = await change({
       environmentId,
-      input: { _tag: "save", text: text.trim(), projectId, scope },
+      input: { _tag: "save", text: note, projectId, scope },
     });
     setSaving(false);
     if (result._tag !== "Success") {
@@ -47,7 +48,7 @@ export function RememberDialog() {
     }
     finishRemembering();
     tellTour("note-saved");
-    request.onSaved?.();
+    request.onSaved?.(note);
     toastManager.add({
       type: "success",
       title:

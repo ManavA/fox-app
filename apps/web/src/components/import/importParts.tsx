@@ -29,6 +29,17 @@ export function commandValue<A, E>(result: AtomCommandResult<A, E>): A {
 export const isAbortError = (error: unknown) =>
   error instanceof DOMException && error.name === "AbortError";
 
+/** The scan never makes macOS ask about a folder before the person picks one. */
+export function UnreadHomesNote({ homes }: { readonly homes: ReadonlyArray<string> | undefined }) {
+  const gt = useGT();
+  if (homes === undefined || homes.length === 0) return null;
+  return (
+    <p role="status" className="text-xs break-words text-muted-foreground">
+      {gt`Fox did not look in ${{ folders: homes.join(", ") }}, because macOS asks you before an app may read there. Chats from there may be missing.`}
+    </p>
+  );
+}
+
 export function useImportErrorText() {
   const gt = useGT();
   const m = useMessages();

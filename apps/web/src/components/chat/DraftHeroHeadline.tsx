@@ -255,7 +255,7 @@ export function DraftHeroHeadline({
     />
   );
 
-  if (isScratchDraft && isTriageDraftPrompt) {
+  if (isScratchDraft && isTriageDraftPrompt && !isNamingProject) {
     const environment = environments.find(
       (entry) => entry.environmentId === activeProject.environmentId,
     );

@@ -436,6 +436,7 @@ import type { GoalSettings } from "../goal/GoalPanel";
 import { useGoalComposer } from "../goal/useGoalComposer";
 import { clearRaceRequest, useRaceRequest } from "../ask/askRequests";
 import { useMemoryOffered } from "~/state/memory";
+import { withoutNote } from "../memory/noteText";
 import { askToRemember } from "../memory/rememberStore";
 import { offerRaceChooser } from "./raceChooser";
 import { type RaceAgentOption, pickRaceAgent, RacePicker, raceAgentKey } from "./RacePicker";
@@ -1772,9 +1773,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const canRemember = useMemoryOffered(environmentId) && activeProjectId !== null;
   const rememberNote = (text: string) => {
     if (activeProjectId !== null)
-      askToRemember({ environmentId, projectId: activeProjectId }, text, () => {
-        if (promptRef.current === text)
-          applyPromptReplacementStable(0, text.length, "", { focusEditorAfterReplace: false });
+      askToRemember({ environmentId, projectId: activeProjectId }, text, (note) => {
+        if (promptRef.current !== text) return;
+        applyPromptReplacementStable(0, text.length - withoutNote(text, note).length, "", {
+          focusEditorAfterReplace: false,
+        });
       });
   };
   const directCommands = [

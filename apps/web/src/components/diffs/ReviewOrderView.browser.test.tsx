@@ -416,6 +416,8 @@ describe("changes by importance", () => {
     using _environment = environment();
     using _server = reviewServer(() => Effect.succeed({ ...ORDER, parts: [], skipped: [] }));
     await using _app = await openReview(1280);
+    // Another branch again: the answer of an earlier test can still be cached.
+    useDiffPanelStore.getState().selectBranchBaseRef(ref, "unchanged");
     await expect.element(page.getByText("No changes.")).toBeVisible();
   });
 });

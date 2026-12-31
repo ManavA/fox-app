@@ -9,12 +9,14 @@ import {
 
 describe("withFormerChatWords", () => {
   it("adds a former word for every language and leaves other terms alone", () => {
-    expect(withFormerChatWords(["New chat", "Open folder"])).toEqual([
+    expect(withFormerChatWords(["New chat", "Open folder", "Settings"])).toEqual([
       "New chat",
       "Open folder",
+      "Settings",
       "New thread",
       "New hilo",
       "New fil",
+      "Open checkout",
     ]);
     for (const [term, former] of [
       ["Chatt", "tråd"],
@@ -29,7 +31,7 @@ describe("withFormerChatWords", () => {
   });
 
   it("does no work for terms without such a word", () => {
-    const terms = ["Open folder", "Settings"];
+    const terms = ["Notifications", "Settings"];
     expect(withFormerChatWords(terms)).toBe(terms);
   });
 });

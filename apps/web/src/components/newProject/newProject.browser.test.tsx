@@ -1,6 +1,7 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ProjectCreateNewError, type ProjectCreateNewInput } from "@t3tools/contracts/project";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -160,6 +161,59 @@ it("makes the project in another folder and remembers that folder", async () => 
   await vi.waitFor(() =>
     expect(asked).toEqual([{ name: "Bakery", exactName: true, parentPath: "~/projects/work/" }]),
   );
+});
+
+it("follows the folder field up to the home folder, and stops at a folder that is missing", async () => {
+  using _environment = environment();
+  using _browse = answerRpc(WS_METHODS.filesystemBrowse, () =>
+    Effect.succeed({ parentPath: ROOT, entries: [{ name: "work", fullPath: `${ROOT}/work` }] }),
+  );
+  const draftId = startDraft("draft-new-project-up");
+  await using _app = await openApp(`/draft/${draftId}`);
+  await trigger().click();
+  await page.getByRole("option", { name: "New project…" }).click();
+  await nameField().fill("Bakery");
+  const create = page.getByRole("button", { name: "Create", exact: true });
+  await page.getByRole("button", { name: "Change" }).click();
+  await page.getByRole("button", { name: "Up", exact: true }).click();
+  await expect.element(page.getByText("in ~", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "work" })).toBeVisible();
+  const folder = page.getByRole("textbox", { name: "Folder path" });
+  await folder.fill("~/nowhere");
+  await expect.element(page.getByText("This folder does not exist.")).toBeVisible();
+  await expect.element(create).toBeDisabled();
+  await folder.fill("~/work");
+  await expect.element(page.getByText("in ~/projects/work", { exact: true })).toBeVisible();
+  await expect.element(create).toBeEnabled();
+  // The folders of another place are not read yet, so the server decides.
+  await folder.fill("/srv/sites");
+  await expect.element(page.getByText("in /srv/sites", { exact: true })).toBeVisible();
+  await expect.element(create).toBeEnabled();
+});
+
+it("sends nothing to the old project while the new one is being named", async () => {
+  using _environment = environment();
+  const launched = vi.fn(() => Effect.never);
+  using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, launched);
+  const draftId = startDraft("draft-new-project-send");
+  useComposerDraftStore.getState().setPrompt(draftId, "Make a price list");
+  await page.viewport(1280, 900);
+  await using _app = await openApp(`/draft/${draftId}`);
+  await trigger().click();
+  await page.getByRole("option", { name: "New project…" }).click();
+  await expect.element(nameField()).toHaveFocus();
+  await page.getByTestId("composer-editor").click();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(nameField()).toHaveFocus();
+  expect(launched).not.toHaveBeenCalled();
+  expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.prompt).toBe(
+    "Make a price list",
+  );
+  await userEvent.keyboard("{Escape}");
+  await expect.element(nameField()).not.toBeInTheDocument();
+  await page.getByTestId("composer-editor").click();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launched).toHaveBeenCalled());
 });
 
 it("goes from the search panel to the same field", async () => {

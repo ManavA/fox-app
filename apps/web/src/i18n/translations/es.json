@@ -13277,6 +13277,7 @@
   "d785857d5ba28ca6": [["count", "plural", { "one": [["count"], " archivo editado que el estado de Git no muestra"], "many": [["count"], " archivos editados que el estado de Git no muestra"], "other": [["count"], " archivos editados que el estado de Git no muestra"] }]],
   "ceec80c0a0135ff3": ["Ignorado por Git: ", ["names"], " y ", ["count"], " más"],
   "f94bd94bab8cbbfe": ["Ignorado por Git: ", ["names"]],
+  "cf10aae80cf61787": ["Un repositorio propio: ", ["name"]],
   "453fbc1aefbe9f5c": "Trabajo en submódulos",
   "970a9ff9d7864a7f": [
     [
@@ -13897,6 +13898,7 @@
   "f2d69af8bb8ab95f": "Detenida",
   "f2d73578c953931c": "Pull request: copiar número",
   "f2d85a70b5ba187d": "Mantener en un proyecto propio los chats que estaban en un proyecto de ChatGPT o Claude",
+  "fb6711609431e32f": ["Fox no ha mirado en ", ["folders"], ", porque macOS te pregunta antes de que una app pueda leer ahí. Pueden faltar chats de ese lugar."],
   "f2e0c3c599b75efd": "Reconectando la vista previa…",
   "f2e105ed82b1ed6f": "Cargando elementos omitidos…",
   "f2e60853b738f9df": "Listar simuladores y emuladores",

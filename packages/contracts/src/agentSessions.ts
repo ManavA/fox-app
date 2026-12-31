@@ -76,6 +76,8 @@ export const AgentSessionScanResult = Schema.Struct({
   candidates: Schema.Array(AgentSessionProjectCandidate),
   scannedAt: IsoDateTime,
   truncated: Schema.optional(Schema.Boolean),
+  /** Folders of agents left unread, because macOS asks the person before an app may read there. */
+  unreadHomes: Schema.optional(Schema.Array(Schema.String)),
   /** Scans of a period: free space where imported chats are stored, or null when unknown. */
   freeBytes: Schema.optional(Schema.NullOr(NonNegativeInt)),
 });
