@@ -294,3 +294,18 @@ it("hides projects without chats by status too, and offers only switches that do
   await expect.element(helpers).not.toBeInTheDocument();
   await expect.element(empty).not.toBeInTheDocument();
 });
+
+it("keeps finished chats hidden while the only open chat waits for an answer", async () => {
+  const chats = [CHATS[0]!, CHATS.at(-1)!];
+  using _environment = installFakeEnvironment(chats);
+  await page.viewport(1400, 1000);
+  await using _app = await openList(chats, "Checkout form", {
+    ...organizationPatch("list"),
+    sidebarShowFinished: true,
+  });
+  localStorage.setItem("t3code:sidebar:settled-expanded", "true");
+  window.dispatchEvent(new StorageEvent("storage", { key: null }));
+  await expect.poll(() => rows().toSorted()).toEqual(["Checkout form", "Finished one"]);
+  updateClientSettings({ sidebarShowFinished: false });
+  await expect.poll(rows).toEqual(["Checkout form"]);
+});

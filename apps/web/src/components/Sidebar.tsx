@@ -765,7 +765,11 @@ function useSidebarThreads(input: {
   // With nothing else to list, hiding the finished chats would leave an empty side list.
   const showsFinished =
     view.settings.sidebarShowFinished ||
-    listedPinned.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
+    listedPinned.length +
+      placed.needsYou.length +
+      placed.active.length +
+      workingThreads.length +
+      snoozedThreads.length ===
       0;
   const settledShelfExpanded = settledShelfOpen && showsFinished;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
