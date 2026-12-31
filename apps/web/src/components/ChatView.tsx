@@ -5088,7 +5088,7 @@ export default function ChatView(props: ChatViewProps) {
                 TIMELINE_SELECTION_DRAG_LOCK_CLASS,
                 isDraftHeroState
                   ? "pointer-events-none absolute inset-0 z-20 flex flex-col overflow-clip [@media(max-height:34rem)]:overflow-y-auto before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
-                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 after:absolute after:inset-x-0 after:bottom-0 after:h-(--chat-composer-bottom-gap) after:bg-background sm:pt-2",
+                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-background pt-1.5 sm:pt-2",
                 "scrollbar-gutter-both [--chat-composer-bottom-gap:calc(env(safe-area-inset-bottom)+1rem)] sm:[--chat-composer-bottom-gap:calc(env(safe-area-inset-bottom)+1.25rem)]",
               )}
             >

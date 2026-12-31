@@ -1,6 +1,8 @@
 import {
   jsonRecordPreview,
   orderedJsonEntries,
+  outputFileHref,
+  outputFilePathKind,
   outputLineLink,
   outputTextMarks,
   outputView,
@@ -22,6 +24,7 @@ import {
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { useCodePalette } from "../../lib/codeThemes";
+import { useProjectPathSearch } from "../../state/queries";
 import ChatMarkdown from "../ChatMarkdown";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import {
@@ -101,7 +104,7 @@ export function ExpandedOutput({
       className="min-w-0 whitespace-pre-wrap wrap-anywhere"
     >
       {text ? (
-        <div className="sticky top-0 z-1 flex items-center justify-end gap-2 bg-code font-sans select-none">
+        <div className="sticky top-0 z-1 flex items-center justify-end gap-2 bg-(--output-background,var(--background)) font-sans select-none">
           {!running ? (
             <InlineButton
               aria-pressed={raw}
@@ -275,6 +278,49 @@ function OutputLink({
   );
 }
 
+function OutputFileLink({
+  path,
+  label,
+  context,
+}: {
+  path: string;
+  label: string;
+  context: LinkContext;
+}) {
+  const kind = outputFilePathKind(path);
+  if (kind === "direct")
+    return <OutputLink label={label} href={outputFileHref(path)} context={context} />;
+  if (kind === "verify" && context.threadRef && context.cwd) {
+    return <VerifiedOutputFile path={path} label={label} context={context} />;
+  }
+  return label;
+}
+
+function VerifiedOutputFile({
+  path,
+  label,
+  context,
+}: {
+  path: string;
+  label: string;
+  context: LinkContext;
+}) {
+  const { entries, searchedTarget } = useProjectPathSearch(
+    {
+      environmentId: context.threadRef?.environmentId ?? null,
+      cwd: context.cwd ?? null,
+      query: path,
+      kind: "file",
+    },
+    10,
+  );
+  const found =
+    searchedTarget.environmentId === context.threadRef?.environmentId &&
+    searchedTarget.cwd === context.cwd &&
+    entries.some((entry) => entry.path === path);
+  return found ? <OutputLink label={label} href={outputFileHref(path)} context={context} /> : label;
+}
+
 function MarkedText({
   text,
   palette,
@@ -312,10 +358,10 @@ function MarkedText({
       continue;
     }
     parts.push(prefix);
-    if (mark.role === "url" || mark.role === "path") {
-      const href =
-        mark.role === "path" && !/^(?:[./~]|[A-Za-z]:)/u.test(label) ? `./${label}` : label;
-      parts.push(<OutputLink key={mark.start} context={context} label={label} href={href} />);
+    if (mark.role === "path") {
+      parts.push(<OutputFileLink key={mark.start} path={label} label={label} context={context} />);
+    } else if (mark.role === "url") {
+      parts.push(<OutputLink key={mark.start} context={context} label={label} href={label} />);
     } else {
       const color = {
         error: palette.removed,
@@ -381,7 +427,7 @@ function OutputLines({
             ) : (
               line.text.slice(0, from)
             )}
-            <OutputLink context={context} label={line.text.slice(from, to)} href={link.href} />
+            <OutputFileLink context={context} label={line.text.slice(from, to)} path={link.path} />
             {shownMatches && shownMatches.length > 1 && line.match
               ? shownMatches.map((part, index) =>
                   index === 0 ? (

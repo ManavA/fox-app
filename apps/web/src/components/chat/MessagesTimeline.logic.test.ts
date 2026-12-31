@@ -40,6 +40,60 @@ import {
   workEntryIsVisibleInGroup,
 } from "./MessagesTimeline.logic";
 
+it.each([
+  { running: true, tool: false, answer: false },
+  { running: false, tool: true, answer: false },
+  { running: false, tool: false, answer: true },
+  { running: false, tool: false, answer: false },
+])(
+  "shows an empty reply only for a settled turn with no result ($running, $tool, $answer)",
+  ({ running, tool, answer }) => {
+    const source = makeStreamingTimelineFixture();
+    const visibleTurnItems = source.visibleTurnItems.flatMap((row) => {
+      if (row.item.id === "live-work" && !tool) return [];
+      if (row.item.id !== "live-assistant-item" || row.item.type !== "assistant_message")
+        return [row];
+      const blank = {
+        ...row,
+        item: { ...row.item, streaming: false, status: "completed" as const },
+      };
+      return answer
+        ? [
+            blank,
+            {
+              ...blank,
+              item: {
+                ...blank.item,
+                id: TurnItemId.make("answer-item"),
+                messageId: MessageId.make("answer"),
+                text: "Done.",
+              },
+            },
+          ]
+        : [blank];
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems,
+        optimisticMessages: [],
+      }),
+      latestRun: {
+        runId: source.runId,
+        status: running ? "running" : "completed",
+        startedAt: source.time(5),
+        completedAt: running ? null : source.time(10),
+      },
+      runningRunId: running ? source.runId : null,
+      isWorking: running,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(rows.some((row) => row.kind === "message" && row.message.id === "live-assistant")).toBe(
+      !running && !tool && !answer,
+    );
+  },
+);
+
 describe("chat detail", () => {
   const rowsAt = (
     chatDetail: "brief" | "normal" | "everything",

@@ -2,6 +2,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import "../../index.css";
 import { ExpandedOutput } from "./ExpandedOutput";
+import { ShellCommandBlock } from "./ShellCommandBlock";
+import { WorkLogBlock } from "./WorkLog";
 import { TerminalSessionContext } from "./timelineRowContext";
 
 it("renders sections, decoded JSON and a raw view", async () => {
@@ -78,4 +80,64 @@ it("colors the full test counts when terminal output is expanded", async () => {
   await expect
     .element(screen.getByText("1 failed", { exact: true }))
     .toHaveClass("text-destructive");
+});
+
+it("links plausible file locations without linking runtime names", async () => {
+  const text = [
+    "Node.js v26.0.0",
+    "    at run (node:internal/modules/run_main:12:3)",
+    "    at file:///workspace/example/[eval1]:1:14",
+    "See /workspace/example.txt, src/read.ts, and 2026.test.ts:8.",
+    "Ignore missing.ts and Node.js. Progress 2/3.",
+  ].join("\n");
+  await using screen = await render(<ExpandedOutput text={text} cwd="/workspace" />);
+  await vi.waitFor(() => {
+    expect([...screen.container.querySelectorAll("a")].map((link) => link.textContent)).toEqual([
+      "file:///workspace/example/[eval1]:1:14",
+      "/workspace/example.txt",
+      "src/read.ts",
+      "2026.test.ts:8",
+    ]);
+  });
+  expect(screen.container.textContent).toContain(text);
+});
+
+it.each([
+  {
+    kind: "trace",
+    text: "TypeError: missing input\n    at run (webpack:///src/generated.ts:12:3)\n    at load (file:///workspace/main.ts:1:2)",
+    links: ["file:///workspace/main.ts:1:2"],
+  },
+  {
+    kind: "search",
+    text: "example.com:12: unrelated\nmain.ts:8: found",
+    links: ["main.ts:8"],
+  },
+])("applies the same path rules to $kind output", async ({ kind, text, links }) => {
+  await using screen = await render(<ExpandedOutput text={text} cwd="/workspace" />);
+  await vi.waitFor(() => {
+    expect(
+      screen.container.querySelector("[data-output-view]")?.getAttribute("data-output-view"),
+    ).toBe(kind);
+    expect([...screen.container.querySelectorAll("a")].map((link) => link.textContent)).toEqual(
+      links,
+    );
+  });
+});
+
+it("uses the command block surface behind Raw and Copy", async () => {
+  await using screen = await render(
+    <div data-terminal-look="">
+      <WorkLogBlock>
+        <ShellCommandBlock command="git status">
+          <ExpandedOutput text="working tree clean" />
+        </ShellCommandBlock>
+      </WorkLogBlock>
+    </div>,
+  );
+  const toolbar = screen.getByRole("button", { name: "Raw" }).element().parentElement!;
+  const block = screen.getByRole("region", { name: "Output" }).element().parentElement!;
+  const workLog = screen.container.querySelector("[data-work-log-block]")!;
+  expect(getComputedStyle(toolbar).backgroundColor).toBe(getComputedStyle(block).backgroundColor);
+  expect(getComputedStyle(toolbar).backgroundColor).toBe(getComputedStyle(workLog).backgroundColor);
 });

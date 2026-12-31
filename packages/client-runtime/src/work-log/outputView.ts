@@ -44,7 +44,6 @@ const MAX_SIZE = 48 * 1024;
 const MAX_LINES = 400;
 const pathPattern = String.raw`(?:[A-Za-z]:[\\/])?(?:\.{1,2}[\\/]|[\\/])?[\w@~+. -]+(?:[\\/][\w@+. -]+|\.[\w-]+)+`;
 const searchPrefix = new RegExp(`^(${pathPattern}:\\d+(?::\\d+)?):`, "u");
-const frameLocation = new RegExp(`(${pathPattern}:\\d+(?::\\d+)?)(?=[)\\s+]|$)`, "u");
 const groupedSearchPath = new RegExp(`^${pathPattern}$`, "u");
 const fileMode =
   /^([bcdlps-][rwxstST-]{9}[+@.]?)\s+\d+\s+\S+\s+\S+\s+\d+\s+\S+\s+\S+\s+\S+\s+(.+)$/u;
@@ -186,7 +185,7 @@ function lineOutput(
         ? `${python[1]}:${python[2]}`
         : java
           ? `${java[1]}:${java[2]}`
-          : frameLocation.exec(line.trim())?.[1]?.trim();
+          : traceFileLocation(line);
       if (traceError.test(line)) row.role = "error";
       else if (libraryFrame.test(row.path ?? "") || libraryFrame.test(line)) {
         row.fold = "library";
@@ -393,16 +392,48 @@ export function outputLineLink(line: OutputLine) {
   return {
     start,
     end,
-    href: /^(?:[./~]|[A-Za-z]:)/u.test(line.path) ? line.path : `./${line.path}`,
+    path: line.path,
+    href: outputFileHref(line.path),
   };
 }
 
-const plainToken =
-  /https?:\/\/[^\s<>"'()[\]]+|(?:[a-z]:[\\/]|[\\/])?(?:[\w@~.+-]{1,120}[\\/]){1,16}[\w@.+-]{1,120}(?::\d+(?::\d+)?)?|\b[\w-]+\.(?:[cm]?[jt]sx?|rs|py|go|java|swift|md|jsonl?|ya?ml|toml|xml|sql|csv|log)(?::\d+(?::\d+)?)?|#\d+\b|\b\d{4}-\d{2}-\d{2}\b|\b\d+(?:\.\d+)?\s?(?:GiB|MiB|KiB|GB|MB|KB|ms|µs|ns|s|%)\b|\b(?:errors?|failed|fatal|warnings?|passed|success|[a-f0-9]{7,40})\b/giu;
+export function outputFileHref(path: string): string {
+  return /^(?:[./~\\]|[A-Za-z]:|file:\/\/\/)/iu.test(path) ? path : `./${path}`;
+}
+
+const knownFileExtension = String.raw`\.(?:[cm]?[jt]sx?|rs|py|go|java|swift|txt|md|jsonl?|ya?ml|toml|html?|css|xml|sql|csv|log)`;
+const bareFile = new RegExp(String.raw`^[^:/\\]+${knownFileExtension}(?::\d+(?::\d+)?)?$`, "iu");
+const lineLocation = /:\d+(?::\d+)?$/u;
+
+export function outputFilePathKind(path: string): "direct" | "verify" | null {
+  if (/^(?:[\\/]|[a-z]:[\\/]|file:\/\/\/)/iu.test(path)) return "direct";
+  if (bareFile.test(path)) return lineLocation.test(path) ? "direct" : "verify";
+  if (/^[a-z][a-z\d+.-]*:/iu.test(path) || /^\d+(?:\/\d+)+$/u.test(path)) return null;
+  return /[\\/]/u.test(path) ? "direct" : null;
+}
+
+const plainToken = new RegExp(
+  [
+    String.raw`node:[^\s<>"'()]+|https?://[^\s<>"'()[\]]+|[a-z][a-z\d+.-]*://[^\s<>"'()]+`,
+    String.raw`(?:(?:[a-z]:[\\/]|[\\/])(?:[\w@~.+-]{1,120}[\\/]){0,16}|(?:[\w@~.+-]{1,120}[\\/]){1,16})[\w@.+-]{1,120}(?::\d+(?::\d+)?)?`,
+    String.raw`(?<![\w.-])[\w.-]+${knownFileExtension}(?![\w-]|\.[\w-])(?::\d+(?::\d+)?)?`,
+    String.raw`#\d+\b|\b\d{4}-\d{2}-\d{2}\b|\b\d+(?:\.\d+)?\s?(?:GiB|MiB|KiB|GB|MB|KB|ms|µs|ns|s|%)\b|\b(?:errors?|failed|fatal|warnings?|passed|success|[a-f0-9]{7,40})\b`,
+  ].join("|"),
+  "giu",
+);
+
+function traceFileLocation(line: string): string | undefined {
+  for (const { start, end, role } of outputTextMarks(line)) {
+    if (role !== "path") continue;
+    const location = line.slice(start, end);
+    if (lineLocation.test(location)) return location;
+  }
+}
 
 export function outputTextMarks(text: string) {
   const matches = [];
   for (const match of text.matchAll(plainToken)) {
+    if (/^node:|^(?!https?:|file:\/\/\/)[a-z][a-z\d+.-]*:\/\//iu.test(match[0])) continue;
     matches.push(match);
     if (matches.length === 120) break;
   }
@@ -410,7 +441,7 @@ export function outputTextMarks(text: string) {
     const token = match[0].replace(/[,.;]+$/u, "");
     const role = /^https?:\/\//iu.test(token)
       ? "url"
-      : /[\\/]/u.test(token) || (/\./u.test(token) && !/^\d/u.test(token))
+      : outputFilePathKind(token) !== null
         ? "path"
         : /^(?:errors?|failed|fatal)$/iu.test(token)
           ? "error"
