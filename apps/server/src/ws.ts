@@ -51,6 +51,7 @@ import {
   OrchestrationGetTurnDiffError,
 } from "@t3tools/contracts/checkpointDiff";
 import { SuperAgentError } from "@t3tools/contracts/computerControl";
+import { TaughtTaskError } from "@t3tools/contracts/taughtTasks";
 import type { EditorId, FileManagerRevealKind } from "@t3tools/contracts/editor";
 import {
   type ExecutionEnvironmentCapabilities,
@@ -328,6 +329,7 @@ import * as ComputerControl from "./computerControl/ComputerControl.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
+import * as TaughtTasks from "./taughtTasks/TaughtTasks.ts";
 import { rewindFolders, submodulesARewindLeaves } from "./orchestration-v2/AgentFolderAccess.ts";
 import { FolderPrograms } from "./orchestration-v2/FolderPrograms.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
@@ -3903,6 +3905,7 @@ const layerWsRpc = (
         const computerControl = yield* ComputerControl.ComputerControl;
         const phoneAlerts = yield* PhoneAlerts.PhoneAlerts;
         const savedSkills = yield* SavedSkills.SavedSkills;
+        const taughtTasks = yield* TaughtTasks.TaughtTasks;
         const skillLearning = yield* SkillLearning.SkillLearning;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -5698,6 +5701,20 @@ const layerWsRpc = (
           [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
           [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
           [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
+          [WS_METHODS.taughtTasksSubscribe]: () =>
+            taughtTasks.states(currentSession.subject === "desktop-bootstrap"),
+          [WS_METHODS.taughtTasksRecord]: ({ action }) =>
+            action !== "start" || currentSession.subject === "desktop-bootstrap"
+              ? taughtTasks.record(action)
+              : Effect.fail(
+                  new TaughtTaskError({
+                    code: "elsewhere",
+                    message: "Open the Fox app on that computer to teach a task.",
+                  }),
+                ),
+          [WS_METHODS.taughtTasksSave]: (input) => taughtTasks.save(input),
+          [WS_METHODS.taughtTasksRun]: (input) => taughtTasks.run(input),
+          [WS_METHODS.taughtTasksAnswer]: (input) => taughtTasks.answer(input),
           [WS_METHODS.skillLearningView]: () => skillLearning.view,
           [WS_METHODS.skillLearningSetMode]: ({ mode }) => skillLearning.setMode(mode),
           [WS_METHODS.skillLearningAct]: skillLearning.act,

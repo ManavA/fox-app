@@ -159,6 +159,8 @@ import * as McpSignInNotices from "./mcp/McpSignInNotices.ts";
 import * as McpGatewayHttp from "./mcp/McpGatewayHttp.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
+import * as TaskRecorder from "./computerControl/TaskRecorder.ts";
+import * as TaughtTasks from "./taughtTasks/TaughtTasks.ts";
 import * as ComputerHelper from "./computerControl/ComputerHelper.ts";
 import * as DesktopComputerChannel from "./computerControl/DesktopComputerChannel.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -671,7 +673,8 @@ const layerDevice = DeviceService.layer.pipe(
   Layer.provide(NetService.layer),
 );
 
-const layerComputerControl = ComputerControl.layer.pipe(
+const layerComputerControl = TaskRecorder.layer.pipe(
+  Layer.provideMerge(ComputerControl.layer),
   Layer.provide(ComputerHelper.layer),
   Layer.provideMerge(SuperAgentMode.layer),
   Layer.provide(DesktopComputerChannel.layer),
@@ -1126,7 +1129,7 @@ const layerSavedSkills = SavedSkills.layer.pipe(Layer.provide(ProcessRunner.laye
 const layerRuntimeDependencies = Layer.merge(
   layerPhoneAlerts,
   SkillLearning.layer.pipe(
-    Layer.provideMerge(layerSavedSkills),
+    Layer.provideMerge(TaughtTasks.layer.pipe(Layer.provideMerge(layerSavedSkills))),
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(ProcessRunner.layer),
     Layer.provide(layerHostPowerMonitor),

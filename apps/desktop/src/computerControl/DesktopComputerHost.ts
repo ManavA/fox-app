@@ -40,6 +40,13 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
   readonly nameApp: (app: string) => void;
   readonly setPaused: (paused: boolean) => void;
   readonly hide: () => void;
+  readonly recording: {
+    readonly show: (
+      onAction: (action: "pause" | "resume" | "stop") => void,
+    ) => Effect.Effect<void, E>;
+    readonly setPaused: (paused: boolean) => Effect.Effect<void, E>;
+    readonly hide: () => void;
+  };
   readonly helpWithPermission: (input: ComputerPermissionInput) => Effect.Effect<unknown>;
   readonly approval: ComputerApproval & { readonly allowFromPage: Effect.Effect<void> };
   readonly superAgent: ComputerApproval;
@@ -52,7 +59,8 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
     ports.hide();
   };
   const hide = Effect.sync(hideNow);
-  yield* Effect.addFinalizer(() => hide);
+  const hideRecording = Effect.sync(() => ports.recording.hide());
+  yield* Effect.addFinalizer(() => Effect.andThen(hide, hideRecording));
   const scope = yield* Effect.scope;
   const answering = (
     approval: ComputerApproval,
@@ -107,12 +115,37 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
     inUse: Effect.sync(() => inUse),
     events: Stream.fromPubSub(outbox).pipe(
       Stream.map((event) => lineEncoder.encode(`${encodeEvent(event)}\n`)),
-      Stream.ensuring(hide),
+      Stream.ensuring(Effect.andThen(hide, hideRecording)),
     ),
     handleCommandLine: Effect.fn("desktop.computerHost.handleCommandLine")(function* (line) {
       const command = decodeCommand(line);
       if (Option.isNone(command)) return;
       if (command.value.type === "hideIndicator") return yield* hide;
+      if (command.value.type === "hideRecording") return yield* hideRecording;
+      if (command.value.type === "setRecording") {
+        return yield* ports.recording
+          .setPaused(command.value.paused)
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not change the recording sign", error),
+            ),
+          );
+      }
+      if (command.value.type === "showRecording") {
+        const act = (action: "pause" | "resume" | "stop") => {
+          PubSub.publishUnsafe<DesktopComputerEvent>(outbox, { type: "recording", action });
+        };
+        return yield* ports.recording.show(act).pipe(
+          Effect.andThen(PubSub.publish<DesktopComputerEvent>(outbox, { type: "recordingShown" })),
+          Effect.asVoid,
+          Effect.catch((error) =>
+            Effect.andThen(
+              hideRecording,
+              Effect.logWarning("Could not show the recording sign", error),
+            ),
+          ),
+        );
+      }
       if (command.value.type === "nameApp") {
         const { app } = command.value;
         return yield* Effect.sync(() => ports.nameApp(app));

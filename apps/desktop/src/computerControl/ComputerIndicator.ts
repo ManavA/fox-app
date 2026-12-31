@@ -25,6 +25,7 @@ import * as ApprovalSecrets from "./ApprovalSecrets.ts";
 import * as ComputerApproval from "./ComputerApproval.ts";
 import * as DesktopComputerHost from "./DesktopComputerHost.ts";
 import { helpWithMacPermission } from "./MacPermissionHelp.ts";
+import { RecordingSign } from "./RecordingSign.ts";
 
 const WIDTH = 460;
 const HEIGHT = 88;
@@ -144,6 +145,7 @@ export const layer = Layer.effect(
     const permissions = yield* MacPermissions.MacPermissions;
     const { path } = environment;
     const indicator = new ComputerIndicator(environment.platform);
+    const sign = new RecordingSign(environment.platform);
     const dialog = yield* ElectronDialog.ElectronDialog;
     const windows = yield* ElectronWindow.ElectronWindow;
 
@@ -305,6 +307,11 @@ export const layer = Layer.effect(
       nameApp: (app) => indicator.nameApp(app),
       setPaused: (paused) => indicator.setPaused(paused),
       hide: () => indicator.hide(),
+      recording: {
+        show: (onAction) => attempt(() => sign.show(onAction)),
+        setPaused: (paused) => attempt(() => sign.setPaused(paused)),
+        hide: () => sign.hide(),
+      },
       helpWithPermission: (input) => {
         if (environment.platform === "darwin") return helpOnMac(input);
         return input.help === "ask" &&

@@ -460,6 +460,15 @@ import {
   SkillImprovementMode,
   SkillImprovementView,
 } from "./savedSkills.ts";
+import {
+  TaskRun,
+  TaughtTaskError,
+  TaughtTasksAnswerInput,
+  TaughtTasksRecordInput,
+  TaughtTasksRunInput,
+  TaughtTasksSaveInput,
+  TaughtTasksState,
+} from "./taughtTasks.ts";
 import { DecisionAction, DecisionSettingsError, DecisionStatus } from "./decisionEngine.ts";
 import {
   ComputerControlError,
@@ -789,6 +798,11 @@ export const WS_METHODS = {
   savedSkillsDraft: "savedSkills.draft",
   savedSkillsSave: "savedSkills.save",
   savedSkillsRemove: "savedSkills.remove",
+  taughtTasksSubscribe: "taughtTasks.subscribe",
+  taughtTasksRecord: "taughtTasks.record",
+  taughtTasksSave: "taughtTasks.save",
+  taughtTasksRun: "taughtTasks.run",
+  taughtTasksAnswer: "taughtTasks.answer",
   skillLearningView: "skillLearning.view",
   skillLearningSetMode: "skillLearning.setMode",
   skillLearningAct: "skillLearning.act",
@@ -2924,6 +2938,35 @@ const WsSavedSkillsRemoveRpc = Rpc.make(WS_METHODS.savedSkillsRemove, {
   error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
 });
 
+const WsTaughtTasksSubscribeRpc = Rpc.make(WS_METHODS.taughtTasksSubscribe, {
+  payload: Schema.Struct({}),
+  success: TaughtTasksState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsTaughtTasksRecordRpc = Rpc.make(WS_METHODS.taughtTasksRecord, {
+  payload: TaughtTasksRecordInput,
+  error: Schema.Union([TaughtTaskError, ComputerControlError, EnvironmentAuthorizationError]),
+});
+
+const WsTaughtTasksSaveRpc = Rpc.make(WS_METHODS.taughtTasksSave, {
+  payload: TaughtTasksSaveInput,
+  success: SavedSkillSaveResult,
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsTaughtTasksRunRpc = Rpc.make(WS_METHODS.taughtTasksRun, {
+  payload: TaughtTasksRunInput,
+  success: TaskRun,
+  error: Schema.Union([TaughtTaskError, ComputerControlError, EnvironmentAuthorizationError]),
+});
+
+const WsTaughtTasksAnswerRpc = Rpc.make(WS_METHODS.taughtTasksAnswer, {
+  payload: TaughtTasksAnswerInput,
+  error: Schema.Union([TaughtTaskError, EnvironmentAuthorizationError]),
+});
+
 const WsSkillLearningViewRpc = Rpc.make(WS_METHODS.skillLearningView, {
   payload: Schema.Struct({}),
   success: SkillImprovementView,
@@ -3834,6 +3877,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsSavedSkillsDraftRpc,
   WsSavedSkillsSaveRpc,
   WsSavedSkillsRemoveRpc,
+  WsTaughtTasksSubscribeRpc,
+  WsTaughtTasksRecordRpc,
+  WsTaughtTasksSaveRpc,
+  WsTaughtTasksRunRpc,
+  WsTaughtTasksAnswerRpc,
   WsSkillLearningViewRpc,
   WsSkillLearningSetModeRpc,
   WsSkillLearningActRpc,
