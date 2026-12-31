@@ -302,8 +302,17 @@ final class Settings: Surface, NSSearchFieldDelegate {
     guard let targetRow, rows.reveal(targetRow) else { return }
     self.targetRow = nil
   }
+  private var handlesEscape: Bool {
+    guard let text = window?.firstResponder as? NSTextView else { return true }
+    return text.isFieldEditor && text.delegate === search && search.stringValue.isEmpty && !text.hasMarkedText()
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     guard window?.attachedSheet == nil else { return super.performKeyEquivalent(with: event) }
+    if event.type == .keyDown, event.keyCode == 53, handlesEscape {
+      if !super.performKeyEquivalent(with: event) { cancelOperation(nil) }
+      return true
+    }
     let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
     let key = event.charactersIgnoringModifiers?.lowercased()
     if (mods == .command && key == "f")

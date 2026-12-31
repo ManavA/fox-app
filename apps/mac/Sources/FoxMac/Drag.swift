@@ -129,6 +129,7 @@ extension Workspace {
         cancelDrag()
         return nil
       }
+      if (window?.firstResponder as? TerminalView)?.takesKey(event) == true { return event }
       let flags = event.modifierFlags.intersection([.control, .shift, .command, .option])
       if event.characters == "+", (flags == .command || flags == [.command, .shift]),
         window?.attachedSheet == nil
@@ -403,6 +404,7 @@ extension Workspace {
     let moved = drag.pane.map(Layout.pane) ?? source
     switch drag.drop {
     case .reorder:
+      if drag.order == tabs.ids { selectTab(drag.tab) }
       if let index = drag.order.firstIndex(of: drag.tab) { tabs.move(drag.tab, to: index) }
       rebuildStrip()
       placeTabs(animated: true)

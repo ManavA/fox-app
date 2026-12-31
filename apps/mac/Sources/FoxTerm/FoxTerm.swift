@@ -269,7 +269,10 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
     disconnect()
   }
+  private var pendingSession: ((TerminalSize) -> any TerminalSession)?
+
   public func disconnect() {
+    pendingSession = nil
     cancelFileDrop()
     releaseSurface()
     reader?.cancel()
@@ -283,6 +286,17 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     finishMessage(false)
     refreshMessageEditor?()
   }
+  package func connectWhenPlaced(_ session: @escaping (TerminalSize) -> any TerminalSession) {
+    pendingSession = session
+    needsLayout = true
+  }
+
+  public override func layout() {
+    super.layout()
+    guard let pendingSession, superview != nil, !bounds.isEmpty else { return }
+    connect(pendingSession(terminalSize))
+  }
+
   public func connect(_ session: any TerminalSession) {
     disconnect()
     remoteGrid = false
@@ -626,7 +640,15 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     }
     send(bytes.isEmpty && !release ? Data(text.utf8) : bytes)
   }
+  package func takesKey(_ event: NSEvent) -> Bool {
+    window?.firstResponder === self && event.type == .keyDown && !event.modifierFlags.contains(.command)
+  }
+
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if takesKey(event) {
+      keyDown(with: event)
+      return true
+    }
     if window?.firstResponder === self,
       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == [.command, .shift],
       event.charactersIgnoringModifiers?.lowercased() == "c"
