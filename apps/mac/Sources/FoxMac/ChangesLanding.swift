@@ -9,6 +9,8 @@ import FoxKit
   var failure: ChangesBar.Failure?
   var visible = false
   var sending = false
+  /// The last comments that went to the agent, kept at their lines so each one can be checked.
+  var sent = [Attachment]()
   /// The folder of the project when this chat works in a copy of it.
   var projectFolder: String?
 
@@ -373,6 +375,7 @@ extension Inspector {
         workspace.changed?()
         guard let self else { return }
         landingState.sending = false
+        landingState.sent = comments
         inlineDiff.needsLayout = true
         let count = comments.count
         celebrate(.init(text: queue ? NativeStrings.text("Sent. The agent reads it after this step.")

@@ -98,9 +98,16 @@ import FoxKit
       }
       let start = index
       while index < lines.count, lines[index].kind != " " { index += 1 }
-      for pair in ChangesInlineDiff.splitRows(Array(lines[start..<index])) {
-        if let old = pair.old { add(Row(old: old, new: nil, oldSide: true, partner: pair.new)) }
-        if let new = pair.new { add(Row(old: nil, new: new, oldSide: false, partner: pair.old)) }
+      let block = lines[start..<index]
+      var partners = [Int: Line]()
+      for pair in ChangesInlineDiff.splitRows(Array(block)) {
+        guard let old = pair.old, let new = pair.new else { continue }
+        partners[old.position] = new
+        partners[new.position] = old
+      }
+      for line in block {
+        let removed = line.kind == "-"
+        add(Row(old: removed ? line : nil, new: removed ? nil : line, oldSide: removed, partner: partners[line.position]))
       }
     }
   }
@@ -205,6 +212,9 @@ final class DiffCell: Surface {
   private let number = TranscriptLabel(labelWithString: "")
   private let text = NSTextField(labelWithString: "")
   private(set) var plus: DiffCommentButton?
+  weak var owner: ChangesInlineDiff?
+  var grab: ((Bool) -> Void)?
+  var marked: NSColor? { didSet { if marked != oldValue { needsDisplay = true } } }
 
   init() {
     super.init(frame: .zero)
@@ -223,6 +233,8 @@ final class DiffCell: Surface {
     number.isHidden = line == nil
     text.isHidden = line == nil
     plus?.isHidden = true
+    grab = nil
+    marked = nil
     needsDisplay = true
     guard let line else {
       fill = style.raised.withAlphaComponent(0.28)
@@ -257,6 +269,24 @@ final class DiffCell: Surface {
     if button.superview == nil { addSubview(button) }
   }
 
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let hit = super.hitTest(point)
+    return hit != nil && grab != nil && convert(point, from: superview).x < gutter + 10 ? self : hit
+  }
+  override func mouseDown(with event: NSEvent) {
+    guard let grab, convert(event.locationInWindow, from: nil).x < gutter + 10 else { return super.mouseDown(with: event) }
+    grab(event.modifierFlags.contains(.shift))
+  }
+  override func mouseDragged(with event: NSEvent) {
+    guard let owner, owner.grip != nil else { return super.mouseDragged(with: event) }
+    owner.doc.autoscroll(with: event)
+    owner.dragRange(to: owner.doc.convert(event.locationInWindow, from: nil).y)
+  }
+  override func mouseUp(with event: NSEvent) {
+    guard let owner, owner.grip != nil else { return super.mouseUp(with: event) }
+    owner.endRange()
+  }
+
   func measured(_ width: CGFloat) -> CGFloat {
     guard !text.isHidden else { return 20 }
     return max(20, ceil(text.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(1, width - gutter - 12),
@@ -274,6 +304,7 @@ final class DiffCell: Surface {
   override func draw(_ dirtyRect: NSRect) {
     fill.setFill()
     dirtyRect.intersection(bounds).fill(using: .sourceOver)
+    if let marked { marked.setFill(); dirtyRect.intersection(bounds).fill(using: .sourceOver) }
     guard let mark else { return }
     gutterColor.setFill()
     NSRect(x: gutter - 2, y: 0, width: 2, height: bounds.height).fill()

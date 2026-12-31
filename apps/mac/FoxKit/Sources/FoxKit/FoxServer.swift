@@ -220,8 +220,8 @@ public struct TerminalMessageContext: Codable, Sendable, Equatable {
     let lineStart, lineEnd: Int?
     package let text: String
     package let sectionId, sectionTitle, filePath, rangeLabel: String?
-    let startIndex, endIndex: Int?
-    let diff, fenceLanguage: String?
+    package let startIndex, endIndex: Int?
+    package let diff, fenceLanguage: String?
 
     package init(terminalID: String, title: String, lines: ClosedRange<Int>, text: String) {
       version = 1
