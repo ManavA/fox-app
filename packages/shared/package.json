@@ -6,6 +6,8 @@
     "./approvalCommand": "./src/approvalCommand.ts",
     "./attentionTones": "./src/attentionTones.ts",
     "./directoryEntries": "./src/directoryEntries.ts",
+    "./databaseSwitch": "./src/databaseSwitch.ts",
+    "./databaseUse": "./src/databaseUse.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": "./src/formatBytes.ts",
     "./packedAsset": "./src/packedAsset.ts",

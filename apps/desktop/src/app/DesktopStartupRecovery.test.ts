@@ -4,9 +4,11 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
@@ -16,7 +18,15 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 
 import { createInitialDesktopUpdateState } from "../updates/updateMachine.ts";
-import { listen, resolveStartupRecoveryOffer } from "./DesktopStartupRecovery.ts";
+import {
+  listen,
+  resolveNewerDataOffer,
+  resolveStartupRecoveryOffer,
+} from "./DesktopStartupRecovery.ts";
+
+const joinOnly = {
+  join: (...parts: ReadonlyArray<string>) => parts.join("/"),
+} as Path.Path;
 
 const updateState = (patch: Partial<DesktopUpdateState>): DesktopUpdateState => ({
   ...createInitialDesktopUpdateState(
@@ -35,6 +45,27 @@ it("does not offer a downgrade after a startup failure", () => {
       "generic",
     ),
   ).toEqual({ _tag: "Releases" });
+});
+
+it("offers only a Fox that can open the newer data", () => {
+  const newer = { databaseHead: 204, buildHead: 185, version: "2.0.0-beta.5" };
+  const other = { path: "/Applications/Fox.app", version: "2.0.0-beta.5" };
+  const available = (availableVersion: string) =>
+    updateState({ status: "available", availableVersion });
+  expect(resolveNewerDataOffer(available("2.0.0"), newer, other)).toEqual({
+    _tag: "Open",
+    ...other,
+  });
+  expect(resolveNewerDataOffer(available("2.0.0"), newer, undefined)).toEqual({ _tag: "Checking" });
+  expect(resolveNewerDataOffer(available("2.0.0"), newer, null)).toEqual({
+    _tag: "Update",
+    version: "2.0.0",
+  });
+  expect(resolveNewerDataOffer(available("1.9.0"), newer, null)).toEqual({ _tag: "Latest" });
+  const failed = { ...newer, failed: true };
+  expect(resolveNewerDataOffer(available("2.0.0-beta.5"), failed, null)).toEqual({
+    _tag: "Latest",
+  });
 });
 
 it.effect.each([false, true])("shows a refusal after a crash (started: %s)", (started) =>
@@ -60,11 +91,14 @@ it.effect.each([false, true])("shows a refusal after a crash (started: %s)", (st
       } as unknown as Electron.BrowserWindow;
       const state = yield* DesktopState.DesktopState;
       if (started) yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
-      yield* listen(Effect.void).pipe(
+      yield* listen(Effect.void, Effect.void).pipe(
         Effect.provide(
           Layer.mergeAll(
+            NodeServices.layer,
             Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
               appVersion: "0.1.3",
+              stateDir: "/task/none",
+              path: joinOnly,
               logDir: "/task/logs",
             } as DesktopEnvironment.DesktopEnvironment["Service"]),
             Layer.succeed(ElectronApp.ElectronApp, {
@@ -139,11 +173,14 @@ it.effect(
         } as unknown as Electron.BrowserWindow;
         const offered = updateState({ status: "available", availableVersion: "0.1.4" });
         const state = yield* DesktopState.DesktopState;
-        yield* listen(Effect.void).pipe(
+        yield* listen(Effect.void, Effect.void).pipe(
           Effect.provide(
             Layer.mergeAll(
+              NodeServices.layer,
               Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
                 appVersion: "0.1.3",
+                stateDir: "/task/none",
+                path: joinOnly,
                 logDir: "/task/logs",
               } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
               Layer.succeed(ElectronApp.ElectronApp, {
@@ -211,11 +248,14 @@ it.effect("asks for the missing drive, tries again on request, and never offers 
         },
       } as unknown as Electron.BrowserWindow;
       const state = yield* DesktopState.DesktopState;
-      yield* listen(Deferred.succeed(retried, undefined)).pipe(
+      yield* listen(Deferred.succeed(retried, undefined), Effect.void).pipe(
         Effect.provide(
           Layer.mergeAll(
+            NodeServices.layer,
             Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
               appVersion: "0.1.3",
+              stateDir: "/task/none",
+              path: joinOnly,
               logDir: "/task/logs",
             } as DesktopEnvironment.DesktopEnvironment["Service"]),
             Layer.succeed(ElectronApp.ElectronApp, {

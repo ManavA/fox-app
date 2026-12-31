@@ -17,7 +17,8 @@ import {
   isDatabaseBusy,
   runMigrations,
 } from "./Migrations.ts";
-import { missingDatabaseError } from "./databaseMigrationHead.ts";
+import { noteGoodStart, noteUpgradeStarted } from "./databaseUse.ts";
+import { missingDatabaseError } from "./recordedMigrations.ts";
 import { initializeV2Database } from "./initializeV2Database.ts";
 import { saveDatabaseBeforeUpgrade } from "./MigrationBackup.ts";
 import * as ServerConfig from "../config.ts";
@@ -66,7 +67,12 @@ const damagedDatabaseError = (dbPath: string, cause: SqlError.SqlError) =>
   });
 
 const upgrade = (dbPath: string) =>
-  runMigrations({ beforeUpgrade: (version) => saveDatabaseBeforeUpgrade(dbPath, version) });
+  runMigrations({
+    beforeUpgrade: (version) =>
+      saveDatabaseBeforeUpgrade(dbPath, version).pipe(
+        Effect.andThen(noteUpgradeStarted(dbPath, version, BUILD_MIGRATION_HEAD)),
+      ),
+  });
 
 // CLI commands open the server's database from another process; migrating behind its owner changes the schema it runs on.
 const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")(function* (
@@ -86,7 +92,8 @@ const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")
   }>`SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table'`;
   if (tables[0]?.count === 0) yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
   yield* sql`PRAGMA journal_mode = WAL;`;
-  yield* upgrade(dbPath);
+  yield* runMigrations({ beforeUpgrade: (version) => saveDatabaseBeforeUpgrade(dbPath, version) });
+  yield* noteGoodStart(dbPath, BUILD_MIGRATION_HEAD);
 }, Effect.scoped);
 
 /**

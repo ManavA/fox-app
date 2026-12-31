@@ -14,6 +14,9 @@ import {
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
   formatDatabaseMigrationProgress,
 } from "@t3tools/shared/databaseMigrationLog";
+import packageJson from "../../package.json" with { type: "json" };
+import { describeNewerDatabase, NewerDatabaseError } from "./databaseUse.ts";
+import type { recordedMigrations } from "./recordedMigrations.ts";
 import {
   reconciledV2PreviewHistory,
   reconcileV2PreviewMigration,
@@ -673,6 +676,7 @@ export function checkMigrationHistory(
   );
   if (unknown) {
     return {
+      newerStep: unknown,
       reason: `This Fox build does not support database migration ${unknown.id}_${unknown.name}. Its latest migration is ${BUILD_MIGRATION_HEAD}. Start the build that wrote the database or update to a release that includes this migration.`,
     };
   }
@@ -705,6 +709,26 @@ export function checkMigrationHistory(
   return { history, latest, preview: history !== recorded, missingRemoteStops };
 }
 
+/** Whether this build can open a database with this history. */
+export const canOpenHistory = (recorded: ReturnType<typeof recordedMigrations>) =>
+  recorded !== null &&
+  !("message" in recorded) &&
+  recorded.length > 0 &&
+  checkMigrationHistory(recorded).reason === undefined;
+
+export const newerDatabase = (
+  dbPath: string,
+  databaseStep: MigrationRow,
+  thisVersion = packageJson.version,
+) =>
+  describeNewerDatabase({
+    dbPath,
+    databaseStep,
+    buildHead: BUILD_MIGRATION_HEAD,
+    thisVersion,
+    canOpen: canOpenHistory,
+  });
+
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
@@ -715,6 +739,12 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
   const result = checkMigrationHistory(recorded, throughId);
+  if (result.newerStep !== undefined) {
+    const [db] = yield* sql<{ file: string }>`
+      SELECT file FROM pragma_database_list WHERE name = 'main'
+    `;
+    return yield* new NewerDatabaseError(newerDatabase(db?.file ?? "", result.newerStep));
+  }
   if (result.reason !== undefined) {
     return yield* new Migrator.MigrationError({ kind: "BadState", message: result.reason });
   }
@@ -774,18 +804,18 @@ const applySkippedRemoteStops = Effect.fn("applySkippedRemoteStops")(function* (
 
 const run = Migrator.make({});
 
-export interface RunMigrationsOptions {
+export interface RunMigrationsOptions<R = never> {
   readonly toMigrationInclusive?: number | undefined;
   /** Runs before the first change to a database that already holds data. */
   readonly beforeUpgrade?: (
     latestRecordedId: number,
-  ) => Effect.Effect<void, Migrator.MigrationError>;
+  ) => Effect.Effect<void, Migrator.MigrationError, R>;
 }
 
-export const runMigrations = Effect.fn("runMigrations")(function* ({
+export const runMigrations = Effect.fn("runMigrations")(function* <R = never>({
   toMigrationInclusive,
   beforeUpgrade,
-}: RunMigrationsOptions = {}) {
+}: RunMigrationsOptions<R> = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
   const {
     latest: latestRecordedId,

@@ -69,6 +69,10 @@ const LOCK_RETRY_MS = 500;
 const LOCK_ATTEMPTS = 240;
 // Match contracts' SERVER_EXIT_CODE_STATE_DIR_OWNED without depending on Effect.
 const STATE_DIR_OWNED_EXIT_CODE = 78;
+// Match contracts' SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE.
+const INCOMPATIBLE_DATABASE_EXIT_CODE = 76;
+// Keeps Node alive while there is nothing to supervise.
+const IDLE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const STATE_DIR_OWNER_POLL_MS = 30_000;
 
 type TerminalStatus = "committed" | "rolled-back" | "failed";
@@ -2226,6 +2230,15 @@ export class Launcher {
     const pending = this.#state.update;
     if (pending?.status === "pending") {
       await this.#startTrial(pending);
+      return;
+    }
+    if (code === INCOMPATIBLE_DATABASE_EXIT_CODE) {
+      // The child printed why. Exiting would make the service manager start the same build again.
+      this.#releaseServing();
+      this.#log(
+        "[service-launcher] The background service waits. Run `fox-app update`, or `fox-app service restart` once the data fits this Fox.\n",
+      );
+      this.#timer = setInterval(() => undefined, IDLE_INTERVAL_MS);
       return;
     }
     if (
