@@ -806,6 +806,11 @@ class Choice: NSPopUpButton {
   private var settingsTextColor: NSColor?
   var shownTitle: String?
   var settingsSwatches = [NSColor]()
+  var titleWidth: CGFloat {
+    let title = (shownTitle ?? titleOfSelectedItem ?? "") as NSString
+    return ceil(title.size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 14)]).width)
+      + CGFloat(settingsSwatches.count) * 12 + 38
+  }
   var chooseItem: ((NSMenuItem) -> Void)?
   init(
     _ name: String, _ options: [String], _ selected: String, _ choose: @escaping (String) -> Void

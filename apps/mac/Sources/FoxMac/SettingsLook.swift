@@ -22,6 +22,7 @@ enum ChatWidth: String, Codable, CaseIterable {
 
 final class SettingsThemeSlot: Surface {
   private let buttons: [ActionButton]
+  let idealWidth: CGFloat
 
   init(style: Style, labels: [String], selected: Int, choose: @escaping (Int) -> Void) {
     buttons = labels.enumerated().map { index, title in
@@ -36,6 +37,8 @@ final class SettingsThemeSlot: Surface {
       button.paint(active ? style.raised : .clear, style.corner(5), active ? style.line : nil)
       return button
     }
+    let widest = labels.map { ($0 as NSString).size(withAttributes: [.font: style.font(-3, .medium)]).width }.max() ?? 0
+    idealWidth = max(126, (ceil(widest) + 20) * CGFloat(labels.count) + 4)
     super.init(frame: .zero)
     setAccessibilityRole(.radioGroup)
     setAccessibilityLabel("Use for")

@@ -44,6 +44,12 @@ indirect enum Layout: Codable, Equatable {
 
   func presentation(in rect: CGRect, focused: Pane?) -> Self {
     let panes = leaves
+    if rect.width < Measures.splitContentMinimum, panes.count > 1,
+      let first = panes.first, terminalGroup(containing: first) != self,
+      panes.contains(where: { (frame(of: $0, in: rect)?.width ?? rect.width) < rect.width }) {
+      let shown = focused.flatMap { panes.contains($0) ? $0 : nil } ?? first
+      return terminalGroup(containing: shown) ?? .pane(shown)
+    }
     guard panes.count > 1,
       !panes.contains(where: { (terminalGroup(containing: $0)?.leaves.count ?? 0) > 1 }),
       panes.contains(where: {

@@ -112,7 +112,7 @@ import AppKit
     paragraph.lineBreakMode = .byWordWrapping
     let labelWidth = bounds.width - 16
     (label as NSString).draw(in: NSRect(x: 8, y: height + 9, width: labelWidth, height: max(18, bounds.height - height - 10)),
-      withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: style.text,
+      withAttributes: [.font: style.font(-2, .medium), .foregroundColor: style.text,
         .paragraphStyle: paragraph])
   }
 }
@@ -213,7 +213,7 @@ import AppKit
       _ color: NSColor, radius: CGFloat = 2) {
       color.setFill()
       NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: h),
-        xRadius: radius, yRadius: radius).fill()
+        xRadius: style.corner(radius), yRadius: style.corner(radius)).fill()
     }
     style.canvas.setFill()
     rect.fill()
@@ -270,7 +270,7 @@ import AppKit
     content.orientation = .vertical
     content.alignment = .leading
     content.spacing = 7
-    content.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+    content.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
     let document = Surface()
     document.addSubview(content)
     documentView = document
@@ -350,7 +350,7 @@ import AppKit
         }
         let row = AppearanceCardGrid(cards, height: 75, columns: columns)
         content.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -16).isActive = true
+        row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: 0).isActive = true
       }
       if id == "terminal" && terminalNote && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         let note = "Your terminal: no Ghostty look was found on this computer. You can import an iTerm2 color file instead."

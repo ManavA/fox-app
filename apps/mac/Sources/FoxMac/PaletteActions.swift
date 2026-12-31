@@ -394,8 +394,9 @@ extension Workspace {
         self?.newChat(project.id)
       }
     }
-    let actions = Set(local.map(\.title))
-    let results = Palette.ranked(local + titleResults + projects.filter { !actions.contains($0.title) } + settings, for: phrase)
+    let projectTitles = Set(projects.map(\.title))
+    let results = Palette.ranked(
+      local.filter { !projectTitles.contains($0.title) } + titleResults + projects + settings, for: phrase)
     guard phrase.count >= 2, let search = historySearch(older: false) else {
       view.showResults(results, empty: "No matching results.")
       return

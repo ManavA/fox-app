@@ -257,3 +257,43 @@ private let page = URL(filePath: #filePath).deletingLastPathComponent().appendin
   #expect(try column("Before", in: narrow) >= word)
   #expect(try column("Credit", in: narrow) < column("Credit", in: style.rich(message, width: 600)))
 }
+
+@Test @MainActor func aTableWiderThanThePaneScrollsSideways() throws {
+  let text = "| Before | Now | Later | Never |\n|---|---:|---:|---:|\n| 100000.00 | -40.00 | 200000.00 | 300000.00 |"
+  let message = ChatMessage(id: "table", role: .assistant, text: text, createdAt: .now)
+  let row = MessageRow()
+  let narrow = row.renderBlocks(message, Style(Preferences()), 180)
+  let scroll = try #require(narrow.subviews.compactMap { $0 as? SidewaysScroll }.first)
+  #expect(try #require(scroll.documentView).frame.width > scroll.frame.width)
+  #expect(row.renderBlocks(message, Style(Preferences()), 700).subviews.allSatisfy { !($0 is SidewaysScroll) })
+}
+
+@Test func aNarrowWindowShowsOnePartWithAllItsTerminals() {
+  let chat = Pane.chat("a"), first = Pane.terminal("a", "1"), second = Pane.terminal("a", "2")
+  let group = Layout.split(UUID(), true, 0.5, .pane(first), .pane(second))
+  let split = Layout.split(UUID(), false, 0.5, .pane(chat), group)
+  let narrow = CGRect(x: 0, y: 0, width: 700, height: 700)
+  #expect(split.presentation(in: narrow, focused: chat) == .pane(chat))
+  #expect(split.presentation(in: narrow, focused: second) == group)
+  #expect(group.presentation(in: narrow, focused: second) == group)
+  #expect(split.presentation(in: CGRect(x: 0, y: 0, width: 760, height: 700), focused: chat) == split)
+}
+
+@Test @MainActor func bothSidesOfAPairSayWhatTheyMayDo() {
+  #expect(Settings.pairAccessText("Here, Laptop", "workers") == "Here, Laptop can share memory and start workers.")
+  #expect(Settings.pairAccessText("On Laptop, this computer", "memory")
+    == "On Laptop, this computer can share memory, but cannot start workers.")
+  #expect(Settings.pairAccessText("Here, Laptop", nil) == nil)
+}
+
+@Test @MainActor func searchShowsNewChatInAProjectOnce() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.connected = true
+  workspace.update(ShellState(projects: [Project(id: "invoices", name: "invoices", path: "/tmp/invoices")], chats: []))
+  workspace.showCommandPalette()
+  let palette = try #require(workspace.palette)
+  palette.field.stringValue = "invoice"
+  palette.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: palette.field))
+  let found = palette.choices.filter { $0.title == "New chat in invoices" }
+  #expect(found.map(\.group) == ["Projects"])
+}

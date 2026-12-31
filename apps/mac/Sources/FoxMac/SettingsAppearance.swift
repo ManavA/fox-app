@@ -366,6 +366,7 @@ extension Settings {
     themeSearch.stringValue = themeQuery
     themeSearch.delegate = self
     themeSearch.controlSize = .regular
+    themeSearch.font = style.font(-2)
     (themeSearch.cell as? NSSearchFieldCell)?.searchButtonCell = nil
     themeSearch.isBordered = false
     themeSearch.paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.panel,
@@ -999,7 +1000,7 @@ final class AppearanceThemeToolbar: Surface {
 
   static let narrowWidth: CGFloat = 420
 
-  func height(for width: CGFloat) -> CGFloat { width - 16 < Self.narrowWidth ? 130 : 64 }
+  func height(for width: CGFloat) -> CGFloat { width < Self.narrowWidth ? 130 : 64 }
 
   init(style: Style, search: NSSearchField, segment: SettingsThemeSlot, actions: [ActionButton]) {
     heading = style.label("Themes", 1, style.text, .semibold)
@@ -1013,12 +1014,12 @@ final class AppearanceThemeToolbar: Surface {
 
   override func layout() {
     super.layout()
-    let right = bounds.width - 8
+    let right = bounds.width
     let narrow = bounds.width < Self.narrowWidth
     let actionY: CGFloat = narrow ? 30 : 0
     let searchY: CGFloat = narrow ? 66 : 36
     let slotY: CGFloat = narrow ? 102 : 36
-    put(heading, 8, 0, max(0, right - (narrow ? 8 : 224)), 24)
+    put(heading, -2, 0, max(0, right - (narrow ? 0 : 216)), 24)
     var trailing = right
     for button in actions.reversed() {
       let width = max(87, (button as? SidebarAction).map { ceil($0.label.fittingSize.width) + 34 }
@@ -1027,10 +1028,11 @@ final class AppearanceThemeToolbar: Surface {
       put(button, trailing, actionY, width, 24)
       trailing -= 8
     }
-    put(segment, right - 126, slotY, 126, 28)
+    let slotWidth = segment.idealWidth
+    put(segment, right - slotWidth, slotY, slotWidth, 28)
     let labelSize = useFor.fittingSize
-    put(useFor, right - 132 - labelSize.width, slotY + 14 - labelSize.height / 2, labelSize.width, labelSize.height)
-    put(search, 8, searchY, narrow ? right - 8 : 192, 28)
+    put(useFor, right - slotWidth - 6 - labelSize.width, slotY + 14 - labelSize.height / 2, labelSize.width, labelSize.height)
+    put(search, 0, searchY, narrow ? right : 192, 28)
   }
 
   required init?(coder: NSCoder) { fatalError() }

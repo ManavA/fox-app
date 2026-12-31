@@ -98,14 +98,22 @@ extension MessageRow {
         segment.text = value
         let table: Bool
         if case .table = part { table = true } else { table = false }
-        let measure = table ? min(width - Measures.tableCopySpace, s.tableWidth(value)) : min(width, s.readingMeasure)
+        let room = width - Measures.tableCopySpace
+        let measure = table ? max(s.tableMinimumWidth(value), min(room, s.tableWidth(value))) : min(width, s.readingMeasure)
         let prose = TranscriptText()
         prose.chipRadius = s.corner(Measures.highlightRadius)
         prose.openFile = openFileLink
         prose.openLink = openLink
         prose.fileActions = fileLinkActions
         let height = prose.bind(decorate(s.rich(segment, tableRule: 1, width: table ? measure : nil), in: prose, style: s), width: measure)
-        stack.put(prose, 0, y, measure, height)
+        if table, measure > room {
+          let scroll = SidewaysScroll()
+          scroll.documentView = prose
+          prose.frame = NSRect(x: 0, y: 0, width: measure, height: height)
+          stack.put(scroll, 0, y, room, height)
+        } else {
+          stack.put(prose, 0, y, measure, height)
+        }
         y += height
         if table {
           let copy = s.button("Copy table", "square.on.square") {}
@@ -117,7 +125,7 @@ extension MessageRow {
           }
           copy.contentTintColor = s.muted
           copy.setInteraction(hover: s.hover, pressed: s.pressed)
-          stack.put(copy, measure + 4, y - height + 8, 24, 24)
+          stack.put(copy, min(room, measure) + 4, y - height + 8, 24, 24)
           resting.append(copy)
         }
       case .picture(let alt, let path):

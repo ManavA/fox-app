@@ -76,12 +76,11 @@ extension Settings {
       case "other_version": "The two Fox versions do not match. Update both."
       default: seen.map { "Off. Last seen " + $0 } ?? "Off"
       }
-      let theirs = ["memory": "It shares memory with this computer. It takes no workers.",
-        "workers": "It lets this computer start workers there.", "full-access": "It gives this computer full access."]
       let was = computer["pairedAs"]?.string
       let current = computer["access"]?.string
       rows.item(name, ([status, system] + [computer["version"]?.string.map { "Fox " + $0 }]).compactMap { $0 }.joined(separator: " · "),
-        details: [was != nil && was != name ? "You paired it as \(was ?? "")." : nil, theirs[computer["theirAccess"]?.string ?? ""]]
+        details: [was != nil && was != name ? "You paired it as \(was ?? "")." : nil, Self.pairAccessText("Here, " + name, current),
+          Self.pairAccessText("On \(name), this computer", computer["theirAccess"]?.string)]
           .compactMap { $0 },
         controls: [
           host.button("Remove", for: name, enabled: editable, destructive: true) {
@@ -109,6 +108,15 @@ extension Settings {
     if let form = pairingForm { form.update(snapshot?["step"] ?? .null) }
     hostState.polls = pairingForm != nil
     memoryRows(host, computers: computers)
+  }
+
+  static func pairAccessText(_ who: String, _ access: String?) -> String? {
+    switch access {
+    case "memory": who + " can share memory, but cannot start workers."
+    case "workers": who + " can share memory and start workers."
+    case "full-access": who + " has full access."
+    default: nil
+    }
   }
 
   private func memoryRows(_ host: HostPage, computers: [JSONValue]) {

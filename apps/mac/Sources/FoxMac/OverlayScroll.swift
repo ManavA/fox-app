@@ -73,6 +73,22 @@ class OverlayScroll: NSScrollView {
   }
 }
 
+final class SidewaysScroll: OverlayScroll {
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    drawsBackground = false
+    hasHorizontalScroller = true
+    verticalScrollElasticity = .none
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func scrollWheel(with event: NSEvent) {
+    if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) { nextResponder?.scrollWheel(with: event) }
+    else { super.scrollWheel(with: event) }
+  }
+}
+
 struct OverlayScrollers: NSViewRepresentable {
   func makeNSView(context: Context) -> NSView { Probe() }
   func updateNSView(_ view: NSView, context: Context) {}

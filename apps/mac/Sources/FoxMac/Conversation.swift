@@ -195,6 +195,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   lazy var permission: ActionButton = {
     let button = s.button("Permissions") { [weak self] in self?.showDraftPermissions() }
+    button.steadyInk = true
     button.imagePosition = .imageLeading
     button.contentTintColor = s.muted
     button.font = s.font(-3)

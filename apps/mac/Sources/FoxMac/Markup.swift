@@ -330,6 +330,14 @@ extension Style {
     return widths.reduce(0, +) + CGFloat(widths.count - 1) * 2 * Measures.tableCellPadding + Measures.tableOuterPadding
   }
 
+  func tableMinimumWidth(_ markdown: String) -> CGFloat {
+    let rows = markdown.components(separatedBy: "\n").compactMap(Self.tableCells)
+    guard let header = rows.first else { return 0 }
+    let cells = [header] + rows.dropFirst(2)
+    let words = zip(columnWidths(cells, count: header.count), wordWidths(cells, count: header.count)).map(min)
+    return words.reduce(0, +) + CGFloat(words.count - 1) * 2 * Measures.tableCellPadding + Measures.tableOuterPadding
+  }
+
   private func fittedWidths(_ natural: [CGFloat], rows: [[String]], width: CGFloat?) -> [CGFloat]? {
     guard let width else { return nil }
     let room = width - CGFloat(natural.count - 1) * 2 * Measures.tableCellPadding - Measures.tableOuterPadding

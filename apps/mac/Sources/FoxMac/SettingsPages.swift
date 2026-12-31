@@ -83,12 +83,12 @@ import FoxKit
         section.card.isHidden = items.isEmpty
         guard !items.isEmpty else { continue }
         if !section.title.stringValue.isEmpty {
-          let inset: CGFloat = 16
+          let inset: CGFloat = -2
           let titleY = appearancePage && section.title.stringValue == "Look" ? y - 5 : y
-          body.put(section.title, left + inset, titleY, max(0, width - inset * 2 - (section.headerAction.map { headerWidth($0) + 10 } ?? 0)), 23)
+          body.put(section.title, left + inset, titleY, max(0, width - inset - (section.headerAction.map { headerWidth($0) + 10 } ?? 0)), 23)
           if let action = section.headerAction {
             let size = headerWidth(action)
-            body.put(action, left + width - 15 - size, y - 1, size, 26)
+            body.put(action, left + width - size, y - 1, size, 26)
           }
           switch (appearancePage, section.title.stringValue) {
           case (true, "Look"): y += 22
@@ -98,11 +98,11 @@ import FoxKit
         }
         if let subtitle = section.subtitle {
           let lines = ceil((subtitle.stringValue as NSString).size(
-            withAttributes: [.font: subtitle.font ?? .systemFont(ofSize: 12)]).width + 6) > width - 32 ? 2 : 1
+            withAttributes: [.font: subtitle.font ?? .systemFont(ofSize: 12)]).width + 6) > width ? 2 : 1
           subtitle.maximumNumberOfLines = lines
           subtitle.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
           subtitle.cell?.wraps = lines == 2
-          body.put(subtitle, left + 16, y - 7, width - 32, CGFloat(lines) * 17)
+          body.put(subtitle, left - 2, y - 7, width, CGFloat(lines) * 17)
           y += CGFloat(lines) * 17
         }
         var rowY: CGFloat = 0
@@ -352,16 +352,13 @@ import FoxKit
       if chatPage, !subtitle.isEmpty {
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = 18
-        paragraph.lineBreakMode = controls.isEmpty || link != nil ? .byWordWrapping : .byTruncatingTail
+        paragraph.lineBreakMode = .byWordWrapping
         let font = style.font(-2.75)
         state.attributedStringValue = NSAttributedString(string: NativeStrings.text(subtitle), attributes: [
           .font: font, .foregroundColor: style.muted, .paragraphStyle: paragraph,
         ])
       }
       if general || chatPage, !controls.isEmpty, link == nil {
-        state.maximumNumberOfLines = 1
-        state.lineBreakMode = .byTruncatingTail
-        state.cell?.usesSingleLineMode = true
         state.isHidden = subtitle == name
       }
       if let (label, url) = link, let range = subtitle.range(of: label) {
@@ -428,7 +425,7 @@ import FoxKit
           return height
         }
         let compact = appearancePage && ["Look", "Color scheme", "Terminal settings scope"].contains(name)
-        let inset: CGFloat = projectsPage || sourcePage ? 0 : appearancePage && ["Look", "Color scheme"].contains(name) ? 16 : 8
+        let inset: CGFloat = projectsPage || sourcePage || appearancePage ? 0 : 8
         let contentWidth = width - inset * 2
         let contentHeight = (block.view as? AppearanceThemeCards)?.height(for: contentWidth)
           ?? (block.view as? AppearanceTerminalScopeBar)?.height(for: contentWidth)
@@ -474,12 +471,12 @@ import FoxKit
         if let sized = control as? SettingsSized { preferredWidth = sized.settingsWidth }
         else if sourcePage, (control as? ActionButton)?.title.isEmpty == true { preferredWidth = 22 }
         else if let mark = control as? ProjectSettingsMark { preferredWidth = mark.intrinsicContentSize.width }
-        else if let sourceChoice = control as? SourceSettingsChoice { preferredWidth = sourceChoice.preferredWidth }
+        else if let sourceChoice = control as? SourceSettingsChoice { preferredWidth = max(sourceChoice.preferredWidth, sourceChoice.titleWidth) }
         else if let choice = control as? Choice, (name == NativeStrings.text("Send shortcut") || choice.accessibilityLabel() == "Send shortcut"),
           let title = choice.shownTitle {
           preferredWidth = max(choiceWidth, ceil((title as NSString).size(withAttributes: [.font: choice.font ?? NSFont.systemFont(ofSize: 14)]).width) + 34)
         }
-        else if control is Choice { preferredWidth = choiceWidth }
+        else if let choice = control as? Choice { preferredWidth = max(choiceWidth, choice.titleWidth) }
         else if sourcePage, control is SettingsSwitch { preferredWidth = 32 }
         else if (control as? ActionButton)?.toolTip == "Customize Sidebar chat rows" { preferredWidth = 160 }
         else if (control as? NSTextField)?.stringValue == "Blink" { preferredWidth = 30 }
