@@ -18,6 +18,7 @@ import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { waitForProject } from "../../state/entities";
 import { sampleCreate, sampleProblem, sampleRemove } from "../../state/sample";
+import { resolveDefaultProviderModelSelection } from "../../providerInstances";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForAtomValue } from "../../state/waitForAtomValue";
@@ -97,9 +98,17 @@ export function useSampleTour() {
   };
   const askAgent = (tour: Tour) => openMessage(tour, FIX, gt`Find and fix the failing test`);
 
-  /** Opens a new chat with the field for the name of a new project. */
+  /** Opens a new chat with the field for a new project, and with an agent that is not the example. */
   const openOwnProject = async (tour: Tour) => {
-    const opened = await openThread(scopeProjectRef(tour.environmentId, tour.projectId));
+    const providers = appAtomRegistry.get(providersIgnoringCheckedAtAtom(tour.environmentId));
+    const modelSelection = resolveDefaultProviderModelSelection(
+      providers.filter(({ instanceId }) => instanceId !== EXAMPLE_AGENT_INSTANCE_ID),
+      null,
+    );
+    const opened = await openThread(
+      scopeProjectRef(tour.environmentId, tour.projectId),
+      modelSelection === null ? {} : { modelSelection },
+    );
     closeTour();
     askForNewProject(opened?.draftId ?? null);
   };

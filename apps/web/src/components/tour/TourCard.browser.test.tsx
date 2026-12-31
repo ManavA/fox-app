@@ -1,4 +1,5 @@
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -37,8 +38,18 @@ const chat = threadWithHistory("sample-chat", 1);
 const card = page.getByRole("region", { name: "Sample project tour" });
 const inCard = (name: string) => card.getByRole("button", { name, exact: true });
 
-async function open(path = `/${ENVIRONMENT_ID}/${chat.id}`, providers = [CODEX_PROVIDER]) {
-  const environment = installFakeEnvironment([chat], { providers, sampleProject: true });
+async function open(
+  path = `/${ENVIRONMENT_ID}/${chat.id}`,
+  providers = [CODEX_PROVIDER],
+  shown = chat,
+) {
+  const environment = installFakeEnvironment([shown], {
+    providers,
+    sampleProject: true,
+    settings: {
+      providerInstances: { [EXAMPLE_AGENT_INSTANCE_ID]: { driver: "codex", enabled: true } },
+    },
+  });
   const app = await openApp(path, () =>
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -75,6 +86,23 @@ it.each([
   await using _app = await open(undefined, providers);
   openSampleTour({ step: "two", chat: chat.id, chats: [chat.id] });
   await expect.element(inCard(action)).toBeVisible();
+});
+
+it("leads to a new project with an agent of the person, not the example", async () => {
+  await page.viewport(1280, 800);
+  const models = [{ ...CODEX_PROVIDER.models[0]!, slug: "note", name: "Example (use a note)" }];
+  const example = { ...CODEX_PROVIDER, instanceId: EXAMPLE_AGENT_INSTANCE_ID, models };
+  const played = threadWithHistory(chat.id, 1, {
+    instanceId: EXAMPLE_AGENT_INSTANCE_ID,
+    model: "note",
+  });
+  await using _app = await open(undefined, [example, CODEX_PROVIDER], played);
+  openSampleTour({ step: "more", chat: chat.id, chats: [chat.id] });
+  await inCard("Next: open your own project").click();
+  await expect.element(page.getByPlaceholder("Project name")).toBeVisible();
+  const composer = () => document.querySelector('[data-chat-composer-stack="true"]')?.textContent;
+  await vi.waitFor(() => expect(composer()).toContain("GPT-5.4"));
+  expect(composer()).not.toContain("Example");
 });
 
 it.each([390, 778, 1024, 1280, 1920])("covers nothing it is about at %i", async (width) => {
