@@ -479,7 +479,7 @@ import FoxKit
         else if let choice = control as? Choice { preferredWidth = max(choiceWidth, choice.titleWidth) }
         else if sourcePage, control is SettingsSwitch { preferredWidth = 32 }
         else if (control as? ActionButton)?.toolTip == "Customize Sidebar chat rows" { preferredWidth = 160 }
-        else if (control as? NSTextField)?.stringValue == "Blink" { preferredWidth = 30 }
+        else if let label = control as? NSTextField, label.stringValue == "Blink" { preferredWidth = ceil(label.cell?.cellSize.width ?? intrinsic) + 1 }
         else if sourcePage, control is NSTextField { preferredWidth = 224 }
         else if control is NSTextField { preferredWidth = projectsPage ? 256 : general ? 64 : 220 }
         else if general, control is GeneralClock { preferredWidth = max(70, intrinsic + 6) }
@@ -572,7 +572,7 @@ import FoxKit
       let rowHeight = sourcePage
         ? max(minimum, y + top + extra - (hasState ? 1 : 0))
         : max(minimum, y + top + extra + (general && hasState && name != "Telemetry" ? 2 : 0))
-      let titleY = (hasState || stacked ? top : (rowHeight - titleSize) / 2) + (general ? 1 : 0)
+      let titleY = (hasState || stacked || status?.stringValue.isEmpty == false ? top : (rowHeight - titleSize) / 2) + (general ? 1 : 0)
       put(title, left, titleY, titleWidth, titleSize)
       if let reset {
         let labelLength = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 13)]).width

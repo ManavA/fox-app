@@ -297,3 +297,49 @@ private let page = URL(filePath: #filePath).deletingLastPathComponent().appendin
   let found = palette.choices.filter { $0.title == "New chat in invoices" }
   #expect(found.map(\.group) == ["Projects"])
 }
+
+@Test func aProgramEndedByASignalIsNotShownAsPassed() {
+  #expect(shellExit(0, nil) == 0)
+  #expect(shellExit(2, 0) == 2)
+  #expect(shellExit(0, 1) == 129)
+}
+
+@Test @MainActor func terminalRowsLoadOrSayWhyNot() async throws {
+  func open(_ changes: [String: JSONValue], _ look: AppLook? = nil) async throws -> SettingsPagesFixture {
+    var preferences = Preferences()
+    preferences.appLook = look
+    let fixture = try SettingsPagesFixture(preferences, changes: changes)
+    await fixture.open(.appearance)
+    #expect(fixture.texts.contains("Loading…"))
+    let title = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Highlight terminal input" })
+    let status = try #require(title.superview?.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Loading…" })
+    #expect(status.frame.minY >= title.frame.maxY + 4)
+    let blink = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Blink" })
+    let word = ("Blink" as NSString).size(withAttributes: [.font: try #require(blink.font)]).width
+    for name in ["Project", "Computer"] {
+      let picker = try #require(fixture.views(Choice.self).first { $0.accessibilityLabel() == name })
+      #expect(picker.frame.width >= picker.titleWidth)
+    }
+    #expect(blink.frame.width >= max(word + 4, blink.intrinsicContentSize.width))
+    fixture.settings.refreshAppearanceTerminalHosts()
+    await fixture.settings.appearanceTerminalLoad?.value
+    fixture.settings.layoutSubtreeIfNeeded()
+    #expect(!fixture.texts.contains("Loading…"))
+    return fixture
+  }
+  let answered = try await open([:])
+  let control = try #require(answered.views(SettingsSwitch.self).first { $0.accessibilityLabel() == "Highlight terminal input" })
+  #expect(control.isEnabled)
+  let refused = try await open(["terminalFailure": .string("The computer did not answer.")], .terminal)
+  #expect(refused.texts.filter { $0 == "The computer did not answer." }.count == 3)
+}
+
+extension ProjectSettingsTestHost: AppearanceTerminalHost {
+  func appearanceTerminalSettings() async throws -> AppearanceTerminalSettings {
+    if case .string(let message)? = configuration["terminalFailure"] {
+      throw NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+    return .defaults
+  }
+  func updateAppearanceTerminalSettings(_ patch: AppearanceTerminalSettings) async throws -> AppearanceTerminalSettings { patch }
+}

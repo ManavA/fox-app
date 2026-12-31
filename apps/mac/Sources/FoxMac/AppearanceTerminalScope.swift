@@ -163,7 +163,12 @@ extension Settings {
       status = errors.first == "Disconnected" || errors.isEmpty
         ? "Reconnect the selected computer to change this setting." : errors.first
     } else if !enabled && !available.isEmpty { status = "This connection lacks permission to change these settings." }
-    else { status = nil }
+    else {
+      let failed = targets.compactMap { target in
+        appearanceTerminalFailures[target.id].flatMap { $0 == "Disconnected" ? nil : "Could not load from \(target.label): \($0)" }
+      }
+      status = failed.isEmpty ? nil : failed.joined(separator: "\n")
+    }
 
     func managed(_ key: String) -> String? {
       targets.lazy.compactMap { self.appearanceTerminalPolicies[$0.id] }
@@ -261,7 +266,7 @@ final class AppearanceTerminalScopeBar: Surface {
       let scopeLabel = (label as? NSTextField)?.stringValue == "Applying settings for"
       let labelWidth = ceil(label.intrinsicContentSize.width) + (scopeLabel ? 11 : 5)
       let minimum: CGFloat = (picker as? Choice)?.accessibilityLabel() == "Computer" ? 146 : 111
-      let pickerWidth = min(max(minimum, picker.intrinsicContentSize.width + 10),
+      let pickerWidth = min(max(minimum, (picker as? Choice)?.titleWidth ?? picker.intrinsicContentSize.width + 10),
         max(minimum, width - labelWidth - 30))
       if x > left && x + labelWidth + gap + pickerWidth > width - 8 {
         x = left

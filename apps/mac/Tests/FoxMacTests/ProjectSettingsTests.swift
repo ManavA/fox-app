@@ -741,7 +741,7 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
   private var settings: [String: JSONValue]
   private var calls: [(String, [String: JSONValue])] = []
   private var failMethod: String?
-  private let configuration: [String: JSONValue]
+  let configuration: [String: JSONValue]
 
   init(settings: [String: JSONValue] = [:], configuration: [String: JSONValue] = [:]) {
     self.settings = settings

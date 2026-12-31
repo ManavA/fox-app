@@ -391,6 +391,7 @@ struct WireHistory: Codable, Sendable {
   let sessionGeneration: String?
   let incremental: Bool?
   let exitCode: Int?
+  let exitSignal: Int?
   let status: String
   let cols: Int?
   let rows: Int?
@@ -404,8 +405,14 @@ struct WireTerminal: Codable, Sendable {
   let sequence: Int?
   let data: String?
   let exitCode: Int?
+  let exitSignal: Int?
   let cols: Int?
   let rows: Int?
+}
+
+func shellExit(_ code: Int?, _ signal: Int?) -> Int {
+  if let signal, signal > 0 { return 128 + signal }
+  return code ?? 0
 }
 
 struct WireAttach: Codable, Sendable {

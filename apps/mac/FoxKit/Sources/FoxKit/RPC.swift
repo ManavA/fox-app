@@ -123,7 +123,7 @@ private final class Subscription {
           let bytes = Data(s.history.utf8)
           c.yield(s.incremental == true ? .output(bytes) : .snapshot(bytes))
           if !s.label.isEmpty { c.yield(.title(s.label)) }
-          if s.status == "exited" { c.yield(.exit(s.exitCode ?? 0)) }
+          if s.status == "exited" { c.yield(.exit(shellExit(s.exitCode, s.exitSignal))) }
           if s.status == "error" { throw FoxClientError.rejected("Terminal startup") }
           continue
         }
@@ -136,7 +136,7 @@ private final class Subscription {
           c.yield(.snapshot(Data()))
         case "exited", "closed":
           messageSnapshot = nil
-          c.yield(.exit(item.exitCode ?? 0))
+          c.yield(.exit(shellExit(item.exitCode, item.exitSignal)))
         case "error": throw FoxClientError.rejected("Terminal")
         default: break
         }
