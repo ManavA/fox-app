@@ -48,10 +48,6 @@
 
     /// The person sees which chats still work, so a click with running work restarts anyway.
     private func press() {
-      if countdown != nil, let menu = choices?() {
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
-        return
-      }
       guard state == .ready else { return }
       state = .trying
       write()
