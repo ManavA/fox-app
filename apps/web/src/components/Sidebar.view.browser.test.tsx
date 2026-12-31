@@ -169,10 +169,7 @@ it.each(CHAT_ORGANIZATIONS)(
             ),
           { timeout: 3000 },
         );
-        if (organization === "project")
-          expect(order()).toMatch(/^# needs-you\nCheckout form\nRoad map\n/);
-        else if (organization !== "status")
-          expect(order()).toMatch(/^Road map\n# needs-you\nCheckout/);
+        expect(order()).toMatch(/^Road map\n# needs-you\nCheckout/);
       }
   },
 );

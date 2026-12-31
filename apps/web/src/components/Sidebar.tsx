@@ -913,13 +913,7 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
-    // A folder leads with its pinned chats, which stay in their own section.
-    activeThreads:
-      agentsByState !== null
-        ? partition.activeThreads
-        : projectFolders === null
-          ? activeThreads
-          : activeThreads.filter((thread) => thread.pinnedAt == null),
+    activeThreads: agentsByState !== null ? partition.activeThreads : activeThreads,
     workingThreads,
     openCount: partition.activeThreads.length + partition.workingThreads.length,
     workingShelfEnabled,
@@ -1805,7 +1799,7 @@ export default function Sidebar({
   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
     useSidebarOutlines({
       sections: [
-        ["pinned", projectFolders === null ? pinnedThreads : []],
+        ["pinned", pinnedThreads],
         ["active", view.organization === "list" ? activeThreads : []],
         ["working", workingShelfExpanded ? visibleWorkingThreads : []],
         ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
@@ -4785,11 +4779,7 @@ export default function Sidebar({
                       }
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
-                        if (
-                          (view.organization !== "list" && item.section === "active") ||
-                          (projectFolders !== null && item.section === "pinned")
-                        )
-                          continue;
+                        if (view.organization !== "list" && item.section === "active") continue;
                         if (!item.hidden) pushRow(threadByKey.get(item.key)!, item.section);
                         continue;
                       }
