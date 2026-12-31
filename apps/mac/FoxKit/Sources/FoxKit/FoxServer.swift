@@ -222,6 +222,10 @@ public struct TerminalMessageContext: Codable, Sendable, Equatable {
     package let sectionId, sectionTitle, filePath, rangeLabel: String?
     let startIndex, endIndex: Int?
     let diff, fenceLanguage: String?
+    var annotationId, pageUrl, pageTitle, comment, targetSummary: String?
+    var styleChanges, elementIds: [String]?
+    var elements: [PageElement]?
+    var regionCount: Int?
 
     package init(terminalID: String, title: String, lines: ClosedRange<Int>, text: String) {
       version = 1
@@ -271,7 +275,7 @@ public struct TerminalMessageContext: Codable, Sendable, Equatable {
       fenceLanguage = "diff"
     }
 
-    private static func limit(_ value: String, to count: Int) -> String {
+    static func limit(_ value: String, to count: Int) -> String {
       if value.utf16.count <= count { return value }
       return String(decoding: value.utf16.prefix(count), as: UTF16.self)
     }
