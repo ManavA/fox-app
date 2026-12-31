@@ -233,8 +233,12 @@ it("shows the next question from the top after the previous one was scrolled", a
     screen.getByRole("group").element().closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
   const viewport = optionsViewport();
   expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+  const cardEdge = () =>
+    getComputedStyle(viewport.closest<HTMLElement>("[data-question-options]")!).borderBottomColor;
+  const edgeWithMoreBelow = cardEdge();
   viewport.scrollTop = viewport.scrollHeight;
   expect(viewport.scrollTop).toBeGreaterThan(0);
+  await vi.waitFor(() => expect(cardEdge()).not.toBe(edgeWithMoreBelow));
 
   await screen.rerender(tallPanel(1));
   await expect.element(screen.getByText("Question 2 text")).toBeInTheDocument();
