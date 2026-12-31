@@ -25,6 +25,16 @@ const Window = Schema.Struct({
 });
 export type Window = typeof Window.Type;
 const Spread = Schema.Struct({ median: Schema.Number, p90: Schema.Number });
+/** One attached client starting chats and sending follow-ups, timed from the send. */
+const SendTimes = Schema.Struct({
+  /** The server accepted the message. */
+  acceptedMs: Spread,
+  /** The agent's request reached the model API. */
+  toRequestMs: Spread,
+  /** The first words of the reply reached the client. */
+  toTextMs: Spread,
+});
+export type SendTimes = typeof SendTimes.Type;
 const FirstWord = Schema.Struct({ toRequestMs: Spread, toDoneMs: Spread });
 export type FirstWord = typeof FirstWord.Type;
 const Scaling = Schema.Struct({
@@ -72,6 +82,8 @@ export const Measured = Schema.Struct({
   startup: Schema.optional(Schema.Struct({ readyMs: Schema.Number })),
   rest: Schema.optional(Window),
   firstWord: Schema.optional(Schema.Struct({ inPlace: FirstWord, worktree: FirstWord })),
+  /** New chats and follow-ups by provider and place, such as `codex.newChat`. */
+  send: Schema.optional(Schema.Record(Schema.String, Schema.Record(Schema.String, SendTimes))),
   quiet: Schema.optional(Window),
   scaling: Schema.optional(Scaling),
   streaming: Schema.optional(Window),
@@ -278,6 +290,8 @@ export const NOISE_RULES: ReadonlyArray<NoiseRule> = [
   ),
   informational(/^scaling\.(cpuPct|wakeups)PerThread$/),
   informational(/^clients\.attached\.\d+\.(cpuPct|wakeupsPerSec)$/),
+  informational(/^send\..*\.p90$/),
+  { pattern: /^send\./, floor: 150, gate: true },
   informational(/^(firstWord\..*|pipeline\.turnEndMs)\.p90$/),
   { pattern: /^scaling\.heapMBPerThread$/, floor: 0.06, gate: true },
   { pattern: /^scaling\.rssMBPerThread$/, floor: 0.2, gate: true },

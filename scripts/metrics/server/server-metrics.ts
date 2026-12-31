@@ -22,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Random from "effect/Random";
+import * as Result from "effect/Result";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -37,6 +38,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ThreadStreamItem } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -90,6 +92,7 @@ import {
   parseRunSelection,
   summarizeProfiles,
   type FirstWord,
+  type SendTimes,
   type Measured,
   type WorkingPoint,
   type ProfileSummary,
@@ -98,6 +101,7 @@ import {
 
 const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 const MODEL = "claude-haiku-4-5";
+const CODEX_MODEL = "bench-model";
 const SLOW_MARKER = "[[stream-slowly]]";
 /** A prompt holding this streams a reply that ends in a Write tool call, then a short answer. */
 const EDIT_MARKER = "[[edit-files]]";
@@ -195,6 +199,41 @@ const endsInToolResult = (messages: typeof MessagesRequest.Type.messages) => {
   );
 };
 
+/** The same canned reply as a Responses API stream, for Codex. */
+const codexReply = Effect.fn("serverMetrics.codexReply")(function* (requests: ApiRequest[]) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const raw = yield* request.text.pipe(Effect.orElseSucceed(() => ""));
+  const entry: ApiRequest = {
+    toolResult: false,
+    at: yield* nowMs,
+    stream: true,
+    agent: true,
+    marker: [...raw.matchAll(/bench-run-\d+/g)].at(-1)?.[0],
+  };
+  requests.push(entry);
+  const id = `resp_bench_${requests.length}`;
+  const text = `reply-${entry.marker ?? "word0"} word1 word2`;
+  const item = { type: "message", id: `msg_${id}`, role: "assistant" };
+  const events = [
+    { type: "response.created", response: { id } },
+    { type: "response.output_item.added", output_index: 0, item: { ...item, content: [] } },
+    { type: "response.output_text.delta", item_id: item.id, output_index: 0, delta: text },
+    {
+      type: "response.output_item.done",
+      output_index: 0,
+      item: { ...item, content: [{ type: "output_text", text }] },
+    },
+    {
+      type: "response.completed",
+      response: { id, usage: { input_tokens: 10, output_tokens: 3, total_tokens: 13 } },
+    },
+  ];
+  return HttpServerResponse.text(
+    events.map((event) => `event: ${event.type}\ndata: ${encodeJson(event)}\n\n`).join(""),
+    { contentType: "text/event-stream" },
+  );
+});
+
 /** Streams a canned reply to every Messages request; a prompt holding SLOW_MARKER streams slowly. */
 const serveFakeAnthropic = Effect.fn("serverMetrics.serveFakeAnthropic")(function* () {
   const requests: ApiRequest[] = [];
@@ -203,6 +242,7 @@ const serveFakeAnthropic = Effect.fn("serverMetrics.serveFakeAnthropic")(functio
     if (request.url.includes("count_tokens")) {
       return HttpServerResponse.jsonUnsafe({ input_tokens: 100 });
     }
+    if (request.url.startsWith("/v1/responses")) return yield* codexReply(requests);
     if (!request.url.startsWith("/v1/messages")) {
       return HttpServerResponse.jsonUnsafe(
         { type: "error", error: { type: "not_found_error" } },
@@ -252,7 +292,10 @@ const serveFakeAnthropic = Effect.fn("serverMetrics.serveFakeAnthropic")(functio
           Effect.as(
             event("content_block_delta", {
               index: 0,
-              delta: { type: "text_delta", text: `${word ? " " : ""}word${word}` },
+              delta: {
+                type: "text_delta",
+                text: word ? ` word${word}` : `reply-${entry.marker ?? "word0"}`,
+              },
             }),
           ),
         ),
@@ -807,6 +850,8 @@ const startServer = Effect.fn("serverMetrics.startServer")(function* (
   );
   const dropped = new Set([
     "ANTHROPIC_AUTH_TOKEN",
+    "CODEX_HOME",
+    "OPENAI_API_KEY",
     "T3CODE_HOME",
     "CLAUDE_CONFIG_DIR",
     ...(environment.noAgentScope ? ["XDG_RUNTIME_DIR"] : []),
@@ -826,6 +871,22 @@ const startServer = Effect.fn("serverMetrics.startServer")(function* (
     T3CODE_DEV_SEED: "0",
     ...options.forge?.env,
   };
+  // Codex answers from the fake API too, without an account.
+  yield* fs.makeDirectory(path.join(environment.home, ".codex"), { recursive: true });
+  yield* fs.writeFileString(
+    path.join(environment.home, ".codex/config.toml"),
+    [
+      `model = "${CODEX_MODEL}"`,
+      'model_provider = "bench"',
+      "[model_providers.bench]",
+      'name = "bench"',
+      `base_url = "http://127.0.0.1:${environment.apiPort}/v1"`,
+      'wire_api = "responses"',
+      "requires_openai_auth = false",
+      "supports_websockets = false",
+      "",
+    ].join("\n"),
+  );
   const port = yield* freePort;
   const started = yield* nowMs;
   const child = yield* spawner.spawn(
@@ -1090,6 +1151,112 @@ const firstWord = Effect.fn("serverMetrics.firstWord")(function* (
   const result: FirstWord = { toRequestMs: spread(toRequest), toDoneMs: spread(toDone) };
   return result;
 });
+
+/** How long a person writes before the send: the time an app has to get ready. */
+const WRITING_TIME = Duration.seconds(3);
+
+/**
+ * New chats and follow-ups the way the web client sends them. Where the server offers it, the
+ * client announces the draft when the writing starts, as the composer does.
+ */
+const sendTimes = Effect.fn("serverMetrics.sendTimes")(function* (
+  environment: Environment,
+  server: Server,
+  runs: number,
+) {
+  const token = yield* server.issueToken;
+  const client = yield* attachClient(server, token, []);
+  const shell = yield* client.rpc["orchestration.subscribeShell"]({}).pipe(
+    Stream.filterMap((item) =>
+      item.kind === "snapshot" ? Result.succeed(item.snapshot) : Result.failVoid,
+    ),
+    Stream.runHead,
+  );
+  const project = Option.getOrUndefined(shell)?.projects[0];
+  if (project === undefined) return yield* new MetricsError({ message: "no project to send to" });
+  let sequence = 0;
+  const providers = [
+    { name: "claude", selection: { instanceId: "claudeAgent", model: MODEL } },
+    ...(Option.isNone(yield* output("codex", ["--version"]))
+      ? []
+      : [{ name: "codex", selection: { instanceId: "codex", model: CODEX_MODEL } }]),
+  ];
+  const result: Record<string, Record<string, SendTimes>> = {};
+  for (const { name, selection } of providers) {
+    const modelSelection = {
+      instanceId: ProviderInstanceId.make(selection.instanceId),
+      model: selection.model,
+    };
+    const failed = (cause: unknown) =>
+      new MetricsError({ message: `${name}: ${describeFailure(cause)}` });
+    const timed: Record<string, Array<{ accepted: number; request: number; text: number }>> = {};
+    const time = Effect.fn("serverMetrics.timeSend")(function* (
+      kind: string,
+      threadId: ThreadId,
+      send: (id: string, text: string) => Effect.Effect<unknown, MetricsError>,
+    ) {
+      const marker = `bench-run-${50_000 + sequence++}`;
+      const started = yield* nowMs;
+      yield* send(`send-${marker}`, `Say hello. ${marker}`);
+      const accepted = yield* nowMs;
+      const text = yield* client.rpc["orchestration.subscribeThread"]({
+        threadId,
+        acceptBoundedSnapshot: true,
+      }).pipe(
+        Stream.filter((item) => encodeJson(item).includes(`reply-${marker}`)),
+        Stream.mapEffect(() => nowMs),
+        Stream.runHead,
+        Effect.timeoutOption(Duration.seconds(60)),
+        Effect.map(Option.flatten),
+        Effect.mapError(failed),
+      );
+      const request = environment.requests.find(
+        (entry) => entry.agent && entry.marker === marker && entry.at >= started,
+      );
+      if (Option.isNone(text) || request === undefined) {
+        return yield* new MetricsError({ message: `the ${name} ${kind} ${marker} got no answer` });
+      }
+      (timed[kind] ??= []).push({
+        accepted: accepted - started,
+        request: request.at - started,
+        text: text.value - started,
+      });
+      yield* Effect.sleep(Duration.seconds(2));
+    });
+    for (let index = 0; index < runs; index++) {
+      const threadId = ThreadId.make(`bench-send-${name}-${index}`);
+      yield* Effect.sleep(WRITING_TIME);
+      yield* time("newChat", threadId, (id, text) =>
+        client.rpc["orchestration.launchThread"]({
+          commandId: CommandId.make(id),
+          creationSource: "web",
+          threadId,
+          projectId: project.id,
+          title: "Bench",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          workspaceStrategy: { type: "root" },
+          initialMessage: { messageId: MessageId.make(id), text, attachments: [] },
+        }).pipe(Effect.mapError(failed)),
+      );
+      yield* time("followUp", threadId, (id, text) =>
+        client.send(threadId, id, text).pipe(Effect.mapError(failed)),
+      );
+    }
+    result[name] = Object.fromEntries(
+      Object.entries(timed).map(([kind, samples]) => [
+        kind,
+        {
+          acceptedMs: spread(samples.map((sample) => sample.accepted)),
+          toRequestMs: spread(samples.map((sample) => sample.request)),
+          toTextMs: spread(samples.map((sample) => sample.text)),
+        },
+      ]),
+    );
+  }
+  return result;
+}, Effect.scoped);
 
 /** Starts threads that each answer once, and returns their ids. */
 const openThreads = Effect.fn("serverMetrics.openThreads")(function* (
@@ -1596,6 +1763,7 @@ const SCENARIOS = [
   "startup",
   "rest",
   "firstWord",
+  "send",
   "quiet",
   "streaming",
   "clients",
@@ -1692,6 +1860,13 @@ const runOnce = Effect.fn("serverMetrics.runOnce")(function* (options: RunOption
             worktree: yield* firstWord(environment, server, options.runs, true),
           };
         }
+      }),
+    );
+  }
+  if (wanted("send")) {
+    yield* withServer("send", (server) =>
+      Effect.gen(function* () {
+        measured.send = yield* sendTimes(environment, server, options.runs);
       }),
     );
   }
@@ -2452,6 +2627,8 @@ const serverMetricsCommand = Command.make("server-metrics").pipe(
 
 Which scenario answers what:
   working     Many threads editing files at once, one client watching all: steer performance work by its loop delay, turn end and turns per minute.
+  send        A web client starting chats and sending follow-ups with Claude and Codex: time until the
+              message is accepted, reaches the model API, and shows its first words.
   pipeline    One thread's overhead per turn: send to API request, reply end to run end.
   clients     What an attached client costs, and a user's 3 devices reconnecting. --stress adds the 20-client storm, an upper bound.
   quiet       Idle cost per open thread (the scaling fit); rest is an idle server.
