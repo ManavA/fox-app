@@ -1,6 +1,10 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSettingsPatch, UsageModelPriceOverride } from "@t3tools/contracts/settings";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import type * as Cause from "effect/Cause";
 import { getMessages, msg } from "gt-react";
+
+import { formatEnvironmentQueryError } from "../../state/query";
 
 export interface UsagePriceTarget {
   readonly environmentId: EnvironmentId;
@@ -26,7 +30,10 @@ export async function writeUsagePrices(input: {
   readonly write: (input: {
     environmentId: EnvironmentId;
     input: { patch: ServerSettingsPatch };
-  }) => Promise<{ readonly _tag: "Success" | "Failure" }>;
+  }) => Promise<
+    | { readonly _tag: "Success" }
+    | { readonly _tag: "Failure"; readonly cause: Cause.Cause<unknown> }
+  >;
   readonly onResult: (environmentId: EnvironmentId, result: UsagePriceWriteResult) => void;
 }) {
   await Promise.all(
@@ -65,9 +72,12 @@ export async function writeUsagePrices(input: {
           result =
             saved._tag === "Success"
               ? { status: "saved" }
-              : { status: "failed", error: m(msg("Could not save. Try again.")) };
-        } catch {
-          result = { status: "failed", error: m(msg("Could not save. Try again.")) };
+              : { status: "failed", error: formatEnvironmentQueryError(saved.cause, m) };
+        } catch (error) {
+          result = {
+            status: "failed",
+            error: thrownErrorMessage(error, m) ?? m(msg("Could not save. Try again.")),
+          };
         }
       }
       input.onResult(target.environmentId, result);

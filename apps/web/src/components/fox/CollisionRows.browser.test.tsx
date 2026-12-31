@@ -64,6 +64,19 @@ it("shows one mark for all clashes of a chat and opens the list without opening 
   expect(openChat).not.toHaveBeenCalled();
 });
 
+it("names the other chat when there is only one, and the place when they clash once", async () => {
+  const line = (clashes: ReadonlyArray<CollisionClash>) =>
+    show(clashes, <ClashLine environmentId={environmentId} threadId={own} />);
+  await using once = await line([clash("own", "One")]);
+  await expect
+    .element(once.getByRole("button", { name: "Changes the same lines as One: greet" }))
+    .toBeVisible();
+  await using twice = await line(several.slice(0, 2));
+  await expect
+    .element(twice.getByRole("button", { name: "Changes the same lines as One", exact: true }))
+    .toBeVisible();
+});
+
 it("shows nothing for a chat without a clash", async () => {
   await using screen = await show(
     [clash("One", "Two")],

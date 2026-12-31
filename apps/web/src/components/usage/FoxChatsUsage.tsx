@@ -3,6 +3,7 @@ import { formatTokens } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useLocale } from "gt-react";
 
+import { bareReason } from "../../lib/bareReason";
 import { chatUsage, useCostWords } from "../../state/chatUsage";
 import { useEnvironmentQuery } from "../../state/query";
 
@@ -23,7 +24,9 @@ export function FoxChatsUsage({
   if (usage.data === null) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        {usage.error ? gt`This computer could not say what its chats used.` : gt`Loading…`}
+        {usage.error
+          ? gt`This computer could not say what its chats used: ${{ reason: bareReason(usage.error) }}.`
+          : gt`Loading…`}
       </p>
     );
   }

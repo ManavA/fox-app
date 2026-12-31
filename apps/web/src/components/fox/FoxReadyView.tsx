@@ -116,6 +116,30 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
   );
 }
 
+function useVerdictReason(ready: FoxReadyResult): string | null {
+  const gt = useGT();
+  switch (foxVerdictReason(ready)) {
+    case "callers": {
+      const count = ready.callers.untouched ?? 0;
+      return count === 0
+        ? gt`Callers not updated`
+        : gt`${plural({ count }, { one: part`${{ count }} caller not updated`, other: part`${{ count }} callers not updated` })}`;
+    }
+    case "conflict":
+      return gt`Conflicts with another checkout`;
+    case "tests-failed":
+      return gt`Tests failed`;
+    case "tests-not-run":
+      return gt`Tests not run on this code`;
+    case "no-tests":
+      return gt`No related tests`;
+    case "unread":
+      return gt`Fox could not check everything`;
+    default:
+      return null;
+  }
+}
+
 function Verdict({
   ready,
   answeredAt,
@@ -127,6 +151,8 @@ function Verdict({
 }) {
   const gt = useGT();
   const reason = foxVerdictReason(ready);
+  const why = useVerdictReason(ready);
+  const step = reason === "ready" || reason === "no-changes" ? undefined : ready.next[0]?.why;
   const verdict =
     reason === "no-changes"
       ? { label: gt`No changes`, variant: "secondary" as const }
@@ -151,6 +177,8 @@ function Verdict({
         </div>
         {refreshButton}
       </div>
+      {why === null ? null : <p>{why}</p>}
+      {step ? <p className="text-muted-foreground wrap-anywhere">{step}</p> : null}
       <p className="text-xs text-muted-foreground">
         <T>
           Checked{" "}

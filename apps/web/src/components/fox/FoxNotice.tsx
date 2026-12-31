@@ -23,6 +23,14 @@ export function FoxNotice({ children }: { readonly children: ReactNode }) {
   );
 }
 
+function TryAgain({ onRetry }: { readonly onRetry: () => void }) {
+  return (
+    <Button size="sm" variant="outline" onClick={onRetry}>
+      <T>Try again</T>
+    </Button>
+  );
+}
+
 function FoxUnindexed({
   environmentId,
   projectId,
@@ -138,12 +146,14 @@ export function FoxProblem(props: FoxProblemProps) {
       return (
         <FoxNotice>
           <p>{gt`The check timed out.`}</p>
+          <TryAgain onRetry={props.onRetry} />
         </FoxNotice>
       );
     case "failed":
       return (
         <FoxNotice>
           <p>{gt`The check failed.`}</p>
+          <TryAgain onRetry={props.onRetry} />
         </FoxNotice>
       );
   }
@@ -163,9 +173,7 @@ export function FoxQueryProblem({
   ) : (
     <FoxNotice>
       <p>{error}</p>
-      <Button size="sm" variant="outline" onClick={props.onRetry}>
-        <T>Try again</T>
-      </Button>
+      <TryAgain onRetry={props.onRetry} />
     </FoxNotice>
   );
 }

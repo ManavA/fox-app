@@ -14,8 +14,10 @@ import type {
   ReviewOrderInput,
   ReviewOrderResult,
   ReviewPart,
+  ReviewUndonePart,
 } from "@t3tools/contracts/reviewOrder";
-import { part as plurals, plural, useGT } from "gt-react";
+import { fileBasename } from "@t3tools/shared/path";
+import { part as plurals, plural, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -50,6 +52,7 @@ import { toastManager } from "../ui/toast";
 import { AnnotatableCodeView } from "./AnnotatableCodeView";
 import { DiffCommentAnnotation } from "./DiffCommentAnnotation";
 import type { StyledDiffCodeViewOptions } from "./StyledDiffCodeView";
+import { partFailureText } from "./partFailure";
 import { reviewProofText, reviewReasonText } from "./reviewOrderText";
 import { swipeDirection } from "./reviewSwipe";
 
@@ -68,6 +71,8 @@ export interface ReviewOrderViewProps {
 }
 
 type Chosen = Pick<ReviewPart, "id" | "path" | "symbol" | "startLine">;
+
+const nameOf = (part: ReviewPart) => part.symbol ?? fileBasename(part.path);
 
 const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 
@@ -149,6 +154,7 @@ function OrderedParts({
   readonly refresh: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, input } = props;
   const coarse = useMediaQuery({ pointer: "coarse" });
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -203,16 +209,20 @@ function OrderedParts({
     });
     if (result._tag === "Success") return;
     setMarks((current) => new Map(current).set(part.id, !looked));
-    toastManager.add({ type: "error", title: gt`The mark was not saved` });
+    toastManager.add({
+      type: "error",
+      title: gt`The mark on ${{ name: nameOf(part) }} was not saved`,
+      description: partFailureText(result, m),
+    });
   };
-  const restore = async (undoId: string) => {
+  const restore = async (undoId: string, name: string) => {
     const result = await redoPart({ environmentId, input: { cwd: input.cwd, undoId } });
     refresh();
     if (result._tag === "Success") return;
     toastManager.add({
       type: "error",
-      title: gt`Not restored`,
-      description: gt`The file changed at this place. Nothing was written.`,
+      title: gt`Could not restore ${{ file: name }}`,
+      description: partFailureText(result, m),
     });
   };
   const undo = async (part: ReviewPart) => {
@@ -231,7 +241,7 @@ function OrderedParts({
           children: gt({ context: "verb, brings an undone change back" })`Restore`,
           onClick: () => {
             toastManager.close(notice);
-            void restore(result.value.undoId);
+            void restore(result.value.undoId, nameOf(part));
           },
         },
       });
@@ -239,8 +249,8 @@ function OrderedParts({
     }
     toastManager.add({
       type: "error",
-      title: gt`Not undone`,
-      description: gt`The file changed at this place. Nothing was written.`,
+      title: gt`Could not undo ${{ name: nameOf(part) }}`,
+      description: partFailureText(result, m),
     });
   };
 
@@ -337,7 +347,13 @@ function OrderedParts({
           )}
         >
           <PartList parts={parts} shownId={shown?.id ?? null} onChoose={choose} />
-          <UndoneParts order={order} canEdit={canEdit} onRestore={(id) => void restore(id)} />
+          <UndoneParts
+            order={order}
+            canEdit={canEdit}
+            onRestore={(entry) =>
+              void restore(entry.undoId, entry.symbol ?? fileBasename(entry.path))
+            }
+          />
           <SkippedFiles order={order} />
         </nav>
         {shown === null ? (
@@ -575,7 +591,7 @@ function UndoneParts({
 }: {
   readonly order: ReviewOrderResult;
   readonly canEdit: boolean;
-  readonly onRestore: (undoId: string) => void;
+  readonly onRestore: (entry: ReviewUndonePart) => void;
 }) {
   const gt = useGT();
   if (order.undone.length === 0) return null;
@@ -589,7 +605,7 @@ function UndoneParts({
               {entry.symbol ?? entry.path}
             </span>
             {canEdit ? (
-              <Button size="xs" variant="ghost" onClick={() => onRestore(entry.undoId)}>
+              <Button size="xs" variant="ghost" onClick={() => onRestore(entry)}>
                 {gt({ context: "verb, brings an undone change back" })`Restore`}
               </Button>
             ) : null}
