@@ -416,6 +416,20 @@ function flattenOpenCodeModels(
     }
   }
 
+  // Without OpenCode's own default clients take the first name, which can be a model that only its
+  // built-in list still calls active.
+  const active = entries.filter(({ release }) => !release.deprecated);
+  const defaultModel =
+    input.providerList.connected
+      .map((id) =>
+        active.find(
+          ({ release }) =>
+            release.providerID === id && release.id === input.providerList.default[id],
+        ),
+      )
+      .find((entry) => entry !== undefined) ?? active[0];
+  if (defaultModel) defaultModel.model = { ...defaultModel.model, isDefault: true };
+
   return markOpenCodeLegacy(entries).toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
@@ -928,7 +942,8 @@ export function openCode2ProviderModels(
 ): ReadonlyArray<ServerProviderModel> {
   // OpenCode lists newest first and falls back to its first text model, so without its answer
   // the listed order beats the name sort below, which would put any "B..." model first.
-  const defaultModel = catalog.find((model) => model.isDefault) ?? catalog[0];
+  const active = catalog.filter((model) => !model.deprecated);
+  const defaultModel = active.find((model) => model.isDefault) ?? active[0];
   return providerModelsFromSettings(
     markOpenCodeLegacy(
       catalog.map((model) => {

@@ -89,6 +89,8 @@ export interface ThreadTitleGenerationResult {
   needsRefinement?: boolean | undefined;
   /** The model would not title the thread, so `title` is not one. */
   declined?: boolean | undefined;
+  /** No provider could be asked, so `title` is not one. */
+  noProviderReady?: boolean | undefined;
 }
 
 export interface ReviewGuideStackLayer {
