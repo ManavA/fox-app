@@ -684,23 +684,36 @@ extension Workspace {
       changed?()
     }
     if markRead, case .chat(let chat) = pane, live && facts(for: chat).connected,
-      shell.chats.first(where: { $0.id == chat })?.unread == true,
-      unreadSubmitted.insert(chat).inserted
+      let row = shell.chats.first(where: { $0.id == chat }), row.unread
     {
-      Task {
-        do {
-          try await server.send(.markRead(chat, true))
-        } catch {
-          unreadSubmitted.remove(chat)
-          report(error.localizedDescription)
-        }
-      }
+      readResults[chat] = row.resultAt
+      sendRead(chat)
     }
     if takingResponder {
       layoutSubtreeIfNeeded()
       window?.makeFirstResponder(host.responder)
     }
     if window?.isKeyWindow == true { owner?.root.attention.frontChanged() }
+  }
+  private func sendRead(_ chat: String) {
+    guard unreadSubmitted.insert(chat).inserted else { return }
+    Task {
+      do {
+        try await server.send(.markRead(chat, true))
+      } catch {
+        unreadSubmitted.remove(chat)
+        report(error.localizedDescription)
+      }
+    }
+  }
+
+  /// A result that arrives while its chat is in front is read. A chat the person marked unread stays so until the next result.
+  func readFrontChat() {
+    guard live, isInFront(), case .chat(let id) = selected, facts(for: id).connected,
+      let chat = shell.chats.first(where: { $0.id == id }), let result = chat.resultAt, readResults[id] != result
+    else { return }
+    readResults[id] = result
+    if chat.unread { sendRead(id) }
   }
   func cycle(_ step: Int) {
     guard let target = selected, let i = leaves.firstIndex(of: target) else { return }

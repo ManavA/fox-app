@@ -17,12 +17,14 @@ struct LastScreen: Codable {
     var checkout: ComposerCheckout?
     var status: Checkout?
     var changes: Int?
+    var reading: [Transcript.ReadingMark]?
   }
   var shell: ShellState
   var chats: [String: Screen]
   var machine: String
   var permissions: Set<String>
   static let rowLimit = 40
+  static let readingLimit = 200
 
   @MainActor init(_ w: Workspace, machine: String) {
     shell = w.ownShell
@@ -120,7 +122,7 @@ extension Workspace {
   }
 
   func recallChat(_ view: Conversation) {
-    guard view.draft.newChat == nil, let saved = shelf?[view.id] ?? lastScreen?.chats[view.id] else { return }
+    guard view.draft.newChat == nil, let saved = lastScreen?.chats[view.id] ?? shelf?[view.id] else { return }
     if changeCounts[view.id] == nil { changeCounts[view.id] = saved.changes }
     view.recall(saved)
   }
@@ -157,6 +159,7 @@ extension Conversation {
     checkoutIsRemembered = true
     pendingComposerRequests = saved.requests
     hasSnapshot = true
+    if transcript.carriedMarks.isEmpty { transcript.carriedMarks = saved.reading ?? [] }
     transcript.accept(.snapshot(saved.rows))
     refresh()
   }

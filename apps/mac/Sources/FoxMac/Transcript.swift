@@ -166,7 +166,7 @@ final class Transcript: OverlayScroll {
 
   var carriedMarks = [ReadingMark]()
 
-  struct ReadingMark {
+  struct ReadingMark: Codable {
     let id: String
     let distance: CGFloat
     let visible: Bool
@@ -809,6 +809,7 @@ final class Transcript: OverlayScroll {
     return button
   }()
   private let jumpStrip = Surface()
+  let edgeFade = EdgeFade()
   private var findSpace: CGFloat {
     guard let conversation, conversation.finding else { return 0 }
     return Surface.findSize(in: conversation.bounds.width).height + 2 * Measures.findInset
@@ -865,7 +866,13 @@ final class Transcript: OverlayScroll {
       }
       lastWidth = contentSize.width
       lastHeight = contentSize.height
-      refresh(follow: follow)
+      if !carriedMarks.isEmpty, !items.isEmpty, contentSize.width > 100, contentSize.height > 0 {
+        let marks = carriedMarks
+        carriedMarks = []
+        refresh(follow: false, anchor: place(marks))
+      } else {
+        refresh(follow: follow)
+      }
       revealDestinationMessage()
     }
   }
@@ -915,8 +922,8 @@ final class Transcript: OverlayScroll {
     switch change {
     case .snapshot(let rows):
       if receivedInitialSnapshot, pending.isEmpty, rows == items { return }
-      let carried = items.isEmpty ? carriedMarks : []
-      if !rows.isEmpty { carriedMarks = [] }
+      let carried = carriedMarks
+      if !rows.isEmpty, contentSize.width > 100, contentSize.height > 0 { carriedMarks = [] }
       let follow = carried.isEmpty && (items.isEmpty || following)
       let marks = follow ? [] : carried.isEmpty ? readingMarks() : carried
       if !receivedInitialSnapshot, carried.isEmpty, openAtLastUserMessage, destinationMessage == nil {
@@ -1112,6 +1119,10 @@ final class Transcript: OverlayScroll {
     jumpToEnd.layer?.borderWidth = Measures.hairline(in: window)
     put(turnNavigation, max(0, edge - 32), max(0, height / 2 - 44), 24, 88)
     let size = Measures.jumpSize
+    edgeFade.isHidden = following
+    edgeFade.color = style.canvas
+    let edgeY = height - (jumpStrip.isHidden ? 0 : size + 2 * Measures.jumpGap) - Measures.edgeFade
+    put(edgeFade, edge - 4, isFlipped ? max(0, edgeY) : 0, column + 8, Measures.edgeFade)
     if beside {
       let y = isFlipped ? max(0, height - size - Measures.jumpMargin) : Measures.jumpMargin
       put(jumpToEnd, lane.maxX + Measures.jumpGap, y, size, size)
@@ -1438,5 +1449,15 @@ final class Transcript: OverlayScroll {
       positionNavigation(width: w, height: h)
       break
     }
+  }
+}
+
+final class EdgeFade: NSView {
+  var color = NSColor.clear { didSet { if color != oldValue { needsDisplay = true } } }
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func draw(_ dirtyRect: NSRect) {
+    NSGradient(starting: color.withAlphaComponent(0), ending: color)?
+      .draw(from: .zero, to: NSPoint(x: 0, y: bounds.maxY), options: [])
   }
 }

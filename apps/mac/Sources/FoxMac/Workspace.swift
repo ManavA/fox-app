@@ -296,7 +296,6 @@ final class Workspace: Surface {
   private var changesChat: String?
   private(set) var changesTask: Task<Void, Never>?
   var sidebarChangesRead: ((String) async throws -> Int?)?
-  private var hostBranchChangesCount: Int?
   var changeCounts = [String: Int]()
   /// The lines beside the message box, from the same answer as the count on the Changes button.
   private(set) var changeLines = [String: BranchChanges]()
@@ -314,6 +313,15 @@ final class Workspace: Surface {
     didSet { if chromeChangesCount != oldValue { needsLayout = true } }
   }
 
+  /// The server counts the files of the branch, as the Changes panel shows them. Without it the open checkout counts.
+  func countChanges(_ files: Int?, for chat: String) {
+    if sidebarChangesRead != nil || server(for: chat) is RemoteServer {
+      updateChromeChanges(for: chat, refresh: true)
+    } else {
+      chromeChangesCount = files
+    }
+  }
+
   func updateChromeChanges(for chat: String?, refresh: Bool = false) {
     let permitted = canReadWorkspaceFiles
     let target = permitted ? chat : nil
@@ -321,7 +329,6 @@ final class Workspace: Surface {
     if changesChat != target {
       let known = target.flatMap { changeCounts[$0] }
       chromeChangesCount = known
-      hostBranchChangesCount = known
     }
     changesChat = target
     changesTask?.cancel()
@@ -348,13 +355,11 @@ final class Workspace: Surface {
           count = nil
         }
         guard !Task.isCancelled else { return }
-        if remote != nil { self?.hostBranchChangesCount = count }
         self?.changeCounts[target] = count
         self?.chromeChangesCount = count
         self?.needsLayout = true
       } catch {
         guard !Task.isCancelled else { return }
-        self?.hostBranchChangesCount = nil
         self?.chromeChangesCount = nil
         self?.needsLayout = true
       }
@@ -466,6 +471,8 @@ final class Workspace: Surface {
   var archived = [String]()
   var pendingChats = Set<String>()
   var unreadSubmitted = Set<String>()
+  var readResults = [String: Date]()
+  lazy var isInFront: () -> Bool = { [weak self] in self?.window?.isKeyWindow == true }
   var defaultModel: FoxModel? {
     homeFacts.defaultModel(root.p)
   }
@@ -1305,7 +1312,10 @@ final class Workspace: Surface {
     shell = state
     moved.forEach { changesMoved(in: $0) }
     askForInterruptedWork()
-    defer { peek?.refresh() }
+    defer {
+      peek?.refresh()
+      readFrontChat()
+    }
     if let current = contextChat, previous?.id == current.id,
       previous?.resultAt != current.resultAt || previous?.activeRunID != current.activeRunID || projectsChanged
     {
@@ -2140,7 +2150,7 @@ final class Workspace: Surface {
     }
     projectMenu.isHidden = projectName == nil
     updateChromeChanges(for: contextChat?.id)
-    let changeCount = server is RemoteServer ? hostBranchChangesCount : chromeChangesCount
+    let changeCount = chromeChangesCount
     rightPanel.title = changeCount.map { "Changes \($0)" } ?? "Changes"
     let projectWidth = projectName == nil ? 0 : min(Measures.toolbarProjectMaximum, projectMenu.intrinsicContentSize.width + (focused?.isHero == true ? 0 : Measures.toolbarProjectInset))
     rightPanel.image = s.symbol("arrow.triangle.branch")

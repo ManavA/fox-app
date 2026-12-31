@@ -457,7 +457,7 @@ final class Inspector: Surface {
   func render(_ value: Checkout, populateFiles: Bool = true) {
     defer {
       if workspace?.current?.id == chat, value.workingTree.filesOmitted != true {
-        workspace?.chromeChangesCount = value.workingTree.files.count
+        workspace?.countChanges(value.workingTree.files.count, for: chat)
       }
     }
     checkoutStatus = value
@@ -802,6 +802,9 @@ final class Inspector: Surface {
     bar.isHidden = !landingState.visible
     let barHeight = bar.isHidden ? 0 : min(bar.height(width, room: height * 0.4), max(0, height - y))
     put(inlineDiff, 0, y, width, max(0, height - y - barHeight))
+    if !status.isHidden, let over = subviews.firstIndex(of: inlineDiff), let own = subviews.firstIndex(of: status), own < over {
+      addSubview(status, positioned: .above, relativeTo: inlineDiff)
+    }
     if !bar.isHidden { put(bar, 0, height - barHeight, width, barHeight) }
     if let findBar {
       let size = Surface.findSize(in: width)

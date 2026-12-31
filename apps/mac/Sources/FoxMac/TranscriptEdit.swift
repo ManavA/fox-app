@@ -80,14 +80,19 @@ import FoxKit
 struct TranscriptProof {
   private(set) var files = Set<String>()
   private(set) var fileCounts = [String: (Int, Int)]()
+  private(set) var total: (Int, Int)? = (0, 0)
   private(set) var checks = [String: Int]()
   private(set) var checkOrder = [String]()
   private(set) var checkSteps = [String: String]()
 
   mutating func record(_ item: ChatMessage) {
     if case .diff(let path, _) = item.detail, item.state == .completed {
-      files.insert(path)
-      if let added = item.additions, let removed = item.deletions {
+      let several = item.changedFiles ?? []
+      files.formUnion(several.isEmpty ? [path] : several)
+      total = if let total, let added = item.additions, let removed = item.deletions {
+        (total.0 + added, total.1 + removed)
+      } else { nil }
+      if several.isEmpty, let added = item.additions, let removed = item.deletions {
         let before = fileCounts[path] ?? (0, 0)
         fileCounts[path] = (before.0 + added, before.1 + removed)
       }
@@ -111,12 +116,10 @@ struct TranscriptProof {
     card.paint(s.softFill, s.corner(Measures.controlRadius))
     let failed = checks.values.contains { $0 != 0 }
     let state = checks.isEmpty ? "Files changed" : failed ? "Tests failed" : "Tests passed"
-    let known = fileCounts.count == files.count && !files.isEmpty
-    let total = fileCounts.values.reduce((0, 0)) { ($0.0 + $1.0, $0.1 + $1.1) }
     let count = files.count == 1 ? NativeStrings.text("1 file") : NativeStrings.text("%@ files", String(files.count))
     let header = ProofRow(s, icon: checks.isEmpty ? .squarePen : failed ? .close : .check,
       ink: checks.isEmpty ? s.muted : failed ? s.red : s.green, title: NativeStrings.text(state), detail: count,
-      counts: known ? total : nil, fold: expanded, action: toggle)
+      counts: files.isEmpty ? nil : total, fold: expanded, action: toggle)
     header.setAccessibilityRole(.disclosureTriangle)
     header.setAccessibilityExpanded(expanded)
     card.put(header, 0, 0, width, Measures.proofHeaderHeight)
@@ -195,14 +198,23 @@ final class ProofRow: ActionButton {
     }
     put(icon, 12, (h - 14) / 2, 14, 14)
     var right = bounds.width - 10
-    for label in [removed, added, detail] where !label.stringValue.isEmpty {
+    let natural = ceil(name.intrinsicContentSize.width) + 6
+    let tail: CGFloat = chevron == nil ? 6 : Measures.disclosureSymbol
+    if chevron != nil {
+      let side = [removed, added, detail].filter { !$0.stringValue.isEmpty }
+      var room = right - 34 - tail - natural - side.reduce(0) { $0 + ceil($1.intrinsicContentSize.width) + 8 }
+      for label in side {
+        label.isHidden = room < 0
+        if label.isHidden { room += ceil(label.intrinsicContentSize.width) + 8 }
+      }
+    }
+    for label in [removed, added, detail] where !label.stringValue.isEmpty && !label.isHidden {
       let width = ceil(label.intrinsicContentSize.width) + 4
       right -= width
       place(label, right, width)
       right -= 4
     }
-    let natural = ceil(name.intrinsicContentSize.width) + 6
-    let width = min(natural, max(0, right - 36 - (chevron == nil ? 6 : 24)))
+    let width = min(natural, max(0, right - 34 - tail))
     place(name, 34, width)
     if let chevron { put(chevron, 34 + width, (h - Measures.disclosureSymbol) / 2, Measures.disclosureSymbol, Measures.disclosureSymbol) }
   }

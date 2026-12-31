@@ -130,7 +130,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     didSet {
       if let workspace, workspace.current?.id == id {
         let tree = checkoutStatus?.workingTree
-        workspace.chromeChangesCount = tree?.filesOmitted == true ? nil : tree?.files.count
+        workspace.countChanges(tree?.filesOmitted == true ? nil : tree?.files.count, for: id)
       }
     }
   }
@@ -1442,10 +1442,13 @@ final class Conversation: Surface, NSTextViewDelegate {
       : working && !send.isHidden ? 78 : Measures.composerSendRestingSlot)
     var overflowRight = right
     #if !FOX_STORE
+      let permissionSlot = isHero || existingCheckout == nil && !awaitsCheckout ? 0 : actionHeight + 6
+      microphone.isHidden = !speech.active && right - Measures.composerMicrophoneWidth - Measures.composerToolGap
+        - Measures.composerOverflowWidth - 6 - permissionSlot - Measures.composerModelLeadingClearance < actionHeight
       composer.put(microphone, right - Measures.composerMicrophoneWidth, y, Measures.composerMicrophoneWidth, actionHeight)
       composer.put(voiceStatus, 43, y + 5, 119, 19)
       composer.put(cancelVoiceDownload, 166, y, 113, actionHeight)
-      overflowRight -= Measures.composerMicrophoneWidth + Measures.composerToolGap
+      if !microphone.isHidden { overflowRight -= Measures.composerMicrophoneWidth + Measures.composerToolGap }
     #endif
     let trailing = overflowRight - Measures.composerOverflowWidth - 6
     composer.put(composerOverflow, trailing + 6, y, Measures.composerOverflowWidth, actionHeight)

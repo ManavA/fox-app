@@ -18,6 +18,7 @@ extension Style {
     let body = NSMutableAttributedString()
     let lines = message.text.trimmingCharacters(in: .newlines).components(separatedBy: "\n")
     let markdown = asMarkdown || message.role != .user
+    var listWidths = [Int: CGFloat]()
     var index = 0
     var gap = false
     while index < lines.count {
@@ -83,7 +84,8 @@ extension Style {
       {
         let input = line as NSString
         let marker = input.substring(with: list.range(at: 2))
-        let indent = CGFloat(input.substring(with: list.range(at: 1)).count / 2) * 14
+        let level = list.range(at: 1).length / 2
+        let indent = CGFloat(level) * 14
         let bullet =
           switch marker.lowercased() {
           case "- [ ]": "☐"
@@ -93,10 +95,13 @@ extension Style {
           }
         paragraph.firstLineHeadIndent = indent
         paragraph.headIndent =
-          indent + max(Measures.listIndent, (bullet as NSString).size(withAttributes: [.font: face]).width + 7)
+          indent + (listWidths[level] ?? Self.markerWidth(lines[(index - 1)...], level: level, font: face))
+        listWidths[level] = paragraph.headIndent - indent
         paragraph.tabStops = [NSTextTab(textAlignment: .left, location: paragraph.headIndent)]
         paragraph.paragraphSpacing = Measures.listSpacing
         content = bullet + "\t" + input.substring(from: NSMaxRange(list.range))
+      } else if line.first?.isWhitespace != true {
+        listWidths.removeAll()
       }
       let firstCharacter = body.length
       let spare = lineHeight - NSLayoutManager().defaultLineHeight(for: face)
@@ -116,6 +121,21 @@ extension Style {
         NSAttributedString(string: " ▍", attributes: [.font: font(), .foregroundColor: accent]))
     }
     return body
+  }
+
+  private static func markerWidth(_ lines: ArraySlice<String>, level: Int, font: NSFont) -> CGFloat {
+    var width = Measures.listIndent
+    for line in lines where !line.isEmpty {
+      guard let list = listMarker.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else {
+        if line.first?.isWhitespace == true { continue }
+        break
+      }
+      let marker = (line as NSString).substring(with: list.range(at: 2))
+      if list.range(at: 1).length / 2 == level, marker.first?.isNumber == true {
+        width = max(width, (marker as NSString).size(withAttributes: [.font: font]).width + 7)
+      }
+    }
+    return width
   }
 
   func searchText(_ item: ChatMessage) -> [String] {
