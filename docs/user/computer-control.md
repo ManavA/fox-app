@@ -28,6 +28,26 @@ If the [background service](./background-service.md#keep-agents-working-after-yo
 - On macOS, Fox gives way when you move the pointer. A step that needs the real pointer waits until you have let it rest for a second, and the window with **Stop** says that Fox is paused. A click or drag that has already begun is finished first. If you go on for 20 seconds, the step fails and the agent is told that you are using the pointer. Fox puts the pointer back after such a step only if you have not moved it since. On Linux, Fox cannot tell when you move it.
 - Agents can draw: a drag can follow a path of points with the button held down. **Stop** ends it in the middle and releases the button.
 
+## Teach a task
+
+Show Fox a task once on a Mac, and Fox can repeat it.
+
+1. Choose **Teach a task** in **Settings → Providers → Saved skills**, or in the command palette. It is there in the Fox desktop app on a Mac.
+2. Do the task as you always do. A sign on the screen and in the menu bar says that Fox is recording, with **Pause** and **Stop**. **Ctrl+Shift+Esc** stops it too. You can take as long as you want.
+3. Read the steps. Change what a step writes, move or delete steps, or turn on **Ask me first**. Dates, file names and lists that Fox found stand under **Changes each time**. Press **Changes each time** in any other step that writes a text to make it a value too.
+4. Press **Try it**. Fox waits before each step.
+5. Name the task and save it. It is a saved skill, and any agent can run it.
+
+If you did the same steps for three rows of a table or three files of a folder, Fox repeats them for all rows or files.
+
+Fox writes down apps, windows, controls, keys and the text you write. It takes no pictures and no video. It never writes down passwords, text that looks like a password, key or card number, or anything in password managers, terminals, remote desktops and Fox itself. What you do while the recording is paused is not written down. No agent can use the computer while you record.
+
+**Run** starts a saved task with other values. A date is worked out for the day it runs. Fox finds each control by its kind, name and place, so another window size or row order does not matter, and checks what each step did. No model is needed for that. If a control has a new name, Fox asks which one it is and remembers it. If a window is missing or looks different, Fox stops there.
+
+A step that sends, buys, deletes or approves always waits for you. Its question appears in every open Fox, also in the browser on your phone. An agent cannot answer it.
+
+A [scheduled task](./project-settings.md) can run a taught task: write **Run the task monthly-report** in its prompt. The Mac must be unlocked, Fox open and the chat on Full access. After you press **Stop**, agents get the computer back only when you send a message.
+
 ## Agents with their own computer control
 
 - **Codex** on macOS has its own. By default, chats with Full access use Fox's, so Fox's **Stop** button always works. To use Codex's own instead, choose **Codex's own** next to **Codex** in **Settings → Computer control**. Fox's steps in Codex chats end when you choose it. Fox's Stop button does not stop Codex's own: press Stop in the chat. When you switch back, an open Codex chat gets Fox's control with your next message, after its background commands have ended. Your Codex settings do not change.
