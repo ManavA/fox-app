@@ -2,7 +2,7 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/base
 import { parseGoalCommand } from "@t3tools/contracts/orchestrationV2";
 import { isGoalOver, type GoalAction } from "@t3tools/contracts/goal";
 import { useAtomValue } from "@effect/atom-react";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { orchestrationEnvironment } from "../../state/orchestration";
@@ -40,6 +40,7 @@ export function useGoalComposer({
   readonly onPromptChange: (prompt: string) => void;
   readonly onSend: (goal: GoalSettings, onStarted: () => void) => Promise<void>;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const [openFor, setOpenFor] = useState<ThreadId | null>(null);
   const supported = useGoalsSupported(environmentId);
@@ -80,7 +81,15 @@ export function useGoalComposer({
     const command = parseGoalCommand({ text });
     if (command === null || !supported || hasProviderGoal) return false;
     if (command.type === "set" || (command.type === "show" && openGoal === null)) {
-      if (!canOpen) return openGoal !== null;
+      if (!canOpen) {
+        if (openGoal === null) return false;
+        toastManager.add({
+          type: "info",
+          title: gt`This chat already has a goal`,
+          description: gt`Choose Edit on the goal to change it.`,
+        });
+        return true;
+      }
       onPromptChange(command.type === "set" ? command.objective : "");
       open();
       return true;
