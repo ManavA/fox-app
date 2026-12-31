@@ -916,6 +916,8 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    pinnedThreads: listedPinned,
+    snoozedThreads,
     activeThreads: agentsByState !== null ? partition.activeThreads : activeThreads,
     workingThreads,
     openCount: partition.activeThreads.length + partition.workingThreads.length,

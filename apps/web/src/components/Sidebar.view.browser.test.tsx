@@ -24,6 +24,7 @@ import {
   ENVIRONMENT_ID,
   type FakeDriver,
   type FakeThread,
+  dispatchedCommands,
   installFakeEnvironment,
   publishLaunchedThread,
   threadWithHistory,
@@ -305,4 +306,24 @@ it("keeps finished chats hidden while the only open chat waits for an answer", a
   await expect.poll(() => rows().toSorted()).toEqual(["Checkout form", "Finished one"]);
   updateClientSettings({ sidebarShowFinished: false });
   await expect.poll(rows).toEqual(["Checkout form"]);
+});
+
+it("keeps a pinned chat in the list when it is marked done under the pointer", async () => {
+  await page.viewport(1280, 800);
+  const pinned = chat("Road map", 2, { pinnedAt: ago(2) });
+  const chats = [pinned, chat("Old idea", 1, { pinnedAt: ago(1) })];
+  using _environment = installFakeEnvironment(chats);
+  await using _app = await openList(chats, "Old idea", { sidebarAgentsByState: true });
+  await expect.poll(rows).toContain("Road map");
+  const row = page.elementLocator(
+    document.querySelector(`[data-thread-item="${ENVIRONMENT_ID}:Road map"]`)!,
+  );
+  await row.hover();
+  await row.getByRole("button", { name: "Mark chat as done" }).click();
+  await expect.poll(() => dispatchedCommands().map(({ type }) => type)).toContain("thread.settle");
+  // The row that is under the pointer stays; the section follows once the pointer leaves.
+  await expect.element(row.getByRole("button", { name: "Unpin chat" })).not.toBeInTheDocument();
+  await expect.element(row).toBeVisible();
+  await page.getByRole("textbox").first().hover();
+  await expect.element(page.getByRole("button", { name: /^Done/ })).toBeVisible();
 });
