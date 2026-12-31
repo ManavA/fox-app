@@ -305,7 +305,11 @@ import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
-import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
+import {
+  getComposerFastToggle,
+  getComposerPromptInjectionState,
+  getComposerReasoningStep,
+} from "./composerProviderState";
 import { readPromptUltrathink } from "./TraitsPicker";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import {
@@ -488,6 +492,7 @@ export interface ChatComposerHandle {
   ) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
+  toggleFast: () => boolean;
   stepReasoningEffort: (direction: 1 | -1) => void;
   toggleModelPicker: () => void;
   openControl: (command: KeybindingCommand) => void;
@@ -1454,6 +1459,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const canWriteRace = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const [racePickerOpen, setRacePickerOpen] = useState(false);
+  const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const [raceSelection, setRaceSelection] = useState<{
     threadId: ThreadId;
     agents: RaceStart["agents"];
@@ -1475,44 +1481,45 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           reason: getProviderInstanceSummary(snapshot, enabled, m).headline,
         }))
     : [];
-  const raceOptions = racePickerOpen
-    ? raceReadyEntries
-        .flatMap((entry) => {
-          return (modelOptionsByInstance.get(entry.instanceId) ?? [])
-            .filter((option) => !option.isUnavailable && !option.isLegacy)
-            .map((model): RaceAgentOption => {
-              const descriptor = getProviderModelCapabilities(
-                entry.models,
-                model.slug,
-                entry.driverKind,
-              ).optionDescriptors?.find(isReasoningSelect);
-              const choices = descriptor ? selectableProviderOptionChoices(descriptor) : [];
-              const fallback =
-                choices.find(({ isDefault }) => isDefault) ??
-                choices.find(({ id }) => id === descriptor?.currentValue) ??
-                choices[0];
-              return {
-                instanceId: entry.instanceId,
-                model: model.slug,
-                name: `${entry.displayName} · ${model.name}`,
-                route: model.subProvider ?? entry.instanceId,
-                ...(descriptor && fallback
-                  ? {
-                      effort: {
-                        id: descriptor.id,
-                        defaultValue: fallback.id,
-                        choices: choices.map(({ id, label }) => ({ value: id, label })),
-                      },
-                    }
-                  : {}),
-                preferred:
-                  entry.driverKind === "codex" &&
-                  /(?:^|[- ])sol(?:$|[- ])/iu.test(`${model.slug} ${model.name}`),
-              };
-            });
-        })
-        .toSorted((a, b) => Number(b.preferred) - Number(a.preferred))
-    : [];
+  const raceOptions =
+    racePickerOpen || isComposerModelPickerOpen
+      ? raceReadyEntries
+          .flatMap((entry) => {
+            return (modelOptionsByInstance.get(entry.instanceId) ?? [])
+              .filter((option) => !option.isUnavailable && !option.isLegacy)
+              .map((model): RaceAgentOption => {
+                const descriptor = getProviderModelCapabilities(
+                  entry.models,
+                  model.slug,
+                  entry.driverKind,
+                ).optionDescriptors?.find(isReasoningSelect);
+                const choices = descriptor ? selectableProviderOptionChoices(descriptor) : [];
+                const fallback =
+                  choices.find(({ isDefault }) => isDefault) ??
+                  choices.find(({ id }) => id === descriptor?.currentValue) ??
+                  choices[0];
+                return {
+                  instanceId: entry.instanceId,
+                  model: model.slug,
+                  name: `${entry.displayName} · ${model.name}`,
+                  route: model.subProvider ?? entry.instanceId,
+                  ...(descriptor && fallback
+                    ? {
+                        effort: {
+                          id: descriptor.id,
+                          defaultValue: fallback.id,
+                          choices: choices.map(({ id, label }) => ({ value: id, label })),
+                        },
+                      }
+                    : {}),
+                  preferred:
+                    entry.driverKind === "codex" &&
+                    /(?:^|[- ])sol(?:$|[- ])/iu.test(`${model.slug} ${model.name}`),
+                };
+              });
+          })
+          .toSorted((a, b) => Number(b.preferred) - Number(a.preferred))
+      : [];
   const raceNames = raceAgents
     .map(
       (agent) =>
@@ -1561,7 +1568,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const [isDragOverComposer, setIsDragOverComposer] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
-  const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
@@ -3773,6 +3779,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           terminalLook={terminalLook}
           terminalContextUsed={props.terminalStatus?.contextUsed}
           onRace={canChooseRace ? () => setRacePickerOpen(true) : undefined}
+          inlineRace={
+            canChooseRace && !terminalLook && activeThreadId !== null
+              ? {
+                  options: raceOptions,
+                  initial: raceAgents.length > 0 ? raceAgents : defaultRaceAgents,
+                  onChoose: (agents) => setRaceSelection({ threadId: activeThreadId, agents }),
+                }
+              : undefined
+          }
           raceCount={raceAgents.length}
           environmentId={environmentId}
           workspaceCwd={gitCwd}
@@ -5016,6 +5031,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return true;
       },
       openModelPicker: openModelPickerStable,
+      toggleFast: () => {
+        if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage)
+          return false;
+        const options = getComposerFastToggle({
+          provider: selectedProvider,
+          instanceId: selectedInstanceId,
+          model: selectedModel,
+          models: selectedProviderModels,
+          modelOptions: composerModelOptions?.[selectedInstanceId],
+          reportedModelSelection,
+        });
+        if (!options) return false;
+        useComposerDraftStore
+          .getState()
+          .setProviderModelOptions(composerDraftTarget, selectedProvider, options, {
+            instanceId: selectedInstanceId,
+            model: selectedModel,
+            persistSticky: true,
+          });
+        applyThreadModelPick(composerDraftTarget);
+        return true;
+      },
       stepReasoningEffort: (direction) => {
         if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage) {
           return;

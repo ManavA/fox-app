@@ -76,14 +76,11 @@ function EnvironmentSettings({
     );
   }
 
-  const onAction = async (input: DecisionAction) => {
+  const onAction = (input: DecisionAction) => {
     setPending(true);
-    try {
-      await command({ environmentId, input });
-      query.refresh();
-    } finally {
-      setPending(false);
-    }
+    void command({ environmentId, input })
+      .then(() => query.refresh())
+      .finally(() => setPending(false));
   };
   const props = {
     status: { ...query.data, canManage: query.data.canManage && canWrite },
@@ -147,7 +144,8 @@ export function LocalModelsSettings({ status, onAction, pending, environmentId }
   const smallChoices = fits.filter(({ entry }) => entry.id !== textModelId);
   const textModels = fits.filter(({ entry }) => entry.id === textModelId);
   const tooLarge = models.filter(({ fit }) => fit.rating === "does-not-fit");
-  const unavailableReason = platform === "unsupported" ? tooLarge[0]?.fit.reason : null;
+  const unavailableReason =
+    platform === "unsupported" || memoryBytes === null ? tooLarge[0]?.fit.reason : null;
 
   return (
     <>
@@ -185,7 +183,7 @@ export function LocalModelsSettings({ status, onAction, pending, environmentId }
       {tooLarge.length > 0 ? (
         <FoldedSettingsSection
           id="local-models-larger"
-          title={platform === "unsupported" ? gt`Unavailable` : gt`Needs a larger computer`}
+          title={unavailableReason ? gt`Unavailable` : gt`Needs a larger computer`}
         >
           {rows(tooLarge)}
         </FoldedSettingsSection>
@@ -263,7 +261,9 @@ function ModelRow({
               {gt`${{ size: formatGB(remainingBytes + runnerBytes) }} GB to download, including the runner`}
             </p>
           ) : null}
-          {fit.reason && status.hardware.platform !== "unsupported" ? (
+          {fit.reason &&
+          status.hardware.platform !== "unsupported" &&
+          status.hardware.memoryBytes !== null ? (
             <p className="text-xs text-muted-foreground">{fit.reason}</p>
           ) : null}
         </div>

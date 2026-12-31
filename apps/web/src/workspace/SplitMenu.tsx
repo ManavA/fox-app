@@ -36,6 +36,33 @@ export const WORKSPACE_SPLIT_PANES = {
   plan: { label: msg("Plan and tasks"), icon: FileTextIcon, surface: null },
 } as const;
 
+export function WorkspacePaneShortcut({
+  kind,
+  label,
+  pressed,
+  onClick,
+}: {
+  readonly kind: SplitPaneKind;
+  readonly label: string;
+  readonly pressed: boolean;
+  readonly onClick: () => void;
+}) {
+  const Icon = WORKSPACE_SPLIT_PANES[kind].icon;
+  return (
+    <Button
+      type="button"
+      variant="ghost-muted"
+      size="xs"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className="max-w-28"
+    >
+      <Icon aria-hidden className="sm:hidden" />
+      <span className="truncate max-sm:sr-only">{label}</span>
+    </Button>
+  );
+}
+
 export function SplitMenu({
   available,
   isOpen,

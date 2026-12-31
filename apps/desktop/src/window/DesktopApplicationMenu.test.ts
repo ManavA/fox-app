@@ -95,6 +95,10 @@ const layerDesktopUpdates = ({ updates }: MenuServices) =>
     setPreferences: () => Effect.die("unexpected setPreferences"),
     install: Effect.die("unexpected install"),
     installPrepared: () => Effect.die("unexpected installPrepared"),
+    installOnQuit: () => Effect.succeed(false),
+    noteStartup: Effect.void,
+    markStartupHealthy: Effect.void,
+    setRecordingCheck: () => Effect.void,
     ...updates,
   } satisfies DesktopUpdates.DesktopUpdates["Service"]);
 

@@ -156,7 +156,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
                   setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
                 );
               }}
-              className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
+              className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground"
               dir={textDirection(group.displayName)}
             />
           }

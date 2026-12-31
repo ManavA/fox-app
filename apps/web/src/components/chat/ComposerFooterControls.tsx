@@ -296,6 +296,8 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
  * every ChatComposer render.
  */
 export function ComposerModelPicker({
+  raceSelection,
+  onToggleRaceModel,
   multipleModelsEnabled,
   multipleModelSelections,
   onMultipleModelSelectionsChange,
@@ -306,6 +308,8 @@ export function ComposerModelPicker({
   ComponentProps<typeof ProviderModelPicker>,
   "selectedModels" | "onToggleModel" | "onInstanceModelChange"
 > & {
+  readonly raceSelection?: ReadonlyArray<ModelSelection>;
+  readonly onToggleRaceModel?: (instanceId: ProviderInstanceId, model: string) => void;
   readonly multipleModelsEnabled: boolean;
   readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   readonly onMultipleModelSelectionsChange: (
@@ -332,6 +336,7 @@ export function ComposerModelPicker({
       return (resolvedModel?.slug ?? selection.model) === model;
     };
     const exists = current.some(matchesModel);
+    if (!exists && current.length >= 4) return;
     const next = exists
       ? current.filter((selection) => !matchesModel(selection))
       : [
@@ -355,17 +360,19 @@ export function ComposerModelPicker({
   return (
     <ProviderModelPicker
       {...pickerProps}
-      {...(multipleModelsEnabled
-        ? {
-            ...(multipleModelSelections !== null
-              ? { selectedModels: multipleModelSelections }
-              : {}),
-            onToggleModel: toggleModel,
-          }
-        : {})}
-      onInstanceModelChange={(instanceId, model) => {
+      {...(raceSelection && onToggleRaceModel
+        ? { selectedModels: raceSelection, onToggleModel: onToggleRaceModel }
+        : multipleModelsEnabled
+          ? {
+              ...(multipleModelSelections !== null
+                ? { selectedModels: multipleModelSelections }
+                : {}),
+              onToggleModel: toggleModel,
+            }
+          : {})}
+      onInstanceModelChange={(instanceId, model, accept) => {
         onMultipleModelSelectionsChange(null);
-        onProviderModelSelect(instanceId, model);
+        onProviderModelSelect(instanceId, model, { focusComposer: accept });
       }}
     />
   );

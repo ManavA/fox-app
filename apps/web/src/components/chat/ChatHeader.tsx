@@ -77,6 +77,7 @@ interface ChatHeaderProps {
   originThreadId?: ThreadId | undefined;
   /** Beside the tabs, whose selected one already shows the title. */
   inTitleRow: boolean;
+  titleInCompactTabs?: boolean;
   rightPanelOpen: boolean;
   reservePanelControls?: boolean;
   /** Omitted where the project is a plain label. */
@@ -109,6 +110,7 @@ export const ChatHeader = memo(function ChatHeader({
   originThreadEnvironmentId,
   originThreadId,
   inTitleRow,
+  titleInCompactTabs = false,
   rightPanelOpen,
   reservePanelControls = false,
   onNewThreadInProject,
@@ -409,7 +411,9 @@ export const ChatHeader = memo(function ChatHeader({
               )}
             </WorkspaceBreadcrumbItem>
             {inTitleRow && originTitle === null ? null : (
-              <WorkspaceBreadcrumbSeparator>
+              <WorkspaceBreadcrumbSeparator
+                className={cn(titleInCompactTabs && originTitle === null && "max-sm:hidden")}
+              >
                 <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
               </WorkspaceBreadcrumbSeparator>
             )}
@@ -446,13 +450,19 @@ export const ChatHeader = memo(function ChatHeader({
               </SharedTooltipTrigger>
             </WorkspaceBreadcrumbItem>
             {inTitleRow ? null : (
-              <WorkspaceBreadcrumbSeparator>
+              <WorkspaceBreadcrumbSeparator className={cn(titleInCompactTabs && "max-sm:hidden")}>
                 <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
               </WorkspaceBreadcrumbSeparator>
             )}
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className={inTitleRow ? "shrink-0" : "min-w-10 flex-1"}>
+        <WorkspaceBreadcrumbItem
+          current
+          className={cn(
+            inTitleRow ? "shrink-0" : "min-w-10 flex-1",
+            titleInCompactTabs && renamingTitle === null && "max-sm:justify-end",
+          )}
+        >
           {renamingTitle !== null ? (
             <input
               autoFocus
@@ -491,7 +501,10 @@ export const ChatHeader = memo(function ChatHeader({
               label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
             >
               <h2
-                className={inTitleRow ? "sr-only" : "min-w-0"}
+                className={cn(
+                  inTitleRow ? "sr-only" : "min-w-0",
+                  titleInCompactTabs && "max-sm:sr-only",
+                )}
                 dir={textDirection(activeThreadTitle)}
               >
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
@@ -504,6 +517,7 @@ export const ChatHeader = memo(function ChatHeader({
                   inTitleRow
                     ? "group-hover/thread-title:text-foreground"
                     : "opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100",
+                  titleInCompactTabs && "max-sm:opacity-100",
                 )}
               />
             </SharedTooltipTrigger>
@@ -512,7 +526,10 @@ export const ChatHeader = memo(function ChatHeader({
               render={
                 <h2
                   aria-label={activeThreadTitle}
-                  className={inTitleRow ? "sr-only" : "min-w-0 flex-1"}
+                  className={cn(
+                    inTitleRow ? "sr-only" : "min-w-0 flex-1",
+                    titleInCompactTabs && "max-sm:sr-only",
+                  )}
                   dir={textDirection(activeThreadTitle)}
                 />
               }

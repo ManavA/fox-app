@@ -35,7 +35,12 @@ export const retainSettingsScope: SearchMiddleware<SettingsScopeSearch> = ({ sea
 export function redirectSettingsEntry({ location }: { location: ParsedLocation }) {
   const pathname = location.pathname.replace(/\/+$/, "");
   if (pathname === "/settings") {
-    throw redirect({ to: "/settings/general", hash: true, replace: true });
+    throw redirect({
+      to: "/settings/general",
+      hash: true,
+      replace: true,
+      state: { settingsList: true },
+    });
   }
   const moved = movedSettingsLocation(pathname, location.hash);
   if (moved) throw redirect({ ...moved, search: true, replace: true });

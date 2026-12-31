@@ -174,6 +174,7 @@
   "b465bbc024726273": "Move Fox to Applications to update.",
   "01c432f387f9d072": "The downloaded update does not match its release.",
   "8f805c3da523514c": ["The update to ", ["version"], " contains Fox ", ["found"], "."],
+  "961bead773081a19": "Browser recording",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stable",
   "401d077e95c45668": "You're up to date!",

@@ -54,19 +54,9 @@ export function resolveVersionMismatch(
     return null;
   }
 
-  const clientCore = versionCore(normalizedClientVersion);
-  const serverCore = versionCore(normalizedServerVersion);
-  const clientTrack = parseSemver(normalizedClientVersion)?.prerelease[0];
-  const comparePrereleases =
-    (clientTrack === "nightly" || clientTrack === "beta") &&
-    parseSemver(normalizedServerVersion)?.prerelease[0] === clientTrack;
+  const comparison = compareDeploymentVersions(normalizedServerVersion, normalizedClientVersion);
   const serverIsBehind =
-    parseSemver(clientCore) && parseSemver(serverCore)
-      ? compareSemverVersions(
-          comparePrereleases ? normalizedServerVersion : serverCore,
-          comparePrereleases ? normalizedClientVersion : clientCore,
-        ) < 0
-      : normalizedServerVersion !== normalizedClientVersion;
+    comparison === null ? normalizedServerVersion !== normalizedClientVersion : comparison < 0;
   if (!serverIsBehind) {
     return null;
   }
@@ -74,10 +64,33 @@ export function resolveVersionMismatch(
   return {
     clientVersion: normalizedClientVersion,
     serverVersion: normalizedServerVersion,
-    hint: resolve(
-      msg("Version mismatch. Try syncing the client and server to the same Fox version."),
-    ),
+    hint: resolve(msg("Update Fox on the computer running the server.")),
   };
+}
+
+function compareDeploymentVersions(serverVersion: string, clientVersion: string): number | null {
+  const clientCore = versionCore(clientVersion);
+  const serverCore = versionCore(serverVersion);
+  if (!parseSemver(clientCore) || !parseSemver(serverCore)) return null;
+  const clientTrack = parseSemver(clientVersion)?.prerelease[0];
+  const comparePrereleases =
+    (clientTrack === "nightly" || clientTrack === "beta") &&
+    parseSemver(serverVersion)?.prerelease[0] === clientTrack;
+  return compareSemverVersions(
+    comparePrereleases ? serverVersion : serverCore,
+    comparePrereleases ? clientVersion : clientCore,
+  );
+}
+
+export function clientVersionUpdateHint(
+  serverVersion: string | null | undefined,
+  clientVersion = APP_VERSION,
+  resolve: MessageResolver = mSource,
+): string | null {
+  const server = normalizeVersion(serverVersion);
+  const client = normalizeVersion(clientVersion);
+  if (!server || !client || (compareDeploymentVersions(server, client) ?? 0) <= 0) return null;
+  return resolve(msg("Update or reload this Fox app to match the host."));
 }
 
 export function resolveServerConfigVersionMismatch(

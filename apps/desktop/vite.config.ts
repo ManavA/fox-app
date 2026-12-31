@@ -117,7 +117,12 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
-      define: publicConfigDefine,
+      define: {
+        ...publicConfigDefine,
+        __FOX_RELEASE_POLICY_PUBLIC_KEY__: JSON.stringify(
+          repoEnv.FOX_RELEASE_POLICY_PUBLIC_KEY?.trim() ?? "",
+        ),
+      },
       // Main only uses a small set of schemas; avoid pulling unused client/RPC re-exports at boot.
       inputOptions: {
         treeshake: {

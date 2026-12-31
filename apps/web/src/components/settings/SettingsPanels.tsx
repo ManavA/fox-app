@@ -111,6 +111,7 @@ import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
+import { DesktopUpdateTiming } from "../DesktopUpdateTiming";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { KeepTerminalsRow } from "./KeepTerminalsRow";
@@ -210,24 +211,47 @@ function UpdatePreferences({ state }: { readonly state: DesktopUpdateState }) {
     });
   return (
     <>
-      <SettingsRow
-        {...setting("automatic-updates")}
-        {...(state.enabled
-          ? {
-              description: gt`Download new versions in the background. You choose when to restart.`,
-            }
-          : {
-              title: gt`Look for new versions`,
-              description: gt`Fox tells you when there is one.`,
-            })}
-        control={
-          <Switch
-            checked={state.automatic !== false}
-            onCheckedChange={(automatic) => change({ automatic })}
-            aria-label={state.enabled ? gt`Automatic updates` : gt`Look for new versions`}
-          />
-        }
-      />
+      {state.enabled ? (
+        <SettingsRow
+          {...setting("automatic-updates")}
+          control={
+            <Select
+              value={state.installPreference ?? "away"}
+              onValueChange={(value) => {
+                if (value === "away" || value === "quit") change({ installPreference: value });
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Install updates automatically`}>
+                <SelectValue>
+                  {state.installPreference === "quit" ? gt`When I quit` : gt`When I am away`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="away">{gt`When I am away`}</SelectItem>
+                <SelectItem value="quit">{gt`When I quit`}</SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+      ) : null}
+      {state.enabled &&
+      state.schedule &&
+      !state.schedule.required &&
+      state.schedule.countdownUntil === undefined ? (
+        <SettingsRow
+          title={gt`Postpone installation`}
+          control={
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => change({ postpone: "hour" })}>
+                <T>In 1 hour</T>
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => change({ postpone: "tonight" })}>
+                <T>Tonight</T>
+              </Button>
+            </div>
+          }
+        />
+      ) : null}
       <SettingsRow
         {...setting("beta-versions")}
         description={gt`Get new versions early. They can have more bugs.`}
@@ -324,9 +348,14 @@ function AboutVersionSection() {
       return;
     }
 
-    if (typeof bridge.checkForUpdate !== "function") return;
+    await handleCheckNow();
+  };
+
+  const handleCheckNow = async () => {
+    const bridge = window.desktopBridge;
+    if (typeof bridge?.checkForUpdate !== "function") return;
     void checkProviderUpdates();
-    void bridge
+    await bridge
       .checkForUpdate()
       .then((result) => {
         if (!result.checked) {
@@ -371,7 +400,9 @@ function AboutVersionSection() {
         ? !canCheckForUpdate(updateState)
         : isDesktopUpdateButtonDisabled(updateState);
 
-  const actionLabel: Record<string, string> = { download: gt`Download`, install: gt`Install` };
+  const actionLabel: Record<string, string> = updateState?.schedule?.belowMinimum
+    ? { download: gt`Update`, install: gt`Update` }
+    : { download: gt`Download`, install: gt`Install` };
   const statusLabel: Record<string, string> = {
     checking: gt`Checking…`,
     downloading: gt`Downloading…`,
@@ -382,7 +413,8 @@ function AboutVersionSection() {
     (waiting === undefined ? undefined : gt`Update now`) ??
     actionLabel[action] ??
     statusLabel[updateState?.status ?? ""] ??
-    gt`Check for Updates`;
+    gt`Check now`;
+  const readyVersion = updateState?.status === "downloaded" ? updateState.downloadedVersion : null;
   const description =
     waiting !== undefined ? (
       <WaitingUpdateText waiting={waiting} />
@@ -404,18 +436,64 @@ function AboutVersionSection() {
       </>
     ) : updateState?.enabled === false && disabledReason === null ? (
       messages(manualUpdateGuidance)
+    ) : updateState?.errorContext && updateState.message ? (
+      updateState.message
     ) : action === "download" || action === "install" ? (
       gt`Update available.`
     ) : (
       (disabledReason ?? gt`Current version of the application.`)
     );
 
+  if (updateState?.schedule?.belowMinimum) {
+    const schedule = updateState.schedule;
+    const manual = updateState.status === "manual";
+    const update = () =>
+      manual
+        ? void ensureLocalApi().shell.openExternal(
+            getDesktopUpdateReleaseUrl(schedule.requiredVersion ?? null) ?? FOX_RELEASES_PAGE_URL,
+          )
+        : void handleButtonClick();
+    return (
+      <SettingsRow
+        id={setting("app-version").id}
+        title={gt`Update required`}
+        description={
+          <>
+            {schedule.reason ?? gt`This version of Fox needs an update.`}
+            {schedule.countdownUntil !== undefined ? (
+              <DesktopUpdateTiming schedule={{ ...schedule, reason: "" }} />
+            ) : null}
+          </>
+        }
+        control={
+          <Button
+            size="sm"
+            onClick={update}
+            disabled={!manual && (buttonDisabled || isUpdateActionPending)}
+          >
+            <T>Update</T>
+          </Button>
+        }
+      />
+    );
+  }
+
   return (
     <>
       <SettingsRow
         id={setting("app-version").id}
-        title={<AboutVersionTitle />}
-        description={description}
+        title={readyVersion ? gt`Fox ${{ version: readyVersion }} is ready` : <AboutVersionTitle />}
+        description={
+          <>
+            {readyVersion ? <AboutVersionTitle /> : null}
+            {readyVersion === null || waiting !== undefined || updateState?.errorContext
+              ? description
+              : null}
+            {updateState?.schedule ? (
+              <DesktopUpdateTiming schedule={updateState.schedule} showInstallTime />
+            ) : null}
+          </>
+        }
         managed={updatesDenial}
         control={
           <Tooltip>
@@ -435,6 +513,36 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
+      {updateState ? (
+        <SettingsRow
+          title={gt`Last checked`}
+          description={
+            updateState.checkedAt
+              ? new Date(updateState.checkedAt).toLocaleString()
+              : gt`Not yet checked`
+          }
+          control={
+            <div className="flex flex-wrap gap-2">
+              {buttonLabel !== gt`Check now` && canCheckForUpdate(updateState) ? (
+                <Button size="sm" variant="outline" onClick={() => void handleCheckNow()}>
+                  <T>Check now</T>
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="link"
+                onClick={() =>
+                  void ensureLocalApi().shell.openExternal(
+                    getDesktopUpdateReleaseUrl(updateState.currentVersion) ?? FOX_RELEASES_PAGE_URL,
+                  )
+                }
+              >
+                <T>What is new</T>
+              </Button>
+            </div>
+          }
+        />
+      ) : null}
       {updateState && updateState.status !== "disabled" ? (
         <UpdatePreferences state={updateState} />
       ) : null}

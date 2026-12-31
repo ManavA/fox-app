@@ -11,6 +11,7 @@ export type ElectronIdleState = ReturnType<Electron.PowerMonitor["getSystemIdleS
 export class ElectronPowerMonitor extends Context.Service<
   ElectronPowerMonitor,
   {
+    readonly isOnline?: Effect.Effect<boolean>;
     readonly isOnBatteryPower: Effect.Effect<boolean>;
     readonly getSystemIdleTime: Effect.Effect<number>;
     readonly getSystemIdleState: (idleThresholdSeconds: number) => Effect.Effect<ElectronIdleState>;
@@ -77,6 +78,7 @@ const onSpeedLimitChange: ElectronPowerMonitor["Service"]["onSpeedLimitChange"] 
 
 /** @public */
 export const make = ElectronPowerMonitor.of({
+  isOnline: Effect.sync(() => Electron.net.isOnline()),
   isOnBatteryPower: Effect.sync(() => Electron.powerMonitor.isOnBatteryPower()),
   getSystemIdleTime: Effect.sync(() => Electron.powerMonitor.getSystemIdleTime()),
   getSystemIdleState: Effect.fn("ElectronPowerMonitor.getSystemIdleState")(

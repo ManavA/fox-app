@@ -1,5 +1,13 @@
+import type { RaceStart } from "@t3tools/contracts/swarm";
+import { T } from "gt-react";
+import { pickRaceAgent, RaceEffortSelect, raceAgentKey, type RaceAgentOption } from "./RacePicker";
+import { Button } from "../ui/button";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { useEnvironmentScope } from "../../state/session";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { useRef } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -47,6 +55,13 @@ export function ComposerControlsBar(props: {
   environmentId: EnvironmentId;
   onRace?: (() => void) | undefined;
   raceCount?: number | undefined;
+  inlineRace?:
+    | {
+        options: ReadonlyArray<RaceAgentOption>;
+        initial: RaceStart["agents"];
+        onChoose: (agents: RaceStart["agents"]) => void;
+      }
+    | undefined;
   workspaceCwd: string | null;
   projectId: ProjectId | null;
   routeKind: ChatComposerProps["routeKind"];
@@ -151,13 +166,18 @@ export function ComposerControlsBar(props: {
     hiddenBlockCount: restingHiddenBlockCount,
     hiddenBlockIds: hiddenRestingBlockIds,
     overflowShowsPermissions,
-    pickerOwnsModeShortcut,
   } = resolveComposerControlsOwnership({
-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
+    matchesDefault: false,
     collapsed: composerControlsCollapsed,
     measuredHiddenBlockCount,
   });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
+  const defaultModel = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.defaultModelSelection,
+  );
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const canSaveDefault = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const gt = useGT();
   const m = useMessages();
   const applyThreadModelPick = useApplyThreadModelPick();
@@ -196,6 +216,47 @@ export function ComposerControlsBar(props: {
         },
       ]
     : [];
+  const [raceDraft, setRaceDraft] = useState<RaceStart["agents"] | null>(null);
+  if (!modelPickerOpen && raceDraft !== null) setRaceDraft(null);
+  const raceOptions = props.inlineRace?.options ?? [];
+  const raceOptionByKey = new Map(raceOptions.map((option) => [raceAgentKey(option), option]));
+  const raceAgents = raceDraft?.filter((agent) => raceOptionByKey.has(raceAgentKey(agent))) ?? [];
+  const changePickerOpen = (open: boolean) => {
+    if (!open) setRaceDraft(null);
+    onModelPickerOpenChange(open);
+  };
+  const toggleRaceModel = (instanceId: ProviderInstanceId, model: string) => {
+    const key = raceAgentKey({ instanceId, model });
+    const option = raceOptionByKey.get(key);
+    if (!option) return;
+    const selected = raceAgents.some((agent) => raceAgentKey(agent) === key);
+    if (selected) setRaceDraft(raceAgents.filter((agent) => raceAgentKey(agent) !== key));
+    else if (raceAgents.length < 4) setRaceDraft([...raceAgents, pickRaceAgent(option)]);
+  };
+  const raceActive = modelPickerOpen && raceDraft !== null && props.inlineRace !== undefined;
+  const showRace = props.inlineRace !== undefined || props.onRace !== undefined;
+  const focusPickerSearch = (button: HTMLButtonElement) => {
+    const popup = button.closest('[data-slot="popover-popup"]');
+    popup
+      ?.querySelector<HTMLInputElement>("[data-model-picker-content] input")
+      ?.focus({ preventScroll: true });
+    return popup;
+  };
+  const openRace = (event: MouseEvent<HTMLButtonElement>) => {
+    if (props.inlineRace) {
+      if (event.detail === 0) focusPickerSearch(event.currentTarget);
+      setRaceDraft(
+        props.inlineRace.initial.flatMap((agent) => {
+          const option = raceOptionByKey.get(raceAgentKey(agent));
+          return option ? [pickRaceAgent(option, agent.effort?.value)] : [];
+        }),
+      );
+      onModelPickerOpenChange(true);
+    } else {
+      onModelPickerOpenChange(false);
+      props.onRace?.();
+    }
+  };
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
   const composerModelPicker = (
     <ComposerModelPicker
@@ -205,8 +266,9 @@ export function ComposerControlsBar(props: {
       compact={false}
       isComposerOwned
       // The trigger grows away from this edge when its model or effort label changes.
-      popupAlign={composerControlsCollapsed ? "start" : "end"}
+      popupAlign="end"
       disabled={providerCatalogPending || isSendBusy}
+      {...(raceActive ? { raceSelection: raceAgents, onToggleRaceModel: toggleRaceModel } : {})}
       multipleModelsEnabled={multipleModelsEnabled}
       multipleModelSelections={multipleModelSelections}
       onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
@@ -222,8 +284,8 @@ export function ComposerControlsBar(props: {
           ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
           : selectedModelForPickerWithCustomFallback
       }
-      lockedProvider={lockedProvider}
-      lockedContinuationGroupKey={lockedContinuationGroupKey}
+      lockedProvider={raceActive ? null : lockedProvider}
+      lockedContinuationGroupKey={raceActive ? null : lockedContinuationGroupKey}
       instanceEntries={providerInstanceEntries}
       keybindings={keybindings}
       modelOptionsByInstance={modelOptionsByInstance}
@@ -236,21 +298,79 @@ export function ComposerControlsBar(props: {
       terminalLook={terminalLook === true}
       triggerSuffix={terminalLook ? null : effort.suffix}
       triggerDetail={terminalLook ? null : effort.detail}
-      triggerShortcuts={
-        terminalLook
-          ? ""
-          : pickerOwnsModeShortcut
-            ? "composer.effort composer.mode"
-            : "composer.effort"
+      triggerShortcuts={terminalLook ? "" : "composer.effort"}
+      effortColumn={
+        raceActive ? (
+          <div className="max-h-28 space-y-1 overflow-y-auto overscroll-contain">
+            {raceAgents.map((agent) => {
+              const key = raceAgentKey(agent);
+              const option = raceOptionByKey.get(key);
+              if (!option) return null;
+              return (
+                <div key={key} className="flex min-h-6 items-center justify-between gap-2">
+                  <span className="truncate text-xs">{option.name}</span>
+                  <RaceEffortSelect
+                    option={option}
+                    name={option.name}
+                    value={agent.effort?.value}
+                    onChange={(value) =>
+                      setRaceDraft(
+                        raceAgents.map((candidate) =>
+                          raceAgentKey(candidate) === key
+                            ? pickRaceAgent(option, value)
+                            : candidate,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <ComposerEffortColumn traits={multipleModelSelections ? null : traitsInput} horizontal />
+        )
       }
-      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
       footer={
-        <ComposerPickerFooter
-          traits={traitsInput}
-          runtimeMode={compatibleRuntimeMode}
-          runtimeModeOptions={compatibleRuntimeModeOptions}
-          onRuntimeModeChange={handleRuntimeModeChange}
-        />
+        raceActive ? (
+          <div className="flex items-center justify-end gap-2 px-2 pb-2">
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={(event) => {
+                if (event.detail === 0) {
+                  const popup = focusPickerSearch(event.currentTarget);
+                  popup?.ownerDocument.defaultView?.requestAnimationFrame(() => {
+                    popup.querySelector<HTMLElement>("[data-picker-start-race]")?.focus();
+                  });
+                }
+                setRaceDraft(null);
+              }}
+            >
+              <T>Cancel</T>
+            </Button>
+            <Button
+              size="xs"
+              disabled={raceAgents.length < 2}
+              onClick={() => {
+                props.inlineRace?.onChoose(raceAgents);
+                changePickerOpen(false);
+              }}
+            >
+              <T>Done</T>
+            </Button>
+          </div>
+        ) : multipleModelSelections ? null : (
+          <ComposerPickerFooter
+            traits={traitsInput}
+            canSave={canSaveDefault}
+            isDefault={
+              defaultModel !== null && modelSelectionsEqual(defaultModel, selectedModelSelection)
+            }
+            onSave={() => updateSettings({ defaultModelSelection: selectedModelSelection })}
+            onRace={showRace ? openRace : undefined}
+          />
+        )
       }
       terminalOpen={terminalOpen}
       open={modelPickerOpen}
@@ -262,8 +382,19 @@ export function ComposerControlsBar(props: {
       {...(modelPickerIconClassName
         ? { activeProviderIconClassName: modelPickerIconClassName }
         : {})}
-      onOpenChange={onModelPickerOpenChange}
-      getModelDisabledReason={getModelDisabledReason}
+      onOpenChange={changePickerOpen}
+      getModelDisabledReason={
+        raceActive
+          ? (instanceId, model) =>
+              raceOptionByKey.has(raceAgentKey({ instanceId, model })) &&
+              (raceAgents.length < 4 ||
+                raceAgents.some(
+                  (agent) => agent.instanceId === instanceId && agent.model === model,
+                ))
+                ? null
+                : gt`Unavailable`
+          : getModelDisabledReason
+      }
       onOpenProviderSetup={onOpenProviderSetup}
       {...(onAddProvider ? { onAddProvider } : {})}
     />

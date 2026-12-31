@@ -51,6 +51,7 @@ const RAIL_BUTTON_CLASS_NAME =
 
 const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   entry: ProviderInstanceEntry;
+  horizontal: boolean;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   badgeText: string | undefined;
   selected: boolean;
@@ -78,6 +79,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     <Toolbar.Button
       className={cn(
         RAIL_BUTTON_CLASS_NAME,
+        props.horizontal && "h-7 w-8 aspect-auto aria-pressed:bg-primary/12",
         isDisabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
       )}
       data-provider-accent-color={props.entry.accentColor}
@@ -119,13 +121,22 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
               : "color-mix(in oklab, var(--muted) 30%, transparent)"
         }
       />
+      {props.horizontal && isUnavailable ? (
+        <span
+          aria-hidden="true"
+          className="absolute top-0.5 right-1 size-1.5 rounded-full bg-warning"
+        />
+      ) : null}
     </Toolbar.Button>
   );
 
   const trigger = isDisabled ? <span className="relative block w-full">{button}</span> : button;
 
   return (
-    <div className="relative w-full" data-model-picker-provider={props.entry.instanceId}>
+    <div
+      className={cn("relative", props.horizontal ? "shrink-0" : "w-full")}
+      data-model-picker-provider={props.entry.instanceId}
+    >
       <Tooltip>
         <TooltipTrigger render={trigger} />
         <TooltipPopup
@@ -148,6 +159,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   /** Resolved over the picker's full instance list, so the rail matches the rows and trigger. */
   badgeTextByInstanceId: ReadonlyMap<ProviderInstanceId, string>;
   showFavorites?: boolean;
+  horizontal?: boolean;
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
@@ -162,7 +174,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the selected provider item's DOM offset to position the selection indicator
   useLayoutEffect(() => {
     const content = sidebarContentRef.current;
-    if (!content) {
+    if (!content || props.horizontal) {
       return;
     }
     const selectedItem = Array.from(
@@ -178,26 +190,43 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
     props.instanceEntries,
     props.selectedInstanceId,
     showFavorites,
+    props.horizontal,
   ]);
 
   return (
     <Toolbar.Root
-      className="flex w-11 shrink-0 flex-col overflow-hidden bg-muted/30"
+      className={cn(
+        "flex shrink-0 overflow-hidden",
+        props.horizontal
+          ? "h-9 items-center border-b border-border/70"
+          : "w-11 flex-col bg-muted/30",
+      )}
       data-model-picker-sidebar="true"
       aria-label={m(msg("Providers"))}
-      orientation="vertical"
+      orientation={props.horizontal ? "horizontal" : "vertical"}
       onKeyDown={(event) => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        if (event.key === "ArrowRight") {
+        if (event.key === (props.horizontal ? "ArrowUp" : "ArrowRight")) {
           event.preventDefault();
           props.onFocusSearch();
           return;
         }
       }}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div ref={sidebarContentRef} className="relative flex min-h-full flex-col gap-1 p-1">
-          {selectedIndicatorTop !== null ? (
+      <div
+        className={cn(
+          "min-h-0 flex-1 overscroll-contain [scrollbar-width:none]",
+          props.horizontal ? "overflow-x-auto" : "overflow-y-auto",
+        )}
+      >
+        <div
+          ref={sidebarContentRef}
+          className={cn(
+            "relative flex min-h-full gap-1",
+            props.horizontal ? "items-center" : "flex-col p-1",
+          )}
+        >
+          {!props.horizontal && selectedIndicatorTop !== null ? (
             <div
               data-model-picker-selected-indicator="true"
               className="pointer-events-none absolute right-1 z-10 h-5 w-0.75 rounded-full bg-primary transition-[top] duration-200 ease-out forced-colors:bg-[Highlight] motion-reduce:transition-none"
@@ -238,6 +267,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             <ModelPickerSidebarItem
               key={entry.instanceId}
               entry={entry}
+              horizontal={props.horizontal === true}
               instanceEntries={props.instanceEntries}
               badgeText={props.badgeTextByInstanceId.get(entry.instanceId)}
               selected={props.selectedInstanceId === entry.instanceId}
@@ -253,7 +283,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
         </div>
       </div>
       {props.onAddProvider ? (
-        <div className="shrink-0 p-1 pt-0">
+        <div className={cn("shrink-0", props.horizontal ? "ps-1" : "p-1 pt-0")}>
           <Tooltip>
             <TooltipTrigger
               render={
@@ -261,6 +291,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                   className={cn(
                     RAIL_BUTTON_CLASS_NAME,
                     "text-muted-foreground hover:text-foreground focus-visible:text-foreground",
+                    props.horizontal && "h-7 w-8 aspect-auto",
                   )}
                   onClick={props.onAddProvider}
                   type="button"

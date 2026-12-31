@@ -239,22 +239,27 @@ it("offers a way to discard a failed partial download and explains how to set up
   ]);
 });
 
-it("shows why models are unavailable before the list is expanded", async () => {
-  const reason = "This model requires Apple Silicon or supported Linux graphics.";
-  await using screen = await render(
-    <LocalModelsSettings
-      status={{
-        ...status,
-        hardware: { ...status.hardware, platform: "unsupported" },
-        models: [
-          { ...model, fit: { ...model.fit, compatible: false, rating: "does-not-fit", reason } },
-        ],
-      }}
-      onAction={() => {}}
-    />,
-  );
-  await expect.element(screen.getByText(reason)).toBeVisible();
-});
+it.each([
+  ["unsupported", "This model requires Apple Silicon or supported Linux graphics."],
+  ["linux-graphics", "Fox could not read the memory available for local models."],
+] as const)(
+  "shows why models are unavailable on %s before the list is expanded",
+  async (platform, reason) => {
+    await using screen = await render(
+      <LocalModelsSettings
+        status={{
+          ...status,
+          hardware: { ...status.hardware, platform, memoryBytes: null },
+          models: [
+            { ...model, fit: { ...model.fit, compatible: false, rating: "does-not-fit", reason } },
+          ],
+        }}
+        onAction={() => {}}
+      />,
+    );
+    await expect.element(screen.getByText(reason)).toBeVisible();
+  },
+);
 
 it("can download the runner again when model files are already present", async () => {
   const actions: DecisionAction[] = [];

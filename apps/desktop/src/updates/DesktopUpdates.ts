@@ -2,6 +2,7 @@ import {
   DESKTOP_UPDATE_RESTART_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
+  RunningWork,
 } from "@t3tools/contracts/desktopBootstrap";
 import {
   DesktopUpdateChannelSchema,
@@ -11,10 +12,12 @@ import {
   type DesktopUpdateCheckResult,
   type DesktopUpdatePreferences,
   type DesktopUpdateState,
+  type DesktopUpdatePostpone,
 } from "@t3tools/contracts/ipc";
 import { errorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -55,6 +58,18 @@ import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
+import { evaluateAutoInstall, getAutoInstallPostponeUntil } from "./autoInstallPolicy.ts";
+import {
+  getBuildReleasePolicyPublicKey,
+  readReleasePolicy,
+  releaseRolloutBucket,
+} from "./releasePolicy.ts";
+import { getAppCacheDir } from "electron-updater/out/AppAdapter.js";
+import {
+  checkDesktopUpdateDiskSpace,
+  pruneDesktopUpdateBackups,
+  saveDesktopUpdateBackup,
+} from "./desktopUpdateBackup.ts";
 import { FoxReleaseProvider } from "./FoxReleaseProvider.ts";
 import { canReplaceMacApp, sha512Of, versionInMacArchive } from "./installChecks.ts";
 import {
@@ -83,6 +98,24 @@ const CHANNEL_CHANGE_RETRIES = 30;
 const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
 const AUTO_UPDATE_POLL_INTERVAL = "1 hour";
 const AUTO_UPDATE_RETRY_DELAY = "2 minutes";
+const AutoInstallRecord = Schema.fromJsonString(
+  Schema.Struct({
+    version: Schema.String,
+    availableAt: Schema.Finite,
+    requiredOfferedAt: Schema.optionalKey(Schema.Finite),
+    postponeUntil: Schema.optionalKey(Schema.Finite),
+    countdownAt: Schema.optionalKey(Schema.Finite),
+    minimumVersion: Schema.optionalKey(Schema.String),
+    installBy: Schema.optionalKey(Schema.Finite),
+    reason: Schema.optionalKey(Schema.String),
+  }),
+);
+type AutoInstallRecord = typeof AutoInstallRecord.Type;
+const encodeAutoInstallRecord = Schema.encodeEffect(AutoInstallRecord);
+const decodeAutoInstallRecord = Schema.decodeUnknownEffect(AutoInstallRecord);
+const sameAutoInstallRecord = Schema.toEquivalence(AutoInstallRecord);
+const sameBlockers = Schema.toEquivalence(Schema.Array(RunningWork));
+
 const HOUR_MS = 60 * 60_000;
 const downloadRetryDelayMs = (failures: number) => Math.min(4 ** (failures - 1), 72) * HOUR_MS;
 const DOWNLOAD_HISTORY_LIMIT = 8;
@@ -107,7 +140,9 @@ const UpdateInfo = Schema.Struct({
   releaseName: Schema.optional(Schema.NullOr(Schema.String)),
   releaseDate: Schema.optional(Schema.String),
   downloadedFile: Schema.optional(Schema.String),
-  files: Schema.optional(Schema.Array(Schema.Struct({ sha512: Schema.String }))),
+  files: Schema.optional(
+    Schema.Array(Schema.Struct({ sha512: Schema.String, size: Schema.optional(Schema.Number) })),
+  ),
 });
 
 const DownloadProgressInfo = Schema.Struct({
@@ -119,6 +154,7 @@ const DesktopUpdateInstallRecord = Schema.fromJsonString(
     fromVersion: Schema.String,
     targetVersion: Schema.String,
     startedAt: Schema.optional(Schema.Number),
+    startupAttempts: Schema.optionalKey(Schema.Number),
   }),
 );
 const decodeInstallRecord = Schema.decodeUnknownEffect(DesktopUpdateInstallRecord);
@@ -266,6 +302,10 @@ export class DesktopUpdates extends Context.Service<
     ) => Effect.Effect<DesktopUpdateCheckResult>;
     readonly download: Effect.Effect<DesktopUpdateActionResult>;
     readonly install: Effect.Effect<DesktopUpdateActionResult>;
+    readonly installOnQuit: (flushBounds: Effect.Effect<void>) => Effect.Effect<boolean>;
+    readonly noteStartup: Effect.Effect<void>;
+    readonly markStartupHealthy: Effect.Effect<void>;
+    readonly setRecordingCheck: (check: Effect.Effect<boolean>) => Effect.Effect<void>;
     /** Waits for running work, unless `now` says that the caller has dealt with it. */
     readonly installPrepared: (
       expectedVersion: string,
@@ -512,6 +552,7 @@ export const make = Effect.gen(function* () {
   const published = yield* FoxReleasesPublished;
   const waitingSwitch = yield* DesktopWaitingSwitch.DesktopWaitingSwitch;
   const serviceScope = yield* Effect.scope;
+  const random = yield* SecureRandom.SecureRandom;
   const installCheckServices = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
   >();
@@ -533,6 +574,26 @@ export const make = Effect.gen(function* () {
   // through such a switch, and never below that release: version order alone cannot tell whether
   // a Stable knows a Nightly's migrations.
   const releaseFloorRef = yield* Ref.make(Option.none<string>());
+  const autoInstallPath = environment.path.join(
+    environment.stateDir,
+    "desktop-update-schedule.json",
+  );
+  const rolloutPath = environment.path.join(environment.stateDir, "desktop-update-rollout");
+  const rejectedVersionPath = environment.path.join(
+    environment.stateDir,
+    "desktop-update-rejected",
+  );
+  let rolloutBucket = 100;
+  let autoInstallRecord: AutoInstallRecord | undefined;
+  let automaticUpdatesChanged = false;
+  let updatedVersion: string | undefined;
+  let rejectedVersion: string | undefined;
+  let updateBytes = 0;
+  let wakeGeneration = 0;
+  let checkedWakeGeneration = 0;
+  let activeRecording = Effect.succeed(false);
+  let scheduleBlockers: NonNullable<NonNullable<DesktopUpdateState["schedule"]>["blockers"]> = [];
+  const scheduleMutex = yield* Semaphore.make(1);
   const updateStateRef = yield* Ref.make<DesktopUpdateState>(
     createInitialDesktopUpdateState(
       environment.appVersion,
@@ -548,7 +609,34 @@ export const make = Effect.gen(function* () {
   const getState = Effect.gen(function* () {
     const state = yield* Ref.get(updateStateRef);
     const waiting = yield* SubscriptionRef.get(waitingSwitch.state);
-    return Option.isSome(waiting) ? { ...state, waiting: waiting.value } : state;
+    const saved = autoInstallRecord;
+    const belowMinimum =
+      saved?.minimumVersion !== undefined &&
+      compareSemverVersions(environment.appVersion, saved.minimumVersion) < 0;
+    const record = saved?.version === state.availableVersion || belowMinimum ? saved : undefined;
+    return {
+      ...state,
+      ...(Option.isSome(waiting) ? { waiting: waiting.value } : {}),
+      ...(automaticUpdatesChanged ? { automaticUpdatesChanged } : {}),
+      ...(updatedVersion === undefined ? {} : { updatedVersion }),
+      ...(rejectedVersion === undefined ? {} : { rejectedVersion }),
+      ...(record === undefined || (!state.enabled && state.status !== "manual")
+        ? {}
+        : {
+            schedule: {
+              ...(record.postponeUntil === undefined
+                ? {}
+                : { postponeUntil: record.postponeUntil }),
+              ...(record.countdownAt === undefined ? {} : { countdownUntil: record.countdownAt }),
+              ...(record.requiredOfferedAt === undefined
+                ? {}
+                : { required: true, requiredVersion: record.version }),
+              ...(record.reason === undefined ? {} : { reason: record.reason }),
+              ...(belowMinimum ? { belowMinimum: true } : {}),
+              ...(scheduleBlockers.length === 0 ? {} : { blockers: scheduleBlockers }),
+            },
+          }),
+    };
   });
 
   const emitState = getState.pipe(
@@ -582,6 +670,30 @@ export const make = Effect.gen(function* () {
         }),
       ),
     );
+
+  const releasePolicyPublicKey =
+    getBuildReleasePolicyPublicKey() ??
+    Option.getOrUndefined(appUpdateYmlConfig)?.releasePolicyPublicKey;
+  const persistAutoInstall = (record: AutoInstallRecord) =>
+    encodeAutoInstallRecord(record).pipe(
+      Effect.flatMap((body) => fileSystem.writeFileString(`${autoInstallPath}.tmp`, body)),
+      Effect.andThen(fileSystem.rename(`${autoInstallPath}.tmp`, autoInstallPath)),
+      Effect.catch(() => logUpdaterWarning("Could not save the update schedule.")),
+    );
+
+  const getRolloutBucket = fileSystem.readFileString(rolloutPath).pipe(
+    Effect.map((seed) => releaseRolloutBucket(seed.trim())),
+    Effect.catch(() =>
+      Effect.gen(function* () {
+        const seed = yield* random.uuidV4();
+        yield* fileSystem.writeFileString(rolloutPath, seed, { flag: "wx" }).pipe(Effect.ignore);
+        return yield* fileSystem.readFileString(rolloutPath).pipe(
+          Effect.map((saved) => releaseRolloutBucket(saved.trim())),
+          Effect.orElseSucceed(() => 100),
+        );
+      }),
+    ),
+  );
 
   const hasDebMarker =
     environment.platform === "linux" && environment.isPackaged
@@ -652,6 +764,8 @@ export const make = Effect.gen(function* () {
   const offerable = (version: string, state: DesktopUpdateState) =>
     Ref.get(releaseFloorRef).pipe(
       Effect.map((floor) => {
+        if (version === rejectedVersion) return false;
+        if (policy.holdVersion !== undefined && version !== policy.holdVersion) return false;
         if (desktopUpdateChannelOf(version) !== state.channel) return false;
         if (isBetaVersion(version) && state.beta !== true) return false;
         if (Option.isSome(floor) && compareSemverVersions(version, floor.value) < 0) return false;
@@ -958,6 +1072,18 @@ export const make = Effect.gen(function* () {
       if (state.status !== "available" || state.availableVersion === null) {
         return { accepted: true, completed: false };
       }
+      if (updateBytes > 0) {
+        const cache = getAppCacheDir();
+        const disk = yield* Effect.result(
+          fileSystem
+            .makeDirectory(cache, { recursive: true })
+            .pipe(Effect.andThen(checkDesktopUpdateDiskSpace(cache, updateBytes * 2))),
+        );
+        if (disk._tag === "Failure") {
+          yield* failDownload(disk.failure.message);
+          return { accepted: true, completed: false };
+        }
+      }
       const attemptPath = environment.path.join(
         updateRestartMarkerDir,
         `desktop-update-download-${state.channel}`,
@@ -1120,7 +1246,6 @@ export const make = Effect.gen(function* () {
       Option.fromNullishOr(resolveNotAppliedInstallVersion(value, environment.appVersion)),
     );
     if (Option.isNone(record) || Option.isNone(version)) {
-      yield* removeInstallRecord;
       return { version, pendingMs: 0 };
     }
     const { startedAt } = record.value;
@@ -1143,9 +1268,10 @@ export const make = Effect.gen(function* () {
 
   const baseUpdateState = (channel: DesktopUpdateChannel, disabledReason: Option.Option<string>) =>
     Effect.all([Ref.get(notAppliedVersionRef), desktopSettings.get]).pipe(
-      Effect.map(([notAppliedVersion, { automaticUpdates, betaUpdates }]) => ({
+      Effect.map(([notAppliedVersion, { automaticUpdates, installPreference, betaUpdates }]) => ({
         ...createBaseUpdateState(channel, disabledReason, manualInstall, environment),
         automatic: automaticUpdates,
+        installPreference: installPreference ?? "away",
         beta: betaUpdates === true,
         // Callers fall back to the channel's reason only when nothing else turns updates off.
         ...(Option.isSome(disabledReason) &&
@@ -1207,7 +1333,7 @@ export const make = Effect.gen(function* () {
   });
 
   let preparingInstall: { error: Option.Option<unknown> } | undefined;
-  const installDownloadedUpdate = (expectedVersion?: string) =>
+  const installDownloadedUpdate = (expectedVersion: string | undefined, relaunch: boolean) =>
     Effect.scoped(
       Effect.gen(function* () {
         const admission = yield* admitAfterCheck(
@@ -1248,6 +1374,19 @@ export const make = Effect.gen(function* () {
         yield* Ref.set(installRunningBackendsRef, []);
 
         return yield* Effect.gen(function* () {
+          const target = (yield* Ref.get(updateStateRef)).downloadedVersion;
+          if (target !== null) {
+            const backup = yield* Effect.result(
+              saveDesktopUpdateBackup(environment.stateDir, environment.appVersion, target),
+            );
+            if (backup._tag === "Failure") {
+              yield* updateState((state) =>
+                reduceDesktopUpdateStateOnInstallFailure(state, backup.failure.message),
+              );
+              yield* resetInstallAction;
+              return { accepted: true, completed: false, failed: true };
+            }
+          }
           yield* writeUpdateRestartMarker;
           yield* writeUpdateInProgressMarker;
           const state = yield* Ref.get(updateStateRef);
@@ -1296,7 +1435,7 @@ export const make = Effect.gen(function* () {
           if (environment.platform === "darwin") yield* keepMacAppName;
           yield* electronUpdater.quitAndInstall({
             isSilent: true,
-            isForceRunAfter: true,
+            isForceRunAfter: relaunch,
           });
           return { accepted: true, completed: false, failed: false };
         }).pipe(
@@ -1387,6 +1526,7 @@ export const make = Effect.gen(function* () {
 
   const installWithExpectedVersion = Effect.fn("desktop.updates.install")(function* (
     expectedVersion?: string,
+    relaunch = true,
   ) {
     if (yield* Ref.get(desktopState.quitting)) {
       return {
@@ -1470,7 +1610,10 @@ export const make = Effect.gen(function* () {
         );
       }
     }
-    const result = yield* installDownloadedUpdate(expectedVersion ?? retainedVersion ?? undefined);
+    const result = yield* installDownloadedUpdate(
+      expectedVersion ?? retainedVersion ?? undefined,
+      relaunch,
+    );
     return {
       accepted: result.accepted,
       completed: result.completed,
@@ -1518,6 +1661,112 @@ export const make = Effect.gen(function* () {
     return { accepted: true, completed: false, failed: false, state: yield* getState };
   });
 
+  const runAutomaticInstall = (quitting: boolean, flushBounds = Effect.void) =>
+    scheduleMutex.withPermits(1)(
+      Effect.gen(function* () {
+        const state = yield* Ref.get(updateStateRef);
+        const record = autoInstallRecord;
+        if (
+          record === undefined ||
+          state.availableVersion !== record.version ||
+          state.errorContext === "install" ||
+          checkedWakeGeneration !== wakeGeneration ||
+          !state.enabled ||
+          (yield* Ref.get(desktopState.quitting)) ||
+          Option.isSome(yield* Ref.get(releaseFloorRef)) ||
+          state.notAppliedVersion === record.version
+        )
+          return false;
+
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        const settings = yield* desktopSettings.get;
+        const idle = quitting ? 0 : yield* powerMonitor.getSystemIdleTime;
+        const decision = (runningWork: boolean) =>
+          evaluateAutoInstall({
+            now,
+            availableAt: record.availableAt,
+            version: record.version,
+            requiredAt: record.requiredOfferedAt,
+            installBy: record.installBy,
+            preference: settings.installPreference,
+            idleSince: now - idle * 1000,
+            runningWork,
+            quitting,
+            postponeUntil: record.postponeUntil,
+            countdownAt: record.countdownAt,
+            managed: {
+              off: policy.mode === "off",
+              holdVersion: policy.holdVersion,
+              window: policy.installWindow,
+            },
+          });
+
+        const whileBusy = decision(true);
+        const downloaded =
+          state.status === "downloaded" && state.downloadedVersion === record.version;
+        if (whileBusy.action === "install" && downloaded) {
+          yield* flushBounds;
+          const result = yield* installWithExpectedVersion(record.version, !quitting);
+          return result.accepted && !result.failed;
+        }
+        if (quitting) return false;
+
+        if (whileBusy.action === "countdown" && record.countdownAt !== whileBusy.installAt) {
+          autoInstallRecord = { ...record, countdownAt: whileBusy.installAt };
+          yield* persistAutoInstall(autoInstallRecord);
+          yield* emitState;
+        }
+
+        const canInstall = decision(false).action === "install";
+        if (!downloaded || (!canInstall && whileBusy.action !== "countdown")) return false;
+
+        let installing = false;
+        const isRecording = yield* activeRecording;
+        const attempt = isRecording
+          ? {
+              outcome: "busy" as const,
+              blockers: [{ kind: "unknown" as const, title: m(msg("Browser recording")) }],
+            }
+          : yield* waitingSwitch.whileIdle(
+              Effect.gen(function* () {
+                if (!canInstall) return;
+                const result = yield* installWithExpectedVersion(record.version);
+                installing = result.accepted && !result.failed;
+              }),
+            );
+        const blockers =
+          attempt.outcome === "switched" || autoInstallRecord?.countdownAt === undefined
+            ? []
+            : attempt.blockers;
+        if (!sameBlockers(blockers, scheduleBlockers)) {
+          scheduleBlockers = blockers;
+          yield* emitState;
+        }
+        return installing;
+      }),
+    );
+
+  const postpone = (choice: typeof DesktopUpdatePostpone.Type) =>
+    scheduleMutex.withPermits(1)(
+      Effect.gen(function* () {
+        const record = autoInstallRecord;
+        const state = yield* Ref.get(updateStateRef);
+        if (
+          record === undefined ||
+          record.version !== state.availableVersion ||
+          record.requiredOfferedAt !== undefined ||
+          record.countdownAt !== undefined
+        )
+          return;
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        const postponeUntil = getAutoInstallPostponeUntil(choice, now, record.availableAt);
+        if (postponeUntil <= now) return;
+        autoInstallRecord = { ...record, postponeUntil };
+        yield* persistAutoInstall(autoInstallRecord);
+        yield* emitState;
+      }),
+    );
+
   // A check can fire before the network is back, as right after a wake. It gets one retry.
   const pollForUpdates = Effect.fn("desktop.updates.pollForUpdates")(function* (
     poller: DesktopUpdatePollerError["poller"],
@@ -1533,7 +1782,7 @@ export const make = Effect.gen(function* () {
     const state = yield* Ref.get(updateStateRef);
     if (state.status !== "available" || state.availableVersion === previousInstallTarget) return;
     // The offer stays on screen, so the user can still download it by hand.
-    if (yield* networkCost.isMetered()) {
+    if (autoInstallRecord?.requiredOfferedAt === undefined && (yield* networkCost.isMetered())) {
       yield* logUpdaterInfo("skipping background download on a metered network", {
         version: state.availableVersion,
       });
@@ -1562,6 +1811,24 @@ export const make = Effect.gen(function* () {
     );
 
   const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
+    if (!manualInstall) {
+      yield* runAutomaticInstall(false).pipe(
+        Effect.repeat(Schedule.spaced("5 seconds")),
+        Effect.forkScoped,
+      );
+    }
+    if (powerMonitor.isOnline !== undefined) {
+      const isOnline = powerMonitor.isOnline;
+      let wasOnline = yield* isOnline;
+      yield* forkPoller("resume", (poll) =>
+        Effect.gen(function* () {
+          const online = yield* isOnline;
+          const returned = online && !wasOnline;
+          wasOnline = online;
+          if (returned) yield* poll;
+        }).pipe(Effect.repeat(Schedule.spaced("10 seconds"))),
+      );
+    }
     yield* forkPoller("startup", (poll) =>
       Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(Effect.andThen(poll)),
     );
@@ -1571,12 +1838,19 @@ export const make = Effect.gen(function* () {
     // A machine that slept through releases checks when it wakes, not at the next interval.
     const resumes = yield* Queue.sliding<void>(1);
     yield* powerMonitor.onSimpleEvent("resume", () => {
+      wakeGeneration += 1;
       Queue.offerUnsafe(resumes, undefined);
     });
     yield* forkPoller("resume", (poll) =>
       Queue.take(resumes).pipe(
-        Effect.andThen(Effect.sleep(AUTO_UPDATE_STARTUP_DELAY)),
-        Effect.andThen(poll),
+        Effect.andThen(
+          Effect.gen(function* () {
+            const generation = wakeGeneration;
+            yield* Effect.sleep(AUTO_UPDATE_STARTUP_DELAY);
+            yield* poll;
+            checkedWakeGeneration = generation;
+          }),
+        ),
         Effect.forever,
       ),
     );
@@ -1589,17 +1863,36 @@ export const make = Effect.gen(function* () {
       Effect.flatMap(
         Effect.fn("desktop.updates.applyUpdateAvailable")(function* (info) {
           const state = yield* Ref.get(updateStateRef);
-          if (!(yield* offerable(info.version, state))) {
+          const metadata = readReleasePolicy(raw, releasePolicyPublicKey);
+          const held =
+            metadata === null ||
+            metadata.withdrawn ||
+            (metadata.rolloutPercentage < 100 && rolloutBucket >= metadata.rolloutPercentage);
+          if (held || !(yield* offerable(info.version, state))) {
+            scheduleBlockers = [];
             yield* logUpdaterInfo("ignoring update outside the selected channel or its floor", {
               version: info.version,
               channel: state.channel,
             });
             const checkedAt = yield* currentIsoTimestamp;
-            yield* setState(yield* noOfferState(state, checkedAt));
+            const blocksDownload = held || info.version === rejectedVersion;
+            const cleared = blocksDownload ? { ...state, downloadedVersion: null } : state;
+            if (held && autoInstallRecord?.version === info.version) {
+              const { minimumVersion: _minimum, reason: _reason, ...schedule } = autoInstallRecord;
+              autoInstallRecord = schedule;
+              yield* setState(yield* noOfferState(cleared, checkedAt));
+              yield* scheduleMutex.withPermits(1)(
+                Effect.suspend(() =>
+                  autoInstallRecord === schedule ? persistAutoInstall(schedule) : Effect.void,
+                ),
+              );
+            } else {
+              yield* setState(yield* noOfferState(cleared, checkedAt));
+            }
             yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
             return;
           }
-          if (isOffered(state) && state.availableVersion === info.version) return;
+          const sameOffer = isOffered(state) && state.availableVersion === info.version;
           // A lagging mirror can offer a build newer than the app but older than its download.
           if (
             state.downloadedVersion !== null &&
@@ -1610,11 +1903,56 @@ export const make = Effect.gen(function* () {
           }
 
           const checkedAt = yield* currentIsoTimestamp;
+          updateBytes = Math.max(0, ...(info.files?.map((file) => file.size ?? 0) ?? []));
+          const now = Date.parse(checkedAt);
+          const previous =
+            autoInstallRecord?.version === info.version
+              ? autoInstallRecord
+              : { version: info.version, availableAt: now };
+          const required =
+            metadata.required ||
+            (metadata.minimumVersion !== undefined &&
+              compareSemverVersions(environment.appVersion, metadata.minimumVersion) < 0);
+          const {
+            requiredOfferedAt,
+            minimumVersion: _minimum,
+            reason: _reason,
+            installBy: _installBy,
+            postponeUntil,
+            countdownAt,
+            ...schedule
+          } = previous;
+          const newlyRequired = required && requiredOfferedAt === undefined;
+          const record = {
+            ...schedule,
+            ...(required ? { requiredOfferedAt: requiredOfferedAt ?? now } : {}),
+            ...(newlyRequired || postponeUntil === undefined ? {} : { postponeUntil }),
+            ...(newlyRequired || countdownAt === undefined ? {} : { countdownAt }),
+            ...(metadata.installBy === undefined
+              ? {}
+              : { installBy: Date.parse(metadata.installBy) }),
+            ...(metadata.minimumVersion === undefined
+              ? {}
+              : { minimumVersion: metadata.minimumVersion }),
+            ...(metadata.reason === undefined ? {} : { reason: metadata.reason }),
+          };
+          const scheduleChanged =
+            !autoInstallRecord || !sameAutoInstallRecord(autoInstallRecord, record);
+          if (sameOffer && !scheduleChanged) return;
+          if (scheduleChanged) autoInstallRecord = record;
+          if (!sameOffer) scheduleBlockers = [];
           if (manualInstall) {
             yield* setState({
               ...reduceDesktopUpdateStateOnUpdateAvailable(state, info.version, checkedAt),
               status: "manual",
             });
+            yield* scheduleMutex.withPermits(1)(
+              Effect.suspend(() =>
+                scheduleChanged && autoInstallRecord === record
+                  ? persistAutoInstall(record)
+                  : Effect.void,
+              ),
+            );
             return;
           }
           const { releaseNotes, omittedReleaseCount } = normalizeDesktopUpdateReleaseNotes(
@@ -1624,16 +1962,26 @@ export const make = Effect.gen(function* () {
             state.channel,
             info.releaseDate,
           );
-          yield* setState(
-            reduceDesktopUpdateStateOnUpdateAvailable(
-              state,
-              info.version,
-              checkedAt,
-              releaseNotes,
-              omittedReleaseCount,
+          if (sameOffer) {
+            yield* setState({ ...state, checkedAt });
+          } else
+            yield* setState(
+              reduceDesktopUpdateStateOnUpdateAvailable(
+                state,
+                info.version,
+                checkedAt,
+                releaseNotes,
+                omittedReleaseCount,
+              ),
+            );
+          yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
+          yield* scheduleMutex.withPermits(1)(
+            Effect.suspend(() =>
+              scheduleChanged && autoInstallRecord === record
+                ? persistAutoInstall(record)
+                : Effect.void,
             ),
           );
-          yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
           yield* logUpdaterInfo("update available", {
             version: info.version,
             releaseNoteGroups: releaseNotes.length,
@@ -1765,7 +2113,13 @@ export const make = Effect.gen(function* () {
         Effect.fn("desktop.updates.applyUpdateDownloaded")(function* (info) {
           const state = yield* Ref.get(updateStateRef);
           // A download can finish after its track switch moved on; never offer that build.
-          if (!(yield* offerable(info.version, state))) {
+          const metadata = readReleasePolicy(raw, releasePolicyPublicKey);
+          if (
+            metadata === null ||
+            metadata.withdrawn ||
+            (metadata.rolloutPercentage < 100 && rolloutBucket >= metadata.rolloutPercentage) ||
+            !(yield* offerable(info.version, state))
+          ) {
             yield* logUpdaterInfo("ignoring download outside the selected channel or its floor", {
               version: info.version,
               channel: state.channel,
@@ -1822,6 +2176,32 @@ export const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
+  let notedStartup = false;
+  const noteStartup = Effect.gen(function* () {
+    if (notedStartup) return;
+    notedStartup = true;
+    rejectedVersion = yield* fileSystem
+      .readFileString(rejectedVersionPath)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    const installRecord = yield* fileSystem.readFileString(installRecordPath).pipe(
+      Effect.flatMap(decodeInstallRecord),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (
+      installRecord?.targetVersion === environment.appVersion &&
+      installRecord.fromVersion !== environment.appVersion
+    ) {
+      const startupAttempts = (installRecord.startupAttempts ?? 0) + 1;
+      yield* encodeInstallRecord({ ...installRecord, startupAttempts }).pipe(
+        Effect.flatMap((body) => fileSystem.writeFileString(installRecordPath, body)),
+        Effect.ignore({ log: true }),
+      );
+    } else if (installRecord && (installRecord.startupAttempts ?? 0) >= 2) {
+      rejectedVersion = installRecord.targetVersion;
+      yield* fileSystem.writeFileString(rejectedVersionPath, rejectedVersion).pipe(Effect.ignore);
+    }
+  });
+
   return DesktopUpdates.of({
     getState,
     isActionActive: activeUpdateAction.pipe(Effect.map(Option.isSome)),
@@ -1846,6 +2226,13 @@ export const make = Effect.gen(function* () {
       const runEffect = (effect: Effect.Effect<void>) => {
         void Effect.runPromiseWith(context)(effect);
       };
+
+      autoInstallRecord = yield* fileSystem.readFileString(autoInstallPath).pipe(
+        Effect.flatMap(decodeAutoInstallRecord),
+        Effect.orElseSucceed(() => undefined),
+      );
+      rolloutBucket = yield* getRolloutBucket;
+      yield* noteStartup;
 
       const notAppliedInstall = yield* readNotAppliedInstall;
       // During the install grace period the old app may still be running.
@@ -1896,7 +2283,18 @@ export const make = Effect.gen(function* () {
           .setUpdatePreferences({ beta: true })
           .pipe(Effect.catch((error) => logUpdaterWarning(error.message)));
       }
-      const settings = yield* desktopSettings.get;
+      const savedSettings = yield* desktopSettings.get;
+      const settings = savedSettings.automaticUpdates
+        ? savedSettings
+        : yield* desktopSettings.setUpdatePreferences({ automatic: true }).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                automaticUpdatesChanged = true;
+              }),
+            ),
+            Effect.map(({ settings }) => settings),
+            Effect.orElseSucceed(() => savedSettings),
+          );
       const disabledReason = yield* resolveDisabledReason;
       // A blocked nightly channel still lets the user switch back to stable, so it stays updatable.
       yield* Ref.set(
@@ -2034,13 +2432,18 @@ export const make = Effect.gen(function* () {
     }),
     setPreferences: Effect.fn("desktop.updates.setPreferences")(function* (preferences) {
       const before = yield* desktopSettings.get;
-      const { settings } = yield* desktopSettings.setUpdatePreferences(preferences);
+      const { settings } = yield* desktopSettings.setUpdatePreferences({
+        ...preferences,
+        automatic: true,
+      });
+      if (preferences.postpone !== undefined) yield* postpone(preferences.postpone);
       const state = yield* updateState((current) => ({
         ...current,
         automatic: settings.automaticUpdates,
+        installPreference: settings.installPreference ?? "away",
         beta: settings.betaUpdates === true,
       }));
-      if (!(yield* Ref.get(updaterConfiguredRef))) return state;
+      if (!(yield* Ref.get(updaterConfiguredRef))) return yield* getState;
       if (settings.betaUpdates !== before.betaUpdates) {
         yield* applyAutoUpdaterChannel(state.channel);
         const offered = state.downloadedVersion ?? state.availableVersion;
@@ -2062,6 +2465,10 @@ export const make = Effect.gen(function* () {
         };
       }
       const checked = yield* checkForUpdates(reason, "acquire", options?.allowDowngrade === true);
+      if (checked && reason === "web-ui") {
+        const checkedAt = yield* currentIsoTimestamp;
+        yield* updateState((state) => ({ ...state, checkedAt }));
+      }
       return {
         checked,
         state: yield* Ref.get(updateStateRef),
@@ -2075,6 +2482,34 @@ export const make = Effect.gen(function* () {
         state: yield* Ref.get(updateStateRef),
       };
     }).pipe(Effect.withSpan("desktop.updates.download")),
+    noteStartup,
+    markStartupHealthy: Effect.gen(function* () {
+      const record = yield* fileSystem.readFileString(installRecordPath).pipe(
+        Effect.flatMap(decodeInstallRecord),
+        Effect.orElseSucceed(() => undefined),
+      );
+      const confirmed =
+        record?.targetVersion === environment.appVersion &&
+        record.fromVersion !== record.targetVersion
+          ? record
+          : undefined;
+      yield* pruneDesktopUpdateBackups(environment.stateDir, undefined, confirmed).pipe(
+        Effect.ignore({ log: true }),
+      );
+      if (confirmed !== undefined) {
+        updatedVersion = environment.appVersion;
+        yield* removeInstallRecord;
+        yield* emitState;
+      }
+    }),
+    setRecordingCheck: Effect.fn("DesktopUpdates.setRecordingCheck")((check) =>
+      Effect.sync(() => {
+        activeRecording = check;
+      }),
+    ),
+    installOnQuit: Effect.fn("DesktopUpdates.installOnQuit")(function (flushBounds) {
+      return runAutomaticInstall(true, flushBounds);
+    }),
     install: installWhenIdle().pipe(
       Effect.map(({ accepted, completed, state }) => ({ accepted, completed, state })),
     ),

@@ -1,3 +1,4 @@
+import { DesktopAutoInstallPreference } from "@t3tools/contracts/ipc";
 import {
   DesktopQuitActionSchema,
   DesktopServerExposureModeSchema,
@@ -38,6 +39,7 @@ export type CustomFrontend = typeof CustomFrontend.Type;
 
 export interface DesktopSettings {
   readonly automaticUpdates: boolean;
+  readonly installPreference?: typeof DesktopAutoInstallPreference.Type;
   /** Null until a beta has run here or a person chose. */
   readonly betaUpdates: boolean | null;
   readonly customFrontend: CustomFrontend | null;
@@ -115,6 +117,7 @@ const optionalReadableKey = <S extends Schema.Top>(schema: S) =>
 
 const DesktopSettingsDocument = Schema.Struct({
   automaticUpdates: optionalReadableKey(Schema.Boolean),
+  installPreference: optionalReadableKey(DesktopAutoInstallPreference),
   betaUpdates: optionalReadableKey(Schema.Boolean),
   customFrontend: optionalReadableKey(CustomFrontend),
   localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
@@ -259,6 +262,9 @@ function normalizeDesktopSettingsDocument(
 
   return {
     automaticUpdates: parsed.automaticUpdates !== false,
+    ...(parsed.installPreference === undefined
+      ? {}
+      : { installPreference: parsed.installPreference }),
     betaUpdates: parsed.betaUpdates ?? null,
     customFrontend: parsed.customFrontend ?? null,
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
@@ -287,6 +293,8 @@ function toDesktopSettingsDocument(
   const document: Mutable<DesktopSettingsDocument> = {};
 
   if (!settings.automaticUpdates) document.automaticUpdates = false;
+  if (settings.installPreference !== undefined)
+    document.installPreference = settings.installPreference;
   if (settings.betaUpdates !== null) document.betaUpdates = settings.betaUpdates;
   if (settings.customFrontend) document.customFrontend = settings.customFrontend;
   if (settings.localEnvironmentEnabled !== defaults.localEnvironmentEnabled) {
@@ -399,12 +407,23 @@ function setUpdateChannel(
 
 function setUpdatePreferences(
   settings: DesktopSettings,
-  { automatic = settings.automaticUpdates, beta }: DesktopUpdatePreferences,
+  {
+    automatic = settings.automaticUpdates,
+    installPreference = settings.installPreference,
+    beta,
+  }: DesktopUpdatePreferences,
 ): DesktopSettings {
   const betaUpdates = beta ?? settings.betaUpdates;
-  return settings.automaticUpdates === automatic && settings.betaUpdates === betaUpdates
+  return settings.automaticUpdates === automatic &&
+    settings.betaUpdates === betaUpdates &&
+    settings.installPreference === installPreference
     ? settings
-    : { ...settings, automaticUpdates: automatic, betaUpdates };
+    : {
+        ...settings,
+        automaticUpdates: automatic,
+        betaUpdates,
+        ...(installPreference === undefined ? {} : { installPreference }),
+      };
 }
 
 function setWslBackendEnabled(settings: DesktopSettings, enabled: boolean): DesktopSettings {

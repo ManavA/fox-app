@@ -12,7 +12,11 @@ import "~/index.css";
 import { act, render } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { PortalContainerContext } from "../ui/portal-container";
-import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import {
+  ComposerEffortColumn,
+  ComposerPickerFooter,
+  describeComposerEffort,
+} from "./ComposerModelEffort";
 import type { TraitsSelectionInput } from "./TraitsPicker";
 
 // Shaped like Devin over ACP: its session mode comes first, and its reasoning id is its own.
@@ -164,4 +168,70 @@ it("moves between effort and option rows with arrow keys in a thread pop-out", a
 
   await press("ArrowUp");
   expect(popoutWindow.document.activeElement?.textContent).toContain("High");
+});
+
+function PinnedControls({ ultracodeOnly = false }: { ultracodeOnly?: boolean }) {
+  const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+  const traits = traitsInput(options, (next) => setOptions(next ?? []));
+  const model = models[0]!;
+  traits.models = [
+    {
+      ...model,
+      capabilities: createModelCapabilities({
+        optionDescriptors: ultracodeOnly
+          ? [{ id: "ultracode", label: "Ultracode", type: "boolean", currentValue: false }]
+          : [
+              ...(model.capabilities?.optionDescriptors ?? []),
+              {
+                id: "serviceTier",
+                label: "Response speed",
+                type: "select",
+                currentValue: "default",
+                options: [
+                  { id: "default", label: "Standard" },
+                  { id: "priority", label: "Fast" },
+                ],
+              },
+            ],
+      }),
+    },
+  ];
+  return (
+    <div className="w-95">
+      <ComposerEffortColumn traits={traits} horizontal />
+      <ComposerPickerFooter traits={traits} isDefault={false} canSave onSave={() => {}} />
+    </div>
+  );
+}
+
+it("uses one tab stop per pinned radio group and selects adjacent options with arrows", async () => {
+  await using screen = await render(<PinnedControls />, { router: false });
+  const thinking = screen.getByRole("radiogroup", { name: "Thinking" });
+  const speed = screen.getByRole("radiogroup", { name: "Response speed" });
+  await expect.element(screen.getByText(/response time|your limit/)).toBeVisible();
+  await userEvent.tab();
+  await expect.element(thinking.getByRole("radio", { name: "Medium" })).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+  const low = thinking.getByRole("radio", { name: "Low" });
+  await expect.element(low).toHaveFocus();
+  await expect.element(low).toHaveAttribute("aria-checked", "true");
+
+  await userEvent.tab();
+  await expect.element(speed.getByRole("radio", { name: "Standard" })).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
+  const fast = speed.getByRole("radio", { name: "Fast" });
+  await expect.element(fast).toHaveFocus();
+  await expect.element(fast).toHaveAttribute("aria-checked", "true");
+  await userEvent.tab();
+  await expect.element(screen.getByText("More options")).toHaveFocus();
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  await expect.element(fast).toHaveFocus();
+});
+
+it("makes the Ultracode switch reachable when it is the only model option", async () => {
+  await using screen = await render(<PinnedControls ultracodeOnly />, { router: false });
+  await screen.getByText("More options").click();
+  const ultracode = screen.getByRole("button", { name: "Ultracode" });
+  await ultracode.click();
+  await expect.element(ultracode).toHaveAttribute("aria-pressed", "true");
 });

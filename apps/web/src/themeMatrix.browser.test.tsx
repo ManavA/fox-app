@@ -1,0 +1,493 @@
+import {
+  NodeId,
+  RunId,
+  RuntimeRequestId,
+  type ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type { TerminalSessionSnapshot } from "@t3tools/contracts/terminal";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { createModelCapabilities } from "@t3tools/shared/model";
+import { getThemeColorsForAppearance, type ThemeAppearance } from "@t3tools/shared/themePalettes";
+import { APP_THEMES } from "@t3tools/shared/themeCollection";
+import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import "~/components/ChatView";
+import "@fontsource-variable/inter";
+import "~/index.css";
+import { toastManager } from "~/components/ui/toast";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { previewThemePalette } from "~/themePalette";
+import { WORKSPACE_LAYOUT_STORAGE_KEY, workspaceLayoutStore } from "~/workspaceLayoutStore";
+import {
+  answerRpc,
+  CLAUDE_PROVIDER,
+  CODEX_PROVIDER,
+  ENVIRONMENT_ID,
+  installFakeEnvironment,
+  threadWithHistory,
+  type FakeDriver,
+  type FakeThread,
+} from "../test/fakeEnvironment";
+import { layoutIssues } from "../test/layoutIssues";
+import { openApp } from "../test/openApp";
+import { contrastIssues, selectionIssues, takePicture } from "../test/themeAudit";
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The socket is the only fake layer.
+vi.mock("../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
+  const [actual, { fakeDriver }, Layer] = await Promise.all([
+    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+    import("../test/fakeEnvironment"),
+    import("effect/Layer"),
+  ]);
+  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+});
+
+const select = (
+  id: string,
+  label: string,
+  currentValue: string,
+  labels: ReadonlyArray<string>,
+) => ({
+  id,
+  label,
+  type: "select" as const,
+  currentValue,
+  ...(id === "thinking" ? { role: "reasoning" as const } : {}),
+  options: labels.map((name) => ({ id: name.toLowerCase(), label: name })),
+});
+const THINKING = ["Low", "Medium", "High", "Extra high", "Max"];
+const model = (
+  slug: string,
+  name: string,
+  notice: string,
+  contextWindowTokens: number,
+  more: object = {},
+) => ({
+  slug,
+  name,
+  notice,
+  contextWindowTokens,
+  isCustom: false,
+  capabilities: createModelCapabilities({
+    optionDescriptors: [
+      select("thinking", "Thinking", "high", THINKING),
+      {
+        ...select("serviceTier", "Speed", "standard", ["Standard"]),
+        options: [
+          { id: "standard", label: "Standard" },
+          { id: "priority", label: "Fast", description: "Uses your usage limit faster" },
+        ],
+      },
+      { id: "webSearch", label: "Web search", type: "boolean", currentValue: true },
+    ],
+  }),
+  ...more,
+});
+const PROVIDERS = [
+  {
+    ...CODEX_PROVIDER,
+    models: [
+      model("gpt-5.4", "5.4 Sol", "Fast everyday work", 256_000),
+      model("gpt-5.5", "5.5 Astra", "Complex work across many files", 1_000_000),
+      model("gpt-5.4-luna", "5.4 Luna", "Lightweight tasks", 128_000),
+      model("gpt-5.3", "5.3 Terra", "Straightforward edits", 256_000),
+      model("gpt-5.1", "5.1 Sol", "Earlier everyday model", 256_000, { isLegacy: true }),
+    ],
+  },
+  {
+    ...CLAUDE_PROVIDER,
+    models: [
+      model("claude-opus-4-6", "Opus 4.6", "Long and difficult work", 1_000_000),
+      model("claude-haiku-4-5", "Haiku 4.5", "Quick answers", 200_000),
+    ],
+  },
+];
+const RECENT = "t3code:recent-models:v1";
+
+const build = threadWithHistory("build", 1);
+const AT = build.runs[0]!.requestedAt;
+const runId = RunId.make("build-run-0");
+const item = (thread: ThreadId, id: string, ordinal: number, run: RunId | null = null) => ({
+  id: TurnItemId.make(id),
+  threadId: thread,
+  runId: run,
+  nodeId: null,
+  providerThreadId: null,
+  providerTurnId: null,
+  nativeItemRef: null,
+  parentItemId: null,
+  ordinal,
+  status: "completed" as const,
+  title: null,
+  startedAt: AT,
+  completedAt: AT,
+  updatedAt: AT,
+});
+const REPLY = `## Build complete
+
+The north ridge loop is **6.4 km** with \`350 m\` of climbing. See [the route notes](https://example.com/notes).
+
+\`\`\`ts
+// Clamp the marker to the printed map.
+export function clamp(value: number, limit = 42) {
+  return value > limit ? "outside" : \`km \${value}\`;
+}
+\`\`\`
+
+\`\`\`diff
+- const distance = 6.1;
++ const distance = 6.4;
+\`\`\`
+
+| Check | Result |
+| --- | --- |
+| Route distance | 6.4 km |
+| Junction markers | 8 verified |
+
+> Proof: 12 checks passed.`;
+
+const chat: FakeThread = {
+  ...build,
+  title: "Check the north ridge route",
+  items: [
+    { ...build.items[0]!, text: "Build the trail map, then tabulate the checks." } as never,
+    {
+      ...item(build.id, "build-command", 1, runId),
+      type: "command_execution",
+      input: "trail-map build --print",
+      output: "12 checks passed\nWrote dist/north-ridge.html",
+      exitCode: 0,
+    },
+    {
+      ...item(build.id, "build-change", 2, runId),
+      type: "file_change",
+      fileName: "src/route.ts",
+      additions: 1,
+      deletions: 1,
+      diffStr:
+        "--- a/src/route.ts\n+++ b/src/route.ts\n@@ -1,2 +1,2 @@\n-const distance = 6.1;\n+const distance = 6.4;\n export { distance };\n",
+    },
+    { ...build.items[1]!, ordinal: 3, text: REPLY } as never,
+  ],
+};
+const approvalId = RuntimeRequestId.make("approval");
+const questionId = RuntimeRequestId.make("question");
+const waiting = (name: string, title: string, id: RuntimeRequestId, asked: object): FakeThread => {
+  const base = threadWithHistory(name, 1);
+  const activeRun = { ...base.runs[0]!, status: "running" as const, completedAt: null };
+  return {
+    ...base,
+    title,
+    runs: [activeRun],
+    items: [
+      { ...base.items[0]!, text: "Prepare the printable map of the north ridge." } as never,
+      {
+        ...item(base.id, `${name}-read`, 1, activeRun.id),
+        type: "command_execution",
+        input: "trail-map check",
+        output: "8 markers",
+        exitCode: 0,
+      },
+      {
+        ...item(base.id, `${name}-item`, 2, activeRun.id),
+        status: "running",
+        completedAt: null,
+        requestId: id,
+        ...asked,
+      } as never,
+    ],
+    runtimeRequests: [
+      {
+        id,
+        nodeId: NodeId.make(`${name}-node`),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: name === "question" ? "user_input" : "command",
+        status: "pending",
+        responseCapability: { type: name === "question" ? "message" : "live" },
+        createdAt: AT,
+        resolvedAt: null,
+      } as never,
+    ],
+    shell: {
+      status: "waiting",
+      activeRunId: activeRun.id,
+      pendingRuntimeRequest: {
+        id,
+        kind: name === "question" ? "user_input" : "command",
+        createdAt: AT,
+        status: "pending",
+      } as never,
+    },
+  };
+};
+const approval = waiting("approval", "Review the route build", approvalId, {
+  type: "approval_request",
+  requestKind: "command",
+  prompt: "trail-map publish --route north-ridge",
+  command: { text: "trail-map publish --route north-ridge", cwd: "/workspace/render" },
+  reason: "The map is sent to the ranger station.",
+});
+const question = waiting("question", "Choose the north ridge path", questionId, {
+  type: "user_input_request",
+  questions: [
+    {
+      id: "route",
+      header: "North ridge",
+      question: "Which route should appear on the printable map?",
+      options: [
+        { label: "North ridge loop (Recommended)", description: "6.4 km with 350 m of climbing" },
+        { label: "Creek crossing", description: "Shorter, closed after rain" },
+        { label: "Lake shore", description: "Flat and open all year" },
+        { label: "Both ridge and shore", description: "Two maps on one sheet" },
+      ],
+      multiSelect: false,
+    },
+  ],
+});
+const others = [
+  "Mark the ridge junction",
+  "Review the summit distances and compare them with the survey",
+  "Check the switchbacks",
+  "Compare the contour lines",
+  "Trace the south fork",
+  "Name the lake loop",
+  "Export the printable map",
+  "Review trail signs",
+  "Update river crossings",
+].map((title, index) => ({ ...threadWithHistory(`note-${index}`, 1), title }));
+// oxlint-disable-next-line t3code/no-wall-clock-in-tests -- Only the ages in the pictures follow the clock; nothing asserts them.
+const age = Date.now() - DateTime.toEpochMillis(AT) - 6 * 60_000;
+const recent = <Value,>(value: Value): Value => {
+  if (DateTime.isDateTime(value)) return DateTime.add(value, { milliseconds: age }) as Value;
+  if (Array.isArray(value)) return value.map(recent) as Value;
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, recent(entry)]),
+  ) as Value;
+};
+const THREADS = [chat, approval, question, ...others].map(recent);
+
+interface Scene {
+  readonly path: string;
+  readonly ready: string | RegExp;
+  /** Left out where the screen is the same as another one. */
+  readonly widths?: ReadonlyArray<number>;
+  readonly open?: (width: number) => Promise<void>;
+  /** What stands in front; the layout check leaves out what it covers. */
+  readonly front?: string;
+}
+const button = (name: string | RegExp) => page.getByRole("button", { name }).first();
+const chatPath = `/${ENVIRONMENT_ID}/${chat.id}`;
+const pane = async (name: string) => {
+  await page.getByRole("button", { name: "Split", exact: true }).first().click();
+  await expect.element(page.getByRole("menuitemcheckbox", { name }).first()).toBeVisible();
+  await page.getByRole("menuitemcheckbox", { name }).first().click();
+  await vi.waitFor(
+    () =>
+      expect(document.querySelector(`[data-workspace-pane][aria-label^="${name}"]`)).not.toBeNull(),
+    { timeout: 5_000 },
+  );
+};
+const SCENES: Record<string, Scene> = {
+  chat: {
+    path: chatPath,
+    ready: "Build complete",
+    open: async (width) => {
+      if (width > 700) await page.getByText("Show more").first().click();
+    },
+  },
+  approval: { path: `/${ENVIRONMENT_ID}/${approval.id}`, ready: "Approve" },
+  question: { path: `/${ENVIRONMENT_ID}/${question.id}`, ready: "Creek crossing" },
+  picker: {
+    front: '[data-slot="popover-popup"]',
+    path: chatPath,
+    ready: "Build complete",
+    open: async () => {
+      document.querySelector<HTMLElement>('[data-chat-provider-model-picker="true"]')!.click();
+      await expect.element(page.getByText("Lightweight tasks")).toBeVisible();
+    },
+  },
+  terminal: {
+    front: '[data-workspace-pane][aria-label^="Terminal"]',
+    path: chatPath,
+    ready: "Build complete",
+    open: async () => pane("Terminal"),
+  },
+  "settings-list": {
+    widths: [390],
+    front: "[data-app-modal]",
+    path: "/settings",
+    ready: "Appearance",
+  },
+  settings: {
+    front: "[data-app-modal]",
+    path: "/settings/general",
+    ready: "Navigation entries",
+  },
+  dialog: {
+    front: '[role="dialog"]',
+    path: chatPath,
+    ready: "Build complete",
+    open: async (width) => {
+      if (width < 700) document.querySelector<HTMLElement>('[data-sidebar="trigger"]')?.click();
+      await button("Add project").click();
+      await expect.element(page.getByRole("dialog").first()).toBeVisible();
+    },
+  },
+  notification: {
+    front: "[data-chat-composer-main-surface]",
+    path: chatPath,
+    ready: "Build complete",
+    open: async () => {
+      for (const type of ["success", "error"] as const) {
+        toastManager.add({
+          type,
+          title: type === "success" ? "Trail map exported" : "The ranger station did not answer",
+          description: "The printable route is ready.",
+          timeout: 600_000,
+        });
+      }
+      await expect.element(page.getByText("Trail map exported").first()).toBeVisible();
+    },
+  },
+};
+
+const only = import.meta.env.VITE_THEME_ONLY as string | undefined;
+const pictures = import.meta.env.VITE_THEME_PICTURES as string | undefined;
+const widths = pictures
+  ? ((import.meta.env.VITE_THEME_WIDTHS as string | undefined) ?? "390,778,1280")
+      .split(",")
+      .map(Number)
+  : [390, 778, 1280];
+const FORMS = APP_THEMES.flatMap((theme) =>
+  (["light", "dark"] as const)
+    .filter((mode) => getThemeColorsForAppearance(theme, mode) !== null)
+    .map((mode): readonly [string, ThemeAppearance] => [theme.id, mode]),
+).filter(([id]) => only === undefined || only.split(",").includes(id));
+
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Renders one screen in every bundled theme, about one second each.
+it.each(Object.entries(SCENES))(
+  "every theme keeps %s readable",
+  async (name, scene) => {
+    localStorage.setItem(RECENT, JSON.stringify([{ instanceId: "codex", model: "gpt-5.4-luna" }]));
+    const terminal = (input: { threadId: string; terminalId: string; cwd: string }) =>
+      ({
+        threadId: input.threadId,
+        terminalId: input.terminalId,
+        cwd: input.cwd,
+        worktreePath: null,
+        status: "running",
+        pid: 42,
+        history:
+          "$ trail-map build\r\n\u001b[32m12 checks passed\u001b[0m\r\n\u001b[31m1 marker moved\u001b[0m\r\n\u001b[34mdist/north-ridge.html\u001b[0m\r\n$ ",
+        exitCode: null,
+        exitSignal: null,
+        label: "Terminal",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      }) as TerminalSessionSnapshot;
+    using _open = answerRpc(WS_METHODS.terminalOpen, (input: never) =>
+      Effect.succeed(terminal(input)),
+    );
+    using _attach = answerRpc(WS_METHODS.terminalAttach, (input: never) =>
+      Stream.concat(
+        Stream.make({ type: "snapshot" as const, snapshot: terminal(input) }),
+        Stream.never,
+      ),
+    );
+    using _environment = installFakeEnvironment(THREADS, {
+      providers: PROVIDERS,
+      acceptCommands: true,
+      settings: { favorites: [{ provider: "codex", model: "gpt-5.5" }] },
+    });
+    const failures = new Map<string, string[]>();
+    const add = (where: string, issues: ReadonlyArray<string>) => {
+      for (const issue of issues) failures.set(issue, [...(failures.get(issue) ?? []), where]);
+    };
+    for (const width of widths.filter((width) => scene.widths?.includes(width) ?? true)) {
+      await page.viewport(width, 900);
+      localStorage.removeItem(WORKSPACE_LAYOUT_STORAGE_KEY);
+      workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
+      await using _app = await openApp(scene.path, () => {
+        __setClientSettingsForTests({
+          ...DEFAULT_CLIENT_SETTINGS,
+          windowLayout: "tabs",
+          onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+          favorites: [{ provider: "codex" as never, model: "gpt-5.5" }],
+        });
+      });
+      await expect.element(page.getByText(scene.ready).first(), { timeout: 12_000 }).toBeVisible();
+      await scene.open?.(width);
+      await document.fonts.ready;
+      await vi.waitFor(() => expect(document.querySelector("[data-starting-style]")).toBeNull());
+      const forms = pictures || width === 1280 || scene.widths ? FORMS : FORMS.slice(0, 2);
+      for (const [id, mode] of forms) {
+        previewThemePalette(id, mode);
+        const picture = await takePicture();
+        if (pictures) {
+          await page.screenshot({
+            path: `${pictures}/${name}-${width}-${id}-${mode}.png`,
+            animations: "disabled",
+            scale: "css",
+          } as never);
+        }
+        const where = `${id} ${mode} ${width}`;
+        add(where, contrastIssues(picture));
+        add(where, selectionIssues(picture));
+        add(where, layoutIssues(document.querySelector(scene.front ?? "body")!));
+      }
+      toastManager.close();
+    }
+    const report = [...failures].map(
+      ([issue, places]) => `${issue}\n    ${places.length}: ${places.slice(0, 4).join(", ")}`,
+    );
+    expect(report.join("\n")).toBe("");
+  },
+  300_000,
+);
+
+it("shows a pending approval as one box in the interface font", async () => {
+  using _environment = installFakeEnvironment(THREADS, { providers: PROVIDERS });
+  await page.viewport(1280, 900);
+  await using _app = await openApp(SCENES.approval!.path);
+  const title = page.getByText("Command approval");
+  await expect.element(title).toBeVisible();
+  const card = title.element().closest<HTMLElement>("[data-approval-card]")!;
+  const font = (element: Element) => getComputedStyle(element).fontFamily;
+  expect(font(title.element())).toBe(font(document.body));
+  expect(font(page.getByRole("button", { name: "Approve" }).element())).toBe(font(document.body));
+  const steps = card.closest(".font-mono")!;
+  expect(getComputedStyle(steps).borderInlineStartWidth).toBe("0px");
+  expect(getComputedStyle(steps).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  expect(card.querySelectorAll("div.border")).toHaveLength(0);
+});
+
+it("gives a waiting chat's title the width no time needs, and shows a cut title in full", async () => {
+  using _environment = installFakeEnvironment(THREADS, { providers: PROVIDERS });
+  await page.viewport(1280, 900);
+  await using _app = await openApp(SCENES.chat!.path, () => {
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      windowLayout: "tabs",
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+  const waitingTitle = page.getByText("Choose the north ridge path", { exact: true }).first();
+  await expect.element(waitingTitle).toBeVisible();
+  const title = waitingTitle.element();
+  const row = title.closest<HTMLElement>("[data-sidebar-row]")!;
+  const free = row.getBoundingClientRect().right - title.getBoundingClientRect().right;
+  expect(free).toBeLessThan(14);
+
+  const long = page.getByText("Review the summit distances and compare them with the survey");
+  await expect.element(long.first()).toBeVisible();
+  await long.first().hover();
+  await expect.element(long.nth(1)).toBeVisible();
+});

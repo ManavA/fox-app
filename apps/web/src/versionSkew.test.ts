@@ -2,10 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const branding = vi.hoisted(() => ({ APP_VERSION: "0.0.34" }));
 vi.mock("./branding", () => branding);
-import { resolveVersionMismatch } from "./versionSkew";
+import { clientVersionUpdateHint, resolveVersionMismatch } from "./versionSkew";
 
-const MISMATCH_HINT =
-  "Version mismatch. Try syncing the client and server to the same Fox version.";
+const MISMATCH_HINT = "Update Fox on the computer running the server.";
 
 describe("versionSkew", () => {
   beforeEach(() => {
@@ -27,9 +26,12 @@ describe("versionSkew", () => {
     expect(resolveVersionMismatch("2.0.0-beta.0")).toMatchObject({ serverVersion: "2.0.0-beta.0" });
   });
 
-  it("does not warn when the server is ahead of the client", () => {
+  it("points to the client when a connected host is ahead", () => {
+    expect(clientVersionUpdateHint("0.0.35")).toBe(
+      "Update or reload this Fox app to match the host.",
+    );
+    expect(clientVersionUpdateHint("0.0.33")).toBeNull();
     expect(resolveVersionMismatch("0.0.35")).toBeNull();
-    expect(resolveVersionMismatch("9.9.9")).toBeNull();
   });
 
   it.each(["0.0.34-nightly.20260823.1124"])(
